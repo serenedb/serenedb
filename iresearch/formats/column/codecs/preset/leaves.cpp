@@ -400,43 +400,57 @@ unsigned PatchedWidth(const std::array<uint64_t, 65>& hist, size_t count) {
   return width;
 }
 
-void EncodePatched(std::span<const uint64_t> latents, std::string& out) {
+void EncodePatched(std::span<const uint64_t> latents, std::string& out,
+                   uint8_t chosen) {
   PutVarint(out, latents.size());
   if (latents.empty()) {
     return;
   }
   const auto n = latents.size();
-  std::array<std::array<uint64_t, 65>, 4> hists{};
-  const auto tally = [&](uint64_t base) {
-    auto least = std::numeric_limits<uint64_t>::max();
-    size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-      least = std::min(
-        {least, latents[i], latents[i + 1], latents[i + 2], latents[i + 3]});
-      ++hists[0][BitWidth(latents[i] - base)];
-      ++hists[1][BitWidth(latents[i + 1] - base)];
-      ++hists[2][BitWidth(latents[i + 2] - base)];
-      ++hists[3][BitWidth(latents[i + 3] - base)];
-    }
-    for (; i < n; ++i) {
-      least = std::min(least, latents[i]);
-      ++hists[0][BitWidth(latents[i] - base)];
-    }
-    return least;
-  };
-  const auto min = tally(0);
-  if (min != 0) {
-    hists = {};
-    tally(min);
-  }
-  std::array<uint64_t, 65> hist{};
-  for (size_t w = 0; w < hist.size(); ++w) {
-    hist[w] = hists[0][w] + hists[1][w] + hists[2][w] + hists[3][w];
-  }
-  const auto width = PatchedWidth(hist, n);
+  unsigned width = chosen;
   uint64_t exceptions = 0;
-  for (auto w = width + 1; w < hist.size(); ++w) {
-    exceptions += hist[w];
+  uint64_t min = std::numeric_limits<uint64_t>::max();
+  if (chosen != kAnyWidth) {
+    for (const auto x : latents) {
+      min = std::min(min, x);
+    }
+    const auto limit = width >= 64 ? std::numeric_limits<uint64_t>::max()
+                                   : (uint64_t{1} << width) - 1;
+    for (const auto x : latents) {
+      exceptions += x - min > limit ? 1 : 0;
+    }
+  } else {
+    std::array<std::array<uint64_t, 65>, 4> hists{};
+    const auto tally = [&](uint64_t base) {
+      auto least = std::numeric_limits<uint64_t>::max();
+      size_t i = 0;
+      for (; i + 4 <= n; i += 4) {
+        least = std::min(
+          {least, latents[i], latents[i + 1], latents[i + 2], latents[i + 3]});
+        ++hists[0][BitWidth(latents[i] - base)];
+        ++hists[1][BitWidth(latents[i + 1] - base)];
+        ++hists[2][BitWidth(latents[i + 2] - base)];
+        ++hists[3][BitWidth(latents[i + 3] - base)];
+      }
+      for (; i < n; ++i) {
+        least = std::min(least, latents[i]);
+        ++hists[0][BitWidth(latents[i] - base)];
+      }
+      return least;
+    };
+    min = tally(0);
+    if (min != 0) {
+      hists = {};
+      tally(min);
+    }
+    std::array<uint64_t, 65> hist{};
+    for (size_t w = 0; w < hist.size(); ++w) {
+      hist[w] = hists[0][w] + hists[1][w] + hists[2][w] + hists[3][w];
+    }
+    width = PatchedWidth(hist, n);
+    for (auto w = width + 1; w < hist.size(); ++w) {
+      exceptions += hist[w];
+    }
   }
   PutVarint(out, min);
   out.push_back(static_cast<char>(width));
@@ -2250,7 +2264,7 @@ std::pair<uint64_t, uint64_t> LeafCursor::Pair(uint64_t i) {
 }
 
 void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
-                uint32_t page) {
+                uint32_t page, uint8_t width) {
   CheckPage(page);
   const bool paged = (leaf == Leaf::BinsHuf || leaf == Leaf::BinsFse) &&
                      page != 0 && latents.size() > page;
@@ -2267,7 +2281,7 @@ void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
       EncodeBins(ByteCoder::Fse, latents, paged ? page : 0, out);
       break;
     case Leaf::Patched:
-      EncodePatched(latents, out);
+      EncodePatched(latents, out, width);
       break;
   }
 }
@@ -2299,7 +2313,7 @@ size_t BitpackSizer::Bytes() const noexcept {
 }
 
 void EncodeLeafSampled(Leaf leaf, std::span<const uint64_t> latents,
-                       std::string& out, uint32_t page) {
+                       std::string& out, uint32_t page, uint8_t width) {
   CheckPage(page);
   const bool paged = (leaf == Leaf::BinsHuf || leaf == Leaf::BinsFse) &&
                      page != 0 && latents.size() > page;
@@ -2316,7 +2330,7 @@ void EncodeLeafSampled(Leaf leaf, std::span<const uint64_t> latents,
       EncodeBinsSampled(ByteCoder::Fse, latents, paged ? page : 0, out);
       break;
     case Leaf::Patched:
-      EncodePatched(latents, out);
+      EncodePatched(latents, out, width);
       break;
   }
 }

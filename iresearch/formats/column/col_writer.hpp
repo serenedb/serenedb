@@ -55,6 +55,9 @@ class ColWriter final {
 
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept;
 
+  void SetModels(codecs::ModelCache* models) noexcept { _models = models; }
+  codecs::ModelCache* Models() const noexcept { return _models; }
+
   void SetDeferredSeal(bool deferred) noexcept {
     SDB_ASSERT(_columns.empty());
     _deferred = deferred;
@@ -102,6 +105,7 @@ class ColWriter final {
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
+  codecs::ModelCache* _models = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   std::shared_ptr<const SegmentColumns> _reader;
   std::unique_ptr<WriteContext> _write_ctx;

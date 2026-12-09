@@ -723,7 +723,7 @@ void PrintSegmentInfo(const ColArm& arm, const ColSeg& seg) {
       auto info = block.codec->decompression.get_segment_info(*segment);
       for (const auto* name :
            {"transform", "leaf", "stored", "shuffled", "codec", "shape",
-            "dictionary", "codes_transform"}) {
+            "dictionary", "codes_transform", "encoding"}) {
         if (info.contains(name)) {
           key += std::string{" "} + name + "=" + info[name];
         }

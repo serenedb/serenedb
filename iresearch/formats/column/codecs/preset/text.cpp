@@ -1971,6 +1971,7 @@ void ReadCodes(const uint8_t* p, std::span<uint64_t> codes,
 using duckdb::idx_t;
 
 constexpr uint64_t kSampleBytes = 16 << 20;
+constexpr uint8_t kWideBits = 16;
 
 Config TextConfig(duckdb::CompressionType type) noexcept {
   const bool size = type == duckdb::CompressionType::COMPRESSION_BEST_SIZE;
@@ -1995,6 +1996,8 @@ struct TextModel final : codecs::State {
   RlzReference ref;
   std::string exported;
   double bytes_per_raw = 1;
+  uint8_t cap = kWideBits;
+  uint8_t competitive = 0;
 
   Config Configure() const noexcept {
     auto config = TextConfig(type);
@@ -2025,85 +2028,193 @@ struct TextModel final : codecs::State {
   }
 };
 
+inline constexpr uint8_t kByOnPair = 1;
+inline constexpr uint8_t kByFsst = 2;
+inline constexpr uint8_t kByRlz = 4;
+
+struct TextChoice final : codecs::State {
+  uint8_t stores = 0;
+  uint8_t cap = kWideBits;
+  double bytes_per_raw = 1;
+};
+
+uint64_t ModelKey(const ColumnTuning& tuning,
+                  duckdb::CompressionType type) noexcept {
+  return tuning.field << 8 | static_cast<uint8_t>(type);
+}
+
 constexpr uint64_t kProbeBytes = 1 << 20;
 constexpr uint8_t kNarrowBits = 12;
 constexpr double kFsstSpeedSlack = 1.02;
+constexpr double kDrift = 1.25;
+constexpr uint64_t kDriftRaw = 64 << 10;
+constexpr uint64_t kChoiceRaw = 1 << 20;
+constexpr double kCompetitive = 1.5;
 constexpr double kRlzGain = 0.85;
 constexpr size_t kRlzProbeBytes = 256 << 10;
 constexpr uint64_t kRlzSampleBytes = 4 << 20;
 constexpr uint64_t kRlzMinLength = 32;
 constexpr size_t kRlzReference = size_t{2} << 20;
 
-std::shared_ptr<TextModel> TrainModel(
-  duckdb::CompressionType type,
-  std::span<const duckdb::string_t* const> distinct) {
-  auto model = std::make_shared<TextModel>();
-  model->type = type;
-  uint64_t total = 0;
-  for (const auto* v : distinct) {
-    total += v->GetSize();
-  }
-  const auto stride = std::max<uint64_t>(1, total / kSampleBytes);
-  std::vector<duckdb::string_t> sample;
+struct TextSample {
+  std::vector<duckdb::string_t> values;
   std::vector<std::string_view> probe;
   uint64_t raw = 0;
   uint64_t probe_raw = 0;
-  for (size_t i = 0; i < distinct.size(); i += stride) {
-    const auto& value = *distinct[i];
-    sample.push_back(value);
-    raw += value.GetSize();
-    if (probe_raw < kProbeBytes) {
-      probe.emplace_back(value.GetData(), value.GetSize());
-      probe_raw += value.GetSize();
+  uint64_t stride = 1;
+
+  explicit TextSample(std::span<const duckdb::string_t* const> distinct) {
+    uint64_t total = 0;
+    for (const auto* v : distinct) {
+      total += v->GetSize();
+    }
+    stride = std::max<uint64_t>(1, total / kSampleBytes);
+    for (size_t i = 0; i < distinct.size(); i += stride) {
+      const auto& value = *distinct[i];
+      values.push_back(value);
+      raw += value.GetSize();
+      if (probe_raw < kProbeBytes) {
+        probe.emplace_back(value.GetData(), value.GetSize());
+        probe_raw += value.GetSize();
+      }
     }
   }
-  model->codec.Train(sample, raw, 16);
-  std::vector<size_t> lens(sample.size());
-  std::vector<unsigned char*> strs(sample.size());
-  for (size_t i = 0; i < sample.size(); ++i) {
-    lens[i] = sample[i].GetSize();
-    strs[i] =
-      reinterpret_cast<unsigned char*>(const_cast<char*>(sample[i].GetData()));
+
+  bool FitsRlz() const noexcept {
+    return raw >= kRlzMinLength * values.size() && values.size() > probe.size();
   }
-  model->fsst.reset(
-    duckdb_fsst_create(sample.size(), lens.data(), strs.data(), 0));
+};
+
+void TrainFsst(const TextSample& sample, TextModel& model) {
+  const auto& values = sample.values;
+  std::vector<size_t> lens(values.size());
+  std::vector<unsigned char*> strs(values.size());
+  for (size_t i = 0; i < values.size(); ++i) {
+    lens[i] = values[i].GetSize();
+    strs[i] =
+      reinterpret_cast<unsigned char*>(const_cast<char*>(values[i].GetData()));
+  }
+  model.fsst.reset(
+    duckdb_fsst_create(values.size(), lens.data(), strs.data(), 0));
+}
+
+void TrainRlz(const TextSample& sample, TextModel& model) {
+  const auto& values = sample.values;
+  std::vector<std::string_view> rest;
+  rest.reserve(values.size() - sample.probe.size());
+  const auto rest_stride =
+    std::max<uint64_t>(1, (sample.raw - sample.probe_raw) / kRlzSampleBytes);
+  for (size_t i = sample.probe.size(); i < values.size(); i += rest_stride) {
+    rest.emplace_back(values[i].GetData(), values[i].GetSize());
+  }
+  RlzParams params;
+  params.entropy =
+    model.type != duckdb::CompressionType::COMPRESSION_BEST_SPEED;
+  params.scale = static_cast<double>(sample.stride * rest_stride);
+  params.select = RlzSelect::Sampled;
+  params.reference = kRlzReference;
+  model.store = Store::Rlz;
+  model.Configure().Rlz(params);
+  model.ref = BuildRlzReference(rest, params);
+}
+
+void ExportModel(TextModel& model) {
+  model.exported.push_back(static_cast<char>(model.store));
+  std::string table;
+  switch (model.store) {
+    case Store::Fsst:
+      table.resize(FSST_MAXHEADER);
+      table.resize(duckdb_fsst_export(
+        model.fsst.get(), reinterpret_cast<unsigned char*>(table.data())));
+      model.codec = {};
+      model.ref = {};
+      break;
+    case Store::Rlz:
+      model.ref.Export(table);
+      model.fsst.reset();
+      model.codec = {};
+      break;
+    default:
+      model.codec.Export(table);
+      model.codec.ReleaseTraining();
+      model.fsst.reset();
+      model.ref = {};
+      break;
+  }
+  model.exported += table;
+}
+
+double SizeOf(const std::string& bytes) noexcept {
+  return bytes.empty() ? std::numeric_limits<double>::infinity()
+                       : static_cast<double>(bytes.size());
+}
+
+std::shared_ptr<TextModel> TrainModel(duckdb::CompressionType type,
+                                      const TextSample& sample,
+                                      const TextChoice* cached) {
+  auto model = std::make_shared<TextModel>();
+  model->type = type;
   const bool speed = type == duckdb::CompressionType::COMPRESSION_BEST_SPEED;
+  const uint8_t allowed =
+    kByOnPair | kByFsst | (!speed && sample.FitsRlz() ? kByRlz : 0);
+  auto stores = cached == nullptr
+                  ? allowed
+                  : static_cast<uint8_t>(cached->stores & allowed);
+  if (stores == 0) {
+    stores = allowed;
+    cached = nullptr;
+  }
+  if (cached != nullptr) {
+    model->cap = cached->cap;
+  }
+  if (std::has_single_bit(stores)) {
+    model->competitive = stores;
+    model->bytes_per_raw = cached->bytes_per_raw;
+    switch (stores) {
+      case kByFsst:
+        TrainFsst(sample, *model);
+        model->store = Store::Fsst;
+        break;
+      case kByRlz:
+        TrainRlz(sample, *model);
+        break;
+      default:
+        model->codec.Train(sample.values, sample.raw, model->cap);
+        model->store = Store::OnPair;
+        break;
+    }
+    ExportModel(*model);
+    return model;
+  }
+  const auto& probe = sample.probe;
   std::string by_onpair;
   std::string by_fsst;
   std::string by_rlz;
-  model->store = Store::OnPair;
-  model->Encode(probe, by_onpair);
-  if (speed && model->codec.Bits() > kNarrowBits) {
-    irs::codecs::text::onpair::Codec narrow;
-    narrow.Train(sample, raw, kNarrowBits);
-    std::swap(model->codec, narrow);
-    std::string by_narrow;
-    model->Encode(probe, by_narrow);
-    if (by_narrow.size() < by_onpair.size()) {
-      by_onpair = std::move(by_narrow);
-    } else {
+  if (stores & kByOnPair) {
+    model->codec.Train(sample.values, sample.raw, model->cap);
+    model->store = Store::OnPair;
+    model->Encode(probe, by_onpair);
+    if (cached == nullptr && speed && model->codec.Bits() > kNarrowBits) {
+      irs::codecs::text::onpair::Codec narrow;
+      narrow.Train(sample.values, sample.raw, kNarrowBits);
       std::swap(model->codec, narrow);
+      std::string by_narrow;
+      model->Encode(probe, by_narrow);
+      if (by_narrow.size() < by_onpair.size()) {
+        by_onpair = std::move(by_narrow);
+        model->cap = kNarrowBits;
+      } else {
+        std::swap(model->codec, narrow);
+      }
     }
   }
-  model->store = Store::Fsst;
-  model->Encode(probe, by_fsst);
-  if (!speed && raw >= kRlzMinLength * sample.size() &&
-      sample.size() > probe.size()) {
-    std::vector<std::string_view> rest;
-    rest.reserve(sample.size() - probe.size());
-    const auto rest_stride = std::max<uint64_t>(
-      1, (raw - probe_raw) / std::max<uint64_t>(1, kRlzSampleBytes));
-    for (size_t i = probe.size(); i < sample.size(); i += rest_stride) {
-      rest.emplace_back(sample[i].GetData(), sample[i].GetSize());
-    }
-    RlzParams params;
-    params.entropy = !speed;
-    params.scale = static_cast<double>(stride * rest_stride);
-    params.select = RlzSelect::Sampled;
-    params.reference = kRlzReference;
-    model->store = Store::Rlz;
-    model->Configure().Rlz(params);
-    model->ref = BuildRlzReference(rest, params);
+  if (stores & kByFsst) {
+    TrainFsst(sample, *model);
+    model->store = Store::Fsst;
+    model->Encode(probe, by_fsst);
+  }
+  if (stores & kByRlz) {
+    TrainRlz(sample, *model);
     size_t n = 0;
     uint64_t bytes = 0;
     while (n < probe.size() && bytes < kRlzProbeBytes) {
@@ -2112,61 +2223,46 @@ std::shared_ptr<TextModel> TrainModel(
     const auto head = std::span{probe}.first(n);
     model->Encode(head, by_rlz);
     if (n < probe.size()) {
-      model->store = Store::OnPair;
       std::string onpair;
-      model->Encode(head, onpair);
-      model->store = Store::Fsst;
       std::string fsst;
-      model->Encode(head, fsst);
-      const auto scale =
-        std::min(by_onpair.size(), by_fsst.size()) /
-        static_cast<double>(std::min(onpair.size(), fsst.size()));
+      if (stores & kByOnPair) {
+        model->store = Store::OnPair;
+        model->Encode(head, onpair);
+      }
+      if (stores & kByFsst) {
+        model->store = Store::Fsst;
+        model->Encode(head, fsst);
+      }
+      const auto scale = std::min(SizeOf(by_onpair), SizeOf(by_fsst)) /
+                         std::min(SizeOf(onpair), SizeOf(fsst));
       by_rlz.resize(static_cast<size_t>(
         std::ceil(static_cast<double>(by_rlz.size()) * scale)));
     }
   }
-  const auto size_of = [](const std::string& bytes) {
-    return bytes.empty() ? std::numeric_limits<double>::infinity()
-                         : static_cast<double>(bytes.size());
-  };
+  const auto slack = speed ? kFsstSpeedSlack : 1.0;
   auto store =
-    size_of(by_fsst) <= size_of(by_onpair) * (speed ? kFsstSpeedSlack : 1.0)
-      ? Store::Fsst
-      : Store::OnPair;
-  const auto best = std::min(size_of(by_onpair), size_of(by_fsst));
-  if (size_of(by_rlz) <= best * kRlzGain) {
+    SizeOf(by_fsst) <= SizeOf(by_onpair) * slack ? Store::Fsst : Store::OnPair;
+  const auto best = std::min(SizeOf(by_onpair), SizeOf(by_fsst));
+  if (SizeOf(by_rlz) <= best * kRlzGain) {
     store = Store::Rlz;
   }
+  const auto onpair_score = SizeOf(by_onpair);
+  const auto fsst_score = SizeOf(by_fsst) / slack;
+  const auto rlz_score = SizeOf(by_rlz) / kRlzGain;
+  const auto winner =
+    std::min({onpair_score, fsst_score, rlz_score}) * kCompetitive;
+  model->competitive = static_cast<uint8_t>(
+    (onpair_score <= winner ? kByOnPair : 0) |
+    (fsst_score <= winner ? kByFsst : 0) | (rlz_score <= winner ? kByRlz : 0));
   model->store = store;
-  model->exported.push_back(static_cast<char>(store));
-  std::string table;
-  switch (store) {
-    case Store::Fsst:
-      table.resize(FSST_MAXHEADER);
-      table.resize(duckdb_fsst_export(
-        model->fsst.get(), reinterpret_cast<unsigned char*>(table.data())));
-      model->codec = {};
-      model->ref = {};
-      break;
-    case Store::Rlz:
-      model->ref.Export(table);
-      model->fsst.reset();
-      model->codec = {};
-      break;
-    default:
-      model->codec.Export(table);
-      model->codec.ReleaseTraining();
-      model->fsst.reset();
-      model->ref = {};
-      break;
-  }
-  model->exported += table;
+  ExportModel(*model);
   const auto chosen = store == Store::Fsst  ? by_fsst.size()
                       : store == Store::Rlz ? by_rlz.size()
                                             : by_onpair.size();
-  model->bytes_per_raw = probe_raw == 0 ? 1.0
-                                        : static_cast<double>(chosen) /
-                                            static_cast<double>(probe_raw);
+  model->bytes_per_raw =
+    sample.probe_raw == 0
+      ? 1.0
+      : static_cast<double>(chosen) / static_cast<double>(sample.probe_raw);
   return model;
 }
 
@@ -2182,11 +2278,30 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   if (rows == 0) {
     return true;
   }
+  auto* models = data.tuning.models;
+  const auto key = ModelKey(data.tuning, codec.type);
+  std::shared_ptr<codecs::State> choice;
   if (model == nullptr) {
-    auto trained = TrainModel(codec.type, input.distinct);
+    const TextSample sample{input.distinct};
+    if (models != nullptr) {
+      choice = models->Find(key);
+    }
+    auto trained = TrainModel(
+      codec.type, sample,
+      choice == nullptr ? nullptr : &utils::downCast<TextChoice>(*choice));
+    if (choice == nullptr && models != nullptr && sample.raw >= kChoiceRaw) {
+      auto made = std::make_shared<TextChoice>();
+      made->stores = trained->competitive;
+      made->cap = trained->cap;
+      made->bytes_per_raw = trained->bytes_per_raw;
+      choice = std::move(made);
+      models->Keep(key, choice);
+    }
     model = trained.get();
     data.tuning.model = std::move(trained);
   }
+  bool stale = false;
+  uint64_t raw = 0;
   const auto config = model->Configure();
   const auto target = static_cast<double>(data.params.segment_target);
   auto& dedup = scratch.dedup;
@@ -2205,6 +2320,11 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
     dictionary.clear();
     bytes.clear();
     model->Encode(values, dictionary, &scratch.encode);
+    stale =
+      stale || (raw >= kDriftRaw &&
+                static_cast<double>(dictionary.size()) >
+                  model->bytes_per_raw * kDrift * static_cast<double>(raw));
+    raw = 0;
     PutBlob(bytes, dictionary);
     EncodeCodes(config, codes, 0, bytes, &scratch.ints, &scratch.numbers);
     auto part = duckdb::BaseStatistics::CreateEmpty(data.type);
@@ -2236,6 +2356,7 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
     if (fresh) {
       values.emplace_back(size == 0 ? nullptr : value->GetData(), size);
       estimate += static_cast<double>(size) * model->bytes_per_raw;
+      raw += size;
     }
     if (value == nullptr) {
       stats.SetHasNull();
@@ -2255,6 +2376,9 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   }
   if (!codes.empty()) {
     seal();
+  }
+  if (stale && choice != nullptr) {
+    models->Drop(key, choice.get());
   }
   return true;
 }
@@ -2337,7 +2461,6 @@ struct ModelScan final : SegmentScanState {
   const RlzReference* Rlz() const noexcept {
     return store == Store::Rlz ? &ref : nullptr;
   }
-  mutable bool dense = false;
   mutable Automaton contains;
   mutable uint64_t last_part = std::numeric_limits<uint64_t>::max();
   mutable duckdb::buffer_ptr<duckdb::DictionaryEntry> last_dictionary;
@@ -2925,7 +3048,13 @@ struct TextScan final : SegmentScanState {
       }
       return true;
     }
-    if (!dict->Walkable() || key.size() > Automaton::kMaxNeedle) {
+    if (full || !dict->Walkable() || key.size() > Automaton::kMaxNeedle) {
+      return false;
+    }
+    if (SecondTouch(cache_slot) &&
+        irs::codecs::text::HasRoom(
+          cache_slot,
+          dict->DecodeCapacity() + entries * sizeof(duckdb::string_t))) {
       return false;
     }
     const auto& tokens = dict->Tokens();
@@ -2987,49 +3116,63 @@ struct TextScan final : SegmentScanState {
   }
 
   void Judge(const duckdb::TableFilter& filter,
-             duckdb::TableFilterState& filter_state) {
-    std::vector<uint32_t> accepted;
+             duckdb::TableFilterState& filter_state, bool dense) {
     if (std::vector<uint8_t> accept;
         Resolve(*filter.Cast<duckdb::ExpressionFilter>().expr, accept)) {
+      std::vector<uint32_t> accepted;
       for (uint64_t e = 0; e < entries; ++e) {
         if (accept[e] != 0) {
           accepted.push_back(static_cast<uint32_t>(e));
         }
       }
-    } else if (full || model->dense) {
-      EnsureDictionary();
-      duckdb::SelectionVector picked;
-      idx_t approved = entries;
-      duckdb::ColumnSegment::FilterSelection(picked, dictionary->data,
-                                             filter_state, entries, approved);
-      for (idx_t i = 0; i < approved; ++i) {
-        accepted.push_back(static_cast<uint32_t>(picked.get_index(i)));
-      }
-    } else {
-      constexpr uint64_t kChunk = 1024;
-      std::array<uint64_t, kChunk + 1> bounds;
-      for (uint64_t first = 0; first < entries; first += kChunk) {
-        const auto n = std::min(kChunk, entries - first);
-        chunk_bytes.resize(dict->RangeCapacity(first, n));
-        dict->DecodeRange(first, n, chunk_bytes.data(), bounds.data());
-        duckdb::Vector chunk{type, kChunk};
-        MakeStrings(
-          chunk_bytes.data(), std::span{bounds}.first(n + 1),
-          duckdb::FlatVector::GetDataMutable<duckdb::string_t>(chunk));
-        duckdb::SelectionVector picked;
-        idx_t approved = n;
-        duckdb::ColumnSegment::FilterSelection(picked, chunk, filter_state, n,
-                                               approved);
-        for (idx_t i = 0; i < approved; ++i) {
-          accepted.push_back(
-            static_cast<uint32_t>(first + picked.get_index(i)));
-        }
-      }
+      accepted.push_back(0);
+      duckdb::SelectionVector list{accepted.data(), accepted.size()};
+      verdicts.Accept(list, accepted.size() - 1,
+                      static_cast<uint32_t>(entries));
+      return;
     }
-    model->dense = accepted.size() * 4 >= entries;
-    accepted.push_back(0);
-    duckdb::SelectionVector list{accepted.data(), accepted.size()};
-    verdicts.Accept(list, accepted.size() - 1, static_cast<uint32_t>(entries));
+    if (full || dense || entries < irs::codecs::text::kLazyFilterEntries) {
+      FilterEveryEntry(filter_state);
+      return;
+    }
+    verdicts.Defer(static_cast<uint32_t>(entries));
+  }
+
+  void FilterEveryEntry(duckdb::TableFilterState& filter_state) {
+    EnsureDictionary();
+    duckdb::SelectionVector picked;
+    idx_t approved = entries;
+    duckdb::ColumnSegment::FilterSelection(picked, dictionary->data,
+                                           filter_state, entries, approved);
+    verdicts.Accept(picked, approved, static_cast<uint32_t>(entries));
+  }
+
+  void FilterTouchedEntries(const duckdb::SelectionVector& codes,
+                            duckdb::SelectionVector& rows, idx_t& count,
+                            duckdb::TableFilterState& filter_state) {
+    if (const auto pending = verdicts.Unfiltered(codes, rows, count);
+        !pending.empty()) {
+      EnsureVector();
+      if (!full && ready.empty()) {
+        ready.assign(entries, 0);
+      }
+      duckdb::Vector candidates{type, pending.size()};
+      auto* out =
+        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(candidates);
+      for (size_t i = 0; i < pending.size(); ++i) {
+        EnsureEntry(pending[i]);
+        out[i] = values[pending[i]];
+      }
+      duckdb::SelectionVector kept;
+      idx_t kept_count = pending.size();
+      duckdb::ColumnSegment::FilterSelection(kept, candidates, filter_state,
+                                             pending.size(), kept_count);
+      verdicts.AcceptPending(kept, kept_count);
+    }
+    count = verdicts.KeepAccepted(codes, rows, count);
+    if (verdicts.MostlyFiltered(static_cast<uint32_t>(entries))) {
+      FilterEveryEntry(filter_state);
+    }
   }
 
   void ScanFiltered(duckdb::Vector& result,
@@ -3114,7 +3257,6 @@ struct TextScan final : SegmentScanState {
   uint32_t recycle = 0;
   ScratchVector<uint8_t> ready;
   ScratchVector<uint64_t> offsets;
-  ScratchVector<char> chunk_bytes;
   duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;
   irs::codecs::text::HeapReference heap_reference;
@@ -3174,22 +3316,27 @@ void FilterText(const ColumnSegment&, ColumnScanState& state,
                 const duckdb::TableFilter& filter,
                 duckdb::TableFilterState& filter_state) {
   auto& s = state.scan_state->Cast<TextScan>();
+  const bool dense = sel_count * 4 >= vector_count;
   if (s.verdicts.Empty()) {
-    s.Judge(filter, filter_state);
+    s.Judge(filter, filter_state, dense);
+  } else if (s.verdicts.Lazy() && dense) {
+    s.FilterEveryEntry(filter_state);
   }
-  if (s.verdicts.Matches() == 0) {
+  if (!s.verdicts.Lazy() && s.verdicts.Matches() == 0) {
     sel_count = 0;
     return;
   }
   const auto& codes = s.Codes(state.GetPositionInSegment(), vector_count);
-  if (s.verdicts.Matches() != s.entries) {
+  if (s.verdicts.Lazy()) {
+    s.FilterTouchedEntries(codes, sel, sel_count, filter_state);
+  } else if (s.verdicts.Matches() != s.entries) {
     sel_count = s.verdicts.KeepAccepted(codes, sel, sel_count);
   }
   if (state.values_unused) {
     duckdb::FlatVector::ValidityMutable(result).SetAllInvalid(vector_count);
     return;
   }
-  if (s.full || s.verdicts.Matches() * 4 >= s.entries) {
+  if (s.full || (!s.verdicts.Lazy() && s.verdicts.Matches() * 4 >= s.entries)) {
     s.EnsureDictionary();
     result.Dictionary(s.dictionary, codes, vector_count);
     return;

@@ -846,6 +846,7 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
   const auto sources = Sources(_readers);
   ColWriter col_writer{_directory->Db(), tracker, WriteTier::Merge};
   col_writer.SetFieldOptions(_field_options);
+  col_writer.SetModels(&_directory->Models());
   SegmentNormsWriter norms_writer{tracker};
   const auto merged_norm_ids =
     MergeNorms(norms_writer, sources, field_meta_map, _field_options);

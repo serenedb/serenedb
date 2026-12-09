@@ -33,6 +33,8 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/default_init_allocator.hpp"
+
 namespace irs::codecs::text::onpair {
 
 class Codec;
@@ -83,13 +85,15 @@ struct AutoPlan {
 struct AutoProfile;
 
 struct AutoScratch {
-  std::vector<int64_t> runs;
+  ScratchVector<int64_t> runs;
   std::vector<int64_t> dict;
-  std::vector<uint64_t> lengths;
+  ScratchVector<uint64_t> lengths;
   std::vector<uint64_t> bitmap;
-  std::vector<uint64_t> rows;
+  ScratchVector<uint64_t> rows;
+  ScratchVector<uint64_t> latents;
+  ScratchVector<uint64_t> codes;
+  ScratchVector<uint64_t> aux;
   std::vector<AutoPlan> plans;
-  std::vector<int64_t> sampled;
   std::shared_ptr<AutoProfile> profile;
 };
 
@@ -100,7 +104,7 @@ struct AutoParams {
   bool direct = false;
   bool plain = false;
   double nu = 0;
-  bool split = true;
+  bool split = false;
 
   double Cost(const AutoEstimate& e, double rows = 0) const noexcept {
     return e.bytes + lambda * e.ns + mu * e.access + nu * e.access * rows;
@@ -212,8 +216,10 @@ enum class Leaf : uint8_t {
   Patched,
 };
 
+inline constexpr uint8_t kAnyWidth = 0xFF;
+
 void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
-                uint32_t page = 0);
+                uint32_t page = 0, uint8_t width = kAnyWidth);
 
 inline constexpr uint32_t kBitpackMiniblock = 1024;
 
@@ -243,7 +249,8 @@ class BitpackSizer {
 };
 
 void EncodeLeafSampled(Leaf leaf, std::span<const uint64_t> latents,
-                       std::string& out, uint32_t page = 0);
+                       std::string& out, uint32_t page = 0,
+                       uint8_t width = kAnyWidth);
 
 struct BinsEstimate {
   double huf = 0;

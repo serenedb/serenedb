@@ -27,6 +27,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -54,6 +55,7 @@ class SegmentDirectory {
   std::string_view Root() const noexcept { return _root; }
   bool Pack() const noexcept { return _pack; }
   HnswBases& Hnsw() const noexcept { return *_hnsw; }
+  codecs::ModelCache& Models() const noexcept { return _models; }
   const std::shared_ptr<ReleasedSegments>& Released() const noexcept {
     return _released;
   }
@@ -64,6 +66,7 @@ class SegmentDirectory {
   std::string _root;
   std::shared_ptr<ReleasedSegments> _released;
   std::shared_ptr<HnswBases> _hnsw;
+  mutable codecs::ModelCache _models;
   bool _pack;
 };
 

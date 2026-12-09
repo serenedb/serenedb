@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <immintrin.h>
 
 #include <algorithm>
 #include <array>
@@ -33,7 +34,6 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs::codecs::preset {
 namespace {
@@ -44,13 +44,10 @@ enum class FKind : uint8_t {
   Bits,
   Alp,
   Mult,
-  Dict,
 };
 
-constexpr std::array kFKinds{FKind::Bits, FKind::Alp, FKind::Mult, FKind::Dict};
+constexpr std::array kFKinds{FKind::Bits, FKind::Alp, FKind::Mult};
 constexpr size_t kVector = duckdb::AlpConstants::ALP_VECTOR_SIZE;
-constexpr size_t kSampleVectors = duckdb::AlpConstants::RG_SAMPLES;
-constexpr size_t kSamplesPerVector = duckdb::AlpConstants::SAMPLES_PER_VECTOR;
 constexpr size_t kTopCombos = duckdb::AlpConstants::MAX_COMBINATIONS;
 constexpr int kMaxExponent = AlpDouble::MAX_EXPONENT;
 constexpr double kAlpLimit = duckdb::AlpConstants::ENCODING_UPPER_LIMIT;
@@ -67,8 +64,6 @@ std::string_view FKindName(FKind kind) {
       return "alp";
     case FKind::Mult:
       return "mult";
-    case FKind::Dict:
-      return "dict";
   }
   return "?";
 }
@@ -105,14 +100,6 @@ struct FBlock {
 using Writer =
   std::function<std::string(std::span<const int64_t>, std::string*, bool)>;
 
-std::vector<int64_t> Keys(std::span<const double> values) {
-  std::vector<int64_t> keys(values.size());
-  for (size_t i = 0; i < values.size(); ++i) {
-    keys[i] = Key(values[i]);
-  }
-  return keys;
-}
-
 FBlock WriteBits(std::span<const int64_t> keys, const Writer& write) {
   FBlock b{.kind = FKind::Bits};
   b.bytes.push_back(static_cast<char>(FKind::Bits));
@@ -142,103 +129,241 @@ bool AlpExact(double x, Combo c, int64_t& v) noexcept {
   return Same(static_cast<double>(v) * Fact(c) * Frac(c), x);
 }
 
-uint64_t AlpCost(std::span<const double> sample, Combo c, bool penalize) {
-  auto lo = std::numeric_limits<int64_t>::max();
-  auto hi = std::numeric_limits<int64_t>::min();
-  uint64_t exceptions = 0;
-  for (const auto x : sample) {
+constexpr uint8_t kNoExponent = 0xFF;
+constexpr double kExactLimit = 0x1p51;
+constexpr double kExceptionBits = 64 + 16;
+
+struct AlpTest {
+  uint64_t exact = 0;
+  int64_t lo = std::numeric_limits<int64_t>::max();
+  int64_t hi = std::numeric_limits<int64_t>::min();
+
+  double Bits(size_t n) const noexcept {
+    const auto width =
+      lo > hi
+        ? 0
+        : std::bit_width(static_cast<uint64_t>(hi) - static_cast<uint64_t>(lo));
+    return static_cast<double>(n) * width +
+           static_cast<double>(n - exact) * kExceptionBits;
+  }
+};
+
+AlpTest TestAlp(std::span<const double> xs, Combo c) noexcept {
+  const auto e = c.e;
+  const auto up = _mm256_set1_pd(AlpDouble::EXP_ARR[e]);
+  const auto down = _mm256_set1_pd(AlpDouble::FRAC_ARR[e]);
+  const auto shrink = _mm256_set1_pd(AlpDouble::FRAC_ARR[c.f]);
+  const auto grow = _mm256_set1_pd(Fact(c));
+  const auto magic = _mm256_set1_pd(AlpDouble::MAGIC_NUMBER);
+  const auto limit = _mm256_set1_pd(kExactLimit);
+  const auto magnitude =
+    _mm256_castsi256_pd(_mm256_set1_epi64x(0x7FFF'FFFF'FFFF'FFFF));
+  const auto magic_bits = _mm256_set1_epi64x(static_cast<int64_t>(kMagicBits));
+  auto lo = _mm256_set1_epi64x(std::numeric_limits<int64_t>::max());
+  auto hi = _mm256_set1_epi64x(std::numeric_limits<int64_t>::min());
+  auto exact = _mm256_setzero_si256();
+  const auto n = xs.size();
+  size_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    const auto x = _mm256_loadu_pd(xs.data() + i);
+    const auto s = _mm256_mul_pd(_mm256_mul_pd(x, up), shrink);
+    const auto near =
+      _mm256_cmp_pd(_mm256_and_pd(s, magnitude), limit, _CMP_LT_OQ);
+    const auto t = _mm256_add_pd(s, magic);
+    const auto back =
+      _mm256_mul_pd(_mm256_mul_pd(_mm256_sub_pd(t, magic), grow), down);
+    const auto ok = _mm256_and_si256(
+      _mm256_castpd_si256(near),
+      _mm256_cmpeq_epi64(_mm256_castpd_si256(back), _mm256_castpd_si256(x)));
+    const auto v = _mm256_sub_epi64(_mm256_castpd_si256(t), magic_bits);
+    lo = _mm256_blendv_epi8(lo, v,
+                            _mm256_and_si256(ok, _mm256_cmpgt_epi64(lo, v)));
+    hi = _mm256_blendv_epi8(hi, v,
+                            _mm256_and_si256(ok, _mm256_cmpgt_epi64(v, hi)));
+    exact = _mm256_sub_epi64(exact, ok);
+  }
+  alignas(32) std::array<int64_t, 4> lows;
+  alignas(32) std::array<int64_t, 4> highs;
+  alignas(32) std::array<int64_t, 4> counts;
+  _mm256_store_si256(reinterpret_cast<__m256i*>(lows.data()), lo);
+  _mm256_store_si256(reinterpret_cast<__m256i*>(highs.data()), hi);
+  _mm256_store_si256(reinterpret_cast<__m256i*>(counts.data()), exact);
+  AlpTest r;
+  for (size_t k = 0; k < 4; ++k) {
+    r.lo = std::min(r.lo, lows[k]);
+    r.hi = std::max(r.hi, highs[k]);
+    r.exact += static_cast<uint64_t>(counts[k]);
+  }
+  for (; i < n; ++i) {
     int64_t v;
-    if (AlpExact(x, c, v)) {
-      lo = std::min(lo, v);
-      hi = std::max(hi, v);
-    } else {
-      ++exceptions;
-    }
-  }
-  if (penalize && sample.size() - exceptions < 2) {
-    return std::numeric_limits<uint64_t>::max();
-  }
-  const auto width =
-    lo > hi
-      ? 0
-      : std::bit_width(static_cast<uint64_t>(hi) - static_cast<uint64_t>(lo));
-  return sample.size() * width + exceptions * (64 + 16);
-}
-
-void Sample(std::span<const double> vector, std::vector<double>& out) {
-  out.clear();
-  const auto step = std::max<size_t>(
-    1, (vector.size() + kSamplesPerVector - 1) / kSamplesPerVector);
-  for (size_t i = 0; i < vector.size(); i += step) {
-    out.push_back(vector[i]);
-  }
-}
-
-std::vector<Combo> TopCombos(std::span<const double> values) {
-  const auto vectors = (values.size() + kVector - 1) / kVector;
-  const auto stride = std::max<size_t>(1, vectors / kSampleVectors);
-  std::array<std::array<uint32_t, kMaxExponent + 1>, kMaxExponent + 1> hits{};
-  std::vector<double> sample;
-  for (size_t v = 0; v < vectors; v += stride) {
-    const auto begin = v * kVector;
-    Sample(values.subspan(begin, std::min(kVector, values.size() - begin)),
-           sample);
-    Combo best{.e = kMaxExponent, .f = kMaxExponent};
-    auto best_cost = std::numeric_limits<uint64_t>::max();
-    for (int e = kMaxExponent; e >= 0; --e) {
-      for (int f = e; f >= 0; --f) {
-        const Combo c{.e = static_cast<uint8_t>(e),
-                      .f = static_cast<uint8_t>(f)};
-        const auto cost = AlpCost(sample, c, true);
-        if (cost < best_cost) {
-          best_cost = cost;
-          best = c;
-        }
-      }
-    }
-    ++hits[best.e][best.f];
-  }
-  std::vector<std::pair<uint32_t, Combo>> ranked;
-  for (int e = kMaxExponent; e >= 0; --e) {
-    for (int f = e; f >= 0; --f) {
-      if (hits[e][f] != 0) {
-        ranked.push_back(
-          {hits[e][f],
-           {.e = static_cast<uint8_t>(e), .f = static_cast<uint8_t>(f)}});
-      }
-    }
-  }
-  absl::c_stable_sort(
-    ranked, [](const auto& a, const auto& b) { return a.first > b.first; });
-  std::vector<Combo> top;
-  for (size_t i = 0; i < std::min(kTopCombos, ranked.size()); ++i) {
-    top.push_back(ranked[i].second);
-  }
-  return top;
-}
-
-Combo VectorCombo(std::span<const double> vector, std::span<const Combo> top,
-                  std::vector<double>& sample) {
-  if (top.size() == 1) {
-    return top[0];
-  }
-  Sample(vector, sample);
-  auto best = top[0];
-  auto best_cost = std::numeric_limits<uint64_t>::max();
-  unsigned worse = 0;
-  for (const auto c : top) {
-    const auto cost = AlpCost(sample, c, false);
-    if (cost >= best_cost) {
-      if (++worse == duckdb::AlpConstants::SAMPLING_EARLY_EXIT_THRESHOLD) {
-        break;
-      }
+    if (!AlpExact(xs[i], c, v) ||
+        !(std::abs(static_cast<double>(v)) < kExactLimit)) {
       continue;
     }
-    best_cost = cost;
-    best = c;
-    worse = 0;
+    r.lo = std::min(r.lo, v);
+    r.hi = std::max(r.hi, v);
+    ++r.exact;
+  }
+  return r;
+}
+
+constexpr Combo kNoCombo{.e = kNoExponent, .f = kNoExponent};
+
+Combo AtScale(int scale, int f) noexcept {
+  f = std::min(f, kMaxExponent - scale);
+  return {.e = static_cast<uint8_t>(scale + f), .f = static_cast<uint8_t>(f)};
+}
+
+Combo ScanCombos(std::span<const double> xs) {
+  auto best = kNoCombo;
+  auto best_bits = std::numeric_limits<double>::infinity();
+  for (int e = 0; e <= kMaxExponent; ++e) {
+    for (int f = 0; f <= e; ++f) {
+      const Combo c{.e = static_cast<uint8_t>(e), .f = static_cast<uint8_t>(f)};
+      const auto bits = TestAlp(xs, c).Bits(xs.size());
+      if (bits < best_bits) {
+        best_bits = bits;
+        best = c;
+      }
+    }
   }
   return best;
+}
+
+Combo PickCombo(std::span<const double> xs, Combo start, Combo& hint,
+                AlpTest& found) {
+  const auto n = xs.size();
+  if (start == kNoCombo) {
+    if (hint == kNoCombo) {
+      hint = ScanCombos(xs);
+    }
+    start = hint;
+  }
+  int scale = start.e - start.f;
+  int f = start.f;
+  auto best = TestAlp(xs, start);
+  auto best_bits = best.Bits(n);
+  for (int step : {-1, 1}) {
+    for (auto next = scale + step; next >= 0 && next <= kMaxExponent;
+         next += step) {
+      const auto t = TestAlp(xs, AtScale(next, f));
+      const auto bits = t.Bits(n);
+      if (!(bits < best_bits)) {
+        break;
+      }
+      best = t;
+      best_bits = bits;
+      scale = next;
+    }
+  }
+  if (best.exact * 100 < n * 99) {
+    for (int k = 0; scale + k <= kMaxExponent; ++k) {
+      if (k == f) {
+        continue;
+      }
+      const auto t = TestAlp(xs, AtScale(scale, k));
+      if (t.Bits(n) < best_bits) {
+        best = t;
+        best_bits = t.Bits(n);
+        f = k;
+      }
+    }
+  }
+  if (best.exact * 2 <= n) {
+    return kNoCombo;
+  }
+  found = best;
+  hint = AtScale(scale, f);
+  return hint;
+}
+
+struct FloatProfile {
+  std::vector<int64_t> keys;
+  std::vector<uint64_t> key_spans;
+  std::vector<Combo> combos;
+  Combo uniform = kNoCombo;
+  std::vector<AlpTest> alp;
+  std::vector<double> lows;
+  std::vector<double> highs;
+  size_t runs = 0;
+};
+
+void ProfileFloats(std::span<const double> values, FloatProfile& fp) {
+  const auto n = values.size();
+  const auto vectors = (n + kVector - 1) / kVector;
+  fp.keys.resize(n);
+  fp.key_spans.resize(vectors);
+  fp.combos.assign(vectors, kNoCombo);
+  fp.alp.assign(vectors, AlpTest{});
+  fp.lows.resize(vectors);
+  fp.highs.resize(vectors);
+  size_t same = 0;
+  auto start = kNoCombo;
+  auto hint = kNoCombo;
+  for (size_t v = 0; v < vectors; ++v) {
+    const auto begin = v * kVector;
+    const auto xs = values.subspan(begin, std::min(kVector, n - begin));
+    auto klo = std::numeric_limits<int64_t>::max();
+    auto khi = std::numeric_limits<int64_t>::min();
+    auto lo = std::numeric_limits<double>::infinity();
+    auto hi = -std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < xs.size(); ++i) {
+      const auto k = Key(xs[i]);
+      fp.keys[begin + i] = k;
+      klo = std::min(klo, k);
+      khi = std::max(khi, k);
+      if (std::isfinite(xs[i])) {
+        lo = std::min(lo, xs[i]);
+        hi = std::max(hi, xs[i]);
+      }
+    }
+    for (auto i = std::max<size_t>(begin, 1); i < begin + xs.size(); ++i) {
+      same += fp.keys[i] == fp.keys[i - 1] ? 1 : 0;
+    }
+    fp.key_spans[v] = static_cast<uint64_t>(khi) - static_cast<uint64_t>(klo);
+    fp.lows[v] = lo;
+    fp.highs[v] = hi;
+    AlpTest found;
+    const auto c = PickCombo(xs, start, hint, found);
+    fp.combos[v] = c;
+    start = c;
+    if (c != kNoCombo) {
+      fp.alp[v] = found;
+    }
+  }
+  fp.runs = n - same;
+  std::array<uint64_t, kMaxExponent + 1> rows{};
+  std::array<std::array<uint64_t, kMaxExponent + 1>, kMaxExponent + 1>
+    factors{};
+  uint64_t covered = 0;
+  for (size_t v = 0; v < vectors; ++v) {
+    if (const auto c = fp.combos[v]; c != kNoCombo) {
+      rows[c.e - c.f] += fp.alp[v].exact;
+      factors[c.e - c.f][c.f] += fp.alp[v].exact;
+      covered += fp.alp[v].exact;
+    }
+  }
+  uint64_t sum = 0;
+  for (int scale = 0; scale <= kMaxExponent && covered != 0; ++scale) {
+    sum += rows[scale];
+    if (sum * 100 < covered * 99) {
+      continue;
+    }
+    int f = 0;
+    uint64_t most = 0;
+    for (int k = 0; scale + k <= kMaxExponent; ++k) {
+      uint64_t uses = 0;
+      for (int s = 0; s <= scale; ++s) {
+        uses += factors[s][k];
+      }
+      if (uses > most) {
+        most = uses;
+        f = k;
+      }
+    }
+    fp.uniform = AtScale(scale, f);
+    break;
+  }
 }
 
 struct AlpParts {
@@ -249,21 +374,19 @@ struct AlpParts {
   std::vector<int64_t> raws;
 };
 
-AlpParts MaterializeAlp(std::span<const double> values) {
+AlpParts MaterializeAlp(std::span<const double> values,
+                        const FloatProfile& fp) {
   const auto n = values.size();
-  AlpParts parts{.top = TopCombos(values)};
-  const auto& top = parts.top;
+  AlpParts parts{.top = {fp.uniform}};
+  const auto c = fp.uniform;
   const auto vectors = (n + kVector - 1) / kVector;
-  parts.ids.resize(vectors);
+  parts.ids.assign(vectors, 0);
   parts.ints.resize(n);
   auto& ints = parts.ints;
-  std::vector<double> sample;
   std::optional<int64_t> first;
   for (size_t v = 0; v < vectors; ++v) {
     const auto begin = v * kVector;
     const auto vector = values.subspan(begin, std::min(kVector, n - begin));
-    const auto c = VectorCombo(vector, top, sample);
-    parts.ids[v] = absl::c_find(top, c) - top.begin();
     for (size_t i = 0; i < vector.size(); ++i) {
       int64_t encoded;
       if (AlpExact(vector[i], c, encoded)) {
@@ -444,16 +567,33 @@ MultParts MaterializeMult(std::span<const double> values, Base c) {
 }
 
 double MultHits(std::span<const double> values, Base c) {
-  const auto step = std::max<size_t>(1, values.size() / 256);
-  const auto seen = values.size() / step;
-  size_t hits = 0;
-  for (size_t j = 0; j < seen; ++j) {
-    const auto x = values[SampleAt(j, step)];
-    const auto k = MultOf(x, c.inv);
-    hits += KeyDiff(x, static_cast<double>(k) * c.base) == 0;
+  const auto inv = _mm256_set1_pd(c.inv);
+  const auto base = _mm256_set1_pd(c.base);
+  const auto limit = _mm256_set1_pd(kMultLimit);
+  const auto magnitude =
+    _mm256_castsi256_pd(_mm256_set1_epi64x(0x7FFF'FFFF'FFFF'FFFF));
+  auto hits = _mm256_setzero_si256();
+  const auto n = values.size();
+  size_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    const auto x = _mm256_loadu_pd(values.data() + i);
+    const auto s = _mm256_mul_pd(x, inv);
+    const auto near =
+      _mm256_cmp_pd(_mm256_and_pd(s, magnitude), limit, _CMP_LT_OQ);
+    const auto k = _mm256_and_pd(
+      _mm256_round_pd(s, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC), near);
+    const auto back = _mm256_mul_pd(k, base);
+    hits = _mm256_sub_epi64(hits, _mm256_cmpeq_epi64(_mm256_castpd_si256(back),
+                                                     _mm256_castpd_si256(x)));
   }
-  return static_cast<double>(hits) /
-         static_cast<double>(std::max<size_t>(1, seen));
+  alignas(32) std::array<int64_t, 4> lanes;
+  _mm256_store_si256(reinterpret_cast<__m256i*>(lanes.data()), hits);
+  auto total = static_cast<uint64_t>(lanes[0] + lanes[1] + lanes[2] + lanes[3]);
+  for (; i < n; ++i) {
+    const auto k = MultOf(values[i], c.inv);
+    total += KeyDiff(values[i], static_cast<double>(k) * c.base) == 0 ? 1 : 0;
+  }
+  return n == 0 ? 1 : static_cast<double>(total) / static_cast<double>(n);
 }
 
 FBlock WriteMult(const MultParts& parts, const Writer& write) {
@@ -470,250 +610,105 @@ FBlock WriteMult(const MultParts& parts, const Writer& write) {
   return b;
 }
 
-struct DictParts {
-  std::vector<int64_t> dict;
-  std::vector<int64_t> codes;
-};
-
-DictParts MaterializeDict(std::span<const int64_t> keys) {
-  containers::FlatHashMap<int64_t, int64_t> index;
-  for (size_t i = 0; i < keys.size(); ++i) {
-    if (i == 0 || keys[i] != keys[i - 1]) {
-      index.try_emplace(keys[i], 0);
-    }
-  }
-  DictParts parts;
-  parts.dict.reserve(index.size());
-  for (const auto& entry : index) {
-    parts.dict.push_back(entry.first);
-  }
-  absl::c_sort(parts.dict);
-  for (size_t i = 0; i < parts.dict.size(); ++i) {
-    index[parts.dict[i]] = static_cast<int64_t>(i);
-  }
-  parts.codes.resize(keys.size());
-  for (size_t i = 0; i < keys.size(); ++i) {
-    parts.codes[i] = i != 0 && keys[i] == keys[i - 1]
-                       ? parts.codes[i - 1]
-                       : index.find(keys[i])->second;
-  }
-  return parts;
-}
-
-FBlock WriteDict(const DictParts& parts, const Writer& write) {
-  FBlock b{.kind = FKind::Dict};
-  auto& out = b.bytes;
-  out.push_back(static_cast<char>(FKind::Dict));
-  PutVarint(out, parts.dict.size());
-  out += write(parts.dict, nullptr, false);
-  out += write(parts.codes, &b.pick, true);
-  return b;
-}
-
 constexpr double kUnkeyRow = 0.05;
 constexpr double kScaleRow = 0.12;
 constexpr double kPatch = 3.0;
 constexpr double kMultRow = 0.06;
 constexpr double kAdjustRow = 0.25;
-constexpr double kGatherRow = 0.2;
-constexpr double kDictEntry = 0.3;
-constexpr size_t kScreenChunks = 8;
-constexpr double kScreenGap = 0.1;
-constexpr double kReuseLambda = 0.2;
+constexpr double kIntRow = 0.2;
+constexpr double kAdjustBytes = 2;
+constexpr double kPositionBytes = 2;
+constexpr double kCleanAlp = 1000;
+constexpr double kExactMult = 0.5;
 
-AutoEstimate operator+(AutoEstimate a, AutoEstimate b) {
-  return {a.bytes + b.bytes, a.ns + b.ns, a.access + b.access};
+double Packed(size_t rows, uint64_t span) noexcept {
+  return static_cast<double>(rows) * std::bit_width(span) / 8;
 }
 
-std::vector<double> ScreenSample(std::span<const double> values) {
-  const auto n = values.size();
-  if (n <= 2 * kVector * kScreenChunks) {
-    return {values.begin(), values.end()};
-  }
-  std::vector<double> out;
-  out.reserve(kVector * kScreenChunks);
-  const auto vectors = n / kVector;
-  for (size_t c = 0; c < kScreenChunks; ++c) {
-    const auto start = c * (vectors - 1) / (kScreenChunks - 1) * kVector;
-    out.insert(out.end(), values.begin() + static_cast<ptrdiff_t>(start),
-               values.begin() + static_cast<ptrdiff_t>(start + kVector));
-  }
-  return out;
-}
-
-AutoEstimate Scaled(AutoEstimate e, double factor) {
-  return {e.bytes * factor, e.ns * factor, e.access};
+double RowsIn(size_t v, size_t n) noexcept {
+  return static_cast<double>(std::min(kVector, n - v * kVector));
 }
 
 FBlock EncodeAuto(std::span<const double> values, const AutoParams& params,
                   AutoScratch& scratch, AutoChoice& choice) {
   const auto flat = params.Flat();
-  const AutoParams screen{params.lambda, 0, {0}, params.direct, params.plain};
-  const auto n = static_cast<double>(values.size());
-  const auto cost = [&](AutoEstimate e) { return params.Cost(e); };
-  const auto estimate = [&](std::span<const int64_t> v) {
-    return EstimateIntsAuto(v, screen, scratch);
+  const auto rows = values.size();
+  const auto n = static_cast<double>(rows);
+  FloatProfile fp;
+  ProfileFloats(values, fp);
+  const auto& keys = fp.keys;
+  const auto vectors = fp.key_spans.size();
+  const auto shrink = rows == 0 ? 1.0 : static_cast<double>(fp.runs) / n;
+  const auto distinct = rows == 0 ? 0.0 : DistinctInts(keys, scratch);
+  const auto coded = [&](double packed, double entry_bits) {
+    const auto dict = (distinct * entry_bits +
+                       static_cast<double>(fp.runs) *
+                         std::bit_width(static_cast<uint64_t>(distinct))) /
+                      8;
+    return std::min(packed * shrink, dict);
   };
-  const auto sample = ScreenSample(values);
-  const auto s = static_cast<double>(sample.size());
-  const auto factor = n / s;
-  const auto sample_keys = Keys(sample);
   std::array<std::optional<AutoEstimate>, kFKinds.size()> est;
-  std::array<size_t, kFKinds.size()> mains;
-  mains.fill(SIZE_MAX);
-  const auto main = [&](FKind kind, std::span<const int64_t> v) {
-    const auto e = estimate(v);
-    mains[static_cast<size_t>(kind)] = scratch.plans.size() - 1;
-    return e;
-  };
-  est[static_cast<size_t>(FKind::Bits)] = Scaled(
-    main(FKind::Bits, sample_keys) + AutoEstimate{0, kUnkeyRow * s}, factor);
-  if (const auto parts = MaterializeAlp(sample);
-      parts.positions.size() * 2 < sample.size()) {
-    const auto exceptions = static_cast<double>(parts.positions.size());
-    auto e = main(FKind::Alp, parts.ints) +
-             AutoEstimate{0, kScaleRow * s + kPatch * exceptions};
-    if (parts.top.size() > 1) {
-      e = e + estimate(parts.ids);
+  double key_bytes = 0;
+  double alp_bytes = 0;
+  double exceptions = 0;
+  const int scale = fp.uniform == kNoCombo ? -1 : fp.uniform.e - fp.uniform.f;
+  for (size_t v = 0; v < vectors; ++v) {
+    const auto count = RowsIn(v, rows);
+    key_bytes += Packed(static_cast<size_t>(count), fp.key_spans[v]);
+    const auto c = fp.combos[v];
+    const auto& t = fp.alp[v];
+    if (c == kNoCombo || c.e - c.f > scale || t.lo > t.hi) {
+      exceptions += count;
+      continue;
     }
-    if (!parts.positions.empty()) {
-      e = e + estimate(parts.positions) + estimate(parts.raws);
-    }
+    const auto span = static_cast<double>(static_cast<uint64_t>(t.hi) -
+                                          static_cast<uint64_t>(t.lo)) *
+                      AlpDouble::EXP_ARR[scale - (c.e - c.f)];
+    alp_bytes += Packed(static_cast<size_t>(count),
+                        static_cast<uint64_t>(std::min(span, kMultLimit)));
+    exceptions += count - static_cast<double>(t.exact);
+  }
+  est[static_cast<size_t>(FKind::Bits)] = AutoEstimate{
+    1 + coded(key_bytes, 8 * sizeof(double)), (kUnkeyRow + kIntRow) * n};
+  auto kind = FKind::Bits;
+  if (scale >= 0 && exceptions * 2 < n) {
     est[static_cast<size_t>(FKind::Alp)] =
-      Scaled(e, factor) +
-      AutoEstimate{3 + 2 * static_cast<double>(parts.top.size())};
+      AutoEstimate{3 + coded(alp_bytes, rows == 0 ? 0 : 8 * alp_bytes / n) +
+                     exceptions * (sizeof(double) + kPositionBytes),
+                   (kScaleRow + kIntRow) * n + kPatch * exceptions};
+    if (exceptions * kCleanAlp <= n ||
+        params.Cost(*est[static_cast<size_t>(FKind::Alp)], n) <
+          params.Cost(*est[static_cast<size_t>(FKind::Bits)], n)) {
+      kind = FKind::Alp;
+    }
   }
   const auto base = ChooseBase(values);
-  if (MultHits(values, base) >= 0.5) {
-    const auto parts = MaterializeMult(sample, base);
-    auto e = main(FKind::Mult, parts.ks) + AutoEstimate{0, kMultRow * s};
-    if (parts.any) {
-      e = e + estimate(parts.adjust) + AutoEstimate{0, kAdjustRow * s};
+  if (const auto hits = MultHits(values, base); hits >= kExactMult) {
+    double bytes = 0;
+    for (size_t v = 0; v < vectors; ++v) {
+      if (fp.lows[v] <= fp.highs[v]) {
+        bytes += Packed(static_cast<size_t>(RowsIn(v, rows)),
+                        static_cast<uint64_t>(std::min(
+                          kMultLimit, (fp.highs[v] - fp.lows[v]) * base.inv)));
+      }
     }
+    const bool any = hits < 1;
     est[static_cast<size_t>(FKind::Mult)] =
-      Scaled(e, factor) + AutoEstimate{10};
-  }
-  const auto keys = Keys(values);
-  if (const auto distinct = DistinctInts(keys, scratch);
-      distinct * 4 <= n && distinct <= 16384) {
-    auto parts = MaterializeDict(sample_keys);
-    const auto local =
-      static_cast<double>(std::max<size_t>(1, parts.dict.size()));
-    const auto spread = std::max(1.0, distinct / local);
-    for (auto& code : parts.codes) {
-      code = static_cast<int64_t>(static_cast<double>(code) * spread);
-    }
-    const auto entries = estimate(parts.dict);
-    est[static_cast<size_t>(FKind::Dict)] =
-      Scaled(main(FKind::Dict, parts.codes) + AutoEstimate{0, kGatherRow * s},
-             factor) +
-      AutoEstimate{(distinct < 128 ? 2.0 : 4.0) + entries.bytes * spread,
-                   entries.ns * spread + kDictEntry * distinct};
-  }
-  std::array<std::vector<AutoPick>, kFKinds.size()> screened;
-  for (size_t k = 0; k < kFKinds.size(); ++k) {
-    if (mains[k] != SIZE_MAX) {
-      screened[k] = std::move(scratch.plans[mains[k]].picks);
+      AutoEstimate{10 + coded(bytes, rows == 0 ? 0 : 8 * bytes / n) +
+                     (any ? (1 - hits) * n * kAdjustBytes : 0),
+                   (kMultRow + kIntRow + (any ? kAdjustRow : 0)) * n};
+    if (params.Cost(*est[static_cast<size_t>(FKind::Mult)], n) <
+        params.Cost(*est[static_cast<size_t>(kind)], n)) {
+      kind = FKind::Mult;
     }
   }
-  std::vector<FKind> order;
-  for (const auto kind : kFKinds) {
-    if (est[static_cast<size_t>(kind)]) {
-      order.push_back(kind);
-    }
-  }
-  const auto cost_of = [&](FKind kind) {
-    return cost(*est[static_cast<size_t>(kind)]);
-  };
-  absl::c_sort(order,
-               [&](FKind a, FKind b) { return cost_of(a) < cost_of(b); });
-  scratch.plans.clear();
+  choice.runner_up = false;
   std::optional<AlpParts> alp;
   std::optional<MultParts> mult;
-  std::optional<DictParts> dict;
-  const auto materialize = [&](FKind kind) {
-    if (kind == FKind::Alp && !alp) {
-      alp = MaterializeAlp(values);
-    } else if (kind == FKind::Mult && !mult) {
-      mult = MaterializeMult(values, base);
-    } else if (kind == FKind::Dict && !dict) {
-      dict = MaterializeDict(keys);
-    }
-  };
-  const auto full = [&](std::span<const int64_t> v, bool paged) {
-    return EstimateIntsAuto(v, paged ? params : flat, scratch);
-  };
-  const auto exact = [&](FKind kind) {
-    materialize(kind);
-    switch (kind) {
-      case FKind::Bits:
-        return full(keys, true) + AutoEstimate{1, kUnkeyRow * n};
-      case FKind::Alp: {
-        auto e =
-          full(alp->ints, true) +
-          AutoEstimate{3 + 2 * static_cast<double>(alp->top.size()),
-                       kScaleRow * n +
-                         kPatch * static_cast<double>(alp->positions.size())};
-        if (alp->top.size() > 1) {
-          e = e + full(alp->ids, false);
-        }
-        if (!alp->positions.empty()) {
-          e = e + full(alp->positions, false) + full(alp->raws, true);
-        }
-        return e;
-      }
-      case FKind::Mult: {
-        auto e = full(mult->ks, true) + AutoEstimate{10, kMultRow * n};
-        if (mult->any) {
-          e = e + full(mult->adjust, true) + AutoEstimate{0, kAdjustRow * n};
-        }
-        return e;
-      }
-      case FKind::Dict: {
-        const auto size = static_cast<double>(dict->dict.size());
-        return full(dict->dict, false) + full(dict->codes, true) +
-               AutoEstimate{size < 128 ? 2.0 : 4.0,
-                            kGatherRow * n + kDictEntry * size};
-      }
-    }
-    return AutoEstimate{};
-  };
-  auto kind = order[0];
-  choice.runner_up = false;
-  bool estimated = false;
-  if (order.size() > 1 &&
-      cost_of(order[1]) <= (1 + kScreenGap) * cost_of(order[0])) {
-    const auto a = exact(order[0]);
-    const auto b = exact(order[1]);
-    est[static_cast<size_t>(order[0])] = a;
-    est[static_cast<size_t>(order[1])] = b;
-    estimated = true;
-    if (cost(b) < cost(a)) {
-      kind = order[1];
-      choice.runner_up = true;
-    }
-  }
-  materialize(kind);
-  const bool reuse = params.mu == 0 && params.lambda <= kReuseLambda &&
-                     params.pages.size() == 1 && params.pages[0] == 0;
-  if (!estimated && reuse && !screened[static_cast<size_t>(kind)].empty()) {
-    std::span<const int64_t> stream = keys;
-    if (kind == FKind::Alp) {
-      stream = alp->ints;
-    } else if (kind == FKind::Mult) {
-      stream = mult->ks;
-    } else if (kind == FKind::Dict) {
-      stream = dict->codes;
-    }
-    auto& plan = scratch.plans.emplace_back();
-    plan.data = stream.data();
-    plan.size = stream.size();
-    plan.params = &params;
-    plan.picks = std::move(screened[static_cast<size_t>(kind)]);
-    for (auto& pick : plan.picks) {
-      pick.est = Scaled(pick.est, factor);
-      pick.cost *= factor;
-    }
+  if (kind == FKind::Alp) {
+    alp = MaterializeAlp(values, fp);
+  } else if (kind == FKind::Mult) {
+    mult = MaterializeMult(values, base);
   }
   const Writer write = [&](std::span<const int64_t> v, std::string* pick,
                            bool paged) {
@@ -735,9 +730,6 @@ FBlock EncodeAuto(std::span<const double> values, const AutoParams& params,
       break;
     case FKind::Mult:
       block = WriteMult(*mult, write);
-      break;
-    case FKind::Dict:
-      block = WriteDict(*dict, write);
       break;
   }
   choice.name = std::string{FKindName(kind)} + "." + block.pick;
@@ -844,10 +836,8 @@ struct FloatReader::State : IntScratch {
   std::array<Combo, kTopCombos> top{};
   std::vector<int64_t> ids;
   std::vector<int64_t> positions;
-  std::vector<double> values;
   std::vector<int64_t> picked;
   std::vector<int64_t> fixes;
-  std::vector<int64_t> s0;
   double base = 1;
   bool any = false;
 };
@@ -895,17 +885,6 @@ void FloatReader::Open(const uint8_t* p, uint64_t rows) {
       }
       return;
     }
-    case FKind::Dict: {
-      const auto size = GetVarint(p);
-      const auto keys = Ints(st.s0, size);
-      p = DecodeInts(st, p, keys);
-      st.values.resize(size);
-      for (size_t j = 0; j < size; ++j) {
-        st.values[j] = Unkey(keys[j]);
-      }
-      st.main.Open(p, rows);
-      return;
-    }
   }
 }
 
@@ -945,15 +924,6 @@ void FloatReader::Read(uint64_t begin, std::span<double> out) {
       Adjust(out, st.base, adjust);
       return;
     }
-    case FKind::Dict: {
-      auto* codes = reinterpret_cast<const int64_t*>(out.data());
-      auto* o = out.data();
-      const auto* values = st.values.data();
-      for (size_t i = 0; i < n; ++i) {
-        o[i] = values[codes[i]];
-      }
-      return;
-    }
   }
 }
 
@@ -981,8 +951,6 @@ double FloatReader::Get(uint64_t row) {
         static_cast<int64_t>(static_cast<uint64_t>(Key(x)) +
                              static_cast<uint64_t>(st.extra.Get(row))));
     }
-    case FKind::Dict:
-      return st.values[st.main.Get(row)];
   }
   return 0;
 }
@@ -1031,11 +999,6 @@ void FloatReader::Gather(std::span<const uint32_t> rows,
       }
       return;
     }
-    case FKind::Dict:
-      for (size_t i = 0; i < n; ++i) {
-        out[i] = st.values[ints[i]];
-      }
-      return;
   }
 }
 

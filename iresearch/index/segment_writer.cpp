@@ -130,6 +130,7 @@ void SegmentWriter::Start(uint64_t id) {
   _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
   _col_writer->SetDeferredSeal(_deferred);
   _col_writer->SetFieldOptions(active);
+  _col_writer->SetModels(&_directory->Models());
   _fields.SetNormsWriter(&_norms_writer.emplace(tracker));
   _fields.SetFieldOptions(active);
 }

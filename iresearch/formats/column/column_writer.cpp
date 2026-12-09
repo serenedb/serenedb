@@ -639,8 +639,7 @@ WriteChunk& ColumnWriter::OpenChunk() {
   auto& chunk = _staged[_staged_chunks];
   chunk.data.ResetFromCache(_staged_caches[_staged_chunks]);
   chunk.count = 0;
-  duckdb::FlatVector::ValidityMutable(chunk.data)
-    .SetAllValid(STANDARD_VECTOR_SIZE);
+  duckdb::FlatVector::ValidityMutable(chunk.data).Reset(STANDARD_VECTOR_SIZE);
   ++_staged_chunks;
   return chunk;
 }
@@ -1041,6 +1040,8 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
 }
 
 void ColumnWriter::SealStaged(const WriteRows& rows) {
+  _state.tuning.models = _owner->Models();
+  _state.tuning.field = _id;
   SealColumn(_type, rows, _options.skip_validity, _meta, _state, _ingest);
   _row_start += rows.count;
 }

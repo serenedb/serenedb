@@ -60,70 +60,24 @@ constexpr std::array<uint8_t, 3> kLocalLogs{6, 7, 8};
 constexpr uint8_t kLocalLog = 7;
 constexpr uint64_t kWindow = 65536;
 constexpr uint64_t kDeltaGcdSpan = uint64_t{1} << 62;
-constexpr unsigned kRecentBits = 14;
 constexpr uint64_t kDirectSpan = 4;
 
-unsigned RecentBits(size_t values, unsigned cap) noexcept {
-  return static_cast<unsigned>(std::clamp(
-    static_cast<int>(std::bit_width(values)) - 2, 4, static_cast<int>(cap)));
-}
-
-class Recent {
+class Previous {
  public:
-  Recent() = default;
-
-  void Reset(unsigned bits) {
-    _bits = bits;
-    if (_buckets.size() < size_t{1} << bits) {
-      _buckets.resize(size_t{1} << bits);
-    }
-    NextEpoch();
-  }
-
-  void NextEpoch() noexcept {
-    if (++_epoch == 0) {
-      for (auto& b : _buckets) {
-        b.epoch.fill(0);
-      }
-      _epoch = 1;
-    }
-  }
-
-  uint32_t Swap(int64_t value, uint32_t pos) noexcept {
-    auto& b = _buckets[static_cast<size_t>(
-      (static_cast<uint64_t>(value) * 0x9E3779B97F4A7C15ULL) >> (64 - _bits))];
-    size_t slot = 0;
-    uint32_t oldest = UINT32_MAX;
-    for (size_t k = 0; k < kWays; ++k) {
-      if (b.epoch[k] == _epoch && b.value[k] == value) {
-        const auto last = b.pos[k];
-        b.pos[k] = pos;
-        return last;
-      }
-      const auto age = b.epoch[k] == _epoch ? b.pos[k] : 0;
-      if (age < oldest) {
-        oldest = age;
-        slot = k;
-      }
-    }
-    b.value[slot] = value;
-    b.pos[slot] = pos;
-    b.epoch[slot] = _epoch;
-    return kMissing;
-  }
-
   static constexpr uint32_t kMissing = UINT32_MAX;
 
+  void Reset(std::span<const uint32_t> ids, size_t distinct) {
+    _ids = ids;
+    _last.assign(distinct, kMissing);
+  }
+
+  uint32_t Swap(size_t run, uint32_t end) noexcept {
+    return std::exchange(_last[_ids[run]], end);
+  }
+
  private:
-  static constexpr size_t kWays = 4;
-  struct alignas(64) Bucket {
-    std::array<int64_t, kWays> value{};
-    std::array<uint32_t, kWays> pos{};
-    std::array<uint32_t, kWays> epoch{};
-  };
-  unsigned _bits = 0;
-  uint32_t _epoch = 0;
-  std::vector<Bucket> _buckets;
+  std::span<const uint32_t> _ids;
+  std::vector<uint32_t> _last;
 };
 
 struct SortItem {
@@ -205,53 +159,79 @@ void OrderByCount(std::span<const uint32_t> counts,
 }
 
 struct EncodeScratch {
-  Recent recent;
-  std::vector<int64_t> runs;
-  std::vector<uint64_t> lengths;
-  std::vector<uint64_t> distances;
-  std::vector<uint32_t> remap;
   std::vector<SortItem> items;
   std::vector<SortItem> spare;
 };
 
-EncodeScratch& EncoderOf(AutoScratch& s);
+struct PackTable {
+  std::array<std::array<uint32_t, 8>, 16> lanes{};
 
-template<typename Fn>
-void ForEachRun(std::span<const int64_t> values, Fn&& fn) {
-  const auto n = values.size();
-  if (n == 0) {
+  constexpr PackTable() {
+    for (unsigned mask = 0; mask < 16; ++mask) {
+      unsigned k = 0;
+      for (unsigned j = 0; j < 4; ++j) {
+        if ((mask >> j & 1) != 0) {
+          lanes[mask][2 * k] = 2 * j;
+          lanes[mask][2 * k + 1] = 2 * j + 1;
+          ++k;
+        }
+      }
+    }
+  }
+};
+
+constexpr PackTable kPack;
+
+void FindRuns(std::span<const int64_t> w, AutoScratch& s) {
+  const auto m = w.size();
+  if (m == 0) {
+    s.runs.clear();
+    s.rows.clear();
+    s.lengths.clear();
     return;
   }
-  const auto* v = values.data();
-  size_t start = 0;
+  s.runs.resize(m + 4);
+  s.rows.resize(m + 4);
+  auto* heads = s.runs.data();
+  auto* rows = s.rows.data();
+  const auto* v = w.data();
+  heads[0] = v[0];
+  rows[0] = 0;
+  size_t count = 1;
   size_t i = 1;
-  for (; i + 8 <= n; i += 8) {
+  auto at = _mm256_setr_epi64x(1, 2, 3, 4);
+  const auto step = _mm256_set1_epi64x(4);
+  for (; i + 4 <= m; i += 4) {
     const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + i));
     const auto b =
       _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + i - 1));
-    const auto c =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + i + 4));
-    const auto d =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + i + 3));
-    auto same =
-      static_cast<unsigned>(
-        _mm256_movemask_pd(_mm256_castsi256_pd(_mm256_cmpeq_epi64(a, b)))) |
-      static_cast<unsigned>(
-        _mm256_movemask_pd(_mm256_castsi256_pd(_mm256_cmpeq_epi64(c, d))))
-        << 4;
-    for (auto edges = ~same & 0xFFU; edges != 0; edges &= edges - 1) {
-      const auto at = i + static_cast<size_t>(std::countr_zero(edges));
-      fn(v[start], at - start);
-      start = at;
-    }
+    const auto edges = ~static_cast<unsigned>(_mm256_movemask_pd(
+                         _mm256_castsi256_pd(_mm256_cmpeq_epi64(a, b)))) &
+                       0xFU;
+    const auto perm = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(kPack.lanes[edges].data()));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(heads + count),
+                        _mm256_permutevar8x32_epi32(a, perm));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(rows + count),
+                        _mm256_permutevar8x32_epi32(at, perm));
+    count += static_cast<size_t>(std::popcount(edges));
+    at = _mm256_add_epi64(at, step);
   }
-  for (; i < n; ++i) {
+  for (; i < m; ++i) {
     if (v[i] != v[i - 1]) {
-      fn(v[start], i - start);
-      start = i;
+      heads[count] = v[i];
+      rows[count] = i;
+      ++count;
     }
   }
-  fn(v[start], n - start);
+  s.runs.resize(count);
+  s.rows.resize(count);
+  s.lengths.resize(count);
+  auto* lengths = s.lengths.data();
+  for (size_t r = 0; r + 1 < count; ++r) {
+    lengths[r] = rows[r + 1] - rows[r];
+  }
+  lengths[count - 1] = m - rows[count - 1];
 }
 
 std::string_view KindName(Kind kind) {
@@ -284,6 +264,59 @@ enum class Values : uint8_t {
   Best,
 };
 
+double VarintBytes(uint64_t v) noexcept {
+  return v < 0x80 ? 1 : (std::bit_width(v) + 6) / 7;
+}
+
+struct Basics {
+  uint64_t base = 0;
+  uint64_t g = 1;
+  uint64_t dg = 1;
+  uint64_t span = 0;
+  double scale = 1;
+  bool bins = false;
+  unsigned shift = 0;
+  uint64_t inverse = 1;
+  uint64_t limit = std::numeric_limits<uint64_t>::max();
+
+  void Divide(uint64_t divisor, bool deltas) noexcept {
+    g = divisor;
+    dg = deltas ? divisor : 1;
+    shift = static_cast<unsigned>(std::countr_zero(divisor));
+    const auto odd = divisor >> shift;
+    inverse = odd;
+    for (int i = 0; i < 5; ++i) {
+      inverse *= 2 - odd * inverse;
+    }
+    limit = std::numeric_limits<uint64_t>::max() / odd;
+  }
+
+  bool Divides(uint64_t x) const noexcept {
+    return (x & ((uint64_t{1} << shift) - 1)) == 0 &&
+           (x >> shift) * inverse <= limit;
+  }
+
+  uint64_t Exact(uint64_t x) const noexcept {
+    return g == 1 ? x : (x >> shift) * inverse;
+  }
+
+  uint64_t Scaled(int64_t v) const noexcept {
+    return Exact(static_cast<uint64_t>(v) - base);
+  }
+
+  uint64_t Delta(int64_t v, int64_t prev) const noexcept {
+    const auto d = static_cast<int64_t>(static_cast<uint64_t>(v) -
+                                        static_cast<uint64_t>(prev));
+    return ZigZag(dg == 1 ? d
+                          : static_cast<int64_t>(
+                              static_cast<uint64_t>(d >> shift) * inverse));
+  }
+
+  double ForHead() const noexcept {
+    return 1 + VarintBytes(base) + VarintBytes(g);
+  }
+};
+
 struct Plan {
   std::span<const Leaf> first;
   std::span<const Leaf> second;
@@ -293,6 +326,15 @@ struct Plan {
   uint8_t frame = 0;
   const AutoParams* params = nullptr;
   AutoScratch* scratch = nullptr;
+  const Basics* basics = nullptr;
+  std::span<const int64_t> runs;
+  std::span<const uint64_t> lengths;
+  std::span<const uint64_t> starts;
+  std::span<const int64_t> dict;
+  std::span<const uint32_t> ids;
+  std::span<const uint32_t> counts;
+  uint8_t first_width = kAnyWidth;
+  uint8_t second_width = kAnyWidth;
 };
 
 char PageLog(uint32_t page, uint64_t count) {
@@ -324,17 +366,18 @@ struct Block {
 };
 
 Leaf PutLatents(std::span<const uint64_t> latents, std::span<const Leaf> leaves,
-                bool sampled, uint32_t page, std::string& out) {
+                bool sampled, uint32_t page, std::string& out,
+                uint8_t width = kAnyWidth) {
   const auto encode = sampled ? EncodeLeafSampled : EncodeLeaf;
   if (leaves.size() == 1) {
-    encode(leaves[0], latents, out, page);
+    encode(leaves[0], latents, out, page, width);
     return leaves[0];
   }
   std::string best;
   auto chosen = leaves[0];
   for (const auto leaf : leaves) {
     std::string candidate;
-    encode(leaf, latents, candidate, page);
+    encode(leaf, latents, candidate, page, width);
     if (best.empty() || candidate.size() < best.size()) {
       best = std::move(candidate);
       chosen = leaf;
@@ -344,99 +387,48 @@ Leaf PutLatents(std::span<const uint64_t> latents, std::span<const Leaf> leaves,
   return chosen;
 }
 
-bool Divides(std::span<const int64_t> values, uint64_t base, uint64_t g) {
-  const auto shift = static_cast<unsigned>(std::countr_zero(g));
-  const auto odd = g >> shift;
-  auto inverse = odd;
-  for (int i = 0; i < 5; ++i) {
-    inverse *= 2 - odd * inverse;
-  }
-  const auto limit = std::numeric_limits<uint64_t>::max() / odd;
-  const auto mask = (uint64_t{1} << shift) - 1;
-  uint64_t low = 0;
-  uint64_t over = 0;
-  for (const auto v : values) {
-    const auto x = static_cast<uint64_t>(v) - base;
-    low |= x & mask;
-    over |= ((x >> shift) * inverse) > limit ? 1 : 0;
-  }
-  return (low | over) == 0;
-}
+struct Stage {
+  std::span<const Leaf> leaves;
+  bool sampled = false;
+  uint32_t page = 0;
+  uint8_t width = kAnyWidth;
+  ScratchVector<uint64_t>* latents = nullptr;
+};
 
-uint64_t ScaleOf(std::span<const int64_t> values, uint64_t base) {
-  constexpr size_t kHead = 64;
-  uint64_t gcd = 0;
-  size_t i = 0;
-  for (; i < values.size(); ++i) {
-    gcd = std::gcd(gcd, static_cast<uint64_t>(values[i]) - base);
-    if (gcd == 1) {
-      return 1;
+std::string PutFor(std::span<const int64_t> values, const Basics& b,
+                   const Stage& st, std::string& out) {
+  auto& latents = *st.latents;
+  latents.resize(values.size());
+  if (b.g == 1) {
+    for (size_t i = 0; i < values.size(); ++i) {
+      latents[i] = static_cast<uint64_t>(values[i]) - b.base;
     }
-    if (i >= kHead && gcd != 0) {
-      if (Divides(values.subspan(i + 1), base, gcd)) {
-        return gcd;
-      }
-      break;
-    }
-  }
-  for (; i < values.size(); ++i) {
-    gcd = std::gcd(gcd, static_cast<uint64_t>(values[i]) - base);
-    if (gcd == 1) {
-      break;
-    }
-  }
-  return std::max<uint64_t>(gcd, 1);
-}
-
-std::string PutFor(std::span<const int64_t> values,
-                   std::span<const Leaf> leaves, bool sampled, uint32_t page,
-                   std::string& out) {
-  const auto base = static_cast<uint64_t>(
-    values.empty() ? int64_t{0} : *absl::c_min_element(values));
-  const auto gcd = ScaleOf(values, base);
-  std::vector<uint64_t> latents(values.size());
-  for (size_t i = 0; i < values.size(); ++i) {
-    latents[i] = static_cast<uint64_t>(values[i]) - base;
-  }
-  if (gcd != 1) {
-    for (auto& latent : latents) {
-      latent /= gcd;
+  } else {
+    for (size_t i = 0; i < values.size(); ++i) {
+      latents[i] = b.Scaled(values[i]);
     }
   }
   out.push_back(static_cast<char>(Kind::For));
-  PutVarint(out, base);
-  PutVarint(out, gcd);
-  return std::string{LeafName(PutLatents(latents, leaves, sampled, page, out))};
+  PutVarint(out, b.base);
+  PutVarint(out, b.g);
+  return std::string{LeafName(
+    PutLatents(latents, st.leaves, st.sampled, st.page, out, st.width))};
 }
 
-std::string PutDelta(std::span<const int64_t> values,
-                     std::span<const Leaf> leaves, bool sampled, uint32_t page,
-                     std::string& out) {
+std::string PutDelta(std::span<const int64_t> values, const Basics& b,
+                     const Stage& st, std::string& out) {
   const auto n = values.size();
-  uint64_t gcd = 1;
-  if (n != 0) {
-    const auto [mn, mx] = std::ranges::minmax(values);
-    const auto base = static_cast<uint64_t>(mn);
-    if (static_cast<uint64_t>(mx) - base < kDeltaGcdSpan) {
-      gcd = ScaleOf(values, base);
-    }
-  }
-  std::vector<uint64_t> latents(n);
-  const auto step = [&](size_t i) {
-    return static_cast<int64_t>(static_cast<uint64_t>(values[i]) -
-                                static_cast<uint64_t>(values[i - 1]));
-  };
-  if (gcd == 1) {
-    for (size_t i = 1; i < n; ++i) {
-      latents[i] = ZigZag(step(i));
-    }
-  } else {
-    for (size_t i = 1; i < n; ++i) {
-      latents[i] = ZigZag(step(i) / static_cast<int64_t>(gcd));
-    }
+  const auto gcd = b.dg;
+  const auto page = st.page;
+  auto& latents = *st.latents;
+  latents.resize(n);
+  for (size_t i = 1; i < n; ++i) {
+    latents[i] = b.Delta(values[i], values[i - 1]);
   }
   if (n > 1) {
     latents[0] = latents[1];
+  } else if (n == 1) {
+    latents[0] = 0;
   }
   out.push_back(static_cast<char>(Kind::Delta));
   PutVarint(out, n == 0 ? 0
@@ -453,12 +445,13 @@ std::string PutDelta(std::span<const int64_t> values,
     }
     PutSteps(sums, out);
   }
-  return std::string{LeafName(PutLatents(latents, leaves, sampled, page, out))};
+  return std::string{
+    LeafName(PutLatents(latents, st.leaves, st.sampled, page, out, st.width))};
 }
 
-void FrameLatents(std::span<const int64_t> values, uint8_t log, uint64_t base,
-                  uint64_t gcd, std::vector<uint64_t>& bases,
-                  std::vector<uint64_t>& latents) {
+void FrameLatents(std::span<const int64_t> values, uint8_t log, const Basics& b,
+                  std::vector<uint64_t>& bases,
+                  ScratchVector<uint64_t>& latents) {
   const auto n = values.size();
   const size_t m = size_t{1} << log;
   bases.resize((n + m - 1) / m);
@@ -471,71 +464,53 @@ void FrameLatents(std::span<const int64_t> values, uint8_t log, uint64_t base,
       lo = std::min(lo, values[i]);
     }
     const auto from = static_cast<uint64_t>(lo);
-    if (gcd == 1) {
-      bases[f] = from - base;
-      for (auto i = begin; i < end; ++i) {
-        latents[i] = static_cast<uint64_t>(values[i]) - from;
-      }
-      continue;
-    }
-    bases[f] = (from - base) / gcd;
+    bases[f] = b.Exact(from - b.base);
     for (auto i = begin; i < end; ++i) {
-      latents[i] = (static_cast<uint64_t>(values[i]) - from) / gcd;
+      latents[i] = b.Exact(static_cast<uint64_t>(values[i]) - from);
     }
   }
 }
 
 std::string PutFrame(std::span<const int64_t> values, uint8_t log,
-                     std::span<const Leaf> leaves, bool sampled, uint32_t page,
-                     std::string& out) {
-  const auto base = static_cast<uint64_t>(
-    values.empty() ? int64_t{0} : *absl::c_min_element(values));
-  const auto gcd = ScaleOf(values, base);
+                     const Basics& b, const Stage& st, std::string& out) {
   std::vector<uint64_t> bases;
-  std::vector<uint64_t> latents;
-  FrameLatents(values, log, base, gcd, bases, latents);
+  auto& latents = *st.latents;
+  FrameLatents(values, log, b, bases, latents);
   out.push_back(static_cast<char>(Kind::Frame));
   out.push_back(static_cast<char>(log));
-  PutVarint(out, base);
-  PutVarint(out, gcd);
+  PutVarint(out, b.base);
+  PutVarint(out, b.g);
   EncodeLeaf(Leaf::Bitpack, bases, out, 0);
   return std::to_string(size_t{1} << log) + "." +
-         std::string{LeafName(PutLatents(latents, leaves, sampled, page, out))};
+         std::string{LeafName(
+           PutLatents(latents, st.leaves, st.sampled, st.page, out, st.width))};
 }
 
-std::string PutValues(std::span<const int64_t> values,
-                      std::span<const Leaf> leaves, Values mode, bool sampled,
-                      uint32_t page, std::string& out) {
+std::string PutValues(std::span<const int64_t> values, const Basics& b,
+                      Values mode, const Stage& st, std::string& out) {
   if (mode == Values::Delta) {
-    return "delta." + PutDelta(values, leaves, sampled, page, out);
+    return "delta." + PutDelta(values, b, st, out);
   }
-  std::string by_for;
-  auto part = PutFor(values, leaves, sampled, page, by_for);
-  if (mode == Values::Best) {
-    std::string by_delta;
-    auto delta_part = PutDelta(values, leaves, sampled, page, by_delta);
-    if (by_delta.size() < by_for.size()) {
-      out += by_delta;
-      return "delta." + delta_part;
-    }
-  }
-  out += by_for;
-  return part;
+  return PutFor(values, b, st, out);
 }
 
-void PutRle(std::span<const int64_t> values, const Plan& plan, Block& b) {
-  EncodeScratch local;
-  auto& scratch = plan.scratch != nullptr ? EncoderOf(*plan.scratch) : local;
-  auto& runs = scratch.runs;
-  auto& lengths = scratch.lengths;
-  runs.clear();
-  lengths.clear();
-  runs.reserve(values.size());
-  lengths.reserve(values.size());
-  ForEachRun(values, [&](int64_t v, size_t length) {
-    runs.push_back(v);
-    lengths.push_back(length - 1);
-  });
+Stage FirstStage(const Plan& plan, uint32_t page) {
+  return {plan.first, plan.sampled, page, plan.first_width,
+          &plan.scratch->latents};
+}
+
+Stage SecondStage(const Plan& plan, uint32_t page) {
+  return {plan.second, plan.sampled, page, plan.second_width,
+          &plan.scratch->latents};
+}
+
+void PutRle(const Plan& plan, Block& b) {
+  const auto runs = plan.runs;
+  auto& lengths = plan.scratch->aux;
+  lengths.resize(runs.size());
+  for (size_t r = 0; r < runs.size(); ++r) {
+    lengths[r] = plan.lengths[r] - 1;
+  }
   PutVarint(b.bytes, runs.size());
   const auto page = plan.page;
   const auto log = PageLog(page, runs.size());
@@ -548,87 +523,41 @@ void PutRle(std::span<const int64_t> values, const Plan& plan, Block& b) {
     }
     PutSteps(rows, b.bytes);
   }
-  b.parts.push_back(
-    PutValues(runs, plan.first, plan.values, plan.sampled, page, b.bytes));
-  b.parts.emplace_back(
-    LeafName(PutLatents(lengths, plan.second, plan.sampled, page, b.bytes)));
+  b.parts.push_back(PutValues(runs, *plan.basics, plan.values,
+                              FirstStage(plan, page), b.bytes));
+  b.parts.emplace_back(LeafName(PutLatents(lengths, plan.second, plan.sampled,
+                                           page, b.bytes, plan.second_width)));
 }
 
-void DictCodes(std::span<const int64_t> values, std::vector<int64_t>& dict,
-               std::vector<uint64_t>& codes, EncodeScratch* scratch) {
-  const auto n = values.size();
+void ExpandCodes(const Plan& plan, size_t n, std::span<const uint32_t> rank,
+                 ScratchVector<uint64_t>& codes) {
   codes.resize(n);
-  dict.clear();
-  if (n == 0) {
-    return;
-  }
-  const auto [lo, hi] = std::ranges::minmax(values);
-  const auto base = static_cast<uint64_t>(lo);
-  const auto span = static_cast<uint64_t>(hi) - base;
-  if (span < kDirectSpan * n) {
-    std::vector<uint64_t> present(span / 64 + 1, 0);
-    for (size_t i = 0; i < n; ++i) {
-      const auto at = static_cast<uint64_t>(values[i]) - base;
-      present[at >> 6] |= uint64_t{1} << (at & 63);
-    }
-    std::vector<uint32_t> prefix(present.size());
-    uint32_t total = 0;
-    for (size_t w = 0; w < present.size(); ++w) {
-      prefix[w] = total;
-      for (auto word = present[w]; word != 0; word &= word - 1) {
-        dict.push_back(static_cast<int64_t>(
-          base + w * 64 + static_cast<uint64_t>(std::countr_zero(word))));
-      }
-      total += static_cast<uint32_t>(std::popcount(present[w]));
-    }
-    for (size_t i = 0; i < n; ++i) {
-      const auto at = static_cast<uint64_t>(values[i]) - base;
-      codes[i] = prefix[at >> 6] +
-                 static_cast<uint64_t>(std::popcount(
-                   present[at >> 6] & ((uint64_t{1} << (at & 63)) - 1)));
-    }
-    return;
-  }
-  containers::FlatHashMap<int64_t, uint32_t> index;
-  for (size_t i = 0; i < n; ++i) {
-    if (i != 0 && values[i] == values[i - 1]) {
-      codes[i] = codes[i - 1];
-      continue;
-    }
-    const auto [it, fresh] =
-      index.try_emplace(values[i], static_cast<uint32_t>(dict.size()));
-    if (fresh) {
-      dict.push_back(values[i]);
-    }
-    codes[i] = it->second;
-  }
-  EncodeScratch local;
-  auto& sort = scratch != nullptr ? *scratch : local;
-  SortDict(dict, sort.remap, sort.items, sort.spare);
-  for (auto& code : codes) {
-    code = sort.remap[code];
+  for (size_t r = 0; r < plan.ids.size(); ++r) {
+    const auto id = rank.empty() ? plan.ids[r] : rank[plan.ids[r]];
+    std::fill_n(codes.data() + plan.starts[r], plan.lengths[r], uint64_t{id});
   }
 }
 
-EncodeScratch* ScratchOf(const Plan& plan) {
-  return plan.scratch != nullptr ? &EncoderOf(*plan.scratch) : nullptr;
+void DictDeltas(std::span<const int64_t> dict, ScratchVector<uint64_t>& out) {
+  out.resize(dict.empty() ? 0 : dict.size() - 1);
+  for (size_t i = 1; i < dict.size(); ++i) {
+    out[i - 1] =
+      static_cast<uint64_t>(dict[i]) - static_cast<uint64_t>(dict[i - 1]);
+  }
 }
 
 void PutDict(std::span<const int64_t> values, const Plan& plan, Block& b) {
-  std::vector<int64_t> dict;
-  std::vector<uint64_t> codes;
-  DictCodes(values, dict, codes, ScratchOf(plan));
-  std::vector<uint64_t> deltas(dict.empty() ? 0 : dict.size() - 1);
-  for (size_t i = 1; i < dict.size(); ++i) {
-    deltas[i - 1] =
-      static_cast<uint64_t>(dict[i]) - static_cast<uint64_t>(dict[i - 1]);
-  }
+  const auto dict = plan.dict;
+  auto& codes = plan.scratch->codes;
+  ExpandCodes(plan, values.size(), {}, codes);
+  auto& deltas = plan.scratch->latents;
+  DictDeltas(dict, deltas);
   PutVarint(b.bytes, dict.size());
   PutVarint(b.bytes, dict.empty() ? 0 : static_cast<uint64_t>(dict[0]));
-  b.parts.emplace_back(
-    LeafName(PutLatents(deltas, plan.first, plan.sampled, 0, b.bytes)));
-  b.parts.emplace_back(
-    LeafName(PutLatents(codes, plan.second, plan.sampled, plan.page, b.bytes)));
+  b.parts.emplace_back(LeafName(PutLatents(deltas, plan.first, plan.sampled, 0,
+                                           b.bytes, plan.first_width)));
+  b.parts.emplace_back(LeafName(PutLatents(
+    codes, plan.second, plan.sampled, plan.page, b.bytes, plan.second_width)));
 }
 
 void LocalCodes(std::span<const uint64_t> codes, size_t dict_size, uint8_t log,
@@ -664,18 +593,15 @@ void LocalCodes(std::span<const uint64_t> codes, size_t dict_size, uint8_t log,
 }
 
 void PutLocal(std::span<const int64_t> values, const Plan& plan, Block& b) {
-  std::vector<int64_t> dict;
-  std::vector<uint64_t> codes;
-  DictCodes(values, dict, codes, ScratchOf(plan));
-  std::vector<uint64_t> deltas(dict.empty() ? 0 : dict.size() - 1);
-  for (size_t i = 1; i < dict.size(); ++i) {
-    deltas[i - 1] =
-      static_cast<uint64_t>(dict[i]) - static_cast<uint64_t>(dict[i - 1]);
-  }
+  const auto dict = plan.dict;
+  auto& codes = plan.scratch->codes;
+  ExpandCodes(plan, values.size(), {}, codes);
+  auto& deltas = plan.scratch->latents;
+  DictDeltas(dict, deltas);
   PutVarint(b.bytes, dict.size());
   PutVarint(b.bytes, dict.empty() ? 0 : static_cast<uint64_t>(dict[0]));
-  b.parts.emplace_back(
-    LeafName(PutLatents(deltas, plan.first, plan.sampled, 0, b.bytes)));
+  b.parts.emplace_back(LeafName(PutLatents(deltas, plan.first, plan.sampled, 0,
+                                           b.bytes, plan.first_width)));
   const auto log = plan.frame == 0 ? kLocalLog : plan.frame;
   std::vector<uint64_t> lists;
   std::vector<uint64_t> starts;
@@ -687,8 +613,8 @@ void PutLocal(std::span<const int64_t> values, const Plan& plan, Block& b) {
   EncodeLeaf(Leaf::Bitpack, starts, b.bytes, 0);
   b.parts.emplace_back(
     std::to_string(size_t{1} << log) + "." +
-    std::string{LeafName(
-      PutLatents(local, plan.second, plan.sampled, plan.page, b.bytes))});
+    std::string{LeafName(PutLatents(local, plan.second, plan.sampled, plan.page,
+                                    b.bytes, plan.second_width))});
 }
 
 int64_t FloorDiv(int64_t v, int64_t m) noexcept {
@@ -731,55 +657,40 @@ void PutSplit(std::span<const int64_t> values, const Plan& plan, Block& b) {
   }
 }
 
-void FreqDict(std::span<const int64_t> values, std::vector<int64_t>& dict,
-              std::vector<uint64_t>& codes, EncodeScratch* scratch) {
-  DictCodes(values, dict, codes, scratch);
-  std::vector<uint32_t> count(dict.size(), 0);
-  for (const auto c : codes) {
-    ++count[c];
-  }
+void PutDictFreq(std::span<const int64_t> values, const Plan& plan, Block& b) {
   std::vector<uint32_t> order;
-  EncodeScratch local;
-  auto& sort = scratch != nullptr ? *scratch : local;
-  OrderByCount(count, order, sort.items, sort.spare);
-  std::vector<uint32_t> rank(dict.size());
-  std::vector<int64_t> ranked(dict.size());
+  std::vector<SortItem> items;
+  std::vector<SortItem> spare;
+  OrderByCount(plan.counts, order, items, spare);
+  std::vector<uint32_t> rank(plan.dict.size());
+  std::vector<int64_t> dict(plan.dict.size());
   for (uint32_t r = 0; r < order.size(); ++r) {
     rank[order[r]] = r;
-    ranked[r] = dict[order[r]];
+    dict[r] = plan.dict[order[r]];
   }
-  dict = std::move(ranked);
-  for (auto& c : codes) {
-    c = rank[c];
-  }
-}
-
-void PutDictFreq(std::span<const int64_t> values, const Plan& plan, Block& b) {
-  std::vector<int64_t> dict;
-  std::vector<uint64_t> codes;
-  FreqDict(values, dict, codes, ScratchOf(plan));
+  auto& codes = plan.scratch->codes;
+  ExpandCodes(plan, values.size(), rank, codes);
   const auto base = dict.empty() ? 0 : *absl::c_min_element(dict);
-  std::vector<uint64_t> latents(dict.size());
+  auto& latents = plan.scratch->latents;
+  latents.resize(dict.size());
   for (size_t i = 0; i < dict.size(); ++i) {
     latents[i] = static_cast<uint64_t>(dict[i]) - static_cast<uint64_t>(base);
   }
   PutVarint(b.bytes, dict.size());
   PutVarint(b.bytes, static_cast<uint64_t>(base));
-  b.parts.emplace_back(
-    LeafName(PutLatents(latents, plan.first, plan.sampled, 0, b.bytes)));
-  b.parts.emplace_back(
-    LeafName(PutLatents(codes, plan.second, plan.sampled, plan.page, b.bytes)));
+  b.parts.emplace_back(LeafName(PutLatents(latents, plan.first, plan.sampled, 0,
+                                           b.bytes, plan.first_width)));
+  b.parts.emplace_back(LeafName(PutLatents(
+    codes, plan.second, plan.sampled, plan.page, b.bytes, plan.second_width)));
 }
 
 void PutLookback(std::span<const int64_t> values, const Plan& plan, Block& b) {
   const auto n = values.size();
   const auto page = plan.page;
   const auto log = PageLog(page, n);
-  EncodeScratch local;
-  auto& scratch = plan.scratch != nullptr ? EncoderOf(*plan.scratch) : local;
-  auto& recent = scratch.recent;
-  recent.Reset(RecentBits(n, kRecentBits));
-  auto& distances = scratch.distances;
+  Previous previous;
+  previous.Reset(plan.ids, plan.dict.size());
+  auto& distances = plan.scratch->codes;
   distances.resize(n);
   std::vector<int64_t> literals;
   std::vector<uint64_t> counts(log == 0 ? 0 : PageCount(n, page) - 1);
@@ -791,34 +702,32 @@ void PutLookback(std::span<const int64_t> values, const Plan& plan, Block& b) {
       ++counts[i >> shift];
     }
   };
-  uint64_t at = 0;
-  ForEachRun(values, [&](int64_t v, size_t length) {
-    const auto end = at + length - 1;
-    const auto last = recent.Swap(v, static_cast<uint32_t>(end));
+  for (size_t r = 0; r < plan.runs.size(); ++r) {
+    const auto at = plan.starts[r];
+    const auto end = at + plan.lengths[r] - 1;
+    const auto prev = previous.Swap(r, static_cast<uint32_t>(end));
     const auto start = log == 0 ? 0 : at >> shift << shift;
-    if (last != Recent::kMissing && last >= start && at - last <= kWindow) {
-      distances[at] = at - last;
+    if (prev != UINT32_MAX && prev >= start && at - prev <= kWindow) {
+      distances[at] = at - prev;
     } else {
       literal(at);
     }
-    std::fill(distances.begin() + static_cast<ptrdiff_t>(at + 1),
-              distances.begin() + static_cast<ptrdiff_t>(end + 1), 1);
+    std::fill(distances.data() + at + 1, distances.data() + end + 1, 1);
     if (log != 0) {
       for (auto i = ((at >> shift) + 1) << shift; i <= end; i += page) {
         literal(i);
       }
     }
-    at = end + 1;
-  });
+  }
   PutVarint(b.bytes, literals.size());
   b.bytes.push_back(log);
   if (log != 0) {
     PutSteps(counts, b.bytes);
   }
-  b.parts.emplace_back(
-    LeafName(PutLatents(distances, plan.first, plan.sampled, page, b.bytes)));
-  b.parts.push_back(
-    PutValues(literals, plan.second, plan.values, plan.sampled, page, b.bytes));
+  b.parts.emplace_back(LeafName(PutLatents(distances, plan.first, plan.sampled,
+                                           page, b.bytes, plan.first_width)));
+  b.parts.push_back(PutValues(literals, *plan.basics, plan.values,
+                              SecondStage(plan, page), b.bytes));
 }
 
 void EncodeBlock(Kind kind, std::span<const int64_t> values, const Plan& plan,
@@ -830,15 +739,15 @@ void EncodeBlock(Kind kind, std::span<const int64_t> values, const Plan& plan,
   switch (kind) {
     case Kind::For:
       b.parts.push_back(
-        PutFor(values, plan.first, plan.sampled, plan.page, b.bytes));
+        PutFor(values, *plan.basics, FirstStage(plan, plan.page), b.bytes));
       break;
     case Kind::Delta:
       b.parts.push_back(
-        PutDelta(values, plan.first, plan.sampled, plan.page, b.bytes));
+        PutDelta(values, *plan.basics, FirstStage(plan, plan.page), b.bytes));
       break;
     case Kind::Rle:
       b.bytes.push_back(static_cast<char>(kind));
-      PutRle(values, plan, b);
+      PutRle(plan, b);
       break;
     case Kind::Dict:
       b.bytes.push_back(static_cast<char>(kind));
@@ -853,9 +762,9 @@ void EncodeBlock(Kind kind, std::span<const int64_t> values, const Plan& plan,
       PutDictFreq(values, plan, b);
       break;
     case Kind::Frame:
-      b.parts.push_back(PutFrame(values,
-                                 plan.frame == 0 ? kFrameLog : plan.frame,
-                                 plan.first, plan.sampled, plan.page, b.bytes));
+      b.parts.push_back(
+        PutFrame(values, plan.frame == 0 ? kFrameLog : plan.frame, *plan.basics,
+                 FirstStage(plan, plan.page), b.bytes));
       break;
     case Kind::Local:
       b.bytes.push_back(static_cast<char>(kind));
@@ -886,7 +795,11 @@ constexpr size_t kRunsPerRow = 16;
 constexpr double kDictRow = 0.13;
 constexpr double kLookbackRow = 0.87;
 constexpr size_t kMini = 1024;
+constexpr size_t kLanes = 4;
 constexpr double kDictExact = 65536;
+constexpr double kHashedDict = 4096;
+constexpr size_t kRunShare = 19;
+constexpr size_t kRunShareOf = 20;
 constexpr unsigned kBitmapBits = 17;
 constexpr uint32_t kQuadPage = 1024;
 constexpr double kHufPageBytes = 3.5;
@@ -905,14 +818,7 @@ constexpr double kPatchHeadBits = 2 * 24 * 8;
 constexpr double kPatchHeadBytes = 4;
 constexpr double kPrefixRow = 0.3;
 constexpr double kResolveRow = 1.0;
-constexpr double kTrialGap = 0.1;
-constexpr size_t kEstimateChunks = 8;
-constexpr size_t kEstimateChunk = 2048;
 constexpr double kLookbackHeads = 0.95;
-
-double VarintBytes(uint64_t v) noexcept {
-  return v < 0x80 ? 1 : (std::bit_width(v) + 6) / 7;
-}
 
 double Pages(double count, uint32_t page) noexcept {
   return page == 0 || count <= page ? 0 : std::ceil(count / page);
@@ -953,6 +859,7 @@ struct LeafPick {
   double bytes = 0;
   double ns = 0;
   double access = 0;
+  uint8_t width = kAnyWidth;
 };
 
 double LeafNs(const Stream& s, Leaf leaf, uint32_t page) {
@@ -1019,142 +926,45 @@ LeafPick BestLeaf(const Stream& s, const Weights& w, bool direct) {
     const auto access = LatentAccess(s, leaf, w.page, direct);
     if (w.Cost(bytes, ns, access) < cost) {
       cost = w.Cost(bytes, ns, access);
-      best = {leaf, bytes, ns, access};
+      best = {leaf, bytes, ns, access,
+              leaf == Leaf::Patched ? static_cast<uint8_t>(s.patched_width)
+                                    : kAnyWidth};
     }
   }
   return best;
 }
 
-constexpr unsigned kBuckets = 252;
 constexpr size_t kMaxMinis = 32;
 constexpr double kInf = std::numeric_limits<double>::infinity();
 constexpr uint64_t kNoValue = std::numeric_limits<uint64_t>::max();
+constexpr unsigned kSlots = 4 * 65;
 
-unsigned BucketOf(uint64_t x) noexcept {
-  if (x < 4) {
-    return static_cast<unsigned>(x);
-  }
-  const auto w = static_cast<unsigned>(std::bit_width(x));
-  return 4 + (w - 3) * 4 + static_cast<unsigned>((x >> (w - 3)) & 3);
-}
-
-uint64_t BucketLower(unsigned b) noexcept {
-  return b < 4 ? b : uint64_t{4 + ((b - 4) & 3)} << ((b - 4) / 4);
-}
-
-class Buckets {
- public:
-  void Reset() noexcept { _counts.fill(0); }
-
-  void Put(uint64_t x, uint64_t k) noexcept {
-    if (k == 0) {
-      return;
-    }
-    const auto b = BucketOf(x);
-    auto& count = _counts[b];
-    if (count == 0) {
-      _shapes[b] = kOne;
-      _a[b] = x;
-      _firsts[b] = static_cast<uint32_t>(k);
-      count = static_cast<uint32_t>(k);
-      return;
-    }
-    count += static_cast<uint32_t>(k);
-    if (x == _a[b]) {
-      _firsts[b] += static_cast<uint32_t>(k);
-      return;
-    }
-    const auto shape = _shapes[b];
-    if (shape == kRange) {
-      _a[b] = std::min(_a[b], x);
-      _b[b] = std::max(_b[b], x);
-      return;
-    }
-    if (shape == kOne) {
-      _shapes[b] = kTwo;
-      _b[b] = x;
-      return;
-    }
-    if (x != _b[b]) {
-      const auto lo = std::min({_a[b], _b[b], x});
-      const auto hi = std::max({_a[b], _b[b], x});
-      _shapes[b] = kRange;
-      _a[b] = lo;
-      _b[b] = hi;
-    }
-  }
-
-  void Cover(unsigned b, uint64_t lower, uint64_t upper, uint64_t k) noexcept {
-    if (k == 0) {
-      return;
-    }
-    auto& count = _counts[b];
-    if (count != 0) {
-      lower = std::min(lower, _a[b]);
-      upper = std::max(upper, _shapes[b] == kOne ? _a[b] : _b[b]);
-    }
-    _shapes[b] = kRange;
-    _a[b] = lower;
-    _b[b] = upper;
-    count += static_cast<uint32_t>(k);
-  }
-
-  void Merge(const Buckets& other) noexcept {
-    for (unsigned b = 0; b < kBuckets; ++b) {
-      const auto count = other._counts[b];
-      if (count == 0) {
-        continue;
-      }
-      switch (other._shapes[b]) {
-        case kOne:
-          Put(other._a[b], count);
-          break;
-        case kTwo:
-          Put(other._a[b], other._firsts[b]);
-          Put(other._b[b], count - other._firsts[b]);
-          break;
-        default:
-          Cover(b, other._a[b], other._b[b], count);
-      }
-    }
-  }
-
-  template<typename Fn>
-  void Each(Fn&& fn) const {
-    for (unsigned b = 0; b < kBuckets; ++b) {
-      const auto count = _counts[b];
-      if (count == 0) {
-        continue;
-      }
-      if (_shapes[b] == kOne) {
-        fn(_a[b], _a[b], count);
-      } else if (_shapes[b] == kTwo) {
-        const auto second = count - _firsts[b];
-        if (_a[b] < _b[b]) {
-          fn(_a[b], _a[b], _firsts[b]);
-          fn(_b[b], _b[b], second);
-        } else {
-          fn(_b[b], _b[b], second);
-          fn(_a[b], _a[b], _firsts[b]);
-        }
-      } else {
-        fn(_a[b], _b[b], count);
-      }
-    }
-  }
-
- private:
-  static constexpr uint8_t kOne = 1;
-  static constexpr uint8_t kTwo = 2;
-  static constexpr uint8_t kRange = 3;
-
-  std::array<uint32_t, kBuckets> _counts{};
-  std::array<uint32_t, kBuckets> _firsts{};
-  std::array<uint8_t, kBuckets> _shapes{};
-  std::array<uint64_t, kBuckets> _a{};
-  std::array<uint64_t, kBuckets> _b{};
-};
 using Histogram = std::array<uint64_t, 65>;
+
+template<bool kFine>
+IRS_FORCE_INLINE unsigned SlotOf(uint64_t x) noexcept {
+  const auto w = static_cast<unsigned>(std::bit_width(x));
+  if constexpr (kFine) {
+    const auto top = x << (std::countl_zero(x) & 63);
+    return 4 * w + static_cast<unsigned>(top >> 61 & 3);
+  } else {
+    return 4 * w;
+  }
+}
+
+uint64_t SlotLower(unsigned s) noexcept {
+  const auto w = s / 4;
+  const uint64_t sub = s % 4;
+  if (w < 3) {
+    return w == 0 ? 0 : w == 1 ? 1 : 2 + (sub >> 1);
+  }
+  return (4 + sub) << (w - 3);
+}
+
+uint64_t SlotUpper(unsigned s) noexcept {
+  const auto w = s / 4;
+  return w < 3 ? SlotLower(s) : SlotLower(s) + ((uint64_t{1} << (w - 3)) - 1);
+}
 
 constexpr size_t kMostBins = 256;
 constexpr double kBinBits = 48;
@@ -1226,14 +1036,82 @@ BinsEstimate PriceBins(std::span<BinRange> bins, double count, double scale) {
   return e;
 }
 
-BinsEstimate BucketBins(const Buckets& buckets, double count, double scale) {
-  BinRanges bins;
-  size_t k = 0;
-  buckets.Each([&](uint64_t lower, uint64_t upper, uint32_t items) {
-    bins[k++] = {lower, upper, static_cast<double>(items)};
-  });
-  return PriceBins({bins.data(), k}, count, scale);
-}
+class Dist {
+ public:
+  void Reset() noexcept { _slots.fill(0); }
+
+  template<bool kFine>
+  IRS_FORCE_INLINE void Put(uint64_t x, uint64_t k = 1) noexcept {
+    _slots[SlotOf<kFine>(x)] += static_cast<uint32_t>(k);
+  }
+
+  IRS_FORCE_INLINE void Put(uint64_t x, uint64_t k, bool fine) noexcept {
+    if (fine) {
+      Put<true>(x, k);
+    } else {
+      Put<false>(x, k);
+    }
+  }
+
+  void Merge(const Dist& other) noexcept {
+    for (unsigned s = 0; s < kSlots; ++s) {
+      _slots[s] += other._slots[s];
+    }
+  }
+
+  void Uniform(uint64_t top, uint64_t k, bool fine) noexcept {
+    if (k == 0) {
+      return;
+    }
+    const auto share = static_cast<double>(k) / (static_cast<double>(top) + 1);
+    const auto top_width = static_cast<unsigned>(std::bit_width(top));
+    const auto step = fine ? 1U : 4U;
+    auto left = k;
+    for (auto s = fine ? SlotOf<true>(top) : SlotOf<false>(top);
+         s >= 4 && left != 0; s -= step) {
+      const auto w = s / 4;
+      const auto lower = fine ? SlotLower(s) : uint64_t{1} << (w - 1);
+      if (fine && SlotOf<true>(lower) != s) {
+        continue;
+      }
+      const auto upper =
+        std::min(top, fine ? SlotUpper(s) : (uint64_t{1} << (w - 1)) * 2 - 1);
+      auto part = std::min<uint64_t>(
+        left, static_cast<uint64_t>(std::llround(
+                share * (static_cast<double>(upper - lower) + 1))));
+      if (top_width - w >= 6) {
+        part = left;
+      }
+      _slots[s] += static_cast<uint32_t>(part);
+      left -= part;
+    }
+    _slots[0] += static_cast<uint32_t>(left);
+  }
+
+  Histogram Widths() const noexcept {
+    Histogram h{};
+    for (unsigned s = 0; s < kSlots; ++s) {
+      h[s / 4] += _slots[s];
+    }
+    return h;
+  }
+
+  BinsEstimate Bins(uint64_t lo, uint64_t hi, double count,
+                    double scale) const {
+    BinRanges bins;
+    size_t k = 0;
+    for (unsigned s = 0; s < kSlots; ++s) {
+      if (_slots[s] != 0) {
+        bins[k++] = {std::max(lo, SlotLower(s)), std::min(hi, SlotUpper(s)),
+                     static_cast<double>(_slots[s])};
+      }
+    }
+    return PriceBins({bins.data(), k}, count, scale);
+  }
+
+ private:
+  std::array<uint32_t, kSlots> _slots{};
+};
 
 void FitPatched(const Histogram& hist, Stream& s) {
   unsigned top = 64;
@@ -1326,94 +1204,49 @@ Stream Trivial(double count) {
   return s;
 }
 
-struct Stat {
-  Histogram hist{};
-  Buckets buckets;
+struct Tally {
+  Dist dist;
+  uint64_t count = 0;
   uint64_t lo = kNoValue;
   uint64_t hi = 0;
-  uint64_t count = 0;
 
   void Reset() noexcept {
-    hist.fill(0);
-    buckets.Reset();
+    dist.Reset();
+    count = 0;
     lo = kNoValue;
     hi = 0;
-    count = 0;
   }
 
-  void Add(uint64_t x, bool bins, uint64_t k = 1) noexcept {
+  IRS_FORCE_INLINE void Add(uint64_t x, bool fine, uint64_t k = 1) noexcept {
     lo = std::min(lo, x);
     hi = std::max(hi, x);
     count += k;
-    hist[std::bit_width(x)] += k;
-    if (bins) {
-      buckets.Put(x, k);
-    }
+    dist.Put(x, k, fine);
   }
 
-  void Merge(const Stat& other, bool bins) noexcept {
+  template<bool kFine>
+  IRS_FORCE_INLINE void Add(uint64_t x, uint64_t k = 1) noexcept {
+    lo = std::min(lo, x);
+    hi = std::max(hi, x);
+    count += k;
+    dist.Put<kFine>(x, k);
+  }
+
+  void Merge(const Tally& other) noexcept {
+    dist.Merge(other.dist);
+    count += other.count;
     lo = std::min(lo, other.lo);
     hi = std::max(hi, other.hi);
-    count += other.count;
-    for (size_t w = 0; w < hist.size(); ++w) {
-      hist[w] += other.hist[w];
-    }
-    if (bins) {
-      buckets.Merge(other.buckets);
-    }
   }
 
-  void Uniform(uint64_t top, uint64_t k, bool bins) noexcept {
+  void Uniform(uint64_t top, uint64_t k, bool fine) noexcept {
     if (k == 0) {
       return;
     }
     lo = 0;
     hi = std::max(hi, top);
     count += k;
-    const auto share = static_cast<double>(k) / (static_cast<double>(top) + 1);
-    const auto top_width = static_cast<unsigned>(std::bit_width(top));
-    auto left = k;
-    for (auto w = top_width; w > 0 && left != 0; --w) {
-      const auto from = uint64_t{1} << (w - 1);
-      const auto to = w == 64 ? top : std::min(top, (uint64_t{1} << w) - 1);
-      auto part = std::min<uint64_t>(
-        left, static_cast<uint64_t>(
-                std::llround(share * (static_cast<double>(to - from) + 1))));
-      if (top_width - w >= 6) {
-        part = left;
-      }
-      hist[w] += part;
-      if (bins) {
-        Spread(from, to, part);
-      }
-      left -= part;
-    }
-    hist[0] += left;
-    if (bins) {
-      buckets.Cover(0, 0, 0, left);
-    }
-  }
-
- private:
-  void Spread(uint64_t from, uint64_t to, uint64_t items) noexcept {
-    const auto first = BucketOf(from);
-    const auto last = BucketOf(to);
-    const auto width = static_cast<double>(to - from) + 1;
-    auto left = items;
-    for (auto b = first; b <= last && left != 0; ++b) {
-      const auto lower = std::max(from, BucketLower(b));
-      const auto upper =
-        b + 1 < kBuckets ? std::min(to, BucketLower(b + 1) - 1) : to;
-      const auto part =
-        b == last
-          ? left
-          : std::min<uint64_t>(
-              left, static_cast<uint64_t>(std::llround(
-                      static_cast<double>(items) *
-                      (static_cast<double>(upper - lower) + 1) / width)));
-      buckets.Cover(b, lower, upper, part);
-      left -= part;
-    }
+    dist.Uniform(top, k, fine);
   }
 };
 
@@ -1446,28 +1279,51 @@ BinsEstimate ValueBins(size_t distinct, Value value, Count count,
   return PriceBins({bins.data(), k}, static_cast<double>(total), scale);
 }
 
-Stream StreamOf(const Stat& st, double bp, double width, bool bins,
-                double scale) {
-  if (st.count == 0) {
+Stream ExactStream(std::span<const uint64_t> lows,
+                   std::span<const uint64_t> highs, const Dist& dist,
+                   uint64_t count, bool bins) {
+  if (count == 0) {
     return Trivial(0);
   }
   Stream s;
-  s.count = static_cast<double>(st.count);
+  s.count = static_cast<double>(count);
+  s.bp = static_cast<double>(BitpackSize(lows, highs, count));
+  double bits = 0;
+  for (size_t k = 0; k < lows.size(); ++k) {
+    bits += static_cast<double>(std::min<uint64_t>(kMini, count - k * kMini)) *
+            std::bit_width(highs[k] - lows[k]);
+  }
+  s.width = bits / s.count;
+  FitPatchedMinis(dist.Widths(), s.count, lows, highs, count, s);
+  s.bins = bins ? dist.Bins(*absl::c_min_element(lows),
+                            *absl::c_max_element(highs), s.count, 1)
+                : BinsEstimate{kInf, kInf, 0};
+  return s;
+}
+
+Stream StreamOf(const Tally& t, double bp, double width, bool bins,
+                double scale) {
+  if (t.count == 0) {
+    return Trivial(0);
+  }
+  Stream s;
+  s.count = static_cast<double>(t.count);
   s.bp = bp;
   s.width = width;
-  FitPatched(st.hist, s);
-  s.bins =
-    bins ? BucketBins(st.buckets, s.count, scale) : BinsEstimate{kInf, kInf, 0};
+  FitPatched(t.dist.Widths(), s);
+  s.bins = bins ? t.dist.Bins(t.lo, t.hi, s.count, scale)
+                : BinsEstimate{kInf, kInf, 0};
   return s;
 }
 
 class Acc {
  public:
   void Reset(bool bins, double scale) noexcept {
-    _stat.Reset();
+    _dist.Reset();
     _scale = scale;
     _bins = bins;
-    _minis = 0;
+    _lows.clear();
+    _highs.clear();
     _fill = 0;
     _count = 0;
     _lo = kNoValue;
@@ -1475,49 +1331,59 @@ class Acc {
     _bits = 0;
   }
 
-  void Add(uint64_t x) noexcept {
+  IRS_FORCE_INLINE void Add(uint64_t x) {
     _lo = std::min(_lo, x);
     _hi = std::max(_hi, x);
-    ++_stat.hist[std::bit_width(x)];
-    if (_bins) {
-      _stat.buckets.Put(x, 1);
-    }
+    _dist.Put(x, 1, _bins);
     if (++_fill == kMini) {
       Close();
     }
   }
 
-  void Repeat(uint64_t x, uint64_t k) noexcept {
-    if (k == 0) {
-      return;
+  template<bool kFine>
+  void Fill(std::span<const uint64_t> xs) {
+    std::array<Dist, kLanes> lanes;
+    const auto n = xs.size();
+    for (size_t begin = 0; begin < n; begin += kMini) {
+      const auto end = std::min(n, begin + kMini);
+      auto lo = kNoValue;
+      uint64_t hi = 0;
+      for (auto i = begin; i < end; ++i) {
+        lo = std::min(lo, xs[i]);
+        hi = std::max(hi, xs[i]);
+      }
+      auto i = begin;
+      for (; i + kLanes <= end; i += kLanes) {
+        for (size_t l = 0; l < kLanes; ++l) {
+          lanes[l].Put<kFine>(xs[i + l]);
+        }
+      }
+      for (; i < end; ++i) {
+        lanes[0].Put<kFine>(xs[i]);
+      }
+      _lows.push_back(lo);
+      _highs.push_back(hi);
+      _bits += static_cast<double>(end - begin) * std::bit_width(hi - lo);
+      _count += end - begin;
     }
-    _stat.hist[std::bit_width(x)] += k;
-    if (_bins) {
-      _stat.buckets.Put(x, k);
+    for (const auto& lane : lanes) {
+      _dist.Merge(lane);
     }
-    Cover(x, x, k);
   }
 
-  void Uniform(uint64_t top, uint64_t k) noexcept {
+  const Dist& dist() const noexcept { return _dist; }
+
+  void Repeat(uint64_t x, uint64_t k) {
     if (k == 0) {
       return;
     }
-    _stat.Uniform(top, k, _bins);
-    Cover(0, top, k);
+    _dist.Put(x, k, _bins);
+    Cover(x, x, k);
   }
 
   uint64_t Count() const noexcept { return _count + _fill; }
 
-  bool Constant() const noexcept {
-    for (size_t m = 0; m < _minis; ++m) {
-      if (_lows[m] != _highs[m] || _lows[m] != _lows[0]) {
-        return false;
-      }
-    }
-    return _minis != 0 && (_fill == 0 || (_lo == _hi && _lo == _lows[0]));
-  }
-
-  Stream Finish() noexcept {
+  Stream Finish() {
     if (_fill != 0) {
       Close();
     }
@@ -1526,22 +1392,19 @@ class Acc {
     }
     Stream s;
     s.count = static_cast<double>(_count);
-    s.bp = static_cast<double>(
-      BitpackSize({_lows.data(), _minis}, {_highs.data(), _minis}, _count));
+    s.bp = static_cast<double>(BitpackSize(_lows, _highs, _count));
     s.width = _bits / s.count;
-    FitPatchedMinis(_stat.hist, s.count, {_lows.data(), _minis},
-                    {_highs.data(), _minis}, _count, s);
-    s.bins = _bins ? BucketBins(_stat.buckets, s.count, _scale)
+    FitPatchedMinis(_dist.Widths(), s.count, _lows, _highs, _count, s);
+    s.bins = _bins ? _dist.Bins(*absl::c_min_element(_lows),
+                                *absl::c_max_element(_highs), s.count, _scale)
                    : BinsEstimate{kInf, kInf, 0};
     return s;
   }
 
   double Scale() const noexcept { return _scale; }
 
-  const Histogram& Hist() const noexcept { return _stat.hist; }
-
  private:
-  void Cover(uint64_t lo, uint64_t hi, uint64_t k) noexcept {
+  void Cover(uint64_t lo, uint64_t hi, uint64_t k) {
     for (;;) {
       const auto take = std::min<uint64_t>(k, kMini - _fill);
       _lo = std::min(_lo, lo);
@@ -1557,15 +1420,9 @@ class Acc {
     }
   }
 
-  void Close() noexcept {
-    if (_minis < kMaxMinis) {
-      _lows[_minis] = _lo;
-      _highs[_minis] = _hi;
-      ++_minis;
-    } else {
-      _lows[_minis - 1] = std::min(_lows[_minis - 1], _lo);
-      _highs[_minis - 1] = std::max(_highs[_minis - 1], _hi);
-    }
+  void Close() {
+    _lows.push_back(_lo);
+    _highs.push_back(_hi);
     _bits += static_cast<double>(_fill) * std::bit_width(_hi - _lo);
     _count += _fill;
     _fill = 0;
@@ -1573,11 +1430,10 @@ class Acc {
     _hi = 0;
   }
 
-  Stat _stat;
+  Dist _dist;
   double _scale = 1;
-  std::array<uint64_t, kMaxMinis> _lows{};
-  std::array<uint64_t, kMaxMinis> _highs{};
-  size_t _minis = 0;
+  std::vector<uint64_t> _lows;
+  std::vector<uint64_t> _highs;
   uint64_t _fill = 0;
   uint64_t _count = 0;
   uint64_t _lo = kNoValue;
@@ -1639,6 +1495,8 @@ struct Candidate {
   uint8_t frame = 0;
   AutoEstimate est;
   double cost = std::numeric_limits<double>::infinity();
+  uint8_t first_width = kAnyWidth;
+  uint8_t second_width = kAnyWidth;
 };
 
 using Candidates = std::vector<Candidate>;
@@ -1665,79 +1523,88 @@ double DistinctEstimate(std::span<const int64_t> values, AutoScratch& s) {
   return -m * std::log(static_cast<double>(total - ones) / m);
 }
 
-struct Facts {
-  uint64_t base = 0;
-  uint64_t span = 0;
-  uint64_t g = 1;
-  double bp = 0;
-  double width = 0;
-  double delta_bp = 0;
-  double delta_width = 0;
-  bool linear = false;
-};
+constexpr size_t kGroup = size_t{1} << kFrameLogs.front();
+constexpr size_t kFrameEvery = 4;
+constexpr size_t kSplitMinRows = 8192;
 
-struct Shape {
-  size_t chunk = 0;
-  size_t stride = 0;
-  size_t rows = 0;
-  const Facts* facts = nullptr;
+struct FrameShape {
+  std::vector<uint64_t> froms;
+  std::vector<uint64_t> tops;
+  Dist dist;
+  uint64_t sampled = 0;
+  uint64_t base_lo = kNoValue;
+  uint64_t base_hi = 0;
 
-  uint64_t Real(size_t at) const noexcept {
-    return chunk == 0 ? at : at / kEstimateChunk * stride + at % kEstimateChunk;
-  }
-
-  size_t Start(size_t at) const noexcept {
-    return chunk == 0 ? 0 : at - at % kEstimateChunk;
+  void Reset(size_t minis) {
+    froms.clear();
+    tops.assign(minis, 0);
+    dist.Reset();
+    sampled = 0;
+    base_lo = kNoValue;
+    base_hi = 0;
   }
 };
 
-struct Basics {
-  uint64_t base = 0;
-  uint64_t g = 1;
-  uint64_t dg = 1;
-  uint64_t span = 0;
-  double scale = 1;
-  bool bins = false;
-  unsigned shift = 0;
-  uint64_t inverse = 1;
+struct ValueStream {
+  std::vector<uint64_t> lows;
+  std::vector<uint64_t> highs;
+  std::vector<int64_t> delta_lows;
+  std::vector<int64_t> delta_highs;
+  Dist values;
+  Dist deltas;
+  uint64_t first_delta = 0;
 
-  void Divide(uint64_t divisor, bool deltas) noexcept {
-    g = divisor;
-    dg = deltas ? divisor : 1;
-    shift = static_cast<unsigned>(std::countr_zero(divisor));
-    const auto odd = divisor >> shift;
-    inverse = odd;
-    for (int i = 0; i < 5; ++i) {
-      inverse *= 2 - odd * inverse;
-    }
+  void Reset(size_t minis) {
+    lows.resize(minis);
+    highs.resize(minis);
+    delta_lows.resize(minis);
+    delta_highs.resize(minis);
+    values.Reset();
+    deltas.Reset();
+    first_delta = 0;
   }
+};
 
-  uint64_t Exact(uint64_t x) const noexcept {
-    return g == 1 ? x : (x >> shift) * inverse;
-  }
-
-  uint64_t Scaled(int64_t v) const noexcept {
-    return Exact(static_cast<uint64_t>(v) - base);
-  }
-
-  uint64_t Delta(int64_t v, int64_t prev) const noexcept {
-    const auto d = static_cast<int64_t>(static_cast<uint64_t>(v) -
-                                        static_cast<uint64_t>(prev));
-    return ZigZag(dg == 1 ? d
-                          : static_cast<int64_t>(
-                              static_cast<uint64_t>(d >> shift) * inverse));
-  }
-
-  double ForHead() const noexcept {
-    return 1 + VarintBytes(base) + VarintBytes(g);
-  }
+struct SplitShape {
+  size_t index = 0;
+  Basics times;
+  int64_t day_base = 0;
+  Acc day_heads;
+  Acc day_head_deltas;
+  Acc day_lengths;
+  uint64_t day_runs = 0;
+  int64_t day = 0;
+  int64_t last_day = 0;
+  uint64_t day_start = 0;
+  uint64_t last_time = 0;
+  ValueStream time;
 };
 
 }  // namespace
 
 struct AutoProfile {
-  Acc fo;
-  Acc de;
+  const int64_t* data = nullptr;
+  size_t size = 0;
+  Basics b;
+  ValueStream values;
+  std::array<FrameShape, kFrameLogs.size()> frames;
+  std::array<SplitShape, kSplitModuli.size()> splits;
+  size_t split_count = 0;
+  size_t run_count = 0;
+  bool runs_ready = false;
+  bool ids_ready = false;
+  size_t dict_size = 0;
+  double estimate = -1;
+  ScratchVector<uint64_t> run_values;
+  ScratchVector<uint64_t> run_deltas;
+  ScratchVector<uint64_t> run_lengths;
+  ScratchVector<int64_t> group_lows;
+  ScratchVector<int64_t> group_highs;
+  ScratchVector<int64_t> mini_delta_lows;
+  ScratchVector<int64_t> mini_delta_highs;
+  std::vector<uint64_t> zeros;
+  std::vector<uint64_t> delta_lows;
+  std::vector<uint64_t> delta_highs;
   Acc heads;
   Acc head_deltas;
   Acc lengths;
@@ -1749,14 +1616,12 @@ struct AutoProfile {
   std::vector<uint32_t> run_counts;
   std::vector<uint32_t> order;
   std::vector<uint32_t> remap;
-  std::array<std::vector<uint32_t>, 3> stamps;
   std::array<std::vector<uint32_t>, 3> distinct;
-  std::vector<uint32_t> last;
-  std::array<Stat, 5> dist;
-  std::array<Stat, 5> lit_fo;
-  std::array<Stat, 5> lit_de;
-  std::array<std::array<uint64_t, kMaxMinis>, 5> dist_max;
-  std::array<Stat, 4> lit_inner;
+  Previous previous;
+  std::array<Tally, 5> dist;
+  std::array<Tally, 5> lit_fo;
+  std::array<std::vector<uint64_t>, 5> dist_max;
+  std::array<Tally, 4> lit_inner;
   std::array<uint64_t, 4> ones;
   std::vector<uint64_t> lows;
   std::vector<uint64_t> highs;
@@ -1781,51 +1646,460 @@ AutoProfile& ProfileOf(AutoScratch& s) {
   return *s.profile;
 }
 
-EncodeScratch& EncoderOf(AutoScratch& s) { return ProfileOf(s).encode; }
+uint64_t GcdOf(std::span<const int64_t> w) {
+  const auto first = w[0];
+  uint64_t gcd = 0;
+  Basics probe;
+  for (size_t i = 1; i < w.size() && gcd != 1; ++i) {
+    const auto v = w[i];
+    const auto d = v >= first
+                     ? static_cast<uint64_t>(v) - static_cast<uint64_t>(first)
+                     : static_cast<uint64_t>(first) - static_cast<uint64_t>(v);
+    if (d != 0 && (gcd == 0 || !probe.Divides(d))) {
+      gcd = std::gcd(gcd, d);
+      probe.Divide(gcd, false);
+    }
+  }
+  return std::max<uint64_t>(gcd, 1);
+}
 
-void ScanRuns(std::span<const int64_t> w, size_t chunk, const Basics& b,
-              AutoProfile& p, AutoScratch& s) {
-  auto& runs = s.runs;
-  auto& lengths = s.lengths;
-  auto& starts = s.rows;
-  runs.clear();
-  lengths.clear();
-  starts.clear();
-  bool any = false;
-  int64_t last = 0;
-  const auto emit = [&](int64_t v, size_t start, size_t n) {
-    p.lengths.Add(n - 1);
-    p.heads.Add(b.Scaled(v));
-    if (any) {
-      p.head_deltas.Add(b.Delta(v, last));
-    }
-    any = true;
-    last = v;
-    runs.push_back(v);
-    lengths.push_back(n);
-    starts.push_back(start);
-  };
-  for (size_t c0 = 0; c0 < w.size(); c0 += chunk) {
-    const auto c1 = std::min(w.size(), c0 + chunk);
-    auto prev = w[c0];
-    p.fo.Add(b.Scaled(prev));
-    auto start = c0;
-    for (auto i = c0 + 1; i < c1; ++i) {
-      const auto v = w[i];
-      p.fo.Add(b.Scaled(v));
-      p.de.Add(b.Delta(v, prev));
-      if (v != prev) {
-        emit(prev, start, i - start);
-        start = i;
+IRS_FORCE_INLINE __m256i MinI64(__m256i a, __m256i b) noexcept {
+  return _mm256_blendv_epi8(a, b, _mm256_cmpgt_epi64(a, b));
+}
+
+IRS_FORCE_INLINE __m256i MaxI64(__m256i a, __m256i b) noexcept {
+  return _mm256_blendv_epi8(a, b, _mm256_cmpgt_epi64(b, a));
+}
+
+IRS_FORCE_INLINE int64_t LowestOf(__m256i x) noexcept {
+  alignas(32) std::array<int64_t, 4> t;
+  _mm256_store_si256(reinterpret_cast<__m256i*>(t.data()), x);
+  return std::min({t[0], t[1], t[2], t[3]});
+}
+
+IRS_FORCE_INLINE int64_t HighestOf(__m256i x) noexcept {
+  alignas(32) std::array<int64_t, 4> t;
+  _mm256_store_si256(reinterpret_cast<__m256i*>(t.data()), x);
+  return std::max({t[0], t[1], t[2], t[3]});
+}
+
+size_t Sweep(std::span<const int64_t> w, AutoProfile& p) {
+  const auto m = w.size();
+  const auto* v = w.data();
+  auto& glo = p.group_lows;
+  auto& ghi = p.group_highs;
+  auto& dlo = p.mini_delta_lows;
+  auto& dhi = p.mini_delta_highs;
+  glo.resize((m + kGroup - 1) / kGroup);
+  ghi.resize(glo.size());
+  dlo.resize((m + kMini - 1) / kMini);
+  dhi.resize(dlo.size());
+  size_t same = 0;
+  for (size_t k = 0; k < dlo.size(); ++k) {
+    const auto begin = k * kMini;
+    const auto end = std::min(m, begin + kMini);
+    auto dl = _mm256_set1_epi64x(std::numeric_limits<int64_t>::max());
+    auto dh = _mm256_set1_epi64x(std::numeric_limits<int64_t>::min());
+    auto sdl = std::numeric_limits<int64_t>::max();
+    auto sdh = std::numeric_limits<int64_t>::min();
+    for (auto g0 = begin; g0 < end; g0 += kGroup) {
+      const auto g1 = std::min(end, g0 + kGroup);
+      if (g1 - g0 == kGroup && g0 != 0) {
+        auto lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + g0));
+        auto hi = lo;
+        for (auto i = g0; i < g1; i += 4) {
+          const auto x =
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + i));
+          const auto y =
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + i - 1));
+          lo = MinI64(lo, x);
+          hi = MaxI64(hi, x);
+          const auto d = _mm256_sub_epi64(x, y);
+          dl = MinI64(dl, d);
+          dh = MaxI64(dh, d);
+          same += static_cast<size_t>(
+            std::popcount(static_cast<unsigned>(_mm256_movemask_pd(
+              _mm256_castsi256_pd(_mm256_cmpeq_epi64(x, y))))));
+        }
+        glo[g0 / kGroup] = LowestOf(lo);
+        ghi[g0 / kGroup] = HighestOf(hi);
+        continue;
       }
-      prev = v;
+      auto lo = v[g0];
+      auto hi = v[g0];
+      for (auto i = g0; i < g1; ++i) {
+        lo = std::min(lo, v[i]);
+        hi = std::max(hi, v[i]);
+        if (i != 0) {
+          const auto d = static_cast<int64_t>(static_cast<uint64_t>(v[i]) -
+                                              static_cast<uint64_t>(v[i - 1]));
+          sdl = std::min(sdl, d);
+          sdh = std::max(sdh, d);
+          same += v[i] == v[i - 1] ? 1 : 0;
+        }
+      }
+      glo[g0 / kGroup] = lo;
+      ghi[g0 / kGroup] = hi;
     }
-    emit(prev, start, c1 - start);
+    dlo[k] = std::min(LowestOf(dl), sdl);
+    dhi[k] = std::max(HighestOf(dh), sdh);
+  }
+  return m == 0 ? 0 : m - same;
+}
+
+constexpr size_t kFrameIndex = static_cast<size_t>(
+  std::find(kFrameLogs.begin(), kFrameLogs.end(), kFrameLog) -
+  kFrameLogs.begin());
+
+template<bool kFine, bool kSample>
+void FrameMini(std::span<const int64_t> w, size_t begin, size_t end,
+               size_t mini, const Basics& b, std::span<const uint64_t> glo,
+               std::span<const uint64_t> ghi, AutoProfile& p) {
+  const auto groups = (end - begin + kGroup - 1) / kGroup;
+  for (size_t k = 0; k < kFrameLogs.size(); ++k) {
+    auto& f = p.frames[k];
+    const auto per = (size_t{1} << kFrameLogs[k]) / kGroup;
+    for (size_t g0 = 0; g0 < groups; g0 += per) {
+      const auto g1 = std::min(groups, g0 + per);
+      auto from = glo[g0];
+      auto to = ghi[g0];
+      for (auto g = g0 + 1; g < g1; ++g) {
+        from = std::min(from, glo[g]);
+        to = std::max(to, ghi[g]);
+      }
+      f.froms.push_back(from);
+      f.base_lo = std::min(f.base_lo, from);
+      f.base_hi = std::max(f.base_hi, from);
+      f.tops[mini] = std::max(f.tops[mini], to - from);
+      if (!kSample || k != kFrameIndex) {
+        continue;
+      }
+      const auto stop = std::min(end, begin + g1 * kGroup);
+      for (auto i = begin + g0 * kGroup; i < stop; i += kFrameEvery) {
+        const auto weight = std::min(kFrameEvery, stop - i);
+        f.dist.template Put<kFine>(b.Scaled(w[i]) - from, weight);
+        f.sampled += weight;
+      }
+    }
   }
 }
 
-size_t BuildIds(const Basics& b, size_t m, AutoScratch& s, AutoProfile& p,
-                bool& sorted) {
+void EmitDay(SplitShape& sp, uint64_t end) {
+  sp.day_heads.Add(static_cast<uint64_t>(sp.day - sp.day_base));
+  if (sp.day_runs != 0) {
+    sp.day_head_deltas.Add(ZigZag(sp.day - sp.last_day));
+  }
+  sp.day_lengths.Add(end - sp.day_start - 1);
+  sp.last_day = sp.day;
+  ++sp.day_runs;
+}
+
+template<int64_t M, bool kFine>
+void SplitMini(std::span<const int64_t> w, size_t begin, size_t end,
+               size_t mini, SplitShape& sp) {
+  auto& t = sp.time;
+  auto lo = kNoValue;
+  uint64_t hi = 0;
+  auto dlo = std::numeric_limits<int64_t>::max();
+  auto dhi = std::numeric_limits<int64_t>::min();
+  for (auto i = begin; i < end; ++i) {
+    const auto v = w[i];
+    const auto q = FloorDiv(v, M);
+    const auto r = static_cast<uint64_t>(v) -
+                   static_cast<uint64_t>(q) * static_cast<uint64_t>(M);
+    if (i == 0) {
+      sp.day = q;
+      sp.day_start = 0;
+    } else if (q != sp.day) {
+      EmitDay(sp, i);
+      sp.day = q;
+      sp.day_start = i;
+    }
+    const auto x = sp.times.Exact(r);
+    lo = std::min(lo, x);
+    hi = std::max(hi, x);
+    t.values.template Put<kFine>(x);
+    if (i != 0) {
+      const auto d = static_cast<int64_t>(r - sp.last_time);
+      dlo = std::min(dlo, d);
+      dhi = std::max(dhi, d);
+      const auto z = sp.times.Delta(static_cast<int64_t>(r),
+                                    static_cast<int64_t>(sp.last_time));
+      t.deltas.template Put<kFine>(z);
+      if (i == 1) {
+        t.first_delta = z;
+      }
+    }
+    sp.last_time = r;
+  }
+  t.lows[mini] = lo;
+  t.highs[mini] = hi;
+  t.delta_lows[mini] = dlo;
+  t.delta_highs[mini] = dhi;
+}
+
+template<bool kFine>
+void SplitMiniAt(SplitShape& sp, std::span<const int64_t> w, size_t begin,
+                 size_t end, size_t mini) {
+  static_assert(kSplitModuli.size() == 4);
+  switch (sp.index) {
+    case 0:
+      return SplitMini<kSplitModuli[0], kFine>(w, begin, end, mini, sp);
+    case 1:
+      return SplitMini<kSplitModuli[1], kFine>(w, begin, end, mini, sp);
+    case 2:
+      return SplitMini<kSplitModuli[2], kFine>(w, begin, end, mini, sp);
+    default:
+      return SplitMini<kSplitModuli[3], kFine>(w, begin, end, mini, sp);
+  }
+}
+
+template<bool kFine>
+void RunStats(const Basics& b, size_t m, const AutoScratch& s, AutoProfile& p,
+              FrameShape* frame) {
+  const auto n = s.runs.size();
+  const auto* heads = s.runs.data();
+  const auto* lengths = s.lengths.data();
+  auto& xs = p.run_values;
+  auto& ds = p.run_deltas;
+  auto& ls = p.run_lengths;
+  xs.resize(n);
+  ds.resize(n == 0 ? 0 : n - 1);
+  ls.resize(n);
+  if (b.g == 1) {
+    for (size_t r = 0; r < n; ++r) {
+      xs[r] = static_cast<uint64_t>(heads[r]) - b.base;
+    }
+  } else {
+    for (size_t r = 0; r < n; ++r) {
+      xs[r] =
+        ((static_cast<uint64_t>(heads[r]) - b.base) >> b.shift) * b.inverse;
+    }
+  }
+  if (b.dg == 1) {
+    for (size_t r = 1; r < n; ++r) {
+      ds[r - 1] = ZigZag(static_cast<int64_t>(
+        static_cast<uint64_t>(heads[r]) - static_cast<uint64_t>(heads[r - 1])));
+    }
+  } else {
+    for (size_t r = 1; r < n; ++r) {
+      ds[r - 1] = b.Delta(heads[r], heads[r - 1]);
+    }
+  }
+  for (size_t r = 0; r < n; ++r) {
+    ls[r] = lengths[r] - 1;
+  }
+  p.heads.Reset(b.bins, 1);
+  p.heads.Fill<kFine>(xs);
+  p.head_deltas.Reset(b.bins, 1);
+  p.head_deltas.Fill<kFine>(ds);
+  p.lengths.Reset(b.bins, 1);
+  p.lengths.Fill<kFine>(ls);
+  auto& vs = p.values;
+  std::array<Dist, kLanes> lanes;
+  size_t r = 0;
+  for (; r + kLanes <= n; r += kLanes) {
+    for (size_t l = 0; l < kLanes; ++l) {
+      lanes[l].Put<kFine>(xs[r + l], lengths[r + l]);
+    }
+  }
+  for (; r < n; ++r) {
+    lanes[0].Put<kFine>(xs[r], lengths[r]);
+  }
+  for (const auto& lane : lanes) {
+    vs.values.Merge(lane);
+  }
+  vs.deltas.Merge(p.head_deltas.dist());
+  vs.deltas.Put<kFine>(0, m - n);
+  if (frame == nullptr) {
+    return;
+  }
+  const auto* rows = s.rows.data();
+  const auto* froms = frame->froms.data();
+  for (auto& lane : lanes) {
+    lane.Reset();
+  }
+  for (r = 0; r + kLanes <= n; r += kLanes) {
+    for (size_t l = 0; l < kLanes; ++l) {
+      lanes[l].Put<kFine>(xs[r + l] - froms[rows[r + l] >> kFrameLog],
+                          lengths[r + l]);
+    }
+  }
+  for (; r < n; ++r) {
+    lanes[0].Put<kFine>(xs[r] - froms[rows[r] >> kFrameLog], lengths[r]);
+  }
+  for (const auto& lane : lanes) {
+    frame->dist.Merge(lane);
+  }
+  frame->sampled = m;
+}
+
+template<bool kFine, bool kTally>
+void Scan(std::span<const int64_t> w, AutoScratch& s, AutoProfile& p) {
+  const auto& b = p.b;
+  const auto m = w.size();
+  const auto minis = (m + kMini - 1) / kMini;
+  auto& vs = p.values;
+  vs.Reset(minis);
+  const bool frames = m >= 4 * (size_t{1} << kFrameLogs.back());
+  if (frames) {
+    for (auto& f : p.frames) {
+      f.Reset(minis);
+    }
+  }
+  for (size_t j = 0; j < p.split_count; ++j) {
+    auto& sp = p.splits[j];
+    sp.time.Reset(minis);
+    sp.day_heads.Reset(b.bins, 1);
+    sp.day_head_deltas.Reset(b.bins, 1);
+    sp.day_lengths.Reset(b.bins, 1);
+    sp.day_runs = 0;
+  }
+  std::array<uint64_t, kMini / kGroup> glo;
+  std::array<uint64_t, kMini / kGroup> ghi;
+  [[maybe_unused]] std::array<Dist, kLanes> value_lanes;
+  [[maybe_unused]] std::array<Dist, kLanes> delta_lanes;
+  if (m > 1) {
+    vs.first_delta = b.Delta(w[1], w[0]);
+  }
+  const auto values = [&]<bool kScaled>(size_t from,
+                                        size_t to) IRS_FORCE_INLINE {
+    for (auto i = from; i < to; ++i) {
+      const auto raw = static_cast<uint64_t>(w[i]) - b.base;
+      value_lanes[i % kLanes].template Put<kFine>(
+        kScaled ? (raw >> b.shift) * b.inverse : raw);
+    }
+  };
+  const auto deltas = [&]<bool kScaled>(size_t from,
+                                        size_t to) IRS_FORCE_INLINE {
+    for (auto i = from; i < to; ++i) {
+      const auto d = static_cast<int64_t>(static_cast<uint64_t>(w[i]) -
+                                          static_cast<uint64_t>(w[i - 1]));
+      const auto q = kScaled
+                       ? static_cast<int64_t>(
+                           static_cast<uint64_t>(d >> b.shift) * b.inverse)
+                       : d;
+      delta_lanes[i % kLanes].template Put<kFine>(ZigZag(q));
+    }
+  };
+  const bool scaled = b.g != 1;
+  const bool delta_scaled = b.dg != 1;
+  for (size_t k = 0; k < minis; ++k) {
+    const auto begin = k * kMini;
+    const auto end = std::min(m, begin + kMini);
+    const auto groups = (end - begin + kGroup - 1) / kGroup;
+    const auto* raw_lows = p.group_lows.data() + begin / kGroup;
+    const auto* raw_highs = p.group_highs.data() + begin / kGroup;
+    auto lo = kNoValue;
+    uint64_t hi = 0;
+    for (size_t j = 0; j < groups; ++j) {
+      glo[j] = b.Scaled(raw_lows[j]);
+      ghi[j] = b.Scaled(raw_highs[j]);
+      lo = std::min(lo, glo[j]);
+      hi = std::max(hi, ghi[j]);
+    }
+    vs.lows[k] = lo;
+    vs.highs[k] = hi;
+    vs.delta_lows[k] = p.mini_delta_lows[k];
+    vs.delta_highs[k] = p.mini_delta_highs[k];
+    if constexpr (kTally) {
+      const auto first = std::max<size_t>(begin, 1);
+      if (scaled) {
+        values.template operator()<true>(begin, end);
+      } else {
+        values.template operator()<false>(begin, end);
+      }
+      if (delta_scaled) {
+        deltas.template operator()<true>(first, end);
+      } else {
+        deltas.template operator()<false>(first, end);
+      }
+    }
+    if (frames) {
+      FrameMini<kFine, kTally>(w, begin, end, k, b, glo, ghi, p);
+    }
+    for (size_t j = 0; j < p.split_count; ++j) {
+      SplitMiniAt<kFine>(p.splits[j], w, begin, end, k);
+    }
+  }
+  if (m != 0) {
+    for (size_t j = 0; j < p.split_count; ++j) {
+      EmitDay(p.splits[j], m);
+    }
+  }
+  if constexpr (kTally) {
+    for (size_t lane = 0; lane < kLanes; ++lane) {
+      vs.values.Merge(value_lanes[lane]);
+      vs.deltas.Merge(delta_lanes[lane]);
+    }
+  } else {
+    RunStats<kFine>(b, m, s, p, frames ? &p.frames[kFrameIndex] : nullptr);
+  }
+  if (m > 1) {
+    vs.deltas.template Put<kFine>(vs.first_delta);
+  }
+}
+
+void EnsureRuns(AutoScratch& s, AutoProfile& p) {
+  if (!p.runs_ready) {
+    FindRuns({p.data, p.size}, s);
+    p.runs_ready = true;
+  }
+}
+
+std::span<const int64_t> Heads(const AutoScratch& s, const AutoProfile& p) {
+  return p.runs_ready ? std::span<const int64_t>{s.runs}
+                      : std::span<const int64_t>{p.data, p.size};
+}
+
+void Profile(std::span<const int64_t> w, const AutoParams& params,
+             AutoScratch& s, AutoProfile& p) {
+  const auto m = w.size();
+  auto& b = p.b;
+  b = Basics{};
+  b.bins = !params.plain && !params.direct;
+  p.data = w.data();
+  p.size = m;
+  p.ids_ready = false;
+  p.runs_ready = false;
+  p.estimate = -1;
+  p.run_count = Sweep(w, p);
+  const bool tally = p.run_count * kRunShareOf >= m * kRunShare;
+  if (!tally) {
+    EnsureRuns(s, p);
+  }
+  if (m != 0) {
+    const auto lo = *absl::c_min_element(p.group_lows);
+    const auto hi = *absl::c_max_element(p.group_highs);
+    b.base = static_cast<uint64_t>(lo);
+    b.span = static_cast<uint64_t>(hi) - b.base;
+    b.Divide(GcdOf(Heads(s, p)), b.span < kDeltaGcdSpan);
+  }
+  p.split_count = 0;
+  if (params.split && m >= kSplitMinRows) {
+    for (size_t k = 0; k < kSplitModuli.size(); ++k) {
+      const auto day = static_cast<uint64_t>(kSplitModuli[k]);
+      if (b.span < 2 * day || b.span / day > m) {
+        continue;
+      }
+      auto& sp = p.splits[p.split_count++];
+      sp.index = k;
+      sp.times = Basics{};
+      sp.times.bins = b.bins;
+      const auto tg = std::gcd(b.g, day);
+      sp.times.Divide(b.base % tg == 0 ? tg : 1, true);
+      sp.day_base = FloorDiv(static_cast<int64_t>(b.base), kSplitModuli[k]);
+    }
+  }
+  if (b.bins) {
+    tally ? Scan<true, true>(w, s, p) : Scan<true, false>(w, s, p);
+  } else {
+    tally ? Scan<false, true>(w, s, p) : Scan<false, false>(w, s, p);
+  }
+}
+
+size_t BuildIds(const Basics& b, size_t m, double estimate, AutoScratch& s,
+                AutoProfile& p, bool& sorted) {
   const auto& heads = s.runs;
   auto& dict = s.dict;
   auto& ids = p.ids;
@@ -1858,17 +2132,34 @@ size_t BuildIds(const Basics& b, size_t m, AutoScratch& s, AutoProfile& p,
     sorted = true;
     return dict.size();
   }
-  auto& index = p.index;
-  index.clear();
-  for (size_t r = 0; r < heads.size(); ++r) {
-    const auto [it, fresh] =
-      index.try_emplace(heads[r], static_cast<uint32_t>(dict.size()));
-    if (fresh) {
-      dict.push_back(heads[r]);
+  if (estimate <= kHashedDict) {
+    auto& index = p.index;
+    index.clear();
+    for (size_t r = 0; r < heads.size(); ++r) {
+      const auto [it, fresh] =
+        index.try_emplace(heads[r], static_cast<uint32_t>(dict.size()));
+      if (fresh) {
+        dict.push_back(heads[r]);
+      }
+      ids[r] = it->second;
     }
-    ids[r] = it->second;
+    sorted = false;
+    return dict.size();
   }
-  sorted = false;
+  auto& items = p.encode.items;
+  items.resize(heads.size());
+  for (size_t r = 0; r < heads.size(); ++r) {
+    items[r] = {static_cast<uint64_t>(heads[r]) - b.base,
+                static_cast<uint32_t>(r)};
+  }
+  const auto* order = SortItems(items, p.encode.spare, 0, b.span);
+  for (size_t k = 0; k < heads.size(); ++k) {
+    if (k == 0 || order[k].key != order[k - 1].key) {
+      dict.push_back(static_cast<int64_t>(b.base + order[k].key));
+    }
+    ids[order[k].id] = static_cast<uint32_t>(dict.size() - 1);
+  }
+  sorted = true;
   return dict.size();
 }
 
@@ -1885,38 +2176,41 @@ void EstimateLocal(size_t m, const Basics& b, const AutoParams& params,
   const auto& dict = s.dict;
   const auto d = dict.size();
   const auto n = static_cast<double>(m);
-  for (size_t k = 0; k < kLocalLogs.size(); ++k) {
-    p.stamps[k].assign(d, UINT32_MAX);
-    p.distinct[k].assign((m >> kLocalLogs[k]) + 1, 0);
-  }
-  for (size_t r = 0; r < p.ids.size(); ++r) {
-    const auto id = p.ids[r];
-    const auto first = s.rows[r];
-    const auto last = first + s.lengths[r] - 1;
-    for (size_t k = 0; k < kLocalLogs.size(); ++k) {
-      auto& stamp = p.stamps[k][id];
-      auto& distinct = p.distinct[k];
-      for (auto f = first >> kLocalLogs[k]; f <= last >> kLocalLogs[k]; ++f) {
-        if (stamp != f) {
-          stamp = static_cast<uint32_t>(f);
-          ++distinct[f];
-        }
-      }
-    }
-  }
   const auto dd = static_cast<double>(d);
+  const auto minis = (m + kMini - 1) / kMini;
   for (size_t k = 0; k < kLocalLogs.size(); ++k) {
     const auto log = kLocalLogs[k];
     const auto size = size_t{1} << log;
     const auto frames = (m + size - 1) / size;
     uint64_t lists = 0;
-    p.aux.Reset(b.bins, b.scale);
+    std::array<uint64_t, (size_t{1} << kLocalLogs.back()) + 1> rows_by{};
+    auto& tops = p.highs;
+    tops.assign(minis, 0);
     for (size_t f = 0; f < frames; ++f) {
       const auto distinct = std::max<uint64_t>(p.distinct[k][f], 1);
       lists += distinct;
-      p.aux.Uniform(distinct - 1, std::min(size, m - f * size));
+      rows_by[distinct] += std::min(size, m - f * size);
+      auto& top = tops[(f * size) / kMini];
+      top = std::max(top, distinct - 1);
     }
-    const auto latents = p.aux.Finish();
+    Tally uniform;
+    for (size_t distinct = 1; distinct < rows_by.size(); ++distinct) {
+      uniform.Uniform(distinct - 1, rows_by[distinct], b.bins);
+    }
+    p.zeros.assign(minis, 0);
+    Stream latents;
+    latents.count = n;
+    latents.bp = static_cast<double>(BitpackSize(p.zeros, tops, m));
+    double bits = 0;
+    for (size_t j = 0; j < minis; ++j) {
+      bits += static_cast<double>(std::min(kMini, m - j * kMini)) *
+              std::bit_width(tops[j]);
+    }
+    latents.width = bits / n;
+    FitPatchedMinis(uniform.dist.Widths(), n, p.zeros, tops, m, latents);
+    latents.bins = b.bins
+                     ? uniform.dist.Bins(uniform.lo, uniform.hi, n, b.scale)
+                     : BinsEstimate{kInf, kInf, 0};
     const auto side = 1 + VarintBytes(lists) + 1 +
                       FlatBitpack(lists, d == 0 ? 0 : d - 1) + 1 +
                       FlatBitpack(frames, lists);
@@ -1934,13 +2228,15 @@ void EstimateLocal(size_t m, const Basics& b, const AutoParams& params,
                                dl.bytes + side + cl.bytes,
                              dl.ns + kDeltaRow * dd + cl.ns + kLocalRow * n +
                                kBpLatent * static_cast<double>(lists),
-                             cl.access + dl.access + 2 * kBpDirect}});
+                             cl.access + dl.access + 2 * kBpDirect},
+                     .first_width = dl.width,
+                     .second_width = cl.width});
     }
   }
 }
 
-void EstimateDict(size_t m, const Basics& b, const AutoParams& params,
-                  AutoScratch& s, AutoProfile& p, Candidates& out) {
+LeafPick EstimateDict(size_t m, const Basics& b, const AutoParams& params,
+                      AutoScratch& s, AutoProfile& p, Candidates& out) {
   const auto n = static_cast<double>(m);
   const auto& dict = s.dict;
   const auto d = dict.size();
@@ -1953,15 +2249,67 @@ void EstimateDict(size_t m, const Basics& b, const AutoParams& params,
               static_cast<uint64_t>(dict[i - 1]));
   }
   const auto dict_stream = p.aux.Finish();
-  p.codes.Reset(b.bins, b.scale);
-  for (size_t r = 0; r < ids.size(); ++r) {
-    p.codes.Repeat(ids[r], lengths[r]);
+  const auto minis = (m + kMini - 1) / kMini;
+  auto& order = p.order;
+  OrderByCount(counts, order, p.encode.items, p.encode.spare);
+  auto& frank = p.remap;
+  frank.resize(d);
+  for (uint32_t r = 0; r < d; ++r) {
+    frank[order[r]] = r;
   }
-  auto codes = p.codes.Finish();
+  Dist code_dist;
+  Dist rank_dist;
+  for (uint32_t i = 0; i < d; ++i) {
+    code_dist.Put<false>(i, counts[i]);
+    rank_dist.Put<false>(i, counts[order[i]]);
+  }
+  auto& rank_tops = p.highs;
+  rank_tops.assign(minis, 0);
+  uint64_t top = 0;
+  size_t current = 0;
+  for (size_t r = 0; r < ids.size(); ++r) {
+    const uint64_t rank = frank[ids[r]];
+    const auto first = s.rows[r] / kMini;
+    const auto last = (s.rows[r] + lengths[r] - 1) / kMini;
+    if (first != current) {
+      rank_tops[current] = std::max(rank_tops[current], top);
+      current = first;
+      top = 0;
+    }
+    top = std::max(top, rank);
+    if (last != first) {
+      rank_tops[current] = std::max(rank_tops[current], top);
+      for (auto k = first + 1; k <= last; ++k) {
+        rank_tops[k] = std::max(rank_tops[k], rank);
+      }
+      current = last;
+    }
+  }
+  rank_tops[current] = std::max(rank_tops[current], top);
+  auto& code_lows = p.froms;
+  auto& code_highs = p.lows;
+  code_lows.resize(minis);
+  code_highs.resize(minis);
+  const auto rank_of = [&](uint64_t latent) {
+    const auto v = static_cast<int64_t>(b.base + latent * b.g);
+    return static_cast<uint64_t>(absl::c_lower_bound(dict, v) - dict.begin());
+  };
+  for (size_t k = 0; k < minis; ++k) {
+    code_lows[k] = rank_of(p.values.lows[k]);
+    code_highs[k] = rank_of(p.values.highs[k]);
+  }
+  auto codes = ExactStream(code_lows, code_highs, code_dist, m, false);
   if (b.bins) {
     codes.bins = ValueBins(
       d, [](size_t i) { return i; }, [&](size_t i) { return counts[i]; }, m,
       b.scale);
+  }
+  p.zeros.assign(minis, 0);
+  auto fcodes = ExactStream(p.zeros, rank_tops, rank_dist, m, false);
+  if (b.bins) {
+    fcodes.bins = ValueBins(
+      d, [](size_t i) { return i; }, [&](size_t i) { return counts[order[i]]; },
+      m, b.scale);
   }
   const auto dd = static_cast<double>(d);
   const Weights flat{params.lambda, params.mu, 0, params.direct, params.plain};
@@ -1978,24 +2326,9 @@ void EstimateDict(size_t m, const Basics& b, const AutoParams& params,
                              VarintBytes(static_cast<uint64_t>(dict[0])) +
                              dl.bytes + cl.bytes,
                            dl.ns + kDeltaRow * dd + cl.ns + kDictRow * n,
-                           cl.access + dl.access + kDeltaRow * dd / kTouched}});
-  }
-  auto& order = p.order;
-  OrderByCount(counts, order, p.encode.items, p.encode.spare);
-  auto& frank = p.remap;
-  frank.resize(d);
-  for (uint32_t r = 0; r < d; ++r) {
-    frank[order[r]] = r;
-  }
-  p.codes.Reset(b.bins, b.scale);
-  for (size_t r = 0; r < ids.size(); ++r) {
-    p.codes.Repeat(frank[ids[r]], lengths[r]);
-  }
-  auto fcodes = p.codes.Finish();
-  if (b.bins) {
-    fcodes.bins = ValueBins(
-      d, [](size_t i) { return i; }, [&](size_t i) { return counts[order[i]]; },
-      m, b.scale);
+                           cl.access + dl.access + kDeltaRow * dd / kTouched},
+                   .first_width = dl.width,
+                   .second_width = cl.width});
   }
   p.aux.Reset(b.bins, b.scale);
   for (uint32_t r = 0; r < d; ++r) {
@@ -2008,125 +2341,161 @@ void EstimateDict(size_t m, const Basics& b, const AutoParams& params,
     const Weights w{params.lambda, params.mu, page, params.direct,
                     params.plain};
     const auto cl = BestLeaf(fcodes, w, true);
-    out.push_back(
-      {.kind = Kind::DictFreq,
-       .first = fl.leaf,
-       .second = cl.leaf,
-       .page = page,
-       .est = {1 + VarintBytes(d) +
-                 VarintBytes(static_cast<uint64_t>(dict[0])) + fl.bytes +
-                 cl.bytes,
-               fl.ns + cl.ns + kDictRow * n, cl.access + fl.access}});
+    out.push_back({.kind = Kind::DictFreq,
+                   .first = fl.leaf,
+                   .second = cl.leaf,
+                   .page = page,
+                   .est = {1 + VarintBytes(d) +
+                             VarintBytes(static_cast<uint64_t>(dict[0])) +
+                             fl.bytes + cl.bytes,
+                           fl.ns + cl.ns + kDictRow * n, cl.access + fl.access},
+                   .first_width = fl.width,
+                   .second_width = cl.width});
   }
-  if (m >= 4 * (size_t{1} << kLocalLogs.back())) {
-    EstimateLocal(m, b, params, s, p, dl, out);
-  }
+  return dl;
 }
 
-void EstimateLookback(size_t m, const Shape& shape, const Basics& b,
-                      const AutoParams& params, AutoScratch& s, AutoProfile& p,
-                      Candidates& out) {
-  const auto pages = std::min<size_t>(params.pages.size(), p.lit_inner.size());
-  std::array<uint64_t, 4> limits{};
-  std::array<size_t, 4> order{};
-  for (size_t k = 0; k < pages; ++k) {
-    const auto page = params.pages[k];
-    limits[k] = page == 0 || shape.rows <= page ? kNoValue : page;
-    order[k] = k;
-  }
-  std::sort(order.begin(), order.begin() + static_cast<ptrdiff_t>(pages),
-            [&](size_t x, size_t y) { return limits[x] < limits[y]; });
+struct PageLevels {
+  size_t pages = 0;
   std::array<uint64_t, 4> sorted{};
   std::array<unsigned, 4> shifts{};
-  for (size_t j = 0; j < pages; ++j) {
-    sorted[j] = limits[order[j]];
-    shifts[j] = sorted[j] == kNoValue
-                  ? 0
-                  : static_cast<unsigned>(std::countr_zero(sorted[j]));
+  std::array<size_t, 4> order{};
+};
+
+PageLevels LevelsOf(const AutoParams& params, size_t m) {
+  PageLevels lv;
+  lv.pages = std::min<size_t>(params.pages.size(), lv.sorted.size());
+  std::array<uint64_t, 4> limits{};
+  for (size_t k = 0; k < lv.pages; ++k) {
+    const auto page = params.pages[k];
+    limits[k] = page == 0 || m <= page ? kNoValue : page;
+    lv.order[k] = k;
   }
-  for (size_t l = 0; l <= pages; ++l) {
-    p.dist[l].Reset();
-    p.lit_fo[l].Reset();
-    p.lit_de[l].Reset();
-    p.dist_max[l].fill(0);
+  std::sort(lv.order.begin(),
+            lv.order.begin() + static_cast<ptrdiff_t>(lv.pages),
+            [&](size_t x, size_t y) { return limits[x] < limits[y]; });
+  for (size_t j = 0; j < lv.pages; ++j) {
+    lv.sorted[j] = limits[lv.order[j]];
+    lv.shifts[j] = lv.sorted[j] == kNoValue
+                     ? 0
+                     : static_cast<unsigned>(std::countr_zero(lv.sorted[j]));
   }
-  for (size_t j = 0; j < pages; ++j) {
-    p.lit_inner[j].Reset();
-    p.ones[j] = 0;
+  return lv;
+}
+
+template<bool kLookback, bool kLocal, bool kFine>
+void WalkRuns(const Basics& b, size_t m, const PageLevels& lv, AutoScratch& s,
+              AutoProfile& p) {
+  const auto pages = lv.pages;
+  if constexpr (kLookback) {
+    for (size_t l = 0; l <= pages; ++l) {
+      p.dist[l].Reset();
+      p.lit_fo[l].Reset();
+      p.dist_max[l].assign((m + kMini - 1) / kMini, 0);
+    }
+    for (size_t j = 0; j < pages; ++j) {
+      p.lit_inner[j].Reset();
+      p.ones[j] = 0;
+    }
   }
-  auto& last = p.last;
-  last.assign(s.dict.size(), UINT32_MAX);
+  if constexpr (kLocal) {
+    for (size_t k = 0; k < kLocalLogs.size(); ++k) {
+      p.distinct[k].assign((m >> kLocalLogs[k]) + 1, 0);
+    }
+  }
+  p.previous.Reset(p.ids, s.dict.size());
+  std::array<uint64_t, 4> starts{};
   const auto& runs = s.runs;
-  int64_t prev_head = runs.empty() ? 0 : runs[0];
   for (size_t r = 0; r < runs.size(); ++r) {
     const auto v = runs[r];
-    const auto id = p.ids[r];
     const auto a = s.rows[r];
-    const auto len = s.lengths[r];
-    const auto prev = last[id];
-    last[id] = static_cast<uint32_t>(a + len - 1);
-    const auto ra = shape.Real(a);
-    auto level = pages;
-    uint64_t d = 0;
-    if (prev != UINT32_MAX && prev >= shape.Start(a)) {
-      d = a - prev;
-      const auto x = (ra - d) ^ ra;
-      level = 0;
-      while (level < pages && x >= sorted[level]) {
-        ++level;
+    const auto last = a + s.lengths[r] - 1;
+    const uint64_t prev = p.previous.Swap(r, static_cast<uint32_t>(last));
+    const bool seen = prev != Previous::kMissing;
+    if constexpr (kLookback) {
+      size_t level = pages;
+      uint64_t d = 0;
+      if (seen && a - prev <= kWindow) {
+        d = a - prev;
+        const auto x = prev ^ a;
+        level = 0;
+        for (size_t j = 0; j < pages; ++j) {
+          level += x >= lv.sorted[j] ? 1 : 0;
+        }
+      }
+      if (level < pages) {
+        p.dist[level].template Add<kFine>(d);
+        auto& top = p.dist_max[level][a >> 10];
+        top = std::max(top, d);
+      }
+      if (level > 0) {
+        p.lit_fo[level].template Add<kFine>(b.Scaled(v));
+      }
+      if (last != a) {
+        for (size_t j = 0; j < pages; ++j) {
+          const auto crossings = (last >> lv.shifts[j]) - (a >> lv.shifts[j]);
+          if (lv.sorted[j] != kNoValue && crossings != 0) {
+            starts[j] += crossings;
+            p.lit_inner[j].template Add<kFine>(b.Scaled(v), crossings);
+          }
+        }
       }
     }
-    if (level < pages) {
-      p.dist[level].Add(d, b.bins);
-      auto& top = p.dist_max[level][a >> 10];
-      top = std::max(top, d);
-    }
-    if (level > 0) {
-      p.lit_fo[level].Add(b.Scaled(v), b.bins);
-      p.lit_de[level].Add(b.Delta(v, prev_head), b.bins);
-    }
-    prev_head = v;
-    if (len > 1) {
-      for (size_t j = 0; j < pages; ++j) {
-        const auto starts =
-          sorted[j] == kNoValue
-            ? 0
-            : ((ra + len - 1) >> shifts[j]) - (ra >> shifts[j]);
-        p.ones[j] += len - 1 - starts;
-        if (starts != 0) {
-          p.lit_inner[j].Add(b.Scaled(v), b.bins, starts);
+    if constexpr (kLocal) {
+      for (size_t k = 0; k < kLocalLogs.size(); ++k) {
+        const auto log = kLocalLogs[k];
+        auto* distinct = p.distinct[k].data();
+        const auto first = a >> log;
+        distinct[first] += !seen || prev < first << log ? 1 : 0;
+        for (auto f = first + 1; f <= last >> log; ++f) {
+          ++distinct[f];
         }
       }
     }
   }
+  if constexpr (kLookback) {
+    const auto inside = m - runs.size();
+    for (size_t j = 0; j < pages; ++j) {
+      p.ones[j] = inside - starts[j];
+    }
+  }
+}
+
+void EstimateLookback(size_t m, const Basics& b, const AutoParams& params,
+                      const PageLevels& lv, AutoProfile& p, Candidates& out) {
+  const auto pages = lv.pages;
+  const auto& order = lv.order;
   const auto n = static_cast<double>(m);
   const auto minis = (m + kMini - 1) / kMini;
   for (size_t j = 0; j < pages; ++j) {
-    Stat lit_fo = p.lit_inner[j];
-    Stat lit_de;
-    if (lit_fo.count != 0) {
-      lit_de.Add(0, b.bins, lit_fo.count);
-    }
+    Tally lits = p.lit_inner[j];
     for (size_t l = j + 1; l <= pages; ++l) {
-      lit_fo.Merge(p.lit_fo[l], b.bins);
-      lit_de.Merge(p.lit_de[l], b.bins);
+      lits.Merge(p.lit_fo[l]);
     }
+    const auto& lit_fo = lits;
     const auto literals = lit_fo.count;
     const auto share = static_cast<double>(literals) / n;
     if (share > 0.95) {
       continue;
     }
-    Stat dist;
-    std::array<uint64_t, kMaxMinis> lows{};
-    std::array<uint64_t, kMaxMinis> highs{};
+    Tally distances;
+    auto& lows = p.zeros;
+    auto& highs = p.highs;
+    lows.assign(minis, 0);
+    highs.assign(minis, 0);
     for (size_t l = 0; l <= j; ++l) {
-      dist.Merge(p.dist[l], b.bins);
+      distances.Merge(p.dist[l]);
       for (size_t k = 0; k < minis; ++k) {
         highs[k] = std::max(highs[k], p.dist_max[l][k]);
       }
     }
-    dist.Add(1, b.bins, p.ones[j]);
-    dist.Add(0, b.bins, literals);
+    if (p.ones[j] != 0) {
+      distances.Add(1, b.bins, p.ones[j]);
+    }
+    if (literals != 0) {
+      distances.Add(0, b.bins, literals);
+    }
+    const auto& dist = distances;
     double bits = 0;
     for (size_t k = 0; k < minis; ++k) {
       highs[k] = std::max<uint64_t>(highs[k], p.ones[j] != 0 ? 1 : 0);
@@ -2134,10 +2503,8 @@ void EstimateLookback(size_t m, const Shape& shape, const Basics& b,
               std::bit_width(highs[k]);
     }
     const auto dist_stream =
-      StreamOf(dist,
-               static_cast<double>(
-                 BitpackSize({lows.data(), minis}, {highs.data(), minis}, m)),
-               bits / n, b.bins, b.scale);
+      StreamOf(dist, static_cast<double>(BitpackSize(lows, highs, m)), bits / n,
+               b.bins, b.scale);
     Seq q;
     if (literals == 0) {
       q.fo = q.de = Trivial(0);
@@ -2145,8 +2512,7 @@ void EstimateLookback(size_t m, const Shape& shape, const Basics& b,
       const auto fo_span = lit_fo.hi - lit_fo.lo;
       q.fo = StreamOf(lit_fo, FlatBitpack(literals, fo_span),
                       std::bit_width(fo_span), b.bins, b.scale);
-      q.de = StreamOf(lit_de, FlatBitpack(literals, lit_de.hi),
-                      std::bit_width(lit_de.hi), b.bins, b.scale);
+      q.de = q.fo;
     }
     q.fo_head = q.de_head = b.ForHead();
     q.gcd = b.g > 1;
@@ -2163,309 +2529,291 @@ void EstimateLookback(size_t m, const Shape& shape, const Basics& b,
        .second = v.leaf.leaf,
        .values = v.mode,
        .page = page,
-       .est = {
-         2 + VarintBytes(std::max<uint64_t>(literals, 1)) + dl.bytes +
-           v.est.bytes + Steps(n, page),
-         dl.ns + v.est.ns + kLookbackRow * n,
-         dl.access + PerAccess(n, page, kResolveRow + share * literal_row)}});
+       .est = {2 + VarintBytes(std::max<uint64_t>(literals, 1)) + dl.bytes +
+                 v.est.bytes + Steps(n, page),
+               dl.ns + v.est.ns + kLookbackRow * n,
+               dl.access +
+                 PerAccess(n, page, kResolveRow + share * literal_row)},
+       .first_width = dl.width,
+       .second_width = v.leaf.width});
   }
 }
 
-void EstimateFrame(std::span<const int64_t> w, const Basics& b,
-                   const AutoParams& params, AutoProfile& p, Candidates& out) {
-  constexpr size_t kGroup = size_t{1} << kFrameLogs.front();
-  const auto m = w.size();
+bool DeltaRanges(const ValueStream& vs, uint64_t dg,
+                 std::vector<uint64_t>& lows, std::vector<uint64_t>& highs) {
+  const auto minis = vs.delta_lows.size();
+  lows.resize(minis);
+  highs.resize(minis);
+  const auto first = minis == 0 || vs.delta_lows[0] > vs.delta_highs[0]
+                       ? int64_t{0}
+                       : vs.delta_lows[0];
+  const auto step = static_cast<int64_t>(dg);
+  bool linear = true;
+  for (size_t k = 0; k < minis; ++k) {
+    auto dlo = vs.delta_lows[k];
+    auto dhi = vs.delta_highs[k];
+    if (dlo > dhi) {
+      dlo = dhi = first;
+    }
+    linear &= dlo == dhi && dlo == first;
+    dlo /= step;
+    dhi /= step;
+    const auto zlo = ZigZag(dlo);
+    const auto zhi = ZigZag(dhi);
+    highs[k] = std::max(zlo, zhi);
+    lows[k] = dlo <= 0 && dhi >= 0 ? 0 : std::min(zlo, zhi);
+  }
+  return linear;
+}
+
+void EstimateFrame(size_t m, const Basics& b, const AutoParams& params,
+                   AutoProfile& p, Candidates& out) {
   if (m < 4 * (size_t{1} << kFrameLogs.back())) {
     return;
   }
-  const auto groups = (m + kGroup - 1) / kGroup;
-  auto& lows = p.lows;
-  auto& highs = p.highs;
-  lows.resize(groups);
-  highs.resize(groups);
-  for (size_t g = 0; g < groups; ++g) {
-    const auto [lo, hi] = std::ranges::minmax(
-      w.subspan(g * kGroup, std::min(kGroup, m - g * kGroup)));
-    lows[g] = static_cast<uint64_t>(lo) - b.base;
-    highs[g] = static_cast<uint64_t>(hi) - b.base;
-  }
-  constexpr size_t kEvery = 4;
-  constexpr size_t kLogs = kFrameLogs.size();
   const auto n = static_cast<double>(m);
   const auto minis = (m + kMini - 1) / kMini;
-  struct Shaped {
-    Stream latents;
-    double head = 0;
-    size_t frames = 0;
-    size_t from = 0;
-    std::array<uint64_t, kMaxMinis> tops{};
-    Histogram hist{};
-  };
-  std::array<Shaped, kLogs> shapes;
-  auto& froms = p.froms;
-  froms.clear();
-  for (size_t k = 0; k < kLogs; ++k) {
-    const auto size = size_t{1} << kFrameLogs[k];
-    const auto per = size / kGroup;
-    auto& shape = shapes[k];
-    shape.frames = (groups + per - 1) / per;
-    shape.from = froms.size();
-    uint64_t base_lo = kNoValue;
-    uint64_t base_hi = 0;
-    for (size_t f = 0; f < shape.frames; ++f) {
-      auto from = kNoValue;
-      uint64_t to = 0;
-      for (auto g = f * per; g < std::min(groups, (f + 1) * per); ++g) {
-        from = std::min(from, lows[g]);
-        to = std::max(to, highs[g]);
-      }
-      froms.push_back(from);
-      base_lo = std::min(base_lo, b.Exact(from));
-      base_hi = std::max(base_hi, b.Exact(from));
-      auto& top = shape.tops[std::min((f * size) / kMini, kMaxMinis - 1)];
-      top = std::max(top, b.Exact(to - from));
-    }
-    shape.head = 1 + b.ForHead() + FlatBitpack(shape.frames, base_hi - base_lo);
-  }
-  for (size_t i = 0; i < m; i += kEvery) {
-    const auto x = static_cast<uint64_t>(w[i]) - b.base;
-    for (size_t k = 0; k < kLogs; ++k) {
-      auto& shape = shapes[k];
-      ++shape.hist[std::bit_width(
-        b.Exact(x - froms[shape.from + (i >> kFrameLogs[k])]))];
-    }
-  }
-  const std::array<uint64_t, kMaxMinis> zeros{};
-  std::array<double, kLogs> costs;
-  for (size_t k = 0; k < kLogs; ++k) {
-    auto& shape = shapes[k];
-    auto& l = shape.latents;
+  p.zeros.assign(minis, 0);
+  const auto& sampled = p.frames[kFrameIndex];
+  const auto widths = sampled.dist.Widths();
+  for (size_t k = 0; k < kFrameLogs.size(); ++k) {
+    const auto& f = p.frames[k];
+    const auto frames = f.froms.size();
+    const auto head =
+      1 + b.ForHead() + FlatBitpack(frames, f.base_hi - f.base_lo);
+    Stream l;
     double bits = 0;
     for (size_t j = 0; j < minis; ++j) {
       bits += static_cast<double>(std::min(kMini, m - j * kMini)) *
-              std::bit_width(shape.tops[j]);
+              std::bit_width(f.tops[j]);
     }
     l.count = n;
-    l.bp = static_cast<double>(
-      BitpackSize({zeros.data(), minis}, {shape.tops.data(), minis}, m));
+    l.bp = static_cast<double>(BitpackSize(p.zeros, f.tops, m));
     l.width = bits / n;
-    FitPatchedMinis(shape.hist, static_cast<double>((m + kEvery - 1) / kEvery),
-                    {zeros.data(), minis}, {shape.tops.data(), minis}, m, l);
-    l.bins = {kInf, kInf, 0};
-    costs[k] = shape.head + std::min(l.bp, l.patched);
-  }
-  if (b.bins) {
-    std::array<size_t, kLogs> order;
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(),
-              [&](size_t x, size_t y) { return costs[x] < costs[y]; });
-    for (size_t r = 0; r < 2; ++r) {
-      const auto k = order[r];
-      p.aux.Reset(b.bins, b.scale);
-      for (size_t i = 0; i < m; i += kEvery) {
-        p.aux.Repeat(b.Exact(static_cast<uint64_t>(w[i]) - b.base -
-                             froms[shapes[k].from + (i >> kFrameLogs[k])]),
-                     std::min(kEvery, m - i));
-      }
-      shapes[k].latents.bins = p.aux.Finish().bins;
-    }
-  }
-  for (size_t k = 0; k < kFrameLogs.size(); ++k) {
-    const auto& shape = shapes[k];
+    FitPatchedMinis(widths, static_cast<double>(sampled.sampled), p.zeros,
+                    f.tops, m, l);
+    l.bins = b.bins
+               ? sampled.dist.Bins(0, *absl::c_max_element(sampled.tops), n, 1)
+               : BinsEstimate{kInf, kInf, 0};
     for (const auto page : params.pages) {
       const Weights wt{params.lambda, params.mu, page, params.direct,
                        params.plain};
-      const auto l = BestLeaf(shape.latents, wt, true);
+      const auto leaf = BestLeaf(l, wt, true);
       out.push_back(
         {.kind = Kind::Frame,
-         .first = l.leaf,
-         .second = l.leaf,
+         .first = leaf.leaf,
+         .second = leaf.leaf,
          .page = page,
          .frame = kFrameLogs[k],
-         .est = {shape.head + l.bytes,
-                 l.ns + kFrameRow * n + (b.g > 1 ? kGcdRow * n : 0) +
-                   kBpLatent * static_cast<double>(shape.frames),
-                 l.access + kBpDirect}});
+         .est = {head + leaf.bytes,
+                 leaf.ns + kFrameRow * n + (b.g > 1 ? kGcdRow * n : 0) +
+                   kBpLatent * static_cast<double>(frames),
+                 leaf.access + kBpDirect},
+         .first_width = leaf.width});
     }
   }
 }
 
-Candidates EstimateAll(std::span<const int64_t> w, const Shape& shape,
-                       const AutoParams& params, AutoScratch& s);
-
-void EstimateSplit(std::span<const int64_t> w, const Shape& shape,
-                   const Basics& b, const AutoParams& params, AutoScratch& s,
-                   AutoProfile& p, Candidates& out) {
-  constexpr size_t kSamples = 256;
-  const auto n = w.size();
-  if (n < 8192 || !params.split) {
-    return;
-  }
-  auto whole = params;
-  whole.split = false;
-  std::array<uint64_t, kSamples> rems;
-  for (size_t k = 0; k < kSplitModuli.size(); ++k) {
-    const auto m = kSplitModuli[k];
-    const auto day = static_cast<uint64_t>(m);
-    if (b.span < 2 * day || b.span / day > n) {
-      continue;
-    }
-    for (size_t i = 0; i < kSamples; ++i) {
-      const auto v = w[SampleAt(i, n / kSamples)];
-      rems[i] = static_cast<uint64_t>(v - FloorDiv(v, m) * m);
-    }
-    absl::c_sort(rems);
-    size_t top = 1;
-    size_t run = 1;
-    size_t distinct = 1;
-    for (size_t i = 1; i < kSamples; ++i) {
-      run = rems[i] == rems[i - 1] ? run + 1 : 1;
-      distinct += rems[i] != rems[i - 1] ? 1 : 0;
-      top = std::max(top, run);
-    }
-    if (top * 20 < kSamples && distinct * 4 > kSamples) {
-      continue;
-    }
-    SplitParts(w, m, p.days, p.times);
-    AutoEstimate total{3 + VarintBytes(day) + 2 * VarintBytes(shape.rows),
-                       kSplitRow * static_cast<double>(n), 0};
-    auto inner = shape;
-    inner.facts = nullptr;
-    for (const auto* part : {&p.days, &p.times}) {
-      const auto c = EstimateAll(*part, inner, whole, s);
-      const auto best = absl::c_min_element(
-        c,
-        [](const Candidate& x, const Candidate& y) { return x.cost < y.cost; });
-      if (best == c.end()) {
-        return;
+void EstimateSplit(size_t m, const AutoParams& params, AutoProfile& p,
+                   Candidates& out) {
+  const auto n = static_cast<double>(m);
+  const auto bins = p.b.bins;
+  for (size_t j = 0; j < p.split_count; ++j) {
+    auto& sp = p.splits[j];
+    const auto day = static_cast<uint64_t>(kSplitModuli[sp.index]);
+    AutoEstimate total{3 + VarintBytes(day) + 2 * VarintBytes(m), kSplitRow * n,
+                       0};
+    const auto add = [&](auto&& part) {
+      AutoEstimate pick;
+      auto cost = kInf;
+      for (const auto page : params.pages) {
+        const Weights w{params.lambda, params.mu, page, params.direct,
+                        params.plain};
+        const auto e = part(w);
+        if (const auto c = params.Cost(e, n); c < cost) {
+          cost = c;
+          pick = e;
+        }
       }
-      total.bytes += best->est.bytes;
-      total.ns += best->est.ns;
-      total.access += best->est.access;
+      total.bytes += pick.bytes;
+      total.ns += pick.ns;
+      total.access += pick.access;
+    };
+    {
+      const auto runs = static_cast<double>(sp.day_runs);
+      const auto lengths = sp.day_lengths.Finish();
+      Seq q;
+      q.fo = sp.day_heads.Finish();
+      q.de = sp.day_head_deltas.Finish();
+      q.fo_head = 2 + VarintBytes(static_cast<uint64_t>(sp.day_base));
+      q.de_head = q.fo_head;
+      add([&](const Weights& w) {
+        const auto v = BestValues(q, w);
+        const auto l = BestLeaf(lengths, w, false);
+        return AutoEstimate{
+          2 + VarintBytes(sp.day_runs) + v.est.bytes + l.bytes +
+            Steps(runs, w.page),
+          v.est.ns + l.ns + kRleRow * n + kRleRun * runs,
+          v.est.access + l.access + PerAccess(runs, w.page, kPrefixRow)};
+      });
+    }
+    {
+      const auto& t = sp.time;
+      Seq q;
+      q.fo = ExactStream(t.lows, t.highs, t.values, m, bins);
+      DeltaRanges(t, sp.times.dg, p.delta_lows, p.delta_highs);
+      q.de = ExactStream(p.delta_lows, p.delta_highs, t.deltas, m, bins);
+      q.gcd = sp.times.g > 1;
+      q.fo_head = sp.times.ForHead();
+      q.de_head = 1 + VarintBytes(day) + VarintBytes(sp.times.dg);
+      add([&](const Weights& w) { return BestValues(q, w).est; });
     }
     out.push_back({.kind = Kind::Split,
-                   .frame = static_cast<uint8_t>(k + 1),
+                   .frame = static_cast<uint8_t>(sp.index + 1),
                    .est = total});
   }
 }
 
-Candidates EstimateAll(std::span<const int64_t> w, const Shape& shape,
-                       const AutoParams& params, AutoScratch& s) {
+size_t EnsureIds(AutoScratch& s, AutoProfile& p) {
+  if (p.ids_ready) {
+    return p.dict_size;
+  }
+  if (p.estimate < 0) {
+    p.estimate = DistinctEstimate(Heads(s, p), s);
+  }
+  EnsureRuns(s, p);
+  bool sorted = false;
+  const auto distinct = BuildIds(p.b, p.size, p.estimate, s, p, sorted);
+  if (!sorted) {
+    SortIds(s, p);
+  }
+  p.counts.assign(distinct, 0);
+  p.run_counts.assign(distinct, 0);
+  for (size_t r = 0; r < p.ids.size(); ++r) {
+    p.counts[p.ids[r]] += static_cast<uint32_t>(s.lengths[r]);
+    ++p.run_counts[p.ids[r]];
+  }
+  p.ids_ready = true;
+  p.dict_size = distinct;
+  return distinct;
+}
+
+struct DebugClock {
+  uint64_t profile = 0;
+  uint64_t decide = 0;
+  uint64_t encode = 0;
+  uint64_t ids = 0;
+  uint64_t walk = 0;
+  uint64_t dict = 0;
+  ~DebugClock() {
+    if (std::getenv("SDB_DEBUG_INTS_CLOCK")) {
+      std::fprintf(
+        stderr,
+        "clock profile=%.1fms decide=%.1fms encode=%.1fms ids=%.1fms "
+        "walk=%.1fms dict=%.1fms\n",
+        static_cast<double>(profile) / 3e6, static_cast<double>(decide) / 3e6,
+        static_cast<double>(encode) / 3e6, static_cast<double>(ids) / 3e6,
+        static_cast<double>(walk) / 3e6, static_cast<double>(dict) / 3e6);
+    }
+  }
+};
+DebugClock gDebugClock;
+
+Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
+                  AutoScratch& s, AutoProfile& p) {
   Candidates c;
-  auto& p = ProfileOf(s);
+  const auto& b = p.b;
   const auto m = w.size();
   const auto n = static_cast<double>(m);
-  Basics b;
-  b.bins = !params.plain && !params.direct;
-  if (m != 0) {
-    if (shape.facts != nullptr) {
-      b.base = shape.facts->base;
-      b.span = shape.facts->span;
-      b.Divide(shape.facts->g, b.span < kDeltaGcdSpan);
-    } else {
-      const auto [mn, mx] = std::ranges::minmax(w);
-      b.base = static_cast<uint64_t>(mn);
-      b.span = static_cast<uint64_t>(mx) - b.base;
-      b.Divide(ScaleOf(w, b.base), b.span < kDeltaGcdSpan);
-    }
-    b.scale = std::max(1.0, static_cast<double>(shape.rows) / n);
-  }
-  p.fo.Reset(b.bins, b.scale);
-  p.de.Reset(b.bins, b.scale);
-  p.heads.Reset(b.bins, b.scale);
-  p.head_deltas.Reset(b.bins, b.scale);
-  p.lengths.Reset(b.bins, b.scale);
-  s.runs.clear();
-  if (m != 0) {
-    ScanRuns(w, shape.chunk == 0 ? m : shape.chunk, b, p, s);
-  }
+  bool small = false;
   bool dict = false;
-  bool lookback = false;
   size_t distinct = 0;
+  const auto t0 = __rdtsc();
   if (m != 0) {
-    const auto estimate = DistinctEstimate(s.runs, s);
-    const auto runs = static_cast<double>(s.runs.size());
-    dict = estimate <= kDictExact && estimate <= n / 2;
-    lookback = !params.direct && estimate < kLookbackHeads * runs;
-    if (dict || lookback) {
-      bool sorted = false;
-      distinct = BuildIds(b, m, s, p, sorted);
-      if (!sorted) {
-        SortIds(s, p);
-      }
-      p.counts.assign(distinct, 0);
-      p.run_counts.assign(distinct, 0);
-      for (size_t r = 0; r < p.ids.size(); ++r) {
-        p.counts[p.ids[r]] += static_cast<uint32_t>(s.lengths[r]);
-        ++p.run_counts[p.ids[r]];
-      }
+    p.estimate = DistinctEstimate(Heads(s, p), s);
+    small = p.estimate <= kHashedDict;
+    dict = p.estimate <= kDictExact && p.estimate <= n / 2;
+    if (dict) {
+      distinct = EnsureIds(s, p);
     }
   }
+  gDebugClock.ids += __rdtsc() - t0;
+  auto best = kInf;
+  const auto add = [&](const Candidate& x) {
+    c.push_back(x);
+    c.back().cost = params.Cost(x.est, n);
+    best = std::min(best, c.back().cost);
+  };
+  const auto may_win = [&](double bytes, double ns) {
+    return params.Cost({bytes, ns, 0}, n) < best;
+  };
   const auto value = [&](size_t i) { return b.Scaled(s.dict[i]); };
-  bool linear = false;
   {
+    const auto& vs = p.values;
     Seq q;
-    q.fo = p.fo.Finish();
-    if (shape.facts != nullptr && m != 0) {
-      q.fo.bp = shape.facts->bp / b.scale;
-      q.fo.width = shape.facts->width;
-      FitPatchedMinis(p.fo.Hist(), q.fo.count, p.block_lows, p.block_highs,
-                      shape.rows, q.fo);
-      q.fo.patched /= b.scale;
-    }
+    q.fo = ExactStream(vs.lows, vs.highs, vs.values, m, b.bins);
     if (distinct != 0 && b.bins) {
-      q.fo.bins = ValueBins(
-        distinct, value, [&](size_t i) { return p.counts[i]; }, m, b.scale);
+      q.fo.bins =
+        ValueBins(distinct, value, [&](size_t i) { return p.counts[i]; }, m, 1);
     }
-    q.de = p.de.Finish();
-    q.linear = m > 1 && p.de.Constant();
-    if (shape.facts != nullptr && m > 1) {
-      q.de.bp = shape.facts->delta_bp / b.scale;
-      q.de.width = shape.facts->delta_width;
-      q.linear = shape.facts->linear;
-      FitPatchedMinis(
-        p.de.Hist(), q.de.count,
-        {reinterpret_cast<const uint64_t*>(p.block_delta_lows.data()),
-         p.block_delta_lows.size()},
-        {reinterpret_cast<const uint64_t*>(p.block_delta_highs.data()),
-         p.block_delta_highs.size()},
-        shape.rows, q.de);
-      q.de.patched /= b.scale;
+    if (m > 1) {
+      q.linear = DeltaRanges(vs, b.dg, p.delta_lows, p.delta_highs);
+      q.de = ExactStream(p.delta_lows, p.delta_highs, vs.deltas, m, b.bins);
+    } else {
+      q.de = Trivial(0);
     }
     q.gcd = b.g > 1;
     q.fo_head = b.ForHead();
     q.de_head = 1 + VarintBytes(m == 0 ? 0 : static_cast<uint64_t>(w[0])) +
                 VarintBytes(b.dg);
-    linear = q.linear;
     for (const auto page : params.pages) {
       const Weights w{params.lambda, params.mu, page, params.direct,
                       params.plain};
       const auto f = BestLeaf(q.fo, w, true);
-      c.push_back({.kind = Kind::For,
-                   .first = f.leaf,
-                   .second = f.leaf,
-                   .page = page,
-                   .est = {q.fo_head + f.bytes,
-                           f.ns + (q.gcd ? kGcdRow * n : 0), f.access}});
+      add({.kind = Kind::For,
+           .first = f.leaf,
+           .second = f.leaf,
+           .page = page,
+           .est = {q.fo_head + f.bytes, f.ns + (q.gcd ? kGcdRow * n : 0),
+                   f.access},
+           .first_width = f.width});
       const auto d = BestLeaf(q.de, w, q.linear);
-      c.push_back(
+      if (params.direct && !(page == 0 && q.linear)) {
+        continue;
+      }
+      add(
         {.kind = Kind::Delta,
          .first = d.leaf,
          .second = d.leaf,
          .page = page,
          .est = {q.de_head + 1 + d.bytes + Steps(n, page), d.ns + kDeltaRow * n,
-                 d.access + (q.linear ? 0 : PerAccess(n, page, kPrefixRow))}});
+                 d.access + (q.linear ? 0 : PerAccess(n, page, kPrefixRow))},
+         .first_width = d.width});
     }
   }
-  {
-    const auto runs = static_cast<double>(s.runs.size());
+  const auto settle = [&](size_t from) {
+    for (auto i = from; i < c.size(); ++i) {
+      c[i].cost = params.Cost(c[i].est, n);
+      best = std::min(best, c[i].cost);
+    }
+  };
+  if (m != 0) {
+    const auto from = c.size();
+    EstimateFrame(m, b, params, p, c);
+    EstimateSplit(m, params, p, c);
+    settle(from);
+  }
+  const auto runs = static_cast<double>(p.run_count);
+  const bool rle = p.run_count * kRunShareOf < m * kRunShare &&
+                   may_win(0, kRleRow * n + kRleRun * runs);
+  if (rle) {
     const auto lengths = p.lengths.Finish();
     Seq q;
     q.fo = p.heads.Finish();
     if (distinct != 0 && b.bins) {
       q.fo.bins = ValueBins(
-        distinct, value, [&](size_t i) { return p.run_counts[i]; },
-        s.runs.size(), b.scale);
+        distinct, value, [&](size_t i) { return p.run_counts[i]; }, p.run_count,
+        1);
     }
     q.de = p.head_deltas.Finish();
     q.gcd = b.g > 1;
@@ -2477,37 +2825,67 @@ Candidates EstimateAll(std::span<const int64_t> w, const Shape& shape,
                       params.plain};
       const auto v = BestValues(q, w);
       const auto l = BestLeaf(lengths, w, false);
-      c.push_back(
-        {.kind = Kind::Rle,
-         .first = v.leaf.leaf,
-         .second = l.leaf,
-         .values = v.mode,
-         .page = page,
-         .est = {2 + VarintBytes(s.runs.size()) + v.est.bytes + l.bytes +
-                   Steps(runs, page),
-                 v.est.ns + l.ns + kRleRow * n + kRleRun * runs,
-                 v.est.access + l.access + PerAccess(runs, page, kPrefixRow)}});
+      add({.kind = Kind::Rle,
+           .first = v.leaf.leaf,
+           .second = l.leaf,
+           .values = v.mode,
+           .page = page,
+           .est = {2 + VarintBytes(p.run_count) + v.est.bytes + l.bytes +
+                     Steps(runs, page),
+                   v.est.ns + l.ns + kRleRow * n + kRleRun * runs,
+                   v.est.access + l.access + PerAccess(runs, page, kPrefixRow)},
+           .first_width = v.leaf.width,
+           .second_width = l.width});
     }
   }
-  if (m != 0) {
+  LeafPick dl;
+  if (dict) {
+    const auto from = c.size();
+    const auto t2 = __rdtsc();
+    dl = EstimateDict(m, b, params, s, p, c);
+    gDebugClock.dict += __rdtsc() - t2;
+    settle(from);
+  }
+  const bool local = dict && small &&
+                     m >= 4 * (size_t{1} << kLocalLogs.back()) &&
+                     may_win(0, kLocalRow * n);
+  const auto literals = std::min(p.estimate, runs);
+  const auto literal_bytes =
+    literals * static_cast<double>(std::bit_width(b.Exact(b.span))) / 8;
+  const auto pointer_bytes = params.plain ? (n - literals) / 8 : 0;
+  const bool lookback =
+    m != 0 && !params.direct && p.estimate < kLookbackHeads * runs &&
+    may_win(literal_bytes + pointer_bytes, kLookbackRow * n);
+  if (local || lookback) {
+    EnsureIds(s, p);
+    const auto levels = LevelsOf(params, m);
+    const auto t1 = __rdtsc();
+    const auto walk = [&]<bool kFine>() {
+      if (!local) {
+        WalkRuns<true, false, kFine>(b, m, levels, s, p);
+      } else if (!lookback) {
+        WalkRuns<false, true, kFine>(b, m, levels, s, p);
+      } else {
+        WalkRuns<true, true, kFine>(b, m, levels, s, p);
+      }
+    };
+    if (b.bins) {
+      walk.template operator()<true>();
+    } else {
+      walk.template operator()<false>();
+    }
+    gDebugClock.walk += __rdtsc() - t1;
+    const auto from = c.size();
+    if (local) {
+      EstimateLocal(m, b, params, s, p, dl, c);
+    }
     if (lookback) {
-      EstimateLookback(m, shape, b, params, s, p, c);
+      EstimateLookback(m, b, params, levels, p, c);
     }
-    if (dict) {
-      EstimateDict(m, b, params, s, p, c);
-    }
-    EstimateFrame(w, b, params, p, c);
-    EstimateSplit(w, shape, b, params, s, p, c);
+    settle(from);
   }
-  if (params.direct) {
-    std::erase_if(c, [&](const Candidate& x) {
-      return (x.kind == Kind::Delta && !(x.page == 0 && linear)) ||
-             x.kind == Kind::Lookback;
-    });
-  }
-  for (auto& x : c) {
-    x.cost = params.Cost(x.est, n);
-  }
+  absl::c_stable_sort(
+    c, [](const Candidate& a, const Candidate& b) { return a.cost < b.cost; });
   return c;
 }
 
@@ -3770,109 +4148,13 @@ namespace {
 
 Candidates Estimate(std::span<const int64_t> values, const AutoParams& params,
                     AutoScratch& scratch) {
-  Candidates c;
-  const auto n = values.size();
-  if (n > kEstimateChunks * kEstimateChunk * 2) {
-    auto& sample = scratch.sampled;
-    sample.clear();
-    const auto step = n / kEstimateChunks;
-    for (size_t k = 0; k < kEstimateChunks; ++k) {
-      const auto from = values.begin() + static_cast<ptrdiff_t>(k * step);
-      sample.insert(sample.end(), from,
-                    from + static_cast<ptrdiff_t>(kEstimateChunk));
-    }
-    auto& p = ProfileOf(scratch);
-    const auto minis = (n + kMini - 1) / kMini;
-    auto& lows = p.block_lows;
-    auto& highs = p.block_highs;
-    auto& delta_lows = p.block_delta_lows;
-    auto& delta_highs = p.block_delta_highs;
-    lows.resize(minis);
-    highs.resize(minis);
-    delta_lows.resize(minis);
-    delta_highs.resize(minis);
-    auto mn = std::numeric_limits<int64_t>::max();
-    auto mx = std::numeric_limits<int64_t>::min();
-    const auto* v = values.data();
-    for (size_t k = 0; k < minis; ++k) {
-      const auto begin = k * kMini;
-      const auto end = std::min(n, begin + kMini);
-      auto lo = std::numeric_limits<int64_t>::max();
-      auto hi = std::numeric_limits<int64_t>::min();
-      for (auto i = begin; i < end; ++i) {
-        lo = std::min(lo, v[i]);
-        hi = std::max(hi, v[i]);
-      }
-      auto dlo = std::numeric_limits<int64_t>::max();
-      auto dhi = std::numeric_limits<int64_t>::min();
-      for (auto i = std::max<size_t>(begin, 1); i < end; ++i) {
-        const auto d = static_cast<int64_t>(static_cast<uint64_t>(v[i]) -
-                                            static_cast<uint64_t>(v[i - 1]));
-        dlo = std::min(dlo, d);
-        dhi = std::max(dhi, d);
-      }
-      lows[k] = static_cast<uint64_t>(lo);
-      highs[k] = static_cast<uint64_t>(hi);
-      delta_lows[k] = dlo;
-      delta_highs[k] = dhi;
-      mn = std::min(mn, lo);
-      mx = std::max(mx, hi);
-    }
-    Facts facts{.base = static_cast<uint64_t>(mn),
-                .span = static_cast<uint64_t>(mx) - static_cast<uint64_t>(mn)};
-    facts.g = ScaleOf(sample, facts.base);
-    if (facts.g > 1 && !Divides(values, facts.base, facts.g)) {
-      facts.g = 1;
-    }
-    const auto dg =
-      static_cast<int64_t>(facts.span < kDeltaGcdSpan ? facts.g : 1);
-    double bits = 0;
-    double delta_bits = 0;
-    facts.linear = true;
-    for (size_t k = 0; k < minis; ++k) {
-      const auto items = static_cast<double>(std::min(kMini, n - k * kMini));
-      lows[k] = (lows[k] - facts.base) / facts.g;
-      highs[k] = (highs[k] - facts.base) / facts.g;
-      bits += items * std::bit_width(highs[k] - lows[k]);
-      auto dlo = delta_lows[k];
-      auto dhi = delta_highs[k];
-      if (dlo > dhi) {
-        dlo = dhi = delta_lows[0] <= delta_highs[0] ? delta_lows[0] : 0;
-      }
-      facts.linear &= dlo == dhi && dlo == delta_lows[0];
-      dlo /= dg;
-      dhi /= dg;
-      const auto zlo = ZigZag(dlo);
-      const auto zhi = ZigZag(dhi);
-      const auto top = std::max(zlo, zhi);
-      const auto bottom = dlo <= 0 && dhi >= 0 ? 0 : std::min(zlo, zhi);
-      delta_lows[k] = static_cast<int64_t>(bottom);
-      delta_highs[k] = static_cast<int64_t>(top);
-      delta_bits += items * std::bit_width(top - bottom);
-    }
-    facts.bp = static_cast<double>(BitpackSize(lows, highs, n));
-    facts.width = bits / static_cast<double>(n);
-    facts.delta_bp = static_cast<double>(BitpackSize(
-      {reinterpret_cast<const uint64_t*>(delta_lows.data()), minis},
-      {reinterpret_cast<const uint64_t*>(delta_highs.data()), minis}, n));
-    facts.delta_width = delta_bits / static_cast<double>(n);
-    c = EstimateAll(
-      sample,
-      {.chunk = kEstimateChunk, .stride = step, .rows = n, .facts = &facts},
-      params, scratch);
-    const auto scale =
-      static_cast<double>(n) / static_cast<double>(sample.size());
-    for (auto& x : c) {
-      x.est.bytes *= scale;
-      x.est.ns *= scale;
-      x.cost = params.Cost(x.est, static_cast<double>(n));
-    }
-  } else {
-    c = EstimateAll(values, {.chunk = 0, .stride = 0, .rows = n}, params,
-                    scratch);
-  }
-  absl::c_stable_sort(
-    c, [](const Candidate& a, const Candidate& b) { return a.cost < b.cost; });
+  auto& p = ProfileOf(scratch);
+  const auto t0 = __rdtsc();
+  Profile(values, params, scratch, p);
+  const auto t1 = __rdtsc();
+  auto c = Decide(values, params, scratch, p);
+  gDebugClock.profile += t1 - t0;
+  gDebugClock.decide += __rdtsc() - t1;
   return c;
 }
 
@@ -3900,23 +4182,31 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
   } else {
     c = Estimate(values, params, scratch);
   }
-  std::array<size_t, 2> trials{0, 0};
-  size_t count = c.empty() ? 0 : 1;
-  for (size_t i = 1; i < c.size() && count < trials.size() &&
-                     c[i].cost <= c[0].cost * (1 + kTrialGap);
-       ++i) {
-    if (c[i].kind != c[0].kind || c[i].first != c[0].first ||
-        c[i].second != c[0].second || c[i].values != c[0].values ||
-        c[i].frame != c[0].frame) {
-      trials[count++] = i;
+  auto& p = ProfileOf(scratch);
+  auto& best = p.blocks[0];
+  best.bytes.clear();
+  best.parts.clear();
+  if (!c.empty()) {
+    if (p.data != values.data() || p.size != values.size()) {
+      Profile(values, params, scratch, p);
     }
-  }
-  auto& blocks = ProfileOf(scratch).blocks;
-  auto best_cost = std::numeric_limits<double>::infinity();
-  size_t which = 0;
-  size_t slot = 0;
-  for (size_t t = 0; t < count; ++t) {
-    const auto& x = c[trials[t]];
+    size_t pick = 0;
+    if (const char* force = std::getenv("SDB_DEBUG_FORCE_KIND")) {
+      for (size_t i = 0; i < c.size(); ++i) {
+        if (KindName(c[i].kind) == force) {
+          pick = i;
+          break;
+        }
+      }
+    }
+    const auto& x = c[pick];
+    const bool coded = x.kind == Kind::Dict || x.kind == Kind::DictFreq ||
+                       x.kind == Kind::Local || x.kind == Kind::Lookback;
+    if (coded) {
+      EnsureIds(scratch, p);
+    } else if (x.kind == Kind::Rle) {
+      EnsureRuns(scratch, p);
+    }
     const Plan plan{.first = {&x.first, 1},
                     .second = {&x.second, 1},
                     .values = x.values,
@@ -3924,33 +4214,49 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                     .page = x.page,
                     .frame = x.frame,
                     .params = &params,
-                    .scratch = &scratch};
-    auto& block = blocks[t];
-    EncodeBlock(x.kind, values, plan, block);
-    const auto cost = params.Cost(
-      {static_cast<double>(block.bytes.size()), x.est.ns, x.est.access},
-      static_cast<double>(values.size()));
-    if (cost < best_cost) {
-      best_cost = cost;
-      slot = t;
-      which = trials[t];
+                    .scratch = &scratch,
+                    .basics = &p.b,
+                    .runs = scratch.runs,
+                    .lengths = scratch.lengths,
+                    .starts = scratch.rows,
+                    .dict = coded ? std::span<const int64_t>{scratch.dict}
+                                  : std::span<const int64_t>{},
+                    .ids = coded ? std::span<const uint32_t>{p.ids}
+                                 : std::span<const uint32_t>{},
+                    .counts = coded ? std::span<const uint32_t>{p.counts}
+                                    : std::span<const uint32_t>{},
+                    .first_width = x.first_width,
+                    .second_width = x.second_width};
+    const auto t2 = __rdtsc();
+    EncodeBlock(x.kind, values, plan, best);
+    gDebugClock.encode += __rdtsc() - t2;
+    if (std::getenv("SDB_DEBUG_INTS") && values.size() > 100000) {
+      for (size_t i = 0; i < c.size(); ++i) {
+        std::fprintf(stderr,
+                     "cand %zu kind=%s first=%s second=%s page=%u frame=%u "
+                     "bytes=%.0f ns=%.0f cost=%.0f\n",
+                     i, std::string{KindName(c[i].kind)}.c_str(),
+                     std::string{LeafName(c[i].first)}.c_str(),
+                     std::string{LeafName(c[i].second)}.c_str(), c[i].page,
+                     unsigned{c[i].frame}, c[i].est.bytes, c[i].est.ns,
+                     c[i].cost);
+      }
+      std::fprintf(stderr,
+                   "chosen %s actual=%zu distinct=%.0f runs=%zu rows=%zu\n",
+                   best.Name().c_str(), best.bytes.size(), p.estimate,
+                   scratch.runs.size(), values.size());
     }
-  }
-  const auto& best = blocks[slot];
-  if (count == 0) {
-    blocks[0].bytes.clear();
-    blocks[0].parts.clear();
   }
   out += best.bytes;
   if (choice != nullptr) {
-    const auto page = c.empty() ? 0 : c[which].page;
+    const auto page = c.empty() ? 0 : c[0].page;
     choice->name = best.Name();
     if (page != 0 && values.size() > page) {
       choice->name += "/p" + std::to_string(page);
     }
-    choice->estimate = c.empty() ? AutoEstimate{} : c[which].est;
+    choice->estimate = c.empty() ? AutoEstimate{} : c[0].est;
     choice->actual = static_cast<double>(best.bytes.size());
-    choice->runner_up = which != 0;
+    choice->runner_up = false;
   }
 }
 

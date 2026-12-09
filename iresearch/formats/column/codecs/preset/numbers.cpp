@@ -43,12 +43,24 @@ using duckdb::idx_t;
 constexpr idx_t kWalkedRunRows = 4;
 constexpr idx_t kRunBurst = 32;
 
-const preset::AutoParams& ParamsOf(duckdb::CompressionType type) {
+const preset::AutoParams& ParamsOf(duckdb::CompressionType type,
+                                   const duckdb::LogicalType& logical) {
   static const preset::AutoParams kSpeed{1.0,   10.0, {256, 1024, 4096},
                                          false, true, 0.0005};
   static const preset::AutoParams kSize{0.0, 1.0, {256, 1024, 4096}};
-  return type == duckdb::CompressionType::COMPRESSION_BEST_SIZE ? kSize
-                                                                : kSpeed;
+  static const preset::AutoParams kSpeedTime{
+    1.0, 10.0, {256, 1024, 4096}, false, true, 0.0005, true};
+  static const preset::AutoParams kSizeTime{
+    0.0, 1.0, {256, 1024, 4096}, false, false, 0, true};
+  using enum duckdb::LogicalTypeId;
+  const auto id = logical.id();
+  const bool time = id == TIMESTAMP || id == TIMESTAMP_TZ ||
+                    id == TIMESTAMP_MS || id == TIMESTAMP_SEC ||
+                    id == TIMESTAMP_NS;
+  if (type == duckdb::CompressionType::COMPRESSION_BEST_SIZE) {
+    return time ? kSizeTime : kSize;
+  }
+  return time ? kSpeedTime : kSpeed;
 }
 
 template<typename T, typename V>
@@ -119,7 +131,8 @@ bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& bytes = scratch.encoded;
   bytes.clear();
   scratch.ints.plans.clear();
-  preset::EncodeIntsAuto(values, ParamsOf(codec.type), scratch.ints, bytes);
+  preset::EncodeIntsAuto(values, ParamsOf(codec.type, data.type), scratch.ints,
+                         bytes);
   data.flush(codec, std::move(stats), values.size(), bytes, {});
   return true;
 }
@@ -138,7 +151,8 @@ bool CompressDouble(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& bytes = scratch.encoded;
   bytes.clear();
   scratch.ints.plans.clear();
-  preset::EncodeFloatsAuto(values, ParamsOf(codec.type), scratch.ints, bytes);
+  preset::EncodeFloatsAuto(values, ParamsOf(codec.type, data.type),
+                           scratch.ints, bytes);
   data.flush(codec, std::move(stats), values.size(), bytes, {});
   return true;
 }

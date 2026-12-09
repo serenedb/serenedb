@@ -134,6 +134,7 @@ jobs:
                   docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
                   docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
                   [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+                  docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
 
             - name: Resolve branch
               working-directory: ${{ github.workspace }}

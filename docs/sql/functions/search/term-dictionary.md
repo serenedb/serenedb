@@ -58,40 +58,32 @@ Scalar forms of the same read. A query that asks a field only for `min` and `max
 
 ## Filtering the dictionary {#where}
 
-A `WHERE` clause splits by what each conjunct means:
+Each `WHERE` condition does one of three things, depending on what it reads:
 
-- **Term matching** — comparisons on the enumerated field (`=`, `IN`, `LIKE 'x%'`, `BETWEEN`, range comparisons and boolean combinations of them) select terms directly. An exact `=`, or a pattern that can only match a short list of words, looks its terms up; `=`, prefix and range conditions limit the read to their key range; up to four patterns (`LIKE` with wildcards, a regex) and one fuzzy match (`@@ ts_levenshtein` on a keyword column) are matched together in one pass over the dictionary, and any further condition is checked on each term that pass returns. On a keyword column this is also exactly document filtering, since each document carries one term.
-- **Document filtering** — any [`@@ ts_*`](./full-text.md#tsquery-constructors) matcher on a tokenized column, and conditions on *other* indexed columns, filter documents: the aggregate returns **all terms of matching documents** with counts over that document set. `ts_dict_agg(cat) ... WHERE body @@ ts_starts_with('err')` is facet counting: category terms over the documents that match. The search runs once, not once per term.
-- **Scalar predicates** on the enumerated field that the index can't answer (`length(col) = 5`, expressions over the term text) filter the returned term rows. On a `BYTEA` column they see the terms as bytes; a column whose dictionary emits binary terms rejects them with `ts_dict_agg() WHERE evaluates scalar post-filters over text terms only`.
+- **Selects terms:** comparisons on the aggregated column (`=`, `IN`, `LIKE`, `BETWEEN`, ranges and boolean combinations of them), and `@@` matches when it is a keyword column. On a keyword column, where each document has one term, this also selects documents.
+- **Selects documents:** `@@` matches on a tokenized column, conditions on other columns (`id > 100`), and conditions on a whole array or on a `JSON` value indexed with a dictionary (`cardinality(tags) = 2`). The aggregates return the terms of the matching documents, counted over them: `ts_dict_agg(cat) ... WHERE body @@ ts_starts_with('err')` counts categories over the matching documents.
+- **Filters the returned terms:** any other condition on the aggregated column, evaluated on each term (`length(body) = 5`).
 
-Filtering the *emitted terms* by arbitrary conditions belongs to the outer query (or a `HAVING` on the term key): `SELECT t FROM (SELECT unnest(ts_dict_agg(body)) AS t FROM idx) sub WHERE t LIKE 'ap%'` is answered from the dictionary like the term-matching conditions above.
+What is rejected, with a hint:
+
+- A condition on a column's value that the index can't answer and that uses `IN`, `OR` or a subquery.
+- A condition on a column's value that calls `random()`, `nextval()` or another volatile function.
+- On an index over a [view](../../indexes/inverted/views.md), a condition on a column that isn't [`INCLUDE`d](../../indexes/inverted/modeling.md#indexed-vs-included-columns).
+- `@@` or one of its [shorthands](./full-text.md#convenience-predicates) inside another expression, such as `CASE WHEN body @@ 'err' THEN 1 ELSE 0 END = 1`.
+- With aggregates over several columns, a condition that filters the returned terms, except on a keyword column.
+
+To filter the returned terms in any other way, use an outer query: `SELECT t FROM (SELECT unnest(ts_dict_agg(body)) AS t FROM idx) sub WHERE t LIKE 'ap%'`.
 
 <SqlLogicTest id="sql/functions/term_dictionary/where_predicates" />
 
-`EXPLAIN` shows the split: the conditions the index answers appear as `Filter:` inside the `IRESEARCH_SCAN` box, and the scalar predicates as a `FILTER` node above it.
+In `EXPLAIN`, conditions the index answers show as `Index Filter:`, conditions on column values as `Column Filter:`, and filters on the returned terms as a `FILTER` node. Conditions that select documents make the aggregates read the matching documents too, which costs more on a large index than the dictionary alone.
 
-:::note Filtered enumeration runs in parallel
-An unfiltered enumeration reads the dictionary alone, in one pass. A filter, or deletes not yet compacted, make the counts depend on the documents; a large index is then counted on several threads at once, each over its own range of documents. Queries that ask only for `min` and `max` read just the terms they return.
+:::note Scores
+`ts_dict_score` is the similarity of a `ts_levenshtein` match on the aggregated keyword column and `1` otherwise. Combined by `AND` with an exact term, a list, a prefix or a range, the fuzzy match no longer decides and every score is `1`. An `OR` keeps the similarities only with branches the fuzzy match already accepts exactly, as `cat @@ (ts_starts_with('phon') || ts_levenshtein('phon', 1, starts_with := true))` does, ranking the exact completions first.
 :::
 
-:::note Scores come from the condition that selects the terms
-`ts_dict_score` reflects only the condition that selects the terms: a comparison or a matcher on a keyword column, not a `@@ ts_*` document filter over a tokenized column. Of several such conditions joined by `AND`, an exact term, a list of terms, a prefix or a range selects before a pattern or a fuzzy match does. In `cat @@ ts_starts_with('p') AND cat @@ ts_levenshtein('phon', 2)` the prefix selects, so every score is `1`; without the prefix condition the scores become similarities.
-
-Some ORs score like the `ts_levenshtein` alone and take the top-*k* bound below: those that pair a `ts_levenshtein` with exact matches it already accepts at distance 0. That is its own text, and with `starts_with := true` also a `ts_starts_with` whose text starts with it. So `cat @@ (ts_starts_with('phon') || ts_levenshtein('phon', 1, starts_with := true))` ranks the exact completions first, at `1`. Any other OR scores every term `1`.
-:::
-
-:::note The fuzzy expansion cap follows the field
-A [`ts_levenshtein`](./full-text.md#ts_levenshtein) predicate on the enumerated field is exempt from [`sdb_levenshtein_max_terms`](../../indexes/inverted/maintenance.md#session-settings), because there the terms are the result. One that filters documents keeps the cap:
-
-```sql
-SELECT unnest(ts_dict_agg(cat)) FROM idx
-WHERE cat @@ ts_levenshtein('phon', 2)      -- enumerates: uncapped
-  AND body @@ ts_levenshtein('quikc', 2);   -- filters documents: capped
-```
-
-Since the aggregate returns terms of *matching* documents, capping the second predicate also narrows the terms returned.
-
-A top-*k* by score bounds the enumeration instead: with `ORDER BY ts_dict_score(...) DESC LIMIT k` over one fuzzy-enumerated field and nothing else filtering its terms, the query reads only the terms that can still reach the first *k*, and EXPLAIN shows `Max Terms: k`, or `k with ties` when a later sort key such as `ts_dict_count` has to see every term tied with the *k*-th. The rows are the ones the unbounded query returns; when the score is the only sort key, ties are broken by term.
+:::note Fuzzy matching limits
+[`sdb_levenshtein_max_terms`](../../indexes/inverted/maintenance.md#session-settings) caps a [`ts_levenshtein`](./full-text.md#ts_levenshtein) that selects documents, which can narrow the returned terms, but not one on the aggregated column. `ORDER BY ts_dict_score(...) DESC LIMIT k` over one fuzzy-matched column with no other condition on its terms stops early (`EXPLAIN` shows `Max Terms: k`) and returns the same rows as without the limit; equal scores are ordered by term when the score is the only sort key.
 :::
 
 ## Standard SQL served from the dictionary {#implicit-rewrites}
@@ -106,7 +98,7 @@ For keyword-analyzed columns on the index relation, ordinary aggregates are answ
 | `SELECT col ... GROUP BY col` | keyword column |
 | `GROUP BY GROUPING SETS ((a), (b), ...)` | distinct single-column sets over `NOT NULL` keyword columns |
 
-Every aggregate of the query must be one of these (adding `count(*)` without a `GROUP BY`, `sum(id)` or a second group key makes the query read the documents, with unchanged results), and any `WHERE` must reference the grouped column only. `EXPLAIN` shows `TsDict:` on the scan when the dictionary answers the query.
+A keyword column here is a `VARCHAR` column; on a `JSON` column these queries read the documents. Every aggregate of the query must be one of these (adding `count(*)` without a `GROUP BY`, `sum(id)` or a second group key makes the query read the documents, with unchanged results). A `WHERE` may hold conditions on the aggregated or grouped column and `@@` matches on any indexed column; a `GROUP BY` also takes the other conditions the index evaluates and conditions on `INCLUDE`d columns, at most one of which computes over its column (such as `abs(amount) >= 100`). Any other condition, and any condition calling a volatile function such as `random()` or `nextval()`, makes the query read the documents. `EXPLAIN` shows `TsDict:` on the scan when the dictionary answers the query.
 
 `GROUPING SETS` of single-column sets are answered together, counting every dimension's marginal in one pass over the dictionaries — the [faceted sidebar](../../../cookbook/search/faceted-search.md#count-every-dimension-in-one-query) shape. Combining columns inside one set (`GROUP BY a, b`) asks for the cross-product, which the per-column dictionaries cannot answer, so that query reads the documents.
 

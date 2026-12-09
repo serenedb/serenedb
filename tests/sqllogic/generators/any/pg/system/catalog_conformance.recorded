@@ -1432,7 +1432,7 @@ b88c20a68ef3864d
 	pg_stat_io	read_bytes	numeric(38,10)	f
 	pg_stat_io	write_bytes	numeric(38,10)	f
 	pg_stat_io	extend_bytes	numeric(38,10)	f
-	pg_stat_ssl	client_serial	bigint	f
+	pg_stat_ssl	client_serial	text	f
 	pg_stat_subscription	received_lsn	text	f
 	pg_stat_subscription	latest_end_lsn	text	f
 	pg_stat_wal	wal_bytes	bigint	f

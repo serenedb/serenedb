@@ -557,6 +557,8 @@ void InitCatalog(const CatalogStart& start) {
       return InstanceCatalog(context, id);
     };
     transactions.SetReplaying(true);
+    const auto role = context.security.current_role_id;
+    context.security.SetCurrentRole(context, duckdb::DConstants::INVALID_INDEX);
     const auto replayed = log->Replay(
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         context.RunFunctionInTransaction(
@@ -567,6 +569,7 @@ void InitCatalog(const CatalogStart& start) {
       duckdb::DatabaseManager::Get(instance).ClaimOid(oids - 1);
     }
     transactions.SetReplaying(false);
+    context.security.SetCurrentRole(context, role);
     initialized = replayed.snapshot;
     clean = opened.owner != OwnerStart::kReplaced && (clean || replayed.clean);
     try {

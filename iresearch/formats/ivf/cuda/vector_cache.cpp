@@ -52,6 +52,7 @@ void VectorCache::EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
   if (!_encoder) {
     _encoder = MakeEncoder(_context, qw, _d);
   }
+  _encoder->StartCluster();
   for (size_t off = 0; off < cache_rows.size();) {
     const auto ids = cache_rows.subspan(
       off, std::min<size_t>(kEncodeBatch, cache_rows.size() - off));

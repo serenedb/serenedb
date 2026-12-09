@@ -22,11 +22,12 @@
 
 #include <cstddef>
 
+#include "iresearch/formats/ivf/cuda/kernels/block_reduce.hpp"
+
 namespace irs::cuda {
 namespace {
 
 constexpr int32_t kRowsPerTile = 32;
-constexpr int32_t kWarpSize = 32;
 constexpr int32_t kWarps = 4;
 
 __global__ void PackPanoramaKernel(PanoramaShape shape, int32_t d,

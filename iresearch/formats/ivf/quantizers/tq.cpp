@@ -176,6 +176,14 @@ class TurboQuantRotation {
     }
   }
 
+  void Flatten(std::vector<float>& signs, std::vector<uint32_t>& perms) const {
+    signs.assign(_signs.begin(), _signs.end());
+    for (const auto& round : _rounds) {
+      signs.insert(signs.end(), round.signs.begin(), round.signs.end());
+      perms.insert(perms.end(), round.perm.begin(), round.perm.end());
+    }
+  }
+
   void RotateBack(float* v, float* out, uint32_t d,
                   std::vector<float>& scratch) const {
     if (!_rounds[0].perm.empty()) {
@@ -628,7 +636,29 @@ class TurboQuantizerWriter final : public QuantizerWriter {
       _proj.resize(_lay.rd);
       _code2.assign(kFastScanBbs * size_t{_lay.code2_bytes}, 0);
       _packed2.resize(_lay.group2_bytes);
+      return;
     }
+    _rotation.Flatten(_signs, _perms);
+    const TurboQuantCentroids& tc = _tables.Centroids();
+    _encoding = {
+      .params =
+        {
+          .d = _lay.d,
+          .rd = _lay.rd,
+          .bits_hi = _lay.bits_hi,
+          .bits_lo = _lay.bits_lo,
+          .m_hi = _lay.m_hi,
+          .m1 = _lay.m1,
+          .mix_rounds = static_cast<uint32_t>(_perms.size() / _lay.rd),
+          .code1_bytes = _lay.code1_bytes,
+          .record_size = _lay.record_size,
+          .l2 = _lay.l2,
+        },
+      .signs = _signs,
+      .perms = _perms,
+      .hi = {tc.cent[0], (size_t{2} << _lay.bits_hi) - 1},
+      .lo = {tc.cent[1], (size_t{2} << _lay.bits_lo) - 1},
+    };
   }
 
   size_t TrainSamples(size_t /*rows*/) const noexcept final { return 0; }
@@ -638,9 +668,30 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   void SetClusterCentroid(const float* centroid) final {
     _centroid.resize(_lay.rd);
     _rotation.Rotate(centroid, _lay.d, _centroid.data(), _mix);
+    _encoding.centroid = _centroid;
     if (_lay.full) {
       _cproj.resize(_lay.rd);
       _projection->Rotate(_centroid.data(), _lay.rd, _cproj.data(), _mix);
+    }
+  }
+
+  const TqEncoding* Tq() const noexcept final {
+    return _lay.full || _lay.row_major ? nullptr : &_encoding;
+  }
+
+  void WriteRecords(duckdb::WriteStream& out,
+                    std::span<const byte_type> records) final {
+    SDB_ASSERT(Tq());
+    SDB_ASSERT(records.size() % _lay.record_size == 0);
+    for (size_t at = 0; at < records.size(); at += _lay.record_size) {
+      const byte_type* record = records.data() + at;
+      std::copy_n(record, _lay.code1_bytes,
+                  _code1.data() + _lane * size_t{_lay.code1_bytes});
+      std::memcpy(&_norms[_lane], record + _lay.RowNormOffset(), sizeof(float));
+      std::memcpy(&_bias[_lane], record + _lay.RowBiasOffset(), sizeof(float));
+      if (++_lane == kFastScanBbs) {
+        WriteGroup(out, kFastScanBbs);
+      }
     }
   }
 
@@ -870,6 +921,9 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   std::array<float, kFastScanBbs> _norms{};
   std::array<float, kFastScanBbs> _gammas{};
   std::array<float, kFastScanBbs> _bias{};
+  std::vector<float> _signs;
+  std::vector<uint32_t> _perms;
+  TqEncoding _encoding;
 };
 
 template<VectorMetric M>

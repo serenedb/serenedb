@@ -398,7 +398,7 @@ void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   auto qw = MakeQuantizerWriter(
     _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
 
-  auto backend = MakeIvfBuildBackend(_info, d);
+  auto backend = MakeIvfBuildBackend(d);
   IvfBuilder builder{_info};
   auto built = builder.Compute(*backend, col, ctx, qw.get());
   if (built.empty) {

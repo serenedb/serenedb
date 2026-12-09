@@ -36,6 +36,8 @@ class Encoder {
  public:
   virtual ~Encoder() = default;
 
+  virtual void StartCluster() {}
+
   virtual void Encode(QuantizerWriter& qw, duckdb::WriteStream& out,
                       const float* rows, uint32_t count) = 0;
 
@@ -48,5 +50,10 @@ std::unique_ptr<Encoder> MakeEncoder(Context& context,
 std::unique_ptr<Encoder> MakePanoramaEncoder(Context& context, uint32_t d,
                                              const PanoramaLayout& layout,
                                              const float* rotation);
+
+std::unique_ptr<Encoder> MakeOsqEncoder(Context& context,
+                                        const OsqEncoding& osq);
+
+std::unique_ptr<Encoder> MakeTqEncoder(Context& context, const TqEncoding& tq);
 
 }  // namespace irs::cuda

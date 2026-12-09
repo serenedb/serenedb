@@ -26,6 +26,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string_view>
 
 namespace irs::cuda {
@@ -71,6 +72,19 @@ class Context {
   cublasHandle_t Blas() const noexcept { return _blas; }
 
   faiss::gpu::GpuMemoryReservation Allocate(size_t bytes);
+
+  template<typename T>
+  faiss::gpu::GpuMemoryReservation Upload(std::span<const T> values,
+                                          std::string_view operation) {
+    if (values.empty()) {
+      return {};
+    }
+    auto memory = Allocate(values.size_bytes());
+    CheckCuda(cudaMemcpyAsync(memory.get(), values.data(), values.size_bytes(),
+                              cudaMemcpyHostToDevice, _stream),
+              operation);
+    return memory;
+  }
 
   void Synchronize(std::string_view operation);
 

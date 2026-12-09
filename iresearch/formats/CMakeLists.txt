@@ -95,8 +95,11 @@ if(SDB_IVF_BUILD_CUDA)
             ivf/cuda/encoder.cpp
             ivf/cuda/flat_search.cpp
             ivf/cuda/kernels/gather.cu
+            ivf/cuda/kernels/osq.cu
             ivf/cuda/kernels/panorama.cu
+            ivf/cuda/kernels/tq.cu
             ivf/cuda/panorama_encoder.cpp
+            ivf/cuda/record_encoder.cpp
             ivf/cuda/rotation.cpp
             ivf/cuda/runtime.cpp
             ivf/cuda/vector_cache.cpp

@@ -76,7 +76,6 @@ class IvfBuildBackend {
   virtual void UnregisterTransferBuffer(std::span<float> buffer) noexcept = 0;
 };
 
-std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(const AnnInfo& info,
-                                                     uint32_t d);
+std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(uint32_t d);
 
 }  // namespace irs

@@ -24,6 +24,7 @@
 
 #include <vector>
 
+#include "iresearch/formats/ivf/cuda/kernels/tq.hpp"
 #include "iresearch/formats/ivf/cuda/rotation.hpp"
 
 namespace irs::cuda {
@@ -78,6 +79,12 @@ class HostEncoder final : public Encoder {
 
 std::unique_ptr<Encoder> MakeEncoder(Context& context,
                                      const QuantizerWriter& qw, uint32_t d) {
+  if (const auto* osq = qw.Osq()) {
+    return MakeOsqEncoder(context, *osq);
+  }
+  if (const auto* tq = qw.Tq(); tq && tq->params.rd <= kTqMaxRotatedDim) {
+    return MakeTqEncoder(context, *tq);
+  }
   if (const auto* layout = qw.PackedLayout()) {
     return MakePanoramaEncoder(context, d, *layout, qw.Rotation());
   }

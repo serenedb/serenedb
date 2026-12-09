@@ -30,6 +30,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/ivf/quantizers/encoding.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -54,6 +55,20 @@ struct PanoramaLayout {
   uint32_t batch_size = 0;
   uint32_t levels = 0;
   uint32_t level_width = 0;
+};
+
+struct OsqEncoding {
+  OsqParams params;
+  std::span<const float> centroid;
+};
+
+struct TqEncoding {
+  TqParams params;
+  std::span<const float> signs;
+  std::span<const uint32_t> perms;
+  std::span<const float> hi;
+  std::span<const float> lo;
+  std::span<const float> centroid;
 };
 
 class QuantizerWriter {
@@ -102,6 +117,15 @@ class QuantizerWriter {
 
   virtual void FinishPacked(duckdb::WriteStream& /*out*/,
                             std::span<const float> /*payload*/) {
+    SDB_ASSERT(false);
+  }
+
+  virtual const OsqEncoding* Osq() const noexcept { return nullptr; }
+
+  virtual const TqEncoding* Tq() const noexcept { return nullptr; }
+
+  virtual void WriteRecords(duckdb::WriteStream& /*out*/,
+                            std::span<const byte_type> /*records*/) {
     SDB_ASSERT(false);
   }
 

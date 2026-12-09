@@ -219,12 +219,10 @@ class HttpSession final
         absl::MutexLock lock{&_cancel_token->mu};
         _cancel_token->ctx = _conn->context.get();
       }
-      _connection_ctx->ProgressSource()->network = this->Network({});
+      _connection_ctx->ProgressSource()->network = this->Network(_host.name);
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
-      sdb::pg::CheckConnectionLimits(
-        *_conn->context, login, dbname, _max_conn,
-        _active ? _active->load(std::memory_order_relaxed) : 0);
+      sdb::pg::CheckConnectionLimits(login, dbname);
       _conn->context->RunFunctionInTransaction(
         [&] { _connection_ctx->ApplyRoleSettings(); });
       _conn_user = _user;
@@ -424,6 +422,7 @@ class HttpSession final
   std::chrono::steady_clock::time_point _busy_at;
   size_t _written_seen = 0;
   pg::LoginPeer _peer;
+  pg::hba::HostLookup _host;
   // Lazily created on first handler use; lives (and dies) on the session
   // task like the pg session's connection.
   duckdb::unique_ptr<duckdb::Connection> _conn;
@@ -767,7 +766,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
 
         auto auth =
           _login ? _auth.Authenticate(request.Header(HttpHeader::Authorization),
-                                      _peer, _database)
+                                      _peer, _database, _host)
                  : http::AuthResult{};
         if (auth.status != http::HttpStatus::None) {
           writer.Fixed(auth.status, http::kJsonContentType,

@@ -311,16 +311,7 @@ class Transport : public TransportBase {
     if (ec) {
       return std::nullopt;
     }
-    return Unmapped(address);
-  }
-
-  static asio_ns::ip::address Unmapped(const asio_ns::ip::address& address) {
-    if (address.is_v6()) {
-      if (const auto v6 = address.to_v6(); v6.is_v4_mapped()) {
-        return asio_ns::ip::make_address_v4(asio_ns::ip::v4_mapped, v6);
-      }
-    }
-    return address;
+    return pg::hba::Canonical(address);
   }
 
   std::shared_ptr<const sdb::pg::ClientNetwork> Network(
@@ -338,7 +329,8 @@ class Transport : public TransportBase {
         network->port = remote.port();
       }
       if (const auto local = _socket.Lowest().local_endpoint(ec); !ec) {
-        network->server_address = Unmapped(local.address()).to_string();
+        network->server_address =
+          pg::hba::Canonical(local.address()).to_string();
         network->server_port = local.port();
       }
     }

@@ -61,6 +61,17 @@ duckdb::FileSystem& Fs() {
   return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
 }
 
+constexpr std::string_view kUntrusted =
+  "is owned by a user other than the server's user and root, or every user "
+  "can write it";
+
+bool Trusted(const std::string& path) {
+  struct stat status{};
+  return ::stat(path.c_str(), &status) != 0 ||
+         ((status.st_mode & S_IWOTH) == 0 &&
+          (status.st_uid == ::geteuid() || status.st_uid == 0));
+}
+
 std::string_view StripCr(std::string_view line) {
   return line.substr(0, line.find_last_not_of('\r') + 1);
 }
@@ -191,6 +202,9 @@ class Tokenizer {
                  "\"");
         return true;
       }
+      if (!Trusted(path)) {
+        return Fail(line, absl::StrCat("file \"", path, "\" ", kUntrusted));
+      }
       text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
     } catch (const std::exception& e) {
       return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
@@ -317,13 +331,8 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     if (!Fs().FileExists(path)) {
       return {};
     }
-    struct stat status{};
-    if (::stat(path.c_str(), &status) == 0 &&
-        ((status.st_mode & S_IWOTH) != 0 ||
-         (status.st_uid != ::geteuid() && status.st_uid != 0))) {
-      return absl::StrCat(what, " config file '", path,
-                          "' is owned by a user other than the server's user "
-                          "and root, or every user can write it");
+    if (!Trusted(path)) {
+      return absl::StrCat(what, " config file '", path, "' ", kUntrusted);
     }
     text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
   } catch (const std::exception& e) {

@@ -125,6 +125,7 @@ class Issuer(http.server.ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), IssuerHandler)
         self.url = f"http://127.0.0.1:{self.server_address[1]}"
+        self.key_fetches = 0
         self.rsa = rsa.generate_private_key(public_exponent=65537,
                                             key_size=2048)
         self.ec = ec.generate_private_key(ec.SECP256R1())
@@ -160,6 +161,7 @@ class IssuerHandler(http.server.BaseHTTPRequestHandler):
             body = {"issuer": issuer.url, "jwks_uri": issuer.url + "/jwks"}
         elif self.path == "/jwks":
             body = issuer.jwks
+            issuer.key_fetches += 1
         else:
             self.send_error(404)
             return
@@ -238,6 +240,7 @@ class Directory:
         self.passwords = {"cn=admin,dc=example,dc=com": "admin_pw",
                           "uid=alice,ou=people,dc=example,dc=com": "alice_pw"}
         self.started_tls = 0
+        self.inject = b""
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self):
@@ -271,7 +274,7 @@ class Directory:
                                          entry))
                     conn.sendall(ldap_result(message_id, 0x65, 0))
                 elif op == 0x77:
-                    conn.sendall(ldap_result(message_id, 0x78, 0))
+                    conn.sendall(ldap_result(message_id, 0x78, 0) + self.inject)
                     conn = self.tls.wrap_socket(conn, server_side=True)
                     self.started_tls += 1
                 else:
@@ -434,7 +437,10 @@ def run(binary):
                 else result.stderr.strip().splitlines()[-1])
 
     try:
-        os_user = pwd.getpwuid(os.getuid()).pw_name
+        try:
+            os_user = pwd.getpwuid(os.getuid()).pw_name
+        except KeyError:
+            os_user = f"uid{os.getuid()}"
         su("CREATE ROLE alice LOGIN PASSWORD 'alice_db_pw'")
         su("CREATE ROLE carol LOGIN")
         su(f"SET sdb_ident = 'local {os_user} alice\n"
@@ -485,6 +491,15 @@ def run(binary):
                       'FATAL:  LDAP authentication failed for user "alice"'),
                   True)
         check("ldap starttls upgraded", directory.started_tls > 0, True)
+        su("SET hba = $$local all all ldap ldapserver=localhost "
+           f"ldapport={directory.port} ldaptls=1 ldapprefix=\"uid=\" "
+           "ldapsuffix=\",ou=people,dc=example,dc=com\"$$")
+        directory.inject = ldap_result(99, 0x61, 0)
+        check("ldap starttls, plaintext reply injected before the handshake",
+              login(f"{local} user=alice", "nope").endswith(
+                  'FATAL:  LDAP authentication failed for user "alice"'),
+              True)
+        directory.inject = b""
 
         radius = RadiusServer(b"radius_secret", {"alice": b"alice_pw"})
         radius_rule = ("local all all radius radiusservers=127.0.0.1 "
@@ -552,6 +567,20 @@ def run(binary):
             failed)
         check("oauth non-bearer scheme",
               oauth_login(srv.port, "alice", "Basic x")[0], "challenged")
+        fetches = issuer.key_fetches
+        for _ in range(5):
+            oauth_login(srv.port, "alice",
+                        "Bearer " + issuer.token(claims, kid="unknown"))
+        check("oauth unknown key ids refetch keys at most once a minute",
+              issuer.key_fetches - fetches <= 1, True)
+        su(f"SET hba = 'host all all 127.0.0.1/32 oauth issuer={issuer.url} "
+           "scope=\"openid db\" audience=db-api map=mail'")
+        check("oauth audience in a list", oauth_login(
+            srv.port, "alice", "Bearer " + issuer.token(
+                dict(claims, aud=["other-api", "db-api"]))), ("ok", b""))
+        check("oauth another audience", oauth_login(
+            srv.port, "alice", "Bearer " + issuer.token(
+                dict(claims, aud="other-api"))), failed)
 
         def tls(user, cert):
             return (f"{tcp} user={user} sslmode=verify-ca sslrootcert={ca} "

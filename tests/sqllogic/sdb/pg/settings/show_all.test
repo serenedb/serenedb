@@ -251,7 +251,6 @@ progress_bar_time	2000	Configures how long (in milliseconds) a query needs to ta
 read_ahead_depth	-1	The number of scan jobs prefetched ahead of decoding. -1 = automatic, with the backlog being bound by a memory budget, 0 = disabled.
 regex_match_operator_semantics	partial	Configures whether regex match operators use partial or full string matching.
 reindex_interval	0	Periodic reindex interval (ms) for newly created VIEW-backed inverted indexes: a non-zero value creates a job named after the index that runs the ordinary REINDEX road (up_to_date / delta / rebuild) as the index owner, AFTER the interval. Per-index WITH (reindex_interval = ...) overrides; ALTER INDEX SET retunes, creates or drops the job. 0 disables it. Hint-less iceberg sources refresh from the background only when the GLOBAL unsafe_enable_version_guessing is set. Default: 0.
-reserved_connections	0	Sets the number of connection slots reserved for roles with privileges of pg_use_reserved_connections.
 row_group_size	122880	Default columnstore row-group size for newly created tables and inverted indexes over views. Their WITH (row_group_size = ...) overrides it. Reads from existing ones are unaffected. Default: 122'880.
 row_security	on	Not used. Added for PostgreSQL compatibility only.
 rtree_index_scan_min_rows	8192	always allow an R-tree index scan when the estimated number of matching rows is at or below this count, regardless of rtree_index_scan_ratio
@@ -328,7 +327,6 @@ statement_timeout	0	Aborts any statement that takes more than the specified amou
 storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
 storage_compatibility_version	latest	Sets the DuckDB version for which data is serialized to the DuckDB file during checkpointing. Can differ from the version of the running database.
 streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
-superuser_reserved_connections	3	Sets the number of connection slots reserved for superusers.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
 table_function_identifier_conversion	DISABLE_IMPLICIT_STRING	Configures the use of deprecated implicit conversion of unbound identifiers to strings in table function arguments.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
@@ -612,7 +610,6 @@ progress_bar_time	2000	Configures how long (in milliseconds) a query needs to ta
 read_ahead_depth	-1	The number of scan jobs prefetched ahead of decoding. -1 = automatic, with the backlog being bound by a memory budget, 0 = disabled.
 regex_match_operator_semantics	partial	Configures whether regex match operators use partial or full string matching.
 reindex_interval	0	Periodic reindex interval (ms) for newly created VIEW-backed inverted indexes: a non-zero value creates a job named after the index that runs the ordinary REINDEX road (up_to_date / delta / rebuild) as the index owner, AFTER the interval. Per-index WITH (reindex_interval = ...) overrides; ALTER INDEX SET retunes, creates or drops the job. 0 disables it. Hint-less iceberg sources refresh from the background only when the GLOBAL unsafe_enable_version_guessing is set. Default: 0.
-reserved_connections	0	Sets the number of connection slots reserved for roles with privileges of pg_use_reserved_connections.
 row_group_size	122880	Default columnstore row-group size for newly created tables and inverted indexes over views. Their WITH (row_group_size = ...) overrides it. Reads from existing ones are unaffected. Default: 122'880.
 row_security	on	Not used. Added for PostgreSQL compatibility only.
 rtree_index_scan_min_rows	8192	always allow an R-tree index scan when the estimated number of matching rows is at or below this count, regardless of rtree_index_scan_ratio
@@ -689,7 +686,6 @@ statement_timeout	0	Aborts any statement that takes more than the specified amou
 storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
 storage_compatibility_version	latest	Sets the DuckDB version for which data is serialized to the DuckDB file during checkpointing. Can differ from the version of the running database.
 streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
-superuser_reserved_connections	3	Sets the number of connection slots reserved for superusers.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
 table_function_identifier_conversion	DISABLE_IMPLICIT_STRING	Configures the use of deprecated implicit conversion of unbound identifiers to strings in table function arguments.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.

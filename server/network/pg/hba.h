@@ -71,6 +71,8 @@ using MembershipFn =
 bool RoleMatches(const AuthToken& token, std::string_view role,
                  MembershipFn is_member);
 
+asio_ns::ip::address Canonical(const asio_ns::ip::address& address);
+
 struct Subnet {
   asio_ns::ip::address address;
   asio_ns::ip::address mask;
@@ -145,6 +147,7 @@ struct LdapOptions {
 struct OauthOptions {
   std::string issuer;
   std::string scope;
+  std::string audience;
 };
 
 struct RadiusOptions {

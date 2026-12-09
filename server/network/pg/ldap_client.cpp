@@ -334,6 +334,12 @@ class Connection {
   }
 
   yaclib::Task<bool> Handshake(std::string_view host) {
+    if (!_buffer.empty()) {
+      SDB_INFO(GENERAL,
+               "could not start LDAP TLS session: the server sent data after "
+               "its StartTLS response");
+      co_return false;
+    }
     const std::string name{host};
     auto* ssl = _stream.native_handle();
     asio_ns::error_code not_ip;
@@ -383,6 +389,7 @@ class Connection {
         std::string_view id;
         std::string_view op_body;
         const bool ok = tag == kSequence && ReadTlv(message, id_tag, id) &&
+                        id_tag == kInteger && ReadInt(id) == _id &&
                         ReadTlv(message, op, op_body);
         body.assign(op_body);
         _buffer.erase(0, consumed);

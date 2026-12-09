@@ -132,6 +132,7 @@ Options follow the method as `name=value` fields:
 | `radiusidentifiers` | `radius` | The `NAS-Identifier` the requests to each server carry, or one for all of them; `postgresql` by default. |
 | `issuer` | `oauth` | The token issuer, whose OpenID discovery document (`<issuer>/.well-known/openid-configuration`, or the issuer itself when it names a `/.well-known/` document) gives its signing keys. Required. |
 | `scope` | `oauth` | The space-separated scopes a token must grant. Required. |
+| `audience` | `oauth` | The audience a token must be issued for: its `aud` claim is or lists this value. Without it, a token the issuer issued for any of its audiences is accepted, so set it when the issuer serves other applications too. |
 
 An option a method does not take is refused with PostgreSQL's message, such as `authentication option "map" is only valid for authentication methods ident, peer, gssapi, sspi, cert, and oauth`. The `validator` and `delegate_ident_mapping=1` options of `oauth` are refused: tokens are always checked as described below.
 
@@ -139,7 +140,7 @@ An option a method does not take is refused with PostgreSQL's message, such as `
 - **`ldap`** needs the password in cleartext, so like `password` it is refused on a TCP connection without TLS. Search and bind refuses role names with `*`, `(`, `)`, `\` or `/`. The server verifies an LDAP server's certificate against the system's trusted CAs, which `SSL_CERT_FILE` and `SSL_CERT_DIR` in the server's environment can replace, and checks its name against `ldapserver`.
 - **`radius`** needs the password in cleartext too, and refuses passwords longer than 128 bytes. Every request carries a `Message-Authenticator` attribute (RFC 3579), and a reply without a valid one is ignored, so the RADIUS server must sign its replies. A server that does not answer within 3 seconds is skipped for the next one; a rejection ends the login. An option with several values is quoted as one value: `radiusservers="10.0.0.5,10.0.0.6"`.
 - **`ident`** queries the ident server on the client's address, so it works only for direct TCP connections, not through a proxy.
-- **`oauth`** accepts a JWT signed with one of the issuer's keys (RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 or EdDSA) whose `iss` is the issuer, which has not expired (`exp`, `nbf`), and whose `scope` or `scp` claim grants every scope of the rule. Its `sub` claim is the identity the map checks. A client that sends no token gets the discovery document's address and the scopes to ask for, as OAuth clients expect. The server keeps the issuer's keys and fetches them again when a token names a key it does not know, so a key the issuer withdraws stays accepted until then or until the server restarts.
+- **`oauth`** accepts a JWT signed with one of the issuer's keys (RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 or EdDSA) whose `iss` is the issuer, which has not expired (`exp`, `nbf`), and whose `scope` or `scp` claim grants every scope of the rule. Its `sub` claim is the identity the map checks. A client that sends no token gets the discovery document's address and the scopes to ask for, as OAuth clients expect. The discovery document and the keys are fetched over `https` only (plain `http` only from a loopback address). The server keeps the issuer's keys and fetches them again when a token names a key it does not know, at most once a minute, so a key the issuer withdraws stays accepted until then or until the server restarts, and a key the issuer adds is accepted within a minute.
 
 ### User name maps
 
@@ -184,9 +185,8 @@ A TCP listener with `proxy_protocol` needs `proxy_from`, and `proxy_from` needs 
 ## Notes
 
 - A misconfigured ruleset or map file is rejected as a whole (`SET hba` or `SET sdb_ident` fails and the previous one stays active) — the server never ends up between two configurations.
-- At start and on `pg_reload_conf()`, the rules file (`pg_hba.conf` in the server directory, or the file `--hba_config` names) and the map file (`pg_ident.conf`, or the file `--ident_config` names) are read only when the server's own user or root owns them and not every user can write them; otherwise the server logs an error and keeps the rules or maps it has.
+- At start and on `pg_reload_conf()`, the rules file (`pg_hba.conf` in the server directory, or the file `--hba_config` names), the map file (`pg_ident.conf`, or the file `--ident_config` names) and every file they include are read only when the server's own user or root owns them and not every user can write them; otherwise the server logs an error and keeps the rules or maps it has.
 - IPv4-mapped IPv6 rules (`::ffff:a.b.c.d/128`) match the corresponding IPv4 clients, as in PostgreSQL.
-- `superuser_reserved_connections` and `reserved_connections` keep the last connection slots of a listener with a `--max_connections` limit for superusers and for roles with privileges of `pg_use_reserved_connections` ([settings](../configuration/overview.md#security)).
 - `inet_client_addr()`, `inet_client_port()`, `inet_server_addr()` and `inet_server_port()` return the addresses and ports of the current connection, and `NULL` on a unix socket.
 
 ## See also

@@ -26,8 +26,7 @@ def run(binary):
         if not ok:
             failures.append(name)
 
-    srv = Serened(binary, prefix="auth_config_",
-                  extra_args=["--max_connections=5"])
+    srv = Serened(binary, prefix="auth_config_")
     srv.start()
 
     def connect(user="postgres", **options):
@@ -130,24 +129,6 @@ def run(binary):
                 "SELECT has_function_privilege('pg_reload_conf()', "
                 "'EXECUTE')").fetchone()[0], False)
 
-        sql("SET hba = 'host all all 127.0.0.1/32 trust'")
-        sql("SET superuser_reserved_connections = 2")
-        sql("SET reserved_connections = 1")
-        held = [connect("worker1")]
-        check("reserved for pg_use_reserved_connections", refusal("worker2"),
-              "remaining connection slots are reserved for roles with "
-              'privileges of the "pg_use_reserved_connections" role')
-        sql("GRANT pg_use_reserved_connections TO worker2")
-        held.append(connect("worker2"))
-        check("reserved for superusers", refusal("worker2"),
-              "remaining connection slots are reserved for roles with the "
-              "SUPERUSER attribute")
-        held.append(connect())
-        check("superuser past the reserve", len(held), 3)
-        for conn in held:
-            conn.close()
-        sql("RESET superuser_reserved_connections")
-        sql("RESET reserved_connections")
         sql("RESET hba")
         sql("RESET sdb_ident")
     finally:

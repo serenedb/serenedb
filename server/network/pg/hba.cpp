@@ -367,8 +367,8 @@ bool ParseOption(Rule& rule, std::string_view name, std::string value,
     }
     return ParseRadiusOption(rule.radius, name, value, error);
   }
-  if (name == "issuer" || name == "scope" || name == "validator" ||
-      name == "delegate_ident_mapping") {
+  if (name == "issuer" || name == "scope" || name == "audience" ||
+      name == "validator" || name == "delegate_ident_mapping") {
     if (method != Method::Oauth) {
       return only_for("oauth");
     }
@@ -378,6 +378,10 @@ bool ParseOption(Rule& rule, std::string_view name, std::string value,
     }
     if (name == "scope") {
       rule.oauth.scope = std::move(value);
+      return true;
+    }
+    if (name == "audience") {
+      rule.oauth.audience = std::move(value);
       return true;
     }
     if (name == "delegate_ident_mapping" && value != "1") {
@@ -798,6 +802,9 @@ std::vector<std::string> RenderOptions(const Rule& rule) {
   if (rule.method == Method::Oauth) {
     options.push_back(absl::StrCat("issuer=", rule.oauth.issuer));
     options.push_back(absl::StrCat("scope=", rule.oauth.scope));
+    if (!rule.oauth.audience.empty()) {
+      options.push_back(absl::StrCat("audience=", rule.oauth.audience));
+    }
   }
   return options;
 }
@@ -810,6 +817,18 @@ std::vector<std::string_view> Values(std::span<const AuthToken> tokens) {
 }
 
 }  // namespace
+
+ip::address Canonical(const ip::address& address) {
+  if (address.is_v4()) {
+    return address;
+  }
+  auto v6 = address.to_v6();
+  if (v6.is_v4_mapped()) {
+    return ip::make_address_v4(ip::v4_mapped, v6);
+  }
+  v6.scope_id(0);
+  return v6;
+}
 
 std::optional<Subnet> ParseSubnet(std::string_view text) {
   const auto slash = text.find('/');

@@ -1543,31 +1543,6 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
-      "superuser_reserved_connections",
-      {
-        kSuperuserSetting,
-        LogicalTypeId::UINTEGER,
-        "Sets the number of connection slots reserved for superusers.",
-        [] { return duckdb::Value::UINTEGER(3); },
-        nullptr,
-        nullptr,
-        duckdb::SetScope::GLOBAL,
-      },
-    },
-    {
-      "reserved_connections",
-      {
-        kSuperuserSetting,
-        LogicalTypeId::UINTEGER,
-        "Sets the number of connection slots reserved for roles with "
-        "privileges of pg_use_reserved_connections.",
-        [] { return duckdb::Value::UINTEGER(0); },
-        nullptr,
-        nullptr,
-        duckdb::SetScope::GLOBAL,
-      },
-    },
-    {
       "server_encoding",
       {
         kInternalSetting,

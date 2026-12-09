@@ -504,9 +504,7 @@ bool PgWireSession<Kind>::SetupConnection() {
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
   _connection_ctx->ProgressSource()->network = this->Network(_host.name);
   _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
-  sdb::pg::CheckConnectionLimits(
-    *_conn->context, login, DatabaseName(), _max_conn,
-    _active ? _active->load(std::memory_order_relaxed) : 0);
+  sdb::pg::CheckConnectionLimits(login, DatabaseName());
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
   client_config.get_result_collector = MakeWireCollector;
   client_config.enable_progress_bar = true;

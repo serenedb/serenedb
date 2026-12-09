@@ -205,6 +205,15 @@ TEST(HbaParse, IncludeFiles) {
   error.clear();
   Parse("include loop.conf\n", main, error);
   EXPECT_TRUE(error.ends_with("maximum nesting depth exceeded")) << error;
+  std::ofstream{dir / "open.conf"} << "host all all 0.0.0.0/0 trust\n";
+  std::filesystem::permissions(dir / "open.conf",
+                               std::filesystem::perms::others_write,
+                               std::filesystem::perm_options::add);
+  error.clear();
+  Parse("include open.conf\n", main, error);
+  EXPECT_EQ(error, absl::StrCat("line 1: file \"", (dir / "open.conf").string(),
+                                "\" is owned by a user other than the server's "
+                                "user and root, or every user can write it"));
 }
 
 TEST(HbaParse, CaseSensitiveConnTypeAndMethod) {
@@ -299,6 +308,12 @@ TEST(HbaMatch, V4MappedRuleMatchesV4Client) {
   EXPECT_EQ(MethodOf(MustParse("host all all ::0/0 reject\n"),
                      Ssl("10.0.0.1", "u", "d")),
             Method::Reject);
+}
+
+TEST(HbaMatch, CanonicalClientAddress) {
+  EXPECT_EQ(Canonical(Ip("::ffff:10.0.0.1")).to_string(), "10.0.0.1");
+  EXPECT_EQ(Canonical(Ip("fe80::1%1")).to_string(), "fe80::1");
+  EXPECT_EQ(Canonical(Ip("2001:db8::1")).to_string(), "2001:db8::1");
 }
 
 TEST(HbaMatch, FirstMatchWins) {

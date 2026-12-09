@@ -29,6 +29,7 @@
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
+#include <ada.h>
 #include <openssl/core_names.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
@@ -39,14 +40,16 @@
 #include <chrono>
 #include <duckdb/main/database.hpp>
 #include <duckdb/main/http/http_util.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <vector>
 
+#include "server/utils/asio_ns.h"
 #include "utils/json_builder.h"
 
 namespace sdb::network::pg {
@@ -54,6 +57,7 @@ namespace {
 
 constexpr char kKvSep = '\x01';
 constexpr std::string_view kBearerScheme = "Bearer ";
+constexpr auto kKeyRefreshInterval = std::chrono::minutes{1};
 
 std::string Shown(std::string_view rest) {
   const char c = rest.empty() ? '\0' : rest.front();
@@ -107,7 +111,30 @@ struct Provider {
   std::vector<Jwk> keys;
 };
 
+bool SecureUrl(std::string_view url) {
+  const auto parsed = ada::parse<ada::url_aggregator>(url);
+  if (!parsed) {
+    return false;
+  }
+  if (parsed->get_protocol() == "https:") {
+    return true;
+  }
+  std::string_view host = parsed->get_hostname();
+  if (host.starts_with('[')) {
+    host = host.substr(1, host.size() - 2);
+  }
+  asio_ns::error_code ec;
+  const auto address = asio_ns::ip::make_address(host, ec);
+  return parsed->get_protocol() == "http:" &&
+         (host == "localhost" || (!ec && address.is_loopback()));
+}
+
 std::string Fetch(const std::string& url) {
+  if (!SecureUrl(url)) {
+    SDB_INFO(GENERAL, "could not fetch \"", url,
+             "\": OAuth documents are fetched only over https");
+    return {};
+  }
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& http = duckdb::HTTPUtil::Get(db);
   auto params = http.InitializeParameters(db, url);
@@ -265,29 +292,46 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   return provider;
 }
 
+struct ProviderEntry {
+  std::shared_ptr<const Provider> provider;
+  std::optional<std::chrono::steady_clock::time_point> loaded;
+  bool idle = true;
+};
+
 struct Providers {
   absl::Mutex mutex;
-  irs::containers::FlatHashMap<std::string, std::shared_ptr<const Provider>>
-    by_issuer ABSL_GUARDED_BY(mutex);
+  irs::containers::NodeHashMap<std::string, ProviderEntry> by_issuer
+    ABSL_GUARDED_BY(mutex);
 };
 
 std::shared_ptr<const Provider> GetProvider(const hba::OauthOptions& options,
                                             bool refresh) {
   static Providers gProviders;
-  if (!refresh) {
+  ProviderEntry* entry = nullptr;
+  std::shared_ptr<const Provider> cached;
+  {
     absl::MutexLock lock{&gProviders.mutex};
-    if (const auto it = gProviders.by_issuer.find(options.issuer);
-        it != gProviders.by_issuer.end()) {
-      return it->second;
+    entry = &gProviders.by_issuer[options.issuer];
+    gProviders.mutex.Await(absl::Condition(&entry->idle));
+    cached = entry->provider;
+    const auto now = std::chrono::steady_clock::now();
+    if ((cached && !refresh) ||
+        (entry->loaded && now - *entry->loaded < kKeyRefreshInterval)) {
+      return cached;
     }
+    entry->idle = false;
+    entry->loaded = now;
   }
-  auto provider = LoadProvider(options);
-  if (!provider) {
-    return nullptr;
-  }
-  absl::MutexLock lock{&gProviders.mutex};
-  return gProviders.by_issuer.insert_or_assign(options.issuer, provider)
-    .first->second;
+  std::shared_ptr<const Provider> loaded;
+  absl::Cleanup finish = [&] {
+    absl::MutexLock lock{&gProviders.mutex};
+    entry->idle = true;
+    if (loaded) {
+      entry->provider = loaded;
+    }
+  };
+  loaded = LoadProvider(options);
+  return loaded ? loaded : cached;
 }
 
 bool VerifySignature(EVP_PKEY* key, std::string_view algorithm,
@@ -358,6 +402,23 @@ bool VerifySignature(EVP_PKEY* key, std::string_view algorithm,
            context, reinterpret_cast<const uint8_t*>(signature.data()),
            signature.size(), reinterpret_cast<const uint8_t*>(input.data()),
            input.size()) == 1;
+}
+
+bool HasAudience(simdjson::dom::element claims, std::string_view audience) {
+  std::string_view value;
+  if (!claims["aud"].get(value)) {
+    return value == audience;
+  }
+  simdjson::dom::array list;
+  if (claims["aud"].get(list)) {
+    return false;
+  }
+  for (const auto item : list) {
+    if (!item.get(value) && value == audience) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool HasScopes(simdjson::dom::element claims, std::string_view required) {
@@ -585,6 +646,9 @@ std::string ValidateBearer(const hba::OauthOptions& options,
   }
   if (claims["iss"].get(issuer) || issuer != provider->issuer) {
     return reject("the token is from another issuer");
+  }
+  if (!options.audience.empty() && !HasAudience(claims, options.audience)) {
+    return reject("the token is for another audience");
   }
   if (claims["exp"].get(expires) || expires <= now) {
     return reject("the token has expired");

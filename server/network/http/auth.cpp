@@ -75,13 +75,13 @@ bool CertificateAdmits(const pg::hba::Rule& rule, const pg::LoginPeer& peer,
 
 AuthResult HttpAuthenticator::Authenticate(
   std::string_view authorization_header, const pg::LoginPeer& peer,
-  std::string_view database) const {
+  std::string_view database, pg::hba::HostLookup& host) const {
   if (!Enabled()) {
     return LocalOnly(peer);
   }
   std::string_view header = authorization_header;
   if (TakeScheme(header, "Basic")) {
-    return Basic(header, peer, database);
+    return Basic(header, peer, database, host);
   }
   if (TakeScheme(header, "ApiKey")) {
     return ApiKey(header);
@@ -94,7 +94,8 @@ AuthResult HttpAuthenticator::Authenticate(
 
 AuthResult HttpAuthenticator::Basic(std::string_view payload,
                                     const pg::LoginPeer& peer,
-                                    std::string_view database) const {
+                                    std::string_view database,
+                                    pg::hba::HostLookup& host) const {
   const auto decoded = network::Base64Decode(payload);
   if (!decoded) {
     return {.status = HttpStatus::Unauthorized};
@@ -104,20 +105,20 @@ AuthResult HttpAuthenticator::Basic(std::string_view payload,
   if (colon == std::string_view::npos) {
     return {.status = HttpStatus::Unauthorized};
   }
-  return Password(pair.substr(0, colon), pair.substr(colon + 1), peer,
-                  database);
+  return Password(pair.substr(0, colon), pair.substr(colon + 1), peer, database,
+                  host);
 }
 
 AuthResult HttpAuthenticator::Password(std::string_view user,
                                        std::string_view password,
                                        const pg::LoginPeer& peer,
-                                       std::string_view database) const {
+                                       std::string_view database,
+                                       pg::hba::HostLookup& host) const {
   using pg::hba::Method;
   if (user.empty()) {
     return {.status = HttpStatus::Unauthorized};
   }
   const auto ruleset = pg::hba::GetHbaRuleset();
-  pg::hba::HostLookup host;
   const auto decision = pg::DecideLogin(
     *ruleset, peer, user,
     database.empty() ? irs::StaticStrings::kDefaultDatabase : database, host);

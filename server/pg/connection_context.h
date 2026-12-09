@@ -77,7 +77,6 @@ struct LoginCheck {
   duckdb::idx_t role;
   duckdb::idx_t database = 0;
   bool superuser = false;
-  bool uses_reserved_connections = false;
   int32_t role_conn_limit = -1;
   int32_t database_conn_limit = -1;
   std::string role_name;
@@ -86,9 +85,7 @@ struct LoginCheck {
 
 LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname);
 
-void CheckConnectionLimits(duckdb::ClientContext& context,
-                           const LoginCheck& login, std::string_view dbname,
-                           uint32_t max_connections, uint32_t active);
+void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname);
 
 }  // namespace sdb::pg
 namespace sdb::network {

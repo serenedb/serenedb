@@ -18,23 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/ivf/device.hpp"
+#include "iresearch/formats/ivf/build_backend_cpu.hpp"
 
-#include "iresearch/formats/ivf/device_cpu.hpp"
-#include "iresearch/formats/ivf/device_cuda.hpp"
+#include "iresearch/formats/ivf/clustering.hpp"
 
 namespace irs {
 
-std::unique_ptr<IvfDevice> MakeIvfDevice([[maybe_unused]] const AnnInfo& info,
-                                         [[maybe_unused]] uint32_t d) {
-#ifdef SDB_IVF_BUILD_CUDA
-  if (info.metric == VectorMetric::InnerProduct &&
-      info.quant.kind == VectorQuantization::None &&
-      CudaIvfDevice::Available()) {
-    return std::make_unique<CudaIvfDevice>(d);
-  }
-#endif
-  return std::make_unique<CpuIvfDevice>();
+void CpuIvfBuildBackend::FindNearestCentroids(VectorMetric metric,
+                                              std::span<const float> centroids,
+                                              size_t d,
+                                              std::span<const float> rows,
+                                              std::vector<uint32_t>& out) {
+  out.clear();
+  AssignNearestRows(metric, rows.data(), rows.size() / d, centroids.data(),
+                    static_cast<uint32_t>(centroids.size() / d),
+                    static_cast<uint32_t>(d), out);
 }
 
 }  // namespace irs

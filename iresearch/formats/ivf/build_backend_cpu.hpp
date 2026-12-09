@@ -18,20 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/ivf/device_cpu.hpp"
+#pragma once
 
-#include "iresearch/formats/ivf/clustering.hpp"
+#include "iresearch/formats/ivf/build_backend.hpp"
 
 namespace irs {
 
-void CpuIvfDevice::AssignNearest(VectorMetric metric,
-                                 std::span<const float> centroids, size_t d,
-                                 std::span<const float> rows,
-                                 std::vector<uint32_t>& out) {
-  out.clear();
-  AssignNearestRows(metric, rows.data(), rows.size() / d, centroids.data(),
-                    static_cast<uint32_t>(centroids.size() / d),
-                    static_cast<uint32_t>(d), out);
-}
+class CpuIvfBuildBackend final : public IvfBuildBackend {
+ public:
+  std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d, size_t k,
+                                 const KMeansParams& params) final {
+    return TrainLloyd(rows, n, d, k, params);
+  }
+
+  void FindNearestCentroids(VectorMetric metric,
+                            std::span<const float> centroids, size_t d,
+                            std::span<const float> rows,
+                            std::vector<uint32_t>& out) final;
+
+  void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
+                     const float* rows, size_t n) final {
+    qw.Encode(out, rows, n);
+  }
+};
 
 }  // namespace irs

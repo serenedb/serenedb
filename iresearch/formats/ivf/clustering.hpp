@@ -28,7 +28,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/ivf/device.hpp"
+#include "iresearch/formats/ivf/build_backend.hpp"
 #include "iresearch/index/column_info.hpp"
 
 namespace irs {
@@ -66,7 +66,7 @@ void ApplyRotationTransposed(const float* rotation, size_t d, size_t n,
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);
 
-std::vector<float> TrainCentroids(IvfDevice& device, VectorMetric metric,
+std::vector<float> TrainCentroids(IvfBuildBackend& backend, VectorMetric metric,
                                   const float* data, size_t n, uint32_t k,
                                   uint32_t d, uint32_t seed, uint32_t niter = 8,
                                   uint32_t nredo = 1,
@@ -77,7 +77,7 @@ void AssignNearestRows(VectorMetric metric, const float* data, size_t n,
                        const float* centroids, uint32_t k, uint32_t d,
                        std::vector<uint32_t>& out);
 
-void AssignNearestGrouped(IvfDevice& device, VectorMetric metric,
+void AssignNearestGrouped(IvfBuildBackend& backend, VectorMetric metric,
                           std::span<const float> centroids, size_t d,
                           std::span<float> data, std::span<size_t> ids,
                           std::span<size_t> perm = {},

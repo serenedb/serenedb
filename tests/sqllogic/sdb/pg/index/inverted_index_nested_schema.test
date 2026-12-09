@@ -87,3 +87,52 @@ DROP DATABASE iins_src_${__DATABASE__};
 
 statement ok
 DROP DATABASE iins_dst_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA iins_dict_outer;
+
+
+statement ok
+CREATE SCHEMA iins_dict_outer.iins_dict_inner;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iins_dict_outer.iins_dict_inner.iins_own AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iins_dict_outer.iins_dict_inner.iins_dt (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO iins_dict_outer.iins_dict_inner.iins_dt VALUES (1, 'Pudge Goes Mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE INDEX iins_own_idx ON iins_dict_outer.iins_dict_inner.iins_dt USING inverted (id, body iins_own);
+
+
+query
+SELECT id FROM iins_dict_outer.iins_dict_inner.iins_own_idx WHERE body @@ 'pudge' ORDER BY id;
+----
+id
+1
+
+
+statement ok
+CREATE SCHEMA iins_dict_inner;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iins_dict_inner.iins_other AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iins_dict_outer.iins_dict_inner.iins_dt2 (id INT PRIMARY KEY, body TEXT);
+
+
+statement error
+CREATE INDEX iins_other_idx ON iins_dict_outer.iins_dict_inner.iins_dt2 USING inverted (id, body iins_other);
+----
+db error: ERROR: Unknown opclass 'iins_other' on column 'body': no text dictionary by that name in schema 'iins_dict_inner'

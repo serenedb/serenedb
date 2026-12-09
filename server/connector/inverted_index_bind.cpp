@@ -986,7 +986,10 @@ duckdb::optional_ptr<TokenizerCatalogEntry> ResolveOpclassTokenizer(
   }
   if (!dict) {
     duckdb::CatalogEntryRetriever retriever{context};
-    retriever.SetSearchPath({{schema.ParentCatalog().GetName(), schema.name}});
+    if (schema.GetParentSchemaPath().empty()) {
+      retriever.SetSearchPath(
+        {{schema.ParentCatalog().GetName(), schema.name}});
+    }
     dict = retriever.GetEntry(
       duckdb::AclMode::NoRights,
       duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,

@@ -41,6 +41,8 @@ A row group whose values are all equal is stored as `constant` whatever the code
 
 Filters and expressions on a text column stored with a dictionary codec (`dict_fsst`, `dict_lz4`, `dict_zstd`) get cheaper the more its values repeat, and so do filters on a `UUID` column stored with `dict`.
 
+Queries that use only the lengths of a text column's values (`length`, `char_length`, `octet_length`, comparisons with `''`) or their first characters (`left`, `substring` from constant positions) decode no more of each value than they need. Over `lz4` and `zstd` text on a local disk, `octet_length` and comparisons with `''` read only the sizes of the values.
+
 Decompressed data that queries read again stays in memory while there is room, so repeated scans and lookups of the same columns do not decompress it each time. `SET GLOBAL sdb_object_cache_size = <bytes>` sets how much memory that takes (by default an eighth of `memory_limit`, at least 256 MB; `0` restores the default): a smaller value saves memory and makes repeated reads slower.
 
 ## How `auto` chooses

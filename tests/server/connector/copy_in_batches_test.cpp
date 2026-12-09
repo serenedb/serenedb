@@ -230,10 +230,12 @@ TEST(PgCopyBatchBuilder, BinaryRowInSmallPiecesMovesItsBufferLogarithmically) {
   size_t moves = 0;
   for (size_t pos = 0; pos < input.size(); pos += kPiece) {
     builder.Feed(bytes.substr(pos, kPiece), true);
-    const auto partial = builder.Partial();
-    if (!partial.empty() && partial.data() != buffer) {
-      buffer = partial.data();
-      ++moves;
+    if (auto partial = builder.TakePartial(); !partial.empty()) {
+      if (partial.data() != buffer) {
+        buffer = partial.data();
+        ++moves;
+      }
+      builder.ResumePartial(std::move(partial));
     }
   }
   EXPECT_TRUE(builder.Ended());
@@ -248,16 +250,16 @@ TEST(PgCopyBatchBuilder, BinaryRowTakenByAnotherBuilderKeepsItsBuffer) {
   CopyBatchBuilder first{CopyBatchFormat::Binary};
   first.Feed(bytes.substr(0, 10), true);
   first.Feed(bytes.substr(10, split - 10), true);
-  const auto* buffer = first.Partial().data();
   auto partial = first.TakePartial();
-  EXPECT_TRUE(first.Partial().empty());
   EXPECT_TRUE(first.TakePartial().empty());
-  EXPECT_EQ(partial.data(), buffer);
   EXPECT_EQ(std::string_view{partial}, bytes.substr(0, split));
+  const auto* buffer = partial.data();
 
   CopyBatchBuilder second{CopyBatchFormat::Binary};
   second.ResumePartial(std::move(partial));
-  EXPECT_EQ(second.Partial().data(), buffer);
+  auto resumed = second.TakePartial();
+  EXPECT_EQ(resumed.data(), buffer);
+  second.ResumePartial(std::move(resumed));
   second.Feed(bytes.substr(split), true);
   second.Feed(BinaryTrailer(), true);
   EXPECT_TRUE(second.Ended());

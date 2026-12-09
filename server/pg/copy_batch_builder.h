@@ -123,9 +123,6 @@ class CopyBatchBuilder {
   bool AddRows(std::string_view rows, bool stable);
   void Finish();
   void ExpectFields(size_t fields) noexcept { _expected_fields = fields; }
-  std::string_view Partial() const noexcept {
-    return _open ? std::string_view{_partial} : std::string_view{};
-  }
   std::string TakePartial() noexcept;
   void ResumePartial(std::string partial) noexcept;
   bool Ready() const noexcept { return Full(); }

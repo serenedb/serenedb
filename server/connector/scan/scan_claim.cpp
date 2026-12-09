@@ -595,8 +595,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   constexpr uint64_t kFoldSharers = 4;
   g.fold_rgs = kFoldSharers * rgs / g.workers;
 
-  if (g.remote && bind.IsMatchAll() &&
-      (g.shape == ScanShape::ColScan || g.shape == ScanShape::Count)) {
+  if (g.remote && (g.shape == ScanShape::Stream ||
+                   (bind.IsMatchAll() && (g.shape == ScanShape::ColScan ||
+                                          g.shape == ScanShape::Count)))) {
     PlanReadAhead(g, context);
   }
 }
@@ -788,7 +789,7 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
   while (ClaimUnit(g, l)) {
     l.Classify(g, l.unit.seg);
     if (!l.seg_cls.segment_dead && UnitLive(g, l)) {
-      if (!g.ahead_fields.empty()) {
+      if (!g.ahead_fields.empty() || !g.ahead_projections.empty()) {
         StartReadAhead(g, l);
       }
       return true;

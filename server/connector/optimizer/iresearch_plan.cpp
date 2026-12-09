@@ -1189,7 +1189,7 @@ void RewriteSearchCalls(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_UNNEST:
-      CollapseTsDictUnnest(plan, parent, rewrite.index);
+      CollapseTsDictUnnest(plan, parent, *root, rewrite.index);
       break;
     default:
       break;
@@ -1494,6 +1494,7 @@ void GiveOffsetsTheirFilter(duckdb::LogicalOperator& op, PlanIndex& index) {
 
 void FinishSearchScans(duckdb::OptimizerExtensionInput&,
                        duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
+  PushTsDictColumnFilters(plan);
   LimitTsDictEnumerations(*plan);
   if (HasRowOffsets(*plan)) {
     PlanIndex index{*plan};

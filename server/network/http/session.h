@@ -104,7 +104,7 @@ struct HttpServerContext {
   // HAProxy PROXY-protocol preface policy (off / optional / require); never
   // set on an https listener (the header precedes the TLS handshake).
   ProxyMode proxy = ProxyMode::Off;
-  std::vector<pg::hba::AddrMatcher> proxy_from;
+  std::vector<pg::hba::Subnet> proxy_from;
 };
 
 // The v2 session model (the pg-wire shape): RecvLoop and SendWriter are
@@ -211,6 +211,7 @@ class HttpSession final
                         .backend_pid = static_cast<int32_t>(_cancel_key >> 32),
                         .cancel_registry = _cancel,
                         .client_backend = true});
+      absl::Cleanup release = [this] { ReleaseConnection(); };
       _conn->context->SetSchedulerAccount(_task->Account());
       _connection_ctx = &ConnectionContext::Get(*_conn->context);
       _cancel_token->role.store(role, std::memory_order_relaxed);
@@ -221,15 +222,13 @@ class HttpSession final
       _connection_ctx->ProgressSource()->network = this->Network({});
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
-      if (auto error = sdb::pg::ConnectionLimitError(
-            *_conn->context, login, dbname, _max_conn,
-            _active ? _active->load(std::memory_order_relaxed) : 0)) {
-        ReleaseConnection();
-        THROW_SQL_ERROR_FROM_DATA(std::move(*error));
-      }
+      sdb::pg::CheckConnectionLimits(
+        *_conn->context, login, dbname, _max_conn,
+        _active ? _active->load(std::memory_order_relaxed) : 0);
       _conn->context->RunFunctionInTransaction(
         [&] { _connection_ctx->ApplyRoleSettings(); });
       _conn_user = _user;
+      std::move(release).Cancel();
     }
     return *_conn;
   }
@@ -414,7 +413,7 @@ class HttpSession final
   std::string_view _database;
   std::string_view _schema;
   ProxyMode _proxy = ProxyMode::Off;
-  std::span<const pg::hba::AddrMatcher> _proxy_from;
+  std::span<const pg::hba::Subnet> _proxy_from;
   H1Codec _codec;
 
   message::Buffer _dechunk{kReadBlock, kWireChunkMax};

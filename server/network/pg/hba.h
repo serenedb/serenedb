@@ -22,7 +22,6 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -32,6 +31,7 @@
 #include <vector>
 
 #include "network/pg/auth_file.h"
+#include "server/utils/asio_ns.h"
 
 namespace sdb::network::pg::hba {
 
@@ -53,8 +53,13 @@ enum class Method : uint8_t {
   Scram,
   Ident,
   Peer,
+  Gss,
+  Sspi,
+  Pam,
+  Bsd,
   Ldap,
   Cert,
+  Radius,
   Oauth,
 };
 
@@ -66,6 +71,18 @@ using MembershipFn =
 bool RoleMatches(const AuthToken& token, std::string_view role,
                  MembershipFn is_member);
 
+struct Subnet {
+  asio_ns::ip::address address;
+  asio_ns::ip::address mask;
+};
+
+std::optional<Subnet> ParseSubnet(std::string_view text);
+
+bool Contains(const Subnet& subnet, const asio_ns::ip::address& address);
+
+bool Contains(std::span<const Subnet> subnets,
+              const asio_ns::ip::address& address);
+
 struct AddrMatcher {
   enum class Kind : uint8_t {
     All,
@@ -75,33 +92,22 @@ struct AddrMatcher {
     Hostname,
   };
   Kind kind = Kind::All;
-  int family = 0;
-  std::array<uint8_t, 16> addr{};
-  std::array<uint8_t, 16> mask{};
+  Subnet subnet;
   std::string hostname;
-
-  bool Matches(int client_family,
-               const std::array<uint8_t, 16>& client_addr) const;
-  bool Contains(const std::array<uint8_t, 16>& candidate) const;
 };
-
-std::optional<AddrMatcher> ParseAddressBlock(std::string_view text);
 
 struct HostLookup {
   bool named = false;
-  bool listed = false;
   std::string name;
-  std::vector<AddrMatcher> interfaces;
+  std::vector<Subnet> interfaces;
 };
 
 struct ClientInfo {
+  asio_ns::ip::address address;
   bool is_local = false;
   bool is_ssl = false;
-  int family = 0;
-  std::array<uint8_t, 16> addr{};
   std::string_view user;
   std::string_view database;
-  HostLookup* host = nullptr;
 };
 
 enum class ClientCert : uint8_t {
@@ -141,6 +147,13 @@ struct OauthOptions {
   std::string scope;
 };
 
+struct RadiusOptions {
+  std::vector<std::string> servers;
+  std::vector<std::string> secrets;
+  std::vector<uint16_t> ports;
+  std::vector<std::string> identifiers;
+};
+
 struct Rule {
   uint32_t line_number = 0;
   uint32_t file = 0;
@@ -154,7 +167,7 @@ struct Rule {
   ClientName clientname = ClientName::Cn;
   LdapOptions ldap;
   OauthOptions oauth;
-  std::vector<std::string> options;
+  RadiusOptions radius;
 };
 
 struct Ruleset {
@@ -169,9 +182,7 @@ struct Decision {
 };
 
 Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
-                MembershipFn is_member);
-
-bool HostnameMatches(std::string_view pattern, std::string_view hostname);
+                HostLookup& host, MembershipFn is_member);
 
 Ruleset Parse(std::string_view text, std::string_view file, std::string& error);
 

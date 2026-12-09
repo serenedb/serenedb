@@ -65,6 +65,7 @@
 #include "network/pg/ldap_client.h"
 #include "network/pg/login.h"
 #include "network/pg/oauth.h"
+#include "network/pg/radius_client.h"
 #include "network/pg/scram_messages.h"
 #include "network/pg/simple_query.h"
 #include "network/pg/startup_request.h"
@@ -503,12 +504,9 @@ bool PgWireSession<Kind>::SetupConnection() {
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
   _connection_ctx->ProgressSource()->network = this->Network(_host.name);
   _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
-  if (auto error = sdb::pg::ConnectionLimitError(
-        *_conn->context, login, DatabaseName(), _max_conn,
-        _active ? _active->load(std::memory_order_relaxed) : 0)) {
-    WriteFatalResponse(this->_send, *error);
-    return false;
-  }
+  sdb::pg::CheckConnectionLimits(
+    *_conn->context, login, DatabaseName(), _max_conn,
+    _active ? _active->load(std::memory_order_relaxed) : 0);
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
   client_config.get_result_collector = MakeWireCollector;
   client_config.enable_progress_bar = true;
@@ -986,11 +984,19 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
       ok = true;
       authn_id = cert.dn;
       break;
+    case hba::Method::Radius:
+      ok = co_await AuthenticateRadius(rule);
+      authn_id = UserName();
+      break;
     case hba::Method::Oauth:
       ok = co_await AuthenticateOauth(rule, authn_id);
       break;
     case hba::Method::ImplicitReject:
     case hba::Method::Reject:
+    case hba::Method::Gss:
+    case hba::Method::Sspi:
+    case hba::Method::Pam:
+    case hba::Method::Bsd:
       SDB_UNREACHABLE();
   }
   if (!ok) {
@@ -1040,11 +1046,18 @@ bool PgWireSession<Kind>::AuthFailed(hba::Method method) {
     case hba::Method::Cert:
       what = "certificate authentication failed for user \"";
       break;
+    case hba::Method::Radius:
+      what = "RADIUS authentication failed for user \"";
+      break;
     case hba::Method::Oauth:
       what = "OAuth bearer authentication failed for user \"";
       break;
     case hba::Method::ImplicitReject:
     case hba::Method::Reject:
+    case hba::Method::Gss:
+    case hba::Method::Sspi:
+    case hba::Method::Pam:
+    case hba::Method::Bsd:
       what = "authentication failed for user \"";
       break;
   }
@@ -1095,6 +1108,10 @@ yaclib::Task<bool> PgWireSession<Kind>::ReadCleartextPassword(
   }
   while (!password.empty() && password.back() == '\0') {
     password.pop_back();
+  }
+  if (password.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PASSWORD),
+                    ERR_MSG("empty password returned by client"));
   }
   co_return true;
 }
@@ -1174,13 +1191,20 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateLdap(
   if (!co_await ReadCleartextPassword(password)) {
     co_return false;
   }
-  if (password.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PASSWORD),
-                    ERR_MSG("empty password returned by client"));
-  }
   authn_id =
     co_await LdapLogin(_io, rule.ldap, UserName(), password, _auth_timeout);
   co_return !authn_id.empty() || AuthFailed(hba::Method::Ldap);
+}
+
+template<SocketKind Kind>
+yaclib::Task<bool> PgWireSession<Kind>::AuthenticateRadius(
+  const hba::Rule& rule) {
+  std::string password;
+  if (!co_await ReadCleartextPassword(password)) {
+    co_return false;
+  }
+  co_return co_await RadiusLogin(_io, rule.radius, UserName(), password) ||
+    AuthFailed(hba::Method::Radius);
 }
 
 template<SocketKind Kind>

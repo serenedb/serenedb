@@ -20,12 +20,9 @@
 
 #include "network/pg/login.h"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
-#include <sys/socket.h>
 
-#include <array>
 #include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <duckdb/common/query_context.hpp>
 #include <duckdb/common/types/timestamp.hpp>
@@ -41,20 +38,6 @@
 #include "network/pg/ident_map.h"
 
 namespace sdb::network::pg {
-namespace {
-
-void SetAddress(const asio_ns::ip::address& address, int& family,
-                std::array<uint8_t, 16>& bytes) {
-  if (address.is_v4()) {
-    family = AF_INET;
-    absl::c_copy(address.to_v4().to_bytes(), bytes.begin());
-  } else {
-    family = AF_INET6;
-    absl::c_copy(address.to_v6().to_bytes(), bytes.begin());
-  }
-}
-
-}  // namespace
 
 bool IsRoleMember(std::string_view member, std::string_view group) {
   duckdb::idx_t member_oid = 0;
@@ -139,19 +122,16 @@ bool CertificateMatches(const hba::Rule& rule, const PeerCertificate& cert,
 hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
                           std::string_view user, std::string_view database,
                           hba::HostLookup& host) {
-  hba::ClientInfo client{.is_local = peer.is_local,
-                         .is_ssl = peer.is_ssl,
-                         .user = user,
-                         .database = database,
-                         .host = &host};
-  if (!peer.address.is_unspecified()) {
-    SetAddress(peer.address, client.family, client.addr);
-  }
+  const hba::ClientInfo client{.address = peer.address,
+                               .is_local = peer.is_local,
+                               .is_ssl = peer.is_ssl,
+                               .user = user,
+                               .database = database};
   const std::span<const hba::Rule> rules = ruleset.rules;
-  auto decision = hba::Decide(rules, client, IsRoleMember);
+  auto decision = hba::Decide(rules, client, host, IsRoleMember);
   if (decision.method == hba::Method::Trust &&
       decision.rule->line_number == 0 &&
-      hba::Decide(rules.subspan(decision.rule - rules.data() + 1), client,
+      hba::Decide(rules.subspan(decision.rule - rules.data() + 1), client, host,
                   IsRoleMember)
           .method != hba::Method::Trust) {
     catalog::ReadEntry<duckdb::RoleEntry>(
@@ -163,16 +143,6 @@ hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
       });
   }
   return decision;
-}
-
-bool AddressIn(const asio_ns::ip::address& address,
-               std::span<const hba::AddrMatcher> blocks) {
-  int family = 0;
-  std::array<uint8_t, 16> bytes{};
-  SetAddress(address, family, bytes);
-  return absl::c_any_of(blocks, [&](const hba::AddrMatcher& block) {
-    return block.Matches(family, bytes);
-  });
 }
 
 RoleLogin ReadRoleLogin(std::string_view user) {

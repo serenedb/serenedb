@@ -19,10 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
-#include <arpa/inet.h>
 #include <gtest/gtest.h>
 
-#include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -36,16 +34,8 @@ using namespace sdb::network::pg::hba;
 
 namespace {
 
-std::array<uint8_t, 16> V4(std::string_view dotted) {
-  std::array<uint8_t, 16> out{};
-  EXPECT_EQ(inet_pton(AF_INET, std::string{dotted}.c_str(), out.data()), 1);
-  return out;
-}
-
-std::array<uint8_t, 16> V6(std::string_view text) {
-  std::array<uint8_t, 16> out{};
-  EXPECT_EQ(inet_pton(AF_INET6, std::string{text}.c_str(), out.data()), 1);
-  return out;
+asio_ns::ip::address Ip(std::string_view text) {
+  return asio_ns::ip::make_address(text);
 }
 
 bool NoMembers(std::string_view, std::string_view) { return false; }
@@ -66,17 +56,13 @@ std::string MustFail(std::string_view text) {
 
 ClientInfo Ssl(std::string_view ip, std::string_view user,
                std::string_view db) {
-  return ClientInfo{.is_local = false,
-                    .is_ssl = true,
-                    .family = AF_INET,
-                    .addr = V4(ip),
-                    .user = user,
-                    .database = db};
+  return {.address = Ip(ip), .is_ssl = true, .user = user, .database = db};
 }
 
 Method MethodOf(const Ruleset& rs, const ClientInfo& c,
                 MembershipFn m = NoMembers) {
-  return Decide(rs.rules, c, m).method;
+  HostLookup host;
+  return Decide(rs.rules, c, host, m).method;
 }
 
 }  // namespace
@@ -98,8 +84,7 @@ TEST(HbaParse, MethodVocabulary) {
 }
 
 TEST(HbaParse, UnbuiltMethodsRefused) {
-  for (const std::string_view method :
-       {"gss", "sspi", "pam", "bsd", "radius"}) {
+  for (const std::string_view method : {"gss", "sspi", "pam", "bsd"}) {
     EXPECT_EQ(MustFail(absl::StrCat("host all all 0.0.0.0/0 ", method, "\n")),
               absl::StrCat("line 1: invalid authentication method \"", method,
                            "\": not supported by this build"));
@@ -139,18 +124,54 @@ TEST(HbaParse, HashInQuoteIsLiteral) {
 }
 
 TEST(HbaParse, CommaListWithSpaces) {
-  auto rs = MustParse("host all alice , bob 0.0.0.0/0 trust\n");
+  auto rs = MustParse("host all alice,  ,bob 0.0.0.0/0 trust\n");
   ASSERT_EQ(rs.rules.size(), 1u);
   EXPECT_EQ(MethodOf(rs, Ssl("10.0.0.1", "alice", "d")), Method::Trust);
   EXPECT_EQ(MethodOf(rs, Ssl("10.0.0.1", "bob", "d")), Method::Trust);
   EXPECT_EQ(MethodOf(rs, Ssl("10.0.0.1", "carol", "d")),
             Method::ImplicitReject);
+  EXPECT_EQ(MustFail("host all alice ,bob 0.0.0.0/0 trust\n"),
+            "line 1: invalid authentication method \"0.0.0.0/0\"");
 }
 
 TEST(HbaParse, LineContinuation) {
   auto rs = MustParse("host all all \\\n0.0.0.0/0 trust\n");
   ASSERT_EQ(rs.rules.size(), 1u);
   EXPECT_EQ(MethodOf(rs, Ssl("10.0.0.1", "u", "d")), Method::Trust);
+  auto doubled = MustParse("host all a\\\\\nb 0.0.0.0/0 trust\n");
+  EXPECT_EQ(MethodOf(doubled, Ssl("10.0.0.1", "a\\b", "d")), Method::Trust);
+  EXPECT_EQ(MustParse("host all all 0.0.0.0/0 \\\n\\\ntrust\n").rules.size(),
+            1u);
+}
+
+TEST(HbaParse, RadiusOptions) {
+  const auto rs = MustParse(
+    "host all all 0.0.0.0/0 radius radiusservers=\"a, \"\"b c\"\"\" "
+    "radiussecrets=s radiusports=\"1812,1813\" radiusidentifiers=id\n");
+  const auto& radius = rs.rules[0].radius;
+  EXPECT_EQ(radius.servers, (std::vector<std::string>{"a", "b c"}));
+  EXPECT_EQ(radius.ports, (std::vector<uint16_t>{1812, 1813}));
+  EXPECT_EQ(RenderHbaRules(rs)[0].options,
+            (std::vector<std::string>{"radiusservers=a,b c", "radiussecrets=s",
+                                      "radiusidentifiers=id",
+                                      "radiusports=1812,1813"}));
+  EXPECT_EQ(MustFail("host all all 0.0.0.0/0 radius radiussecrets=s\n"),
+            "line 1: authentication method \"radius\" requires argument "
+            "\"radiusservers\" to be set");
+  EXPECT_EQ(
+    MustFail("host all all 0.0.0.0/0 radius radiusservers=\"a,b,c\" "
+             "radiussecrets=\"x,y\"\n"),
+    "line 1: the number of RADIUS secrets (2) must be 1 or the same as the "
+    "number of RADIUS servers (3)");
+  EXPECT_EQ(MustFail("host all all 0.0.0.0/0 radius radiusservers=a "
+                     "radiussecrets=s radiusports=0\n"),
+            "line 1: invalid RADIUS port number: \"0\"");
+  EXPECT_EQ(MustFail("host all all 0.0.0.0/0 radius radiusservers=\"a,\" "
+                     "radiussecrets=s\n"),
+            "line 1: could not parse RADIUS server list \"a,\"");
+  EXPECT_EQ(MustFail("host all all 0.0.0.0/0 md5 radiusservers=a\n"),
+            "line 1: authentication option \"radiusservers\" is only valid "
+            "for authentication methods radius");
 }
 
 TEST(HbaParse, IncludeFiles) {
@@ -207,11 +228,8 @@ TEST(HbaParse, FieldCountErrors) {
 TEST(HbaMatch, ConnTypeSslDiscrimination) {
   auto rs = MustParse("hostssl all all 0.0.0.0/0 trust\n");
   EXPECT_EQ(MethodOf(rs, Ssl("10.0.0.1", "u", "d")), Method::Trust);
-  ClientInfo nossl{.is_ssl = false,
-                   .family = AF_INET,
-                   .addr = V4("10.0.0.1"),
-                   .user = "u",
-                   .database = "d"};
+  const ClientInfo nossl{
+    .address = Ip("10.0.0.1"), .user = "u", .database = "d"};
   EXPECT_EQ(MethodOf(rs, nossl), Method::ImplicitReject);
 
   auto any = MustParse("host all all 0.0.0.0/0 trust\n");
@@ -268,12 +286,7 @@ TEST(HbaMatch, NonContiguousNetmask) {
 
 TEST(HbaMatch, CidrV6AndFamilyStrict) {
   auto rs = MustParse("host all all 2001:db8::/32 trust\n");
-  ClientInfo in6{.is_ssl = true,
-                 .family = AF_INET6,
-                 .addr = V6("2001:db8::1"),
-                 .user = "u",
-                 .database = "d"};
-  EXPECT_EQ(MethodOf(rs, in6), Method::Trust);
+  EXPECT_EQ(MethodOf(rs, Ssl("2001:db8::1", "u", "d")), Method::Trust);
   EXPECT_EQ(MethodOf(rs, Ssl("10.0.0.1", "u", "d")), Method::ImplicitReject);
 }
 
@@ -297,7 +310,8 @@ TEST(HbaMatch, FirstMatchWins) {
 
 TEST(HbaMatch, ImplicitReject) {
   auto rs = MustParse("host all all 10.0.0.0/8 trust\n");
-  auto d = Decide(rs.rules, Ssl("127.0.0.1", "u", "d"), NoMembers);
+  HostLookup host;
+  auto d = Decide(rs.rules, Ssl("127.0.0.1", "u", "d"), host, NoMembers);
   EXPECT_EQ(d.method, Method::ImplicitReject);
   EXPECT_EQ(d.rule, nullptr);
 }
@@ -361,28 +375,19 @@ TEST(HbaMatch, HostnamesAndInterfaces) {
   ASSERT_EQ(rs.rules.size(), 4u);
   EXPECT_TRUE(rs.resolves_host);
   HostLookup host{.named = true,
-                  .listed = true,
                   .name = "DB.Example.com",
-                  .interfaces = {*ParseAddressBlock("10.1.0.7/16")}};
-  auto client = Ssl("10.1.2.3", "a", "d");
-  client.host = &host;
-  EXPECT_EQ(MethodOf(rs, client), Method::Trust);
-  client.user = "b";
-  EXPECT_EQ(MethodOf(rs, client), Method::Trust);
-  client.user = "c";
-  EXPECT_EQ(MethodOf(rs, client), Method::ImplicitReject);
-  client.addr = V4("10.1.0.7");
-  EXPECT_EQ(MethodOf(rs, client), Method::Trust);
-  client.user = "d";
-  client.addr = V4("10.1.200.1");
-  EXPECT_EQ(MethodOf(rs, client), Method::Trust);
-  client.addr = V4("10.2.0.1");
-  EXPECT_EQ(MethodOf(rs, client), Method::ImplicitReject);
+                  .interfaces = {*ParseSubnet("10.1.0.7/16")}};
+  const auto method = [&](std::string_view user, std::string_view ip) {
+    return Decide(rs.rules, Ssl(ip, user, "d"), host, NoMembers).method;
+  };
+  EXPECT_EQ(method("a", "10.1.2.3"), Method::Trust);
+  EXPECT_EQ(method("b", "10.1.2.3"), Method::Trust);
+  EXPECT_EQ(method("c", "10.1.2.3"), Method::ImplicitReject);
+  EXPECT_EQ(method("c", "10.1.0.7"), Method::Trust);
+  EXPECT_EQ(method("d", "10.1.200.1"), Method::Trust);
+  EXPECT_EQ(method("d", "10.2.0.1"), Method::ImplicitReject);
   host.name = "db.example.org";
-  client.user = "a";
-  EXPECT_EQ(MethodOf(rs, client), Method::ImplicitReject);
-  client.host = nullptr;
-  EXPECT_EQ(MethodOf(rs, client), Method::ImplicitReject);
+  EXPECT_EQ(method("a", "10.1.2.3"), Method::ImplicitReject);
 }
 
 TEST(HbaDecision, MethodsWithOptions) {
@@ -445,18 +450,18 @@ TEST(HbaDefault, SuperuserLocalTrustEveryoneElseScram) {
 
   ClientInfo su_unix{.is_local = true, .user = super, .database = "d"};
   ClientInfo su_loop{
-    .family = AF_INET, .addr = V4("127.0.0.1"), .user = super, .database = "d"};
+    .address = Ip("127.0.0.1"), .user = super, .database = "d"};
   ClientInfo su_remote{
-    .family = AF_INET, .addr = V4("10.0.0.1"), .user = super, .database = "d"};
+    .address = Ip("10.0.0.1"), .user = super, .database = "d"};
   EXPECT_EQ(MethodOf(*rs, su_unix), Method::Trust);
   EXPECT_EQ(MethodOf(*rs, su_loop), Method::Trust);
   EXPECT_EQ(MethodOf(*rs, su_remote), Method::Scram);
 
   ClientInfo bob_unix{.is_local = true, .user = "bob", .database = "d"};
   ClientInfo bob_loop{
-    .family = AF_INET, .addr = V4("127.0.0.1"), .user = "bob", .database = "d"};
+    .address = Ip("127.0.0.1"), .user = "bob", .database = "d"};
   ClientInfo bob_remote{
-    .family = AF_INET, .addr = V4("10.0.0.1"), .user = "bob", .database = "d"};
+    .address = Ip("10.0.0.1"), .user = "bob", .database = "d"};
   EXPECT_EQ(MethodOf(*rs, bob_unix), Method::Scram);
   EXPECT_EQ(MethodOf(*rs, bob_loop), Method::Scram);
   EXPECT_EQ(MethodOf(*rs, bob_remote), Method::Scram);
@@ -468,13 +473,11 @@ TEST(HbaDefault, SuperuserLocalTrustEveryoneElseScram) {
 }
 
 TEST(HbaDefault, RulesetWithoutRulesRestoresDefault) {
-  ClientInfo su_loop{.family = AF_INET,
-                     .addr = V4("127.0.0.1"),
-                     .user = "postgres",
-                     .database = "d"};
+  ClientInfo su_loop{
+    .address = Ip("127.0.0.1"), .user = "postgres", .database = "d"};
   ClientInfo bob_unix{.is_local = true, .user = "bob", .database = "d"};
   ClientInfo bob_loop{
-    .family = AF_INET, .addr = V4("127.0.0.1"), .user = "bob", .database = "d"};
+    .address = Ip("127.0.0.1"), .user = "bob", .database = "d"};
   for (const std::string_view text : {"", "# no rules yet\n\n"}) {
     ASSERT_EQ(SetHbaFromTextString("host all all 0.0.0.0/0 reject\n"), "");
     EXPECT_EQ(MethodOf(*GetHbaRuleset(), bob_loop), Method::Reject);

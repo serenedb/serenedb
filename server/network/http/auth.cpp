@@ -57,9 +57,18 @@ bool PasswordMatches(const Credential& stored, pg::hba::Method method,
     return stored.scram &&
            network::VerifyCleartextAgainstScram(*stored.scram, password);
   }
-  return (method == pg::hba::Method::Md5 ||
-          method == pg::hba::Method::Password) &&
-         network::VerifyCleartext(stored, user, password);
+  return network::VerifyCleartext(stored, user, password);
+}
+
+bool CertificateAdmits(const pg::hba::Rule& rule, const pg::LoginPeer& peer,
+                       std::string_view user) {
+  if (rule.clientcert == pg::hba::ClientCert::Off) {
+    return true;
+  }
+  const auto cert =
+    peer.ssl ? pg::ReadPeerCertificate(peer.ssl) : pg::PeerCertificate{};
+  return cert.verified && (rule.clientcert != pg::hba::ClientCert::VerifyFull ||
+                           pg::CertificateMatches(rule, cert, user));
 }
 
 }  // namespace
@@ -103,38 +112,46 @@ AuthResult HttpAuthenticator::Password(std::string_view user,
                                        std::string_view password,
                                        const pg::LoginPeer& peer,
                                        std::string_view database) const {
+  using pg::hba::Method;
   if (user.empty()) {
     return {.status = HttpStatus::Unauthorized};
   }
-  using pg::hba::Method;
   const auto ruleset = pg::hba::GetHbaRuleset();
   pg::hba::HostLookup host;
   const auto decision = pg::DecideLogin(
     *ruleset, peer, user,
     database.empty() ? irs::StaticStrings::kDefaultDatabase : database, host);
-  const auto method = decision.method;
-  if (method != Method::Trust && method != Method::Password &&
-      method != Method::Md5 && method != Method::Scram &&
-      method != Method::Cert) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  const auto& rule = *decision.rule;
-  if (rule.clientcert != pg::hba::ClientCert::Off) {
-    const auto cert =
-      peer.ssl ? pg::ReadPeerCertificate(peer.ssl) : pg::PeerCertificate{};
-    if (!cert.verified || (rule.clientcert == pg::hba::ClientCert::VerifyFull &&
-                           !pg::CertificateMatches(rule, cert, user))) {
+  bool checks_password = false;
+  switch (decision.method) {
+    case Method::Trust:
+    case Method::Cert:
+      break;
+    case Method::Password:
+    case Method::Md5:
+    case Method::Scram:
+      checks_password = true;
+      break;
+    case Method::ImplicitReject:
+    case Method::Reject:
+    case Method::Ident:
+    case Method::Peer:
+    case Method::Gss:
+    case Method::Sspi:
+    case Method::Pam:
+    case Method::Bsd:
+    case Method::Ldap:
+    case Method::Radius:
+    case Method::Oauth:
       return {.status = HttpStatus::Unauthorized};
-    }
   }
   const auto role = pg::ReadRoleLogin(user);
-  if (!role.can_login) {
+  if (!role.can_login || !CertificateAdmits(*decision.rule, peer, user)) {
     return {.status = HttpStatus::Unauthorized};
   }
-  if (method != Method::Trust && method != Method::Cert) {
+  if (checks_password) {
     const auto credential = _credentials->LookupCredential(user);
     if (!credential || role.password_expired ||
-        !PasswordMatches(*credential, method, user, password)) {
+        !PasswordMatches(*credential, decision.method, user, password)) {
       return {.status = HttpStatus::Unauthorized};
     }
   }

@@ -249,13 +249,13 @@ class Transport : public TransportBase {
   // the normal read path. Off is a no-op. Not used on Ssl listeners (header
   // precedes TLS).
   yaclib::Task<bool> ReadProxyPreface(
-    ProxyMode mode, std::span<const pg::hba::AddrMatcher> proxies) {
+    ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
     if (mode == ProxyMode::Off) {
       co_return true;
     }
     if constexpr (Kind != SocketKind::Unix) {
       const auto peer = ClientAddress();
-      if (!peer || !pg::AddressIn(*peer, proxies)) {
+      if (!peer || !pg::hba::Contains(proxies, *peer)) {
         co_return mode == ProxyMode::Optional;
       }
     }

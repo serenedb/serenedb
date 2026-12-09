@@ -41,6 +41,7 @@ target_sources(
         pg/ldap_client.cpp
         pg/login.cpp
         pg/oauth.cpp
+        pg/radius_client.cpp
         pg/tls_peer.cpp
         credentials.cpp
         server.cpp

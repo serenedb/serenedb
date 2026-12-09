@@ -140,11 +140,11 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname) {
           .role_name = std::move(role.name)};
 }
 
-std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
-  duckdb::ClientContext& context, const LoginCheck& login,
-  std::string_view dbname, uint32_t max_connections, uint32_t active) {
+void CheckConnectionLimits(duckdb::ClientContext& context,
+                           const LoginCheck& login, std::string_view dbname,
+                           uint32_t max_connections, uint32_t active) {
   if (login.superuser) {
-    return std::nullopt;
+    return;
   }
   if (max_connections != 0) {
     const auto superuser_reserved =
@@ -152,14 +152,14 @@ std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
     const auto reserved = GetIntSetting(context, "reserved_connections");
     const auto free = active < max_connections ? max_connections - active : 0;
     if (free < superuser_reserved) {
-      return SQL_ERROR_DATA(
+      THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
         ERR_MSG("remaining connection slots are reserved for roles with the "
                 "SUPERUSER attribute"));
     }
     if (free - superuser_reserved < reserved &&
         !login.uses_reserved_connections) {
-      return SQL_ERROR_DATA(
+      THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
         ERR_MSG("remaining connection slots are reserved for roles with "
                 "privileges of the \"pg_use_reserved_connections\" role"));
@@ -169,18 +169,17 @@ std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
   if (login.role_conn_limit >= 0 &&
       registry.SessionsOf(login.role) >
         static_cast<size_t>(login.role_conn_limit)) {
-    return SQL_ERROR_DATA(
+    THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
       ERR_MSG("too many connections for role \"", login.role_name, "\""));
   }
   if (login.database_conn_limit >= 0 &&
       registry.SessionsIn(login.database) >
         static_cast<size_t>(login.database_conn_limit)) {
-    return SQL_ERROR_DATA(
+    THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
       ERR_MSG("too many connections for database \"", dbname, "\""));
   }
-  return std::nullopt;
 }
 
 }  // namespace sdb::pg

@@ -9,7 +9,8 @@ host all all 192.168.0.0/16 ldap ldapserver="ldap1 ldap2" ldapport=1389 ldaptls=
 host all all 172.16.0.0/12 ldap "ldapurl=ldaps://ldap.example.com/dc=example,dc=com?uid?one"
 host all all ::/0 oauth issuer=https://issuer.example.com scope="openid db" map=office
 host all all db.example.com trust
-host all all samenet reject';
+host all all samenet reject
+host all all 100.64.0.0/10 radius radiusservers="r1, r2" radiussecrets=shared radiusports=1812 radiusidentifiers="sdb1,sdb2"';
 
 query
 SELECT rule_number, line_number, type, user_name, address, netmask, auth_method, options
@@ -25,6 +26,13 @@ rule_number	line_number	type	user_name	address	netmask	auth_method	options
 10	7	host	{all}	::	::	oauth	{map=office,issuer=https://issuer.example.com,"scope=openid db"}
 11	8	host	{all}	db.example.com	NULL	trust	NULL
 12	9	host	{all}	samenet	NULL	reject	NULL
+13	10	host	{all}	100.64.0.0	255.192.0.0	radius	{"radiusservers=r1,r2",radiussecrets=shared,"radiusidentifiers=sdb1,sdb2",radiusports=1812}
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 radius radiusservers="r1,r2,r3" radiussecrets=s radiusports="1812,1813"';
+----
+db error: ERROR: invalid hba ruleset: line 1: the number of RADIUS ports (2) must be 1 or the same as the number of RADIUS servers (3)
+
 
 statement error
 SET hba = 'host all all 0.0.0.0/0 gss';
@@ -115,7 +123,7 @@ query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT count(*) AS rules FROM pg_hba_file_rules WHERE line_number IS NOT NULL;
 ----
 rules
-9
+10
 
 connection after_crash
 query

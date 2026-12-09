@@ -123,7 +123,7 @@ struct PgServerContext {
   std::chrono::milliseconds auth_timeout{0};
   // HAProxy PROXY-protocol preface policy (off / optional / require).
   ProxyMode proxy = ProxyMode::Off;
-  std::vector<hba::AddrMatcher> proxy_from;
+  std::vector<hba::Subnet> proxy_from;
 };
 
 // COPY wire format, from info->format (the lowercased copy-function name).
@@ -324,6 +324,7 @@ class PgWireSession
                                        std::string& authn_id);
   yaclib::Task<bool> AuthenticateLdap(const hba::Rule& rule,
                                       std::string& authn_id);
+  yaclib::Task<bool> AuthenticateRadius(const hba::Rule& rule);
   yaclib::Task<bool> AuthenticateOauth(const hba::Rule& rule,
                                        std::string& authn_id);
 
@@ -464,7 +465,7 @@ class PgWireSession
   uint32_t _max_conn = 0;
   std::chrono::milliseconds _auth_timeout{0};
   ProxyMode _proxy = ProxyMode::Off;
-  std::span<const hba::AddrMatcher> _proxy_from;
+  std::span<const hba::Subnet> _proxy_from;
   hba::HostLookup _host;
   std::string _system_user;
   FrameReader _frames;

@@ -21,13 +21,17 @@
 #include "network/pg/auth_file.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
+#include <duckdb/common/path.hpp>
 #include <duckdb/common/query_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <exception>
@@ -36,95 +40,41 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
+#include <utility>
 
 namespace sdb::network::pg {
 namespace {
 
 constexpr uint32_t kMaxDepth = 10;
 
+constinit const re2::LazyRE2 kToken = {
+  R"re([ \t\r,]*((?:[^ \t\r,#"]+|"(?:[^"]|"")*(?:"|$))+)(,?))re",
+  re2::RE2::Latin1,
+};
+
+constinit const re2::LazyRE2 kQuoted = {
+  R"re(([^"]*)"((?:[^"]|"")*)"?)re",
+  re2::RE2::Latin1,
+};
+
 duckdb::FileSystem& Fs() {
   return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
 }
 
-bool IsBlank(char c) { return c == ' ' || c == '\t'; }
-
-bool NextToken(std::string_view line, size_t& pos, AuthToken& token,
-               bool& terminating_comma) {
-  terminating_comma = false;
-  while (pos < line.size() && (IsBlank(line[pos]) || line[pos] == ',')) {
-    ++pos;
-  }
-  bool in_quote = false;
-  bool was_quote = false;
-  bool saw_quote = false;
-  while (pos < line.size()) {
-    const char c = line[pos];
-    if (!in_quote && IsBlank(c)) {
-      size_t peek = pos;
-      while (peek < line.size() && IsBlank(line[peek])) {
-        ++peek;
-      }
-      terminating_comma = peek < line.size() && line[peek] == ',';
-      break;
-    }
-    if (c == '#' && !in_quote) {
-      pos = line.size();
-      break;
-    }
-    if (c == ',' && !in_quote) {
-      terminating_comma = true;
-      break;
-    }
-    if (c != '"' || was_quote) {
-      token.value.push_back(c);
-    }
-    was_quote = in_quote && c == '"' && !was_quote;
-    if (c == '"') {
-      if (!saw_quote && token.value.empty()) {
-        token.quoted = true;
-      }
-      saw_quote = true;
-      in_quote = !in_quote;
-    }
-    ++pos;
-  }
-  return saw_quote || !token.value.empty();
-}
-
-struct LogicalLine {
-  std::string text;
-  uint32_t line_number = 0;
-};
-
 std::string_view StripCr(std::string_view line) {
-  if (line.ends_with('\r')) {
-    line.remove_suffix(1);
-  }
-  return line;
+  return line.substr(0, line.find_last_not_of('\r') + 1);
 }
 
-std::vector<LogicalLine> SpliceLines(std::string_view text) {
-  std::vector<LogicalLine> out;
-  uint32_t physical = 0;
-  const auto take = [&] {
-    const auto end = text.find('\n');
-    const auto line = StripCr(text.substr(0, end));
-    text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
-    ++physical;
-    return line;
-  };
-  while (!text.empty()) {
-    const auto first = take();
-    auto& logical = out.emplace_back(std::string{first}, physical);
-    while (logical.text.ends_with('\\') && !logical.text.ends_with("\\\\")) {
-      logical.text.pop_back();
-      if (text.empty()) {
-        break;
-      }
-      logical.text.append(take());
-    }
+std::string Unquote(std::string_view raw) {
+  std::string value;
+  std::string_view plain;
+  std::string_view quoted;
+  while (re2::RE2::Consume(&raw, *kQuoted, &plain, &quoted)) {
+    absl::StrAppend(&value, plain,
+                    absl::StrReplaceAll(quoted, {{R"("")", R"(")"}}));
   }
-  return out;
+  absl::StrAppend(&value, raw);
+  return value;
 }
 
 class Tokenizer {
@@ -135,44 +85,29 @@ class Tokenizer {
 
   bool Tokenize(std::string_view text, uint32_t file, uint32_t depth,
                 std::vector<AuthFileLine>& lines) {
-    for (const auto& logical : SpliceLines(text)) {
-      AuthFileLine line{.file = file, .line_number = logical.line_number};
-      const std::string_view view = logical.text;
-      size_t pos = 0;
-      while (pos < view.size()) {
-        const size_t before = pos;
-        AuthField field;
-        if (!NextField(view, pos, line, depth, field)) {
-          return false;
-        }
-        if (!field.empty()) {
-          line.fields.push_back(std::move(field));
-        }
-        if (pos == before) {
-          break;
-        }
-      }
-      if (line.fields.empty()) {
-        continue;
-      }
-      if (line.fields.size() == 2) {
-        const std::string_view directive = line.fields[0][0].value;
-        const std::string_view target = line.fields[1][0].value;
-        if (directive == "include" || directive == "include_if_exists") {
-          if (!TokenizeFile(Locate(target, line), line, depth + 1,
-                            directive == "include_if_exists", lines)) {
-            return false;
+    const auto physical = absl::StrSplit(text, '\n');
+    std::string joined;
+    uint32_t number = 0;
+    for (auto it = physical.begin(); it != physical.end();) {
+      AuthFileLine line{.file = file, .line_number = ++number};
+      auto logical = StripCr(*it++);
+      if (logical.ends_with('\\')) {
+        joined = logical.substr(0, logical.size() - 1);
+        while (it != physical.end()) {
+          ++number;
+          const auto next = StripCr(*it++);
+          joined.append(next);
+          if (!next.ends_with('\\')) {
+            break;
           }
-          continue;
+          joined.pop_back();
         }
-        if (directive == "include_dir") {
-          if (!IncludeDirectory(Locate(target, line), line, depth + 1, lines)) {
-            return false;
-          }
-          continue;
-        }
+        logical = joined;
       }
-      lines.push_back(std::move(line));
+      if (!TokenizeLine(logical, depth, line) ||
+          !AddLine(std::move(line), depth, lines)) {
+        return false;
+      }
     }
     return true;
   }
@@ -180,25 +115,17 @@ class Tokenizer {
   AuthFile& Result() noexcept { return _result; }
 
  private:
-  enum class Read : uint8_t {
-    Ok,
-    Missing,
-    Failed,
-  };
-
   bool Fail(const AuthFileLine& line, std::string_view message) {
     _error = AuthLineError(_result, line, message);
     return false;
   }
 
-  bool NextField(std::string_view text, size_t& pos, const AuthFileLine& line,
-                 uint32_t depth, AuthField& field) {
-    bool comma = false;
-    do {
-      AuthToken token;
-      if (!NextToken(text, pos, token, comma)) {
-        break;
-      }
+  bool TokenizeLine(std::string_view text, uint32_t depth, AuthFileLine& line) {
+    AuthField field;
+    std::string_view raw;
+    std::string_view comma;
+    while (re2::RE2::Consume(&text, *kToken, &raw, &comma)) {
+      AuthToken token{.value = Unquote(raw), .quoted = raw.starts_with('"')};
       if (!token.quoted && token.value.size() > 1 &&
           token.value.starts_with('@')) {
         if (!ExpandFile(std::string_view{token.value}.substr(1), line,
@@ -208,46 +135,54 @@ class Tokenizer {
       } else {
         field.push_back(std::move(token));
       }
-    } while (comma);
+      if (comma.empty() && !field.empty()) {
+        line.fields.push_back(std::exchange(field, {}));
+      }
+    }
+    if (!field.empty()) {
+      line.fields.push_back(std::move(field));
+    }
+    return true;
+  }
+
+  bool AddLine(AuthFileLine line, uint32_t depth,
+               std::vector<AuthFileLine>& lines) {
+    if (line.fields.empty()) {
+      return true;
+    }
+    if (line.fields.size() == 2) {
+      const std::string_view directive = line.fields[0][0].value;
+      const std::string_view target = line.fields[1][0].value;
+      if (directive == "include" || directive == "include_if_exists") {
+        return TokenizeFile(Locate(target, line), line, depth + 1,
+                            directive == "include_if_exists", lines);
+      }
+      if (directive == "include_dir") {
+        return IncludeDirectory(target, line, depth + 1, lines);
+      }
+    }
+    lines.push_back(std::move(line));
     return true;
   }
 
   std::string Locate(std::string_view name, const AuthFileLine& line) const {
     const std::string_view from = _result.files[line.file];
-    const auto slash = from.rfind('/');
-    if (name.starts_with('/') || slash == std::string_view::npos) {
+    const auto path = duckdb::Path::FromString(name);
+    if (path.IsAbsolute() || from.empty()) {
       return std::string{name};
     }
-    return absl::StrCat(from.substr(0, slash + 1), name);
-  }
-
-  Read ReadFile(const std::string& path, const AuthFileLine& line,
-                uint32_t depth, std::string& text) {
-    if (depth > kMaxDepth) {
-      Fail(line, absl::StrCat("could not open file \"", path,
-                              "\": maximum nesting depth exceeded"));
-      return Read::Failed;
-    }
-    try {
-      if (!Fs().FileExists(path)) {
-        return Read::Missing;
-      }
-      text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
-    } catch (const std::exception& e) {
-      Fail(line, absl::StrCat("could not open file \"", path,
-                              "\": ", duckdb::ErrorData{e}.RawMessage()));
-      return Read::Failed;
-    }
-    return Read::Ok;
+    return duckdb::Path::FromString(from).Parent().Join(path).ToString();
   }
 
   bool TokenizeFile(std::string path, const AuthFileLine& line, uint32_t depth,
                     bool missing_ok, std::vector<AuthFileLine>& lines) {
+    if (depth > kMaxDepth) {
+      return Fail(line, absl::StrCat("could not open file \"", path,
+                                     "\": maximum nesting depth exceeded"));
+    }
     std::string text;
-    switch (ReadFile(path, line, depth, text)) {
-      case Read::Ok:
-        break;
-      case Read::Missing:
+    try {
+      if (!Fs().FileExists(path)) {
         if (!missing_ok) {
           return Fail(line, absl::StrCat("could not open file \"", path,
                                          "\": No such file or directory"));
@@ -255,23 +190,30 @@ class Tokenizer {
         SDB_INFO(GENERAL, "skipping missing authentication file \"", path,
                  "\"");
         return true;
-      case Read::Failed:
-        return false;
+      }
+      text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+    } catch (const std::exception& e) {
+      return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
+                                     duckdb::ErrorData{e}.RawMessage()));
     }
     const auto file = static_cast<uint32_t>(_result.files.size());
     _result.files.push_back(std::move(path));
     return Tokenize(text, file, depth, lines);
   }
 
-  bool IncludeDirectory(const std::string& directory, const AuthFileLine& line,
+  bool IncludeDirectory(std::string_view name, const AuthFileLine& line,
                         uint32_t depth, std::vector<AuthFileLine>& lines) {
-    std::vector<std::string> names;
+    if (absl::StripAsciiWhitespace(name).empty()) {
+      return Fail(line, "empty configuration directory name");
+    }
+    const auto directory = Locate(name, line);
+    std::vector<std::string> paths;
     try {
       if (!Fs().DirectoryExists(directory) ||
-          !Fs().ListFiles(directory, [&](const std::string& name, bool dir) {
-            if (!dir && name.size() > 5 && !name.starts_with('.') &&
-                name.ends_with(".conf")) {
-              names.push_back(name);
+          !Fs().ListFiles(directory, [&](const std::string& entry, bool dir) {
+            if (!dir && entry.size() > 5 && !entry.starts_with('.') &&
+                entry.ends_with(".conf")) {
+              paths.push_back(Fs().JoinPath(directory, entry));
             }
           })) {
         return Fail(
@@ -282,10 +224,9 @@ class Tokenizer {
                   absl::StrCat("could not open directory \"", directory,
                                "\": ", duckdb::ErrorData{e}.RawMessage()));
     }
-    absl::c_sort(names);
-    for (const auto& name : names) {
-      if (!TokenizeFile(absl::StrCat(directory, "/", name), line, depth, false,
-                        lines)) {
+    absl::c_sort(paths);
+    for (auto& path : paths) {
+      if (!TokenizeFile(std::move(path), line, depth, false, lines)) {
         return false;
       }
     }
@@ -353,7 +294,8 @@ std::string WriteAuthConfig(std::string_view what, const std::string& path,
     return {};
   }
   try {
-    Fs().CreateDirectoriesRecursive(Fs().JoinPath(path, ".."));
+    Fs().CreateDirectoriesRecursive(
+      duckdb::Path::FromString(path).Parent().ToString());
     SDB_IF_FAILURE("auth_config_write_fails") {
       THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
     }

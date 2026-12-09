@@ -70,6 +70,8 @@ host all all 0.0.0.0/0    scram-sha-256';
 
 `SHOW hba` returns the ruleset as it was set, also after a restart; `pg_hba_file_rules` lists the rules in effect, the safety rules included. `RESET hba`, or a value with no rules, restores [the default ruleset](#the-default-posture).
 
+Each line is a rule of fields separated by spaces. A field lists several values with commas and no space before them (`alice,bob` or `alice, bob`); a value with a space, a comma or a `#` is double-quoted, with `""` for a quote inside (`"sales team"`); `#` starts a comment, and a line that ends in `\` continues on the next one.
+
 Rules are matched first-to-last against the connection's type, database, role, and client address; the first match decides the method. For example, the ruleset above trusts every client from the private `10.0.0.0/8` network and requires a password from everywhere else.
 
 The connection types are `local` (a unix socket), `host` (TCP, with or without TLS), `hostssl` (TCP with TLS) and `hostnossl` (TCP without TLS). `hostgssenc` rules are accepted and never match, since SereneDB has no GSSAPI encryption; `hostnogssenc` matches like `host`.
@@ -85,9 +87,10 @@ The connection types are `local` (a unix socket), `host` (TCP, with or without T
 | `ident` | The user name the client host's ident server (RFC 1413, port 113) reports for the connection, mapped to the role. On a `local` rule it means `peer`. |
 | `cert` | Only on `hostssl` rules: the client certificate, verified against `--tls_ca`, whose common name (or distinguished name) is mapped to the role. |
 | `ldap` | The password the client sends, checked by binding to an LDAP server. |
+| `radius` | The password the client sends, checked by a RADIUS server. |
 | `oauth` | An OAuth 2.0 bearer token (SASL `OAUTHBEARER`), checked against the issuer's signing keys; its subject is mapped to the role. |
 
-`gss`, `sspi`, `pam`, `bsd` and `radius` are not supported: a ruleset that uses one is refused with `invalid authentication method "gss": not supported by this build`.
+`gss`, `sspi`, `pam` and `bsd` are not supported: a ruleset that uses one is refused with `invalid authentication method "gss": not supported by this build`.
 
 A connection whose first matching rule is `reject` is refused with `pg_hba.conf rejects connection for host "10.1.2.3", user "alice", database "sales", SSL encryption`, and one that matches no rule with `no pg_hba.conf entry for host ...` and the same details; a unix socket shows as `[local]`. A method that fails names itself, as in `Peer authentication failed for user "alice"`, and the server log tells why.
 
@@ -123,6 +126,10 @@ Options follow the method as `name=value` fields:
 | `ldapsearchattribute` | `ldap` | Search and bind: the attribute that holds the user name (`uid` by default). |
 | `ldapsearchfilter` | `ldap` | Search and bind: a search filter where `$username` stands for the role's name, such as `(&(objectClass=person)(uid=$username))`. |
 | `ldapurl` | `ldap` | All of the above as an RFC 4516 URL: `ldap[s]://host[:port]/basedn[?[attribute][?[scope][?[filter]]]]`, where the scope is `base` (the default), `one` or `sub`. |
+| `radiusservers` | `radius` | The RADIUS servers' host names or addresses, separated by commas, tried in order. Required. |
+| `radiussecrets` | `radius` | The secret shared with each server, separated by commas, or one secret for all of them. Required. |
+| `radiusports` | `radius` | The UDP port of each server, or one port for all of them; `1812` by default. |
+| `radiusidentifiers` | `radius` | The `NAS-Identifier` the requests to each server carry, or one for all of them; `postgresql` by default. |
 | `issuer` | `oauth` | The token issuer, whose OpenID discovery document (`<issuer>/.well-known/openid-configuration`, or the issuer itself when it names a `/.well-known/` document) gives its signing keys. Required. |
 | `scope` | `oauth` | The space-separated scopes a token must grant. Required. |
 
@@ -130,6 +137,7 @@ An option a method does not take is refused with PostgreSQL's message, such as `
 
 - **`peer`** looks the client process's user ID up in `/etc/passwd`: a user that only a directory service such as LDAP or sssd knows is not found, and the login fails.
 - **`ldap`** needs the password in cleartext, so like `password` it is refused on a TCP connection without TLS. Search and bind refuses role names with `*`, `(`, `)`, `\` or `/`. The server verifies an LDAP server's certificate against the system's trusted CAs, which `SSL_CERT_FILE` and `SSL_CERT_DIR` in the server's environment can replace, and checks its name against `ldapserver`.
+- **`radius`** needs the password in cleartext too, and refuses passwords longer than 128 bytes. Every request carries a `Message-Authenticator` attribute (RFC 3579), and a reply without a valid one is ignored, so the RADIUS server must sign its replies. A server that does not answer within 3 seconds is skipped for the next one; a rejection ends the login. An option with several values is quoted as one value: `radiusservers="10.0.0.5,10.0.0.6"`.
 - **`ident`** queries the ident server on the client's address, so it works only for direct TCP connections, not through a proxy.
 - **`oauth`** accepts a JWT signed with one of the issuer's keys (RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 or EdDSA) whose `iss` is the issuer, which has not expired (`exp`, `nbf`), and whose `scope` or `scp` claim grants every scope of the rule. Its `sub` claim is the identity the map checks. A client that sends no token gets the discovery document's address and the scopes to ask for, as OAuth clients expect. The server keeps the issuer's keys and fetches them again when a token names a key it does not know, so a key the issuer withdraws stays accepted until then or until the server restarts.
 

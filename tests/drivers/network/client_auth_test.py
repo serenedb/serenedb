@@ -8,6 +8,8 @@ Runnable standalone:
 import argparse
 import base64
 import datetime
+import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -79,6 +81,20 @@ def error_message(body):
     fields = dict((part[:1], part[1:].decode()) for part in body.split(b"\0")
                   if part)
     return fields.get(b"M", "")
+
+
+def cleartext_login(path, user, password):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10)
+        s.connect(path)
+        s.sendall(_startup(user, "postgres"))
+        kind, body = read_message(s)
+        if kind != b"R" or struct.unpack("!I", body[:4])[0] != 3:
+            return "unexpected"
+        s.sendall(b"p" + struct.pack("!I", 5 + len(password)) + password +
+                  b"\0")
+        kind, body = read_message(s)
+        return error_message(body) if kind == b"E" else kind.decode()
 
 
 def oauth_login(port, user, auth):
@@ -266,6 +282,53 @@ class Directory:
             conn.close()
 
 
+class RadiusServer:
+    def __init__(self, secret, passwords):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.port = self.socket.getsockname()[1]
+        self.secret = secret
+        self.passwords = passwords
+        self.signs = True
+        self.requests = []
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            request, peer = self.socket.recvfrom(4096)
+            self.socket.sendto(self.reply(request), peer)
+
+    def reply(self, request):
+        vector = request[4:20]
+        attributes, pos = {}, 20
+        while pos < len(request):
+            attributes[request[pos]] = (pos + 2,
+                                        request[pos + 2:pos + request[pos + 1]])
+            pos += request[pos + 1]
+        mac_at, mac = attributes[80]
+        zeroed = request[:mac_at] + bytes(16) + request[mac_at + 16:]
+        hidden, previous, password = attributes[2][1], vector, b""
+        for block in range(0, len(hidden), 16):
+            mask = hashlib.md5(self.secret + previous).digest()
+            password += bytes(a ^ b for a, b in
+                              zip(hidden[block:block + 16], mask))
+            previous = hidden[block:block + 16]
+        user = attributes[1][1].decode()
+        self.requests.append({
+            "signed": hmac.new(self.secret, zeroed, "md5").digest() == mac,
+            "first": request[20],
+            "service": attributes[6][1],
+            "identifier": attributes[32][1].decode()})
+        code = 2 if self.passwords.get(user) == password.rstrip(b"\0") else 3
+        body = bytes([80, 18]) + bytes(16) if self.signs else b""
+        header = struct.pack("!BBH", code, request[1], 20 + len(body))
+        if self.signs:
+            body = bytes([80, 18]) + hmac.new(
+                self.secret, header + vector + body, "md5").digest()
+        signature = hashlib.md5(header + vector + body + self.secret).digest()
+        return header + signature + body
+
+
 class IdentServer:
     def __init__(self, user):
         self.listener = socket.create_server(("127.0.0.1", 113))
@@ -422,6 +485,39 @@ def run(binary):
                       'FATAL:  LDAP authentication failed for user "alice"'),
                   True)
         check("ldap starttls upgraded", directory.started_tls > 0, True)
+
+        radius = RadiusServer(b"radius_secret", {"alice": b"alice_pw"})
+        radius_rule = ("local all all radius radiusservers=127.0.0.1 "
+                       f"radiussecrets=radius_secret radiusports={radius.port}")
+        su(f"SET hba = '{radius_rule} radiusidentifiers=sdb'")
+        check("radius, right password",
+              login(f"{local} user=alice", "alice_pw"), "radius:alice")
+        check("radius, request", radius.requests[-1], {
+            "signed": True, "first": 80, "service": b"\0\0\0\x08",
+            "identifier": "sdb"})
+        check("radius, wrong password",
+              login(f"{local} user=alice", "nope").endswith(
+                  'FATAL:  RADIUS authentication failed for user "alice"'),
+              True)
+        check("radius, empty password", cleartext_login(
+            f"{sockdir}/.s.PGSQL.{srv.port}", "alice", b""),
+            "empty password returned by client")
+        radius.signs = False
+        check("radius, reply without Message-Authenticator",
+              login(f"{local} user=alice", "alice_pw").endswith(
+                  'FATAL:  RADIUS authentication failed for user "alice"'),
+              True)
+        radius.signs = True
+        silent = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        silent.bind(("127.0.0.1", 0))
+        su("SET hba = 'local all all radius "
+           "radiusservers=\"127.0.0.1,127.0.0.1\" radiussecrets=radius_secret "
+           f"radiusports=\"{silent.getsockname()[1]},{radius.port}\"'")
+        check("radius, next server after a timeout",
+              login(f"{local} user=alice", "alice_pw"), "radius:alice")
+        check("radius, default identifier",
+              radius.requests[-1]["identifier"], "postgresql")
+        silent.close()
 
         su(f"SET hba = 'host all all 127.0.0.1/32 oauth issuer={issuer.url} "
            "scope=\"openid db\" map=mail'")

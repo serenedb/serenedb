@@ -51,7 +51,19 @@ CONDITIONS = {"skipif", "onlyif"}
 KINDS = SINGLE_LINE | CONDITIONS | {"statement", "query"}
 RUNNABLE = ("statement", "query", "system")
 
+REMOVED = {
+    "DuckDB database files": (
+        "attach/attach_checkpoint_on_detach.test", "attach/attach_duckdb_type.test", "attach/attach_or_replace.test",
+        "attach/external_resource_attach_failure.test", "attach/external_resource_option_collision.test",
+        "logging/file_system_logging_attach.test", "pragma/profiling/test_attach_and_checkpoint_latency.test",
+        "pragma/profiling/test_commit_write_wal_latency_and_count.test",
+        "storage/encryption/temp_files/encrypted_tmp_file_setting.test", "storage/read_duckdb/read_duckdb_top_n.test",
+        "storage/storage_versions.test", "storage/wal/wal_autocheckpoint_entries.test",
+        "storage/wal/wal_replay_unbound_index_shutdown_checkpoint.test",
+        "storage/wal/wal_torn_uncommitted_row_group.test"),
+}
 AREAS = [
+    *((rel, "drop", f"feature removed in #2983: {feature}") for feature, rels in REMOVED.items() for rel in rels),
     ("storage_version/*", "drop", "DuckDB's storage versions, the format of its database files"),
     ("extensions/*", "drop", "DuckDB's extension loading: serened links its extensions"),
     ("extension/*", "drop", "DuckDB's extension loading: serened links its extensions"),

@@ -809,6 +809,7 @@ def test_a_dollar_quoted_body_is_not_substituted(conv, tmp_path):
     ("attach/attach.test", None),
     ("storage_version/version.test", "DuckDB's storage versions, the format of its database files"),
     ("extensions/load.test", "DuckDB's extension loading: serened links its extensions"),
+    ("storage/wal/wal_autocheckpoint_entries.test", "feature removed in #2983: DuckDB database files"),
 ])
 def test_duckdbs_storage_index_and_transactions_run_on_ours(conv, tmp_path, rel, dropped):
     out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\nquery I\nSELECT count(*) FROM t\n"

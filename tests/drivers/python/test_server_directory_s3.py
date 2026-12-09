@@ -31,11 +31,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from fake_s3 import FakeS3
-from procutil import no_core_dumps  # type: ignore[import-untyped]
-from serened import (  # type: ignore[import-untyped]
-    PLANNED_CRASH_EXIT,
-    reserve_port,
-)
+from serened import reserve_port  # type: ignore[import-untyped]
 
 SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
@@ -46,6 +42,7 @@ pytestmark = pytest.mark.skipif(
     not (Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)),
     reason=f"serened binary not found or not executable: {SERENED_BIN}",
 )
+PLANNED_CRASH_EXIT = 75
 
 
 def _environment(fake: FakeS3, extra: dict[str, str]) -> dict[str, str]:
@@ -365,9 +362,8 @@ def test_a_first_start_that_crashed_keeps_the_server_for_its_wal_directory(
         url = f"s3://bucket/{prefix}"
         env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
                                   "AWS_SECRET_ACCESS_KEY": "secret"})
-        with no_core_dumps():
-            crashed = _Server(url, tmp_path / "a", {
-                **env, "SDB_FAULTS": "crash_before_catalog_commit"})
+        crashed = _Server(url, tmp_path / "a", {
+            **env, "SDB_FAULTS": "crash_before_catalog_commit"})
         try:
             assert crashed.proc.wait(timeout=60) == PLANNED_CRASH_EXIT, \
                 crashed.output()

@@ -15,17 +15,13 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from procutil import no_core_dumps  # type: ignore[import-untyped]
-from serened import (  # type: ignore[import-untyped]
-    PLANNED_CRASH_EXIT,
-    listens_on,
-    reserve_port,
-)
+from serened import listens_on, reserve_port  # type: ignore[import-untyped]
 
 SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
     str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"),
 )
+PLANNED_CRASH_EXIT = 75
 
 pytestmark = pytest.mark.skipif(
     not (Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)),
@@ -178,8 +174,7 @@ def test_terminate_while_starting(tmp_path: Path) -> None:
 def test_a_first_start_that_crashed_starts_again(tmp_path: Path, fault: str,
                                                  taken: bool) -> None:
     datadir = tmp_path / "data"
-    with no_core_dumps():
-        crashed = _Server(datadir, env={"SDB_FAULTS": fault})
+    crashed = _Server(datadir, env={"SDB_FAULTS": fault})
     try:
         assert crashed.proc.wait(timeout=60) == PLANNED_CRASH_EXIT, (
             crashed.output())

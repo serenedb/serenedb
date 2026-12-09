@@ -66,6 +66,8 @@
 #include <duckdb/parser/tableref/joinref.hpp>
 #include <duckdb/parser/tableref/subqueryref.hpp>
 #include <duckdb/planner/binder.hpp>
+#include <duckdb/planner/binding_alias.hpp>
+#include <duckdb/planner/column_qualifier.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -599,14 +601,10 @@ class ColumnRewriter {
       }
     }
     if (trigger.for_each == duckdb::TriggerForEach::ROW) {
-      const duckdb::Identifier name{
-        duckdb::Binder::RowScopeName(trigger.event_type)};
-      if (own) {
-        row.qualifiers.push_back(name);
-      } else {
-        row.others.push_back(name);
-        row.known = false;
-      }
+      row.relations.push_back(
+        {.alias = duckdb::BindingAlias{duckdb::Identifier{
+           duckdb::Binder::RowScopeName(trigger.event_type)}},
+         .ours = own});
     }
     _scopes.push_back(&row);
     absl::Cleanup pop = [&] { _scopes.pop_back(); };
@@ -649,14 +647,37 @@ class ColumnRewriter {
   }
 
  private:
+  struct Relation {
+    duckdb::BindingAlias alias;
+    const duckdb::TableCatalogEntry* table = nullptr;
+    bool ours = false;
+    bool qualified_only = false;
+  };
+
   struct Scope {
-    std::vector<duckdb::Identifier> qualifiers;
-    std::vector<duckdb::Identifier> others;
+    std::vector<Relation> relations;
     std::vector<duckdb::ParsedExpression*> conditions;
-    bool known = true;
-    bool other_has_column = false;
     bool merged = false;
   };
+
+  enum class Has : uint8_t {
+    No,
+    Yes,
+    Unknown,
+  };
+
+  struct Reading {
+    const Relation* relation = nullptr;
+    const Scope* scope = nullptr;
+    size_t at = 0;
+    bool unsure = false;
+    bool ambiguous = false;
+  };
+
+  static size_t Ours(const Scope& scope) {
+    return absl::c_count_if(
+      scope.relations, [](const Relation& relation) { return relation.ours; });
+  }
 
   void VisitSelect(duckdb::SelectNode& select) {
     Scope scope;
@@ -677,11 +698,11 @@ class ColumnRewriter {
           item->Cast<duckdb::StarExpression>().RelationName();
         expands_all =
           expands_all ||
-          (relation.empty() ? !scope.qualifiers.empty()
-                            : absl::c_any_of(scope.qualifiers,
-                                             [&](const duckdb::Identifier& q) {
-                                               return _equals(q, relation);
-                                             }));
+          absl::c_any_of(scope.relations, [&](const Relation& candidate) {
+            return candidate.ours &&
+                   (relation.empty() ||
+                    candidate.alias.Matches(duckdb::BindingAlias{relation}));
+          });
       }
       if (Rewrite(*item) && !item->HasAlias()) {
         item->SetAlias(_old_column);
@@ -712,12 +733,13 @@ class ColumnRewriter {
 
   void AddBase(const duckdb::QualifiedName& name,
                const duckdb::Identifier& alias, Scope& scope) {
-    const auto& qualifier = alias.empty() ? name.Name() : alias;
     if (name.Catalog().empty() && name.Schema().empty() &&
         absl::c_any_of(_transitions, [&](const duckdb::Identifier& t) {
           return _equals(t, name.Name());
         })) {
-      scope.qualifiers.push_back(qualifier);
+      scope.relations.push_back(
+        {.alias = duckdb::BindingAlias{alias.empty() ? name.Name() : alias},
+         .ours = true});
       return;
     }
     auto found =
@@ -728,17 +750,22 @@ class ColumnRewriter {
         _equals(name.Name(), _table.name)) {
       found = &_table;
     }
+    Relation relation;
+    if (!alias.empty()) {
+      relation.alias = duckdb::BindingAlias{alias};
+    } else if (found) {
+      relation.alias =
+        duckdb::BindingAlias{found->Cast<duckdb::StandardEntry>()};
+    } else {
+      relation.alias =
+        duckdb::BindingAlias{name.Catalog(), name.Schema(), name.Name()};
+    }
     if (found && found->oid == _table.oid) {
-      scope.qualifiers.push_back(qualifier);
-      return;
+      relation.ours = true;
+    } else if (found && found->type == duckdb::CatalogType::TABLE_ENTRY) {
+      relation.table = &found->Cast<duckdb::TableCatalogEntry>();
     }
-    scope.others.push_back(qualifier);
-    if (!found || found->type != duckdb::CatalogType::TABLE_ENTRY) {
-      scope.known = false;
-    } else if (found->Cast<duckdb::TableCatalogEntry>().ColumnExists(
-                 _old_column)) {
-      scope.other_has_column = true;
-    }
+    scope.relations.push_back(std::move(relation));
   }
 
   void VisitInsert(duckdb::InsertQueryNode& insert) {
@@ -750,7 +777,7 @@ class ColumnRewriter {
             insert.table_ref ? insert.table_ref->alias : duckdb::Identifier{},
             scope);
     auto* conflict = insert.on_conflict_info.get();
-    if (!scope.qualifiers.empty()) {
+    if (Ours(scope) != 0) {
       RenameColumns(insert.columns);
       if (conflict) {
         RenameColumns(conflict->indexed_columns);
@@ -758,10 +785,18 @@ class ColumnRewriter {
           RenameColumns(conflict->set_info->columns);
         }
       }
-      scope.qualifiers.push_back(duckdb::Identifier{"excluded"});
     }
     _scopes.push_back(&scope);
     absl::Cleanup pop = [&] { _scopes.pop_back(); };
+    for (auto& expression : insert.returning_list) {
+      Rewrite(*expression);
+    }
+    if (Ours(scope) != 0) {
+      scope.relations.push_back(
+        {.alias = duckdb::BindingAlias{duckdb::Identifier{"excluded"}},
+         .ours = true,
+         .qualified_only = true});
+    }
     if (conflict && conflict->set_info) {
       for (auto& expression : conflict->set_info->expressions) {
         Rewrite(*expression);
@@ -770,9 +805,6 @@ class ColumnRewriter {
         Rewrite(*conflict->set_info->condition);
       }
     }
-    for (auto& expression : insert.returning_list) {
-      Rewrite(*expression);
-    }
   }
 
   void VisitUpdate(duckdb::UpdateQueryNode& update) {
@@ -780,7 +812,7 @@ class ColumnRewriter {
     if (update.table) {
       VisitFrom(*update.table, scope);
     }
-    const bool target = !scope.qualifiers.empty();
+    const bool target = Ours(scope) != 0;
     if (update.from_table) {
       VisitFrom(*update.from_table, scope);
     }
@@ -844,18 +876,17 @@ class ColumnRewriter {
             Rewrite(*value);
           }
         }
-        scope.others.push_back(ref.alias);
-        scope.known = false;
+        scope.relations.push_back({.alias = duckdb::BindingAlias{ref.alias}});
         break;
       case duckdb::TableReferenceType::JOIN: {
         auto& join = ref.Cast<duckdb::JoinRef>();
-        const auto ours = scope.qualifiers.size();
+        const auto ours = Ours(scope);
         VisitFrom(*join.left, scope);
         VisitFrom(*join.right, scope);
         if (join.condition) {
           scope.conditions.push_back(join.condition.get());
         }
-        if (scope.qualifiers.size() != ours &&
+        if (Ours(scope) != ours &&
             (join.ref_type == duckdb::JoinRefType::NATURAL ||
              absl::c_any_of(join.using_columns, [&](const auto& column) {
                return _equals(column, _old_column);
@@ -866,70 +897,78 @@ class ColumnRewriter {
       }
       case duckdb::TableReferenceType::SUBQUERY:
         Visit(*ref.Cast<duckdb::SubqueryRef>().subquery->node);
-        scope.others.push_back(ref.alias);
-        scope.known = false;
+        scope.relations.push_back({.alias = duckdb::BindingAlias{ref.alias}});
         break;
       case duckdb::TableReferenceType::EMPTY_FROM:
         break;
       default:
-        scope.others.push_back(ref.alias);
-        scope.known = false;
+        scope.relations.push_back({.alias = duckdb::BindingAlias{ref.alias}});
         break;
     }
   }
 
-  bool Qualifies(const duckdb::Identifier& name) const {
-    const auto named = [&](const duckdb::Identifier& q) {
-      return _equals(q, name);
-    };
-    return absl::c_any_of(_scopes, [&](const Scope* scope) {
-      return absl::c_any_of(scope->qualifiers, named) ||
-             absl::c_any_of(scope->others, named);
-    });
+  Has Column(const Relation& relation, const duckdb::Identifier& name,
+             bool renamed) const {
+    if (relation.ours) {
+      if (renamed && _equals(name, _new_column)) {
+        return Has::Yes;
+      }
+      if (renamed && _equals(name, _old_column)) {
+        return Has::No;
+      }
+      return HasColumn(_table, name) ? Has::Yes : Has::No;
+    }
+    if (!relation.table) {
+      return Has::Unknown;
+    }
+    return relation.table->ColumnExists(name) ? Has::Yes : Has::No;
   }
 
-  size_t ColumnAt(const duckdb::vector<duckdb::Identifier>& names) const {
-    if (names.size() > 1 && Qualifies(names[0])) {
-      return 1;
+  Reading Read(const duckdb::vector<duckdb::Identifier>& names,
+               bool renamed) const {
+    bool unsure = false;
+    for (auto level = _scopes.size(); level-- > 0;) {
+      const auto& scope = *_scopes[level];
+      for (auto table = names.size() - 1; table-- > 0;) {
+        for (const auto& qualification :
+             duckdb::BindingAlias::TableQualifications(names, table)) {
+          for (const auto& relation : scope.relations) {
+            if (relation.alias.Matches(qualification) &&
+                Column(relation, names[table + 1], renamed) != Has::No) {
+              return {&relation, &scope, table + 1, unsure};
+            }
+          }
+        }
+      }
+      Reading bare{.scope = &scope, .unsure = unsure};
+      bool unknown = false;
+      for (const auto& relation : scope.relations) {
+        if (relation.qualified_only) {
+          continue;
+        }
+        const auto has = Column(relation, names.front(), renamed);
+        unknown = unknown || has == Has::Unknown;
+        if (has != Has::Yes) {
+          continue;
+        }
+        bare.ambiguous = bare.ambiguous || bare.relation;
+        if (!bare.relation || relation.ours) {
+          bare.relation = &relation;
+        }
+      }
+      if (bare.relation) {
+        return bare;
+      }
+      unsure = unsure || unknown;
     }
-    if (names.size() > 2 && Qualifies(names[1])) {
-      return 2;
-    }
-    return 0;
+    return {.unsure = unsure};
   }
 
-  bool Ours(const duckdb::vector<duckdb::Identifier>& names, size_t at) {
-    for (auto i = _scopes.size(); i-- > 0;) {
-      const auto& scope = *_scopes[i];
-      if (at > 0) {
-        const auto& qualifier = names[at - 1];
-        const auto named = [&](const duckdb::Identifier& q) {
-          return _equals(q, qualifier);
-        };
-        if (absl::c_any_of(scope.qualifiers, named)) {
-          return true;
-        }
-        if (absl::c_any_of(scope.others, named)) {
-          return false;
-        }
-        continue;
-      }
-      if (!scope.qualifiers.empty()) {
-        return !scope.merged;
-      }
-      if (scope.other_has_column) {
-        return false;
-      }
-      if (!scope.known) {
-        uncertain =
-          uncertain ||
-          absl::c_any_of(std::span{_scopes}.first(i), [](const Scope* outer) {
-            return !outer->qualifiers.empty();
-          });
-        return false;
-      }
-    }
-    return false;
+  bool ReadsAs(const duckdb::vector<duckdb::Identifier>& names,
+               const Reading& expected, size_t at) const {
+    const auto reading = Read(names, true);
+    return reading.relation == expected.relation && reading.at == at &&
+           !reading.unsure && !reading.ambiguous;
   }
 
   bool Rewrite(duckdb::ParsedExpression& expr) {
@@ -943,13 +982,30 @@ class ColumnRewriter {
     }
     auto& reference = expr.Cast<duckdb::ColumnRefExpression>();
     auto& names = reference.ColumnNamesMutable();
-    const auto at = ColumnAt(names);
-    if (!_equals(names[at], _old_column) || !Ours(names, at)) {
+    const auto reading = Read(names, false);
+    if (!reading.relation || !reading.relation->ours ||
+        !_equals(names[reading.at], _old_column) ||
+        (reading.at == 0 && reading.scope->merged)) {
       return false;
     }
-    names[at] = _new_column;
+    if (reading.unsure) {
+      uncertain = true;
+      return false;
+    }
+    const bool column = reading.at + 1 == names.size();
+    names[reading.at] = _new_column;
     changed = true;
-    return at + 1 == names.size();
+    if (ReadsAs(names, reading, reading.at)) {
+      return column;
+    }
+    if (reading.at == 0) {
+      names.insert(names.begin(), reading.relation->alias.GetAlias());
+      if (ReadsAs(names, reading, 1)) {
+        return column;
+      }
+    }
+    uncertain = true;
+    return false;
   }
 
   duckdb::CatalogTransaction _transaction;
@@ -1734,26 +1790,13 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
     if (dependent.type == duckdb::CatalogType::INDEX_ENTRY) {
       auto info = dependent.GetInfo();
       auto& index = info->Cast<duckdb::CreateIndexInfo>();
-      const duckdb::IdentifierEquality equals{
-        table.ParentCatalog().IsCaseSensitive()};
+      const ColumnRename rename{.from = old_column, .to = new_column};
       bool renamed = false;
-      const auto rename = [&](duckdb::ParsedExpression& expression) {
-        duckdb::ParsedExpressionIterator::VisitExpressionMutable<
-          duckdb::ColumnRefExpression>(
-          expression, [&](duckdb::ColumnRefExpression& reference) {
-            auto& column =
-              reference.ColumnNamesMutable()[ColumnPart(table, reference)];
-            if (equals(column, old_column)) {
-              column = new_column;
-              renamed = true;
-            }
-          });
-      };
       for (auto& expression : index.parsed_expressions) {
-        rename(*expression);
+        renamed = Unqualify(table, expression, &rename) || renamed;
       }
       if (index.where_clause) {
-        rename(*index.where_clause);
+        renamed = Unqualify(table, index.where_clause, &rename) || renamed;
       }
       if (renamed) {
         duckdb::ReplaceDefinitionInfo replace{std::move(info)};
@@ -1945,33 +1988,92 @@ void FollowColumnOids(duckdb::CatalogTransaction transaction,
   }
 }
 
-size_t ColumnPart(const duckdb::CatalogEntry& relation,
-                  const duckdb::ColumnRefExpression& reference) {
-  const auto& names = reference.ColumnNames();
-  const duckdb::IdentifierEquality same;
-  const auto has_column = [&](const duckdb::Identifier& name) {
-    if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
-      return relation.Cast<duckdb::TableCatalogEntry>().ColumnExists(name);
-    }
-    if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
-      const auto columns =
-        relation.Cast<duckdb::ViewCatalogEntry>().GetColumnInfo();
-      return !columns || absl::c_any_of(columns->names,
-                                        [&](const duckdb::Identifier& column) {
-                                          return same(column, name);
-                                        });
-    }
-    return false;
-  };
-  if (names.size() > 2 && same(names[0], relation.ParentSchemaName()) &&
-      same(names[1], relation.name) && has_column(names[2])) {
-    return 2;
+bool HasColumn(const duckdb::CatalogEntry& relation,
+               const duckdb::Identifier& column) {
+  if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
+    return relation.Cast<duckdb::TableCatalogEntry>().ColumnExists(column);
   }
-  if (names.size() > 1 && same(names[0], relation.name) &&
-      has_column(names[1])) {
-    return 1;
+  if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
+    const auto columns =
+      relation.Cast<duckdb::ViewCatalogEntry>().GetColumnInfo();
+    const duckdb::IdentifierEquality same{
+      relation.ParentCatalog().IsCaseSensitive()};
+    return !columns ||
+           absl::c_any_of(columns->names, [&](const duckdb::Identifier& name) {
+             return same(name, column);
+           });
+  }
+  return false;
+}
+
+size_t ColumnPart(const duckdb::CatalogEntry& relation,
+                  const duckdb::vector<duckdb::Identifier>& names,
+                  ColumnTest has_column) {
+  const duckdb::BindingAlias binding{relation.Cast<duckdb::StandardEntry>()};
+  for (auto table = names.size() - 1; table-- > 0;) {
+    if (names[table] != relation.name || !has_column(names[table + 1])) {
+      continue;
+    }
+    for (const auto& qualification :
+         duckdb::BindingAlias::TableQualifications(names, table)) {
+      if (binding.Matches(qualification)) {
+        return table + 1;
+      }
+    }
   }
   return 0;
+}
+
+size_t ColumnPart(const duckdb::CatalogEntry& relation,
+                  const duckdb::ColumnRefExpression& reference) {
+  return ColumnPart(relation, reference.ColumnNames(),
+                    [&](const duckdb::Identifier& column) {
+                      return HasColumn(relation, column);
+                    });
+}
+
+bool Unqualify(const duckdb::CatalogEntry& relation,
+               duckdb::unique_ptr<duckdb::ParsedExpression>& expression,
+               const ColumnRename* rename) {
+  if (expression->GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
+    bool renamed = false;
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      *expression, [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
+        renamed = Unqualify(relation, child, rename) || renamed;
+      });
+    return renamed;
+  }
+  const duckdb::IdentifierEquality equals{
+    relation.ParentCatalog().IsCaseSensitive()};
+  auto& names =
+    expression->Cast<duckdb::ColumnRefExpression>().ColumnNamesMutable();
+  names.erase(names.begin(),
+              names.begin() + ColumnPart(relation, names,
+                                         [&](const duckdb::Identifier& name) {
+                                           return HasColumn(relation, name);
+                                         }));
+  const bool renamed = rename && equals(names.front(), rename->from);
+  if (renamed) {
+    names.front() = rename->to;
+  }
+  const auto has_column = [&](const duckdb::Identifier& name) {
+    if (rename && equals(name, rename->to)) {
+      return true;
+    }
+    return !(rename && equals(name, rename->from)) && HasColumn(relation, name);
+  };
+  if (ColumnPart(relation, names, has_column) == 0) {
+    return renamed;
+  }
+  duckdb::unique_ptr<duckdb::ParsedExpression> field =
+    duckdb::make_uniq<duckdb::ColumnRefExpression>(names.front());
+  for (size_t i = 1; i < names.size(); ++i) {
+    field =
+      duckdb::ColumnQualifier::CreateStructExtract(std::move(field), names[i]);
+  }
+  field->SetAlias(expression->GetAlias());
+  expression = std::move(field);
+  return renamed;
 }
 
 bool IsNested(duckdb::CatalogTransaction transaction,

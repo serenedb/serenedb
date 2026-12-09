@@ -93,6 +93,7 @@ jobs:
           EVERYTHING: ${{ inputs.EVERYTHING }}
           ALL_SUITES: ${{ steps.classify.outputs.everything }}
           PG: ${{ steps.classify.outputs.pg }}
+          DUCK: ${{ steps.classify.outputs.duck }}
           IRESEARCH: ${{ steps.classify.outputs.iresearch }}
           RE2: ${{ steps.classify.outputs.re2 }}
           CROARING: ${{ steps.classify.outputs.croaring }}
@@ -120,9 +121,10 @@ jobs:
           fi
           perf=("${args[@]}")
           if [[ "$EVERYTHING" == true || "$ALL_SUITES" == true ]]; then
-            perf+=(--postgres all)
-          elif [[ "$PG" == true || "$PG_REGRESS" == true ]]; then
-            perf+=(--postgres changed)
+            perf+=(--postgres all --duck all)
+          else
+            [[ "$PG" != true && "$PG_REGRESS" != true ]] || perf+=(--postgres changed)
+            [[ -z "$DUCK" ]] || perf+=(--duck "$DUCK")
           fi
           {
             echo "test_args=$(python3 scripts/ci/ci.py select-suites "${args[@]}") $flaky"

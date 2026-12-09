@@ -21,12 +21,13 @@
 #pragma once
 
 #include <cstdint>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
 #include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
@@ -85,6 +86,7 @@ class HnswIndex final {
                                   const VectorFilterOptions& opts,
                                   HnswSearchLimits limits,
                                   AnnQueryCache* cache) const;
+  HnswData Decode(duckdb::InputFileReader& in, Parallel parallel) const;
 
   HnswMeta _meta;
   field_id _field;

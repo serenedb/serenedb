@@ -23,14 +23,13 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
-#include <duckdb/common/types/time_zone_names.hpp>
 #include <iterator>
 #include <string_view>
 
 namespace sdb::pg {
 namespace {
 
-constexpr duckdb::TimeZoneAbbreviation kAbbreviations[] = {
+constexpr ConfiguredAbbreviation kAbbreviations[] = {
 #include "pg/catalog/generated/time_zone_abbreviations.gen.inc"
 };
 
@@ -43,17 +42,21 @@ bool LessIgnoringCase(std::string_view lhs, std::string_view rhs) {
 const duckdb::TimeZoneAbbreviation* FindAbbreviation(std::string_view name) {
   const auto* entry = absl::c_lower_bound(
     kAbbreviations, name,
-    [](const duckdb::TimeZoneAbbreviation& abbreviation, std::string_view key) {
-      return LessIgnoringCase(abbreviation.name, key);
+    [](const ConfiguredAbbreviation& configured, std::string_view key) {
+      return LessIgnoringCase(configured.abbreviation.name, key);
     });
   if (entry == std::end(kAbbreviations) ||
-      LessIgnoringCase(name, entry->name)) {
+      LessIgnoringCase(name, entry->abbreviation.name)) {
     return nullptr;
   }
-  return entry;
+  return &entry->abbreviation;
 }
 
 }  // namespace
+
+std::span<const ConfiguredAbbreviation> TimeZoneAbbreviations() {
+  return kAbbreviations;
+}
 
 void RegisterTimeZoneAbbreviations() {
   duckdb::TimeZoneNames::abbreviations = FindAbbreviation;

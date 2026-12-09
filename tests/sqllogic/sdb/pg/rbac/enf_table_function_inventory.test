@@ -100,6 +100,7 @@ pg_show_replication_origin_status
 pg_stat_get_subscription
 pg_stat_get_subscription_stats
 pg_tablespace_databases
+pg_timezone_abbrevs_abbrevs
 pg_timezone_names
 postgres_attach
 postgres_configure_pool

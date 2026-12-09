@@ -24,15 +24,16 @@ ROOT = Path(__file__).resolve().parents[3]
 _GENERATED = re.compile(r"^(.*?)(?:\.\d+)?\.gen\.test$")
 _GTEST_CASE = re.compile(r"^\s*(?:TYPED_)?TEST(?:_F|_P)?\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)", re.M)
 _CATCH_CASE = re.compile(r'^\s*TEST_CASE\s*\(\s*"((?:[^"\\]|\\.)*)"', re.M)
-SCRIPT_TESTS = ("sqllogic:", "recovery:", "postgres:")
+SCRIPT_TESTS = ("sqllogic:", "recovery:", "postgres:", "duck:")
 DRIVER_DIRS = {"network": ("network:hba",), "spec": ("drivers:*",), "run.sh": ("drivers:*",),
                "stress": ("stress:*",), "sqlsmith": ("sqlsmith",)}
 DUCKDB_DIRS = {d: s for s, d in duckdb.SUITE_DIRS.items() if s != "cpp"}
 DUCKDB_TESTS = (".test", ".test_slow", ".test_coverage")
 CPP_SOURCES = (".cpp", ".cc", ".h", ".hpp")
 SUITES = ("sqllogic", "recovery", "cancellation", "gtest", "iresearch", "iresearch-load", "drivers",
-          "re2", "croaring", "duckdb", "sqlsmith", "stress", "postgres", "pg-regress", "bench")
-DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "pg-regress", "bench"))
+          "re2", "croaring", "duckdb", "sqlsmith", "stress", "postgres", "duck", "pg-regress", "bench")
+DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "duck", "pg-regress", "bench"))
+REFERENCE_SUITES = ("postgres", "duck")
 
 
 def parse_args(argv):
@@ -44,8 +45,9 @@ def parse_args(argv):
                     help="config name for timings and results (default: from the build)")
     ap.add_argument("--suite", action="append", choices=SUITES,
                     help="suite to run (repeatable; default: every suite the build supports but "
-                         "postgres, which runs the PostgreSQL-compatible tests against PostgreSQL, and "
-                         "pg-regress, PostgreSQL's own regression tests)")
+                         "postgres, which runs the PostgreSQL-compatible tests against PostgreSQL, duck, "
+                         "which runs the DuckDB-compatible tests on DuckDB's library, and pg-regress, "
+                         "PostgreSQL's own regression tests)")
     ap.add_argument("--server", metavar="HOST:PORT",
                     help="run the sqllogic or postgres units against this running server instead "
                          "of starting servers")
@@ -96,6 +98,8 @@ def parse_args(argv):
                     help="run only the --changed units")
     ap.add_argument("--postgres", choices=("all", "changed"),
                     help="also run the postgres suite: all of it, or only its --changed tests")
+    ap.add_argument("--duck", choices=("all", "changed"),
+                    help="also run the duck suite: all of it, or only its --changed tests")
     ap.add_argument("--expect-fail", action="store_true",
                     help="every unit must fail (a fix's tests against the build without it)")
     ap.add_argument("--list", action="store_true",
@@ -179,6 +183,8 @@ def build_units(ctx, args, suites, skips):
         units += sqllogic.postgres_units(ctx, args, skips)
     if "postgres" in suites and args.pg_regress:
         units += pg_regress.postgres_units(ctx, args, skips)
+    if "duck" in suites:
+        units += sqllogic.duck_units(ctx, args, skips)
     if "pg-regress" in suites:
         units += pg_regress.pg_regress_units(ctx, args, skips)
     if "gtest" in suites:
@@ -322,9 +328,14 @@ def changed_units(units, base, compiled=True):
     return picked, tests
 
 
-def keep_changed_postgres(units, changed):
+def changed_only(args):
+    return {s for s in REFERENCE_SUITES if getattr(args, s) == "changed"}
+
+
+def keep_changed(units, changed, suites):
     picked = {u.id for u in changed}
-    return [u for u in units if u.suite != "postgres" or u.id in picked or u.id.startswith(pg_regress.POSTGRES_UNITS)]
+    return [u for u in units if u.suite not in suites or u.id in picked
+            or u.id.startswith(pg_regress.POSTGRES_UNITS)]
 
 
 def shard(units, index, count, startup=lambda fixture: 0.0):
@@ -380,8 +391,9 @@ def reap_dead_local_owners():
 
 def run_suites(args):
     suites = args.suite or list(DEFAULT_SUITES)
-    if args.postgres and "postgres" not in suites:
-        suites = [*suites, "postgres"]
+    for suite in REFERENCE_SUITES:
+        if getattr(args, suite) and suite not in suites:
+            suites = [*suites, suite]
     if args.pg_regress and "pg-regress" not in suites and suites != ["postgres"]:
         suites = [*suites, "pg-regress"]
     return suites
@@ -393,8 +405,8 @@ def main(argv):
     suites = run_suites(args)
     if args.server and {"sqllogic", "postgres"} <= set(suites):
         raise SystemExit("--server serves either the sqllogic or the postgres suite, not both")
-    if args.override and {"sqllogic", "postgres"} <= set(suites):
-        raise SystemExit("--override records either the sqllogic or the postgres suite, not both")
+    if args.override and len({"sqllogic", *REFERENCE_SUITES} & set(suites)) > 1:
+        raise SystemExit("--override records one of the sqllogic, postgres and duck suites")
     if args.server and "recovery" in suites:
         raise SystemExit("recovery units restart their own servers: run them without --server")
     if args.server and "pg-regress" in suites:
@@ -402,7 +414,7 @@ def main(argv):
                          "tests/pg_regress/regress.py against your server")
     if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse")):
         raise SystemExit("the --bench-* options apply to --suite bench")
-    needs_build = [s for s in suites if s != "postgres" and not (s == "sqllogic" and args.server)]
+    needs_build = [s for s in suites if s not in REFERENCE_SUITES and not (s == "sqllogic" and args.server)]
     if args.build_dir:
         build_dir = args.build_dir if args.build_dir.is_absolute() else ROOT / args.build_dir
         build = Build.load(ROOT, build_dir.resolve())
@@ -444,8 +456,8 @@ def main(argv):
                   base_env=base_env, budget_end=budget_end)
     skips = load_skips(ROOT, config.name)
     units = build_units(ctx, args, suites, skips)
-    if (args.expect_fail or args.postgres == "changed") and not args.changed:
-        raise SystemExit("--expect-fail and --postgres changed need --changed")
+    if (args.expect_fail or changed_only(args)) and not args.changed:
+        raise SystemExit("--expect-fail, --postgres changed and --duck changed need --changed")
     changed, changed_tests = (changed_units(units, args.changed, compiled=not args.expect_fail)
                               if args.changed else ([], set()))
     if args.expect_fail and not changed:
@@ -455,8 +467,8 @@ def main(argv):
                          "binaries")
     if args.only_changed:
         units = changed
-    elif args.postgres == "changed":
-        units = keep_changed_postgres(units, changed)
+    elif changed_only(args):
+        units = keep_changed(units, changed, changed_only(args))
     plan =hashlib.sha256("".join(sorted(f"{u.id}\t{u.cost!r}\n" for u in units)).encode()).hexdigest()
     if args.plan and args.plan != plan:
         raise SystemExit(f"this shard planned other units than the build job (plan {plan[:12]}, "

@@ -630,6 +630,9 @@ void ConnectionContext::OnQueryBegin() {
 
 void ConnectionContext::OnQueryEnd() {
   copy_stdin_open_count = 0;
+  if (_send_gate) {
+    _send_gate->EndQuery();
+  }
   if (!_progress->client_backend && _internal_statements == 0) {
     ReportIdle();
   }
@@ -641,6 +644,11 @@ void ConnectionContext::OnQueryEnd() {
 
 void ConnectionContext::ReportIdle() {
   _progress->ReportIdle(pg::IdleState(transaction));
+}
+
+void ConnectionContext::ReportRefusedQuery(std::string_view query) {
+  _progress->BeginQuery(query, duckdb::Timestamp::GetCurrentTimestamp().value,
+                        _query_in_transaction);
 }
 
 void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {

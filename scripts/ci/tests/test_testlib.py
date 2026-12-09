@@ -341,17 +341,76 @@ def test_extension_test_ids_do_not_depend_on_the_checkout():
 
 def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatch, tmp_path):
     units = [unit("postgres:pg-wire-simple:pg/a.test"), unit("postgres:pg-wire-simple:pg/b.test"),
-             unit("sqllogic:pg-wire-simple:sdb/c.test"), unit("recovery:recovery/d.test")]
+             unit("sqllogic:pg-wire-simple:sdb/c.test"), unit("recovery:recovery/d.test"),
+             unit("duck:duckdb:duck/e.test")]
     picked, _ = changed(monkeypatch, tmp_path, {"tests/sqllogic/pg/a.test": ""}, units)
-    assert cli.keep_changed_postgres(units, picked) == [units[0], units[2], units[3]]
+    assert cli.keep_changed(units, picked, {"postgres"}) == [units[0], *units[2:]]
 
 
-@pytest.mark.parametrize("postgres,expected", [
-    (None, ""), ("changed", "--postgres changed --changed origin/main"), ("all", "--postgres all")])
-def test_select_suites_adds_the_postgres_validation(capsys, postgres, expected):
+def test_only_the_changed_duck_tests_run_and_a_shared_file_picks_both_of_its_runs(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    (base / "any" / "duck").mkdir(parents=True)
+    (base / "sdb" / "duck").mkdir(parents=True)
+    (base / "duck").mkdir()
+    (base / "duck" / "any").symlink_to("../any/duck/")
+    (base / "sdb" / "duck" / "any").symlink_to("../../any/duck/")
+    units = [unit("duck:duckdb:duck/any/a.test"), unit("duck:duckdb:duck/any/b.test"),
+             unit("sqllogic:pg-wire-simple:sdb/duck/any/a.test"), unit("postgres:pg-wire-simple:pg/c.test")]
+    picked, tests = changed(monkeypatch, tmp_path, {"tests/sqllogic/any/duck/a.test": ""}, units)
+    assert tests == {"duck:duckdb:duck/any/a.test", "sqllogic:pg-wire-simple:sdb/duck/any/a.test"}
+    assert cli.keep_changed(units, picked, {"duck"}) == [units[0], units[2], units[3]]
+
+
+@pytest.mark.parametrize("argv,suites", [
+    (["--duck", "all"], [*cli.DEFAULT_SUITES, "duck"]),
+    (["--suite", "sqllogic", "--postgres", "changed", "--duck", "changed"], ["sqllogic", "postgres", "duck"]),
+    (["--suite", "duck"], ["duck"]),
+])
+def test_the_duck_suite_runs_only_when_asked(argv, suites):
+    args = cli.parse_args(argv)
+    assert cli.run_suites(args) == suites
+    assert cli.changed_only(args) == {s for s in ("postgres", "duck") if getattr(args, s) == "changed"}
+
+
+def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    (base / "any" / "duck").mkdir(parents=True)
+    (base / "any" / "duck" / "a.test").write_text("")
+    (base / "any" / "duck" / "b.test_slow").write_text("")
+    (base / "duck").mkdir()
+    (base / "duck" / "any").symlink_to("../any/duck/")
+    (base / "duck" / "c.test").write_text("")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None))
+    args = SimpleNamespace(fast=False, override=False)
+    skips = [SimpleNamespace(pattern="duck:duckdb:duck/c.test", kind="issue", reason="r")]
+    units = sqllogic.duck_units(ctx, args, skips)
+    assert [(u.id, u.suite) for u in units] == [("duck:duckdb:duck/any/a.test", "duck"),
+                                               ("duck:duckdb:duck/any/b.test_slow", "duck")]
+    assert [uid for uid, _ in ctx.skips] == ["duck:duckdb:duck/c.test"]
+    calls = []
+    monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "slt")
+    r = SimpleNamespace(exec=lambda argv, env, cwd: calls.append((argv, env, cwd)),
+                        outcome=lambda res: Outcome(PASSED, ""))
+    assert units[0].run(r).status == PASSED
+    assert calls == [(["slt", "duck/any/a.test", "--engine", "duckdb", "--jobs", "1", "--label", "duckdb",
+                       "--shutdown-timeout", "60"], duckdb.THREADS, base)]
+    monkeypatch.delenv("DUCKDB_LIB_DIR")
+    with pytest.raises(SystemExit, match="DUCKDB_LIB_DIR"):
+        sqllogic.duck_units(ctx, args, [])
+
+
+@pytest.mark.parametrize("postgres,duck,expected", [
+    (None, None, ""), ("changed", None, "--postgres changed --changed origin/main"),
+    ("all", None, "--postgres all"), (None, "all", "--duck all"),
+    ("changed", "changed", "--postgres changed --duck changed --changed origin/main"),
+    ("all", "changed", "--postgres all --duck changed --changed origin/main")])
+def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, expected):
     ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
                                          re2=False, croaring=False, duckdb_suites="", no_duckdb=False,
-                                         postgres=postgres))
+                                         postgres=postgres, duck=duck))
     assert capsys.readouterr().out.strip() == expected
 
 
@@ -359,7 +418,7 @@ def test_select_suites_adds_the_postgres_validation(capsys, postgres, expected):
 def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
     ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=croaring, duckdb_suites="", no_duckdb=False,
-                                         postgres=None))
+                                         postgres=None, duck=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
 
 

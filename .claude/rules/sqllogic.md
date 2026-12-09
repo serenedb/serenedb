@@ -7,9 +7,9 @@ paths:
 # Writing sqllogic tests
 
 - Bare `query`, no type letters; expected results start with the column-name header line.
-- A multiline `statement error`/`query error` block ends only at two empty lines (with one, it swallows the next record); query results end at the first empty line.
-- New errors use the block form, matched as exact text (`db error: ERROR: <message>` after `----`), even where siblings use the one-line regex form. `<slt:ignore>` wildcards a volatile part, sparingly. In `any/pg/`, where PostgreSQL and SereneDB word an error differently, a one-line regex matching both or a `skipif`/`onlyif` pair.
-- Fill expectations with `scripts/ci/test.py --override --test '<unit>'` only for the file you are writing, then check every result against PostgreSQL or the spec, never against what the build returns. A changed record you didn't write is a failure to investigate.
+- A multiline `statement error`/`query error` block ends only at two empty lines (with one, it swallows the next record); query results end at the first empty line, and a record's SQL too, so an `endloop` after a statement follows an empty line.
+- New errors use the block form, matched as exact text (`db error: ERROR: <message>` after `----`), even where siblings use the one-line regex form. `<slt:ignore>` wildcards a volatile part, sparingly. In `any/pg/`, where PostgreSQL and SereneDB word an error differently, a one-line regex matching both or a `skipif`/`onlyif` pair; in `any/duck/` the same with DuckDB's message (`<REGEX>:` in the block), which has no SQLSTATE.
+- Fill expectations with `scripts/ci/test.py --override --test '<unit>'` only for the file you are writing, then check every result against PostgreSQL (DuckDB in `any/duck/`) or the spec, never against what the build returns. A changed record you didn't write is a failure to investigate.
 - `connection <name>` applies to the next record only: repeat it before each.
 - Results never depend on execution order: `ORDER BY` every multi-row result, round floating-point aggregates. Where `ORDER BY` can't apply (`RETURNING`, `EXECUTE`), `query rowsort`.
 - Outside `recovery/`, files share one server with other files running at the same time, and the second wire engine reruns each file. Anything server-wide (`SET GLOBAL`, fault points, a restart) therefore goes under `recovery/`, where each file gets its own server.

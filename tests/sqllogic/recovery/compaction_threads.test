@@ -39,13 +39,13 @@ count
 statement error
 SET GLOBAL compaction_threads = 1025;
 ----
-db error: ERROR: invalid value for parameter "compaction_threads": "1025": it must be at most 1024
+db error: ERROR: 1025 is outside the valid range for parameter "compaction_threads" (0 .. 1024)
 
 
 statement error
 SET GLOBAL compaction_threads = 4294967295;
 ----
-db error: ERROR: invalid value for parameter "compaction_threads": "4294967295": it must be at most 1024
+db error: ERROR: 4294967295 is outside the valid range for parameter "compaction_threads" (0 .. 1024)
 
 
 query

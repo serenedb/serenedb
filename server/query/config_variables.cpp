@@ -262,10 +262,11 @@ void CompactionThreads(duckdb::ClientContext&, duckdb::SetScope,
                        duckdb::Value& value) {
   const auto threads = value.GetValue<uint32_t>();
   if (threads > kMaxCompactionThreads) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"compaction_threads\": \"", threads,
-              "\": it must be at most ", kMaxCompactionThreads));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(threads,
+                            " is outside the valid range for parameter "
+                            "\"compaction_threads\" (0 .. ",
+                            kMaxCompactionThreads, ")"));
   }
   search::SearchEngine::SetConcurrentCompactions(threads);
 }

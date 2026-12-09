@@ -241,6 +241,29 @@ TEST(PgCopyBatchBuilder, BinaryRowInSmallPiecesMovesItsBufferLogarithmically) {
   EXPECT_EQ(Join(*builder.Take()), row);
 }
 
+TEST(PgCopyBatchBuilder, BinaryRowTakenByAnotherBuilderKeepsItsBuffer) {
+  const auto row = BinaryRow({std::string(size_t{1} << 16, 'x')});
+  const std::string_view bytes{row};
+  const size_t split = row.size() / 2;
+  CopyBatchBuilder first{CopyBatchFormat::Binary};
+  first.Feed(bytes.substr(0, 10), true);
+  first.Feed(bytes.substr(10, split - 10), true);
+  const auto* buffer = first.Partial().data();
+  auto partial = first.TakePartial();
+  EXPECT_TRUE(first.Partial().empty());
+  EXPECT_TRUE(first.TakePartial().empty());
+  EXPECT_EQ(partial.data(), buffer);
+  EXPECT_EQ(std::string_view{partial}, bytes.substr(0, split));
+
+  CopyBatchBuilder second{CopyBatchFormat::Binary};
+  second.ResumePartial(std::move(partial));
+  EXPECT_EQ(second.Partial().data(), buffer);
+  second.Feed(bytes.substr(split), true);
+  second.Feed(BinaryTrailer(), true);
+  EXPECT_TRUE(second.Ended());
+  EXPECT_EQ(Join(*second.Take()), row);
+}
+
 TEST(PgCopyBatchBuilder, RawFeedSaysWhetherTheBatchViewsItsBytes) {
   CopyBatchBuilder builder{CopyBatchFormat::Raw};
   EXPECT_TRUE(builder.Feed("a\n", true));

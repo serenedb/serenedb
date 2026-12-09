@@ -40,6 +40,7 @@
 #include <duckdb/formats/row_ranges.hpp>
 #include <duckdb/function/table_function.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -133,6 +134,12 @@ struct BinaryStart {
   BinaryStart Next(const BinaryEntry& entry) const {
     return {offset == kNoPos ? kNoPos : entry.end};
   }
+};
+
+struct CarriedRow final : duckdb::RowBuffer {
+  explicit CarriedRow(std::string row) noexcept : bytes{std::move(row)} {}
+
+  std::string bytes;
 };
 
 struct BinaryRangeScan {
@@ -283,8 +290,11 @@ class BinaryRanges {
         pg::ThrowCopyFormat("received copy data after EOF marker");
       }
       if (const auto& carry = intake.claim.carry; intake.from > begin) {
-        builder.Feed(
-          {carry->data + (begin - carry->offset), intake.from - begin}, false);
+        SDB_ASSERT(carry->offset == begin &&
+                   carry->size == intake.from - begin);
+        auto& row = static_cast<CarriedRow&>(*carry->buffer);
+        row.bytes.resize(carry->size);
+        builder.ResumePartial(std::move(row.bytes));
       }
       for (const auto& view : scan.views) {
         builder.Feed({view.data, view.size}, true);
@@ -299,9 +309,9 @@ class BinaryRanges {
     if (builder.Ended()) {
       _trailer.store(true, std::memory_order_relaxed);
     }
-    const auto partial = scan.error ? std::string_view{} : builder.Partial();
+    auto partial = scan.error ? std::string{} : builder.TakePartial();
     const auto end = intake.read_to - partial.size();
-    auto carry = partial.empty() ? nullptr : Carry(end, partial);
+    auto carry = partial.empty() ? nullptr : Carry(end, std::move(partial));
     if (end > begin || scan.error || intake.read_to >= _ranges->Size()) {
       intake.CutViews(end, std::move(carry));
     } else {
@@ -315,18 +325,17 @@ class BinaryRanges {
     return true;
   }
 
-  duckdb::shared_ptr<duckdb::RowBytes> Carry(duckdb::idx_t offset,
-                                             std::string_view partial) const {
+  static duckdb::shared_ptr<duckdb::RowBytes> Carry(duckdb::idx_t offset,
+                                                    std::string partial) {
+    const auto size = partial.size();
+    partial.resize(size + duckdb::RowWindow::PADDING);
+    auto row = duckdb::make_shared_ptr<CarriedRow>(std::move(partial));
     auto carry = duckdb::make_shared_ptr<duckdb::RowBytes>();
-    carry->owned =
-      _allocator.Allocate(partial.size() + duckdb::RowWindow::PADDING);
-    auto* data = reinterpret_cast<char*>(carry->owned.get());
-    std::memcpy(data, partial.data(), partial.size());
-    std::memset(data + partial.size(), 0, duckdb::RowWindow::PADDING);
-    carry->capacity = partial.size();
-    carry->data = data;
+    carry->capacity = size;
+    carry->data = row->bytes.data();
     carry->offset = offset;
-    carry->size = partial.size();
+    carry->size = size;
+    carry->buffer = std::move(row);
     return carry;
   }
 
@@ -367,8 +376,7 @@ class BinaryRanges {
   BinaryRanges(duckdb::ClientContext& context,
                std::unique_ptr<duckdb::ScanFile> file,
                std::span<const duckdb::LogicalType> types)
-    : _file{std::move(file)},
-      _allocator{duckdb::BufferAllocator::Get(context)} {
+    : _file{std::move(file)} {
     _widths.reserve(types.size());
     for (const auto& type : types) {
       _widths.push_back(BinaryWidth(type));
@@ -482,7 +490,6 @@ class BinaryRanges {
   }
 
   std::unique_ptr<duckdb::ScanFile> _file;
-  duckdb::Allocator& _allocator;
   std::unique_ptr<duckdb::RowRanges> _ranges;
   std::vector<int32_t> _widths;
   size_t _start = 0;

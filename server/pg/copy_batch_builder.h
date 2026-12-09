@@ -126,6 +126,8 @@ class CopyBatchBuilder {
   std::string_view Partial() const noexcept {
     return _open ? std::string_view{_partial} : std::string_view{};
   }
+  std::string TakePartial() noexcept;
+  void ResumePartial(std::string partial) noexcept;
   bool Ready() const noexcept { return Full(); }
   bool HasRows() const noexcept { return _batch && !_batch->Empty(); }
   bool Ended() const noexcept { return _ended; }

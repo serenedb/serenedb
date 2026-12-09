@@ -331,22 +331,10 @@ repos:
         language: python
         entry: python3 scripts/check_api_keys.py
         exclude_types: [binary]
-      - id: format-duckdb
-        name: Format the DuckDB family with DuckDB's format.py
-        # The DuckDB family (the duckdb submodules, database-connector,
-        # duckdb_clickhouse) is excluded from the clang-format hook above (global
-        # `exclude: third_party/.*/.*`) and is formatted the way DuckDB formats
-        # it, by scripts/duckdb_family.sh. always_run + pass_filenames because the
-        # global exclude filters every third_party path out of the hook's file
-        # list; the script finds the staged files itself.
-        language: script
-        entry: scripts/duckdb_family.sh format --staged
-        pass_filenames: false
-        always_run: true
       - id: ci-script-tests
         name: Test the CI scripts
         language: python
         additional_dependencies: [pytest==9.1.1]
         entry: python3 -m pytest -q -p no:cacheprovider scripts/ci/tests
-        files: ^(scripts/(ci/|coverage/|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|duckdb_family\.sh$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/pg_regress/|\.github/workflows/simple\.yml$)
+        files: ^(scripts/(ci/|coverage/|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/pg_regress/|\.github/workflows/simple\.yml$)
         pass_filenames: false

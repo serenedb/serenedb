@@ -281,6 +281,7 @@ class ServiceSet:
                 _azurite_put_blob(self.host, port, container, str(path.relative_to(data)), body)
 
     def _start_iceberg(self):
+        check_out(REPO, TEST_RESOURCES)
         minio = self.containers["minio"]
         name = self._run("iceberg", ICEBERG_REST_IMAGE, ports=(8181,), extra=[
             "--ulimit", "nofile=65536:65536",
@@ -308,7 +309,7 @@ class ServiceSet:
         self.env.update(
             ICEBERG_REST_URL=url,
             ICEBERG_WAREHOUSE=warehouse,
-            ICEBERG_FIXTURES=str(REPO / "third_party" / "duckdb_iceberg" / "data" / "persistent"),
+            ICEBERG_FIXTURES=str(REPO / TEST_RESOURCES / "duckdb_iceberg" / "data" / "persistent"),
             ICEBERG_BOOTSTRAP=(
                 "CREATE OR REPLACE PERSISTENT SECRET iceberg_ci_storage (TYPE S3, "
                 f"KEY_ID '{e['MINIO_ACCESS_KEY']}', SECRET '{e['MINIO_SECRET_KEY']}', "

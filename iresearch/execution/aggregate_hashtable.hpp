@@ -263,10 +263,12 @@ private:
 		optional_ptr<const SelectionVector> created;
 		AggregateDictionaryState dict_state;
 
-		bool run_repeats[STANDARD_VECTOR_SIZE];
+		validity_t run_bits[ValidityMask::STANDARD_ENTRY_COUNT];
 		SelectionVector run_starts {STANDARD_VECTOR_SIZE};
 		sel_t row_runs[STANDARD_VECTOR_SIZE];
 		DataChunk run_groups;
+		idx_t run_skip = 0;
+		idx_t run_backoff = 1;
 
 		RowOperationsState row_state;
 	} state;
@@ -294,6 +296,7 @@ private:
 	                                 idx_t dict_size, const string &dictionary_id, const SelectionVector &offsets,
 	                                 const SLICE &slice);
 
+	idx_t SelectRuns(DataChunk &groups);
 	void UpdateAggregates(DataChunk &payload, const unsafe_vector<idx_t> &filter, idx_t count,
 	                      bool ht_offsets_valid = true);
 	bool UpdateAggregatesClustered(DataChunk &payload, const unsafe_vector<idx_t> &filter, idx_t count,

@@ -5,17 +5,21 @@
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/array.hpp"
+#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/types/null_value.hpp"
+#include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/simd.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -768,96 +772,129 @@ optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(DataChunk &groups
 }
 
 template <class T>
-idx_t MarkRepeats(const UnifiedVectorFormat &format, idx_t count, bool *repeats, bool first) {
-	auto data = UnifiedVectorFormat::GetData<T>(format);
-	idx_t repeat_count = 0;
-	if (first && !format.sel->IsSet() && format.validity.CannotHaveNull()) {
-		for (idx_t row = 1; row < count; row++) {
-			const bool repeat = Equals::Operation(data[row], data[row - 1]);
-			repeats[row] = repeat;
-			repeat_count += repeat;
+static validity_t AdjacentDifferences(const T *data) {
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	if constexpr (std::is_integral_v<T>) {
+		using V = irs::simd::Vec<std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>, 32 / sizeof(T)>;
+		validity_t equal = 0;
+		for (idx_t lane = 0; lane < BITS; lane += irs::simd::kLanes<V>) {
+			const auto next = irs::simd::Load<V>(data + lane + 1);
+			const auto current = irs::simd::Load<V>(data + lane);
+			equal |= validity_t(irs::simd::MoveMask(next == current)) << lane;
 		}
-		return repeat_count;
-	}
-	if (first) {
-		std::fill_n(repeats, count, true);
-	}
-	if (!format.sel->IsSet() && format.validity.CannotHaveNull()) {
-		for (idx_t row = 1; row < count; row++) {
-			repeats[row] &= Equals::Operation(data[row], data[row - 1]);
-		}
+		return ~equal;
 	} else {
-		auto previous = format.sel->get_index(0);
-		auto previous_valid = format.validity.RowIsValid(previous);
-		for (idx_t row = 1; row < count; row++) {
+		validity_t differs = 0;
+		for (idx_t pair = 0; pair < BITS; pair++) {
+			differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair])) << pair;
+		}
+		return differs;
+	}
+}
+
+template <class T>
+static void MarkRunStarts(const T *data, idx_t count, validity_t starts[]) {
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	const auto pairs = count - 1;
+	validity_t carry = 0;
+	idx_t word = 0;
+	for (; word < pairs / BITS; word++) {
+		const auto differs = AdjacentDifferences(data + word * BITS);
+		starts[word] |= differs << 1 | carry;
+		carry = differs >> (BITS - 1);
+	}
+	validity_t differs = 0;
+	for (idx_t pair = word * BITS; pair < pairs; pair++) {
+		differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair])) << (pair - word * BITS);
+	}
+	starts[word] |= differs << 1 | carry;
+}
+
+template <class T>
+static void MarkRunStarts(const UnifiedVectorFormat &format, idx_t count, validity_t starts[]) {
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	const auto data = UnifiedVectorFormat::GetData<T>(format);
+	if (!format.sel->IsSet() && format.validity.CannotHaveNull()) {
+		MarkRunStarts(data, count, starts);
+		return;
+	}
+	auto previous = format.sel->get_index(0);
+	auto previous_valid = format.validity.RowIsValid(previous);
+	for (idx_t begin = 0; begin < count; begin += BITS) {
+		const auto end = MinValue(begin + BITS, count);
+		validity_t bits = 0;
+		for (idx_t row = MaxValue<idx_t>(begin, 1); row < end; row++) {
 			const auto current = format.sel->get_index(row);
 			const auto current_valid = format.validity.RowIsValid(current);
-			repeats[row] &=
-			    current_valid == previous_valid && (!current_valid || Equals::Operation(data[current], data[previous]));
+			const auto differs =
+			    current_valid != previous_valid || (current_valid && !Equals::Operation(data[current], data[previous]));
+			bits |= validity_t(differs) << (row - begin);
 			previous = current;
 			previous_valid = current_valid;
 		}
+		starts[begin / BITS] |= bits;
 	}
-	for (idx_t row = 1; row < count; row++) {
-		repeat_count += repeats[row];
-	}
-	return repeat_count;
 }
 
-idx_t MarkRepeats(Vector &vector, idx_t count, bool *repeats, bool first) {
+using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
+static constexpr idx_t ROWS_PER_REPEAT = 8;
+static constexpr idx_t MAX_RUN_SKIP = 64;
+
+static bool CanMarkRunStarts(const Vector &vector) {
 	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-		return 0;
+		return DictionaryVector::SelVector(vector).IsSet();
 	}
+	return RunKeyAxis::Contains(vector.GetType().InternalType());
+}
+
+static void MarkRunStarts(Vector &vector, idx_t count, validity_t starts[]) {
 	UnifiedVectorFormat format;
 	vector.ToUnifiedFormat(format);
-	switch (vector.GetType().InternalType()) {
-	case PhysicalType::BOOL:
-	case PhysicalType::INT8:
-		return MarkRepeats<int8_t>(format, count, repeats, first);
-	case PhysicalType::UINT8:
-		return MarkRepeats<uint8_t>(format, count, repeats, first);
-	case PhysicalType::INT16:
-		return MarkRepeats<int16_t>(format, count, repeats, first);
-	case PhysicalType::UINT16:
-		return MarkRepeats<uint16_t>(format, count, repeats, first);
-	case PhysicalType::INT32:
-		return MarkRepeats<int32_t>(format, count, repeats, first);
-	case PhysicalType::UINT32:
-		return MarkRepeats<uint32_t>(format, count, repeats, first);
-	case PhysicalType::INT64:
-		return MarkRepeats<int64_t>(format, count, repeats, first);
-	case PhysicalType::UINT64:
-		return MarkRepeats<uint64_t>(format, count, repeats, first);
-	case PhysicalType::INT128:
-		return MarkRepeats<hugeint_t>(format, count, repeats, first);
-	case PhysicalType::UINT128:
-		return MarkRepeats<uhugeint_t>(format, count, repeats, first);
-	case PhysicalType::VARCHAR:
-		return MarkRepeats<string_t>(format, count, repeats, first);
-	default:
-		return 0;
+	if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+		MarkRunStarts(format.sel->data(), count, starts);
+		return;
 	}
+	irs::Resolve<RunKeyAxis>(vector.GetType().InternalType(),
+	                         [&]<class T> IRS_FORCE_INLINE { MarkRunStarts<T>(format, count, starts); });
 }
 
-idx_t SelectRunStarts(DataChunk &groups, bool *repeats, SelectionVector &run_starts, sel_t *row_runs) {
+static idx_t SelectRunStarts(DataChunk &groups, validity_t starts[], SelectionVector &run_starts) {
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
 	const auto count = groups.size();
-	if (count < 2) {
+	if (count < 2 || !absl::c_all_of(groups.data, CanMarkRunStarts)) {
 		return count;
 	}
-	for (idx_t col_idx = 0; col_idx < groups.ColumnCount(); col_idx++) {
-		if (MarkRepeats(groups.data[col_idx], count, repeats, col_idx == 0) == 0) {
+	const auto max_runs = count - count / ROWS_PER_REPEAT;
+	const auto words = ValidityMask::EntryCount(count);
+	std::fill_n(starts, words, validity_t(0));
+	starts[0] = 1;
+	idx_t runs = 0;
+	for (auto &column : groups.data) {
+		MarkRunStarts(column, count, starts);
+		runs = 0;
+		for (idx_t word = 0; word < words; word++) {
+			runs += UnsafeNumericCast<idx_t>(std::popcount(starts[word]));
+		}
+		if (runs > max_runs) {
 			return count;
 		}
 	}
-	idx_t runs = 0;
-	run_starts.set_index(runs, 0);
-	row_runs[0] = 0;
-	for (idx_t row = 1; row < count; row++) {
-		runs += !repeats[row];
-		run_starts.set_index(runs, row);
-		row_runs[row] = UnsafeNumericCast<sel_t>(runs);
+	const auto out = run_starts.data();
+	idx_t run = 0;
+	for (idx_t word = 0; word < words; word++) {
+		for (auto bits = starts[word]; bits != 0; bits &= bits - 1) {
+			out[run++] = UnsafeNumericCast<sel_t>(word * BITS + UnsafeNumericCast<idx_t>(std::countr_zero(bits)));
+		}
 	}
-	return runs + 1;
+	out[runs] = UnsafeNumericCast<sel_t>(count);
+	return runs;
+}
+
+static void SelectRowRuns(const sel_t run_starts[], idx_t runs, sel_t row_runs[]) {
+	for (idx_t run = 0; run < runs; run++) {
+		absl::c_fill(std::span(row_runs + run_starts[run], row_runs + run_starts[run + 1]),
+		             UnsafeNumericCast<sel_t>(run));
+	}
 }
 
 template <class T>
@@ -869,6 +906,21 @@ void ExpandRuns(Vector &vector, const sel_t *row_runs, idx_t count) {
 	FlatVector::SetSize(vector, count_t(count));
 }
 
+idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
+	if (state.run_skip != 0) {
+		state.run_skip--;
+		return groups.size();
+	}
+	const auto runs = SelectRunStarts(groups, state.run_bits, state.run_starts);
+	if (runs != groups.size()) {
+		state.run_backoff = 1;
+		return runs;
+	}
+	state.run_skip = state.run_backoff;
+	state.run_backoff = MinValue(state.run_backoff * 2, MAX_RUN_SKIP);
+	return runs;
+}
+
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload, const unsafe_vector<idx_t> &filter) {
 	sink_count += groups.size();
 
@@ -877,7 +929,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload,
 	if (result.IsValid()) {
 		return result.GetIndex();
 	}
-	const auto runs = SelectRunStarts(groups, state.run_repeats, state.run_starts, state.row_runs);
+	const auto runs = SelectRuns(groups);
 	if (runs == groups.size()) {
 		groups.Hash(state.hashes);
 		return AddChunk(groups, state.hashes, payload, filter);
@@ -888,9 +940,20 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload,
 	state.run_groups.Slice(groups, state.run_starts, runs);
 	state.run_groups.Hash(state.hashes);
 	const auto new_group_count = FindOrCreateGroups(state.run_groups, state.hashes, state.addresses, state.new_groups);
-	if (layout_ptr->GetAggregates().empty()) {
+	auto &aggregates = layout_ptr->GetAggregates();
+	if (aggregates.empty()) {
 		return new_group_count;
 	}
+	if (clustered_state.all_clustered) {
+		ClusteredAggr clustered;
+		clustered_state.BuildRuns(clustered, state.run_starts.data(), runs,
+		                          FlatVector::GetData<data_ptr_t>(state.addresses), layout_ptr->GetAggrOffset());
+		RowOperations::UpdateStatesClustered(state.row_state, aggregates, &filter_set, &filter, state.addresses,
+		                                     payload, clustered, true);
+		Verify();
+		return new_group_count;
+	}
+	SelectRowRuns(state.run_starts.data(), runs, state.row_runs);
 	ExpandRuns<data_ptr_t>(state.addresses, state.row_runs, groups.size());
 	ExpandRuns<uint64_t>(state.ht_offsets, state.row_runs, groups.size());
 	VectorOperations::AddInPlace(state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));

@@ -70,6 +70,8 @@ target_sources(
         hnsw/hnsw_writer.cpp
         ivf/centroids.cpp
         ivf/clustering.cpp
+        ivf/build_backend.cpp
+        ivf/build_backend_cpu.cpp
         ivf/ivf_reader.cpp
         ivf/ivf_writer.cpp
         ivf/quantizer.cpp
@@ -81,3 +83,21 @@ target_sources(
         ivf/quantizers/scalar.cpp
         ivf/quantizers/tq.cpp
 )
+
+if(SDB_IVF_BUILD_CUDA)
+    target_sources(
+        iresearch
+        PRIVATE
+            ivf/build_backend_cuda.cpp
+            ivf/cuda/encoder.cpp
+            ivf/cuda/flat_search.cpp
+            ivf/cuda/kernels/gather.cu
+            ivf/cuda/kernels/panorama.cu
+            ivf/cuda/panorama_encoder.cpp
+            ivf/cuda/rotation.cpp
+            ivf/cuda/runtime.cpp
+            ivf/cuda/vector_cache.cpp
+    )
+    target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
+    target_link_libraries(iresearch PRIVATE CUDA::cudart_static CUDA::cublas)
+endif()

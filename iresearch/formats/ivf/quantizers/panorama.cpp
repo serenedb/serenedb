@@ -22,6 +22,7 @@
 #include <faiss/impl/Panorama.h>
 #include <faiss/utils/ordered_key_value.h>
 
+#include <algorithm>
 #include <core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
@@ -77,8 +78,14 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
     _rotation = TrainPcaRotation(vecs, n, _d);
     SDB_ASSERT(!_rotation.A.empty());
+    SDB_ASSERT(!_rotation.have_bias);
     _pano = MakePanorama(_d, faiss::Panorama::kDefaultBatchSize);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
+    _layout = {
+      .batch_size = static_cast<uint32_t>(_pano->batch_size),
+      .levels = static_cast<uint32_t>(_pano->n_levels),
+      .level_width = static_cast<uint32_t>(_pano->level_width_floats),
+    };
   }
 
   PayloadBlockSetting BlockSetting() const noexcept final {
@@ -99,21 +106,40 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
                     n * size_t{_d} * sizeof(float));
       return;
     }
+    Stage(out, vecs, n, /*rotated=*/false);
+  }
+
+  const float* Rotation() const noexcept final {
+    return _pano ? _rotation.A.data() : nullptr;
+  }
+
+  void EncodeRotated(duckdb::WriteStream& out, const float* vecs,
+                     size_t n) final {
+    SDB_ASSERT(_pano);
+    Stage(out, vecs, n, /*rotated=*/true);
+  }
+
+  const PanoramaLayout* PackedLayout() const noexcept final {
+    return _pano ? &_layout : nullptr;
+  }
+
+  void WritePacked(duckdb::WriteStream& out, std::span<const float> payload,
+                   size_t rows) final {
+    SDB_ASSERT(_pano);
     const size_t batch = _pano->batch_size;
-    if (_stage.empty()) {
-      _stage.resize(batch * size_t{_d});
-    }
-    for (size_t off = 0; off < n;) {
-      const size_t take = std::min(batch - _pending, n - off);
-      _rotation.apply_noalloc(static_cast<faiss::idx_t>(take), vecs + off * _d,
-                              _stage.data() + _pending * size_t{_d});
-      _pending += take;
-      off += take;
-      if (_pending == batch) {
-        WriteBatch(out, _stage.data(), batch);
-        _pending = 0;
-      }
-    }
+    SDB_ASSERT(payload.size() == (_pending + rows) / batch * BatchFloats());
+    out.WriteData(reinterpret_cast<const byte_type*>(payload.data()),
+                  payload.size_bytes());
+    _pending = (_pending + rows) % batch;
+  }
+
+  void FinishPacked(duckdb::WriteStream& out,
+                    std::span<const float> payload) final {
+    SDB_ASSERT(_pano);
+    SDB_ASSERT(payload.size() == (_pending == 0 ? 0 : BatchFloats()));
+    out.WriteData(reinterpret_cast<const byte_type*>(payload.data()),
+                  payload.size_bytes());
+    _pending = 0;
   }
 
   void Finish(duckdb::WriteStream& out) final {
@@ -146,6 +172,30 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
+  void Stage(duckdb::WriteStream& out, const float* vecs, size_t n,
+             bool rotated) {
+    const size_t batch = _pano->batch_size;
+    if (_stage.empty()) {
+      _stage.resize(batch * size_t{_d});
+    }
+    for (size_t off = 0; off < n;) {
+      const size_t take = std::min(batch - _pending, n - off);
+      float* destination = _stage.data() + _pending * size_t{_d};
+      if (rotated) {
+        std::copy_n(vecs + off * _d, take * size_t{_d}, destination);
+      } else {
+        _rotation.apply_noalloc(static_cast<faiss::idx_t>(take),
+                                vecs + off * _d, destination);
+      }
+      _pending += take;
+      off += take;
+      if (_pending == batch) {
+        WriteBatch(out, _stage.data(), batch);
+        _pending = 0;
+      }
+    }
+  }
+
   void WriteBatch(duckdb::WriteStream& out, const float* src, size_t count) {
     auto pano = MakePanorama(_d, count);
     _cums.assign(count * (pano.n_levels + 1), 0.f);
@@ -160,10 +210,15 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
                   _codes.size() * sizeof(float));
   }
 
+  size_t BatchFloats() const noexcept {
+    return size_t{_layout.batch_size} * (size_t{_d} + _layout.levels + 1);
+  }
+
   uint32_t _d;
   VectorMetric _metric;
   faiss::PCAMatrix _rotation;
   std::optional<faiss::Panorama> _pano;
+  PanoramaLayout _layout;
   size_t _pending = 0;
   std::vector<float> _stage;
   std::vector<float> _cums;

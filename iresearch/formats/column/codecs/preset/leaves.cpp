@@ -2094,7 +2094,14 @@ std::span<const uint64_t> LeafCursor::Prefix(size_t k, size_t count) {
     _ready = 0;
     if (!Packed() && _bins > 1) {
       _bitpos = BitStart(k);
-      _ids.Start(k, _id_page.data());
+      if (count == len) {
+        _ids.Page(k, _id_page.data());
+        _bitpos = UnpackBins(_bits, _bitpos, _id_page.data(), _lowers.data(),
+                             _bin_widths.data(), _top, {_buf.data(), len});
+        _ready = len;
+      } else {
+        _ids.Start(k, _id_page.data());
+      }
     }
   }
   if (_ready < count) {

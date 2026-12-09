@@ -182,58 +182,6 @@ struct PackTable {
 
 constexpr PackTable kPack;
 
-void FindRuns(std::span<const int64_t> w, AutoScratch& s) {
-  const auto m = w.size();
-  if (m == 0) {
-    s.runs.clear();
-    s.rows.clear();
-    s.lengths.clear();
-    return;
-  }
-  s.runs.resize(m + 4);
-  s.rows.resize(m + 4);
-  auto* heads = s.runs.data();
-  auto* rows = s.rows.data();
-  const auto* v = w.data();
-  heads[0] = v[0];
-  rows[0] = 0;
-  size_t count = 1;
-  size_t i = 1;
-  auto at = _mm256_setr_epi64x(1, 2, 3, 4);
-  const auto step = _mm256_set1_epi64x(4);
-  for (; i + 4 <= m; i += 4) {
-    const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + i));
-    const auto b =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + i - 1));
-    const auto edges = ~static_cast<unsigned>(_mm256_movemask_pd(
-                         _mm256_castsi256_pd(_mm256_cmpeq_epi64(a, b)))) &
-                       0xFU;
-    const auto perm = _mm256_loadu_si256(
-      reinterpret_cast<const __m256i*>(kPack.lanes[edges].data()));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(heads + count),
-                        _mm256_permutevar8x32_epi32(a, perm));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(rows + count),
-                        _mm256_permutevar8x32_epi32(at, perm));
-    count += static_cast<size_t>(std::popcount(edges));
-    at = _mm256_add_epi64(at, step);
-  }
-  for (; i < m; ++i) {
-    if (v[i] != v[i - 1]) {
-      heads[count] = v[i];
-      rows[count] = i;
-      ++count;
-    }
-  }
-  s.runs.resize(count);
-  s.rows.resize(count);
-  s.lengths.resize(count);
-  auto* lengths = s.lengths.data();
-  for (size_t r = 0; r + 1 < count; ++r) {
-    lengths[r] = rows[r + 1] - rows[r];
-  }
-  lengths[count - 1] = m - rows[count - 1];
-}
-
 std::string_view KindName(Kind kind) {
   switch (kind) {
     case Kind::For:
@@ -1135,6 +1083,8 @@ class Dist {
   std::array<uint32_t, kSlots> _slots{};
 };
 
+using Lanes = std::array<Dist, kLanes>;
+
 void FitPatched(const Histogram& hist, Stream& s) {
   unsigned top = 64;
   while (top > 0 && hist[top] == 0) {
@@ -1364,30 +1314,39 @@ class Acc {
 
   template<bool kFine>
   void Fill(std::span<const uint64_t> xs) {
-    std::array<Dist, kLanes> lanes;
-    const auto n = xs.size();
-    for (size_t begin = 0; begin < n; begin += kMini) {
-      const auto end = std::min(n, begin + kMini);
-      auto lo = kNoValue;
-      uint64_t hi = 0;
-      for (auto i = begin; i < end; ++i) {
-        lo = std::min(lo, xs[i]);
-        hi = std::max(hi, xs[i]);
-      }
-      auto i = begin;
-      for (; i + kLanes <= end; i += kLanes) {
-        for (size_t l = 0; l < kLanes; ++l) {
-          lanes[l].Put<kFine>(xs[i + l]);
-        }
-      }
-      for (; i < end; ++i) {
-        lanes[0].Put<kFine>(xs[i]);
-      }
-      _lows.push_back(lo);
-      _highs.push_back(hi);
-      _bits += static_cast<double>(end - begin) * std::bit_width(hi - lo);
-      _count += end - begin;
+    Lanes lanes;
+    for (size_t begin = 0; begin < xs.size(); begin += kMini) {
+      FillMini<kFine>(xs.subspan(begin, std::min(kMini, xs.size() - begin)),
+                      lanes);
     }
+    MergeLanes(lanes);
+  }
+
+  template<bool kFine>
+  void FillMini(std::span<const uint64_t> xs, Lanes& lanes) {
+    const auto n = xs.size();
+    auto lo = kNoValue;
+    uint64_t hi = 0;
+    for (const auto x : xs) {
+      lo = std::min(lo, x);
+      hi = std::max(hi, x);
+    }
+    size_t i = 0;
+    for (; i + kLanes <= n; i += kLanes) {
+      for (size_t l = 0; l < kLanes; ++l) {
+        lanes[l].Put<kFine>(xs[i + l]);
+      }
+    }
+    for (; i < n; ++i) {
+      lanes[0].Put<kFine>(xs[i]);
+    }
+    _lows.push_back(lo);
+    _highs.push_back(hi);
+    _bits += static_cast<double>(n) * std::bit_width(hi - lo);
+    _count += n;
+  }
+
+  void MergeLanes(const Lanes& lanes) noexcept {
     for (const auto& lane : lanes) {
       _dist.Merge(lane);
     }
@@ -1613,13 +1572,9 @@ struct AutoProfile {
   std::array<SplitShape, kSplitModuli.size()> splits;
   size_t split_count = 0;
   size_t run_count = 0;
-  bool runs_ready = false;
   bool ids_ready = false;
   size_t dict_size = 0;
   double estimate = -1;
-  ScratchVector<uint64_t> run_values;
-  ScratchVector<uint64_t> run_deltas;
-  ScratchVector<uint64_t> run_lengths;
   ScratchVector<int64_t> group_lows;
   ScratchVector<int64_t> group_highs;
   ScratchVector<int64_t> mini_delta_lows;
@@ -1705,7 +1660,7 @@ IRS_FORCE_INLINE int64_t HighestOf(__m256i x) noexcept {
   return std::max({t[0], t[1], t[2], t[3]});
 }
 
-size_t Sweep(std::span<const int64_t> w, AutoProfile& p) {
+size_t Sweep(std::span<const int64_t> w, AutoScratch& s, AutoProfile& p) {
   const auto m = w.size();
   const auto* v = w.data();
   auto& glo = p.group_lows;
@@ -1716,7 +1671,12 @@ size_t Sweep(std::span<const int64_t> w, AutoProfile& p) {
   ghi.resize(glo.size());
   dlo.resize((m + kMini - 1) / kMini);
   dhi.resize(dlo.size());
-  size_t same = 0;
+  s.runs.resize(m + 4);
+  s.rows.resize(m + 4);
+  auto* heads = s.runs.data();
+  auto* rows = s.rows.data();
+  size_t count = 0;
+  const auto iota = _mm256_setr_epi64x(0, 1, 2, 3);
   for (size_t k = 0; k < dlo.size(); ++k) {
     const auto begin = k * kMini;
     const auto end = std::min(m, begin + kMini);
@@ -1739,9 +1699,20 @@ size_t Sweep(std::span<const int64_t> w, AutoProfile& p) {
           const auto d = _mm256_sub_epi64(x, y);
           dl = MinI64(dl, d);
           dh = MaxI64(dh, d);
-          same += static_cast<size_t>(
-            std::popcount(static_cast<unsigned>(_mm256_movemask_pd(
-              _mm256_castsi256_pd(_mm256_cmpeq_epi64(x, y))))));
+          const auto edges = ~static_cast<unsigned>(_mm256_movemask_pd(
+                               _mm256_castsi256_pd(_mm256_cmpeq_epi64(x, y)))) &
+                             0xFU;
+          const auto perm = _mm256_loadu_si256(
+            reinterpret_cast<const __m256i*>(kPack.lanes[edges].data()));
+          _mm256_storeu_si256(reinterpret_cast<__m256i*>(heads + count),
+                              _mm256_permutevar8x32_epi32(x, perm));
+          _mm256_storeu_si256(
+            reinterpret_cast<__m256i*>(rows + count),
+            _mm256_permutevar8x32_epi32(
+              _mm256_add_epi64(_mm256_set1_epi64x(static_cast<int64_t>(i)),
+                               iota),
+              perm));
+          count += static_cast<size_t>(std::popcount(edges));
         }
         glo[g0 / kGroup] = LowestOf(lo);
         ghi[g0 / kGroup] = HighestOf(hi);
@@ -1757,8 +1728,13 @@ size_t Sweep(std::span<const int64_t> w, AutoProfile& p) {
                                               static_cast<uint64_t>(v[i - 1]));
           sdl = std::min(sdl, d);
           sdh = std::max(sdh, d);
-          same += v[i] == v[i - 1] ? 1 : 0;
+          if (v[i] == v[i - 1]) {
+            continue;
+          }
         }
+        heads[count] = v[i];
+        rows[count] = i;
+        ++count;
       }
       glo[g0 / kGroup] = lo;
       ghi[g0 / kGroup] = hi;
@@ -1766,7 +1742,17 @@ size_t Sweep(std::span<const int64_t> w, AutoProfile& p) {
     dlo[k] = std::min(LowestOf(dl), sdl);
     dhi[k] = std::max(HighestOf(dh), sdh);
   }
-  return m == 0 ? 0 : m - same;
+  s.runs.resize(count);
+  s.rows.resize(count);
+  s.lengths.resize(count);
+  auto* lengths = s.lengths.data();
+  for (size_t r = 0; r + 1 < count; ++r) {
+    lengths[r] = rows[r + 1] - rows[r];
+  }
+  if (count != 0) {
+    lengths[count - 1] = m - rows[count - 1];
+  }
+  return count;
 }
 
 constexpr size_t kFrameIndex = static_cast<size_t>(
@@ -1882,53 +1868,79 @@ void RunStats(const Basics& b, size_t m, const AutoScratch& s, AutoProfile& p,
   const auto n = s.runs.size();
   const auto* heads = s.runs.data();
   const auto* lengths = s.lengths.data();
-  auto& xs = p.run_values;
-  auto& ds = p.run_deltas;
-  auto& ls = p.run_lengths;
-  xs.resize(n);
-  ds.resize(n == 0 ? 0 : n - 1);
-  ls.resize(n);
-  if (b.g == 1) {
-    for (size_t r = 0; r < n; ++r) {
-      xs[r] = static_cast<uint64_t>(heads[r]) - b.base;
-    }
-  } else {
-    for (size_t r = 0; r < n; ++r) {
-      xs[r] =
-        ((static_cast<uint64_t>(heads[r]) - b.base) >> b.shift) * b.inverse;
-    }
-  }
-  if (b.dg == 1) {
-    for (size_t r = 1; r < n; ++r) {
-      ds[r - 1] = ZigZag(static_cast<int64_t>(
-        static_cast<uint64_t>(heads[r]) - static_cast<uint64_t>(heads[r - 1])));
-    }
-  } else {
-    for (size_t r = 1; r < n; ++r) {
-      ds[r - 1] = b.Delta(heads[r], heads[r - 1]);
-    }
-  }
-  for (size_t r = 0; r < n; ++r) {
-    ls[r] = lengths[r] - 1;
-  }
+  const auto* rows = s.rows.data();
+  const auto* froms = frame != nullptr ? frame->froms.data() : nullptr;
   p.heads.Reset(b.bins, 1);
-  p.heads.Fill<kFine>(xs);
   p.head_deltas.Reset(b.bins, 1);
-  p.head_deltas.Fill<kFine>(ds);
   p.lengths.Reset(b.bins, 1);
-  p.lengths.Fill<kFine>(ls);
-  auto& vs = p.values;
-  std::array<Dist, kLanes> lanes;
-  size_t r = 0;
-  for (; r + kLanes <= n; r += kLanes) {
-    for (size_t l = 0; l < kLanes; ++l) {
-      lanes[l].Put<kFine>(xs[r + l], lengths[r + l]);
+  Lanes head_lanes;
+  Lanes delta_lanes;
+  Lanes length_lanes;
+  Lanes value_lanes;
+  Lanes frame_lanes;
+  std::array<uint64_t, kMini> xs;
+  std::array<uint64_t, kMini> ds;
+  std::array<uint64_t, kMini> ls;
+  for (size_t c = 0; c < n; c += kMini) {
+    const auto k = std::min(n - c, kMini);
+    const auto dk = std::min(n - 1 - c, kMini);
+    const auto* h = heads + c;
+    const auto* len = lengths + c;
+    if (b.g == 1) {
+      for (size_t j = 0; j < k; ++j) {
+        xs[j] = static_cast<uint64_t>(h[j]) - b.base;
+      }
+    } else {
+      for (size_t j = 0; j < k; ++j) {
+        xs[j] = ((static_cast<uint64_t>(h[j]) - b.base) >> b.shift) * b.inverse;
+      }
+    }
+    if (b.dg == 1) {
+      for (size_t j = 0; j < dk; ++j) {
+        ds[j] = ZigZag(static_cast<int64_t>(static_cast<uint64_t>(h[j + 1]) -
+                                            static_cast<uint64_t>(h[j])));
+      }
+    } else {
+      for (size_t j = 0; j < dk; ++j) {
+        ds[j] = b.Delta(h[j + 1], h[j]);
+      }
+    }
+    for (size_t j = 0; j < k; ++j) {
+      ls[j] = len[j] - 1;
+    }
+    p.heads.FillMini<kFine>({xs.data(), k}, head_lanes);
+    p.lengths.FillMini<kFine>({ls.data(), k}, length_lanes);
+    if (dk != 0) {
+      p.head_deltas.FillMini<kFine>({ds.data(), dk}, delta_lanes);
+    }
+    size_t j = 0;
+    for (; j + kLanes <= k; j += kLanes) {
+      for (size_t l = 0; l < kLanes; ++l) {
+        value_lanes[l].Put<kFine>(xs[j + l], len[j + l]);
+      }
+    }
+    for (; j < k; ++j) {
+      value_lanes[0].Put<kFine>(xs[j], len[j]);
+    }
+    if (froms == nullptr) {
+      continue;
+    }
+    const auto* at = rows + c;
+    for (j = 0; j + kLanes <= k; j += kLanes) {
+      for (size_t l = 0; l < kLanes; ++l) {
+        frame_lanes[l].Put<kFine>(xs[j + l] - froms[at[j + l] >> kFrameLog],
+                                  len[j + l]);
+      }
+    }
+    for (; j < k; ++j) {
+      frame_lanes[0].Put<kFine>(xs[j] - froms[at[j] >> kFrameLog], len[j]);
     }
   }
-  for (; r < n; ++r) {
-    lanes[0].Put<kFine>(xs[r], lengths[r]);
-  }
-  for (const auto& lane : lanes) {
+  p.heads.MergeLanes(head_lanes);
+  p.head_deltas.MergeLanes(delta_lanes);
+  p.lengths.MergeLanes(length_lanes);
+  auto& vs = p.values;
+  for (const auto& lane : value_lanes) {
     vs.values.Merge(lane);
   }
   vs.deltas.Merge(p.head_deltas.dist());
@@ -1936,21 +1948,7 @@ void RunStats(const Basics& b, size_t m, const AutoScratch& s, AutoProfile& p,
   if (frame == nullptr) {
     return;
   }
-  const auto* rows = s.rows.data();
-  const auto* froms = frame->froms.data();
-  for (auto& lane : lanes) {
-    lane.Reset();
-  }
-  for (r = 0; r + kLanes <= n; r += kLanes) {
-    for (size_t l = 0; l < kLanes; ++l) {
-      lanes[l].Put<kFine>(xs[r + l] - froms[rows[r + l] >> kFrameLog],
-                          lengths[r + l]);
-    }
-  }
-  for (; r < n; ++r) {
-    lanes[0].Put<kFine>(xs[r] - froms[rows[r] >> kFrameLog], lengths[r]);
-  }
-  for (const auto& lane : lanes) {
+  for (const auto& lane : frame_lanes) {
     frame->dist.Merge(lane);
   }
   frame->sampled = m;
@@ -2062,18 +2060,6 @@ void Scan(std::span<const int64_t> w, AutoScratch& s, AutoProfile& p) {
   }
 }
 
-void EnsureRuns(AutoScratch& s, AutoProfile& p) {
-  if (!p.runs_ready) {
-    FindRuns({p.data, p.size}, s);
-    p.runs_ready = true;
-  }
-}
-
-std::span<const int64_t> Heads(const AutoScratch& s, const AutoProfile& p) {
-  return p.runs_ready ? std::span<const int64_t>{s.runs}
-                      : std::span<const int64_t>{p.data, p.size};
-}
-
 void Profile(std::span<const int64_t> w, const AutoParams& params,
              AutoScratch& s, AutoProfile& p) {
   const auto m = w.size();
@@ -2083,19 +2069,15 @@ void Profile(std::span<const int64_t> w, const AutoParams& params,
   p.data = w.data();
   p.size = m;
   p.ids_ready = false;
-  p.runs_ready = false;
   p.estimate = -1;
-  p.run_count = Sweep(w, p);
+  p.run_count = Sweep(w, s, p);
   const bool tally = p.run_count * kRunShareOf >= m * kRunShare;
-  if (!tally) {
-    EnsureRuns(s, p);
-  }
   if (m != 0) {
     const auto lo = *absl::c_min_element(p.group_lows);
     const auto hi = *absl::c_max_element(p.group_highs);
     b.base = static_cast<uint64_t>(lo);
     b.span = static_cast<uint64_t>(hi) - b.base;
-    b.Divide(GcdOf(Heads(s, p)), b.span < kDeltaGcdSpan);
+    b.Divide(GcdOf(s.runs), b.span < kDeltaGcdSpan);
   }
   p.split_count = 0;
   if (params.split && m >= kSplitMinRows) {
@@ -2701,9 +2683,8 @@ size_t EnsureIds(AutoScratch& s, AutoProfile& p) {
     return p.dict_size;
   }
   if (p.estimate < 0) {
-    p.estimate = DistinctEstimate(Heads(s, p), s);
+    p.estimate = DistinctEstimate(s.runs, s);
   }
-  EnsureRuns(s, p);
   bool sorted = false;
   const auto distinct = BuildIds(p.b, p.size, p.estimate, s, p, sorted);
   if (!sorted) {
@@ -2792,7 +2773,7 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
   size_t distinct = 0;
   const auto t0 = __rdtsc();
   if (m != 0) {
-    p.estimate = DistinctEstimate(Heads(s, p), s);
+    p.estimate = DistinctEstimate(s.runs, s);
     small = p.estimate <= kHashedDict;
     dict = p.estimate <= kDictExact && p.estimate <= n / 2;
     if (dict && b.bins) {
@@ -4278,8 +4259,6 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                        x.kind == Kind::Local || x.kind == Kind::Lookback;
     if (coded) {
       EnsureIds(scratch, p);
-    } else if (x.kind == Kind::Rle) {
-      EnsureRuns(scratch, p);
     }
     const Plan plan{.first = {&x.first, 1},
                     .second = {&x.second, 1},

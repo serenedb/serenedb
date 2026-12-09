@@ -860,6 +860,7 @@ TEST_F(ColCompressionFunctionTest,
     ColumnDataCheckpointData data{
       .type = type,
       .ctx = &ctx,
+      .alloc = TestAlloc(),
       .flush = flush,
       .params = {.tier = irs::WriteTier::Flush},
       .tuning = _tuning,

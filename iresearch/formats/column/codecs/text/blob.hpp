@@ -506,8 +506,8 @@ inline constexpr double kSortedGain = 0.06;
 inline void ConcatEntries(const Profile& p, size_t first, size_t end,
                           TrackedScratchVector<char>& out) {
   for (auto k = first; k < end; ++k) {
-    const auto entry = EntryOf(p, k).AsView();
-    out.append_range(entry);
+    const auto entry = EntryOf(p, k);
+    out.append_range(entry.AsView());
   }
 }
 

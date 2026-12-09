@@ -7806,18 +7806,22 @@ TEST_F(ColumnReaderTest, VectorColumnForcedUncompressed) {
 }
 
 TEST_F(ColumnReaderTest, AnEmptyValidityBlockReadsItsRowsAsValid) {
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::ArenaAllocator arena{arena_budget};
   irs::ColumnMeta meta;
   meta.id = 7;
   meta.type = duckdb::LogicalType::BIGINT;
   const duckdb::LogicalType validity{duckdb::LogicalTypeId::VALIDITY};
-  for (const uint64_t rows : {uint64_t{0}, uint64_t{10}}) {
-    meta.validity.push_back(irs::ColumnBlockMeta{
-      .statistics = duckdb::BaseStatistics::CreateEmpty(validity),
-      .tuple_count = rows,
-      .codec =
-        irs::codecs::GetCodec(COMPRESSION_EMPTY, duckdb::PhysicalType::BIT),
+  constexpr uint64_t kRows[]{0, 10};
+  meta.validity = irs::MakeArray<irs::ColumnBlockMeta>(
+    arena, std::size(kRows), [&](size_t i) {
+      return irs::ColumnBlockMeta{
+        .statistics = duckdb::BaseStatistics::CreateEmpty(validity),
+        .tuple_count = kRows[i],
+        .codec =
+          irs::codecs::GetCodec(COMPRESSION_EMPTY, duckdb::PhysicalType::BIT),
+      };
     });
-  }
 
   duckdb::MemoryStream stream;
   duckdb::BinarySerializer serializer{stream};
@@ -7829,7 +7833,7 @@ TEST_F(ColumnReaderTest, AnEmptyValidityBlockReadsItsRowsAsValid) {
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::DatabaseInstance&>(Db());
   deserializer.Begin();
-  const auto read = irs::DeserializeColumnMeta(deserializer);
+  const auto read = irs::DeserializeColumnMeta(deserializer, arena, arena);
   deserializer.End();
   ASSERT_EQ(read.validity.size(), 2);
   EXPECT_FALSE(read.validity[0].statistics.CanHaveNoNull());

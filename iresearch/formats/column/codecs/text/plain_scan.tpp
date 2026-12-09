@@ -143,7 +143,8 @@ struct PlainScan final : SegmentScanState {
     return first + (e - first) / kChainRestart * kChainRestart;
   }
 
-  bool PlanRuns(idx_t start, const duckdb::SelectionVector& rows, idx_t count) {
+  bool TryPlanWalk(idx_t start, const duckdb::SelectionVector& rows,
+                   idx_t count) {
     SDB_ASSERT(count != 0);
     entries.Open();
     runs.clear();
@@ -164,12 +165,14 @@ struct PlainScan final : SegmentScanState {
         last = next;
       }
       walked += start + last + 1 - from;
-      runs.push_back({.i = static_cast<uint32_t>(i),
-                      .first = static_cast<uint32_t>(first),
-                      .end = static_cast<uint32_t>(last + 1)});
+      if (walked > kWalkedPerRow * count) {
+        return false;
+      }
+      runs.emplace_back(static_cast<uint32_t>(i), static_cast<uint32_t>(first),
+                        static_cast<uint32_t>(last + 1));
       i = j;
     }
-    return walked <= kWalkedPerRow * count;
+    return true;
   }
 
   template<typename Write>
@@ -295,7 +298,7 @@ struct PlainScan final : SegmentScanState {
                        SliceRun(result, out, start, rows, want, i, first, end);
                      });
           return;
-        } else if (PlanRuns(start, rows, count)) {
+        } else if (TryPlanWalk(start, rows, count)) {
           for (const auto& run : runs) {
             SliceRun(result, out, start, rows, want, run.i, run.first, run.end);
           }

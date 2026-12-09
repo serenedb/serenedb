@@ -248,8 +248,6 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
 }
 
 void ColFilterChain::FinishBind() {
-  // Filter-only columns (not projected) decode into a cache-owned scratch just
-  // to evaluate the predicate.
   for (auto& c : _cols) {
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
@@ -615,8 +613,7 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
       f.point_heap = !duckdb::TypeIsConstantSize(type.InternalType());
       auto& executor =
         f.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
-      if (executor && executor->FiltersValues() &&
-          output.output == irs::ColumnOutput::Values) {
+      if (executor && executor->FiltersValues()) {
         f.point_filter = executor.get();
       }
     }
@@ -628,8 +625,8 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
     const bool valid = f.point->FetchRow(row, *value, 0);
     if (irs::IsLength(f.point->Output().output)) {
       const auto length = duckdb::FlatVector::GetData<int64_t>(*value)[0];
-      if (!valid ||
-          !cmp.Resolve([length](auto pass) { return pass(length); })) {
+      if (!valid || !cmp.Resolve([length](auto pass)
+                                   IRS_FORCE_INLINE { return pass(length); })) {
         return false;
       }
       continue;

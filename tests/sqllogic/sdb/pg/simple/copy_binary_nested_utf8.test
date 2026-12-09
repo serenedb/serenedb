@@ -1,0 +1,95 @@
+# Binary COPY FROM checks text inside arrays and records as it checks a text
+# column: a NUL byte or invalid UTF-8 fails the row.
+
+control substitution on
+
+statement ok
+CREATE TABLE cbn_arr (a TEXT[]);
+
+
+statement ok
+CREATE TYPE cbn_pair AS (s TEXT);
+
+
+statement ok
+CREATE TABLE cbn_rec (p cbn_pair);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000019'::BYTEA
+  || '\x000000010000000000000019'::BYTEA || '\x0000000100000001'::BYTEA
+  || '\x00000001'::BYTEA || '\x00'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_arr_nul.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000019'::BYTEA
+  || '\x000000010000000000000019'::BYTEA || '\x0000000100000001'::BYTEA
+  || '\x00000001'::BYTEA || '\xff'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_arr_ff.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000019'::BYTEA
+  || '\x000000010000000000000019'::BYTEA || '\x0000000100000001'::BYTEA
+  || '\x00000001'::BYTEA || '\x61'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_arr_ok.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x0000000d'::BYTEA
+  || '\x000000010000001900000001'::BYTEA || '\xff'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_rec_ff.bin' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x0000000d'::BYTEA
+  || '\x000000010000001900000001'::BYTEA || '\x00'::BYTEA || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbn_rec_nul.bin' (FORMAT blob);
+
+
+statement error
+COPY cbn_arr FROM '${__TEST_DIR__}/cbn_arr_nul.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+statement error
+COPY cbn_arr FROM '${__TEST_DIR__}/cbn_arr_ff.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement count 1
+COPY cbn_arr FROM '${__TEST_DIR__}/cbn_arr_ok.bin' (FORMAT binary);
+
+
+query
+SELECT a, length(a[1]) AS len FROM cbn_arr;
+----
+a	len
+{a}	1
+
+
+statement error
+COPY cbn_rec FROM '${__TEST_DIR__}/cbn_rec_ff.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+statement error
+COPY cbn_rec FROM '${__TEST_DIR__}/cbn_rec_nul.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+query
+SELECT count(*) AS n FROM cbn_rec;
+----
+n
+0

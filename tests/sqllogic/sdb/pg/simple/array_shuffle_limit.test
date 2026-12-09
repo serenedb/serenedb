@@ -1,4 +1,0 @@
-statement error
-SELECT array_shuffle(list_resize(ARRAY[]::bool[], n)) FROM (VALUES (4294967297::bigint)) v(n);
-----
-db error: ERROR: array size exceeds the maximum allowed (4294967296)

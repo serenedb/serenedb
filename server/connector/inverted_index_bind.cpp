@@ -1015,7 +1015,7 @@ namespace {
 // `dict` is the resolved text search dictionary, or null when the opclass is
 // a built-in or empty. Throws when the opclass names neither.
 void ApplyOpclassToEntry(
-  duckdb::ClientContext& context, std::string_view schema_name,
+  duckdb::ClientContext& context, const duckdb::SchemaCatalogEntry& schema,
   std::string_view label, const duckdb::LogicalType& value_type,
   const KeyOpclass& opclass,
   duckdb::optional_ptr<const catalog::TokenizerCatalogEntry> dict,
@@ -1041,9 +1041,9 @@ void ApplyOpclassToEntry(
     if (opclass.name == catalog::kIVFKind ||
         opclass.name == catalog::kHNSWKind ||
         opclass.name == catalog::kIncludedKind) {
-      ThrowUnknownBuiltinOpclass(opclass.name, label, schema_name);
+      ThrowUnknownBuiltinOpclass(opclass.name, label, schema.GetSchemaName());
     }
-    ThrowUnknownOpclassError(opclass.name, label, schema_name);
+    ThrowUnknownOpclassError(opclass.name, label, schema.GetSchemaName());
   }
   ValidateColumn(label, value_type, dict->Config());
   duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
@@ -1282,9 +1282,8 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
     if (dict) {
       field.text_dictionary = dict->oid;
     }
-    ApplyOpclassToEntry(context,
-                        entry.ParentSchema(context).name.GetIdentifierName(),
-                        label, value_type, opclass, dict, next_id, field);
+    ApplyOpclassToEntry(context, entry.ParentSchema(context), label, value_type,
+                        opclass, dict, next_id, field);
     if (auto& ann = field.column_options.ann_info) {
       ann->index_id = record.field_id;
       ann->column_id = bare_column ? record.column_id : record.field_id;

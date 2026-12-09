@@ -135,4 +135,35 @@ CREATE TABLE iins_dict_outer.iins_dict_inner.iins_dt2 (id INT PRIMARY KEY, body 
 statement error
 CREATE INDEX iins_other_idx ON iins_dict_outer.iins_dict_inner.iins_dt2 USING inverted (id, body iins_other);
 ----
-db error: ERROR: Unknown opclass 'iins_other' on column 'body': no text dictionary by that name in schema 'iins_dict_inner'
+db error: ERROR: Unknown opclass 'iins_other' on column 'body': no text dictionary by that name in schema 'iins_dict_outer.iins_dict_inner'
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iins_dict_inner.iins_shadowed AS keyword();
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iins_shadowed AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iins_dict_outer.iins_dict_inner.iins_dt3 (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO iins_dict_outer.iins_dict_inner.iins_dt3 VALUES (1, 'Pudge Goes Mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE INDEX iins_shadowed_idx ON iins_dict_outer.iins_dict_inner.iins_dt3 USING inverted (id, body iins_shadowed);
+
+
+query
+SELECT id FROM iins_dict_outer.iins_dict_inner.iins_shadowed_idx WHERE body @@ 'pudge' ORDER BY id;
+----
+id
+1
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY iins_dict_inner.iins_shadowed;

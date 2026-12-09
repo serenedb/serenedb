@@ -1,9 +1,14 @@
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
 namespace duckdb {
+
+bool AggregateObject::IsPlainCountStar() const {
+	return !filter && !IsDistinct() && function.GetName() == CountStarFun::Name;
+}
 
 AggregateObject::AggregateObject(BoundAggregateFunction function, FunctionData *bind_data, idx_t child_count,
                                  idx_t payload_size, AggregateType aggr_type, PhysicalType return_type,

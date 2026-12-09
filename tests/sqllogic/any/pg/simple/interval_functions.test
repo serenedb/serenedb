@@ -84,3 +84,21 @@ SELECT pg_input_is_valid('P1W2147483647D', 'interval') AS days, pg_input_is_vali
 ----
 days	digits	minutes	minute_fraction	hours	hour_fraction	seconds	second_fraction	fits
 f	f	f	f	f	f	f	f	t
+
+
+query
+SELECT interval 'P1.5Y' AS y, interval 'P1.5M' AS m, interval 'P1.5W' AS w, interval 'P1.5D' AS d, interval 'PT1.5H' AS h;
+----
+y	m	w	d	h
+1 year 6 mons	1 mon 15 days	10 days 12:00:00	1 day 12:00:00	01:30:00
+
+
+query
+SELECT interval 'P-1.5Y' AS y, interval 'P1.5Y2.5M' AS ym, interval 'P1.5Y' = interval '1.5 years' AS same;
+----
+y	ym	same
+-1 years -6 mons	1 year 8 mons 15 days	t
+
+
+statement error (invalid input syntax for type interval|Could not convert string 'PT1D' to INTERVAL)
+SELECT interval 'PT1D';

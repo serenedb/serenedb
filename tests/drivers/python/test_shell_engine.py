@@ -109,6 +109,15 @@ def test_copy_to_csv_writes_no_header_unless_asked(tmp_path: Path) -> None:
     assert header.read_text().splitlines() == ["a", "1"]
 
 
+def test_one_thread_reads_parquet(tmp_path: Path) -> None:
+    path = tmp_path / "rows.parquet"
+    assert _rows(
+        f"COPY (SELECT i FROM range(10000) t(i)) TO '{path}' (FORMAT parquet, ROW_GROUP_SIZE 2048);\n"
+        "SET GLOBAL threads = 1;\n"
+        f"SELECT count(*) AS n, sum(i) AS s FROM read_parquet('{path}');\n"
+    ) == [["n", "s"], ["10000", "49995000"]]
+
+
 def test_show_prints_a_setting() -> None:
     assert _rows("SHOW integer_division;")[1:] == [["on"]]
 

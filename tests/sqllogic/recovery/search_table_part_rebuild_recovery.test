@@ -46,7 +46,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
   AND metric = 'num_files';
 ----
 files
-6
+8
 
 
 statement ok
@@ -63,7 +63,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
   AND metric = 'num_files';
 ----
 files
-6
+8
 
 
 query
@@ -137,7 +137,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
   AND metric = 'num_files';
 ----
 files
-6
+8
 
 
 connection after_log
@@ -235,7 +235,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prw')
   AND metric = 'num_files';
 ----
 files
-3
+4
 
 
 connection after_snapshot

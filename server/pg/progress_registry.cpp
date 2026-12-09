@@ -330,6 +330,16 @@ size_t ProgressRegistry::SessionsIn(int64_t datid) const {
   }));
 }
 
+irs::containers::FlatHashMap<int64_t, int32_t>
+ProgressRegistry::BackendsPerDatabase() const {
+  irs::containers::FlatHashMap<int64_t, int32_t> backends;
+  absl::MutexLock lock{&_mu};
+  for (const auto& [_, source] : _sources) {
+    ++backends[source->datid];
+  }
+  return backends;
+}
+
 std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
   std::vector<std::shared_ptr<ProgressSource>> sources;
   {

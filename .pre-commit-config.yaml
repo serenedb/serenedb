@@ -176,5 +176,5 @@ repos:
         language: python
         additional_dependencies: [pytest==9.1.1]
         entry: python3 -m pytest -q -p no:cacheprovider scripts/ci/tests
-        files: ^(scripts/(ci/|coverage/|check_submodule_pointers\.py$|duckdb_family\.sh$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/pg_regress/|\.github/workflows/simple\.yml$)
+        files: ^(scripts/(ci/|coverage/|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|duckdb_family\.sh$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/pg_regress/|\.github/workflows/simple\.yml$)
         pass_filenames: false

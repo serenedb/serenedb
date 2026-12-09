@@ -28,6 +28,13 @@ SELECT * FROM query('SELECT ' || repeat('(SELECT ', 300000) || '67' || repeat(')
 db error: ERROR: stack depth limit exceeded
 
 
+query
+SELECT * FROM query('SELECT count(*) FROM (VALUES (1)) a(x) LEFT JOIN (VALUES (1)) b(y) ON x + y > 0' || repeat(' AND x + y > 0', 200000))
+----
+count
+1
+
+
 statement error
 SELECT * FROM query('SELECT ' || repeat('NOT ', 300000) || 'true, $1, $a')
 ----

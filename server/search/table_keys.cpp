@@ -360,7 +360,7 @@ void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
 
 void KeyProbe::AddLive(const LiveSegments& live,
                        absl::FunctionRef<bool(uint64_t id)> skip) {
-  live.State()->OpenIndex();
+  live.State()->Open();
   for (const auto& live_segment : live.Segments()) {
     if (skip(live_segment.segment->Id())) {
       continue;

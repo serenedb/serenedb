@@ -29,11 +29,14 @@
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/flush_state.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
@@ -78,7 +81,7 @@ struct IndexOptions {
 
 irs::WrittenSegment MakeSegment(
   uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
-  std::unique_ptr<const irs::SegmentColumns> columns = nullptr);
+  std::unique_ptr<const irs::SegmentReader> columns = nullptr);
 
 class EmptySegment final : private irs::WrittenSegment,
                            public irs::SegmentView {
@@ -148,12 +151,16 @@ class IndexDir {
     return _state->segments->released;
   }
   irs::FileTracker& Tracker(std::string_view segment) const;
-  irs::FileSizes Sizes(std::string_view segment, uint8_t kind) const;
-  void Adopt(std::string_view segment, uint8_t kind,
-             irs::FileSizes sizes) const;
-  std::unique_ptr<irs::SegmentIndex> OpenIndex(std::string_view segment) const;
-  std::unique_ptr<irs::SegmentIndex> CommitNorms(std::string_view segment,
-                                                 irs::WrittenNorms norms) const;
+  irs::SegmentFiles Written(std::string_view segment) const;
+  void Seal(std::string_view segment,
+            irs::format_utils::MetaWriter parts) const;
+  void Seal(std::string_view segment, const irs::SegmentReader& columns,
+            const irs::SegmentMeta& index = {}) const;
+  void Seal(std::string_view segment, const irs::SegmentMeta& meta) const;
+  irs::SegmentMeta ReadMeta(std::string_view segment) const;
+  std::unique_ptr<irs::SegmentReader> OpenIndex(std::string_view segment) const;
+  std::unique_ptr<irs::SegmentReader> CommitNorms(
+    std::string_view segment, irs::WrittenNorms norms) const;
   size_t RemoveReleased() const;
 
   const std::shared_ptr<const irs::SegmentDirectory>& Directory()
@@ -208,6 +215,20 @@ class IndexDir {
   };
 
   std::shared_ptr<State> _state;
+};
+
+class WriteScratch {
+ public:
+  WriteScratch(duckdb::DatabaseInstance& db, std::string_view root);
+  WriteScratch(const WriteScratch&) = delete;
+  WriteScratch& operator=(const WriteScratch&) = delete;
+
+  irs::WriteContext& Ctx() noexcept { return _ctx; }
+
+ private:
+  IndexDir _dir;
+  irs::format_utils::LazyOutput _out{irs::kColFile};
+  irs::WriteContext _ctx;
 };
 
 }  // namespace tests

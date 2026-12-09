@@ -838,6 +838,47 @@ def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):
         f"DETAIL: \"[\" must introduce dimensions.\n\nquery I\nSELECT 1\n----\n{long}\n")
 
 
+@pytest.mark.parametrize("expected, printed, tolerated", [
+    ("-10.686287021193193", "-10.686287021193195", True),
+    ("0.1\t2.0000000000000004", "0.1\t2.0", True),
+    ("400000", "399999.9999999977", True),
+    ("3.141593", "3.141592653589793", False),
+    ("-2147483648", "-2.1474836e+09", False),
+    ("1.0", "1", False),
+    ("10", "11", False),
+    ("inf", "Infinity", False),
+    ("0.5\ttrue", "0.5000000000000001\tt", False),
+])
+def test_a_query_whose_value_differs_from_duckdbs_by_float_noise_compares_as_duckdb_does(
+        conv, expected, printed, tolerated):
+    record = "statement ok\nSELECT 1\n\nquery {}\nSELECT gamma(-0.1)\n----\n{}\n\nquery I\nSELECT 2\n----\n2\n"
+    out = record.format("RI", printed)
+    wrapped = out.replace("query RI", "control comparemode duckdb\n\nquery RI").replace(
+        f"{printed}\n\n", f"{printed}\n\ncontrol comparemode exact\n\n")
+    assert conv.tolerate_float_noise(record.format("RI", expected), out) == (wrapped if tolerated else out)
+
+
+def test_a_reference_keeps_no_path_of_the_machine_that_printed_it(conv, tmp_path, monkeypatch):
+    monkeypatch.setattr(conv.Path, "home", lambda: Path("/home/someone"))
+    (tmp_path / "meta.json").write_text(json.dumps({"duckdb": "/src/duckdb"}))
+    work = str(tmp_path.resolve())
+    text = ("statement error\nSELECT * FROM read_csv(['x'])\n----\nBinder Error: list\n\n"
+            "LINE 1: SELECT * FROM read_csv(['/home/someone/w/core/resources/duckdb...\n"
+            "                      ^^^^^^^^\n\n"
+            f"statement error\nSELECT 1\n----\nIO Error: Cannot open file \"{work}/x.csv\": gone\n\n"
+            "statement error\nLOAD postgres\n----\nIO Error: Extension \"/home/someone/ext/postgres.ext\" not found.\n\n"
+            "statement error\nSELECT 2\n----\nINTERNAL Error: boom\n\nStack Trace:\n\n"
+            "/home/someone/lib/libduckdb.so(f) [0x1]\n/lib/libc.so.6(+0x9c874) [0x2]\n\nThis error signals a bug\n")
+    assert conv.finalize_reference(text, text, tmp_path) == (
+        "statement error\nSELECT * FROM read_csv(['x'])\n----\nBinder Error: list\n\n"
+        "LINE 1: SELECT * FROM read_csv(['<slt:ignore>\n"
+        "                      ^^^^^^^^\n\n"
+        "statement error\nSELECT 1\n----\nIO Error: Cannot open file \"<slt:ignore>\": gone\n\n"
+        "statement error\nLOAD postgres\n----\nIO Error: Extension \"<slt:ignore>\" not found.\n\n"
+        "statement error\nSELECT 2\n----\nINTERNAL Error: boom\n\nStack Trace:\n\n<slt:ignore>\n\n"
+        "This error signals a bug\n")
+
+
 def test_server_wide_settings_are_the_global_ones_of_serened_duckdb(conv):
     assert conv.server_wide(conv.SERENED_DUCKDB) == {"all", "default_null_order", "max_memory", "memory_limit",
                                                      "demo_global", "fork_global"}

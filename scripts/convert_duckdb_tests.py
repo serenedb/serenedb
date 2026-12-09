@@ -207,6 +207,8 @@ CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|index
                              r"sequences|types|functions|dependencies|triggers)|sql_auto_complete)\s*\(", re.I)
 EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource|(?:duckdb|sdb)_external_resources)\s*\(", re.I)
 LISTING = "lists every database's catalog"
+FLOAT_NOISE_ULPS = 1024
+STACK_TRACE = re.compile(r"^(Stack Trace:\n\n)(?:[^\n]+\n)+", re.M)
 VECTOR_SIZE = 2048
 BLOCK_SIZE = 262144
 REQUIRE_ALWAYS = {
@@ -2433,12 +2435,48 @@ def same_multiset(source, values):
     return True
 
 
-def finalize_reference(text, work):
+def finalize_reference(in_text, text, work):
+    text = tolerate_float_noise(in_text, text)
     resources = str(work / "resources" / SOURCE)
     real = str(Path(meta(work)["duckdb"]))
     for prefix in (resources + "/", real + "/"):
         text = text.replace(prefix, "<slt:ignore>")
+    text = STACK_TRACE.sub(r"\1<slt:ignore>\n", text)
+    home = [str(Path.home())] if len(Path.home().parts) > 2 else []
+    roots = sorted({*home, str(work.resolve()), real}, key=len, reverse=True)
+    text = re.sub("(?:" + "|".join(map(re.escape, roots)) + r")(?:/[^\s'\"]*|\.\.\.)?", "<slt:ignore>", text)
     return shorten_errors(text)
+
+
+def float_noise(want, got):
+    if want is None or got is None or len(want) != len(got):
+        return False
+    noise = False
+    for a, b in zip(want, got):
+        xs, ys = a.split("\t"), b.split("\t")
+        if len(xs) != len(ys):
+            return False
+        for x, y in zip(xs, ys):
+            if x == y:
+                continue
+            fx, fy = to_number(x), to_number(y)
+            if fx is None or fy is None or not (math.isfinite(fx) and math.isfinite(fy)) or \
+                    abs(fx - fy) > FLOAT_NOISE_ULPS * math.ulp(max(abs(fx), abs(fy))):
+                return False
+            noise = noise or fx != fy
+    return noise
+
+
+def tolerate_float_noise(in_text, out_text):
+    ins, outs = parse_slt(in_text), parse_slt(out_text)
+    if len(ins) != len(outs):
+        return out_text
+    lines = out_text.split("\n")
+    for want, got in reversed(list(zip(ins, outs))):
+        if want.kind == "query" and got.kind == "query" and float_noise(want.results, got.results):
+            lines[got.end:got.end] = ["", "control comparemode exact"]
+            lines[got.start - 1:got.start - 1] = ["control comparemode duckdb", ""]
+    return "\n".join(lines)
 
 
 LONG_ERROR_LINE = 1000
@@ -2507,7 +2545,7 @@ def place(args):
         whole = next((d for d in allowed if d in refs and refs[d][0]["complete"] and not explain | listing
                       and supported(refs[d][1], runnable)), None)
         if whole:
-            text = finalize_reference(refs[whole][0]["out_text"], work)
+            text = finalize_reference(refs[whole][0]["in_text"], refs[whole][0]["out_text"], work)
             path = placed_root / DEST[whole] / out_rel
             write_text(path, text)
             result["parts"].append({"dest": whole, "path": str(path.relative_to(placed_root))})
@@ -2551,7 +2589,8 @@ def place(args):
         if all(verified.get((d, rel), True) for d in split):
             for dest, indices in split.items():
                 if dest in ("pg", "duck"):
-                    text = finalize_reference(read_text(work / "parts" / dest / "out" / rel), work)
+                    text = finalize_reference(read_text(work / "parts" / dest / "in" / rel),
+                                              read_text(work / "parts" / dest / "out" / rel), work)
                     path = placed_root / DEST[dest] / out_rel
                     write_text(path, text)
                     result["parts"].append({"dest": dest, "path": str(path.relative_to(placed_root)),
@@ -3189,7 +3228,7 @@ def part_text(args, work, rel, side, dest, outs, indices, summary):
         failing = sum(1 for o in run["outcomes"] if o in ("fail", "unknown"))
         if failing and side == "theirs":
             summary["failing"][f"{dest}:{rel}"] = failing
-        return finalize_reference(run["out_text"], work)
+        return finalize_reference(run["in_text"], run["out_text"], work)
     duck_map = {}
     if engine_args(args, "duck"):
         text, emitted = reference_text(outs, "duck")

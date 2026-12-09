@@ -817,6 +817,12 @@ def test_duckdbs_storage_index_and_transactions_run_on_ours(conv, tmp_path, rel,
     assert out.drop == dropped
 
 
+def test_a_test_of_the_fork_s_own_speed_runs_on_serened_only(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET max_execution_time=10000;\n\nquery I\nSELECT 1\n----\n1\n",
+                       "window/test_window_filtered_count.test_slow")
+    assert out.rule == "sdb" and not out.drop
+
+
 @pytest.mark.parametrize("text", ["# name: test/sql/x/t.test\n# group: [x]\n\n",
                                   "require parquet\n\nrequire json\n"])
 def test_a_file_that_checks_nothing_is_dropped(conv, tmp_path, text):
@@ -872,17 +878,19 @@ def test_a_reference_keeps_no_path_of_the_machine_that_printed_it(conv, tmp_path
     work = str(tmp_path.resolve())
     text = ("statement error\nSELECT * FROM read_csv(['x'])\n----\nBinder Error: list\n\n"
             "LINE 1: SELECT * FROM read_csv(['/home/someone/w/core/resources/duckdb...\n"
-            "                      ^^^^^^^^\n\n"
-            f"statement error\nSELECT 1\n----\nIO Error: Cannot open file \"{work}/x.csv\": gone\n\n"
-            "statement error\nLOAD postgres\n----\nIO Error: Extension \"/home/someone/ext/postgres.ext\" not found.\n\n"
+            "                      ^^^^^^^^\n\n\n"
+            "statement error\nSELECT * FROM t\n----\nCatalog Error: no t\n\nLINE 1: SELECT * FROM t\n"
+            "                      ^\n\n\n"
+            f"statement error\nSELECT 1\n----\nIO Error: Cannot open file \"{work}/x.csv\": gone\n\n\n"
+            "statement error\nLOAD postgres\n----\nIO Error: Extension \"/home/someone/ext/postgres.ext\" not found.\n\n\n"
             "statement error\nSELECT 2\n----\nINTERNAL Error: boom\n\nStack Trace:\n\n"
             "/home/someone/lib/libduckdb.so(f) [0x1]\n/lib/libc.so.6(+0x9c874) [0x2]\n\nThis error signals a bug\n")
     assert conv.finalize_reference(text, text, tmp_path) == (
-        "statement error\nSELECT * FROM read_csv(['x'])\n----\nBinder Error: list\n\n"
-        "LINE 1: SELECT * FROM read_csv(['<slt:ignore>\n"
-        "                      ^^^^^^^^\n\n"
-        "statement error\nSELECT 1\n----\nIO Error: Cannot open file \"<slt:ignore>\": gone\n\n"
-        "statement error\nLOAD postgres\n----\nIO Error: Extension \"<slt:ignore>\" not found.\n\n"
+        "statement error\nSELECT * FROM read_csv(['x'])\n----\nBinder Error: list\n\n<slt:ignore>\n\n\n"
+        "statement error\nSELECT * FROM t\n----\nCatalog Error: no t\n\nLINE 1: SELECT * FROM t\n"
+        "                      ^\n\n\n"
+        "statement error\nSELECT 1\n----\nIO Error: Cannot open file \"<slt:ignore>\": gone\n\n\n"
+        "statement error\nLOAD postgres\n----\nIO Error: Extension \"<slt:ignore>\" not found.\n\n\n"
         "statement error\nSELECT 2\n----\nINTERNAL Error: boom\n\nStack Trace:\n\n<slt:ignore>\n\n"
         "This error signals a bug\n")
 
@@ -1180,6 +1188,12 @@ def test_a_require_with_a_stray_semicolon_names_the_extension(conv, tmp_path):
     out = convert_text(conv, tmp_path, "require json;\n\nquery I\nSELECT 1\n----\n1\n")
     assert not out.drop and "`require json;`: the `;` is a typo, which made DuckDB skip the file" in \
         [m for _, m in out.changes]
+
+
+def test_a_reference_runs_where_test_py_runs_the_placed_file(conv, tmp_path):
+    log = tmp_path / "log"
+    conv.run_one([sys.executable, "-c", "import os; print(os.getcwd())"], None, log, 30)
+    assert log.read_text().strip() == str(conv.ROOT / conv.SQLLOGIC)
 
 
 def test_a_reference_run_reads_the_data_of_the_checkout_the_work_dir_names_now(conv, tmp_path):

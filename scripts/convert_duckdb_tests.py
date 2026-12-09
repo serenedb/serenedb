@@ -69,6 +69,8 @@ AREAS = [
     ("extension/*", "drop", "DuckDB's extension loading: serened links its extensions"),
     ("sqlite/select*", "drop", "SQLite's select tests: tests/sqllogic/any/pg/sqlite runs SQLite's own"),
     ("sqlite/tags/*", "drop", "the tags of DuckDB's test runner"),
+    ("window/test_window_filtered_count.test_slow", "sdb",
+     "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's max_execution_time"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),
     ("attach/*", "pg duck", "our databases in place of attached DuckDB files"),
     ("copy_database/*", "pg duck", "COPY FROM DATABASE between our databases"),
@@ -223,6 +225,7 @@ CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|index
                              r"sequences|types|functions|dependencies|triggers)|sql_auto_complete)\s*\(", re.I)
 EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource|(?:duckdb|sdb)_external_resources)\s*\(", re.I)
 LISTING = "lists every database's catalog"
+PATH_CONTEXT = re.compile(r"LINE \d+: .*<slt:ignore>")
 RELAXED_ERROR = "# DUCKDB_ERROR: "
 ISSUE_SKIP = re.compile(r"mode skip https://\S+\n")
 CONNECTION_LOST = re.compile(r"connection closed|server closed the connection|connection refused|terminating connection|"
@@ -2334,7 +2337,8 @@ def run_one(cmd, env, log, timeout):
     log.parent.mkdir(parents=True, exist_ok=True)
     with open(log, "w") as fh:
         try:
-            rc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, env=env, timeout=timeout).returncode
+            rc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, env=env, timeout=timeout,
+                                cwd=ROOT / SQLLOGIC).returncode
         except subprocess.TimeoutExpired:
             rc = "timeout"
     return {"rc": rc, "seconds": round(time.monotonic() - start, 2)}
@@ -2558,7 +2562,19 @@ def finalize_reference(in_text, text, work):
     home = [str(Path.home())] if len(Path.home().parts) > 2 else []
     roots = sorted({*home, str(work.resolve()), real}, key=len, reverse=True)
     text = re.sub("(?:" + "|".join(map(re.escape, roots)) + r")(?:/[^\s'\"]*|\.\.\.)?", "<slt:ignore>", text)
-    return shorten_errors(text)
+    return shorten_errors(cut_path_contexts(text))
+
+
+def cut_path_contexts(text):
+    lines = text.split("\n")
+    for rec in reversed(parse_slt(text)):
+        if not rec.results or not rec.header.startswith(ERROR_HEADERS):
+            continue
+        first = rec.end - len(rec.results)
+        at = next((k for k, line in enumerate(rec.results) if PATH_CONTEXT.match(line)), None)
+        if at is not None:
+            lines[first + at:rec.end] = ["<slt:ignore>"]
+    return "\n".join(lines)
 
 
 def float_noise(want, got):

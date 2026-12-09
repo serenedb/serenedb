@@ -296,21 +296,33 @@ void EncodeBitpackOf(size_t count, Get get, Visit visit, std::string& out) {
   const auto minis = (count + kMiniblock - 1) / kMiniblock;
   std::vector<uint64_t> lows(minis);
   std::vector<uint8_t> widths(minis);
+  std::string packed;
+  std::array<uint64_t, kMiniblock> buf;
   auto min = std::numeric_limits<uint64_t>::max();
   for (size_t m = 0; m < minis; ++m) {
     const auto begin = m * kMiniblock;
-    const auto end = std::min<size_t>(count, begin + kMiniblock);
+    const auto n = std::min<size_t>(kMiniblock, count - begin);
     auto lo = std::numeric_limits<uint64_t>::max();
     uint64_t hi = 0;
-    for (auto i = begin; i < end; ++i) {
-      const auto x = get(i);
+    for (size_t j = 0; j < n; ++j) {
+      const auto x = get(begin + j);
+      buf[j] = x;
       lo = std::min(lo, x);
       hi = std::max(hi, x);
-      visit(i);
+      visit(begin + j);
+    }
+    for (size_t j = 0; j < n; ++j) {
+      buf[j] -= lo;
     }
     lows[m] = lo;
     widths[m] = static_cast<uint8_t>(PackedWidth(hi - lo));
     min = std::min(min, lo);
+    const auto at = packed.size();
+    packed.resize(at +
+                  duckdb::BitpackingPrimitives::GetRequiredSize(n, widths[m]));
+    duckdb::BitpackingPrimitives::PackBuffer<uint64_t, false>(
+      reinterpret_cast<duckdb::data_ptr_t>(packed.data() + at), buf.data(), n,
+      widths[m]);
   }
   PutVarint(out, min);
   uint64_t top = 0;
@@ -327,22 +339,7 @@ void EncodeBitpackOf(size_t count, Get get, Visit visit, std::string& out) {
   }
   w.Finish();
   out.append(bases, 0, (minis * base_width + 7) / 8);
-  std::array<uint64_t, kMiniblock> buf;
-  for (size_t m = 0; m < minis; ++m) {
-    const auto begin = m * kMiniblock;
-    const auto n = std::min<size_t>(kMiniblock, count - begin);
-    const auto lo = lows[m];
-    for (size_t j = 0; j < n; ++j) {
-      buf[j] = get(begin + j) - lo;
-    }
-    const auto bytes =
-      duckdb::BitpackingPrimitives::GetRequiredSize(n, widths[m]);
-    const auto at = out.size();
-    out.resize(at + bytes);
-    duckdb::BitpackingPrimitives::PackBuffer<uint64_t, false>(
-      reinterpret_cast<duckdb::data_ptr_t>(out.data() + at), buf.data(), n,
-      widths[m]);
-  }
+  out += packed;
   out.append(kPadding, '\0');
 }
 
@@ -415,14 +412,12 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out,
   uint64_t exceptions = 0;
   uint64_t min = std::numeric_limits<uint64_t>::max();
   if (chosen != kAnyWidth) {
+    uint64_t max = 0;
     for (const auto x : latents) {
       min = std::min(min, x);
+      max = std::max(max, x);
     }
-    const auto limit = width >= 64 ? std::numeric_limits<uint64_t>::max()
-                                   : (uint64_t{1} << width) - 1;
-    for (const auto x : latents) {
-      exceptions += x - min > limit ? 1 : 0;
-    }
+    exceptions = width < 64 && max - min > (uint64_t{1} << width) - 1 ? 1 : 0;
   } else {
     std::array<std::array<uint64_t, 65>, 4> hists{};
     const auto tally = [&](uint64_t base) {
@@ -458,27 +453,37 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out,
   }
   PutVarint(out, min);
   out.push_back(static_cast<char>(width));
-  PutVarint(out, exceptions);
   const auto mask = width >= 64 ? ~uint64_t{0} : (uint64_t{1} << width) - 1;
   const auto low = [&](size_t k) { return (latents[k] - min) & mask; };
   if (exceptions == 0) {
+    PutVarint(out, 0);
     EncodeBitpackOf(n, low, [](size_t) {}, out);
     return;
   }
-  std::vector<uint64_t> rows(exceptions + 1);
-  std::vector<uint64_t> highs(exceptions + 1);
+  std::vector<uint64_t> rows;
+  std::vector<uint64_t> highs;
+  std::array<uint64_t, kMiniblock> mini_rows;
+  std::array<uint64_t, kMiniblock> mini_highs;
   size_t found = 0;
+  std::string body;
   EncodeBitpackOf(
     n, low,
     [&](size_t k) {
       const auto high = (latents[k] - min) >> width;
-      rows[found] = k;
-      highs[found] = high;
+      mini_rows[found] = k;
+      mini_highs[found] = high;
       found += high != 0 ? 1 : 0;
+      if (((k + 1) % kMiniblock == 0 || k + 1 == n) && found != 0) {
+        rows.insert(rows.end(), mini_rows.begin(),
+                    mini_rows.begin() + static_cast<ptrdiff_t>(found));
+        highs.insert(highs.end(), mini_highs.begin(),
+                     mini_highs.begin() + static_cast<ptrdiff_t>(found));
+        found = 0;
+      }
     },
-    out);
-  rows.resize(found);
-  highs.resize(found);
+    body);
+  PutVarint(out, rows.size());
+  out += body;
   const auto minis = (latents.size() + kMiniblock - 1) / kMiniblock;
   std::vector<uint64_t> counts(minis, 0);
   for (const auto row : rows) {

@@ -666,7 +666,8 @@ bool BooleanSingleClauseRule::Apply(Filter::ptr& slot,
   auto& child = *bucket.filters.front();
   FoldBoost(child, node.GetBoost(), ctx.scored);
   child.SetScorer(ResolveScorer(child.GetScorer(), node.GetScorer()));
-  slot = std::move(bucket.filters.front());
+  auto lifted = std::move(bucket.filters.front());
+  slot = std::move(lifted);
   return true;
 }
 

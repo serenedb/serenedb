@@ -1,4 +1,5 @@
 import base64
+import fcntl
 import hashlib
 import hmac
 import http.client
@@ -12,6 +13,7 @@ import string
 import subprocess
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from email.utils import formatdate
 from pathlib import Path
@@ -24,7 +26,6 @@ POD_IMAGE = "alpine:3.22"
 AZURITE_IMAGE = "mcr.microsoft.com/azure-storage/azurite:3.37.0"
 ICEBERG_REST_IMAGE = "apache/iceberg-rest-fixture:1.10.1"
 KEV_IMAGE = "serenedb/serenedb-test-kev:1.0-0.5b-1534a08c"
-POSTGRES_IMAGE = "postgres:18.6"
 CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:24.8"
 AZURITE_ACCOUNT = "devstoreaccount1"
 AZURITE_KEY = ("Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/"
@@ -43,13 +44,24 @@ SUFFIX_SERVICES = {
 DEPENDS = {"iceberg": ("minio",)}
 DATA_SERVICES = {"${RESOURCES}/tests/iceberg": "iceberg-data", "${TEST_RESOURCES}": "resources"}
 TEST_RESOURCES = "tests/resources"
+DUCKDB_S3_BUCKETS = ("test-bucket", "test-bucket-2", "test-bucket-public")
+DUCKDB_S3_PRESIGNED = {
+    "S3_SMALL_CSV_PRESIGNED_URL": ("phonenumbers.csv", "duckdb/data/csv/phonenumbers.csv"),
+    "S3_SMALL_PARQUET_PRESIGNED_URL": ("t1.parquet", "duckdb/data/parquet-testing/glob/t1.parquet"),
+    "S3_LARGE_PARQUET_PRESIGNED_URL": ("lineitem_large.parquet", None),
+}
+DUCKDB_AZURE_CONTAINERS = (("testing-private", None), ("testing-public", "blob"), ("writes", None))
+DUCKDB_POSTGRES_FIXTURES = ("all_pg_types.sql", "decimals.sql", "other.sql")
 
 
 def check_out(root, submodule):
-    subprocess.run(["git", "-C", str(root), "submodule", "update", "--init", "--checkout", "--depth=1",
-                    submodule], check=True)
-    subprocess.run(["git", "-C", str(Path(root) / submodule), "checkout-index", "--all", "--force", "--quiet"],
-                   check=True)
+    lock = Path(tempfile.gettempdir()) / f"sdb-checkout-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}.lock"
+    with open(lock, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        subprocess.run(["git", "-C", str(root), "submodule", "update", "--init", "--checkout", "--depth=1",
+                        submodule], check=True)
+        subprocess.run(["git", "-C", str(Path(root) / submodule), "checkout-index", "--all", "--force", "--quiet"],
+                       check=True)
 
 
 def fixture_image_tag(name):
@@ -228,6 +240,21 @@ class ServiceSet:
         _docker("exec", name, "mc", "mb", f"local/{bucket}")
         self.env.update(MINIO_HOST=self.host, MINIO_PORT=self._port(name, 9000),
                         MINIO_ACCESS_KEY=access, MINIO_SECRET_KEY=secret, MINIO_BUCKET=bucket)
+        self._provision_duckdb_s3(name)
+
+    def _provision_duckdb_s3(self, name):
+        for b in DUCKDB_S3_BUCKETS:
+            _docker("exec", name, "mc", "mb", f"local/{b}")
+        _docker("exec", name, "mc", "version", "enable", "local/test-bucket")
+        _docker("exec", name, "mc", "anonymous", "set", "download", "local/test-bucket-public")
+        check_out(REPO, TEST_RESOURCES)
+        e = self.env
+        for var, (key, source) in DUCKDB_S3_PRESIGNED.items():
+            if source:
+                _docker("exec", "-i", name, "mc", "pipe", f"local/test-bucket/presigned/{key}",
+                        input_bytes=(REPO / TEST_RESOURCES / source).read_bytes())
+            e[var] = _s3_presign(e["MINIO_HOST"], e["MINIO_PORT"], "test-bucket", f"presigned/{key}",
+                                 e["MINIO_ACCESS_KEY"], e["MINIO_SECRET_KEY"])
 
     def _start_azurite(self):
         container = "testcont"
@@ -241,6 +268,17 @@ class ServiceSet:
                 f"DefaultEndpointsProtocol=http;AccountName={AZURITE_ACCOUNT};"
                 f"AccountKey={AZURITE_KEY};BlobEndpoint=http://{self.host}:{port}/{AZURITE_ACCOUNT};"),
         )
+        self._provision_duckdb_azure(port)
+
+    def _provision_duckdb_azure(self, port):
+        for container, access in DUCKDB_AZURE_CONTAINERS:
+            _azurite_create_container(self.host, port, container, access)
+        check_out(REPO, TEST_RESOURCES)
+        data = REPO / TEST_RESOURCES / "duckdb_azure" / "data"
+        for path in sorted(p for p in data.rglob("*") if p.is_file()):
+            body = path.read_bytes()
+            for container in ("testing-private", "testing-public"):
+                _azurite_put_blob(self.host, port, container, str(path.relative_to(data)), body)
 
     def _start_iceberg(self):
         minio = self.containers["minio"]
@@ -315,15 +353,30 @@ class ServiceSet:
         sock = Path(tempfile.mkdtemp(prefix="sdb-pgsocket-", dir=sock_root))
         sock.chmod(0o777)
         self.tmp_dirs.append(sock)
-        name = self._run("postgres", POSTGRES_IMAGE, "-c", "wal_level=logical",
+        image = f"serenedb/serenedb-test-postgres:{fixture_image_tag('postgres')}"
+        name = self._run("postgres", image, "-c", "wal_level=logical",
                          "-c", "max_replication_slots=64", "-c", "max_wal_senders=64",
-                         ports=(5432,), extra=["-v", f"{sock}:/var/run/postgresql",
+                         "-c", "max_connections=1000", ports=(5432,), extra=["-v", f"{sock}:/var/run/postgresql",
                                                "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
                                                "-e", "POSTGRES_DB=postgres"])
         _wait("postgres", lambda: _docker("exec", name, "pg_isready", "-h", "127.0.0.1", "-U",
                                          "postgres", check=False).returncode == 0, 60)
         self.env.update(PGHOST=self.host, PGPORT=self._port(name, 5432), PGUSER="postgres",
                         PGDATABASE="postgres", PGSOCKETDIR=str(sock))
+        self._provision_duckdb_postgres(name)
+
+    def _provision_duckdb_postgres(self, name):
+        def psql(db, sql=None, data=None):
+            args = ["exec", "-i", name, "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", db,
+                    "-v", "ON_ERROR_STOP=1", "-q"]
+            _docker(*args, *(["-c", sql] if sql else []), input_bytes=data)
+
+        for db in ("postgis", "postgresscanner"):
+            psql("postgres", f"CREATE DATABASE {db} TEMPLATE template0 LOCALE 'C.UTF-8'")
+        psql("postgis", "CREATE EXTENSION postgis")
+        check_out(REPO, TEST_RESOURCES)
+        for fixture in DUCKDB_POSTGRES_FIXTURES:
+            psql("postgresscanner", data=(REPO / TEST_RESOURCES / "duckdb_postgres" / "test" / fixture).read_bytes())
 
     def _start_clickhouse(self):
         fixtures_sql = FIXTURES / "clickhouse" / "01_init.sql"
@@ -384,24 +437,56 @@ class ServiceSet:
         self.tmp_dirs.clear()
 
 
-def _azurite_create_container(host, port, container):
-    date = formatdate(usegmt=True)
-    to_sign = (f"PUT\n\n\n\n\n\n\n\n\n\n\n\nx-ms-date:{date}\nx-ms-version:2021-08-06\n"
-               f"/{AZURITE_ACCOUNT}/{AZURITE_ACCOUNT}/{container}\nrestype:container")
+def _azurite_request(host, port, path, query="", headers=None, body=b"", timeout=2):
+    path = urllib.parse.quote(path)
+    ms = {"x-ms-date": formatdate(usegmt=True), "x-ms-version": "2021-08-06", **(headers or {})}
+    length = str(len(body)) if body else ""
+    kind = "application/octet-stream" if body else ""
+    to_sign = (f"PUT\n\n\n{length}\n\n{kind}\n\n\n\n\n\n\n"
+               + "".join(f"{k}:{v}\n" for k, v in sorted(ms.items()))
+               + f"/{AZURITE_ACCOUNT}/{AZURITE_ACCOUNT}/{path}"
+               + "".join(f"\n{k}:{v}" for k, v in sorted(p.split("=", 1) for p in query.split("&") if p)))
     sig = base64.b64encode(hmac.new(base64.b64decode(AZURITE_KEY), to_sign.encode(),
                                     hashlib.sha256).digest()).decode()
+    conn = http.client.HTTPConnection(host, int(port), timeout=timeout)
+    conn.request("PUT", f"/{AZURITE_ACCOUNT}/{path}" + (f"?{query}" if query else ""), body=body,
+                 headers={**ms, "Authorization": f"SharedKey {AZURITE_ACCOUNT}:{sig}",
+                          "Content-Length": str(len(body)), **({"Content-Type": kind} if kind else {})})
+    return conn.getresponse().status
+
+
+def _azurite_create_container(host, port, container, public_access=None):
     try:
-        conn = http.client.HTTPConnection(host, int(port), timeout=2)
-        conn.request("PUT", f"/{AZURITE_ACCOUNT}/{container}?restype=container",
-                     headers={"x-ms-date": date, "x-ms-version": "2021-08-06",
-                              "Authorization": f"SharedKey {AZURITE_ACCOUNT}:{sig}",
-                              "Content-Length": "0"})
-        status = conn.getresponse().status
+        status = _azurite_request(host, port, container, "restype=container",
+                                  {"x-ms-blob-public-access": public_access} if public_access else None)
     except OSError:
         return False
     if status in (201, 409):
         return True
     raise RuntimeError(f"Azurite container create failed: {status}")
+
+
+def _azurite_put_blob(host, port, container, blob, body):
+    status = _azurite_request(host, port, f"{container}/{blob}", headers={"x-ms-blob-type": "BlockBlob"},
+                              body=body, timeout=60)
+    if status != 201:
+        raise RuntimeError(f"Azurite upload of {container}/{blob} failed: {status}")
+
+
+def _s3_presign(host, port, bucket, key, access, secret, region="us-east-1", expires=7 * 24 * 3600):
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    scope = f"{stamp[:8]}/{region}/s3/aws4_request"
+    path = f"/{bucket}/{urllib.parse.quote(key)}"
+    query = "&".join(f"{k}={urllib.parse.quote(v, safe='~')}" for k, v in sorted({
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": f"{access}/{scope}", "X-Amz-Date": stamp,
+        "X-Amz-Expires": str(expires), "X-Amz-SignedHeaders": "host"}.items()))
+    request = f"GET\n{path}\n{query}\nhost:{host}:{port}\n\nhost\nUNSIGNED-PAYLOAD"
+    signing = ("AWS4" + secret).encode()
+    for part in (stamp[:8], region, "s3", "aws4_request"):
+        signing = hmac.new(signing, part.encode(), hashlib.sha256).digest()
+    to_sign = f"AWS4-HMAC-SHA256\n{stamp}\n{scope}\n{hashlib.sha256(request.encode()).hexdigest()}"
+    return f"http://{host}:{port}{path}?{query}&X-Amz-Signature=" + \
+        hmac.new(signing, to_sign.encode(), hashlib.sha256).hexdigest()
 
 
 def _clickhouse_answers(host, port):

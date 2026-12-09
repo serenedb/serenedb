@@ -1172,3 +1172,163 @@ def test_a_require_with_a_stray_semicolon_names_the_extension(conv, tmp_path):
     out = convert_text(conv, tmp_path, "require json;\n\nquery I\nSELECT 1\n----\n1\n")
     assert not out.drop and "`require json;`: the `;` is a typo, which made DuckDB skip the file" in \
         [m for _, m in out.changes]
+
+
+def test_a_reference_run_reads_the_data_of_the_checkout_the_work_dir_names_now(conv, tmp_path):
+    work, old, new = tmp_path / "work", tmp_path / "old", tmp_path / "new"
+    new.mkdir()
+    (work / "resources").mkdir(parents=True)
+    (work / "resources" / conv.SOURCE).symlink_to(old)
+    (work / "meta.json").write_text(json.dumps({"duckdb": str(new)}))
+    env = conv.runner_env(None, work)
+    assert env["TEST_RESOURCES"] == str(work / "resources")
+    assert (work / "resources" / conv.SOURCE).readlink() == new
+
+
+def test_an_attach_typed_by_a_variable_set_to_duckdb_becomes_our_database(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET VARIABLE db_type='DUCKDB'\n\nstatement ok\n"
+                                       "ATTACH ':memory:' AS db1 (TYPE getvariable('db_type'))\n\nstatement ok\n"
+                                       "SET VARIABLE db_type='UNKNOWN_TYPE'\n\nstatement error\n"
+                                       "ATTACH ':memory:' AS db2 (TYPE getvariable('db_type'))\n----\nunknown_type\n")
+    assert sql_of(conv, out) == ["SET VARIABLE db_type='DUCKDB'", "CREATE DATABASE db1;",
+                                 "SET VARIABLE db_type='UNKNOWN_TYPE'",
+                                 "ATTACH ':memory:' AS db2 (TYPE getvariable('db_type'))"]
+    assert out.isolated
+
+
+def test_an_in_memory_attach_duckdb_skips_becomes_our_database_too(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "query I\nSELECT 1\n----\n1\n\nmode skip\n\nstatement ok\n"
+                                       "ATTACH ':memory:' AS db1\n\nstatement ok\nCOPY FROM DATABASE memory TO db1\n\n"
+                                       "mode unskip\n")
+    skipped = next(o for o in out.records if o.kind == "skip")
+    assert "CREATE DATABASE db1;" in skipped.sql and ":memory:" not in skipped.sql
+    assert out.isolated
+
+
+RELAX_IN = """statement ok
+CREATE TABLE t(i INTEGER PRIMARY KEY)
+
+statement error
+INSERT INTO t VALUES (NULL)
+----
+<REGEX>:.*violates.*
+
+
+statement error
+INSERT INTO t VALUES (1), (1)
+----
+PRIMARY KEY or UNIQUE constraint violation
+
+
+statement error PRIMARY KEY
+INSERT INTO t VALUES (2), (2)
+
+query I
+SELECT count(*) FROM t
+----
+0
+
+statement error
+INSERT INTO t VALUES (3), (3)
+----
+PRIMARY KEY or UNIQUE constraint violation
+"""
+
+RELAX_RAN = """statement ok
+CREATE TABLE t(i INTEGER PRIMARY KEY)
+
+statement error
+INSERT INTO t VALUES (NULL)
+----
+<REGEX>:.*violates.*
+
+
+statement error
+INSERT INTO t VALUES (1), (1)
+----
+duplicate key value violates unique constraint "t_pkey"
+
+
+statement error
+INSERT INTO t VALUES (2), (2)
+----
+duplicate key value violates unique constraint "t_pkey"
+
+
+query I
+SELECT count(*) FROM t
+----
+2
+
+statement error
+INSERT INTO t VALUES (3), (3)
+----
+duplicate key value violates unique constraint "t_pkey"
+"""
+
+RELAXED = {("INSERT INTO t VALUES (1), (1)", "PRIMARY KEY or UNIQUE constraint violation"),
+           ("INSERT INTO t VALUES (2), (2)", "PRIMARY KEY")}
+
+
+def test_only_errors_serened_words_otherwise_before_the_first_other_failure_are_relaxed(conv):
+    assert conv.error_mismatches(RELAX_IN, RELAX_RAN) == RELAXED
+
+
+def test_a_relaxed_record_of_a_duckdb_and_serened_file_keeps_duckdb_s_text_for_duckdb(conv):
+    text, applied = conv.relax_errors(RELAX_IN, RELAXED, duck=True)
+    assert applied == RELAXED
+    assert ("onlyif duckdb\nstatement error\nINSERT INTO t VALUES (1), (1)\n----\n"
+            "PRIMARY KEY or UNIQUE constraint violation\n\n\n"
+            "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nskipif duckdb\nstatement error\n"
+            "INSERT INTO t VALUES (1), (1)\n\n\n") in text
+    assert ("onlyif duckdb\nstatement error PRIMARY KEY\nINSERT INTO t VALUES (2), (2)\n\n"
+            "# DUCKDB_ERROR: PRIMARY KEY\nskipif duckdb\nstatement error\nINSERT INTO t VALUES (2), (2)\n\n"
+            "query I") in text
+    assert "statement error\nINSERT INTO t VALUES (NULL)\n----\n<REGEX>:.*violates.*\n" in text
+    assert text.endswith("statement error\nINSERT INTO t VALUES (3), (3)\n----\n"
+                         "PRIMARY KEY or UNIQUE constraint violation\n")
+    assert conv.relax_errors(text, RELAXED, duck=True) == (text, set())
+
+
+def test_a_relaxed_record_of_a_serened_file_checks_only_that_the_statement_fails(conv):
+    text, _ = conv.relax_errors(RELAX_IN, RELAXED, duck=False)
+    assert ("# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n"
+            "INSERT INTO t VALUES (1), (1)\n\n\n# DUCKDB_ERROR: PRIMARY KEY\nstatement error\n"
+            "INSERT INTO t VALUES (2), (2)\n\nquery I") in text
+    assert [r.kind for r in conv.parse_slt(text)] == [r.kind for r in conv.parse_slt(RELAX_IN)]
+
+
+def test_relaxed_records_survive_a_reinstall_and_an_upstream_merge(conv, tmp_path):
+    upstream = tmp_path / "duckdb"
+    (upstream / "test" / "sql" / "x").mkdir(parents=True)
+    (upstream / "test" / "sql" / "x" / "e.test").write_text(RELAX_IN)
+    git(upstream, "init", "-q")
+    git(upstream, "add", "-A")
+    git(upstream, "commit", "-q", "-m", "first")
+    root = tmp_path / "root"
+    conv.main(["import", "--duckdb", str(upstream), "--work", str(tmp_path / "w1"), "--root", str(root)])
+    record = root / "tests" / "resources" / "duckdb_import.json"
+    manifest = json.loads(record.read_text())
+    placed = manifest["files"]["x/e.test"]["parts"][0]["path"]
+    file = root / SQLLOGIC / placed
+    file.write_text("mode skip https://github.com/serenedb/serenedb/issues/1\n" + file.read_text())
+    ran = conv.relax_files(manifest, root, {placed: file.read_text().split("\n", 1)[1].replace(
+        "PRIMARY KEY or UNIQUE constraint violation", "duplicate key value violates unique constraint", 1)})
+    record.write_text(json.dumps(manifest))
+    assert ran == 1 and manifest["files"]["x/e.test"]["relaxed"] == [
+        {"sql": "INSERT INTO t VALUES (1), (1)", "error": "PRIMARY KEY or UNIQUE constraint violation"}]
+    relaxed = file.read_text()
+    assert relaxed.startswith("mode skip https://") and \
+        "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n" in relaxed
+
+    conv.main(["install", "--work", str(tmp_path / "w1"), "--root", str(root)])
+    assert "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\n" in file.read_text()
+    assert json.loads(record.read_text())["files"]["x/e.test"]["relaxed"] == manifest["files"]["x/e.test"]["relaxed"]
+
+    edit(upstream / "test" / "sql" / "x" / "e.test", "SELECT count(*) FROM t\n----\n0", "SELECT count(*) FROM t\n----\n1")
+    git(upstream, "commit", "-q", "-am", "second")
+    conv.main(["update", "--duckdb", str(upstream), "--work", str(tmp_path / "w2"), "--root", str(root)])
+    merged = file.read_text()
+    assert "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n" in merged
+    assert "SELECT count(*) FROM t\n----\n1\n" in merged
+    assert json.loads(record.read_text())["files"]["x/e.test"]["relaxed"] == manifest["files"]["x/e.test"]["relaxed"]

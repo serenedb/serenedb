@@ -4,6 +4,7 @@
   convert_duckdb_tests.py import    --duckdb <checkout> --work <dir> --root <serenedb> [--runner R --pg A --duck A]
   convert_duckdb_tests.py update    --duckdb <checkout> --work <dir> --root <serenedb> [--files F... | --range A..B]
   convert_duckdb_tests.py check     --work <dir> --build-dir <serened build>
+  convert_duckdb_tests.py relax     --work <dir> --root <serenedb> --build-dir <serened build> [--only <placed glob>]
   convert_duckdb_tests.py report    --work <dir> --root <serenedb>
 
 import is convert, reference (per engine), place and install, which also run on their own.
@@ -127,6 +128,8 @@ ATTACH_STATEMENT = re.compile(
     rf"'(?P<path>[^']*)'\s*(?:AS\s+(?P<alias>{NAME}))?\s*(?:\((?P<options>[^()]*)\))?\s*;?\s*$", re.I | re.S)
 DETACH_STATEMENT = re.compile(
     rf"^\s*DETACH\s+(?:DATABASE\s+)?(?P<exists>IF\s+EXISTS\s+)?(?P<alias>{NAME})\s*;?\s*$", re.I | re.S)
+SET_VARIABLE = re.compile(r"^\s*SET\s+VARIABLE\s+(\w+)\s*=\s*('(?:[^']|'')*')\s*;?\s*$", re.I)
+GET_VARIABLE = re.compile(r"\bgetvariable\(\s*'(\w+)'\s*\)", re.I)
 DATABASE_OPTIONS = {"block_size": "BLOCK_SIZE", "row_group_size": "ROW_GROUP_SIZE"}
 CREATE_INDEX = re.compile(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b", re.I)
 ART_INDEX = re.compile(r"(\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?)\s+USING\s+ART\b", re.I | re.S)
@@ -208,6 +211,8 @@ CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|index
                              r"sequences|types|functions|dependencies|triggers)|sql_auto_complete)\s*\(", re.I)
 EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource|(?:duckdb|sdb)_external_resources)\s*\(", re.I)
 LISTING = "lists every database's catalog"
+RELAXED_ERROR = "# DUCKDB_ERROR: "
+ISSUE_SKIP = re.compile(r"mode skip https://\S+\n")
 FLOAT_NOISE_ULPS = 1024
 STACK_TRACE = re.compile(r"^(Stack Trace:\n\n)(?:[^\n]+\n)+", re.M)
 VECTOR_SIZE = 2048
@@ -864,7 +869,7 @@ class Converter:
 
     def close_skip(self, heads, stack, pending, closing, last):
         head, comments, start = heads.pop()
-        inner = stack.pop()
+        inner = self.retarget_records(stack.pop())
         if pending:
             inner.append(Out(kind="comment", comments=pending))
         text, _ = render(inner, top=False)
@@ -1008,13 +1013,23 @@ class Converter:
         self.out.records = outs
 
     def retarget_databases(self):
-        outs = self.out.records
-        attaches = {i: attach_target(o.sql) for i, o in enumerate(outs) if o.kind == "statement"}
+        self.out.records = self.retarget_records(self.out.records)
+
+    def retarget_records(self, outs):
+        variables, attaches = {}, {}
+        for i, o in enumerate(outs):
+            if o.kind != "statement":
+                continue
+            m = SET_VARIABLE.match(o.sql)
+            if m:
+                variables[m.group(1).lower()] = m.group(2)
+            attaches[i] = attach_target(GET_VARIABLE.sub(lambda v: variables.get(v.group(1).lower(), v.group(0)),
+                                                         o.sql))
         written = [i for i, o in enumerate(outs) if o.kind in RUNNABLE and not attaches.get(i)]
         attaches = {i: t for i, t in attaches.items() if t and t["ours"] and not (
             t["file"] and any(j < i and t["path"] in outs[j].sql for j in written))}
         if not attaches:
-            return
+            return outs
         states, paths, result, depth = {}, {}, [], 0
         for i, o in enumerate(outs):
             depth += ("loop" in o.tags) - ("endloop" in o.tags)
@@ -1068,10 +1083,10 @@ class Converter:
                 if renamed != o.sql:
                     o = retargeted(o, renamed)
             result.append(o)
-        self.out.records = result
         self.out.isolated = self.out.databases = True
         self.change(outs[min(attaches)].src, "creates databases, which are server-wide: the file runs on a server of "
                                              "its own")
+        return result
 
     def create_database(self, o, target):
         options = "".join(f", {DATABASE_OPTIONS[k]} = {v}" for k, v in target["options"])
@@ -1807,6 +1822,78 @@ def failed_record_lines(log, path):
     return lines
 
 
+def expected_error(rec):
+    words = rec.header.split(None, 2)
+    if rec.kind not in RUNNABLE or words[:2] not in (["statement", "error"], ["query", "error"]):
+        return None
+    return (words[2].strip() if len(words) > 2 else "") or "\n".join(rec.results or []).strip("\n") or None
+
+
+def error_mismatches(in_text, out_text):
+    ins, outs = parse_slt(in_text), parse_slt(out_text)
+    if len(ins) != len(outs):
+        return set()
+    found = set()
+    for a, b in zip(ins, outs):
+        if a.kind not in RUNNABLE or (a.header, a.pre, a.sql, a.results) == (b.header, b.pre, b.sql, b.results):
+            continue
+        error = expected_error(a)
+        if not error or outcome_class(b) != "error" or (a.pre, a.sql) != (b.pre, b.sql):
+            break
+        found.add((a.sql, error))
+    return found
+
+
+def relax_errors(text, relaxed, duck):
+    lines = text.split("\n")
+    applied = set()
+    for rec in reversed(parse_slt(text)):
+        key = (rec.sql, expected_error(rec))
+        if key not in relaxed or (duck and "onlyif duckdb" in rec.pre):
+            continue
+        applied.add(key)
+        marker = RELAXED_ERROR + key[1].replace("\n", "\\n")
+        bare = rec.pre + [" ".join(rec.header.split()[:2])] + rec.sql.split("\n")
+        if duck and "skipif duckdb" not in rec.pre:
+            own = ["onlyif duckdb"] + lines[rec.start - 1:rec.end] + ([""] if rec.results is not None else [])
+            lines[rec.start - 1:rec.end] = own + ["", marker, "skipif duckdb"] + bare
+        else:
+            lines[rec.start - 1:rec.end] = [marker] + bare
+    return "\n".join(lines), applied
+
+
+def split_skip(text):
+    m = ISSUE_SKIP.match(text)
+    return (m.group(0), text[m.end():]) if m else ("", text)
+
+
+def relaxed_set(entry):
+    return {(r["sql"], r["error"]) for r in entry.get("relaxed", [])}
+
+
+def relax_files(manifest, root, ran):
+    files = 0
+    for rel, entry in sorted(manifest["files"].items()):
+        parts = [p for p in entry.get("parts", []) if p["dest"] != "pg"]
+        found = relaxed_set(entry)
+        for part in parts:
+            if part["path"] in ran:
+                found |= error_mismatches(split_skip(read_text(root / SQLLOGIC / part["path"]))[1], ran[part["path"]])
+        new = found - relaxed_set(entry)
+        if not new:
+            continue
+        applied = relaxed_set(entry)
+        for part in parts:
+            file = root / SQLLOGIC / part["path"]
+            skip, body = split_skip(read_text(file))
+            text, done = relax_errors(body, new, part["dest"] == "duck")
+            write_text(file, skip + text)
+            applied |= done
+        entry["relaxed"] = [{"sql": s, "error": e} for s, e in sorted(applied)]
+        files += 1
+    return files
+
+
 def to_number(text):
     t = text.strip().lower()
     if t in ("inf", "+inf", "infinity", "+infinity"):
@@ -2205,13 +2292,20 @@ def engine_args(args, engine):
     return shlex.split(text)
 
 
+def link_to(path, target):
+    if path.is_symlink() and path.readlink() != target:
+        path.unlink()
+    if path.exists():
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.symlink_to(target)
+    return True
+
+
 def runner_env(args, work):
     env = dict(os.environ)
     resources = work / "resources"
-    target = resources / SOURCE
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.symlink_to(Path(meta(work)["duckdb"]))
+    link_to(resources / SOURCE, Path(meta(work)["duckdb"]))
     env["TEST_RESOURCES"] = str(resources)
     return env
 
@@ -2747,9 +2841,7 @@ def stage(args, work, root, created):
             path.symlink_to(dest)
             created.append(path)
     data = root / RESOURCES / SOURCE
-    if not data.exists():
-        data.parent.mkdir(parents=True, exist_ok=True)
-        data.symlink_to(Path(meta(work)["duckdb"]))
+    if link_to(data, Path(meta(work)["duckdb"])):
         created.append(data)
 
 
@@ -3054,15 +3146,20 @@ def install_files(args, work, root, manifest, rels):
     used = set()
     for rel in rels:
         entry = manifest_entry(converted[rel], placement.get(rel))
+        relaxed, applied = relaxed_set(manifest["files"].get(rel, {})), set()
         for part in entry.get("parts", []):
-            write_text(root / SQLLOGIC / part["path"], read_text(work / "placed" / part["path"]))
+            text = read_text(work / "placed" / part["path"])
+            if relaxed and part["dest"] != "pg":
+                text, done = relax_errors(text, relaxed, part["dest"] == "duck")
+                applied |= done
+            write_text(root / SQLLOGIC / part["path"], text)
+        if applied:
+            entry["relaxed"] = [{"sql": s, "error": e} for s, e in sorted(applied)]
         used.update(entry.get("data", []))
         manifest["files"][rel] = entry
     data = resources_of(args, root) / SOURCE
     if args.link_data:
-        if not data.exists():
-            data.parent.mkdir(parents=True, exist_ok=True)
-            data.symlink_to(duckdb)
+        link_to(data, duckdb)
     else:
         for name in sorted(data_sizes(duckdb, used | {"LICENSE"}) if used else ()):
             (data / name).parent.mkdir(parents=True, exist_ok=True)
@@ -3085,6 +3182,38 @@ def install(args):
     manifest["duckdb"] = args.duckdb_release
     save_json(path, manifest)
     print(f"{path}: {len(manifest['files'])} files")
+
+
+def relax(args):
+    work, root = args.work.resolve(), args.root.resolve()
+    path = manifest_path(args, root)
+    manifest = load_json(path)
+    targets = sorted(p["path"] for e in manifest["files"].values() for p in e.get("parts", []) if p["dest"] != "pg"
+                     and (not args.only or any(fnmatch.fnmatch(p["path"], g) for g in args.only)))
+    saved = {p: read_text(root / SQLLOGIC / p) for p in targets}
+    out = work / "relax" / "out"
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    cmd = [sys.executable, "-I", str(root / "scripts" / "ci" / "test.py"), "--build-dir", str(args.build_dir),
+           "--suite", "sqllogic", "--suite", "recovery", "--override", "--out", str(out)]
+    for p in targets:
+        cmd += ["--test", unit_of(p)]
+    if args.jobs:
+        cmd += ["--jobs", str(args.jobs)]
+    try:
+        for p, text in saved.items():
+            write_text(root / SQLLOGIC / p, split_skip(text)[1])
+        with open(work / "relax" / "test.log", "w") as log:
+            subprocess.run(cmd, cwd=root, stdout=log, stderr=subprocess.STDOUT)
+        ran = {p: read_text(root / SQLLOGIC / p) for p in targets}
+    finally:
+        for p, text in saved.items():
+            write_text(root / SQLLOGIC / p, text)
+    files = relax_files(manifest, root, ran)
+    save_json(path, manifest)
+    print(f"{path}: {files} files relaxed, {sum(len(e.get('relaxed', [])) for e in manifest['files'].values())} "
+          f"records in all")
 
 
 def run_import(args, work, duckdb, rels):
@@ -3264,7 +3393,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     commands = {"convert": convert_cmd, "reference": reference, "place": place, "install": install,
-                "import": import_cmd, "update": update, "check": check, "report": report}
+                "import": import_cmd, "update": update, "check": check, "relax": relax, "report": report}
     for name in commands:
         p = sub.add_parser(name)
         p.set_defaults(rels=None, only=[])
@@ -3278,7 +3407,7 @@ def main(argv):
                                 "under which they and their data go")
         if name in ("reference", "place", "import", "update"):
             engine_options(p, name == "reference")
-        if name in ("install", "import", "update", "report"):
+        if name in ("install", "import", "update", "relax", "report"):
             p.add_argument("--root", type=Path, required=True)
             p.add_argument("--resources", type=Path,
                            help="the checkout of serenedb-resources that holds the data files and the import's "
@@ -3286,16 +3415,16 @@ def main(argv):
         if name in ("install", "import", "update"):
             p.add_argument("--duckdb-release", default="2.0.1")
             p.add_argument("--link-data", action="store_true", help="link the data files instead of copying them")
-        if name in ("convert", "reference", "place", "install", "import", "check"):
+        if name in ("convert", "reference", "place", "install", "import", "check", "relax"):
             p.add_argument("--only", action="append", default=[],
-                           help="paths (globs) to take: source paths, or placed paths for check")
+                           help="paths (globs) to take: source paths, or placed paths for check and relax")
         if name == "reference":
             p.add_argument("--engine", choices=("pg", "duck"), required=True)
             p.add_argument("--changed", action="store_true", help="run only the files whose input changed")
         if name == "update":
             p.add_argument("--files", nargs="+", default=[], help="source paths to take")
             p.add_argument("--range", help="the upstream commit range whose changed files to take")
-        if name == "check":
+        if name in ("check", "relax"):
             p.add_argument("--build-dir", type=Path, required=True)
             p.add_argument("--jobs", type=int, default=0)
     args = parser.parse_args(argv)

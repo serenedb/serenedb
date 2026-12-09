@@ -208,6 +208,8 @@ scripts/convert_duckdb_tests.py report --work <scratch> --root .
 
 A dry run takes the steps of `import` one by one (`convert`, `reference --engine pg`, `reference --engine duck`, `place`, `install --root <scratch root> --link-data`), then `check --work <scratch> --build-dir <build>` runs the placed files on serened through `scripts/ci/test.py` (under `sg docker`, as any run of it) before they are in the tree, and `report` lists each failure with its class.
 
+serened answers with PostgreSQL's error messages where DuckDB's tests expect DuckDB's. `relax --work <scratch> --root . --build-dir <build> [--only <placed path glob>]` runs the placed files outside `any/pg/` on serened, skipped ones too, and relaxes each record that expects an error serened words otherwise, up to the file's first other failure: in `any/duck/` the record stays as it is for DuckDB (`onlyif duckdb`) and gets a copy for serened (`skipif duckdb`) that checks only that the statement fails; in `sdb/duck/` and `recovery/duckdb/` the record itself checks only that. Each relaxed serened record has the line `# DUCKDB_ERROR: <DuckDB's expected text>` right above it, so `grep -rn '^# DUCKDB_ERROR:' tests/sqllogic` lists them (#3110), and the import's record lists them per file (`relaxed`), so `install` relaxes them again and `update` keeps them.
+
 ## Reference PostgreSQL image
 
 Tests under `any/pg/` also run against real PostgreSQL (`test.py --suite postgres`,

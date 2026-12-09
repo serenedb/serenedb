@@ -132,25 +132,14 @@ using simd::U8x16;
 template<size_t N>
 using U8x16s = std::array<U8x16, N>;
 
-template<typename Unit, bool kHigh, size_t... I>
-IRS_FORCE_INLINE U8x16 Zip(U8x16 a, U8x16 b,
-                           std::index_sequence<I...>) noexcept {
-  using Units = simd::Vec<Unit, 16 / sizeof(Unit)>;
-  constexpr size_t kUnits = sizeof...(I);
-  constexpr size_t kFirst = size_t{kHigh} * (kUnits / 2);
-  return std::bit_cast<U8x16>(
-    __builtin_shufflevector(std::bit_cast<Units>(a), std::bit_cast<Units>(b),
-                            (kFirst + I / 2 + I % 2 * kUnits)...));
-}
-
 inline U8x16 EvenBytes(U8x16 a, U8x16 b) noexcept {
-  return __builtin_shufflevector(a, b, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20,
-                                 22, 24, 26, 28, 30);
+  return simd::Shuffle<0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28,
+                       30>(a, b);
 }
 
 inline U8x16 OddBytes(U8x16 a, U8x16 b) noexcept {
-  return __builtin_shufflevector(a, b, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21,
-                                 23, 25, 27, 29, 31);
+  return simd::Shuffle<1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29,
+                       31>(a, b);
 }
 
 template<size_t kStored>
@@ -213,15 +202,15 @@ IRS_FORCE_INLINE U8x16s<kStored> UnshuffledItems(const uint8_t* in, size_t n,
     return items;
   } else {
     constexpr size_t kHalf = kStored / 2;
-    using Unit = Bits<kHalf>;
+    using Units = simd::Vec<Bits<kHalf>, 16 / kHalf>;
     const auto low = UnshuffledItems<kHalf>(in, n, i);
     const auto high = UnshuffledItems<kHalf>(in + kHalf * n, n, i);
     U8x16s<kStored> items;
     for (size_t k = 0; k < kHalf; ++k) {
-      items[2 * k] = Zip<Unit, false>(low[k], high[k],
-                                      std::make_index_sequence<16 / kHalf>{});
-      items[2 * k + 1] = Zip<Unit, true>(
-        low[k], high[k], std::make_index_sequence<16 / kHalf>{});
+      const auto a = std::bit_cast<Units>(low[k]);
+      const auto b = std::bit_cast<Units>(high[k]);
+      items[2 * k] = std::bit_cast<U8x16>(simd::InterleaveLower(a, b));
+      items[2 * k + 1] = std::bit_cast<U8x16>(simd::InterleaveUpper(a, b));
     }
     return items;
   }
@@ -331,15 +320,15 @@ IRS_FORCE_INLINE Lanes<U> WidenLanes(const uint8_t* in) noexcept {
 
 IRS_FORCE_INLINE inline Lanes<uint32_t> PrefixSums(Lanes<uint32_t> x) noexcept {
   const Lanes<uint32_t> zero{};
-  x += __builtin_shufflevector(zero, x, 0, 8, 9, 10, 0, 12, 13, 14);
-  x += __builtin_shufflevector(zero, x, 0, 0, 8, 9, 0, 0, 12, 13);
-  return x + __builtin_shufflevector(zero, x, 0, 0, 0, 0, 11, 11, 11, 11);
+  x += simd::Shuffle<0, 8, 9, 10, 0, 12, 13, 14>(zero, x);
+  x += simd::Shuffle<0, 0, 8, 9, 0, 0, 12, 13>(zero, x);
+  return x + simd::Shuffle<0, 0, 0, 0, 11, 11, 11, 11>(zero, x);
 }
 
 IRS_FORCE_INLINE inline Lanes<uint64_t> PrefixSums(Lanes<uint64_t> x) noexcept {
   const Lanes<uint64_t> zero{};
-  x += __builtin_shufflevector(zero, x, 0, 4, 0, 6);
-  return x + __builtin_shufflevector(zero, x, 0, 0, 5, 5);
+  x += simd::Shuffle<0, 4, 0, 6>(zero, x);
+  return x + simd::Shuffle<0, 0, 5, 5>(zero, x);
 }
 
 template<typename S, typename U>
@@ -797,6 +786,14 @@ struct Extension {
 
 inline constexpr unsigned kMostExtendedBits = 32;
 
+IRS_FORCE_INLINE inline void StoreExtended(uint64_t* out, simd::U64x4 value,
+                                           int64_t below) noexcept {
+  const auto high =
+    std::bit_cast<simd::U64x4>(std::bit_cast<simd::I64x4>(value) < below);
+  simd::Store(out, simd::InterleaveLower(value, high));
+  simd::Store(out + 4, simd::InterleaveUpper(value, high));
+}
+
 template<unsigned W, unsigned J>
 IRS_FORCE_INLINE void UnpackExtendStep(const uint64_t* IRS_RESTRICT in,
                                        const Extension& extension,
@@ -811,13 +808,10 @@ IRS_FORCE_INLINE void UnpackExtendStep(const uint64_t* IRS_RESTRICT in,
     v |= simd::Load<simd::U64x4>(in + (kWord + 1) * kLanes<uint64_t>)
          << (kWordBits - kShift);
   }
-  const auto packed = Opaque(__builtin_shufflevector(v, v, 0, 2, 1, 3)) & kMask;
-  const auto value = packed * (extension.scale & 0xFFFFFFFF) + extension.base;
-  const auto high = std::bit_cast<simd::U64x4>(
-    std::bit_cast<simd::I64x4>(value) < extension.below);
-  auto* to = out + 2 * J * kLanes<uint64_t>;
-  simd::Store(to, __builtin_shufflevector(value, high, 0, 4, 2, 6));
-  simd::Store(to + 4, __builtin_shufflevector(value, high, 1, 5, 3, 7));
+  const auto packed = Opaque(simd::Shuffle<0, 2, 1, 3>(v)) & kMask;
+  StoreExtended(out + 2 * J * kLanes<uint64_t>,
+                packed * (extension.scale & 0xFFFFFFFF) + extension.base,
+                extension.below);
 }
 
 template<unsigned W>

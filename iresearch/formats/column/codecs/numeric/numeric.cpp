@@ -1413,45 +1413,39 @@ IRS_FORCE_INLINE V ScaleOffset(V offset, uint64_t scale) noexcept {
   }
 }
 
-template<typename W, OffsetScale kScale>
-IRS_FORCE_INLINE void ExtendQuad(const uint64_t* offsets, uint64_t base,
-                                 uint64_t scale, W* out) noexcept {
-  const auto loaded = simd::Load<simd::U64x4>(offsets);
-  const auto value =
-    ScaleOffset<kScale>(
-      Opaque(__builtin_shufflevector(loaded, loaded, 0, 2, 1, 3)), scale) +
-    base;
-  simd::U64x4 high{};
-  if constexpr (std::is_signed_v<decltype(W{}.upper)>) {
-    high = std::bit_cast<simd::U64x4>(std::bit_cast<simd::I64x4>(value) < 0);
-  }
-  simd::Store(out, __builtin_shufflevector(value, high, 0, 4, 2, 6));
-  simd::Store(out + 2, __builtin_shufflevector(value, high, 1, 5, 3, 7));
+template<OffsetScale kScale>
+IRS_FORCE_INLINE void ExtendQuad(const uint64_t* offsets,
+                                 const Extension& extension,
+                                 uint64_t* out) noexcept {
+  const auto spread =
+    Opaque(simd::Shuffle<0, 2, 1, 3>(simd::Load<simd::U64x4>(offsets)));
+  StoreExtended(out,
+                ScaleOffset<kScale>(spread, extension.scale) + extension.base,
+                extension.below);
 }
 
-template<typename W, OffsetScale kScale>
+template<OffsetScale kScale>
 void ExtendOffsets(const uint64_t* IRS_RESTRICT offsets, uint64_t count,
-                   uint64_t base, uint64_t scale,
-                   W* IRS_RESTRICT out) noexcept {
+                   Extension extension, uint64_t* IRS_RESTRICT out) noexcept {
   constexpr uint64_t kQuad = 4;
   constexpr uint64_t kStride = 4 * kQuad;
   uint64_t i = 0;
   for (; i + kStride <= count; i += kStride) {
     for (uint64_t j = 0; j < kStride; j += kQuad) {
-      ExtendQuad<W, kScale>(offsets + i + j, base, scale, out + i + j);
+      ExtendQuad<kScale>(offsets + i + j, extension, out + 2 * (i + j));
     }
   }
   for (; i + kQuad <= count; i += kQuad) {
-    ExtendQuad<W, kScale>(offsets + i, base, scale, out + i);
+    ExtendQuad<kScale>(offsets + i, extension, out + 2 * i);
   }
   if (i == count) {
     return;
   }
   std::array<uint64_t, kQuad> tail{};
-  std::array<W, kQuad> extended;
+  std::array<uint64_t, 2 * kQuad> extended{};
   std::memcpy(tail.data(), offsets + i, (count - i) * sizeof(uint64_t));
-  ExtendQuad<W, kScale>(tail.data(), base, scale, extended.data());
-  std::memcpy(out + i, extended.data(), (count - i) * sizeof(W));
+  ExtendQuad<kScale>(tail.data(), extension, extended.data());
+  std::memcpy(out + 2 * i, extended.data(), (count - i) * 2 * sizeof(uint64_t));
 }
 
 template<typename W, typename R>
@@ -1583,21 +1577,22 @@ class WideReader {
       }
       return;
     }
+    const Extension extension{
+      .base = _header.base_low,
+      .scale = std::max<uint64_t>(_low.Scale(), 1),
+      .below = std::is_signed_v<decltype(W{}.upper)>
+                 ? 0
+                 : std::numeric_limits<int64_t>::min(),
+    };
+    auto* words = reinterpret_cast<uint64_t*>(out);
     for (uint64_t done = 0; done < count;) {
       auto piece = count - done;
-      if constexpr (requires(uint64_t* words) {
-                      _low.ExtendDirect(row, count, Extension{}, words);
+      if constexpr (requires(uint64_t* to) {
+                      _low.ExtendDirect(row, count, extension, to);
                     }) {
         if (_scale != OffsetScale::Wide) {
-          constexpr int64_t kBelow = std::is_signed_v<decltype(W{}.upper)>
-                                       ? 0
-                                       : std::numeric_limits<int64_t>::min();
-          if (const auto n =
-                _low.ExtendDirect(row + done, piece,
-                                  {.base = _header.base_low,
-                                   .scale = std::max<uint64_t>(_low.Scale(), 1),
-                                   .below = kBelow},
-                                  reinterpret_cast<uint64_t*>(out + done))) {
+          if (const auto n = _low.ExtendDirect(row + done, piece, extension,
+                                               words + 2 * done)) {
             done += n;
             continue;
           }
@@ -1608,8 +1603,8 @@ class WideReader {
       _low.template Read<false>(row + done, piece, _lows.data());
       Resolve<EnumAxis<OffsetScale>>(
         _scale, [&]<OffsetScale kScale>() IRS_FORCE_INLINE {
-          ExtendOffsets<W, kScale>(_lows.data(), piece, _header.base_low,
-                                   _low.Scale(), out + done);
+          ExtendOffsets<kScale>(_lows.data(), piece, extension,
+                                words + 2 * done);
         });
       done += piece;
     }

@@ -149,6 +149,7 @@ class [[nodiscard]] ScopedOutput final {
   ScopedOutput(ColumnScanState& state, ColumnOutput output,
                bool emptiness = false) noexcept
     : _state{state}, _saved{state.spec} {
+    SDB_ASSERT(!emptiness || output == ColumnOutput::OctetLength);
     state.spec.output = output;
     state.spec.emptiness = emptiness;
   }

@@ -207,6 +207,35 @@ class ChainGroups {
   ScratchVector<uint64_t> _offsets;
 };
 
+class RunCursor {
+ public:
+  template<typename Frames>
+  IRS_FORCE_INLINE uint64_t Start(Frames& s, ChainGroups& groups,
+                                  const FrameMeta& m, uint32_t f,
+                                  uint32_t from) {
+    if (from == m.first_entry) {
+      return m.comp_off;
+    }
+    const auto group_start =
+      m.first_entry + (from - m.first_entry) / kChainRestart * kChainRestart;
+    if (_frame == f && _entry >= group_start && _entry <= from) {
+      return _off + s.length_reader.Sum(_entry, from);
+    }
+    return groups.EntryOffset(s.length_reader, m, f, from);
+  }
+
+  IRS_FORCE_INLINE void End(uint32_t f, uint32_t to, uint64_t off) noexcept {
+    _frame = f;
+    _entry = to;
+    _off = off;
+  }
+
+ private:
+  uint32_t _frame = kNoFrame;
+  uint32_t _entry = 0;
+  uint64_t _off = 0;
+};
+
 struct EntryScan {
   template<typename Frames>
   explicit EntryScan(const Frames& s) : entry_decoded(s.header.entry_count, 0) {
@@ -254,6 +283,7 @@ struct EntryScan {
   }
 
   ChainGroups groups;
+  RunCursor runs;
   std::vector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
   std::string probe;
@@ -311,6 +341,8 @@ EntryRanges Normalize(EntryRanges ranges);
 
 EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b);
 
+bool HoldsString(const duckdb::Value& value) noexcept;
+
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept;
 
@@ -332,17 +364,16 @@ inline char* Reserve(duckdb::ArenaAllocator& arena, uint64_t bytes) {
 template<typename Keep>
 class PrefixSlices {
  public:
-  PrefixSlices(OutputArgs args, bool ascii, uint64_t& want, Keep keep) noexcept
+  PrefixSlices(OutputArgs args, bool ascii, uint64_t want, Keep keep) noexcept
     : _args{args},
       _ascii{ascii},
       _end{uint64_t{args.skip} + args.take},
       _bound{ascii ? _end : 4 * _end},
-      _want{want},
-      _keep{std::move(keep)} {
-    _want = std::clamp(_want, _end, _bound);
-  }
+      _want{std::clamp(want, _end, _bound)},
+      _keep{std::move(keep)} {}
 
   uint64_t Bound() const noexcept { return _bound; }
+  uint64_t Want() const noexcept { return _want; }
 
   template<typename Decode>
   IRS_FORCE_INLINE uint64_t Entry(uint32_t e, std::string_view& value,
@@ -403,7 +434,7 @@ class PrefixSlices {
   bool _ascii;
   uint64_t _end;
   uint64_t _bound;
-  uint64_t& _want;
+  uint64_t _want;
   Keep _keep;
 };
 

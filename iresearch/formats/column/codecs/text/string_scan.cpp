@@ -54,24 +54,24 @@ duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
 
 std::string LengthsKey(const ReadContext::CacheSlot& slot,
                        ColumnOutput output) {
-  return SegmentCacheKey<DecodedArray>(slot.file_id, slot.file_offset, "#",
-                                       std::to_underlying(output));
+  return SegmentCacheKey<DecodedDictionary>(slot.file_id, slot.file_offset, "#",
+                                            std::to_underlying(output));
 }
 
 std::string SlicesKey(const ReadContext::CacheSlot& slot, OutputArgs args) {
-  return SegmentCacheKey<DecodedArray>(slot.file_id, slot.file_offset, "#slice",
-                                       args.skip, ":", args.take);
+  return SegmentCacheKey<DecodedDictionary>(slot.file_id, slot.file_offset,
+                                            "#slice", args.skip, ":", args.take);
 }
 
 std::string OffsetsKey(const ReadContext::CacheSlot& slot) {
-  return SegmentCacheKey<DecodedArray>(slot.file_id, slot.file_offset,
-                                       "#offsets");
+  return SegmentCacheKey<DecodedDictionary>(slot.file_id, slot.file_offset,
+                                            "#offsets");
 }
 
 duckdb::buffer_ptr<duckdb::DictionaryEntry> CachedEntryArray(
   const ReadContext::CacheSlot& slot, const std::string& key) {
-  const auto hit = slot.cache->Get<DecodedArray>(key);
-  return hit ? hit->Array() : nullptr;
+  const auto hit = slot.cache->Get<DecodedDictionary>(key);
+  return hit ? hit->Dictionary() : nullptr;
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
@@ -147,15 +147,16 @@ EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b) {
   return out;
 }
 
+bool HoldsString(const duckdb::Value& value) noexcept {
+  const auto type = value.type().id();
+  return type == duckdb::LogicalTypeId::VARCHAR ||
+         type == duckdb::LogicalTypeId::BLOB;
+}
+
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept {
   const auto& value = constant.GetValue();
-  const auto type = value.type().id();
-  if (type != duckdb::LogicalTypeId::VARCHAR &&
-      type != duckdb::LogicalTypeId::BLOB) {
-    return nullptr;
-  }
-  return &value;
+  return HoldsString(value) ? &value : nullptr;
 }
 
 uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,

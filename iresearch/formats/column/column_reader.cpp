@@ -80,6 +80,11 @@ bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
            : file.IsResident(offset, size);
 }
 
+uint64_t PrefixRowBytes(uint64_t bytes, uint64_t rows) noexcept {
+  return std::max<uint64_t>(
+    1, (bytes << kPrefixRowBits) / std::max<uint64_t>(1, rows));
+}
+
 struct GatherBands {
   uint32_t flat;
   uint32_t native;
@@ -355,9 +360,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   if (s->prefix_row_bytes == 0) {
     first_bytes = BytesToRead(*file, block, *s);
     if (first_bytes != first.byte_size) {
-      s->prefix_row_bytes =
-        std::max<uint64_t>(1, (first_bytes << kPrefixRowBits) /
-                                std::max<uint64_t>(1, first.tuple_count));
+      s->prefix_row_bytes = PrefixRowBytes(first_bytes, first.tuple_count);
     }
   }
   const bool sequential = block != 0 && s->opened_block + 1 == block;
@@ -441,6 +444,23 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     file->Hint(ahead);
   }
   s->advised_end = b;
+}
+
+void ColumnReader::ReadPrefix(size_t block, ScanState& s) const noexcept {
+  const auto* file = s.ctx->File();
+  if (s.prefix_row_bytes == 0 || s.ctx->RandomAccess() || file == nullptr) {
+    return;
+  }
+  const auto& m = _segments[block];
+  const auto bytes = BytesToRead(*file, block, s);
+  if (bytes == 0 || bytes == m.byte_size) {
+    return;
+  }
+  s.prefix_row_bytes =
+    std::max(s.prefix_row_bytes, PrefixRowBytes(bytes, m.tuple_count));
+  if (!BytesInMemory(*file, m.file_offset + bytes - 1, 1)) {
+    file->Prefetch(m.file_offset, bytes);
+  }
 }
 
 uint64_t ColumnReader::BytesToRead(const duckdb::InputFile& file, size_t block,
@@ -538,6 +558,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   s.opened_block = s.window.block;
   s.st.scan_state = segment.function.init_scan(segment, s.st.spec);
   s.st.internal_index = 0;
+  ReadPrefix(s.window.block, s);
 }
 
 void ColumnReader::BeginScanVector(ScanState& s) const {
@@ -1123,7 +1144,9 @@ duckdb::idx_t ColumnReader::FilterBlock(
     ResetAllValid(result, span);
     approved = FilterScanned(
       s, span, sel, approved, filter_state, result,
-      within_segment && !duckdb::StringStats::CanContainUnicode(seg.stats));
+      within_segment &&
+        seg.stats.GetStatsType() == duckdb::StatisticsType::STRING_STATS &&
+        !duckdb::StringStats::CanContainUnicode(seg.stats));
   }
   return approved;
 }
@@ -1134,41 +1157,17 @@ duckdb::idx_t ColumnReader::FilterScanned(
   duckdb::Vector& result, bool ascii) const {
   const auto& cmp = s.length_filter;
   const auto output = s.st.spec.output;
-  if (cmp.output != ColumnOutput::Invalid &&
-      (output == ColumnOutput::RowsOnly || output == cmp.output ||
-       (IsLength(output) && cmp.emptiness))) {
+  if (cmp.ReadsLengths(output)) {
     const bool into_result = IsLength(output);
-    const codecs::ScopedOutput as{s.st, into_result ? output : cmp.output,
-                                  !into_result && cmp.emptiness};
-    auto& scratch = codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
-    bool compact = false;
-    if (sel_count < span) {
-      ResetAllValid(scratch, sel_count);
-      compact = SelectNative(s, sel, sel_count, span, scratch, 0,
-                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-    }
-    auto& lengths = compact || !into_result ? scratch : result;
-    if (!compact) {
+    auto& lengths = into_result
+                      ? result
+                      : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
+    {
+      const codecs::ScopedOutput as{s.st, into_result ? output : cmp.output,
+                                    !into_result && cmp.emptiness};
       ColumnReader::ScanCount(s, lengths, span, 0);
     }
-    const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
-    const auto& validity = duckdb::FlatVector::Validity(lengths);
-    if (compact && into_result) {
-      auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
-      for (duckdb::idx_t i = 0; i < sel_count; ++i) {
-        out[sel.get_index(i)] = data[i];
-      }
-    }
-    duckdb::idx_t kept = 0;
-    cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
-      for (duckdb::idx_t i = 0; i < sel_count; ++i) {
-        const auto row = sel.get_index(i);
-        const auto at = compact ? i : row;
-        sel.set_index(kept, row);
-        kept += validity.RowIsValid(at) && pass(data[at]);
-      }
-    });
-    return kept;
+    return cmp.Keep(sel, sel_count, lengths);
   }
   auto& values = codecs::ValuesFor(s.st, _type, result);
   {

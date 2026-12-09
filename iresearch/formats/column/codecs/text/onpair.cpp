@@ -159,26 +159,14 @@ struct Scan : EntryScan {
     const auto tokens = TokenFrame(m, table.Bits());
     const auto* stream =
       reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
-    const auto group_start =
-      m.first_entry + (from - m.first_entry) / kChainRestart * kChainRestart;
-    uint64_t token = 0;
-    if (from == m.first_entry) {
-      token = tokens.comp_off;
-    } else if (walked_frame == f && walked_entry >= group_start &&
-               walked_entry <= from) {
-      token = walked_token + s.length_reader.Sum(walked_entry, from);
-    } else {
-      token = groups.EntryOffset(s.length_reader, tokens, f, from);
-    }
+    auto token = runs.Start(s, groups, tokens, f, from);
     for (auto e = from; e < to; ++e) {
       const uint64_t count = s.length_reader.At(e);
       CheckTokens(token, count, tokens.comp_len);
       visit(e, stream, token, count);
       token += count;
     }
-    walked_frame = f;
-    walked_entry = to;
-    walked_token = token;
+    runs.End(f, to, token);
   }
 
   template<typename Frames>
@@ -255,9 +243,6 @@ struct Scan : EntryScan {
   }
 
   Table table;
-  uint32_t walked_frame = kNoFrame;
-  uint32_t walked_entry = 0;
-  uint64_t walked_token = 0;
 };
 
 struct Fetch {
@@ -450,16 +435,13 @@ const uint8_t* Table::LeadCounts() {
   const auto words = _bytes.size() / sizeof(uint64_t);
   std::vector<uint8_t> marks(words + sizeof(uint64_t), 0);
   for (size_t w = 0; w < words; ++w) {
-    uint64_t word;
-    std::memcpy(&word, bytes + w * sizeof(word), sizeof(word));
-    marks[w] = LeadByteFlags(word);
+    marks[w] = LeadByteFlags(duckdb::Load<uint64_t>(bytes + w * sizeof(uint64_t)));
   }
   _leads.resize(_count);
   for (uint32_t code = 0; code < _count; ++code) {
     const auto token = _tokens[code];
     const auto at = token & 0xFFFFFF;
-    uint64_t bits;
-    std::memcpy(&bits, marks.data() + at / 8, sizeof(bits));
+    const auto bits = duckdb::Load<uint64_t>(marks.data() + at / 8);
     _leads[code] = static_cast<uint8_t>(
       std::popcount((bits >> (at % 8)) & ((uint64_t{1} << (token >> 24)) - 1)));
   }

@@ -269,6 +269,27 @@ struct LengthComparison {
                        IRS_FORCE_INLINE { return Op::Operation(v, c); });
       });
   }
+
+  bool ReadsLengths(ColumnOutput scanned) const noexcept {
+    return output != ColumnOutput::Invalid &&
+           (scanned == ColumnOutput::RowsOnly || scanned == output ||
+            (IsLength(scanned) && emptiness));
+  }
+
+  duckdb::idx_t Keep(duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
+                     const duckdb::Vector& lengths) const {
+    const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
+    const auto& validity = duckdb::FlatVector::Validity(lengths);
+    duckdb::idx_t kept = 0;
+    Resolve([&](auto pass) IRS_FORCE_INLINE {
+      for (duckdb::idx_t i = 0; i < sel_count; ++i) {
+        const auto row = sel.get_index(i);
+        sel.set_index(kept, row);
+        kept += validity.RowIsValid(row) && pass(data[row]);
+      }
+    });
+    return kept;
+  }
 };
 
 LengthComparison LengthComparisonOf(const duckdb::Expression& expr);
@@ -289,15 +310,13 @@ inline ScanReads ReadsOf(ColumnOutput output,
   if (!filter) {
     return IsLength(output) ? lengths(output) : ScanReads::Values;
   }
-  if (filter->output == ColumnOutput::Invalid) {
+  if (!filter->ReadsLengths(output)) {
     return ScanReads::Values;
   }
   if (output == ColumnOutput::RowsOnly) {
     return filter->emptiness ? ScanReads::Emptiness : lengths(filter->output);
   }
-  return IsLength(output) && (filter->emptiness || output == filter->output)
-           ? lengths(output)
-           : ScanReads::Values;
+  return lengths(output);
 }
 
 }  // namespace irs

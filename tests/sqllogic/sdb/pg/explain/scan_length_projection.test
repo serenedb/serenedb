@@ -767,3 +767,32 @@ FROM slk_bytea;
 ----
 chars	bytes	decoded
 19990	19990	19990
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE b <> '\x'::BYTEA;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE length(b) > 0;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE b > '\xabab'::BYTEA;
+----
+QUERY PLAN
+
+
+query
+SELECT (SELECT count(*) FROM slk_bytea WHERE b <> '\x'::BYTEA) AS nonempty,
+       (SELECT count(*) FROM slk_bytea WHERE length(b) > 0) AS by_length,
+       (SELECT count(*) FROM slk_bytea WHERE b || '\x'::BYTEA <> '\x'::BYTEA) AS nonempty_decoded,
+       (SELECT count(*) FROM slk_bytea WHERE b > '\xabab'::BYTEA) AS above,
+       (SELECT count(*) FROM slk_bytea WHERE b || '\x'::BYTEA > '\xabab'::BYTEA) AS above_decoded;
+----
+nonempty	by_length	nonempty_decoded	above	above_decoded
+4444	4444	4444	3332	3332

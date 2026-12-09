@@ -450,6 +450,7 @@ class ColumnReader {
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
+  void ReadPrefix(size_t block, ScanState& s) const noexcept;
   uint64_t BytesToRead(const duckdb::InputFile& file, size_t block,
                        const ScanState& s) const noexcept;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;

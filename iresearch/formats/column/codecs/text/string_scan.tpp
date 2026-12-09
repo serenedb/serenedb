@@ -64,19 +64,21 @@ struct EntryFrames {
   static constexpr bool kDedup = S == Shape::Dictionary;
   static constexpr uint32_t kFirstEntry = kDedup ? 1 : 0;
 
-  EntryFrames(const ColumnSegment& segment, duckdb::BufferHandle handle_p)
-    : handle{std::move(handle_p)},
+  EntryFrames(const ColumnSegment& segment_p, duckdb::BufferHandle handle_p)
+    : segment{&segment_p},
+      handle{std::move(handle_p)},
       base{handle.GetDataMutable()},
-      header{SegmentHeader(base, segment, S, Leaf::kCodec)},
-      type{segment.type},
-      length_reader{base + header.off_lengths, header.length_width} {}
+      header{SegmentHeader(base, segment_p, S, Leaf::kCodec)},
+      type{segment_p.type},
+      length_reader{base + header.off_lengths, header.length_width},
+      prefix_reader{base + header.off_lcps, header.lcp_width} {}
 
-  void Open(const ColumnSegment& segment) {
-    if (leaf) {
-      return;
+  Leaf& Open() {
+    if (!leaf) {
+      LoadFrames();
+      leaf.emplace(*segment, *this);
     }
-    LoadFrames();
-    leaf.emplace(segment, *this);
+    return *leaf;
   }
 
   void Allocate() {
@@ -103,10 +105,10 @@ struct EntryFrames {
   template<typename Visit>
   void Empties(uint32_t first, uint32_t end, Visit&& visit) {
     if constexpr (Leaf::kPrefixedEntries) {
-      PackedReader prefixes{base + header.off_lcps, header.lcp_width};
       length_reader.ForEach(
         first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-          visit(static_cast<uint32_t>(e), len == 0 && prefixes.At(e) == 0);
+          visit(static_cast<uint32_t>(e),
+                len == 0 && prefix_reader.At(e) == 0);
         });
     } else {
       length_reader.ForEach(
@@ -154,17 +156,17 @@ struct EntryFrames {
     return static_cast<uint32_t>(it - frames.begin()) - 1;
   }
 
-  uint32_t FrameNear(uint32_t entry) noexcept {
-    const auto f = near_frame;
-    if (f < frames.size() && frames[f].first_entry <= entry) {
-      if (entry < FrameEnd(f)) {
-        return f;
+  void LocateFrame(uint32_t e, uint32_t& f) const noexcept {
+    if (f != kNoFrame && e >= frames[f].first_entry) {
+      if (e < FrameEnd(f)) {
+        return;
       }
-      if (f + 1 < frames.size() && entry < FrameEnd(f + 1)) {
-        return near_frame = f + 1;
+      if (f + 1 < frames.size() && e < FrameEnd(f + 1)) {
+        ++f;
+        return;
       }
     }
-    return near_frame = FrameOf(entry);
+    f = FrameOf(e);
   }
 
   template<typename Visit>
@@ -173,10 +175,12 @@ struct EntryFrames {
     if (first >= end) {
       return;
     }
-    for (auto f = FrameNear(first); first < end; ++f) {
+    LocateFrame(first, run_frame);
+    for (auto f = run_frame; first < end; ++f) {
       const auto to = std::min(end, FrameEnd(f));
       visit(f, frames[f], first, to);
       first = to;
+      run_frame = f;
     }
   }
 
@@ -222,12 +226,6 @@ struct EntryFrames {
   }
 
   char* FrameOut(uint32_t f) noexcept { return heap + frame_off[f]; }
-
-  void LocateFrame(uint32_t e, uint32_t& f) const noexcept {
-    if (f == kNoFrame || e < frames[f].first_entry || e >= FrameEnd(f)) {
-      f = FrameOf(e);
-    }
-  }
 
   void EnsureEntry(uint32_t e, uint32_t& f, bool sparse) {
     LocateFrame(e, f);
@@ -302,9 +300,7 @@ struct EntryFrames {
     for (idx_t i = 0; i < count;) {
       const auto e = static_cast<uint32_t>(entry_at(i));
       SDB_ASSERT(f == kNoFrame || e >= frames[f].first_entry);
-      if (f == kNoFrame || e >= FrameEnd(f)) {
-        f = FrameOf(e);
-      }
+      LocateFrame(e, f);
       const auto first = frames[f].first_entry;
       const auto end = FrameEnd(f);
       auto last = e;
@@ -370,11 +366,13 @@ struct EntryFrames {
   }
 
   HeapReference heap_reference;
+  const ColumnSegment* segment;
   duckdb::BufferHandle handle;
   data_ptr_t base;
   Header header;
   duckdb::LogicalType type;
   PackedReader length_reader;
+  PackedReader prefix_reader;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
@@ -383,7 +381,7 @@ struct EntryFrames {
   std::vector<uint8_t> decoded;
   size_t decoded_count = 0;
   uint32_t sparse_frame = kNoFrame;
-  uint32_t near_frame = 0;
+  uint32_t run_frame = kNoFrame;
   std::optional<Leaf> leaf;
 };
 
@@ -491,13 +489,13 @@ void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
   if constexpr (Scan::kShape == Shape::Plain) {
-    if (state.spec.emptiness &&
-        state.spec.output == ColumnOutput::OctetLength) {
-      scan.ScanEmpties(result,
-                       scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR
-                         ? 0
-                         : result_offset,
-                       state.GetPositionInSegment(), scan_count);
+    if (state.spec.emptiness) {
+      scan.template Lengths<ColumnOutput::OctetLength, true>(
+        state.GetPositionInSegment(), scan_count,
+        duckdb::FlatVector::GetDataMutable<int64_t>(result) +
+          (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR
+             ? 0
+             : result_offset));
       return;
     }
   }
@@ -519,14 +517,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  if constexpr (Scan::kShape == Shape::Plain) {
-    if (state.spec.emptiness &&
-        state.spec.output == ColumnOutput::OctetLength) {
-      scan.SelectEmpties(result, result_offset, state.GetPositionInSegment(),
-                         sel, sel_count);
-      return;
-    }
-  }
+  SDB_ASSERT(!state.spec.emptiness);
   Resolve(ForSegment(state.spec.output, scan.ascii),
           [&]<ColumnOutput O>() IRS_FORCE_INLINE {
             scan.template Select<kScanned<O>>(

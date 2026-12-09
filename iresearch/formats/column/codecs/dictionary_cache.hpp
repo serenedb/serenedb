@@ -61,27 +61,6 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
   std::string_view _heap;
 };
 
-class DecodedArray final : public duckdb::ObjectCacheEntry {
- public:
-  static std::string ObjectType() { return "col-array"; }
-
-  DecodedArray(duckdb::buffer_ptr<duckdb::DictionaryEntry> array,
-               uint64_t bytes) noexcept
-    : _array{std::move(array)}, _bytes{bytes} {}
-
-  std::string GetObjectType() final { return ObjectType(); }
-
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
-
-  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Array() const noexcept {
-    return _array;
-  }
-
- private:
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> _array;
-  uint64_t _bytes;
-};
-
 class DecodedFrame final : public duckdb::ObjectCacheEntry {
  public:
   static std::string ObjectType() { return "col-frame"; }

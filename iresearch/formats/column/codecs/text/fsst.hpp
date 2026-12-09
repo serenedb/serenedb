@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <duckdb/common/helper.hpp>
 #include <duckdb/common/swar.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <memory>
@@ -159,8 +160,7 @@ struct Fsst8 {
                                      Code&& code, Literal&& literal) noexcept {
     size_t i = 0;
     while (i + duckdb::SwarWord::SIZE <= size) {
-      uint64_t block;
-      std::memcpy(&block, in + i, sizeof(block));
+      const auto block = duckdb::Load<uint64_t>(in + i);
       const auto escapes = duckdb::SwarWord::ZeroBytes(~block);
       if (escapes == 0) [[likely]] {
         for (size_t k = 0; k < duckdb::SwarWord::SIZE; ++k) {

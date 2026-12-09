@@ -191,13 +191,12 @@ struct Fsst12 {
   IRS_FORCE_INLINE static bool Codes(const unsigned char* in, size_t size,
                                      Code&& code) noexcept {
     size_t i = 0;
-    uint32_t block = 0;
-    for (; i + sizeof(block) <= size; i += 3) {
-      std::memcpy(&block, in + i, sizeof(block));
+    for (; i + sizeof(uint32_t) <= size; i += 3) {
+      const auto block = duckdb::Load<uint32_t>(in + i);
       code(block & 4095);
       code(block >> 12 & 4095);
     }
-    block = 0;
+    uint32_t block = 0;
     switch (size - i) {
       case 0:
         return true;
@@ -356,10 +355,10 @@ uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
 }
 
 template<typename Impl, typename Visit>
-void ChainSizes(const fsst::Decoder<Impl>& fsst, const char* in,
-                PackedReader& lengths, PackedReader& lcps, uint32_t first,
-                uint32_t end, uint64_t enc_off, uint64_t enc_end,
-                uint64_t prev_len, Visit&& visit) {
+uint64_t ChainSizes(const fsst::Decoder<Impl>& fsst, const char* in,
+                    PackedReader& lengths, PackedReader& lcps, uint32_t first,
+                    uint32_t end, uint64_t enc_off, uint64_t enc_end,
+                    uint64_t prev_len, Visit&& visit) {
   for (auto e = first; e < end; ++e) {
     const uint64_t lcp = lcps.At(e);
     const uint64_t enc = lengths.At(e);
@@ -368,6 +367,7 @@ void ChainSizes(const fsst::Decoder<Impl>& fsst, const char* in,
     visit(e, prev_len);
     enc_off += enc;
   }
+  return enc_off;
 }
 
 class LeadBits {
@@ -1019,11 +1019,13 @@ struct Scan {
     s.ForEachFrame(
       first, end,
       [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        const bool head = from == m.first_entry;
-        ChainSizes(
-          decoder, s.Data(), s.length_reader, lcps, from, to,
-          head ? m.comp_off : groups.EntryOffset(s.length_reader, m, f, from),
-          CompEnd(m), head ? 0 : std::numeric_limits<uint64_t>::max(), visit);
+        runs.End(f, to,
+                 ChainSizes(decoder, s.Data(), s.length_reader, lcps, from, to,
+                            runs.Start(s, groups, m, f, from), CompEnd(m),
+                            from == m.first_entry
+                              ? 0
+                              : std::numeric_limits<uint64_t>::max(),
+                            visit));
       });
   }
 
@@ -1076,6 +1078,7 @@ struct Scan {
   LeadBits bits;
   PackedReader lcps{nullptr, 0};
   ChainGroups groups;
+  RunCursor runs;
   std::vector<uint8_t> group_decoded;
   std::vector<uint16_t> group_rows;
   std::vector<ChainEnd> prefixes;

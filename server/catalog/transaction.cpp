@@ -693,6 +693,7 @@ void Transactions::CommitStorage(
   if (range.end != 0) {
     _log->Write(range, *record);
     _log->Sync(range.end);
+    SDB_PARK_ONCE_ON_FAILURE("pause_storage_commit_before_publish");
   }
   Publish(commit, false, false);
   AfterCommit();

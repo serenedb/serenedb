@@ -205,15 +205,6 @@ TEST(HbaParse, IncludeFiles) {
   error.clear();
   Parse("include loop.conf\n", main, error);
   EXPECT_TRUE(error.ends_with("maximum nesting depth exceeded")) << error;
-  std::ofstream{dir / "open.conf"} << "host all all 0.0.0.0/0 trust\n";
-  std::filesystem::permissions(dir / "open.conf",
-                               std::filesystem::perms::others_write,
-                               std::filesystem::perm_options::add);
-  error.clear();
-  Parse("include open.conf\n", main, error);
-  EXPECT_EQ(error, absl::StrCat("line 1: file \"", (dir / "open.conf").string(),
-                                "\" is owned by a user other than the server's "
-                                "user and root, or every user can write it"));
 }
 
 TEST(HbaParse, CaseSensitiveConnTypeAndMethod) {

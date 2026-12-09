@@ -25,8 +25,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
@@ -59,17 +57,6 @@ constinit const re2::LazyRE2 kQuoted = {
 
 duckdb::FileSystem& Fs() {
   return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
-}
-
-constexpr std::string_view kUntrusted =
-  "is owned by a user other than the server's user and root, or every user "
-  "can write it";
-
-bool Trusted(const std::string& path) {
-  struct stat status{};
-  return ::stat(path.c_str(), &status) != 0 ||
-         ((status.st_mode & S_IWOTH) == 0 &&
-          (status.st_uid == ::geteuid() || status.st_uid == 0));
 }
 
 std::string_view StripCr(std::string_view line) {
@@ -202,9 +189,6 @@ class Tokenizer {
                  "\"");
         return true;
       }
-      if (!Trusted(path)) {
-        return Fail(line, absl::StrCat("file \"", path, "\" ", kUntrusted));
-      }
       text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
     } catch (const std::exception& e) {
       return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
@@ -330,9 +314,6 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
   try {
     if (!Fs().FileExists(path)) {
       return {};
-    }
-    if (!Trusted(path)) {
-      return absl::StrCat(what, " config file '", path, "' ", kUntrusted);
     }
     text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
   } catch (const std::exception& e) {

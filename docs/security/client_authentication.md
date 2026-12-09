@@ -185,7 +185,6 @@ A TCP listener with `proxy_protocol` needs `proxy_from`, and `proxy_from` needs 
 ## Notes
 
 - A misconfigured ruleset or map file is rejected as a whole (`SET hba` or `SET sdb_ident` fails and the previous one stays active) — the server never ends up between two configurations.
-- At start and on `pg_reload_conf()`, the rules file (`pg_hba.conf` in the server directory, or the file `--hba_config` names), the map file (`pg_ident.conf`, or the file `--ident_config` names) and every file they include are read only when the server's own user or root owns them and not every user can write them; otherwise the server logs an error and keeps the rules or maps it has.
 - IPv4-mapped IPv6 rules (`::ffff:a.b.c.d/128`) match the corresponding IPv4 clients, as in PostgreSQL.
 - `inet_client_addr()`, `inet_client_port()`, `inet_server_addr()` and `inet_server_port()` return the addresses and ports of the current connection, and `NULL` on a unix socket.
 

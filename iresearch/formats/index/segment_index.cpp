@@ -184,10 +184,11 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
 #ifndef IRESEARCH_NO_VECTOR
   auto& entries = footer.hnsw;
   _frame_sizes.Adopt(std::move(footer.frame_sizes));
+  const auto alloc = Allocator();
   _hnsw = containers::Fixed<HnswIndex>{
     _arena, entries.size(), std::piecewise_construct, [&](size_t i) {
       return std::forward_as_tuple(std::move(entries[i].meta), entries[i].id,
-                                   hnsw, *_file, Allocator());
+                                   hnsw, *_file, alloc);
     }};
   _hnsw_by_field.reserve(_hnsw.size());
   for (size_t i = 0; i != _hnsw.size(); ++i) {

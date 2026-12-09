@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: If the build side is wide, and the probe side is skinny, the children of the hash join should flip
 

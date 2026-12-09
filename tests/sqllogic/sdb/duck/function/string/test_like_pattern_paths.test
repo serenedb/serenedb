@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: LIKE, ILIKE and their ESCAPE forms agree whether the pattern is constant, the same on every row of a chunk, or different per row
 

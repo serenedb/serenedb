@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Casts between timestamp units propagate zonemap stats for row group pruning
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test switching between merge joins/IE joins/nested loop joins based on settings
 

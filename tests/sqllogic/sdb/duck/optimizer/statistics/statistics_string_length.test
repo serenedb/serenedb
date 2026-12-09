@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Statistics propagation for the length function based on string length statistics
 

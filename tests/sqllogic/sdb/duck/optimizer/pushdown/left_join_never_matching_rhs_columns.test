@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A left join that never matches pads the columns its right side outputs, whichever columns of a table those are
 

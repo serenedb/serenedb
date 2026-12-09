@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: register_external_resource / deregister_external_resource — registry writes into the instance manager
 

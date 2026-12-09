@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Nesting that alternatives used to re-parse at every level parses in linear time
 

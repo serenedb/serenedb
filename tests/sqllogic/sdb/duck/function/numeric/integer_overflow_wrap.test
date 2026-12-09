@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: integer_overflow = 'wrap' makes integer +, -, * and unary minus wrap around
 

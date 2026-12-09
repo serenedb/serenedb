@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test that tables referenced by a trigger body are protected from DROP
 

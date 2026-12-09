@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Row groups are pruned for LIKE, LIKE ... ESCAPE and GLOB patterns that stay LIKE, by the literal prefix and the shortest match
 

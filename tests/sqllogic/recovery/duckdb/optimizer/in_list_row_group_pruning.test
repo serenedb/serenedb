@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Prune row groups for NOT IN when the IN-list covers the whole zonemap range
 

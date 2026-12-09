@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 query rowsort
 select struct_pack(*COLUMNS(*))::VARIANT::JSON from test_all_types();

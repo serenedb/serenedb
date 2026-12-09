@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Fixed-size array extracts use child statistics for row-group pruning
 

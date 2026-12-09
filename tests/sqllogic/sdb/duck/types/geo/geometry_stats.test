@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # Stats are not preserved when serialized in the stats() function, so this doesnt work
 statement ok

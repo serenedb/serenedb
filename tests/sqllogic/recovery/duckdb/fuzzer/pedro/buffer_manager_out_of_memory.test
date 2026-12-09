@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue #5984 (32): Buffer manager out-of-memory issue
 

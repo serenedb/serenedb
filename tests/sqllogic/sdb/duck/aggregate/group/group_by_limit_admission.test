@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: a GROUP BY or DISTINCT under a LIMIT, or under an ORDER BY of its groups with a LIMIT, aggregates only the groups it can return, completely
 

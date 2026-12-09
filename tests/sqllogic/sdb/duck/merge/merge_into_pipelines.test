@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test that MERGE INTO actions are expanded into the query plan
 

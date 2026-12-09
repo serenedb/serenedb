@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: abs() propagates the range of its input's statistics, or drops itself where it changes no value
 

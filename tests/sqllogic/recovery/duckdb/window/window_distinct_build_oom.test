@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue #27591: a DISTINCT window aggregate fails cleanly instead of livelocking when the tree build runs out of memory
 

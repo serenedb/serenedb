@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Top N dynamic filter must still arm after a NULL boundary value
 

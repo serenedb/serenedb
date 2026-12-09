@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Optimizer-generated constant_or_null() must not duplicate the value argument
 

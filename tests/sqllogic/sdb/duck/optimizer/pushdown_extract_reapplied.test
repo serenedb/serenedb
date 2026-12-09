@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A pushdown-extract column must not be narrowed a second time by a later pruner run
 

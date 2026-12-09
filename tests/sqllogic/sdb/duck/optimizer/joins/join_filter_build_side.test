@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Prefer filtered build sides when they can drive join filter pushdown
 

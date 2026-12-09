@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A rule matching the children of a node in any order matches concatenations of 64 and 65 operands
 

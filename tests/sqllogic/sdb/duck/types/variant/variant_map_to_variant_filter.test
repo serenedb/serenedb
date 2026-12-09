@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: MAP(VARCHAR, VARIANT) -> VARIANT must read the selected rows under a filter
 

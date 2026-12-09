@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: EXECUTE returns the result types the prepared statement declared, also when the parameter values bind narrower types
 

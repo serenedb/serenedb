@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Use row-group statistics for direct column comparisons
 

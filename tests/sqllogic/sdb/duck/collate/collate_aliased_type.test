@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A collation applied to a column of an aliased VARCHAR type keeps the type
 

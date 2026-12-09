@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Hash aggregates whose threads grow their partitions several times while sinking: fixed-width and string keys, aggregates with destructors, and partitions scanned twice
 

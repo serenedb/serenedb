@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test filter propagation in IS NULL/IS NOT NULL operands
 

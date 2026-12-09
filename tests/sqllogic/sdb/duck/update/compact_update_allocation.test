@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Compact UpdateInfo allocation - memory footprint and correctness
 

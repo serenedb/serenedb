@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Map value extracts use value-field statistics for row-group pruning
 

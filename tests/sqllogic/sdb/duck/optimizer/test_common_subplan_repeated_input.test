@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A shared subplan that reads one input more than once keeps each read's columns apart
 

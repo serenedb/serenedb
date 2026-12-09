@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Data-dependent optimizations are retained while prepared plans are rebound
 

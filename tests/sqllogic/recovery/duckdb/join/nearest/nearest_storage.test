@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: NEAREST BY - serialization requires v2.0.0 storage
 

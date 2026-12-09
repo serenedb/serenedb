@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Edit distances of long strings stop at the query deadline and respect the memory limit
 

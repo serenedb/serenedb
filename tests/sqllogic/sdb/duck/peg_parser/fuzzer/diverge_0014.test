@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: RESET LOCAL is implemented, and rejected outside a transaction block
 

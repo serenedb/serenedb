@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Subplans whose children differ only in projection maps must not be merged
 

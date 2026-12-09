@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: AFTER UPDATE transition tables see every row of an UPDATE that updates in place the rows keeping their indexed values
 

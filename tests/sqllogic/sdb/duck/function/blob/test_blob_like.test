@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: LIKE, NOT LIKE and their ESCAPE forms on BLOB operands match bytes
 

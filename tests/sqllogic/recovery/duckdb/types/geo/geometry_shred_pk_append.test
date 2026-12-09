@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Append into a re-shredded rowgroup through the index append path
 

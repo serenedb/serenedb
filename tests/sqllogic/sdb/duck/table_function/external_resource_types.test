@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: register_external_resource_type + duckdb_external_resource_types (append-only registry)
 

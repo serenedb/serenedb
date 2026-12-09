@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Every node is rewritten by the rules for its expression class, its expression type and its function, side by side with other kinds of nodes and in every operator
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 statement ok
 CREATE MACRO struct_cast_data() AS TABLE (

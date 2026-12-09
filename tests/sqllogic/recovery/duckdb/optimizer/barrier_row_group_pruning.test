@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Filters wrapped in an optimizer barrier are still used for row group pruning
 

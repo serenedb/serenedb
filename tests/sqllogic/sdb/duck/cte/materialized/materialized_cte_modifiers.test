@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: TopN should still work with materialized CTE (internal issue 2569)
 

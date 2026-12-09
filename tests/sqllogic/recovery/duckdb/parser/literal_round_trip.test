@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Literal atoms keep their source text through parsing, views, macros and storage
 

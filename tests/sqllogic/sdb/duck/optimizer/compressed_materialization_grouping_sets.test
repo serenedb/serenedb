@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Compressed materialization with grouping sets
 

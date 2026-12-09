@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A narrowing cast must not be peeled off a comparison during pushdown
 

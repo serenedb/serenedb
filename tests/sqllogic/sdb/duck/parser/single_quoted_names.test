@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Single-quoted names accepted by the legacy parser remain compatible with the PEG parser
 

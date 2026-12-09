@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test that starts_with/^@/prefix filters are pushed down as range filters
 

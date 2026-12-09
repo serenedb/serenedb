@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: INSTR prefix comparisons use string statistics for row-group pruning
 

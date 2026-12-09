@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Lambdas over one-element lists and lambdas that capture dictionary vectors
 

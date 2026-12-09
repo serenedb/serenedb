@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: ANY join conditions that fold to a constant are pruned
 

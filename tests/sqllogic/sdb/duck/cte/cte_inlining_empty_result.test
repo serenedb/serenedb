@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test inlining a CTE whose definition was reduced to an empty result
 

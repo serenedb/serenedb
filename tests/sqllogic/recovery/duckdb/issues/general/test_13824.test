@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: min() and max() should use default collation
 

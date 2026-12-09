@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test that EXPLAIN and EXPLAIN ANALYZE do not expose the internals of a secure view
 

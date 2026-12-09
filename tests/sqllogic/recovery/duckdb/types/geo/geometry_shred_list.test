@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 statement ok
 SET geometry_minimum_shredding_size = 0;

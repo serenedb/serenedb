@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test As-Of join NLJ rewrite for non-comparison predicates
 

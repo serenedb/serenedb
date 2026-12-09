@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Ensure ORDER BY ... NULLS FIRST LIMIT uses TopN path
 

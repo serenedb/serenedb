@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # Requires cross-product but 'force_no_cross_product' is enabled
 statement error Query requires a cross-product, but 'force_no_cross_product'

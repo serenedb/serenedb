@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A string-to-struct cast whose child is a shredded VARIANT must not flip the child's vector type
 

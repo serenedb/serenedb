@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: TZ <-> plain timestamp casts must not propagate zonemap stats; TZ <-> TZ casts still prune
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Parallel correlated recursive workers publish private output without binding a shared append state
 

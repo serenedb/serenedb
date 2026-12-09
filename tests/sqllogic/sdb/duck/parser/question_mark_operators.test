@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: After an expression, where ? can be no parameter, ? and an operator are one operator, and ?| is one before an expression; elsewhere ? stays a parameter
 

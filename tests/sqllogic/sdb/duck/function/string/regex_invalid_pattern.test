@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A pattern that fails to compile raises invalid regular expression, constant or per row
 

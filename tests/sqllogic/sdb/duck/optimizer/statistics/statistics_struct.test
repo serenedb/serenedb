@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Statistics propagation test with structs
 

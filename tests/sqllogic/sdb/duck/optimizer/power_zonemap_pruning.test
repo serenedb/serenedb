@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Power expressions use numeric statistics for row-group pruning
 

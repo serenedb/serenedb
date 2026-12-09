@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue 19575 - [1.4.1] Interesting error with like expression on some character. (Invalid unicode)
 

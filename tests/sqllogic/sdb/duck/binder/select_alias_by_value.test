@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A SELECT alias referenced by a later expression of the same list reads the computed value
 

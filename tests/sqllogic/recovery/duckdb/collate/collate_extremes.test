@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: least/greatest, list_min/list_max, arg_min/arg_max, min/max(x, n) and ANY/ALL honor collations
 

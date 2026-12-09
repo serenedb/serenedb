@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test EXPORT_STATE for arg_min/arg_max - states are nullable on two levels
 

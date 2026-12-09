@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: duckdb_external_resources(discover := true) surfaces a misconfigured list callback instead of dropping it
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A bound type written back out as a TypeExpression (CastExpression's LogicalType constructor) binds to the same type
 

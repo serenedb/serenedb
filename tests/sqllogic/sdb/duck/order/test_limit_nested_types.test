@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Non-constant LIMIT and OFFSET over nested types
 

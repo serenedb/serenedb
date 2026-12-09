@@ -187,6 +187,8 @@ class HitBatcher {
   uint64_t _group_rg_end = 0;
   uint64_t _rg_cache_begin = 1;
   uint64_t _rg_cache_end = 0;
+  uint64_t _prefetched_begin = 1;
+  uint64_t _prefetched_end = 0;
 
   // Codec scans may zero-copy the output (e.g. FixedSizeScan SetData's the
   // vector straight at the pinned block), so every batch goes through

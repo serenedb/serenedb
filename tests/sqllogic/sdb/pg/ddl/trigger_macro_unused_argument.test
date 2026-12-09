@@ -1,0 +1,109 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE tmu_${__DATABASE__};
+
+
+statement ok
+CREATE MACRO tmu_${__DATABASE__}.public.tmu_helper() AS 1;
+
+
+statement ok
+CREATE MACRO tmu_ignore(x) AS 42;
+
+
+statement ok
+CREATE MACRO tmu_keep(x) AS x;
+
+
+statement ok
+SET enable_macro_dependencies = false;
+
+
+statement ok
+CREATE MACRO tmu_callee() AS tmu_ignore(tmu_${__DATABASE__}.public.tmu_helper());
+
+
+statement ok
+CREATE MACRO tmu_callee_keep() AS tmu_keep(tmu_${__DATABASE__}.public.tmu_helper());
+
+
+statement ok
+CREATE MACRO tmu_unused() AS 1;
+
+
+statement ok
+CREATE MACRO tmu_callee_here() AS tmu_ignore(tmu_unused());
+
+
+statement ok
+RESET enable_macro_dependencies;
+
+
+statement ok
+CREATE TABLE tmu_t (i INT);
+
+
+statement ok
+CREATE TABLE tmu_log (i INT);
+
+
+statement ok
+CREATE TRIGGER tmu_tr AFTER INSERT ON tmu_t FOR EACH STATEMENT INSERT INTO tmu_log VALUES (tmu_callee());
+
+
+statement error
+CREATE TRIGGER tmu_tr_keep AFTER INSERT ON tmu_t FOR EACH STATEMENT INSERT INTO tmu_log VALUES (tmu_callee_keep());
+----
+db error: ERROR: Trigger "tmu_tr_keep" cannot reference "tmu_helper" from a different catalog ("tmu_<slt:ignore>")
+
+
+statement ok
+CREATE TRIGGER tmu_tr_here AFTER INSERT ON tmu_t FOR EACH STATEMENT INSERT INTO tmu_log VALUES (tmu_callee_here());
+
+
+statement ok
+CREATE VIEW tmu_v AS SELECT tmu_callee_here() AS a;
+
+
+statement ok
+DROP MACRO tmu_unused;
+
+
+statement ok
+INSERT INTO tmu_t VALUES (1);
+
+
+query
+SELECT i, count(*) AS n FROM tmu_log GROUP BY i;
+----
+i	n
+42	2
+
+
+query
+SELECT a FROM tmu_v;
+----
+a
+42
+
+
+statement ok
+DROP VIEW tmu_v;
+
+
+statement error
+DROP MACRO tmu_callee_here;
+----
+db error: ERROR: cannot drop function tmu_callee_here() because other objects depend on it
+DETAIL: trigger tmu_tr_here on table tmu_t depends on function tmu_callee_here()
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE tmu_t;
+
+
+statement ok
+DROP DATABASE tmu_${__DATABASE__};

@@ -1182,7 +1182,6 @@ TEST_F(ColCodecPathsTest, TextCodecsReadEveryShape) {
   static constexpr duckdb::CompressionType kCodecs[] = {
     COMPRESSION_DICT_LZ4,           COMPRESSION_LZ4,
     COMPRESSION_DICT_ZSTD,          COMPRESSION_ZSTD,
-    COMPRESSION_DICT_ZXC,           COMPRESSION_ZXC,
     COMPRESSION_DICT_FSST,          COMPRESSION_FSST,
     COMPRESSION_COL_DICT_FSST_PLUS, COMPRESSION_COL_FSST_PLUS,
     COMPRESSION_COL_DICT_ONPAIR,    COMPRESSION_COL_ONPAIR,
@@ -1232,9 +1231,9 @@ TEST_F(ColCodecPathsTest, TextCodecsReadEveryShape) {
     irs::codecs::text::kLazyFilterEntries + 907;
   constexpr uint32_t kLargeGroup = 8 * STANDARD_VECTOR_SIZE;
   for (const auto codec :
-       {COMPRESSION_DICT_LZ4, COMPRESSION_DICT_ZSTD, COMPRESSION_DICT_ZXC,
-        COMPRESSION_DICT_FSST, COMPRESSION_COL_DICT_FSST_PLUS,
-        COMPRESSION_COL_DICT_ONPAIR, COMPRESSION_COL_DICT_FSST12}) {
+       {COMPRESSION_DICT_LZ4, COMPRESSION_DICT_ZSTD, COMPRESSION_DICT_FSST,
+        COMPRESSION_COL_DICT_FSST_PLUS, COMPRESSION_COL_DICT_ONPAIR,
+        COMPRESSION_COL_DICT_FSST12}) {
     Check({absl::StrCat(duckdb::CompressionTypeToString(codec),
                         " half of a large dictionary filtered row by row"),
            LogicalType::VARCHAR, codec, All,

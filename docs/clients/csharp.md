@@ -1,10 +1,11 @@
 ---
-title: "C#"
+title: "C# with Npgsql"
+sidebar_label: "C#"
 sidebar_position: 5
 split: page
 ---
 
-# C#
+# C# with Npgsql
 
 SereneDB works with [Npgsql](https://www.npgsql.org/), the open-source .NET data provider for PostgreSQL.
 

@@ -7693,6 +7693,38 @@ TEST_F(ColumnReaderTest, VectorColumnForcedUncompressed) {
   }
 }
 
+TEST_F(ColumnReaderTest, AnEmptyValidityBlockReadsItsRowsAsValid) {
+  irs::ColumnMeta meta;
+  meta.id = 7;
+  meta.type = duckdb::LogicalType::BIGINT;
+  const duckdb::LogicalType validity{duckdb::LogicalTypeId::VALIDITY};
+  for (const uint64_t rows : {uint64_t{0}, uint64_t{10}}) {
+    meta.validity.push_back(irs::ColumnBlockMeta{
+      .statistics = duckdb::BaseStatistics::CreateEmpty(validity),
+      .tuple_count = rows,
+      .codec =
+        irs::codecs::GetCodec(COMPRESSION_EMPTY, duckdb::PhysicalType::BIT),
+    });
+  }
+
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer serializer{stream};
+  serializer.Begin();
+  irs::SerializeColumnMeta(serializer, meta);
+  serializer.End();
+
+  stream.Rewind();
+  duckdb::BinaryDeserializer deserializer{stream};
+  deserializer.Set<duckdb::DatabaseInstance&>(Db());
+  deserializer.Begin();
+  const auto read = irs::DeserializeColumnMeta(deserializer);
+  deserializer.End();
+  ASSERT_EQ(read.validity.size(), 2);
+  EXPECT_FALSE(read.validity[0].statistics.CanHaveNoNull());
+  EXPECT_FALSE(read.validity[1].statistics.CanHaveNull());
+  EXPECT_TRUE(read.validity[1].statistics.CanHaveNoNull());
+}
+
 TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
   for (const auto type : {duckdb::CompressionType{200}, COMPRESSION_AUTO,
                           COMPRESSION_DICTIONARY}) {
@@ -8106,7 +8138,7 @@ TEST_F(ColumnReaderTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
         std::pair<uint64_t, uint64_t>{kRows - 1, kRows - 1}}) {
     SCOPED_TRACE(absl::StrCat("rows ", first, "..", last));
     std::vector<duckdb::FileRange> ranges;
-    col.CollectBlocks(first, last, ranges);
+    const auto end = col.CollectBlocks(first, last, ranges);
     std::vector<size_t> read;
     for (size_t b = 0; b != blocks.size(); ++b) {
       const auto begin = col.DataBlockFirstRow(b);
@@ -8115,6 +8147,8 @@ TEST_F(ColumnReaderTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
       }
     }
     ASSERT_FALSE(read.empty());
+    EXPECT_EQ(end, col.DataBlockFirstRow(read.back()) +
+                     blocks[read.back()].tuple_count);
     size_t tables = 0;
     for (const auto b : read) {
       const auto& block = blocks[b];

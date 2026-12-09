@@ -100,50 +100,22 @@ n	lo	hi
 
 
 query
-EXPLAIN SELECT count(*), min(k), max(k) FROM ssp WHERE k > 20500;
+EXPLAIN (FORMAT compact) SELECT count(*), min(k), max(k) FROM ssp WHERE k > 20500;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ "+"(18432, #0),                       │
-│ COALESCE(least(21569, #1), 21569),    │
-│ COALESCE(greatest(40000, #2), 40000)  │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ UNGROUPED_AGGREGATE ─────────────────╮
-│ Aggregates: count_star(), min(#0),    │
-│             max(#0)                   │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Table: ssp                            │
-│ Projections: k                        │
-│ Column Filter: k > 20500              │
-│ ~8,000 rows                           │
-╰───────────────────────────────────────╯
+PROJECTION (est=1) Projections: "\\"+\\"(18432, #0), COALESCE(least(21569, #1), 21569), COALESCE(greatest(40000, #2), 40000)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
+    IRESEARCH_SCAN (est=8000) Table: ssp; Projections: k; Column Filter: (k > 20500)
 
 
 query
-EXPLAIN SELECT id, k FROM ssp ORDER BY id, k LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id, k FROM ssp ORDER BY id, k LIMIT 5;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: rowid                        │
-│ ~5 rows                           │
-╰─────────────────┬─────────────────╯
-                  ├──────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ─╮
-│ Top: 5                            │  │ Index: ssp       │
-│ Order By: id ASC                  │  │ Projections: k   │
-│ ~5 rows                           │  │ ~5 rows          │
-╰─────────────────┬─────────────────╯  ╰──────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: ssp                        │
-│ Projections: id, rowid            │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (id < ?) │
-│ ~40,000 rows                      │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=5) Key: rowid
+  TOP_N (est=5) Top: 5; Order By: id ASC
+    IRESEARCH_SCAN (est=40000) Table: ssp; Projections: id, rowid; Column Filter: optional: Dynamic Filter (id < ?)
+  IRESEARCH_SCAN (est=5) Index: ssp; Projections: k
 
 
 query
@@ -436,27 +408,12 @@ n	lo	hi
 
 
 query
-EXPLAIN SELECT count(*), min(k), max(k) FROM ssd WHERE k >= 1000;
+EXPLAIN (FORMAT compact) SELECT count(*), min(k), max(k) FROM ssd WHERE k >= 1000;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ "+"(6144, #0),                        │
-│ COALESCE(least(2048, #1), 2048),      │
-│ COALESCE(greatest(10239, #2), 10239)  │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ UNGROUPED_AGGREGATE ─────────────────╮
-│ Aggregates: count_star(), min(#0),    │
-│             max(#0)                   │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Table: ssd                            │
-│ Projections: k                        │
-│ Column Filter: k >= 1000              │
-│ ~1,638 rows                           │
-╰───────────────────────────────────────╯
+PROJECTION (est=1) Projections: "\\"+\\"(6144, #0), COALESCE(least(2048, #1), 2048), COALESCE(greatest(10239, #2), 10239)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
+    IRESEARCH_SCAN (est=1638) Table: ssd; Projections: k; Column Filter: (k >= 1000)
 
 
 query

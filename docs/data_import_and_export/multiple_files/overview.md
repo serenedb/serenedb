@@ -1,5 +1,6 @@
 ---
-title: Overview
+title: Reading Multiple Files
+sidebar_label: Overview
 sidebar_position: 1
 split: headings
 ---

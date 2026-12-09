@@ -24,6 +24,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <duckdb/common/fault_points.hpp>
+#include <new>
 
 namespace irs::codecs::text {
 namespace {
@@ -38,6 +40,7 @@ void SegmentBuffer::Grow(size_t need) {
   absl::Cleanup release = [&] {
     _buffers->FreeReservedMemory(capacity - _capacity);
   };
+  SDB_IF_FAILURE("irs::SegmentBufferCannotAllocate") { throw std::bad_alloc{}; }
   auto data = std::make_unique_for_overwrite<char[]>(capacity);
   std::move(release).Cancel();
   if (_size != 0) {

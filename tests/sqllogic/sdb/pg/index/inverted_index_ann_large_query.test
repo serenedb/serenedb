@@ -9,18 +9,11 @@ statement ok
 CREATE INDEX ialq_idx ON ialq USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none'));
 
 query
-EXPLAIN SELECT pk FROM ialq_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM ialq_idx
   ORDER BY emb <-> list_transform(range(100000), lambda x: 11::FLOAT)::FLOAT[100000] LIMIT 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: ialq_idx                        │
-│ Lookup: search                         │
-│ Score: l2_distance(emb, FLOAT[100000]) │
-│ Top: 1                                 │
-│ Projections: pk                        │
-│ ~3 rows                                │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: ialq_idx; Lookup: search; Score: l2_distance(emb, FLOAT[100000]); Top: 1; Projections: pk
 
 query
 SELECT pk FROM ialq_idx

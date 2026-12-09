@@ -337,9 +337,8 @@ TEST_F(ColCompressionFunctionTest,
   };
   for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
     for (const auto named :
-         {COMPRESSION_ZSTD, COMPRESSION_ZXC, COMPRESSION_COL_FSST12,
-          COMPRESSION_COL_FSST_PLUS, COMPRESSION_COL_ONPAIR,
-          COMPRESSION_DICT_ZSTD, COMPRESSION_DICT_ZXC,
+         {COMPRESSION_ZSTD, COMPRESSION_COL_FSST12, COMPRESSION_COL_FSST_PLUS,
+          COMPRESSION_COL_ONPAIR, COMPRESSION_DICT_ZSTD,
           COMPRESSION_COL_DICT_FSST12, COMPRESSION_COL_DICT_FSST_PLUS,
           COMPRESSION_COL_DICT_ONPAIR}) {
       const auto& codec = *irs::codecs::GetCodec(named, type.InternalType());
@@ -559,7 +558,7 @@ TEST_F(ColCompressionFunctionTest,
 }
 
 TEST_F(ColCompressionFunctionTest,
-       PlainZstdAndZxcContestedOnMoreThanASegmentCutTheirTrialAndReadBack) {
+       PlainZstdContestedOnMoreThanASegmentCutsItsTrialAndReadsBack) {
   const duckdb::LogicalType type = duckdb::LogicalType::VARCHAR;
   constexpr uint64_t kDistinct = 40000;
   std::vector<duckdb::Value> values;
@@ -576,23 +575,21 @@ TEST_F(ColCompressionFunctionTest,
   irs::codecs::CodecSet disabled;
   disabled.set(std::to_underlying(COMPRESSION_DICT_FSST));
   disabled.set(std::to_underlying(COMPRESSION_DICT_LZ4));
-  for (const auto named : {COMPRESSION_ZSTD, COMPRESSION_ZXC}) {
-    SCOPED_TRACE(duckdb::CompressionTypeToString(named));
-    const auto& codec = *irs::codecs::GetCodec(named, type.InternalType());
-    const auto& fn = codec.compression.front();
-    FlushedBlocks blocks{type};
-    Checkpoint(type, rows, {}, disabled, true, blocks,
-               [&](ColumnDataCheckpointData& data) {
-                 EXPECT_LT(fn.analyze(data, irs::codecs::kNoScore),
-                           irs::codecs::kNoScore);
-                 EXPECT_TRUE(fn.compress(codec, data));
-               });
-    ASSERT_GT(blocks.Blocks().size(), 1);
-    for (const auto& block : blocks.Blocks()) {
-      EXPECT_EQ(block.codec->type, named);
-    }
-    ASSERT_NO_FATAL_FAILURE(ExpectReadBack(blocks, rows));
+  const auto named = COMPRESSION_ZSTD;
+  const auto& codec = *irs::codecs::GetCodec(named, type.InternalType());
+  const auto& fn = codec.compression.front();
+  FlushedBlocks blocks{type};
+  Checkpoint(type, rows, {}, disabled, true, blocks,
+             [&](ColumnDataCheckpointData& data) {
+               EXPECT_LT(fn.analyze(data, irs::codecs::kNoScore),
+                         irs::codecs::kNoScore);
+               EXPECT_TRUE(fn.compress(codec, data));
+             });
+  ASSERT_GT(blocks.Blocks().size(), 1);
+  for (const auto& block : blocks.Blocks()) {
+    EXPECT_EQ(block.codec->type, named);
   }
+  ASSERT_NO_FATAL_FAILURE(ExpectReadBack(blocks, rows));
 }
 
 TEST_F(ColCompressionFunctionTest,
@@ -831,6 +828,43 @@ TEST_F(ColCompressionFunctionTest,
   FillValidity(2 * kBlockRows, [](uint64_t i) { return i < kBlockRows; });
   EXPECT_EQ(Blocks(type, COMPRESSION_UNCOMPRESSED, irs::WriteTier::Flush),
             (std::vector{COMPRESSION_EMPTY, COMPRESSION_CONSTANT}));
+}
+
+TEST_F(ColCompressionFunctionTest,
+       AValidityBlockStoredEmptySaysItsRowsAreValid) {
+  constexpr uint64_t kBlockRows = irs::codecs::kBlockSize /
+                                  duckdb::ValidityMask::STANDARD_MASK_SIZE *
+                                  STANDARD_VECTOR_SIZE;
+  const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
+  const auto empty_blocks = [&](duckdb::CompressionType method) {
+    duckdb::MemoryStream out;
+    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    uint64_t empty = 0;
+    const auto flush = [&](const irs::codecs::Codec& codec,
+                           duckdb::BaseStatistics stats, uint64_t,
+                           std::string_view, std::string_view) {
+      if (codec.type != COMPRESSION_EMPTY) {
+        return;
+      }
+      ++empty;
+      EXPECT_FALSE(stats.CanHaveNull());
+      EXPECT_TRUE(stats.CanHaveNoNull());
+    };
+    ColumnDataCheckpointData data{
+      .type = type,
+      .ctx = &ctx,
+      .flush = flush,
+      .params = {.tier = irs::WriteTier::Flush},
+      .tuning = _tuning,
+      .rows = {_chunks, _values->size()},
+    };
+    irs::codecs::Compress(method, data);
+    return empty;
+  };
+  FillValidity(kManyRows, [](uint64_t) { return true; });
+  EXPECT_EQ(empty_blocks(COMPRESSION_AUTO), 1);
+  FillValidity(2 * kBlockRows, [](uint64_t i) { return i != kBlockRows + 5; });
+  EXPECT_EQ(empty_blocks(COMPRESSION_UNCOMPRESSED), 1);
 }
 
 TEST_F(ColCompressionFunctionTest,

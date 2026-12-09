@@ -28,6 +28,7 @@
 
 #include <bitset>
 #include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <duckdb/catalog/permissions.hpp>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/sql_identifier.hpp>
@@ -57,14 +58,17 @@ namespace sdb::search {
 namespace {
 
 [[noreturn]] void ThrowDuplicate(duckdb::ClientContext& context,
+                                 const duckdb::RoleAccess& role,
+                                 const catalog::SearchTableEntry& table,
                                  const KeySpec& spec, std::string_view key) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
-                  ERR_MSG("duplicate key value violates unique constraint \"",
-                          spec.constraint, "\""),
-                  ERR_DETAIL("Key ",
-                             connector::ConstraintKeyText(
-                               context, key, spec.names, spec.types),
-                             " already exists."));
+  const auto text =
+    connector::ConstraintKeyText(context, role, table, spec, key);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
+    ERR_MSG("duplicate key value violates unique constraint \"",
+            spec.constraint, "\""),
+    ERR_DETAIL(text ? absl::StrCat("Key ", *text, " already exists.")
+                    : std::string{}));
 }
 
 [[noreturn]] void ThrowProposedTwice() {
@@ -76,14 +80,15 @@ namespace {
 }
 
 [[noreturn]] void ThrowNotUnique(duckdb::ClientContext& context,
+                                 const catalog::SearchTableEntry& table,
                                  const KeySpec& spec, std::string_view key) {
+  const auto text = connector::ConstraintKeyText(context, duckdb::Role(context),
+                                                 table, spec, key);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
     ERR_MSG("could not create unique index \"", spec.constraint, "\""),
-    ERR_DETAIL(
-      "Key ",
-      connector::ConstraintKeyText(context, key, spec.names, spec.types),
-      " is duplicated."));
+    ERR_DETAIL(text ? absl::StrCat("Key ", *text, " is duplicated.")
+                    : std::string{"Duplicate keys exist."}));
 }
 
 void AddChanged(StoreWrites& w, Tick snapshot,
@@ -95,35 +100,58 @@ void AddChanged(StoreWrites& w, Tick snapshot,
 }
 
 [[noreturn]] void ThrowMissingReference(duckdb::ClientContext& context,
+                                        const duckdb::RoleAccess& role,
                                         const catalog::SearchTableEntry& table,
+                                        const catalog::SearchTableEntry* parent,
                                         const KeySpec& spec,
                                         std::string_view key) {
+  const auto text =
+    connector::ConstraintKeyText(context, role, table, spec, key);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
     ERR_MSG("insert or update on table \"", table.name.GetIdentifierName(),
             "\" violates foreign key constraint \"", spec.constraint, "\""),
     ERR_DETAIL(
-      "Key ",
-      connector::ConstraintKeyText(context, key, spec.names, spec.types),
-      " is not present in table \"", spec.referenced.GetIdentifierName(),
-      "\"."));
+      "Key ", text ? absl::StrCat(*text, " ") : std::string{},
+      "is not present in ",
+      !parent || duckdb::Check<duckdb::AclMode::See>(context, role, *parent)
+        ? absl::StrCat("table \"", spec.referenced.GetIdentifierName(), "\"")
+        : std::string{"another table"},
+      "."));
 }
 
 [[noreturn]] void ThrowStillReferenced(duckdb::ClientContext& context,
+                                       const duckdb::RoleAccess& role,
                                        const catalog::SearchTableEntry& table,
                                        const KeySpec& unique,
                                        const ReferencingKey& referencing,
                                        std::string_view key) {
+  const auto text =
+    connector::ConstraintKeyText(context, role, table, unique, key);
+  const auto key_text = text ? absl::StrCat(*text, " ") : std::string{};
+  if (!duckdb::Check<duckdb::AclMode::See>(context, role, *referencing.table)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
+      ERR_MSG("update or delete on table \"", table.name.GetIdentifierName(),
+              "\" violates a foreign key constraint of another table"),
+      ERR_DETAIL("Key ", key_text, "is still referenced from another table."));
+  }
   const auto& child = referencing.table->name.GetIdentifierName();
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
     ERR_MSG("update or delete on table \"", table.name.GetIdentifierName(),
             "\" violates foreign key constraint \"",
             referencing.spec->constraint, "\" on table \"", child, "\""),
-    ERR_DETAIL(
-      "Key ",
-      connector::ConstraintKeyText(context, key, unique.names, unique.types),
-      " is still referenced from table \"", child, "\"."));
+    ERR_DETAIL("Key ", key_text, "is still referenced from table \"", child,
+               "\"."));
+}
+
+const duckdb::RoleAccess& WriterAccess(duckdb::ClientContext& context,
+                                       std::optional<duckdb::idx_t> writer) {
+  if (!writer || *writer == context.security.current_role_id) {
+    return duckdb::Role(context);
+  }
+  return duckdb::Role(context, *writer);
 }
 
 bool HasUniqueKeys(const StoreWrites& w) noexcept {
@@ -483,6 +511,16 @@ bool ReadsPatchedColumn(const catalog::InvertedIndexConfig& config,
   });
 }
 
+void CheckPatchedColumns(const StoreWrites& w) {
+  if (const auto config = w.store->Config();
+      config &&
+      absl::c_any_of(w.changes.patches, [&](const SegmentPatch& patch) {
+        return ReadsPatchedColumn(*config, patch);
+      })) {
+    ThrowConcurrentUpdate();
+  }
+}
+
 }  // namespace
 
 void Writes::FollowVersion(const Store& store, uint64_t before) {
@@ -662,13 +700,13 @@ void Writes::RewriteOwn(
   }
 }
 
-void Writes::TakeIndexedPatches(
+void Writes::TakePatches(
   duckdb::ClientContext& context, Store& store,
+  absl::FunctionRef<bool(const SegmentPatch&)> take,
   absl::FunctionRef<void(const StoreVersion&, size_t, const irs::DocumentMask&)>
     feed) {
   auto* w = FindStoreWrites(store.GetId());
-  const auto config = store.Config();
-  if (!w || !config) {
+  if (!w) {
     return;
   }
   const auto& pin = EnsurePin(context, *w);
@@ -678,7 +716,7 @@ void Writes::TakeIndexedPatches(
     auto& patches = w->changes.patches;
     const auto kept =
       absl::c_stable_partition(patches, [&](const SegmentPatch& patch) {
-        return Owned(*w, patch.segment) || !ReadsPatchedColumn(*config, patch);
+        return Owned(*w, patch.segment) || !take(patch);
       });
     taken.assign(std::make_move_iterator(kept),
                  std::make_move_iterator(patches.end()));
@@ -950,6 +988,7 @@ void Writes::CheckChanged(const StoreWrites& w,
 }
 
 void Writes::ThrowDuplicateOrConflict(duckdb::ClientContext& context,
+                                      const duckdb::RoleAccess& role,
                                       const StoreWrites& w, const KeySpec& spec,
                                       std::string_view key, bool upsert) {
   CheckChanged(w, w.changed);
@@ -966,7 +1005,7 @@ void Writes::ThrowDuplicateOrConflict(duckdb::ClientContext& context,
       ThrowConcurrentUpdate();
     }
   }
-  ThrowDuplicate(context, spec, key);
+  ThrowDuplicate(context, role, *w.table, spec, key);
 }
 
 void Writes::CheckConflicts(const Store& store) {
@@ -1186,7 +1225,7 @@ void CheckVerifiedKeys(duckdb::ClientContext& context, const StoreWrites& w,
     AddOwnRows(existing, w, now);
     if (auto duplicate =
           FindDuplicate(context, verified.spec, segments, {}, existing)) {
-      ThrowNotUnique(context, verified.spec, duplicate->key);
+      ThrowNotUnique(context, *verified.table, verified.spec, duplicate->key);
     }
   }
 }
@@ -1201,25 +1240,29 @@ StoreWrites* Writes::Related(const Store& store, StoreWrites& w) {
   return it == _writes.end() ? nullptr : &it->second;
 }
 
-void Writes::CheckReferences(duckdb::ClientContext& context, StoreWrites& w,
+void Writes::CheckReferences(duckdb::ClientContext& context,
+                             const duckdb::RoleAccess& role, StoreWrites& w,
                              const KeySpec& spec,
                              std::span<const duckdb::string_t> keys) {
   const auto* parent = ReferencedTable(*w.table, spec, Latest(*w.table));
   if (!parent || spec.referenced_field == 0) {
-    ThrowMissingReference(context, *w.table, spec, keys.front().AsView());
+    ThrowMissingReference(context, role, *w.table, parent, spec,
+                          keys.front().AsView());
   }
   const auto& store = *parent->Storage();
   const TableRows rows{store, Related(store, w)};
   auto probe = rows.Probe(spec.referenced_field);
   for (const auto& key : keys) {
     if (!probe.Exists(key.AsView())) {
-      ThrowMissingReference(context, *w.table, spec, key.AsView());
+      ThrowMissingReference(context, role, *w.table, parent, spec,
+                            key.AsView());
     }
   }
   w.related_checked.try_emplace(store.GetId(), rows.Live().State());
 }
 
-void Writes::CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
+void Writes::CheckRemovedKeys(duckdb::ClientContext& context,
+                              const duckdb::RoleAccess& role, StoreWrites& w,
                               bool commit) {
   if (w.removed_keys.empty()) {
     return;
@@ -1260,7 +1303,8 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
           held.emplace(own->Probe(removed.field));
         }
         if (!held->Exists(key.AsView())) {
-          ThrowStillReferenced(context, *w.table, *unique, child, key.AsView());
+          ThrowStillReferenced(context, role, *w.table, *unique, child,
+                               key.AsView());
         }
       }
       w.related_checked.try_emplace(store.GetId(), rows.Live().State());
@@ -1284,6 +1328,10 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     }
   }
   const LockedWrites locked{_writes, w};
+  const auto& role = duckdb::Role(context);
+  w.writer = !w.writer || *w.writer == context.security.current_role_id
+               ? context.security.current_role_id
+               : duckdb::ACL_ID_PUBLIC;
   if (w.keyed_generation != w.rows_generation) {
     w.buffered_keys.Clear();
     w.keyed_rows = 0;
@@ -1385,7 +1433,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       if (duplicate->repeated && conflict == KeyConflict::UpsertUpdate) {
         ThrowProposedTwice();
       }
-      ThrowDuplicateOrConflict(context, w, key_spec, duplicate->key,
+      ThrowDuplicateOrConflict(context, role, w, key_spec, duplicate->key,
                                conflict != KeyConflict::Unique);
     }
   }
@@ -1437,6 +1485,7 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
       continue;
     }
     const LockedWrites locked{_writes, w};
+    const auto& role = duckdb::Role(context);
     for (size_t spec = 0; spec != w.statement_references.size(); ++spec) {
       auto& keys = w.statement_references[spec];
       if (keys.empty()) {
@@ -1444,11 +1493,11 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
       }
       absl::c_sort(keys);
       keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-      CheckReferences(context, w, w.keys[spec], keys);
+      CheckReferences(context, role, w, w.keys[spec], keys);
       keys.clear();
     }
     w.statement_heap.Destroy();
-    CheckRemovedKeys(context, w, false);
+    CheckRemovedKeys(context, role, w, false);
   }
 }
 
@@ -1749,8 +1798,8 @@ void ConflictArbiter::Replace(
 }
 
 std::shared_ptr<const StoreVersion> Writes::VerifyAllReferences(
-  duckdb::ClientContext& context, const catalog::SearchTableEntry& table,
-  const KeySpec& spec) {
+  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+  const catalog::SearchTableEntry& table, const KeySpec& spec) {
   const auto* parent = ReferencedTable(table, spec, Latest(table));
   const auto own = _writes.find(table.Storage()->GetId());
   const auto read = table.Storage()->Read(
@@ -1760,10 +1809,10 @@ std::shared_ptr<const StoreVersion> Writes::VerifyAllReferences(
     segments.push_back({.sub = segment});
   }
   if (!parent || spec.referenced_field == 0) {
-    ForEachSegmentKey(segments, spec.key.field,
-                      [&](std::string_view key, size_t) -> bool {
-                        ThrowMissingReference(context, table, spec, key);
-                      });
+    ForEachSegmentKey(
+      segments, spec.key.field, [&](std::string_view key, size_t) -> bool {
+        ThrowMissingReference(context, role, table, parent, spec, key);
+      });
     return {};
   }
   const auto& store = *parent->Storage();
@@ -1775,13 +1824,13 @@ std::shared_ptr<const StoreVersion> Writes::VerifyAllReferences(
   }
   const TableRows rows{store, related};
   auto probe = rows.Probe(spec.referenced_field);
-  ForEachSegmentKey(segments, spec.key.field,
-                    [&](std::string_view key, size_t) {
-                      if (!probe.Exists(key)) {
-                        ThrowMissingReference(context, table, spec, key);
-                      }
-                      return true;
-                    });
+  ForEachSegmentKey(
+    segments, spec.key.field, [&](std::string_view key, size_t) {
+      if (!probe.Exists(key)) {
+        ThrowMissingReference(context, role, table, parent, spec, key);
+      }
+      return true;
+    });
   return rows.Live().State();
 }
 
@@ -1789,14 +1838,18 @@ void Writes::VerifyReferences(duckdb::ClientContext& context,
                               const catalog::SearchTableEntry& table,
                               const KeySpec& spec) {
   absl::MutexLock all{&_mutex};
-  auto referenced = VerifyAllReferences(context, table, spec);
-  _reference_checks.push_back(
-    {.table = &table, .spec = spec, .referenced = std::move(referenced)});
+  auto referenced =
+    VerifyAllReferences(context, duckdb::Role(context), table, spec);
+  _reference_checks.push_back({.table = &table,
+                               .spec = spec,
+                               .referenced = std::move(referenced),
+                               .role = context.security.current_role_id});
 }
 
 void Writes::VerifyUniqueKey(duckdb::ClientContext& context,
-                             const std::shared_ptr<Store>& store,
+                             const catalog::SearchTableEntry& table,
                              const KeySpec& spec) {
+  const auto& store = table.Storage();
   auto read = LatestView(context, *store);
   std::vector<KeyProbe::Segment> segments;
   for (const auto& segment : read.Version().Segments()) {
@@ -1805,13 +1858,14 @@ void Writes::VerifyUniqueKey(duckdb::ClientContext& context,
   ForEachSegmentKey(segments, spec.key.field,
                     [&](std::string_view key, size_t rows) {
                       if (rows > 1) {
-                        ThrowNotUnique(context, spec, key);
+                        ThrowNotUnique(context, table, spec, key);
                       }
                       return true;
                     });
   auto& w = EnsureStoreWrites(store);
   absl::MutexLock lock{&w.mutex};
-  w.verified_keys.push_back({.spec = spec, .state = std::move(read.state)});
+  w.verified_keys.push_back(
+    {.spec = spec, .state = std::move(read.state), .table = &table});
 }
 
 void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
@@ -1823,6 +1877,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
   if (w.keys.empty() && !w.removed_rows && !w.changes.truncate) {
     return;
   }
+  const auto& role = WriterAccess(context, w.writer);
   std::optional<LiveSegments> live;
   const auto now = [&]() -> const LiveSegments& {
     if (!live) {
@@ -1852,7 +1907,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
         continue;
       }
       if (auto duplicate = FindDuplicate(context, spec, segments, {}, fresh)) {
-        ThrowDuplicateOrConflict(context, w, spec, duplicate->key,
+        ThrowDuplicateOrConflict(context, role, w, spec, duplicate->key,
                                  w.merge_inserted);
       }
     }
@@ -1880,7 +1935,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
     if (parent) {
       w.related_checked.erase(parent->Storage()->GetId());
     }
-    CheckReferences(context, w, spec, keys);
+    CheckReferences(context, role, w, spec, keys);
   }
   const auto referencing = w.store->ReferencingKeys();
   if (w.changes.truncate) {
@@ -1892,6 +1947,15 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
            LiveReferencing(*w.table, referencing, spec.key.field, latest)) {
         const auto* related = Related(*child.table->Storage(), w);
         if (related != &w && (!related || !related->changes.truncate)) {
+          if (!duckdb::Check<duckdb::AclMode::See>(context, role,
+                                                   *child.table)) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG("cannot truncate a table referenced in a foreign key "
+                      "constraint"),
+              ERR_DETAIL("Another table references \"",
+                         w.table->name.GetIdentifierName(), "\"."));
+          }
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG("cannot truncate a table referenced in a foreign key "
@@ -1944,7 +2008,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
         child.second.reset();
       }
     }
-    CheckRemovedKeys(context, w, true);
+    CheckRemovedKeys(context, role, w, true);
   }
   if (live) {
     w.checked.emplace(std::move(*live));
@@ -2046,6 +2110,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
   }
   for (auto& [store_id, w] : _writes) {
     if (w.prepared) {
+      CheckPatchedColumns(w);
       CatchUpKeys(context, w);
       SDB_PARK_ONCE_ON_FAILURE("search_commit_prepared");
     }
@@ -2072,13 +2137,7 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
     if (w.version && *w.version != w.store->Version()) {
       ThrowConcurrentUpdate();
     }
-    if (const auto config = w.store->Config();
-        config &&
-        absl::c_any_of(w.changes.patches, [&](const SegmentPatch& patch) {
-          return ReadsPatchedColumn(*config, patch);
-        })) {
-      ThrowConcurrentUpdate();
-    }
+    CheckPatchedColumns(w);
     SDB_PARK_ONCE_ON_FAILURE("search_commit_validated");
     auto& table = *w.store;
     CheckChanged(w, w.changed);
@@ -2108,7 +2167,8 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
   };
   for (const auto& check : _reference_checks) {
     if (latest(check) != check.referenced) {
-      VerifyAllReferences(context, *check.table, check.spec);
+      VerifyAllReferences(context, WriterAccess(context, check.role),
+                          *check.table, check.spec);
     }
   }
   std::vector<LogSection> sections;

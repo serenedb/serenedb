@@ -861,7 +861,7 @@ void Log::Write(const Range& range, RecordBuffer& record) {
     auto offset = kChunkHeaderBytes + (range.begin - range.chunk->begin);
     for (const auto part : record.Framed()) {
       range.chunk->file->Write(duckdb::QueryContext{},
-                               const_cast<void*>(part.data()), part.size(),
+                               const_cast<uint8_t*>(part.data()), part.size(),
                                offset);
       offset += part.size();
     }
@@ -1060,6 +1060,10 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
   }
   auto history = compact(parts);
   const auto index = SegmentsRecord(segments);
+  SDB_IF_FAILURE("fail_log_snapshot_write") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("could not write the log snapshot"));
+  }
   uint64_t size = 0;
   irs::WriteWhole(
     _fs, _snapshot_path,

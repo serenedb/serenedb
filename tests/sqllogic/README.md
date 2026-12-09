@@ -114,6 +114,10 @@ own fresh serened + fresh datadir**, restarted after every crash, so a broken
 test cannot cascade-fail the rest. A planned crash exits with 0 or 75; any other
 exit fails the test.
 
+After a crash every connection's next record opens a new session, so a test keeps
+its connection names across crashes, in a loop too. The first record after the crash
+waits for serened with `retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION`.
+
 ```bash
 scripts/ci/test.py --build-dir build_clangd --suite recovery
 scripts/ci/test.py --build-dir build_clangd --suite recovery --test 'recovery:recovery/alter_rename.test'
@@ -163,10 +167,42 @@ checkbox on and the `BIGLAKE_*` repository secrets are present.
 ## Directory organization
 
 * `any/pg/`: tests that every PostgreSQL-compatible database must pass. PostgreSQL's results are their expected output.
-* `sdb/pg/`: tests that only SereneDB must pass, and `sdb/pg/any`, a symlink to `../../any/pg/`.
-* `pg/`: tests that only PostgreSQL must pass and SereneDB strives to, and `pg/any`, a symlink to `../any/pg/`.
+* `any/duck/`: tests that SereneDB and DuckDB must both pass. DuckDB 2.0.1's results are their expected output.
+* `sdb/pg/`: tests that only SereneDB must pass, and `sdb/pg/any`, a symlink to `../../any/pg/`; `sdb/duck/any` is a symlink to `../../any/duck/`.
+* `pg/`: tests that only PostgreSQL must pass and SereneDB strives to, and `pg/any`, a symlink to `../any/pg/`; `duck/any` is a symlink to `../any/duck/`.
 
-The `sqllogic` suite runs `sdb/` against SereneDB and the `postgres` suite runs `pg/` against PostgreSQL, so both run `any/pg/`. pre-commit checks the two symlinks.
+The `sqllogic` suite runs `sdb/` against SereneDB, the `postgres` suite runs `pg/` against PostgreSQL and the `duck` suite runs `duck/` on DuckDB, so `any/pg/` runs on SereneDB and PostgreSQL, `any/duck/` on SereneDB and DuckDB. pre-commit checks the symlinks.
+
+## DuckDB as the reference: the duck suite
+
+Files under `any/duck/` also run on DuckDB 2.0.1 (`test.py --suite duck`, or `--duck all|changed` beside other suites), in the runner's `duckdb` engine: DuckDB's official shared library inside the runner, a new in-memory database per file, every value printed as serened sends it over the PostgreSQL protocol, so one expected result serves both. DuckDB's answers are the ones SereneDB has to match: record them with `test.py --suite duck --override`. The engine has the label `duckdb` (`onlyif duckdb`, `skipif duckdb`), its errors are DuckDB's messages without a SQLSTATE, and its time zone starts as `Etc/UTC`, as serened's test servers run.
+
+These files use the records DuckDB's own runner has: `loop`, `foreach`, `concurrentloop` and `concurrentforeach` with `endloop`, conditions on loop variables (`onlyif i>=2`), `mode skip`/`mode unskip`, `statement maybe`, `<REGEX>:`/`<!REGEX>:` values and errors, `<FILE>:` results and query labels with `reset label`. The fork's README describes each ([the cookbook](../../third_party/sqllogictest-rs/README.md)); `any/duck/records/` uses them all.
+
+The suite needs a runner built with DuckDB's library. CI's image has it in `/opt/duckdb-2.0.1`, with the extensions DuckDB's tests load, and sets `DUCKDB_LIB_DIR` and `SLT_DUCKDB_EXTENSIONS`, which a local run sets itself: unpack `duckdb-shared-libs-linux-<arch>.tar.gz` of DuckDB's v2.0.1 release into `DUCKDB_LIB_DIR`, and install the extensions `scripts/ci/build-ubuntu.Dockerfile` lists into `SLT_DUCKDB_EXTENSIONS` with the release's CLI (`SET extension_directories = ['<dir>']; INSTALL tpch; ...`): the engine never installs one itself. Without a build directory, `test.py` then builds the runner with them:
+
+```bash
+DUCKDB_LIB_DIR=~/duckdb-2.0.1/lib SLT_DUCKDB_EXTENSIONS=~/duckdb-2.0.1/extensions \
+  scripts/ci/test.py --suite duck --test 'duck:*:duck/any/records/*'
+```
+
+CI's `perf` job runs the `duck/` and `any/duck/` files a change touches, all of them when the runner, the CI image or the test harness changes, and the nightly runs all of them.
+
+## DuckDB's tests
+
+`scripts/convert_duckdb_tests.py` imports DuckDB's SQL tests (`test/sql` of a DuckDB checkout) and places each file by this order: the whole file into `any/pg/duckdb/` when PostgreSQL 18 runs it, else into `any/duck/` when DuckDB runs it, else split into parts that each go by the same order, else whole into `sdb/duck/`. A file that tests persistence goes to `recovery/duckdb/`, where each file gets a server of its own; so does a file that SETs, RESETs or PRAGMAs a setting serened's DuckDB declares global (in `third_party/duckdb`'s `settings.json` or an extension's options), or uses `SET GLOBAL`, because a superuser's plain SET of such a setting changes it for every session and the other sqllogic files share one serened per run. A DuckDB test configuration (threads, verification modes and the like) is not the test's point: its statement is dropped instead. Its area table says what makes sense where and which files are dropped (DuckDB's own storage, its ART index, ATTACH of DuckDB files); every edit is recorded with its reason. `tests/sqllogic/duckdb_import.json` records the upstream commit imported and, per DuckDB file, where it went or why it was dropped, and the edits. Data files go under `resources/tests/duckdb/`, read through `${RESOURCES}`.
+
+```bash
+scripts/convert_duckdb_tests.py import --duckdb <duckdb checkout> --work <scratch> --root . \
+  --runner <sqllogictest> --pg '<runner arguments for PostgreSQL 18>' --duck '<runner arguments for the duckdb engine>'
+scripts/convert_duckdb_tests.py update --duckdb <duckdb checkout> --work <scratch> --root . --runner ... --pg ... --duck ... \
+  [--files <path>... | --range <from>..<to>]
+scripts/convert_duckdb_tests.py report --work <scratch> --root .
+```
+
+`update` imports a newer upstream commit, or only some files or the files a commit range changed: it places new files, merges each changed file three ways (`git merge-file`: the old upstream version converted, the new one converted, our file) so our edits survive, and lists in `<scratch>/update.json` the conflicts to fix by hand, the files upstream deleted, and the changed files that stay dropped. The same input gives the same output, so the diff of a re-run shows only real changes. A later import checks against the DuckDB release that matches it (`--duckdb-release`).
+
+A dry run takes the steps of `import` one by one (`convert`, `reference --engine pg`, `reference --engine duck`, `place`, `install --root <scratch root> --link-data`), then `check --work <scratch> --build-dir <build>` runs the placed files on serened through `scripts/ci/test.py` (under `sg docker`, as any run of it) before they are in the tree, and `report` lists each failure with its class.
 
 ## Reference PostgreSQL image
 
@@ -175,8 +211,9 @@ CI's `validate pg` job), so everything they use has to exist there too.
 `any/pg/geometry/` needs PostGIS, which the stock `postgres` images do not ship, so
 the suite runs `serenedb/serenedb-test-postgres`, built from `fixtures/postgres/Dockerfile`:
 `postgres:18.6` plus the PostGIS package from the PGDG apt repo the base image already
-configures. `fixtures/image_tag.sh` gives its tag, and a CI run builds it when the registry
-lacks that tag ([ci.md](../../.claude/rules/ci.md), "CI images").
+configures, and PostgreSQL's `regress.so`, which its regression tests load
+([tests/pg_regress/README.md](../pg_regress/README.md)). `fixtures/image_tag.sh` gives its
+tag, and a CI run builds it when the registry lacks that tag ([ci.md](../../.claude/rules/ci.md), "CI images").
 
 Installing the package does not enable it. A test that needs an extension asks
 for it itself, guarded so SereneDB -- where the same functionality is built in

@@ -1,0 +1,166 @@
+# RBAC statements -> serenedb_* pragmas (mirrors CREATE TEXT SEARCH DICTIONARY).
+# USER is an alias for ROLE. Names use ColId/QualifiedName directly: Transform
+# dispatches by rule name, so a wrapper rule would need its own transformer.
+
+CreateRoleStatement <- 'CREATE' RoleOrUser OwnerRoleSpec 'WITH'? CreateRoleClause*
+CreateRoleClause <- RoleOption / RoleMembershipClause
+RoleMembershipClause <- InRoleClause / RoleMembersClause / AdminClause
+InRoleClause      <- 'IN' ('ROLE' / 'GROUP') List(OwnerRoleSpec)
+RoleMembersClause <- ('ROLE' / 'USER') List(OwnerRoleSpec)
+AdminClause       <- 'ADMIN' List(OwnerRoleSpec)
+DropRoleStatement   <- 'DROP' RoleOrUser IfExists? List(OwnerRoleSpec)
+# RENAME TO is tried before the per-role GUC and attribute-option lists so
+# 'RENAME'/'SET'/'RESET' are not eaten by the wrong alternative.
+AlterRoleStatement  <- 'ALTER' RoleOrUser AlterRoleTarget (AlterRoleRename / AlterRoleInDatabase / AlterRoleConfig / AlterRoleOptionList)
+AlterGroupStatement <- 'ALTER' 'GROUP' OwnerRoleSpec AlterGroupAction 'USER' List(OwnerRoleSpec)
+AlterGroupAction    <- 'ADD' / 'DROP'
+AlterRoleTarget     <- AlterRoleAll / OwnerRoleSpec
+AlterRoleAll        <- 'ALL'
+AlterRoleInDatabase <- 'IN' 'DATABASE' ColId AlterRoleConfig
+AlterRoleRename     <- 'RENAME' 'TO' OwnerRoleSpec
+# ALTER ROLE name SET guc (= | TO) value ... | SET guc FROM CURRENT | RESET guc
+# | RESET ALL  -> per-role GUC settings (pg_db_role_setting / rolconfig).
+AlterRoleConfig     <- AlterRoleSet / AlterRoleReset
+AlterRoleSet        <- 'SET' SettingPath (SetAssignment / AlterRoleSetFromCurrent)
+AlterRoleSetFromCurrent <- 'FROM' 'CURRENT'
+AlterRoleReset      <- 'RESET' (AlterRoleResetAll / SettingPath)
+AlterRoleResetAll   <- 'ALL'
+AlterRoleOptionList <- 'WITH'? AlterRoleOption+
+# PasswordNullOption before PasswordOption so 'PASSWORD NULL' is matched first.
+AlterRoleOption     <- LoginOption / SuperuserOption / CreateDbOption / CreateRoleOption / InheritOption / ReplicationOption / BypassRlsOption / ConnLimitOption / ValidUntilOption / PasswordNullOption / PasswordOption
+CreateDbOption      <- 'CREATEDB' / 'NOCREATEDB'
+CreateRoleOption    <- 'CREATEROLE' / 'NOCREATEROLE'
+ReplicationOption   <- 'REPLICATION' / 'NOREPLICATION'
+BypassRlsOption     <- 'BYPASSRLS' / 'NOBYPASSRLS'
+ConnLimitOption     <- 'CONNECTION' 'LIMIT' '-'? NumberLiteral
+ValidUntilOption    <- 'VALID' 'UNTIL' StringLiteral
+PasswordNullOption  <- 'PASSWORD' 'NULL'
+
+# ALTER <objtype> name OWNER TO role -> serenedb_alter_owner pragma. Registered
+# before the native AlterStatement so OWNER TO is intercepted (DuckDB's alter
+# binder does not support ownership changes).
+AlterOwnerStatement <- 'ALTER' OwnerTarget 'OWNER' 'TO' OwnerRoleSpec
+OwnerTarget <- OwnerRoutineTarget / OwnerUnqualifiedTarget / OwnerNamedTarget
+OwnerRoutineTarget <- GrantRoutineKind RoutineSignature
+OwnerUnqualifiedTarget <- OwnerUnqualifiedObjType ColId
+OwnerUnqualifiedObjType <- 'SERVER' / 'DATABASE' / 'TABLESPACE'
+OwnerNamedTarget <- OwnerObjectType IfExists? QualifiedName
+OwnerObjectType <- TextSearchDictionaryObjType / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'JOB'
+TextSearchDictionaryObjType <- 'TEXT' 'SEARCH' 'DICTIONARY'
+OwnerRoleSpec <- 'CURRENT_USER' / 'SESSION_USER' / 'CURRENT_ROLE' / ColId
+ReassignOwnedStatement <- 'REASSIGN' 'OWNED' 'BY' List(OwnerRoleSpec) 'TO' OwnerRoleSpec
+DropOwnedStatement <- 'DROP' 'OWNED' 'BY' List(OwnerRoleSpec) DropBehavior?
+
+# ALTER DEFAULT PRIVILEGES [FOR ROLE r,...] [IN SCHEMA s,...] (GRANT|REVOKE) ...
+#   -> serenedb_alter_default_privileges pragma (pg_default_acl rows).
+AlterDefaultPrivilegesStatement <- 'ALTER' 'DEFAULT' 'PRIVILEGES' DefaultPrivForRole? DefaultPrivInSchema? DefaultPrivAction
+DefaultPrivForRole <- 'FOR' RoleOrUser List(OwnerRoleSpec)
+DefaultPrivInSchema <- 'IN' 'SCHEMA' List(QualifiedName)
+DefaultPrivAction <- DefaultPrivGrant / DefaultPrivRevoke
+DefaultPrivGrant <- 'GRANT' PrivilegeList 'ON' DefaultPrivObjType 'TO' List(Grantee) WithGrantOption?
+DefaultPrivRevoke <- 'REVOKE' DefaultPrivRevokeGrantOpt? PrivilegeList 'ON' DefaultPrivObjType 'FROM' List(Grantee) DropBehavior?
+DefaultPrivRevokeGrantOpt <- 'GRANT' 'OPTION' 'FOR'
+DefaultPrivObjType <- 'TABLES' / 'SEQUENCES' / 'FUNCTIONS' / 'ROUTINES' / 'TYPES' / 'SCHEMAS'
+
+# Table form (with 'ON') is tried before the bare 'GRANT role TO member' form.
+# The 'OPTION FOR' downgrade forms are tried first in REVOKE so 'GRANT'/'ADMIN'
+# is not consumed by the plain privilege/membership forms.
+GrantStatement  <- 'GRANT'  (GrantTablePrivilege  / GrantRoleMembership)
+RevokeStatement <- 'REVOKE' (RevokeGrantOptionFor / RevokeAdminOptionFor / RevokeTablePrivilege / RevokeRoleMembership)
+
+GrantTablePrivilege   <- PrivilegeList 'ON' GrantTarget 'TO'   List(Grantee) WithGrantOption? GrantedBy?
+RevokeTablePrivilege  <- PrivilegeList 'ON' GrantTarget 'FROM' List(Grantee) GrantedBy? DropBehavior?
+GrantRoleMembership   <- List(ColId) 'TO'   List(OwnerRoleSpec) MemberOptionList? GrantedBy?
+RevokeRoleMembership  <- List(ColId) 'FROM' List(OwnerRoleSpec) GrantedBy? DropBehavior?
+
+# REVOKE [GRANT OPTION FOR <priv> ... | ADMIN OPTION FOR <role> ...]: strip only
+# the grant/admin option, keeping the underlying privilege / membership edge.
+RevokeGrantOptionFor  <- 'GRANT' 'OPTION' 'FOR' PrivilegeList 'ON' GrantTarget 'FROM' List(Grantee) GrantedBy? DropBehavior?
+RevokeAdminOptionFor  <- MemberOptionName 'OPTION' 'FOR' List(ColId) 'FROM' List(OwnerRoleSpec) GrantedBy? DropBehavior?
+MemberOptionName <- 'ADMIN' / 'INHERIT' / 'SET'
+
+# The object(s) a privilege is granted on. ALL ... IN SCHEMA (bulk) is tried
+# first so 'ALL' is not mistaken for a relation name. A FUNCTION/ROUTINE target
+# may carry an argument-type signature -- fn(int) -- to pick a specific
+# overload; PROCEDURE is accepted as a routine synonym too.
+GrantTarget <- GrantAllInSchema / GrantFunctionTarget / GrantUnqualifiedTarget / GrantNamedTarget
+GrantAllInSchema <- 'ALL' GrantObjTypePlural 'IN' 'SCHEMA' List(QualifiedName)
+GrantObjTypePlural <- 'TABLES' / 'SEQUENCES' / 'FUNCTIONS' / 'ROUTINES' / 'PROCEDURES'
+GrantFunctionTarget <- GrantRoutineKind List(RoutineSignature)
+RoutineSignature <- QualifiedName FuncArgSignature?
+GrantRoutineKind <- 'FUNCTION' / 'ROUTINE' / 'PROCEDURE'
+FuncArgSignature <- Parens(List(FuncArg)?)
+FuncArg <- (FuncArgMode? FunctionName Type) / (FuncArgMode? Type)
+FuncArgMode <- InArgMode / OutArgMode / InoutArgMode / VariadicArgMode
+InArgMode <- 'IN'
+OutArgMode <- 'OUT'
+InoutArgMode <- 'INOUT'
+VariadicArgMode <- 'VARIADIC'
+GrantUnqualifiedTarget <- GrantUnqualifiedObjType List(ColId)
+GrantNamedTarget <- GrantObjType? List(QualifiedName)
+
+# Optional WITH GRANT OPTION suffix on a table GRANT: the grantee may re-grant.
+WithGrantOption <- 'WITH' 'GRANT' 'OPTION'
+# Optional GRANTED BY <role>: names the grantor of the privilege/membership.
+GrantedBy <- 'GRANTED' 'BY' OwnerRoleSpec
+
+# Per-edge options on GRANT role TO member (PG16): admin/inherit/set. The bare
+# 'WITH ADMIN OPTION' form is the legacy spelling for admin=true. Uses the List
+# combinator so the transformer flattens it with ExtractParseResultsFromList.
+MemberOptionList <- 'WITH' List(MemberOption)
+MemberOption     <- AdminOption / InheritMemberOption / SetMemberOption
+AdminOption         <- 'ADMIN'   OptionBool? 'OPTION'?
+InheritMemberOption <- 'INHERIT' OptionBool?
+SetMemberOption     <- 'SET'     OptionBool?
+OptionBool <- 'TRUE' / 'FALSE'
+
+RoleOrUser <- 'ROLE' / 'USER' / 'GROUP'
+# Object class for GRANT/REVOKE ... ON <type> name. Absent defaults to TABLE.
+GrantObjType <- 'TABLE' / 'SEQUENCE' / 'FUNCTION' / 'SCHEMA' / 'TYPE' / 'DOMAIN'
+GrantUnqualifiedObjType <- ForeignServerObjType / ForeignDataWrapperObjType / 'DATABASE' / 'TABLESPACE'
+ForeignServerObjType <- 'FOREIGN' 'SERVER'
+ForeignDataWrapperObjType <- 'FOREIGN' 'DATA' 'WRAPPER'
+# PUBLIC is the pseudo-role; otherwise a normal role identifier.
+Grantee <- 'PUBLIC' / GroupGrantee / OwnerRoleSpec
+GroupGrantee <- 'GROUP' OwnerRoleSpec
+
+RoleOptionList <- RoleOption+
+RoleOption <- LoginOption / SuperuserOption / CreateDbOption / CreateRoleOption / InheritOption / ReplicationOption / BypassRlsOption / ConnLimitOption / ValidUntilOption / SysIdOption / PasswordNullOption / PasswordOption
+LoginOption     <- 'LOGIN' / 'NOLOGIN'
+SuperuserOption <- 'SUPERUSER' / 'NOSUPERUSER'
+InheritOption   <- 'INHERIT' / 'NOINHERIT'
+SysIdOption     <- 'SYSID' NumberLiteral
+PasswordOption  <- ('ENCRYPTED' / 'UNENCRYPTED')? 'PASSWORD' StringLiteral
+
+# Row-Level Security. CREATE/ALTER/DROP POLICY -> serenedb_*_policy pragmas;
+# ALTER TABLE ... ROW LEVEL SECURITY -> sdb_alter_table_row_security. The
+# USING/WITH CHECK predicate is rendered to text in the transformer (a pragma
+# arg cannot carry a live column-referencing expression) and re-parsed at
+# enforcement time. Registered before the native Create/Alter statements.
+CreatePolicyStatement <- 'CREATE' 'POLICY' ColId 'ON' QualifiedName PolicyPermissive? PolicyForCmd? PolicyToRoles? PolicyUsing? PolicyCheck?
+AlterPolicyStatement  <- 'ALTER' 'POLICY' ColId 'ON' QualifiedName (PolicyRename / PolicyAlterClauses)
+DropPolicyStatement   <- 'DROP' 'POLICY' IfExists? ColId 'ON' QualifiedName DropBehavior?
+AlterTableRowSecurityStatement <- 'ALTER' 'TABLE' IfExists? QualifiedName RowSecurityAction
+
+PolicyRename       <- 'RENAME' 'TO' ColId
+PolicyAlterClauses <- PolicyToRoles? PolicyUsing? PolicyCheck?
+PolicyPermissive   <- 'AS' ('PERMISSIVE' / 'RESTRICTIVE')
+PolicyForCmd       <- 'FOR' ('ALL' / 'SELECT' / 'INSERT' / 'UPDATE' / 'DELETE')
+PolicyToRoles      <- 'TO' List(PolicyRole)
+PolicyRole         <- 'PUBLIC' / OwnerRoleSpec
+PolicyUsing        <- 'USING' Parens(Expression)
+PolicyCheck        <- 'WITH' 'CHECK' Parens(Expression)
+RowSecurityAction  <- RowSecurityVerb 'ROW' 'LEVEL' 'SECURITY'
+RowSecurityVerb    <- 'ENABLE' / 'DISABLE' / ('NO' 'FORCE') / 'FORCE'
+
+PrivilegeList <- AllPrivileges / List(Privilege)
+AllPrivileges <- 'ALL' 'PRIVILEGES'? PrivilegeColumns?
+# The privilege keyword is matched against the fixed set; an unknown word is a
+# parser syntax error (unlike PG, which accepts any identifier and rejects it
+# semantically). TEMPORARY before TEMP so the PEG ordered-choice matches the
+# longer word greedily. An optional (col, ...) list turns it into a column
+# privilege (GRANT SELECT (a, b) ON t). The keyword's validity for the target
+# object class (e.g. EXECUTE on a table) is still checked in the command layer.
+Privilege <- PrivilegeKeyword PrivilegeColumns?
+PrivilegeKeyword <- 'SELECT' / 'INSERT' / 'UPDATE' / 'DELETE' / 'TRUNCATE' / 'REFERENCES' / 'TRIGGER' / 'MAINTAIN' / 'USAGE' / 'EXECUTE' / 'CONNECT' / 'TEMPORARY' / 'TEMP' / 'CREATE'
+PrivilegeColumns <- Parens(List(ColId))

@@ -23,10 +23,10 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/serialization_traits.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
 #include <string>

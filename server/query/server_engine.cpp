@@ -23,13 +23,13 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 
-#include <duckdb.hpp>
-#include <duckdb/catalog/default/default_functions.hpp>
-#include <duckdb/catalog/default/default_types.hpp>
-#include <duckdb/catalog/default/default_views.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
+#include <iresearch/catalog/default/default_functions.hpp>
+#include <iresearch/catalog/default/default_types.hpp>
+#include <iresearch/catalog/default/default_views.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
 
 #include "catalog/boot.h"
 #include "catalog/entry/inverted_index.h"

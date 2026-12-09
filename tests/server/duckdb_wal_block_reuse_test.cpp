@@ -23,12 +23,12 @@
 #include <unistd.h>
 
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/storage/single_file_block_manager.hpp>
-#include <duckdb/storage/storage_manager.hpp>
 #include <filesystem>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/storage/single_file_block_manager.hpp>
+#include <iresearch/storage/storage_manager.hpp>
 #include <memory>
 #include <string>
 #include <vector>

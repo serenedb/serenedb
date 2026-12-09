@@ -21,12 +21,12 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <memory>
 #include <string>
 #include <vector>

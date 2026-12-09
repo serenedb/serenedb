@@ -23,6 +23,52 @@ endif()
 
 add_library(iresearch STATIC parser/lucene_lexer.cpp parser/lucene_parser.cpp)
 
+add_library(duckdb_deps INTERFACE)
+target_include_directories(
+    duckdb_deps
+    INTERFACE ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
+)
+target_include_directories(
+    duckdb_deps
+    SYSTEM
+    INTERFACE
+        ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
+        ${CMAKE_SOURCE_DIR}/third_party/fastpforlib
+        ${CMAKE_SOURCE_DIR}/third_party/fsst
+        ${CMAKE_SOURCE_DIR}/third_party/hyperloglog
+        ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
+        ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include
+        ${CMAKE_SOURCE_DIR}/third_party/pcg
+        ${CMAKE_SOURCE_DIR}/third_party/pdqsort
+        ${CMAKE_SOURCE_DIR}/third_party/ska_sort
+        ${CMAKE_SOURCE_DIR}/third_party/skiplist
+        ${CMAKE_SOURCE_DIR}/third_party/tdigest
+        ${CMAKE_SOURCE_DIR}/third_party/utf8proc/include
+        ${CMAKE_SOURCE_DIR}/third_party/vergesort
+)
+target_link_libraries(
+    duckdb_deps
+    INTERFACE
+        absl::crc32c
+        absl::node_hash_map
+        absl::node_hash_set
+        absl::strings
+        absl::synchronization
+        ada::ada
+        brotlidec
+        brotlienc
+        FastFloat::fast_float
+        fmt::fmt
+        lz4_static
+        re2::re2
+        simdjson
+        simdutf
+        snappy
+        ZLIB::ZLIB
+        zstd::zstd
+)
+link_libraries(duckdb_deps)
+
 add_subdirectory(analysis)
 add_subdirectory(formats)
 add_subdirectory(index)
@@ -37,11 +83,7 @@ target_include_directories(
 target_include_directories(
     iresearch
     SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/utf8proc/include
     PUBLIC
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/stringzilla/include
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
 )
@@ -93,7 +135,38 @@ target_link_libraries(
         lz4_static
 )
 
+add_subdirectory(optimizer)
+add_subdirectory(planner)
+add_subdirectory(parser)
+add_subdirectory(function)
+add_subdirectory(catalog)
+add_subdirectory(common)
+add_subdirectory(logging)
+add_subdirectory(execution)
+add_subdirectory(main)
+add_subdirectory(parallel)
+add_subdirectory(storage)
+add_subdirectory(transaction)
+
+add_library(
+    duckdb_static
+    STATIC
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_fsst>
+    $<TARGET_OBJECTS:duckdb_utf8proc>
+    $<TARGET_OBJECTS:duckdb_hyperloglog>
+    $<TARGET_OBJECTS:duckdb_fastpforlib>
+    $<TARGET_OBJECTS:duckdb_skiplistlib>
+    $<TARGET_OBJECTS:duckdb_mbedtls>
+)
+target_link_libraries(duckdb_static PUBLIC duckdb_deps)
+unset(ALL_OBJECT_FILES)
+
+add_subdirectory(icu)
+target_link_libraries(duckdb_static PUBLIC icu_extension)
+
 if(IRESEARCH_BENCH)
+    sdb_duckdb_static_extensions(icu)
     target_compile_definitions(
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR
@@ -101,11 +174,48 @@ if(IRESEARCH_BENCH)
     return()
 endif()
 
-target_include_directories(
-    iresearch
-    PUBLIC
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/extension/core_functions/include
+set(extensions core_functions parquet)
+add_subdirectory(core_functions)
+add_subdirectory(parquet)
+if(SDB_TPC_EXTENSIONS)
+    list(APPEND extensions tpch tpcds)
+    add_subdirectory(tpch)
+    add_subdirectory(tpcds)
+endif()
+list(
+    APPEND extensions
+    json
+    httpfs
+    avro
+    iceberg
+    postgres_scanner
+    autocomplete
+    icu
+    inet
+    azure
+    spatial
+    markdown
+    clickhouse_scanner
+    arrow
 )
+add_subdirectory(json)
+add_subdirectory(httpfs)
+add_subdirectory(avro)
+add_subdirectory(iceberg)
+add_subdirectory(database_connector)
+add_subdirectory(postgres)
+add_subdirectory(autocomplete)
+add_subdirectory(inet)
+add_subdirectory(azure)
+add_subdirectory(spatial)
+add_subdirectory(markdown)
+add_subdirectory(clickhouse)
+add_subdirectory(arrow)
+add_subdirectory(shell)
+sdb_duckdb_static_extensions(${extensions})
+list(TRANSFORM extensions APPEND _extension)
+target_link_libraries(duckdb_static PUBLIC ${extensions})
+
 target_link_libraries(
     iresearch
     PUBLIC OpenSSL::Crypto OpenSSL::SSL fasttext-static faiss s2

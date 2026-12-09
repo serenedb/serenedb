@@ -24,7 +24,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>

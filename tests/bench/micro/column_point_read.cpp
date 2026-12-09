@@ -26,9 +26,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>

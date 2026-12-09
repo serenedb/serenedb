@@ -26,15 +26,15 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension_helper.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/extension_helper.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>

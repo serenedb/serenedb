@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"

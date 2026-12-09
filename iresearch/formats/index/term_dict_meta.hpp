@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
+#include <iresearch/common/constants.hpp>
 #include <optional>
 #include <string>
 #include <vector>

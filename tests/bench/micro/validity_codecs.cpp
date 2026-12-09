@@ -24,12 +24,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>

@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <duckdb/common/serializer/read_stream.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/read_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <string>
 #include <vector>
 

@@ -23,15 +23,15 @@
 
 #include <array>
 #include <atomic>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
 #include <filesystem>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/detail/search_range.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>

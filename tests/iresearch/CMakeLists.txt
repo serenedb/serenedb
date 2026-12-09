@@ -223,13 +223,6 @@ target_link_libraries(
     iresearch-tests
     PRIVATE iresearch-test-support iresearch-test-writer search-benchmark-common
 )
-target_include_directories(
-    iresearch-tests
-    SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-)
 sdb_link_duckdb_extensions(iresearch-tests)
 
 add_executable(iresearch-load-tests search/load_test.cpp)

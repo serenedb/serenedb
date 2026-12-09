@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/types.hpp>
 #include <functional>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <optional>

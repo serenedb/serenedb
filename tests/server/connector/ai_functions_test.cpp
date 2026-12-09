@@ -26,9 +26,9 @@
 
 #include <atomic>
 #include <chrono>
-#include <duckdb.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <functional>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <memory>
 #include <mutex>
 #include <set>

@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 #include <memory>
 #include <optional>
 #include <span>

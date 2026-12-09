@@ -1,0 +1,136 @@
+[
+  {
+    "class": "Constraint",
+    "class_type": "type",
+    "includes": [
+      "duckdb/parser/constraints/list.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "ConstraintType"
+      },
+      {
+        "id": 16484,
+        "name": "constraint_name",
+        "type": "string",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16485,
+        "name": "oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      }
+    ]
+  },
+  {
+    "class": "NotNullConstraint",
+    "base": "Constraint",
+    "enum": "NOT_NULL",
+    "members": [
+      {
+        "id": 200,
+        "name": "index",
+        "type": "LogicalIndex"
+      }
+    ],
+    "constructor": ["index"]
+  },
+  {
+    "class": "CheckConstraint",
+    "base": "Constraint",
+    "enum": "CHECK",
+    "members": [
+      {
+        "id": 200,
+        "name": "expression",
+        "type": "ParsedExpression*"
+      }
+    ],
+    "constructor": ["expression"]
+  },
+  {
+    "class": "ForeignKeyConstraint",
+    "base": "Constraint",
+    "enum": "FOREIGN_KEY",
+    "members": [
+      {
+        "id": 200,
+        "name": "pk_columns",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 201,
+        "name": "fk_columns",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 202,
+        "name": "fk_type",
+        "type": "ForeignKeyType",
+        "property": "info.type"
+      },
+      {
+        "id": 203,
+        "name": "schema",
+        "type": "Identifier",
+        "property":  "info.schema"
+      },
+      {
+        "id": 204,
+        "name": "table",
+        "type": "Identifier",
+        "property":  "info.table"
+      },
+      {
+        "id": 205,
+        "name": "pk_keys",
+        "type": "vector<PhysicalIndex>",
+        "property":  "info.pk_keys"
+      },
+      {
+        "id": 206,
+        "name": "fk_keys",
+        "type": "vector<PhysicalIndex>",
+        "property":  "info.fk_keys"
+      }
+    ]
+  },
+  {
+    "class": "UniqueConstraint",
+    "base": "Constraint",
+    "enum": "UNIQUE",
+    "members": [
+      {
+        "id": 200,
+        "name": "is_primary_key",
+        "type": "bool"
+      },
+      {
+        "id": 201,
+        "name": "index",
+        "type": "LogicalIndex"
+      },
+      {
+        "id": 202,
+        "name": "columns",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 203,
+        "name": "check_mode",
+        "type": "ConstraintCheckMode",
+        "default": "ConstraintCheckMode::DEFAULT",
+        "version": "v2.0.0"
+      },
+      {
+        "id": 16584,
+        "name": "index_oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      }
+    ]
+  }
+]

@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <duckdb/storage/block.hpp>
-#include <duckdb/storage/block_allocator.hpp>
-#include <duckdb/storage/block_manager.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/metadata/metadata_manager.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/storage/block.hpp>
+#include <iresearch/storage/block_allocator.hpp>
+#include <iresearch/storage/block_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/metadata/metadata_manager.hpp>
+#include <iresearch/storage/storage_info.hpp>
 
 namespace duckdb {
 

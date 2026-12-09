@@ -23,14 +23,14 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
-#include <duckdb/common/type_visitor.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/block.hpp>
-#include <duckdb/storage/buffer/block_handle.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/block.hpp>
+#include <iresearch/storage/buffer/block_handle.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/storage_info.hpp>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"

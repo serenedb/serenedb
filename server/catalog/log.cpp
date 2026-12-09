@@ -29,12 +29,12 @@
 
 #include <array>
 #include <cstring>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/path.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/storage/storage_info.hpp>
 #include <filesystem>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>

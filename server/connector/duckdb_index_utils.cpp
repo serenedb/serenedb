@@ -22,7 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
+#include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/utils/assert.hpp>
 
 #include "catalog/entry/inverted_index.h"

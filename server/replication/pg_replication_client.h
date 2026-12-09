@@ -27,8 +27,8 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/parser/parsed_data/create_subscription_info.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>

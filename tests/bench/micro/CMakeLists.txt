@@ -16,13 +16,6 @@ target_include_directories(
     serenedb-bench-micro
     PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch
 )
-target_include_directories(
-    serenedb-bench-micro
-    SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
-)
 
 function(add_bench name)
     target_sources(serenedb-bench-micro PRIVATE ${name}.cpp)

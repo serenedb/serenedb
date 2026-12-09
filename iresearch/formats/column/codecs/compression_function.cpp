@@ -21,12 +21,12 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 
 #include <algorithm>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/table/column_segment.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"

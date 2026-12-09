@@ -24,13 +24,13 @@
 #include <roaring/roaring64.h>
 
 #include <algorithm>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/unordered_map.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/unordered_map.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

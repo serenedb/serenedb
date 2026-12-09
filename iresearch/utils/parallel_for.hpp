@@ -25,9 +25,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <string>
 #include <type_traits>
 

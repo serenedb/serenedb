@@ -21,11 +21,11 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
 #include <thread>
 
 namespace {

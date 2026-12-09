@@ -25,12 +25,12 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/local_file_system.hpp>
-#include <duckdb/storage/storage_info.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/local_file_system.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <memory>

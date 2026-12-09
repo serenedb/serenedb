@@ -38,9 +38,9 @@
 #include <atomic>
 #include <cerrno>
 #include <ctime>
-#include <duckdb/common/memory_file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/attributes.hpp>
 #include <iresearch/utils/containers/bitset.hpp>

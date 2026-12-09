@@ -28,7 +28,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <map>
 #include <memory>
 #include <random>

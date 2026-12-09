@@ -24,11 +24,11 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <duckdb.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/storage/buffer/buffer_pool.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <mutex>
 #include <string>
 #include <string_view>

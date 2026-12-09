@@ -1,0 +1,726 @@
+#include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector/map_vector.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/function/scalar/regexp.hpp"
+#include "iresearch/function/scalar/regexp_replace_constant.hpp"
+
+#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/vector_operations/binary_executor.hpp"
+#include "iresearch/common/vector_operations/ternary_executor.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "re2/stringpiece.h"
+#include "util/utf.h"
+#include "utf8proc_wrapper.hpp"
+
+namespace duckdb {
+
+using regexp_util::CreateStringPiece;
+using regexp_util::ParseRegexOptions;
+using regexp_util::TryParseConstantPattern;
+using regexp_util::VerifyUTF8Result;
+
+// Zero-copy slice of capture group `group_index` from `input`'s buffer; caller must call
+// StringVector::AddHeapReference(result, source) first.
+static inline string_t ExtractCaptureGroup(const string_t &input, const RE2 &re, int8_t group_index,
+                                           bool no_match_returns_input) {
+	if (group_index < 0 || group_index > re.NumberOfCapturingGroups()) {
+		return no_match_returns_input ? input : string_t(nullptr, 0);
+	}
+	duckdb_re2::StringPiece in_piece(input.GetData(), input.GetSize());
+	duckdb_re2::StringPiece submatch[10];
+	const int nsubmatch = group_index + 1;
+	if (re.Match(in_piece, 0, in_piece.size(), duckdb_re2::RE2::UNANCHORED, submatch, nsubmatch)) {
+		auto &group = submatch[group_index];
+		VerifyUTF8Result(group.data(), group.size());
+		return string_t(group.data(), UnsafeNumericCast<uint32_t>(group.size()));
+	}
+	return no_match_returns_input ? input : string_t(nullptr, 0);
+}
+
+static bool RegexOptionsEquals(const duckdb_re2::RE2::Options &opt_a, const duckdb_re2::RE2::Options &opt_b) {
+	return opt_a.case_sensitive() == opt_b.case_sensitive();
+}
+
+RegexpBaseBindData::RegexpBaseBindData() : constant_pattern(false) {
+}
+RegexpBaseBindData::RegexpBaseBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+                                       bool constant_pattern)
+    : options(options), constant_string(std::move(constant_string_p)), constant_pattern(constant_pattern) {
+}
+
+RegexpBaseBindData::~RegexpBaseBindData() {
+}
+
+bool RegexpBaseBindData::Equals(const FunctionData &other_p) const {
+	auto &other = other_p.Cast<RegexpBaseBindData>();
+	return constant_pattern == other.constant_pattern && constant_string == other.constant_string &&
+	       RegexOptionsEquals(options, other.options);
+}
+
+unique_ptr<FunctionLocalState> RegexInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+                                                   FunctionData *bind_data) {
+	auto &info = bind_data->Cast<RegexpBaseBindData>();
+	if (info.constant_pattern) {
+		return make_uniq<RegexLocalState>(info);
+	}
+	return make_uniq<RegexPatternCacheState>(info);
+}
+
+//===--------------------------------------------------------------------===//
+// Regexp Matches
+//===--------------------------------------------------------------------===//
+RegexpMatchesBindData::RegexpMatchesBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+                                             bool constant_pattern)
+    : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern) {
+	if (constant_pattern) {
+		auto pattern = make_uniq<RE2>(constant_string, options);
+		if (!pattern->ok()) {
+			regexp_util::ThrowPatternError(*pattern);
+		}
+
+		range_success = pattern->PossibleMatchRange(&range_min, &range_max, 1000);
+	} else {
+		range_success = false;
+	}
+}
+
+RegexpMatchesBindData::RegexpMatchesBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+                                             bool constant_pattern, string range_min_p, string range_max_p,
+                                             bool range_success)
+    : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern), range_min(std::move(range_min_p)),
+      range_max(std::move(range_max_p)), range_success(range_success) {
+}
+
+unique_ptr<FunctionData> RegexpMatchesBindData::Copy() const {
+	return make_uniq<RegexpMatchesBindData>(options, constant_string, constant_pattern, range_min, range_max,
+	                                        range_success);
+}
+
+unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput &input) {
+	auto &arguments = input.GetArguments();
+	// pattern is the second argument. If its constant, we can already prepare the pattern and store it for later.
+	D_ASSERT(arguments.size() == 2 || arguments.size() == 3);
+	RE2::Options options;
+	options.set_log_errors(false);
+	options.set_thread_safe(false);
+	options.set_valid_utf8(true);
+	if (arguments.size() == 3) {
+		ParseRegexOptions(input.GetConstant(2), options);
+	}
+
+	string constant_string;
+	bool constant_pattern;
+	constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), constant_string);
+	return make_uniq<RegexpMatchesBindData>(options, std::move(constant_string), constant_pattern);
+}
+
+struct RegexPartialMatch {
+	static inline bool Operation(const duckdb_re2::StringPiece &input, duckdb_re2::RE2 &re) {
+		return duckdb_re2::RE2::PartialMatch(input, re);
+	}
+};
+
+struct RegexFullMatch {
+	static inline bool Operation(const duckdb_re2::StringPiece &input, duckdb_re2::RE2 &re) {
+		return duckdb_re2::RE2::FullMatch(input, re);
+	}
+};
+
+template <class OP>
+static void RegexpMatchesFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	const auto &strings = args.data[0];
+	const auto &patterns = args.data[1];
+
+	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
+	auto &info = func_expr.BindInfo()->Cast<RegexpMatchesBindData>();
+
+	if (info.constant_pattern) {
+		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+		UnaryExecutor::Execute<string_t, bool>(strings, result, [&](string_t input) {
+			return OP::Operation(CreateStringPiece(input), lstate.constant_pattern);
+		});
+	} else {
+		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
+		BinaryExecutor::Execute<string_t, string_t, bool>(
+		    strings, patterns, result, [&](string_t input, string_t pattern) {
+			    return OP::Operation(CreateStringPiece(input), cache.Get(CreateStringPiece(pattern)));
+		    });
+	}
+}
+
+//===--------------------------------------------------------------------===//
+// Regexp Replace
+//===--------------------------------------------------------------------===//
+RegexpReplaceBindData::RegexpReplaceBindData() : global_replace(false), postgres_replacement(false) {
+}
+
+RegexpReplaceBindData::RegexpReplaceBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+                                             bool constant_pattern, bool global_replace, bool postgres_replacement)
+    : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern), global_replace(global_replace),
+      postgres_replacement(postgres_replacement) {
+}
+
+unique_ptr<FunctionData> RegexpReplaceBindData::Copy() const {
+	auto copy = make_uniq<RegexpReplaceBindData>(options, constant_string, constant_pattern, global_replace,
+	                                             postgres_replacement);
+	return std::move(copy);
+}
+
+bool RegexpReplaceBindData::Equals(const FunctionData &other_p) const {
+	auto &other = other_p.Cast<RegexpReplaceBindData>();
+	return RegexpBaseBindData::Equals(other) && global_replace == other.global_replace &&
+	       postgres_replacement == other.postgres_replacement;
+}
+
+static void PostgresReplacementToRewrite(string_t replace, int groups, std::string &rewrite) {
+	rewrite.clear();
+	const auto data = replace.GetData();
+	const auto size = replace.GetSize();
+	for (idx_t i = 0; i < size; i++) {
+		if (data[i] != '\\') {
+			rewrite += data[i];
+			continue;
+		}
+		if (i + 1 == size) {
+			rewrite += "\\\\";
+			break;
+		}
+		const auto next = data[++i];
+		if (next >= '1' && next <= '9') {
+			if (next - '0' <= groups) {
+				rewrite += '\\';
+				rewrite += next;
+			}
+		} else if (next == '&') {
+			rewrite += "\\0";
+		} else if (next == '\\') {
+			rewrite += "\\\\";
+		} else {
+			rewrite += "\\\\";
+			rewrite += next;
+		}
+	}
+}
+
+static unique_ptr<FunctionData> RegexReplaceBind(BindScalarFunctionInput &input) {
+	auto &arguments = input.GetArguments();
+	auto data = make_uniq<RegexpReplaceBindData>();
+	data->postgres_replacement = Catalog::DefaultCompatibility(input.GetClientContext()) == SqlCompatibility::POSTGRES;
+
+	data->constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), data->constant_string);
+	if (arguments.size() == 4) {
+		ParseRegexOptions(input.GetConstant(3), data->options, &data->global_replace);
+	}
+	data->options.set_log_errors(false);
+	data->options.set_thread_safe(false);
+	data->options.set_valid_utf8(true);
+	return std::move(data);
+}
+
+static constexpr idx_t REGEXP_REPLACE_CHECK_MATCHES = 1 << 10;
+
+static bool RegexpReplaceFirst(duckdb_re2::StringPiece str, const RE2 &re, duckdb_re2::StringPiece rewrite,
+                               std::string &out) {
+	duckdb_re2::StringPiece vec[10];
+	const int nvec = 1 + RE2::MaxSubmatch(rewrite);
+	if (nvec > 1 + re.NumberOfCapturingGroups() || nvec > static_cast<int>(sizeof(vec) / sizeof(vec[0]))) {
+		return false;
+	}
+	if (!re.Match(str, 0, str.size(), RE2::UNANCHORED, vec, nvec)) {
+		return false;
+	}
+	out.assign(str.data(), NumericCast<size_t>(vec[0].data() - str.data()));
+	if (!re.Rewrite(&out, rewrite, vec, nvec)) {
+		return false;
+	}
+	const auto match_end = vec[0].data() + vec[0].size();
+	out.append(match_end, NumericCast<size_t>(str.data() + str.size() - match_end));
+	return true;
+}
+
+static bool RegexpGlobalReplace(ExpressionState &state, duckdb_re2::StringPiece str, const RE2 &re,
+                                duckdb_re2::StringPiece rewrite, std::string &out) {
+	duckdb_re2::StringPiece vec[10];
+	const int nvec = 1 + RE2::MaxSubmatch(rewrite);
+	if (nvec > 1 + re.NumberOfCapturingGroups() || nvec > static_cast<int>(sizeof(vec) / sizeof(vec[0]))) {
+		return false;
+	}
+	const char *p = str.data();
+	const char *ep = p + str.size();
+	const char *lastend = nullptr;
+	out.clear();
+	idx_t count = 0;
+	idx_t unchecked = 0;
+	while (p <= ep) {
+		if (++unchecked == REGEXP_REPLACE_CHECK_MATCHES) {
+			unchecked = 0;
+			state.InterruptCheck();
+			if (out.size() > string_t::MAX_STRING_SIZE) {
+				throw ObjectSizeException("Cannot create a string of size: '%d' in REGEXP_REPLACE, the maximum "
+				                          "supported string size is: '%d'",
+				                          out.size(), string_t::MAX_STRING_SIZE);
+			}
+		}
+		if (!re.Match(str, static_cast<size_t>(p - str.data()), str.size(), RE2::UNANCHORED, vec, nvec)) {
+			break;
+		}
+		if (p < vec[0].data()) {
+			out.append(p, vec[0].data() - p);
+		}
+		if (vec[0].data() == lastend && vec[0].empty()) {
+			if (re.options().encoding() == RE2::Options::EncodingUTF8 &&
+			    duckdb_re2::fullrune(p, static_cast<int>(MinValue<ptrdiff_t>(4, ep - p)))) {
+				duckdb_re2::Rune r;
+				int n = duckdb_re2::chartorune(&r, p);
+				if (r > duckdb_re2::Runemax) {
+					n = 1;
+					r = duckdb_re2::Runeerror;
+				}
+				if (!(n == 1 && r == duckdb_re2::Runeerror)) {
+					out.append(p, NumericCast<idx_t>(n));
+					p += n;
+					continue;
+				}
+			}
+			if (p < ep) {
+				out.append(p, 1);
+			}
+			p++;
+			continue;
+		}
+		re.Rewrite(&out, rewrite, vec, nvec);
+		p = vec[0].data() + vec[0].size();
+		lastend = p;
+		count++;
+	}
+	if (count == 0) {
+		return false;
+	}
+	if (p < ep) {
+		out.append(p, ep - p);
+	}
+	return true;
+}
+
+static void RegexReplaceFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
+	auto &info = func_expr.BindInfo()->Cast<RegexpReplaceBindData>();
+
+	const auto &strings = args.data[0];
+	const auto &patterns = args.data[1];
+	const auto &replaces = args.data[2];
+
+	auto &local = *ExecuteFunctionState::GetFunctionState(state);
+	auto &postgres_rewrite =
+	    info.constant_pattern ? local.Cast<RegexLocalState>().rewrite : local.Cast<RegexPatternCacheState>().rewrite;
+	auto &out =
+	    info.constant_pattern ? local.Cast<RegexLocalState>().replaced : local.Cast<RegexPatternCacheState>().replaced;
+	auto rewrite_of = [&](const RE2 &re, const string_t &replace) {
+		if (!info.postgres_replacement) {
+			return CreateStringPiece(replace);
+		}
+		PostgresReplacementToRewrite(replace, re.NumberOfCapturingGroups(), postgres_rewrite);
+		return duckdb_re2::StringPiece(postgres_rewrite);
+	};
+	if (info.constant_pattern && !info.global_replace && replaces.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+	    !ConstantVector::IsNull(replaces)) {
+		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+		const auto rewrite = rewrite_of(lstate.constant_pattern, ConstantVector::GetData<string_t>(replaces)[0]);
+		RegexpReplaceConstant::Execute(strings, string_t(rewrite.data(), UnsafeNumericCast<uint32_t>(rewrite.size())),
+		                               lstate, result);
+		return;
+	}
+	auto &heap = StringVector::GetStringHeap(result);
+	const bool constant_rewrite = info.constant_pattern && replaces.GetVectorType() == VectorType::CONSTANT_VECTOR;
+	const string_t *constant_replace = constant_rewrite ? ConstantVector::GetData<string_t>(replaces) : nullptr;
+	bool rewrite_checked = false;
+	duckdb_re2::StringPiece checked_piece;
+	auto replace_row = [&](string_t input, const RE2 &re, string_t replace) {
+		auto replace_piece =
+		    rewrite_checked ? checked_piece : rewrite_of(re, constant_replace ? *constant_replace : replace);
+		if (!rewrite_checked) {
+			std::string rewrite_error;
+			if (!re.CheckRewriteString(replace_piece, &rewrite_error)) {
+				throw InvalidInputException("Invalid replacement string for regexp_replace: %s", rewrite_error);
+			}
+			rewrite_checked = constant_rewrite;
+			checked_piece = replace_piece;
+		}
+		auto input_piece = CreateStringPiece(input);
+		const bool replaced = info.global_replace ? RegexpGlobalReplace(state, input_piece, re, replace_piece, out)
+		                                          : RegexpReplaceFirst(input_piece, re, replace_piece, out);
+		if (!replaced) {
+			return input;
+		}
+		VerifyUTF8Result(out.data(), out.size());
+		return heap.AddString(out);
+	};
+	if (info.constant_pattern) {
+		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+		BinaryExecutor::Execute<string_t, string_t, string_t>(
+		    strings, replaces, result,
+		    [&](string_t input, string_t replace) { return replace_row(input, lstate.constant_pattern, replace); });
+	} else {
+		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
+		TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
+		    strings, patterns, replaces, result, [&](string_t input, string_t pattern, string_t replace) {
+			    return replace_row(input, cache.Get(CreateStringPiece(pattern)), replace);
+		    });
+	}
+	StringVector::AddHeapReference(result, strings);
+}
+
+//===--------------------------------------------------------------------===//
+// Regexp Extract
+//===--------------------------------------------------------------------===//
+RegexpExtractBindData::RegexpExtractBindData() {
+}
+
+RegexpExtractBindData::RegexpExtractBindData(duckdb_re2::RE2::Options options, string constant_string_p,
+                                             bool constant_pattern, int8_t group_index, bool no_match_returns_input)
+    : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern), group_index(group_index),
+      no_match_returns_input(no_match_returns_input) {
+}
+
+unique_ptr<FunctionData> RegexpExtractBindData::Copy() const {
+	return make_uniq<RegexpExtractBindData>(options, constant_string, constant_pattern, group_index,
+	                                        no_match_returns_input);
+}
+
+bool RegexpExtractBindData::Equals(const FunctionData &other_p) const {
+	auto &other = other_p.Cast<RegexpExtractBindData>();
+	return RegexpBaseBindData::Equals(other) && group_index == other.group_index &&
+	       no_match_returns_input == other.no_match_returns_input;
+}
+
+static void RegexExtractFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
+	const auto &info = func_expr.BindInfo()->Cast<RegexpExtractBindData>();
+
+	const auto &strings = args.data[0];
+	const auto &patterns = args.data[1];
+	// Result strings are zero-copy slices of the input vector (or the input itself when
+	// no_match_returns_input is set), so register the heap reference once per chunk regardless of
+	// per-row outcomes.
+	StringVector::AddHeapReference(result, strings);
+
+	if (info.constant_pattern) {
+		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+		const auto &re = lstate.constant_pattern;
+		UnaryExecutor::Execute<string_t, string_t>(strings, result, [&](string_t input) {
+			return ExtractCaptureGroup(input, re, info.group_index, info.no_match_returns_input);
+		});
+	} else {
+		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
+		BinaryExecutor::Execute<string_t, string_t, string_t>(
+		    strings, patterns, result, [&](string_t input, string_t pattern) {
+			    return ExtractCaptureGroup(input, cache.Get(CreateStringPiece(pattern)), info.group_index,
+			                               info.no_match_returns_input);
+		    });
+	}
+}
+
+static optional<string_t> ExtractSubstring(const string_t &input, const RE2 &re) {
+	duckdb_re2::StringPiece in_piece(input.GetData(), input.GetSize());
+	duckdb_re2::StringPiece submatch[2];
+	const int group = re.NumberOfCapturingGroups() > 0 ? 1 : 0;
+	if (!re.Match(in_piece, 0, in_piece.size(), duckdb_re2::RE2::UNANCHORED, submatch, group + 1) ||
+	    !submatch[group].data()) {
+		return {};
+	}
+	VerifyUTF8Result(submatch[group].data(), submatch[group].size());
+	return string_t(submatch[group].data(), UnsafeNumericCast<uint32_t>(submatch[group].size()));
+}
+
+static void RegexSubstringFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
+	const auto &info = func_expr.BindInfo()->Cast<RegexpExtractBindData>();
+
+	const auto &strings = args.data[0];
+	const auto &patterns = args.data[1];
+	StringVector::AddHeapReference(result, strings);
+
+	if (info.constant_pattern) {
+		auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+		UnaryExecutor::Execute<string_t, string_t>(
+		    strings, result, [&](string_t input) { return ExtractSubstring(input, lstate.constant_pattern); });
+	} else {
+		auto &cache = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
+		BinaryExecutor::Execute<string_t, string_t, string_t>(
+		    strings, patterns, result, [&](string_t input, string_t pattern) {
+			    return ExtractSubstring(input, cache.Get(CreateStringPiece(pattern)));
+		    });
+	}
+}
+
+//===--------------------------------------------------------------------===//
+// Regexp Extract Struct
+//===--------------------------------------------------------------------===//
+static void RegexExtractStructFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	// This function assumes a constant pre-compiled pattern stored in the local state.
+	// If a non-constant pattern reaches here it indicates a binder bug. Return a clean error instead of crashing.
+	if (!ExecuteFunctionState::GetFunctionState(state)) {
+		throw InternalException("REGEXP_EXTRACT struct variant executed without constant pattern state");
+	}
+	auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
+
+	const auto &input = args.data[0];
+
+	auto &child_entries = StructVector::GetEntries(result);
+	const auto groupSize = child_entries.size();
+	// Reference the 'input' StringBuffer, because we won't need to allocate new data
+	// for the result, all returned strings are substrings of the originals
+	for (auto &child_entry : child_entries) {
+		StringVector::AddHeapReference(child_entry, input);
+	}
+
+	vector<RE2::Arg> argv(groupSize);
+	vector<RE2::Arg *> groups(groupSize);
+	vector<duckdb_re2::StringPiece> ws(groupSize);
+	for (size_t i = 0; i < groupSize; ++i) {
+		groups[i] = &argv[i];
+		argv[i] = &ws[i];
+	}
+
+	if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+		result.SetVectorType(VectorType::CONSTANT_VECTOR);
+
+		if (ConstantVector::IsNull(input)) {
+			ConstantVector::SetNull(result, count_t(args.size()));
+		} else {
+			ConstantVector::SetNull(result, false);
+			auto idata = ConstantVector::GetData<string_t>(input);
+			auto str = CreateStringPiece(idata[0]);
+			auto match = duckdb_re2::RE2::PartialMatchN(str, lstate.constant_pattern, groups.data(),
+			                                            UnsafeNumericCast<int>(groups.size()));
+			for (size_t col = 0; col < child_entries.size(); ++col) {
+				auto &child_entry = child_entries[col];
+				ConstantVector::SetNull(child_entry, false);
+				auto &extracted = ws[col];
+				if (match) {
+					VerifyUTF8Result(extracted.data(), extracted.size());
+				}
+				auto cdata = ConstantVector::GetData<string_t>(child_entry);
+				cdata[0] = string_t(extracted.data(), UnsafeNumericCast<uint32_t>(match ? extracted.size() : 0));
+			}
+		}
+	} else {
+		// Start with a valid flat vector
+		result.SetVectorType(VectorType::FLAT_VECTOR);
+
+		// Start with valid children
+		for (size_t col = 0; col < child_entries.size(); ++col) {
+			auto &child_entry = child_entries[col];
+			child_entry.SetVectorType(VectorType::FLAT_VECTOR);
+		}
+
+		for (auto entry : input.Values<string_t>()) {
+			if (!entry.IsValid()) {
+				FlatVector::SetNull(result, entry.GetIndex(), true);
+				continue;
+			}
+			auto str = CreateStringPiece(entry.GetValue());
+			auto match = duckdb_re2::RE2::PartialMatchN(str, lstate.constant_pattern, groups.data(),
+			                                            UnsafeNumericCast<int>(groups.size()));
+			for (size_t col = 0; col < child_entries.size(); ++col) {
+				auto &child_entry = child_entries[col];
+				auto cdata = FlatVector::GetDataMutable<string_t>(child_entry);
+				auto &extracted = ws[col];
+				if (match) {
+					VerifyUTF8Result(extracted.data(), extracted.size());
+				}
+				cdata[entry.GetIndex()] =
+				    string_t(extracted.data(), UnsafeNumericCast<uint32_t>(match ? extracted.size() : 0));
+			}
+		}
+	}
+}
+
+static unique_ptr<FunctionData> RegexExtractBind(BindScalarFunctionInput &input) {
+	auto &bound_function = input.GetBoundFunction();
+	auto &arguments = input.GetArguments();
+	D_ASSERT(arguments.size() >= 2);
+
+	duckdb_re2::RE2::Options options;
+	options.set_thread_safe(false);
+	options.set_valid_utf8(true);
+
+	string constant_string;
+	bool constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), constant_string);
+
+	bool no_match_returns_input = false;
+
+	if (arguments.size() >= 4) {
+		ParseRegexOptions(input.GetConstant(3), options, nullptr, &no_match_returns_input);
+	}
+
+	int8_t group_index = 0;
+	if (arguments.size() >= 3) {
+		Value group_or_options = input.GetConstant(2);
+		if (group_or_options.type().id() == LogicalTypeId::LIST) {
+			if (!constant_pattern) {
+				throw BinderException("%s with LIST of group names requires a constant pattern",
+				                      bound_function.GetName());
+			}
+			vector<string> dummy_names; // not reused after bind
+			child_list_t<LogicalType> struct_children;
+			regexp_util::ParseGroupNameList(bound_function.GetName().GetIdentifierName(), group_or_options,
+			                                constant_string, options, constant_pattern, dummy_names, struct_children);
+			bound_function.SetReturnType(LogicalType::STRUCT(struct_children));
+		} else if (group_or_options.type() == LogicalType::VARCHAR) {
+			ParseRegexOptions(group_or_options, options, nullptr, &no_match_returns_input);
+		} else if (group_or_options.IsNull()) {
+			// NULL group → never returns a capture; runtime treats out-of-range index as no match.
+			group_index = -1;
+		} else {
+			int32_t group_idx = group_or_options.GetValue<int32_t>();
+			if (group_idx < 0 || group_idx > 9) {
+				throw InvalidInputException("Group index must be between 0 and 9!");
+			}
+			group_index = static_cast<int8_t>(group_idx);
+		}
+	}
+
+	return make_uniq<RegexpExtractBindData>(options, std::move(constant_string), constant_pattern, group_index,
+	                                        no_match_returns_input);
+}
+
+// Constructs a regex-family ScalarFunction and names its (up to 4) parameters via the builder pattern, since these
+// functions share the same string/regex/group/options/name_list/replacement parameter names across many overloads.
+static ScalarFunction MakeRegexFunction(const vector<pair<Identifier, LogicalType>> &params, LogicalType return_type,
+                                        scalar_function_t function, bind_scalar_function_t bind,
+                                        init_local_state_t init_state = nullptr) {
+	ScalarFunction fun({}, std::move(return_type), std::move(function), bind, nullptr, init_state, LogicalType::INVALID,
+	                   FunctionStability::CONSISTENT, FunctionNullHandling::SPECIAL_HANDLING);
+	for (auto &param : params) {
+		fun.GetSignature().AddParameter(param.first, param.second);
+	}
+	return fun;
+}
+
+ScalarFunctionSet RegexpFun::GetFunctions() {
+	ScalarFunctionSet regexp_full_match("regexp_full_match");
+	regexp_full_match.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}},
+	                                                LogicalType::BOOLEAN, RegexpMatchesFunction<RegexFullMatch>,
+	                                                RegexpMatchesBind, RegexInitLocalState));
+	regexp_full_match.AddFunction(MakeRegexFunction(
+	    {{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}, {"options", LogicalType::VARCHAR}},
+	    LogicalType::BOOLEAN, RegexpMatchesFunction<RegexFullMatch>, RegexpMatchesBind, RegexInitLocalState));
+	regexp_full_match.SetFallible();
+	return (regexp_full_match);
+}
+
+ScalarFunctionSet RegexpMatchesFun::GetFunctions() {
+	ScalarFunctionSet regexp_partial_match("regexp_matches");
+	regexp_partial_match.AddFunction(
+	    MakeRegexFunction({{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}}, LogicalType::BOOLEAN,
+	                      RegexpMatchesFunction<RegexPartialMatch>, RegexpMatchesBind, RegexInitLocalState));
+	regexp_partial_match.AddFunction(MakeRegexFunction(
+	    {{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}, {"options", LogicalType::VARCHAR}},
+	    LogicalType::BOOLEAN, RegexpMatchesFunction<RegexPartialMatch>, RegexpMatchesBind, RegexInitLocalState));
+	regexp_partial_match.SetFallible();
+	return (regexp_partial_match);
+}
+
+ScalarFunctionSet RegexpReplaceFun::GetFunctions() {
+	ScalarFunctionSet regexp_replace("regexp_replace");
+	regexp_replace.AddFunction(MakeRegexFunction(
+	    {{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}, {"replacement", LogicalType::VARCHAR}},
+	    LogicalType::VARCHAR, RegexReplaceFunction, RegexReplaceBind, RegexInitLocalState));
+	regexp_replace.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR},
+	                                              {"regex", LogicalType::VARCHAR},
+	                                              {"replacement", LogicalType::VARCHAR},
+	                                              {"options", LogicalType::VARCHAR}},
+	                                             LogicalType::VARCHAR, RegexReplaceFunction, RegexReplaceBind,
+	                                             RegexInitLocalState));
+	// throws for invalid replacement strings
+	regexp_replace.SetFallible();
+	return (regexp_replace);
+}
+
+ScalarFunctionSet RegexpExtractFun::GetFunctions() {
+	ScalarFunctionSet regexp_extract("regexp_extract");
+	regexp_extract.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}},
+	                                             LogicalType::VARCHAR, RegexExtractFunction, RegexExtractBind,
+	                                             RegexInitLocalState));
+	regexp_extract.AddFunction(MakeRegexFunction(
+	    {{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}, {"group", LogicalType::INTEGER}},
+	    LogicalType::VARCHAR, RegexExtractFunction, RegexExtractBind, RegexInitLocalState));
+	regexp_extract.AddFunction(MakeRegexFunction(
+	    {{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}, {"options", LogicalType::VARCHAR}},
+	    LogicalType::VARCHAR, RegexExtractFunction, RegexExtractBind, RegexInitLocalState));
+	regexp_extract.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR},
+	                                              {"regex", LogicalType::VARCHAR},
+	                                              {"group", LogicalType::INTEGER},
+	                                              {"options", LogicalType::VARCHAR}},
+	                                             LogicalType::VARCHAR, RegexExtractFunction, RegexExtractBind,
+	                                             RegexInitLocalState));
+	// REGEXP_EXTRACT(<string>, <pattern>, [<group 1 name>[, <group n name>]...])
+	regexp_extract.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR},
+	                                              {"regex", LogicalType::VARCHAR},
+	                                              {"name_list", LogicalType::LIST(LogicalType::VARCHAR)}},
+	                                             LogicalType::VARCHAR, RegexExtractStructFunction, RegexExtractBind,
+	                                             RegexInitLocalState));
+	// REGEXP_EXTRACT(<string>, <pattern>, [<group 1 name>[, <group n name>]...], <options>)
+	regexp_extract.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR},
+	                                              {"regex", LogicalType::VARCHAR},
+	                                              {"name_list", LogicalType::LIST(LogicalType::VARCHAR)},
+	                                              {"options", LogicalType::VARCHAR}},
+	                                             LogicalType::VARCHAR, RegexExtractStructFunction, RegexExtractBind,
+	                                             RegexInitLocalState));
+	// throws when \C splits a character
+	regexp_extract.SetFallible();
+	return (regexp_extract);
+}
+
+ScalarFunctionSet RegexpExtractAllFun::GetFunctions() {
+	ScalarFunctionSet regexp_extract_all("regexp_extract_all");
+	regexp_extract_all.AddFunction(MakeRegexFunction(
+	    {{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}}, LogicalType::LIST(LogicalType::VARCHAR),
+	    RegexpExtractAll::Execute, RegexpExtractAll::Bind, RegexpExtractAll::InitLocalState));
+	regexp_extract_all.AddFunction(MakeRegexFunction(
+	    {{"string", LogicalType::VARCHAR}, {"regex", LogicalType::VARCHAR}, {"group", LogicalType::INTEGER}},
+	    LogicalType::LIST(LogicalType::VARCHAR), RegexpExtractAll::Execute, RegexpExtractAll::Bind,
+	    RegexpExtractAll::InitLocalState));
+	regexp_extract_all.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR},
+	                                                  {"regex", LogicalType::VARCHAR},
+	                                                  {"group", LogicalType::INTEGER},
+	                                                  {"options", LogicalType::VARCHAR}},
+	                                                 LogicalType::LIST(LogicalType::VARCHAR), RegexpExtractAll::Execute,
+	                                                 RegexpExtractAll::Bind, RegexpExtractAll::InitLocalState));
+	// Struct multi-match variant(s): pattern must be constant due to bind-time struct shape inference
+	// return type is temporary, replaced in bind
+	regexp_extract_all.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR},
+	                                                  {"regex", LogicalType::VARCHAR},
+	                                                  {"name_list", LogicalType::LIST(LogicalType::VARCHAR)}},
+	                                                 LogicalType::LIST(LogicalType::VARCHAR),
+	                                                 RegexpExtractAllStruct::Execute, RegexpExtractAllStruct::Bind,
+	                                                 RegexpExtractAllStruct::InitLocalState));
+	regexp_extract_all.AddFunction(MakeRegexFunction({{"string", LogicalType::VARCHAR},
+	                                                  {"regex", LogicalType::VARCHAR},
+	                                                  {"name_list", LogicalType::LIST(LogicalType::VARCHAR)},
+	                                                  {"options", LogicalType::VARCHAR}},
+	                                                 LogicalType::LIST(LogicalType::VARCHAR),
+	                                                 RegexpExtractAllStruct::Execute, RegexpExtractAllStruct::Bind,
+	                                                 RegexpExtractAllStruct::InitLocalState));
+	// throws when accessing a group that the pattern does not have
+	regexp_extract_all.SetFallible();
+	return (regexp_extract_all);
+}
+
+ScalarFunction RegexpSubstring::GetFunction() {
+	ScalarFunction fun(SubstringFun::Name, {}, LogicalType::VARCHAR, RegexSubstringFunction, RegexExtractBind, nullptr,
+	                   RegexInitLocalState);
+	fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
+	fun.GetSignature().AddParameter("pattern", LogicalType::VARCHAR);
+	return fun;
+}
+
+} // namespace duckdb

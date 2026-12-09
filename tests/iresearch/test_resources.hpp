@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
 namespace tests {

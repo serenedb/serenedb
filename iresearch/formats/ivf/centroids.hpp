@@ -24,9 +24,9 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <functional>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <vector>
 

@@ -22,8 +22,8 @@
 
 #include <array>
 #include <atomic>
-#include <duckdb.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/index/idx_footer.hpp>

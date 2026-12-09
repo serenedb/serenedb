@@ -22,9 +22,9 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <string_view>
 #include <utility>

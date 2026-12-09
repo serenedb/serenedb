@@ -23,7 +23,7 @@
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
-#include <duckdb/common/error_data.hpp>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>

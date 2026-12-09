@@ -24,10 +24,10 @@
 #include <absl/synchronization/mutex.h>
 
 #include <deque>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/optional_idx.hpp>
-#include <duckdb/formats/row_ranges.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/optional_idx.hpp>
+#include <iresearch/formats/row_ranges.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

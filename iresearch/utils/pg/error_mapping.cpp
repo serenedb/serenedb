@@ -25,7 +25,7 @@
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
-#include <duckdb/common/exception.hpp>
+#include <iresearch/common/exception.hpp>
 #include <string_view>
 #include <system_error>
 

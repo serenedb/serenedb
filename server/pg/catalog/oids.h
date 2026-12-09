@@ -22,8 +22,8 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/catalog/acl.hpp>
-#include <duckdb/common/constants.hpp>
+#include <iresearch/catalog/acl.hpp>
+#include <iresearch/common/constants.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string_view>

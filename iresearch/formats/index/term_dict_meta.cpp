@@ -24,8 +24,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
 #include <limits>
 #include <span>
 #include <string>

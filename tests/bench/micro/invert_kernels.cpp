@@ -26,11 +26,11 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
-#include <duckdb/common/types/vector.hpp>
 #include <iresearch/analysis/numeric_terms.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/index/inverter/columnar_flush.hpp>
 #include <iresearch/index/inverter/columnar_readers.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>

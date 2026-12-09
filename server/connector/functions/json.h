@@ -23,8 +23,8 @@
 #include <absl/strings/numbers.h>
 
 #include <cstdint>
-#include <duckdb/common/json_document.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/main/database.hpp>
 #include <string_view>
 
 namespace sdb::connector {

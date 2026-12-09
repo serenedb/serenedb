@@ -1,0 +1,1986 @@
+[
+  {
+    "class": "ParseInfo",
+    "class_type": "info_type",
+    "includes": [
+      "duckdb/parser/parsed_data/parse_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "info_type",
+        "type": "ParseInfoType"
+      }
+    ]
+  },
+  {
+    "class": "AlterInfo",
+    "base": "ParseInfo",
+    "enum": "ALTER_INFO",
+    "class_type": "type",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_info.hpp"
+    ],
+    "finalize_deserialization": [
+      "if (!qualified_name.Path().empty()) {",
+      "\tresult->SetQualifiedName(std::move(qualified_name));",
+      "}"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "type",
+        "type": "AlterType"
+      },
+      {
+        "id": 201,
+        "name": "catalog",
+        "serialize_property": "qualified_name.Catalog()",
+        "type": "Identifier"
+      },
+      {
+        "id": 202,
+        "name": "schema",
+        "serialize_property": "qualified_name.Schema()",
+        "type": "Identifier"
+      },
+      {
+        "id": 203,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 204,
+        "name": "if_not_found",
+        "type": "OnEntryNotFound"
+      },
+      {
+        "id": 205,
+        "name": "allow_internal",
+        "type": "bool"
+      },
+      {
+        "id": 206,
+        "name": "qualified_name",
+        "serialize_property": "qualified_name",
+        "deserialize_property": "qualified_name",
+        "type": "QualifiedName",
+        "version": "v2.0.0",
+        "serialize_condition": "qualified_name.Path().size() > 3",
+        "deserialize_default": "QualifiedName()",
+        "deserialize_skip_assign": true
+      },
+      {
+        "id": 16484,
+        "name": "oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      }
+    ],
+    "methods": {
+      "SetQualifiedName": [
+        "catalog",
+        "schema",
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "AlterTableInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_TABLE",
+    "class_type": "alter_table_type",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_table_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_table_type",
+        "type": "AlterTableType"
+      }
+    ]
+  },
+  {
+    "class": "RenameColumnInfo",
+    "base": "AlterTableInfo",
+    "enum": "RENAME_COLUMN",
+    "members": [
+      {
+        "id": 400,
+        "name": "old_name",
+        "type": "Identifier"
+      },
+      {
+        "id": 401,
+        "name": "new_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "RenameFieldInfo",
+    "base": "AlterTableInfo",
+    "enum": "RENAME_FIELD",
+    "members": [
+      {
+        "id": 400,
+        "name": "column_path",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 401,
+        "name": "new_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "RenameTableInfo",
+    "base": "AlterTableInfo",
+    "enum": "RENAME_TABLE",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_table_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "AddColumnInfo",
+    "base": "AlterTableInfo",
+    "enum": "ADD_COLUMN",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_column",
+        "type": "ColumnDefinition"
+      },
+      {
+        "id": 401,
+        "name": "if_column_not_exists",
+        "type": "bool"
+      },
+      {
+        "id": 402,
+        "name": "add_not_null",
+        "type": "bool",
+        "property": "add_column_constraints.add_not_null"
+      },
+      {
+        "id": 403,
+        "name": "add_unique",
+        "type": "bool",
+        "property": "add_column_constraints.add_unique"
+      },
+      {
+        "id": 404,
+        "name": "add_primary_key",
+        "type": "bool",
+        "property": "add_column_constraints.add_primary_key"
+      }
+    ],
+    "constructor": [
+      "new_column"
+    ]
+  },
+  {
+    "class": "AddFieldInfo",
+    "base": "AlterTableInfo",
+    "enum": "ADD_FIELD",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_field",
+        "type": "ColumnDefinition"
+      },
+      {
+        "id": 401,
+        "name": "if_field_not_exists",
+        "type": "bool"
+      },
+      {
+        "id": 402,
+        "name": "column_path",
+        "type": "vector<Identifier>"
+      }
+    ],
+    "constructor": [
+      "new_field"
+    ]
+  },
+  {
+    "class": "RemoveColumnInfo",
+    "base": "AlterTableInfo",
+    "enum": "REMOVE_COLUMN",
+    "members": [
+      {
+        "id": 400,
+        "name": "removed_column",
+        "type": "Identifier"
+      },
+      {
+        "id": 401,
+        "name": "if_column_exists",
+        "type": "bool"
+      },
+      {
+        "id": 402,
+        "name": "cascade",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "RemoveFieldInfo",
+    "base": "AlterTableInfo",
+    "enum": "REMOVE_FIELD",
+    "members": [
+      {
+        "id": 400,
+        "name": "column_path",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 401,
+        "name": "if_column_exists",
+        "type": "bool"
+      },
+      {
+        "id": 402,
+        "name": "cascade",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "ChangeColumnTypeInfo",
+    "base": "AlterTableInfo",
+    "enum": "ALTER_COLUMN_TYPE",
+    "finalize_deserialization": [
+      "if (result->column_path.empty()) {",
+      "\tresult->column_path.push_back(std::move(column_name));",
+      "}"
+    ],
+    "members": [
+      {
+        "id": 400,
+        "name": "column_name",
+        "type": "Identifier",
+        "serialize_property": "column_path[0]",
+        "deserialize_skip_assign": true
+      },
+      {
+        "id": 401,
+        "name": "target_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 402,
+        "name": "expression",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 403,
+        "name": "column_path",
+        "type": "vector<Identifier>",
+        "serialize_property": "column_path.size() > 1 ? column_path : vector<Identifier>()",
+        "default": "vector<Identifier>()"
+      },
+      {
+        "id": 16788,
+        "name": "catalog_oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      }
+    ]
+  },
+  {
+    "class": "SetDefaultInfo",
+    "base": "AlterTableInfo",
+    "enum": "SET_DEFAULT",
+    "finalize_deserialization": [
+      "if (result->column_path.empty()) {",
+      "\tresult->column_path.push_back(std::move(column_name));",
+      "}"
+    ],
+    "members": [
+      {
+        "id": 400,
+        "name": "column_name",
+        "type": "Identifier",
+        "serialize_property": "column_path[0]",
+        "deserialize_skip_assign": true
+      },
+      {
+        "id": 401,
+        "name": "expression",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 402,
+        "name": "column_path",
+        "type": "vector<Identifier>",
+        "serialize_property": "column_path.size() > 1 ? column_path : vector<Identifier>()",
+        "default": "vector<Identifier>()"
+      }
+    ]
+  },
+  {
+    "class": "SetColumnCompressionInfo",
+    "base": "AlterTableInfo",
+    "enum": "SET_COLUMN_COMPRESSION",
+    "members": [
+      {
+        "id": 400,
+        "name": "column_name",
+        "type": "Identifier"
+      },
+      {
+        "id": 401,
+        "name": "compression_type",
+        "type": "CompressionType"
+      },
+      {
+        "id": 402,
+        "name": "compression_level",
+        "type": "uint8_t"
+      }
+    ]
+  },
+  {
+    "class": "AlterForeignKeyInfo",
+    "base": "AlterTableInfo",
+    "enum": "FOREIGN_KEY_CONSTRAINT",
+    "members": [
+      {
+        "id": 400,
+        "name": "fk_table",
+        "type": "Identifier"
+      },
+      {
+        "id": 401,
+        "name": "pk_columns",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 402,
+        "name": "fk_columns",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 403,
+        "name": "pk_keys",
+        "type": "vector<PhysicalIndex>"
+      },
+      {
+        "id": 404,
+        "name": "fk_keys",
+        "type": "vector<PhysicalIndex>"
+      },
+      {
+        "id": 405,
+        "name": "alter_fk_type",
+        "property": "type",
+        "type": "AlterForeignKeyType"
+      }
+    ]
+  },
+  {
+    "class": "SetNotNullInfo",
+    "base": "AlterTableInfo",
+    "enum": "SET_NOT_NULL",
+    "finalize_deserialization": [
+      "if (result->column_path.empty()) {",
+      "\tresult->column_path.push_back(std::move(column_name));",
+      "}"
+    ],
+    "members": [
+      {
+        "id": 400,
+        "name": "column_name",
+        "type": "Identifier",
+        "serialize_property": "column_path[0]",
+        "deserialize_skip_assign": true
+      },
+      {
+        "id": 401,
+        "name": "column_path",
+        "type": "vector<Identifier>",
+        "serialize_property": "column_path.size() > 1 ? column_path : vector<Identifier>()",
+        "default": "vector<Identifier>()"
+      }
+    ]
+  },
+  {
+    "class": "DropNotNullInfo",
+    "base": "AlterTableInfo",
+    "enum": "DROP_NOT_NULL",
+    "finalize_deserialization": [
+      "if (result->column_path.empty()) {",
+      "\tresult->column_path.push_back(std::move(column_name));",
+      "}"
+    ],
+    "members": [
+      {
+        "id": 400,
+        "name": "column_name",
+        "type": "Identifier",
+        "serialize_property": "column_path[0]",
+        "deserialize_skip_assign": true
+      },
+      {
+        "id": 401,
+        "name": "column_path",
+        "type": "vector<Identifier>",
+        "serialize_property": "column_path.size() > 1 ? column_path : vector<Identifier>()",
+        "default": "vector<Identifier>()"
+      }
+    ]
+  },
+  {
+    "class": "SetCommentInfo",
+    "base": "AlterInfo",
+    "enum": "SET_COMMENT",
+    "members": [
+      {
+        "id": 300,
+        "name": "entry_catalog_type",
+        "type": "CatalogType"
+      },
+      {
+        "id": 301,
+        "name": "comment_value",
+        "type": "Value"
+      },
+      {
+        "id": 16686,
+        "name": "overload_oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16687,
+        "name": "include_functions",
+        "type": "bool",
+        "default": "true",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16688,
+        "name": "include_procedures",
+        "type": "bool",
+        "default": "true",
+        "version": "sdb_v1"
+      }
+    ]
+  },
+  {
+    "class": "SetSchemaInfo",
+    "base": "AlterInfo",
+    "enum": "SET_SCHEMA",
+    "members": [
+      {
+        "id": 300,
+        "name": "entry_catalog_type",
+        "type": "CatalogType"
+      },
+      {
+        "id": 301,
+        "name": "new_schema",
+        "type": "Identifier"
+      },
+      {
+        "id": 16686,
+        "name": "overload_oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16687,
+        "name": "include_functions",
+        "type": "bool",
+        "default": "true",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16688,
+        "name": "include_procedures",
+        "type": "bool",
+        "default": "true",
+        "version": "sdb_v1"
+      }
+    ]
+  },
+  {
+    "class": "ReplaceDefinitionInfo",
+    "base": "AlterInfo",
+    "enum": "REPLACE_DEFINITION",
+    "members": [
+      {
+        "id": 300,
+        "name": "definition",
+        "type": "CreateInfo*"
+      }
+    ],
+    "constructor": ["definition"]
+  },
+  {
+    "class": "AlterPermissionsInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_PERMISSIONS",
+    "members": [
+      {
+        "id": 300,
+        "name": "entry_catalog_type",
+        "type": "CatalogType"
+      },
+      {
+        "id": 303,
+        "name": "new_owner",
+        "type": "RoleSpec"
+      },
+      {
+        "id": 304,
+        "name": "new_owner_id",
+        "type": "idx_t"
+      },
+      {
+        "id": 305,
+        "name": "privileges",
+        "type": "AclMode"
+      },
+      {
+        "id": 306,
+        "name": "column_privileges",
+        "type": "vector<ColumnPrivilege>"
+      },
+      {
+        "id": 307,
+        "name": "grantee",
+        "type": "RoleSpec"
+      },
+      {
+        "id": 308,
+        "name": "grantee_id",
+        "type": "idx_t"
+      },
+      {
+        "id": 309,
+        "name": "granted_by",
+        "type": "RoleSpec"
+      },
+      {
+        "id": 310,
+        "name": "grantors",
+        "type": "vector<idx_t>"
+      },
+      {
+        "id": 311,
+        "name": "revoke",
+        "type": "bool"
+      },
+      {
+        "id": 312,
+        "name": "with_grant_option",
+        "type": "bool"
+      },
+      {
+        "id": 313,
+        "name": "option_only",
+        "type": "bool"
+      },
+      {
+        "id": 314,
+        "name": "cascade",
+        "type": "bool"
+      },
+      {
+        "id": 315,
+        "name": "default_objtype",
+        "type": "CatalogType"
+      },
+      {
+        "id": 316,
+        "name": "for_role",
+        "type": "string",
+        "status": "deleted"
+      },
+      {
+        "id": 317,
+        "name": "default_schema",
+        "type": "string",
+        "status": "deleted"
+      },
+      {
+        "id": 318,
+        "name": "target_role",
+        "type": "idx_t"
+      },
+      {
+        "id": 319,
+        "name": "default_scope",
+        "type": "idx_t"
+      },
+      {
+        "id": 320,
+        "name": "all_in_schema",
+        "type": "bool"
+      },
+      {
+        "id": 323,
+        "name": "drop_owned_role_id",
+        "type": "idx_t"
+      },
+      {
+        "id": 324,
+        "name": "include_functions",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 325,
+        "name": "include_procedures",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 330,
+        "name": "overload_oid",
+        "type": "idx_t"
+      },
+      {
+        "id": 331,
+        "name": "default_acl_oid",
+        "type": "idx_t"
+      },
+      {
+        "id": 332,
+        "name": "best_grantor",
+        "type": "bool"
+      },
+      {
+        "id": 333,
+        "name": "inheriting_roles",
+        "type": "vector<idx_t>"
+      },
+      {
+        "id": 334,
+        "name": "inherited_roles",
+        "type": "vector<idx_t>"
+      },
+      {
+        "id": 341,
+        "name": "objects",
+        "type": "vector<ObjectReference>"
+      },
+      {
+        "id": 342,
+        "name": "grantees",
+        "type": "vector<RoleSpec>"
+      },
+      {
+        "id": 343,
+        "name": "grantee_ids",
+        "type": "vector<idx_t>"
+      },
+      {
+        "id": 344,
+        "name": "for_roles",
+        "type": "vector<RoleSpec>"
+      },
+      {
+        "id": 345,
+        "name": "target_roles",
+        "type": "vector<idx_t>"
+      },
+      {
+        "id": 346,
+        "name": "default_schemas",
+        "type": "vector<string>"
+      },
+      {
+        "id": 347,
+        "name": "default_scopes",
+        "type": "vector<idx_t>"
+      }
+    ]
+  },
+  {
+    "class": "AlterDatabaseSettingsInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_DATABASE_SETTINGS",
+    "members": [
+      {
+        "id": 300,
+        "name": "role",
+        "type": "RoleSpec"
+      },
+      {
+        "id": 301,
+        "name": "role_id",
+        "type": "idx_t"
+      },
+      {
+        "id": 302,
+        "name": "reset_all_config",
+        "type": "bool"
+      },
+      {
+        "id": 303,
+        "name": "reset_config",
+        "type": "vector<string>"
+      },
+      {
+        "id": 304,
+        "name": "set_config",
+        "type": "vector<string>"
+      },
+      {
+        "id": 305,
+        "name": "set_connection_limit",
+        "type": "bool"
+      },
+      {
+        "id": 306,
+        "name": "connection_limit",
+        "type": "int32_t",
+        "default": "-1"
+      },
+      {
+        "id": 307,
+        "name": "set_allow_connections",
+        "type": "bool"
+      },
+      {
+        "id": 308,
+        "name": "allow_connections",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 309,
+        "name": "all_roles",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "AlterOwnedInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_OWNED",
+    "members": [
+      {
+        "id": 300,
+        "name": "roles",
+        "type": "vector<RoleSpec>"
+      },
+      {
+        "id": 301,
+        "name": "new_owner",
+        "type": "RoleSpec"
+      },
+      {
+        "id": 302,
+        "name": "cascade",
+        "type": "bool"
+      },
+      {
+        "id": 303,
+        "name": "role_ids",
+        "type": "vector<idx_t>"
+      },
+      {
+        "id": 304,
+        "name": "new_owner_id",
+        "type": "idx_t"
+      },
+      {
+        "id": 305,
+        "name": "grantors",
+        "type": "vector<idx_t>"
+      },
+      {
+        "id": 306,
+        "name": "objects",
+        "type": "vector<ObjectReference>"
+      }
+    ]
+  },
+  {
+    "class": "AlterRoleInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_ROLE",
+    "members": [
+      {
+        "id": 300,
+        "name": "set_options",
+        "type": "RoleOption"
+      },
+      {
+        "id": 301,
+        "name": "clear_options",
+        "type": "RoleOption"
+      },
+      {
+        "id": 302,
+        "name": "set_password",
+        "type": "bool"
+      },
+      {
+        "id": 303,
+        "name": "null_password",
+        "type": "bool"
+      },
+      {
+        "id": 304,
+        "name": "password",
+        "type": "string"
+      },
+      {
+        "id": 305,
+        "name": "set_conn_limit",
+        "type": "bool"
+      },
+      {
+        "id": 306,
+        "name": "conn_limit",
+        "type": "int32_t"
+      },
+      {
+        "id": 307,
+        "name": "set_valid_until",
+        "type": "bool"
+      },
+      {
+        "id": 308,
+        "name": "valid_until",
+        "type": "int64_t"
+      },
+      {
+        "id": 309,
+        "name": "new_name",
+        "type": "Identifier"
+      },
+      {
+        "id": 310,
+        "name": "reset_all_config",
+        "type": "bool"
+      },
+      {
+        "id": 311,
+        "name": "reset_config",
+        "type": "vector<string>"
+      },
+      {
+        "id": 312,
+        "name": "set_config",
+        "type": "vector<string>"
+      },
+      {
+        "id": 313,
+        "name": "grant_role",
+        "type": "RoleSpec"
+      },
+      {
+        "id": 314,
+        "name": "revoke",
+        "type": "bool"
+      },
+      {
+        "id": 315,
+        "name": "option_only",
+        "type": "bool"
+      },
+      {
+        "id": 316,
+        "name": "admin_option",
+        "type": "int8_t"
+      },
+      {
+        "id": 317,
+        "name": "inherit_option",
+        "type": "int8_t"
+      },
+      {
+        "id": 318,
+        "name": "set_option",
+        "type": "int8_t"
+      },
+      {
+        "id": 319,
+        "name": "grant_role_id",
+        "type": "idx_t"
+      },
+      {
+        "id": 320,
+        "name": "grantor_id",
+        "type": "idx_t"
+      },
+      {
+        "id": 322,
+        "name": "granted_roles",
+        "type": "vector<RoleSpec>"
+      },
+      {
+        "id": 323,
+        "name": "grantor_ids",
+        "type": "vector<idx_t>"
+      },
+      {
+        "id": 324,
+        "name": "members",
+        "type": "vector<RoleSpec>"
+      },
+      {
+        "id": 325,
+        "name": "grantor_specific",
+        "type": "bool",
+        "default": "false"
+      }
+    ]
+  },
+  {
+    "class": "ChangeOwnershipInfo",
+    "base": "AlterInfo",
+    "enum": "CHANGE_OWNERSHIP",
+    "members": [
+      {
+        "id": 300,
+        "name": "entry_catalog_type",
+        "type": "CatalogType"
+      },
+      {
+        "id": 301,
+        "name": "owner_schema",
+        "type": "Identifier"
+      },
+      {
+        "id": 302,
+        "name": "owner_name",
+        "type": "Identifier"
+      },
+      {
+        "id": 16584,
+        "name": "owner_path",
+        "type": "vector<Identifier>",
+        "version": "sdb_v1"
+      }
+    ]
+  },
+  {
+    "class": "SetColumnCommentInfo",
+    "base": "AlterInfo",
+    "enum": "SET_COLUMN_COMMENT",
+    "includes": [
+      "duckdb/parser/parsed_data/comment_on_column_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "catalog_entry_type",
+        "type": "CatalogType"
+      },
+      {
+        "id": 301,
+        "name": "comment_value",
+        "type": "Value"
+      },
+      {
+        "id": 302,
+        "name": "column_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "AlterViewInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_VIEW",
+    "class_type": "alter_view_type",
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_view_type",
+        "type": "AlterViewType"
+      }
+    ]
+  },
+  {
+    "class": "RenameViewInfo",
+    "base": "AlterViewInfo",
+    "enum": "RENAME_VIEW",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_view_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "AlterScalarFunctionInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_SCALAR_FUNCTION",
+    "class_type": "alter_scalar_function_type",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_scalar_function_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_scalar_function_type",
+        "type": "AlterScalarFunctionType"
+      },
+      {
+        "id": 16685,
+        "name": "include_functions",
+        "type": "bool",
+        "default": "true",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16686,
+        "name": "include_procedures",
+        "type": "bool",
+        "default": "true",
+        "version": "sdb_v1"
+      }
+    ]
+  },
+  {
+    "class": "RenameScalarFunctionInfo",
+    "base": "AlterScalarFunctionInfo",
+    "enum": "RENAME_SCALAR_FUNCTION",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "AlterFunctionAttributesInfo",
+    "base": "AlterScalarFunctionInfo",
+    "enum": "SET_FUNCTION_ATTRIBUTES",
+    "members": [
+      {
+        "id": 400,
+        "name": "func_parameters",
+        "type": "vector<LogicalType>"
+      },
+      {
+        "id": 401,
+        "name": "has_func_args",
+        "type": "bool"
+      },
+      {
+        "id": 402,
+        "name": "set_security",
+        "type": "bool"
+      },
+      {
+        "id": 403,
+        "name": "security_definer",
+        "type": "bool"
+      },
+      {
+        "id": 404,
+        "name": "set_stability",
+        "type": "bool"
+      },
+      {
+        "id": 405,
+        "name": "stability",
+        "type": "FunctionStability"
+      },
+      {
+        "id": 406,
+        "name": "set_strict",
+        "type": "bool"
+      },
+      {
+        "id": 407,
+        "name": "strict",
+        "type": "bool"
+      },
+      {
+        "id": 408,
+        "name": "replace_config",
+        "type": "bool"
+      },
+      {
+        "id": 409,
+        "name": "config",
+        "type": "vector<string>"
+      }
+    ]
+  },
+  {
+    "class": "AlterIndexInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_INDEX",
+    "class_type": "alter_index_type",
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_index_type",
+        "type": "AlterIndexType"
+      }
+    ]
+  },
+  {
+    "class": "SetIndexOptionsInfo",
+    "base": "AlterIndexInfo",
+    "enum": "SET_INDEX_OPTIONS",
+    "members": [
+      {
+        "id": 400,
+        "name": "options",
+        "type": "case_insensitive_map_t<Value>"
+      }
+    ]
+  },
+  {
+    "class": "ResetIndexOptionsInfo",
+    "base": "AlterIndexInfo",
+    "enum": "RESET_INDEX_OPTIONS",
+    "members": [
+      {
+        "id": 400,
+        "name": "options",
+        "type": "identifier_set_t"
+      },
+      {
+        "id": 401,
+        "name": "values",
+        "type": "case_insensitive_map_t<Value>"
+      }
+    ]
+  },
+  {
+    "class": "RenameIndexInfo",
+    "base": "AlterIndexInfo",
+    "enum": "RENAME_INDEX",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "AlterDatabaseInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_DATABASE",
+    "class_type": "alter_database_type",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_database_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_database_type",
+        "type": "AlterDatabaseType"
+      }
+    ]
+  },
+  {
+    "class": "RenameDatabaseInfo",
+    "base": "AlterDatabaseInfo",
+    "enum": "RENAME_DATABASE",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "AlterSchemaInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_SCHEMA",
+    "class_type": "alter_schema_type",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_schema_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_schema_type",
+        "type": "AlterSchemaType"
+      }
+    ]
+  },
+  {
+    "class": "SetSchemaOptionsInfo",
+    "base": "AlterSchemaInfo",
+    "enum": "SET_SCHEMA_OPTIONS",
+    "members": [
+      {
+        "id": 400,
+        "name": "options",
+        "type": "case_insensitive_map_t<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "ResetSchemaOptionsInfo",
+    "base": "AlterSchemaInfo",
+    "enum": "RESET_SCHEMA_OPTIONS",
+    "members": [
+      {
+        "id": 400,
+        "name": "options",
+        "type": "identifier_set_t"
+      }
+    ]
+  },
+  {
+    "class": "RenameSchemaInfo",
+    "base": "AlterSchemaInfo",
+    "enum": "RENAME_SCHEMA",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "AlterSequenceInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_SEQUENCE",
+    "class_type": "alter_sequence_type",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_sequence_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_sequence_type",
+        "type": "AlterSequenceType"
+      }
+    ]
+  },
+  {
+    "class": "RenameSequenceInfo",
+    "base": "AlterSequenceInfo",
+    "enum": "RENAME_SEQUENCE",
+    "members": [
+      {
+        "id": 400,
+        "name": "new_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "RestartSequenceInfo",
+    "base": "AlterSequenceInfo",
+    "enum": "RESTART_SEQUENCE",
+    "members": [
+      {
+        "id": 400,
+        "name": "restart_with",
+        "type": "optional<int64_t>"
+      },
+      {
+        "id": 401,
+        "name": "usage_count",
+        "type": "uint64_t"
+      }
+    ]
+  },
+  {
+    "class": "AttachInfo",
+    "base": "ParseInfo",
+    "enum": "ATTACH_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/attach_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "path",
+        "type": "string"
+      },
+      {
+        "id": 202,
+        "name": "options",
+        "type": "unordered_map<string, Value>"
+      },
+      {
+        "id": 203,
+        "name": "on_conflict",
+        "type": "OnCreateConflict",
+        "default": "OnCreateConflict::ERROR_ON_CONFLICT"
+      },
+      {
+        "id": 204,
+        "name": "external_resource",
+        "type": "unique_ptr<ExternalResourceOptions>"
+      }
+    ]
+  },
+  {
+    "class": "CopyDatabaseInfo",
+    "base": "ParseInfo",
+    "enum": "COPY_DATABASE_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/copy_database_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "target_database",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "entries",
+        "type": "vector<CreateInfo*>"
+      }
+    ]
+  },
+  {
+    "class": "CopyInfo",
+    "base": "ParseInfo",
+    "enum": "COPY_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/copy_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "catalog",
+        "serialize_property": "qualified_name.Catalog()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "schema",
+        "serialize_property": "qualified_name.Schema()",
+        "type": "Identifier"
+      },
+      {
+        "id": 202,
+        "name": "table",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 203,
+        "name": "select_list",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 204,
+        "name": "is_from",
+        "type": "bool"
+      },
+      {
+        "id": 205,
+        "name": "format",
+        "type": "string"
+      },
+      {
+        "id": 206,
+        "name": "file_path",
+        "type": "string"
+      },
+      {
+        "id": 207,
+        "name": "options",
+        "type": "identifier_map_t<vector<Value>>"
+      },
+      {
+        "id": 208,
+        "name": "select_statement",
+        "type": "QueryNode*"
+      },
+      {
+        "id": 209,
+        "name": "is_format_auto_detected",
+        "type": "bool"
+      },
+      {
+        "id": 210,
+        "name": "file_path_expression",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 211,
+        "name": "parsed_options",
+        "type": "identifier_map_t<ParsedExpression*>"
+      },
+      {
+        "id": 212,
+        "name": "qualified_name",
+        "serialize_property": "qualified_name",
+        "deserialize_property": "qualified_name",
+        "type": "QualifiedName",
+        "version": "v2.0.0",
+        "serialize_condition": "qualified_name.Path().size() > 3",
+        "deserialize_default": "QualifiedName()",
+        "deserialize_skip_assign": true
+      }
+    ],
+    "finalize_deserialization": [
+      "if (!qualified_name.Path().empty()) {",
+      "\tresult->SetQualifiedName(std::move(qualified_name));",
+      "}"
+    ],
+    "methods": {
+      "SetQualifiedName": [
+        "catalog",
+        "schema",
+        "table"
+      ]
+    }
+  },
+  {
+    "class": "DetachInfo",
+    "base": "ParseInfo",
+    "enum": "DETACH_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/detach_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "if_not_found",
+        "type": "OnEntryNotFound"
+      }
+    ]
+  },
+  {
+    "class": "ConnectInfo",
+    "base": "ParseInfo",
+    "enum": "CONNECT_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/connect_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "name_is_string_literal",
+        "type": "bool"
+      },
+      {
+        "id": 202,
+        "name": "target_is_local",
+        "type": "bool"
+      },
+      {
+        "id": 203,
+        "name": "options",
+        "type": "unordered_map<string, Value>"
+      },
+      {
+        "id": 204,
+        "name": "external_resource",
+        "type": "unique_ptr<ExternalResourceOptions>"
+      }
+    ]
+  },
+  {
+    "class": "DisconnectInfo",
+    "base": "ParseInfo",
+    "enum": "DISCONNECT_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/disconnect_info.hpp"
+    ],
+    "members": []
+  },
+  {
+    "class": "DropInfo",
+    "base": "ParseInfo",
+    "enum": "DROP_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/drop_info.hpp"
+    ],
+    "finalize_deserialization": [
+      "if (!qualified_name.Path().empty()) {",
+      "\tresult->qualified_name = std::move(qualified_name);",
+      "}"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "type",
+        "type": "CatalogType"
+      },
+      {
+        "id": 201,
+        "name": "catalog",
+        "serialize_property": "qualified_name.Catalog()",
+        "type": "Identifier"
+      },
+      {
+        "id": 202,
+        "name": "schema",
+        "serialize_property": "qualified_name.Schema()",
+        "type": "Identifier"
+      },
+      {
+        "id": 203,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 204,
+        "name": "if_not_found",
+        "type": "OnEntryNotFound"
+      },
+      {
+        "id": 205,
+        "name": "cascade",
+        "type": "bool"
+      },
+      {
+        "id": 206,
+        "name": "allow_drop_internal",
+        "type": "bool"
+      },
+      {
+        "id": 207,
+        "name": "extra_drop_info",
+        "type": "unique_ptr<ExtraDropInfo>"
+      },
+      {
+        "id": 208,
+        "name": "qualified_name",
+        "serialize_property": "qualified_name",
+        "deserialize_property": "qualified_name",
+        "type": "QualifiedName",
+        "version": "v2.0.0",
+        "serialize_condition": "qualified_name.Path().size() > 3",
+        "deserialize_default": "QualifiedName()",
+        "deserialize_skip_assign": true
+      },
+      {
+        "id": 16593,
+        "name": "objects",
+        "type": "vector<ObjectReference>",
+        "version": "sdb_v1"
+      }
+    ],
+    "methods": {
+      "SetQualifiedName": [
+        "catalog",
+        "schema",
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "LoadInfo",
+    "base": "ParseInfo",
+    "enum": "LOAD_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/load_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "filename",
+        "type": "string"
+      },
+      {
+        "id": 201,
+        "name": "load_type",
+        "type": "LoadType"
+      },
+      {
+        "id": 202,
+        "name": "repository",
+        "type": "string"
+      },
+      {
+        "id": 203,
+        "name": "version",
+        "type": "string"
+      },
+      {
+        "id": 204,
+        "name": "repo_is_alias",
+        "type": "bool"
+      },
+      {
+        "id": 205,
+        "name": "alias",
+        "type": "Identifier"
+      },
+      {
+        "id": 206,
+        "name": "repository_url",
+        "type": "string"
+      },
+      {
+        "id": 207,
+        "name": "public_keys",
+        "type": "vector<string>"
+      },
+      {
+        "id": 208,
+        "name": "on_conflict",
+        "type": "OnCreateConflict",
+        "default": "OnCreateConflict::ERROR_ON_CONFLICT"
+      },
+      {
+        "id": 209,
+        "name": "missing_ok",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 210,
+        "name": "load_after_install",
+        "type": "bool",
+        "default": "false"
+      }
+    ]
+  },
+  {
+    "class": "UpdateExtensionsInfo",
+    "base": "ParseInfo",
+    "enum": "UPDATE_EXTENSIONS_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/update_extensions_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "extensions_to_update",
+        "type": "vector<Identifier>"
+      }
+    ]
+  },
+  {
+    "class": "PragmaInfo",
+    "base": "ParseInfo",
+    "enum": "PRAGMA_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/pragma_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "parameters",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 202,
+        "name": "named_parameters",
+        "type": "case_insensitive_map_t<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "TransactionInfo",
+    "base": "ParseInfo",
+    "enum": "TRANSACTION_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/transaction_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "type",
+        "type": "TransactionType"
+      },
+      {
+        "id": 201,
+        "name": "modifier",
+        "type": "TransactionModifierType"
+      },
+      {
+        "id": 202,
+        "name": "invalidation_policy",
+        "type": "TransactionInvalidationPolicy",
+        "default": "TransactionInvalidationPolicy::STANDARD_POLICY"
+      },
+      {
+        "id": 203,
+        "name": "auto_rollback",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "VacuumInfo",
+    "base": "ParseInfo",
+    "enum": "VACUUM_INFO",
+    "includes": [
+      "duckdb/parser/parsed_data/vacuum_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "options",
+        "type": "VacuumOptions"
+      },
+      {
+        "id": 201,
+        "name": "has_table",
+        "type": "bool"
+      },
+      {
+        "id": 202,
+        "name": "ref",
+        "type": "unique_ptr<TableRef>"
+      },
+      {
+        "id": 203,
+        "name": "columns",
+        "type": "vector<Identifier>"
+      }
+    ],
+    "constructor": [
+      "options"
+    ]
+  },
+  {
+    "class": "BoundExportData",
+    "base": "ParseInfo",
+    "enum": "BOUND_EXPORT_DATA",
+    "includes": [
+      "duckdb/parser/parsed_data/exported_table_data.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "data",
+        "type": "vector<ExportedTableInfo>"
+      }
+    ]
+  },
+  {
+    "class": "AddConstraintInfo",
+    "base": "AlterTableInfo",
+    "enum": "ADD_CONSTRAINT",
+    "members": [
+      {
+        "id": 400,
+        "name": "constraint",
+        "type": "unique_ptr<Constraint>"
+      }
+    ]
+  },
+  {
+    "class": "DropConstraintInfo",
+    "base": "AlterTableInfo",
+    "enum": "DROP_CONSTRAINT",
+    "members": [
+      {
+        "id": 400,
+        "name": "constraint_name",
+        "type": "string"
+      },
+      {
+        "id": 401,
+        "name": "if_constraint_not_found",
+        "type": "bool"
+      },
+      {
+        "id": 402,
+        "name": "cascade",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "RenameConstraintInfo",
+    "base": "AlterTableInfo",
+    "enum": "RENAME_CONSTRAINT",
+    "members": [
+      {
+        "id": 400,
+        "name": "old_name",
+        "type": "string"
+      },
+      {
+        "id": 401,
+        "name": "new_name",
+        "type": "string"
+      }
+    ]
+  },
+  {
+    "class": "SetTriggerFiringInfo",
+    "base": "AlterTableInfo",
+    "enum": "SET_TRIGGER_FIRING",
+    "members": [
+      {
+        "id": 400,
+        "name": "trigger_name",
+        "type": "Identifier"
+      },
+      {
+        "id": 401,
+        "name": "firing",
+        "type": "TriggerFiring"
+      }
+    ]
+  },
+  {
+    "class": "SetPartitionedByInfo",
+    "base": "AlterTableInfo",
+    "enum": "SET_PARTITIONED_BY",
+    "members": [
+      {
+        "id": 400,
+        "name": "partition_keys",
+        "type": "vector<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "SetSortedByInfo",
+    "base": "AlterTableInfo",
+    "enum": "SET_SORTED_BY",
+    "members": [
+      {
+        "id": 400,
+        "name": "orders",
+        "type": "vector<OrderByNode>"
+      }
+    ]
+  },
+  {
+    "class": "SetTableOptionsInfo",
+    "base": "AlterTableInfo",
+    "enum": "SET_TABLE_OPTIONS",
+    "members": [
+      {
+        "id": 400,
+        "name": "table_options",
+        "type": "case_insensitive_map_t<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "ResetTableOptionsInfo",
+    "base": "AlterTableInfo",
+    "enum": "RESET_TABLE_OPTIONS",
+    "members": [
+      {
+        "id": 400,
+        "name": "table_options",
+        "type": "identifier_set_t",
+        "required_until": "v2.0.0"
+      },
+      {
+        "id": 16785,
+        "name": "values",
+        "type": "case_insensitive_map_t<Value>",
+        "version": "sdb_v1"
+      }
+    ]
+  },
+  {
+    "class": "AlterJobInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_JOB",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_job_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_job_type",
+        "type": "AlterJobType"
+      },
+      {
+        "id": 301,
+        "name": "schedule",
+        "type": "JobSchedule"
+      },
+      {
+        "id": 302,
+        "name": "new_name",
+        "type": "Identifier",
+        "default": "Identifier()"
+      }
+    ]
+  },
+  {
+    "class": "AlterTablespaceInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_TABLESPACE",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_tablespace_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "new_name",
+        "type": "Identifier"
+      }
+    ]
+  },
+  {
+    "class": "AlterSubscriptionInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_SUBSCRIPTION",
+    "includes": [
+      "duckdb/parser/parsed_data/alter_subscription_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_subscription_type",
+        "type": "AlterSubscriptionType"
+      },
+      {
+        "id": 301,
+        "name": "connection",
+        "type": "string"
+      },
+      {
+        "id": 302,
+        "name": "publications",
+        "type": "vector<string>"
+      },
+      {
+        "id": 303,
+        "name": "options",
+        "type": "case_insensitive_map_t<Value>"
+      },
+      {
+        "id": 304,
+        "name": "new_name",
+        "type": "Identifier",
+        "default": "Identifier()"
+      }
+    ]
+  }
+]

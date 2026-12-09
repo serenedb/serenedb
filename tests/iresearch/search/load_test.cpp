@@ -37,11 +37,11 @@
 #include <bit>
 #include <chrono>
 #include <cstdio>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <fstream>
 #include <functional>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/query_context.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/docs/root.hpp>

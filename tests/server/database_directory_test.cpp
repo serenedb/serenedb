@@ -26,9 +26,9 @@
 #include <unistd.h>
 
 #include <chrono>
-#include <duckdb/common/error_data.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>

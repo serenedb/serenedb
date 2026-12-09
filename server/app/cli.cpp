@@ -20,13 +20,13 @@
 
 #include <absl/base/internal/endian.h>
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
@@ -35,7 +35,7 @@
 #include "app/command.h"
 #include "catalog/boot.h"
 #include "docs/docs_shell_backend.h"
-#include "duckdb_shell.hpp"
+#include "iresearch/shell/duckdb_shell.hpp"
 #include "jobs/scheduler.h"
 #include "pg/serialize.h"
 #include "query/server_engine.h"

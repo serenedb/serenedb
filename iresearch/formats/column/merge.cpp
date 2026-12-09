@@ -24,8 +24,8 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <optional>
 #include <utility>
 #include <vector>

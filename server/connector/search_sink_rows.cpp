@@ -20,7 +20,7 @@
 
 #include "connector/search_sink_rows.h"
 
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <utility>
 
 #include "search/search_table_changes.h"

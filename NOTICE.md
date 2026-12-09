@@ -14,6 +14,14 @@ The original work is licensed under the Apache 2.0 license.
 
 Modifications and new code added are licensed under corresponding [license](LICENSE).
 
+#### DuckDB
+
+This project includes [DuckDB](https://github.com/duckdb/duckdb) and DuckDB extensions in [iresearch](iresearch) and continues their development with ongoing modifications, improvements, and maintenance.
+
+The original work is licensed under the MIT license: [DuckDB's](iresearch/LICENSE.duckdb), and each extension's in its directory.
+
+Modifications and new code added are licensed under corresponding [license](LICENSE).
+
 #### GNU C Library (glibc)
 
 Release binaries are statically linked against [glibc](https://www.gnu.org/software/libc/), which is licensed under the [LGPL-2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). License files from glibc are included in the distribution under `glibc/`.
@@ -30,4 +38,4 @@ Modifications and new code added are licensed under corresponding [license](LICE
 
 THE TPC SOFTWARE IS AVAILABLE WITHOUT CHARGE FROM TPC.
 
-The `tpch` and `tpcds` extensions include the data generators of the TPC-H and TPC-DS benchmark kits, owned by the Transaction Processing Performance Council and licensed under its [End User License Agreement](third_party/duckdb/extension/tpch/dbgen/LICENSE), which `serenedb_licenses` returns with them.
+The `tpch` and `tpcds` extensions include the data generators of the TPC-H and TPC-DS benchmark kits, owned by the Transaction Processing Performance Council and licensed under its [End User License Agreement](iresearch/tpch/dbgen/LICENSE), which `sdb_licenses` returns with them.

@@ -20,7 +20,7 @@
 
 #include <benchmark/benchmark.h>
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <string_view>
 

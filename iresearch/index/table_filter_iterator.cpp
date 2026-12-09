@@ -25,10 +25,10 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/optimizer/expression_heuristics.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/optimizer/expression_heuristics.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/storage/table/column_segment.hpp>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"

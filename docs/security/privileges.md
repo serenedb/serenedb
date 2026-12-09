@@ -149,7 +149,7 @@ Every cluster has the predefined roles of PostgreSQL. A superuser, or a role wit
 | `pg_write_all_data` | `INSERT`, `UPDATE` and `DELETE` on every table, view and sequence and `USAGE` on every schema. |
 | `pg_maintain` | `MAINTAIN` on every table, so `VACUUM` and `ANALYZE` process it. |
 | `pg_read_all_settings` | Reading every parameter with `SHOW` and `current_setting`, also those only superusers may read. |
-| `pg_read_all_stats` | The queries and details of every session in `pg_stat_activity`, `pg_stat_get_activity()` and `sdb_progress`, and `pg_database_size` and `pg_tablespace_size` on every database and tablespace. |
+| `pg_read_all_stats` | The queries and details of every session in `pg_stat_activity`, `pg_stat_get_activity()` and `sdb_progress` whose database the role has `CONNECT` on, and `pg_database_size` and `pg_tablespace_size` on every database and tablespace. |
 | `pg_monitor` | Membership in `pg_read_all_settings`, `pg_read_all_stats` and `pg_stat_scan_tables`. |
 | `pg_signal_backend` | `pg_cancel_backend` and `pg_terminate_backend` on the sessions of roles that are not superusers. |
 | `pg_checkpoint` | `CHECKPOINT`, `FORCE CHECKPOINT` and the functions `checkpoint` and `force_checkpoint`. |

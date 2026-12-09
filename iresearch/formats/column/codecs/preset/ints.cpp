@@ -2733,7 +2733,7 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
     p.estimate = DistinctEstimate(Heads(s, p), s);
     small = p.estimate <= kHashedDict;
     dict = p.estimate <= kDictExact && p.estimate <= n / 2;
-    if (dict) {
+    if (dict && b.bins) {
       distinct = EnsureIds(s, p);
     }
   }
@@ -2839,7 +2839,9 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
     }
   }
   LeafPick dl;
+  dict = dict && may_win(0, (kDictRow + kBpLatent) * n);
   if (dict) {
+    EnsureIds(s, p);
     const auto from = c.size();
     const auto t2 = __rdtsc();
     dl = EstimateDict(m, b, params, s, p, c);
@@ -2848,14 +2850,14 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
   }
   const bool local = dict && small &&
                      m >= 4 * (size_t{1} << kLocalLogs.back()) &&
-                     may_win(0, kLocalRow * n);
+                     may_win(0, (kLocalRow + kBpLatent) * n);
   const auto literals = std::min(p.estimate, runs);
   const auto literal_bytes =
     literals * static_cast<double>(std::bit_width(b.Exact(b.span))) / 8;
   const auto pointer_bytes = params.plain ? (n - literals) / 8 : 0;
   const bool lookback =
     m != 0 && !params.direct && p.estimate < kLookbackHeads * runs &&
-    may_win(literal_bytes + pointer_bytes, kLookbackRow * n);
+    may_win(literal_bytes + pointer_bytes, (kLookbackRow + kBpLatent) * n);
   if (local || lookback) {
     EnsureIds(s, p);
     const auto levels = LevelsOf(params, m);

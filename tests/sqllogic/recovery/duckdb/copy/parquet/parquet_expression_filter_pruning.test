@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -35,6 +36,15 @@ SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_int.parquet' WHERE a * 4 + 4 > 
 statement ok
 CALL disable_logging()
 
+# count(*) is fully precomputed from row-group statistics (groups 8-9 always-true, 0-7 always-false),
+# so the Parquet scan is eliminated entirely and no row group log events are emitted
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+
+statement ok
+CALL truncate_sdb_logs()
+
 # a * 4 - 4 < 40961  <=>  a <= 10241  -> first 2 row groups
 statement ok
 CALL enable_logging('PhysicalOperator')
@@ -46,6 +56,25 @@ SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_int.parquet' WHERE a * 4 - 4 < 
 
 statement ok
 CALL disable_logging()
+
+# count(*) of group 0 (always-true) is precomputed from its statistics and groups 2-9 (always-false) are not read,
+# so the Parquet scan reads group 1 only
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+
+statement ok
+CALL truncate_sdb_logs()
+
+# false for the whole file -> optimizer folds to EMPTY_RESULT from file-level stats
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_int.parquet' WHERE a * 4 + 4 > 409601
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
 
 # d + d < 20479.5  <=>  d < 10239.75  -> first row group (d twice -> not foldable)
 statement ok
@@ -59,33 +88,98 @@ SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_double.parquet' WHERE d + d < 2
 statement ok
 CALL disable_logging()
 
+# count(*) is fully precomputed from row-group statistics (group 0 always-true, 1-9 always-false),
+# so the Parquet scan is eliminated entirely and no row group log events are emitted
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+
+statement ok
+CALL truncate_sdb_logs()
+
 # abs(d) is not globally monotone, but row-group stats can still prune ranges that are known to be nonnegative
 statement ok
 CALL enable_logging('PhysicalOperator')
 
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_double.parquet' WHERE abs(d) = 42.0
+----
+1
+
 statement ok
 CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+SkipRowGroup	9
+
+statement ok
+CALL truncate_sdb_logs()
 
 statement ok
 CALL enable_logging('PhysicalOperator')
 
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_float.parquet' WHERE abs(f) = 42.0::FLOAT
+----
+1
+
 statement ok
 CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+SkipRowGroup	9
+
+statement ok
+CALL truncate_sdb_logs()
 
 # NaN at row 95000 -> its row group has no min/max stats and is never pruned; the others are pruned
 statement ok
 CALL enable_logging('PhysicalOperator')
 
+query
+SELECT count(*) FROM '${__TEST_DIR__}/expr_prune_nan.parquet' WHERE d + d > 184318.5e0
+----
+10240
+
 statement ok
 CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+SkipRowGroup	9
+
+statement ok
+CALL truncate_sdb_logs()
 
 # Explicit zero counts in the other nine groups override can_have_nan=true.
 # The NaN-containing group must still survive the filter.
 statement ok
 CALL enable_logging('PhysicalOperator')
 
+query
+SELECT count(*), min(d), max(d) FROM read_parquet('${__TEST_DIR__}/expr_prune_nan.parquet', can_have_nan=true) WHERE d + d > 184318.5e0
+----
+10240	92160	NaN
+
 statement ok
 CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+SkipRowGroup	9
+
+statement ok
+CALL truncate_sdb_logs()
 
 # OR of prefix predicates should still prune row groups that cannot match any branch
 statement ok
@@ -268,3 +362,55 @@ FROM '${__TEST_DIR__}/expr_prune_string_length.parquet'
 WHERE octet_length(b) > 30
 ----
 2048
+
+# Positive nan_count with finite bounds overrides can_have_nan=false during row group pruning
+# The fixture contains FLOAT f and DOUBLE d with [1, NaN, NULL], min=max=1 and nan_count=1.
+foreach column f d
+
+# row group pruning checks both the [min, max] and the NaN domain
+statement ok
+SET disabled_optimizers='statistics_propagation'
+
+# [1, 1] rejects > 1 but NaN does not - the row group must be read
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT ${column} FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/nan_count_bounds.parquet', can_have_nan=false) WHERE ${column} > 1
+----
+NaN
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+ReadRowGroup	1
+
+statement ok
+CALL truncate_sdb_logs()
+
+# both [1, 1] and NaN reject > 1 AND < 2 - the row group is skipped
+statement ok
+CALL enable_logging('PhysicalOperator')
+
+query
+SELECT ${column} FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/nan_count_bounds.parquet', can_have_nan=false) WHERE ${column} > 1 AND ${column} < 2
+----
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT event, count(*) FROM sdb_logs_parsed('PhysicalOperator') WHERE class='ParquetReader' GROUP BY event ORDER BY event
+----
+SkipRowGroup	1
+
+statement ok
+CALL truncate_sdb_logs()
+
+statement ok
+SET disabled_optimizers=''
+
+endloop

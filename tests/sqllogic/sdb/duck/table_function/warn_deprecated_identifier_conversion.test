@@ -1,0 +1,18 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test deprecated implicit identifier-to-string conversion setting in table functions
+
+# Explicitly enabling the deprecated behavior should not warn.
+statement ok
+SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
+
+# Disabling the deprecated behavior rejects implicit conversion.
+statement ok
+SET table_function_identifier_conversion='DISABLE_IMPLICIT_STRING';
+
+statement error Deprecated implicit conversion of unbound identifiers to strings in table function arguments detected
+SELECT count(*) FROM glob('no_such_file.csv');
+
+statement ok
+RESET table_function_identifier_conversion;

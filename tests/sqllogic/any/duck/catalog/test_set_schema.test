@@ -1,5 +1,7 @@
 show-column-names false
 
+control substitution on
+
 # description: Default schema name changes
 
 # This test focuses on actual name lookup.
@@ -137,7 +139,7 @@ statement ok
 CREATE TEMP TABLE test_temp_table(i INTEGER);
 
 statement error
-SELECT * FROM memory.main.test_temp_table;
+SELECT * FROM ${__DATABASE__}.public.test_temp_table;
 
 statement error
 SELECT * FROM test.test_temp_table;

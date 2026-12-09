@@ -15,6 +15,12 @@ FROM "${TEST_RESOURCES}/duckdb/data/csv/big_number.csv"
 statement ok
 CALL truncate_sdb_logs();
 
+# Only the header row exists as data; count should still be zero
+query
+SELECT COUNT(*) FROM "${__TEST_DIR__}/logging_truncate_rewrite.csv";
+----
+0
+
 # CSV must still parse with the expected schema (no blank line before header)
 query rowsort
 DESCRIBE FROM '${__TEST_DIR__}/logging_truncate_rewrite.csv';

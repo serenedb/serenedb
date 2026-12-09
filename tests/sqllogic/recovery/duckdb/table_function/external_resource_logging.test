@@ -89,6 +89,12 @@ statement ok
 CALL register_external_resource_type('failed@local', kind := 'catalog', create_function := 'mock_create',
     status_function := 'failed_status', destroy_function := 'mock_destroy');
 
+statement error
+SELECT * FROM create_external_resource('failed@local');
+----
+<REGEX>:.*'failed'.*
+
+
 # The log is also the only evidence that the failed create tore its resource back down: create and status
 # are followed by the teardown guard's destroy.
 query

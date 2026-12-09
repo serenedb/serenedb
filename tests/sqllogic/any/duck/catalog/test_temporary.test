@@ -1,5 +1,7 @@
 show-column-names false
 
+control substitution on
+
 # description: Test temporary catalog entry creation
 
 # basic temp table creation works
@@ -56,7 +58,7 @@ statement ok
 DROP SCHEMA temp CASCADE
 
 statement error
-DROP TABLE memory.main.integersx
+DROP TABLE ${__DATABASE__}.public.integersx
 ----
 <REGEX>:.*does not exist.*
 

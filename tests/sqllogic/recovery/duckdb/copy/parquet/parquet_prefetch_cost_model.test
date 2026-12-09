@@ -23,6 +23,11 @@ COPY (
 statement ok
 CALL enable_logging('ParquetPrefetch')
 
+query
+SELECT sum(b + j) FROM read_parquet('${__TEST_DIR__}/cost_model_gap.parquet') WHERE a >= 0 AND c >= 0
+----
+52350266
+
 # The first row group uses the default gap
 query
 SELECT accepted_column_gap

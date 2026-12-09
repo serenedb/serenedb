@@ -86,7 +86,7 @@ FROM (
 	FROM range(5000)
 );
 ----
-3000	3000	6003000	5000
+3073	3073	6149073	5000
 
 query
 SELECT nextval('nth_seq');

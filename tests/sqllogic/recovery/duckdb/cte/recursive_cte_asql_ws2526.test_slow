@@ -88,6 +88,16 @@ physical_plan	<REGEX>:.*RECURSIVE_PARTIAL_KEY_JOIN.*
 statement ok
 UPDATE asql_cyk_tokens SET token = '?' WHERE position = 16;
 
+query
+SELECT * FROM query(getvariable('asql_sql'));
+----
+144	11	0	cc5b637f0454f358d342287d818682fa
+
+query
+SELECT * FROM query(getvariable('asql_keyed_sql'));
+----
+144	7	0	cc5b637f0454f358d342287d818682fa
+
 # One-dimensional diffusion, ordinary and keyed
 statement ok
 CREATE TABLE asql_fluid_config(width INTEGER, iterations INTEGER, rate DOUBLE);
@@ -144,6 +154,12 @@ FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class = 'PhysicalRecursiveCTE' AND event = 'RuntimeMetrics';
 ----
 64	1
+
+# The keyed final state is stable in single-threaded execution.
+query
+SELECT * FROM query(getvariable('asql_sql'));
+----
+60	64	124	0.010751	5.570112	01e7dfe76b584e74d7b94e6b02ae4675
 
 # Marching Squares over loop-invariant spatial CTEs
 statement ok
@@ -229,3 +245,60 @@ FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class = 'PhysicalRecursiveCTE' AND event = 'RuntimeMetrics';
 ----
 128	1
+
+# Branching Sudoku search with list-valued state
+statement ok
+CREATE TABLE asql_sudoku_config(puzzle_count INTEGER);
+
+statement ok
+INSERT INTO asql_sudoku_config VALUES (4);
+
+statement ok
+CREATE TABLE asql_sudoku_puzzles(puzzle INTEGER PRIMARY KEY, board INTEGER[]);
+
+statement ok
+INSERT INTO asql_sudoku_puzzles
+SELECT puzzle::INTEGER,
+       list(
+	       CASE
+		       WHEN (position * 17 + 5) % 81 < 24 THEN 0
+		       ELSE ((position // 9) * 3 + (position // 9) // 3 + position % 9) % 9 + 1
+	       END
+	       ORDER BY position
+       )::INTEGER[]
+FROM asql_sudoku_config,
+     range(puzzle_count) puzzles(puzzle),
+     range(81) cells(position)
+GROUP BY puzzle;
+
+statement ok
+SET VARIABLE asql_sql = (
+	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_sudoku.sql')
+);
+
+query
+SELECT * FROM query(getvariable('asql_sql'));
+----
+4	4	23348c17008a2919983afe2935dcd1df
+
+# A blank with no valid candidate must exhaust its recursive branch.
+statement ok
+INSERT INTO asql_sudoku_puzzles
+SELECT 4,
+       list(
+	       CASE
+		       WHEN position = 0 THEN 0
+		       WHEN position = 9 THEN 1
+		       ELSE ((position // 9) * 3 + (position // 9) // 3 + position % 9) % 9 + 1
+	       END
+	       ORDER BY position
+       )::INTEGER[]
+FROM range(81) cells(position);
+
+query
+SELECT * FROM query(getvariable('asql_sql'));
+----
+4	4	23348c17008a2919983afe2935dcd1df
+
+statement ok
+RESET max_execution_time;

@@ -19,7 +19,7 @@ select 'abc'::main.char;
 
 # a deeper qualification is read as a nested schema path
 statement error
-select cast(1 as memory.main.bla.text);
+select cast(1 as ${__DATABASE__}.public.bla.text);
 ----
 <REGEX>:.*does not exist.*
 

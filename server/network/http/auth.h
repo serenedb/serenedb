@@ -23,9 +23,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <yaclib/coro/task.hpp>
 
 #include "network/credentials.h"
 #include "network/http/common.h"
+#include "network/pg/hba.h"
 #include "network/pg/login.h"
 
 namespace sdb::network::http {
@@ -35,6 +37,23 @@ namespace sdb::network::http {
 // ApiKey (base64(id:key), the app-to-app scheme), Bearer (service tokens).
 struct AuthContext {
   std::string user;
+  std::string system_user;
+
+  bool operator==(const AuthContext&) const = default;
+};
+
+class LoginServices {
+ public:
+  virtual ~LoginServices() = default;
+  virtual yaclib::Task<std::string> Ldap(const pg::hba::LdapOptions& options,
+                                         std::string_view user,
+                                         std::string_view password) = 0;
+  virtual yaclib::Task<bool> Radius(const pg::hba::RadiusOptions& options,
+                                    std::string_view user,
+                                    std::string_view password) = 0;
+  virtual yaclib::Task<std::string> Ident() = 0;
+  virtual yaclib::Task<std::string> Oauth(const pg::hba::OauthOptions& options,
+                                          std::string_view token) = 0;
 };
 
 // Pluggable backends for the schemes whose stores do not exist yet; a null
@@ -94,16 +113,24 @@ class HttpAuthenticator {
 
   bool Enabled() const noexcept { return _credentials != nullptr; }
 
-  AuthResult Authenticate(std::string_view authorization_header,
-                          const pg::LoginPeer& peer, std::string_view database,
-                          pg::hba::HostLookup& host) const;
+  yaclib::Task<AuthResult> Authenticate(std::string_view authorization_header,
+                                        const pg::LoginPeer& peer,
+                                        std::string_view database,
+                                        pg::hba::HostLookup& host,
+                                        LoginServices& services) const;
 
  private:
-  AuthResult Basic(std::string_view payload, const pg::LoginPeer& peer,
-                   std::string_view database, pg::hba::HostLookup& host) const;
-  AuthResult Password(std::string_view user, std::string_view password,
-                      const pg::LoginPeer& peer, std::string_view database,
-                      pg::hba::HostLookup& host) const;
+  yaclib::Task<AuthResult> Basic(std::string_view payload,
+                                 const pg::LoginPeer& peer,
+                                 std::string_view database,
+                                 pg::hba::HostLookup& host,
+                                 LoginServices& services) const;
+  yaclib::Task<AuthResult> Password(std::string_view user,
+                                    std::string_view password,
+                                    const pg::LoginPeer& peer,
+                                    std::string_view database,
+                                    pg::hba::HostLookup& host,
+                                    LoginServices& services) const;
   AuthResult ApiKey(std::string_view payload) const;
   AuthResult Bearer(std::string_view payload) const;
 

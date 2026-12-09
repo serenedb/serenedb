@@ -68,6 +68,9 @@
 #include "network/http/router.h"
 #include "network/io_executor.h"
 #include "network/pg/hba.h"
+#include "network/pg/ldap_client.h"
+#include "network/pg/oauth.h"
+#include "network/pg/radius_client.h"
 #include "network/socket.h"
 #include "pg/connection_context.h"
 #include "server/utils/asio_ns.h"
@@ -105,6 +108,7 @@ struct HttpServerContext {
   // set on an https listener (the header precedes the TLS handshake).
   ProxyMode proxy = ProxyMode::Off;
   std::vector<pg::hba::Subnet> proxy_from;
+  std::chrono::milliseconds auth_timeout{0};
 };
 
 // The v2 session model (the pg-wire shape): RecvLoop and SendWriter are
@@ -118,6 +122,7 @@ class HttpSession final
   : public Transport<Kind, HttpSession<Kind>>,
     public duckdb::enable_shared_from_this<HttpSession<Kind>>,
     public http::ResponseSink,
+    public http::LoginServices,
     public RequestContext {
  public:
   using Deps = HttpServerContext;
@@ -140,6 +145,7 @@ class HttpSession final
       _schema{ctx.schema},
       _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
+      _auth_timeout{ctx.auth_timeout},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   HttpSession(HttpServerContext& ctx, IoExecutor& exec)
@@ -159,6 +165,7 @@ class HttpSession final
       _schema{ctx.schema},
       _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
+      _auth_timeout{ctx.auth_timeout},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   // Run is the session's sole owner: it grabs the one shared_from_this, starts
@@ -192,8 +199,9 @@ class HttpSession final
       }
       const std::string_view dbname =
         _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
-      const std::string_view user =
-        _user.empty() ? irs::StaticStrings::kDefaultUser : _user;
+      const std::string_view user = _identity.user.empty()
+                                      ? irs::StaticStrings::kDefaultUser
+                                      : _identity.user;
       auto login = sdb::pg::RequireLoginRole(user, dbname);
       if (!login.role) {
         THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
@@ -204,6 +212,7 @@ class HttpSession final
       _conn =
         MakeConnection(irs::DuckDBEngine::Instance().instance(),
                        {.user = user,
+                        .system_user = _identity.system_user,
                         .role = role,
                         .database = dbname,
                         .database_id = database_id,
@@ -225,7 +234,7 @@ class HttpSession final
       sdb::pg::CheckConnectionLimits(login, dbname);
       _conn->context->RunFunctionInTransaction(
         [&] { _connection_ctx->ApplyRoleSettings(); });
-      _conn_user = _user;
+      _conn_identity = _identity;
       std::move(release).Cancel();
     }
     return *_conn;
@@ -278,7 +287,30 @@ class HttpSession final
     return _prepared[index];
   }
 
-  std::string_view User() const final { return _user; }
+  std::string_view User() const final { return _identity.user; }
+
+  yaclib::Task<std::string> Ldap(const pg::hba::LdapOptions& options,
+                                 std::string_view user,
+                                 std::string_view password) final {
+    return this->RunOnIo(
+      pg::LdapLogin(_io, options, user, password, _auth_timeout));
+  }
+
+  yaclib::Task<bool> Radius(const pg::hba::RadiusOptions& options,
+                            std::string_view user,
+                            std::string_view password) final {
+    return this->RunOnIo(pg::RadiusLogin(_io, options, user, password));
+  }
+
+  yaclib::Task<std::string> Ident() final {
+    return this->RunOnIo(this->QueryClientIdent(_auth_timeout));
+  }
+
+  yaclib::Task<std::string> Oauth(const pg::hba::OauthOptions& options,
+                                  std::string_view token) final {
+    return this->OffTask(
+      [&options, token] { return pg::ValidateBearer(options, token); });
+  }
 
   std::string_view Schema() const final {
     return _schema.empty() ? std::string_view{"public"} : _schema;
@@ -376,11 +408,30 @@ class HttpSession final
     _conn.reset();
   }
 
-  void BindUser(std::string user, SessionScope scope) {
-    if (_conn && (scope == SessionScope::Request || _conn_user != user)) {
+  void BindUser(http::AuthContext identity, SessionScope scope) {
+    if (_conn &&
+        (scope == SessionScope::Request || _conn_identity != identity)) {
       ReleaseConnection();
     }
-    _user = std::move(user);
+    _identity = std::move(identity);
+  }
+
+  yaclib::Task<http::AuthResult> Authenticate(std::string_view authorization) {
+    const auto bytes = [](std::string_view text) {
+      return std::span{reinterpret_cast<const uint8_t*>(text.data()),
+                       text.size()};
+    };
+    if (!_authorization.empty() &&
+        ConstantTimeEqual(bytes(authorization), bytes(_authorization))) {
+      co_return http::AuthResult{.context = _authorized};
+    }
+    auto result = co_await _auth.Authenticate(authorization, _peer, _database,
+                                              _host, *this);
+    if (result.status == http::HttpStatus::None) {
+      _authorization = authorization;
+      _authorized = result.context;
+    }
+    co_return result;
   }
 
   // Incremental llhttp feed over the recv channel. Returns the head event or
@@ -412,6 +463,7 @@ class HttpSession final
   std::string_view _schema;
   ProxyMode _proxy = ProxyMode::Off;
   std::span<const pg::hba::Subnet> _proxy_from;
+  std::chrono::milliseconds _auth_timeout;
   H1Codec _codec;
 
   message::Buffer _dechunk{kReadBlock, kWireChunkMax};
@@ -431,8 +483,10 @@ class HttpSession final
   // Statements prepared on _conn; declared after it so they are destroyed
   // first.
   std::array<PreparedCache, kPreparedSlots> _prepared;
-  std::string _user;
-  std::string _conn_user;
+  http::AuthContext _identity;
+  http::AuthContext _conn_identity;
+  std::string _authorization;
+  http::AuthContext _authorized;
 };
 
 template<SocketKind Kind>
@@ -770,10 +824,11 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           }
         }
 
-        auto auth =
-          _login ? _auth.Authenticate(request.Header(HttpHeader::Authorization),
-                                      _peer, _database, _host)
-                 : http::AuthResult{};
+        http::AuthResult auth;
+        if (_login) {
+          auth =
+            co_await Authenticate(request.Header(HttpHeader::Authorization));
+        }
         if (auth.status != http::HttpStatus::None) {
           writer.Fixed(auth.status, http::kJsonContentType,
                        R"({"error":"unauthorized"})",
@@ -782,7 +837,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
                    decoding.status != http::HttpStatus::None) {
           writer.Error(decoding.status, decoding.error);
         } else if (const auto route = _router.Match(request); route.handler) {
-          BindUser(std::move(auth.context.user), route.session);
+          BindUser(std::move(auth.context), route.session);
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {

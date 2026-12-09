@@ -59,7 +59,6 @@
 #include "catalog/cluster.h"
 #include "network/pg/bind_decoder.h"
 #include "network/pg/hba.h"
-#include "network/pg/ident_client.h"
 #include "network/pg/ident_map.h"
 #include "network/pg/ldap_client.h"
 #include "network/pg/login.h"
@@ -1154,23 +1153,10 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePeer(
 template<SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateIdent(
   const hba::Rule& rule, std::string& authn_id) {
-  if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
-    auto& socket = this->_socket.Lowest();
-    asio_ns::error_code remote_ec;
-    asio_ns::error_code local_ec;
-    const auto remote = socket.remote_endpoint(remote_ec);
-    const auto local = socket.local_endpoint(local_ec);
-    if (this->_proxy_client || remote_ec || local_ec) {
-      SDB_INFO(GENERAL, "ident authentication needs a direct TCP connection");
-      co_return AuthFailed(hba::Method::Ident);
-    }
-    authn_id = co_await QueryIdent(_io, local, remote, _auth_timeout);
-    if (!authn_id.empty() &&
-        hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
-      co_return true;
-    }
-  }
-  co_return AuthFailed(hba::Method::Ident);
+  authn_id = co_await this->QueryClientIdent(_auth_timeout);
+  co_return (!authn_id.empty() &&
+             hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) ||
+    AuthFailed(hba::Method::Ident);
 }
 
 template<SocketKind Kind>
@@ -1216,9 +1202,9 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateOauth(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("unsupported SASL mechanism: ", initial.mechanism));
   }
-  const auto auth = ParseOauthBearer(initial.data);
+  const auto token = BearerToken(ParseOauthBearer(initial.data));
   authn_id =
-    co_await this->OffIo([&] { return ValidateBearer(rule.oauth, auth); });
+    co_await this->OffIo([&] { return ValidateBearer(rule.oauth, token); });
   if (!authn_id.empty() &&
       hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
     co_return true;

@@ -42,6 +42,7 @@ ROLES = {
     "drv_login_ldap": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_unlisted": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_samehost": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_reuse": f"LOGIN PASSWORD '{PASSWORD}'",
 }
 
 RULES = """
@@ -59,6 +60,7 @@ host all drv_login_expired_trust 127.0.0.1/32 trust
 host all drv_login_nologin 127.0.0.1/32 trust
 host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope ldapbasedn=dc=x
 host all drv_login_samehost samehost scram-sha-256
+host all drv_login_reuse 127.0.0.1/32 scram-sha-256
 """
 
 
@@ -136,6 +138,48 @@ def test_a_password_rule_checks_the_password(server):
     assert _session_user(server, "drv_login_password", PASSWORD) == (
         200, "drv_login_password")
     assert _session_user(server, "drv_login_password", "wrong")[0] == 401
+
+
+def _get(conn: http.client.HTTPConnection, path: str, role: str,
+         password: str) -> tuple[int, str]:
+    credentials = base64.b64encode(f"{role}:{password}".encode()).decode()
+    conn.request("GET", path, headers={"Authorization": f"Basic {credentials}"})
+    response = conn.getresponse()
+    return response.status, response.read().decode()
+
+
+@pytest.mark.parametrize("role, password, system_user", [
+    ("drv_login_scram", PASSWORD, "scram-sha-256:drv_login_scram"),
+    ("drv_login_md5", PASSWORD, "md5:drv_login_md5"),
+    ("drv_login_trust", "anything", "NULL"),
+])
+def test_system_user_names_the_rule_method_and_the_identity(server, role,
+                                                            password,
+                                                            system_user):
+    conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    try:
+        assert _get(conn, "/test/system_user", role, password) == (
+            200, system_user)
+    finally:
+        conn.close()
+
+
+def test_a_connection_checks_an_authorization_header_once(server):
+    kept = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    fresh = http.client.HTTPConnection("127.0.0.1", server.http_port,
+                                       timeout=30)
+    try:
+        assert _get(kept, "/test/session_user", "drv_login_reuse",
+                    PASSWORD) == (200, "drv_login_reuse")
+        with psycopg.connect(server.dsn(), autocommit=True) as conn:
+            conn.execute("ALTER ROLE drv_login_reuse PASSWORD 'changed'")
+        assert _get(kept, "/test/session_user", "drv_login_reuse",
+                    PASSWORD) == (200, "drv_login_reuse")
+        assert _get(fresh, "/test/session_user", "drv_login_reuse",
+                    PASSWORD)[0] == 401
+    finally:
+        kept.close()
+        fresh.close()
 
 
 @pytest.mark.parametrize("authorization", [

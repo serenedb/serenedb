@@ -22,10 +22,15 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/system_compiler.hpp>
+#include <yaclib/coro/await.hpp>
+#include <yaclib/coro/coro.hpp>
 
 #include "network/http/common.h"
+#include "network/pg/ident_map.h"
 
 namespace sdb::network::http {
 namespace {
@@ -60,103 +65,143 @@ bool PasswordMatches(const Credential& stored, pg::hba::Method method,
   return network::VerifyCleartext(stored, user, password);
 }
 
-bool CertificateAdmits(const pg::hba::Rule& rule, const pg::LoginPeer& peer,
-                       std::string_view user) {
-  if (rule.clientcert == pg::hba::ClientCert::Off) {
-    return true;
-  }
-  const auto cert =
-    peer.ssl ? pg::ReadPeerCertificate(peer.ssl) : pg::PeerCertificate{};
-  return cert.verified && (rule.clientcert != pg::hba::ClientCert::VerifyFull ||
-                           pg::CertificateMatches(rule, cert, user));
+bool CertificateAdmits(const pg::hba::Rule& rule,
+                       const pg::PeerCertificate& cert, std::string_view user) {
+  return rule.clientcert == pg::hba::ClientCert::Off ||
+         (cert.verified &&
+          (rule.clientcert != pg::hba::ClientCert::VerifyFull ||
+           pg::CertificateMatches(rule, cert, user)));
 }
 
 }  // namespace
 
-AuthResult HttpAuthenticator::Authenticate(
+yaclib::Task<AuthResult> HttpAuthenticator::Authenticate(
   std::string_view authorization_header, const pg::LoginPeer& peer,
-  std::string_view database, pg::hba::HostLookup& host) const {
+  std::string_view database, pg::hba::HostLookup& host,
+  LoginServices& services) const {
   if (!Enabled()) {
-    return LocalOnly(peer);
+    co_return LocalOnly(peer);
   }
   std::string_view header = authorization_header;
   if (TakeScheme(header, "Basic")) {
-    return Basic(header, peer, database, host);
+    co_return co_await Basic(header, peer, database, host, services);
   }
   if (TakeScheme(header, "ApiKey")) {
-    return ApiKey(header);
+    co_return ApiKey(header);
   }
   if (TakeScheme(header, "Bearer")) {
-    return Bearer(header);
+    co_return Bearer(header);
   }
-  return {.status = HttpStatus::Unauthorized};
+  co_return AuthResult{.status = HttpStatus::Unauthorized};
 }
 
-AuthResult HttpAuthenticator::Basic(std::string_view payload,
-                                    const pg::LoginPeer& peer,
-                                    std::string_view database,
-                                    pg::hba::HostLookup& host) const {
+yaclib::Task<AuthResult> HttpAuthenticator::Basic(
+  std::string_view payload, const pg::LoginPeer& peer,
+  std::string_view database, pg::hba::HostLookup& host,
+  LoginServices& services) const {
   const auto decoded = network::Base64Decode(payload);
   if (!decoded) {
-    return {.status = HttpStatus::Unauthorized};
+    co_return AuthResult{.status = HttpStatus::Unauthorized};
   }
   const std::string_view pair = *decoded;
   const auto colon = pair.find(':');
   if (colon == std::string_view::npos) {
-    return {.status = HttpStatus::Unauthorized};
+    co_return AuthResult{.status = HttpStatus::Unauthorized};
   }
-  return Password(pair.substr(0, colon), pair.substr(colon + 1), peer, database,
-                  host);
+  co_return co_await Password(pair.substr(0, colon), pair.substr(colon + 1),
+                              peer, database, host, services);
 }
 
-AuthResult HttpAuthenticator::Password(std::string_view user,
-                                       std::string_view password,
-                                       const pg::LoginPeer& peer,
-                                       std::string_view database,
-                                       pg::hba::HostLookup& host) const {
+yaclib::Task<AuthResult> HttpAuthenticator::Password(
+  std::string_view user, std::string_view password, const pg::LoginPeer& peer,
+  std::string_view database, pg::hba::HostLookup& host,
+  LoginServices& services) const {
   using pg::hba::Method;
+  const AuthResult refused{.status = HttpStatus::Unauthorized};
   if (user.empty()) {
-    return {.status = HttpStatus::Unauthorized};
+    co_return refused;
   }
   const auto ruleset = pg::hba::GetHbaRuleset();
   const auto decision = pg::DecideLogin(
     *ruleset, peer, user,
     database.empty() ? irs::StaticStrings::kDefaultDatabase : database, host);
-  bool checks_password = false;
-  switch (decision.method) {
+  const auto method = decision.method;
+  if (method == Method::ImplicitReject || method == Method::Reject) {
+    co_return refused;
+  }
+  const auto& rule = *decision.rule;
+  const auto role = pg::ReadRoleLogin(user);
+  const auto cert = rule.clientcert != pg::hba::ClientCert::Off && peer.ssl
+                      ? pg::ReadPeerCertificate(peer.ssl)
+                      : pg::PeerCertificate{};
+  if (!role.can_login || !CertificateAdmits(rule, cert, user)) {
+    co_return refused;
+  }
+  const auto mapped = [&](std::string_view identity) {
+    return !identity.empty() &&
+           pg::hba::CheckUserMap(rule.map, user, identity, pg::IsRoleMember);
+  };
+  std::string authn_id;
+  switch (method) {
     case Method::Trust:
+      break;
     case Method::Cert:
+      authn_id = cert.dn;
       break;
     case Method::Password:
     case Method::Md5:
-    case Method::Scram:
-      checks_password = true;
+    case Method::Scram: {
+      const auto credential = _credentials->LookupCredential(user);
+      if (!credential || role.password_expired ||
+          !PasswordMatches(*credential, method, user, password)) {
+        co_return refused;
+      }
+      authn_id = user;
+      break;
+    }
+    case Method::Ldap:
+      if (!password.empty()) {
+        authn_id = co_await services.Ldap(rule.ldap, user, password);
+      }
+      if (authn_id.empty()) {
+        co_return refused;
+      }
+      break;
+    case Method::Radius:
+      if (password.empty() ||
+          !co_await services.Radius(rule.radius, user, password)) {
+        co_return refused;
+      }
+      authn_id = user;
+      break;
+    case Method::Ident:
+      authn_id = co_await services.Ident();
+      if (!mapped(authn_id)) {
+        co_return refused;
+      }
+      break;
+    case Method::Oauth:
+      authn_id = co_await services.Oauth(rule.oauth, password);
+      if (!mapped(authn_id)) {
+        co_return refused;
+      }
       break;
     case Method::ImplicitReject:
     case Method::Reject:
-    case Method::Ident:
     case Method::Peer:
     case Method::Gss:
     case Method::Sspi:
     case Method::Pam:
     case Method::Bsd:
-    case Method::Ldap:
-    case Method::Radius:
-    case Method::Oauth:
-      return {.status = HttpStatus::Unauthorized};
+      SDB_UNREACHABLE();
   }
-  const auto role = pg::ReadRoleLogin(user);
-  if (!role.can_login || !CertificateAdmits(*decision.rule, peer, user)) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  if (checks_password) {
-    const auto credential = _credentials->LookupCredential(user);
-    if (!credential || role.password_expired ||
-        !PasswordMatches(*credential, decision.method, user, password)) {
-      return {.status = HttpStatus::Unauthorized};
-    }
-  }
-  return {.context = {.user = std::string{user}}};
+  co_return AuthResult{
+    .context = {.user = std::string{user},
+                .system_user =
+                  authn_id.empty()
+                    ? std::string{}
+                    : absl::StrCat(pg::hba::MethodName(method), ":", authn_id)},
+  };
 }
 
 AuthResult HttpAuthenticator::ApiKey(std::string_view payload) const {

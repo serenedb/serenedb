@@ -219,7 +219,7 @@ class HttpSession final
         absl::MutexLock lock{&_cancel_token->mu};
         _cancel_token->ctx = _conn->context.get();
       }
-      _connection_ctx->ProgressSource()->network = _network;
+      _connection_ctx->ProgressSource()->network = this->Network(_host.name);
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
       sdb::pg::CheckConnectionLimits(login, dbname);
@@ -423,7 +423,6 @@ class HttpSession final
   size_t _written_seen = 0;
   pg::LoginPeer _peer;
   pg::hba::HostLookup _host;
-  std::shared_ptr<const sdb::pg::ClientNetwork> _network;
   // Lazily created on first handler use; lives (and dies) on the session
   // task like the pg session's connection.
   duckdb::unique_ptr<duckdb::Connection> _conn;
@@ -492,7 +491,7 @@ yaclib::Task<> HttpSession<Kind>::Run() {
       co_await this->OffIo(
         [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
     }
-    _network = this->Network(_host.name);
+    this->CaptureNetwork();
     cpu = SessionMain();
     _handed_off = true;
     _task->Start();

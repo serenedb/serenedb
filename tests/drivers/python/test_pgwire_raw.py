@@ -4113,6 +4113,27 @@ def test_prepared_statement_reshaped_without_redescribe(conn):
     _drop(conn, "ddl_fx")
 
 
+def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):
+    conn.parse(
+        "dp",
+        "SELECT date_part($1, TIMESTAMP '2000-02-29 23:54:56.125') AS p, "
+        "current_date IS NOT NULL AS t",
+    )
+    conn.describe("S", "dp")
+    conn.bind("dp1", "dp", params=[b"hour"], result_format=1)
+    conn.execute("dp1")
+    conn.bind("dp2", "dp", params=[b"epoch"], result_format=1)
+    conn.execute("dp2")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert [c[1] for c in row_description(m)] == [701, 16]
+    assert [all_fields([("D", r)]) for r in rows(m)] == [
+        [struct.pack("!d", 23.0), b"\x01"],
+        [struct.pack("!d", 951868496.125), b"\x01"],
+    ]
+
+
 def test_rolled_back_drop_leaves_the_table(conn):
     # The end state the previous test's transaction is rolled back to, asserted
     # on its own so it holds whether or not the plan cache is fixed.

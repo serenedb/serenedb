@@ -12,7 +12,10 @@
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/parallel/parallel_destroy_task.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/types/span.h>
 #include <algorithm>
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -307,23 +310,18 @@ void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state,
 
 void TupleDataCollection::Append(TupleDataAppendState &append_state, DataChunk &new_chunk,
                                  const SelectionVector &append_sel, const idx_t append_count) {
-	Append(append_state.pin_state, append_state.chunk_state, new_chunk, append_sel, append_count);
+	TupleDataCollection::ToUnifiedFormat(append_state.chunk_state, new_chunk);
+	AppendUnified(append_state, new_chunk, append_sel, append_count);
 }
 
-void TupleDataCollection::Append(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state, DataChunk &new_chunk,
-                                 const SelectionVector &append_sel, const idx_t append_count) {
-	TupleDataCollection::ToUnifiedFormat(chunk_state, new_chunk);
-	AppendUnified(pin_state, chunk_state, new_chunk, append_sel, append_count);
-}
-
-void TupleDataCollection::AppendUnified(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state,
-                                        DataChunk &new_chunk, const SelectionVector &append_sel,
-                                        const idx_t append_count) {
+void TupleDataCollection::AppendUnified(TupleDataAppendState &append_state, DataChunk &new_chunk,
+                                        const SelectionVector &append_sel, const idx_t append_count) {
 	const idx_t actual_append_count = append_count == DConstants::INVALID_INDEX ? new_chunk.size() : append_count;
 	if (actual_append_count == 0) {
 		return;
 	}
 
+	auto &chunk_state = append_state.chunk_state;
 	if (!layout.AllConstant()) {
 		if (layout.IsSortKeyLayout()) {
 			TupleDataCollection::SortKeyComputeHeapSizes(chunk_state, new_chunk, append_sel, actual_append_count,
@@ -333,9 +331,9 @@ void TupleDataCollection::AppendUnified(TupleDataPinState &pin_state, TupleDataC
 		}
 	}
 
-	Build(pin_state, chunk_state, 0, actual_append_count);
-	FlatVector::SetSize(chunk_state.row_locations, actual_append_count);
+	TakeRows(append_state, actual_append_count);
 	Scatter(chunk_state, new_chunk, append_sel, actual_append_count);
+	CommitCursor(append_state.cursor);
 }
 
 static inline void ToUnifiedFormatInternal(TupleDataVectorFormat &format, const Vector &vector) {
@@ -391,14 +389,69 @@ void TupleDataCollection::ToUnifiedFormat(TupleDataChunkState &chunk_state, Data
 	}
 }
 
-void TupleDataCollection::Build(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state,
-                                const idx_t append_offset, const idx_t append_count) {
+idx_t TupleDataCollection::TotalHeapSize(const TupleDataLayout &layout, const idx_t heap_sizes[], const idx_t count) {
+	if (layout.AllConstant()) {
+		return 0;
+	}
+	return absl::c_accumulate(absl::MakeConstSpan(heap_sizes, count), idx_t(0));
+}
+
+void TupleDataCollection::TakeRows(TupleDataAppendState &append_state, const idx_t count) {
+	ReleasePreviousBlocks(append_state.pin_state);
+	const auto advance = [&](const idx_t heap_size) {
+		AdvanceCursor(append_state.pin_state, append_state.cursor, heap_size);
+	};
+	auto &cursor = append_state.cursor;
+	auto &chunk_state = append_state.chunk_state;
+	const auto rows = FlatVector::GetDataMutable<data_ptr_t>(chunk_state.row_locations);
+	const auto heaps = FlatVector::GetDataMutable<data_ptr_t>(chunk_state.heap_locations);
+	const auto heap_sizes = FlatVector::GetData<idx_t>(chunk_state.heap_sizes);
+	irs::Resolve(TotalHeapSize(layout, heap_sizes, count) != 0, [&]<bool HEAP> IRS_FORCE_INLINE {
+		irs::Resolve(layout.HasDestructor(), [&]<bool DESTRUCTOR> IRS_FORCE_INLINE {
+			TakeContiguousRows<HEAP, DESTRUCTOR>(layout, cursor, rows, heaps, heap_sizes, count, advance);
+		});
+	});
+	FlatVector::SetSize(chunk_state.row_locations, count_t(count));
+}
+
+void TupleDataCollection::CommitCursor(TupleDataCursor &cursor) {
+	if (cursor.rows.Uncommitted() == 0) {
+		D_ASSERT(cursor.heap.Uncommitted() == 0);
+		return;
+	}
+	const auto bytes = cursor.UncommittedBytes();
 	auto &segment = *segments.back();
-	const auto size_before = segment.SizeInBytes();
-	segment.allocator->Build(segment, pin_state, chunk_state, append_offset, append_count);
-	data_size += segment.SizeInBytes() - size_before;
-	count += append_count;
+	count += segment.allocator->CommitCursor(segment, cursor);
+	data_size += bytes;
 	Verify();
+}
+
+void TupleDataCollection::AdvanceCursor(TupleDataPinState &pin_state, TupleDataCursor &cursor, const idx_t heap_size) {
+	if (segments.empty()) {
+		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+	}
+	CommitCursor(cursor);
+	auto &segment = *segments.back();
+	segment.allocator->AdvanceCursor(segment, pin_state, cursor, heap_size);
+}
+
+void TupleDataCollection::ReleasePreviousBlocks(TupleDataPinState &pin_state) {
+	if (!segments.empty()) {
+		auto &segment = *segments.back();
+		segment.allocator->ReleasePreviousBlocks(pin_state, segment);
+	}
+}
+
+void TupleDataCollection::FinishAppend(TupleDataPinState &pin_state, TupleDataCursor &cursor) {
+	CommitCursor(cursor);
+	if (!segments.empty()) {
+		FinalizePinState(pin_state, *segments.back());
+	}
+	cursor = TupleDataCursor();
+}
+
+void TupleDataCollection::FinishAppend(TupleDataAppendState &append_state) {
+	FinishAppend(append_state.pin_state, append_state.cursor);
 }
 
 // LCOV_EXCL_START

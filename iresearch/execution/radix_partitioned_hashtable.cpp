@@ -800,7 +800,7 @@ void GrowAbandonedDataToRadixBits(ClientContext &context, RadixHTGlobalSinkState
 	    lstate.abandoned_data->PartitionCount() >= RadixPartitioning::NumberOfPartitions(radix_bits)) {
 		return;
 	}
-	auto new_abandoned_data = make_uniq<RadixPartitionedTupleData>(
+	auto new_abandoned_data = make_uniq<PartitionedTupleData>(
 	    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE, radix_bits,
 	    gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
 	absl::Cleanup destroy = [&] {
@@ -927,8 +927,8 @@ void ExportAbandonedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 	}
 	// The source rows were destroyed as they were exported, start over with an empty collection
 	lstate.abandoned_data =
-	    make_uniq<RadixPartitionedTupleData>(BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
-	                                         MemoryTag::HASH_TABLE, radix_bits, hash_col_idx, context);
+	    make_uniq<PartitionedTupleData>(BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
+	                                    MemoryTag::HASH_TABLE, radix_bits, hash_col_idx, context);
 }
 
 // Whether the aggregate arena alone approaches the thread memory limit
@@ -1001,7 +1001,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 			// We're approaching the memory limit, unpin the data
 			const auto external_radix_bits = config.GetRadixBits();
 			if (!lstate.abandoned_data) {
-				lstate.abandoned_data = make_uniq<RadixPartitionedTupleData>(
+				lstate.abandoned_data = make_uniq<PartitionedTupleData>(
 				    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE,
 				    external_radix_bits, gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
 			} else {
@@ -1170,7 +1170,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		gstate.any_abandoned = true;
 		ht.Abandon();
 		if (!lstate.abandoned_data) {
-			lstate.abandoned_data = make_uniq<RadixPartitionedTupleData>(
+			lstate.abandoned_data = make_uniq<PartitionedTupleData>(
 			    BufferManager::GetBufferManager(context.client), gstate.radix_ht.GetLayoutPtr(), MemoryTag::HASH_TABLE,
 			    ht.GetRadixBits(), gstate.radix_ht.GetLayout().ColumnCount() - 1, context.client);
 		} else {

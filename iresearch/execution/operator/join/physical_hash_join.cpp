@@ -559,7 +559,7 @@ public:
 		if (hash_table && append_state_initialised) {
 			// the layout survives the iteration; only the row data is dropped
 			hash_table->ResetForNewIterationSinglePartition();
-			hash_table->GetSinkCollection().ResetAppendState(append_state);
+			hash_table->GetSinkCollection().InitializeAppendState(append_state);
 		} else {
 			// HT was moved into gstate during Combine, or never had a layout published. Rebuild against the global
 			// radix_bits so partition counts stay consistent in PrepareFinalize.

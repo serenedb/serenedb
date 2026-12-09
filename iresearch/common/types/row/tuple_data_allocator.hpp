@@ -80,11 +80,10 @@ public:
 	idx_t GetPartitionIndex() const;
 
 public:
-	//! Builds out the chunks for next append, given the metadata in the append state
-	void Build(TupleDataSegment &segment, TupleDataPinState &pin_state, TupleDataChunkState &chunk_state,
-	           const idx_t append_offset, const idx_t append_count);
-	bool BuildFastPath(TupleDataSegment &segment, TupleDataPinState &pin_state, TupleDataChunkState &chunk_state,
-	                   const idx_t append_offset, const idx_t append_count);
+	idx_t CommitCursor(TupleDataSegment &segment, TupleDataCursor &cursor);
+	void AdvanceCursor(TupleDataSegment &segment, TupleDataPinState &pin_state, TupleDataCursor &cursor,
+	                   idx_t heap_size);
+	void ReleasePreviousBlocks(TupleDataPinState &pin_state, TupleDataSegment &segment);
 	//! Initializes a chunk, making its pointers valid
 	void InitializeChunkState(TupleDataSegment &segment, TupleDataPinState &pin_state, TupleDataChunkState &chunk_state,
 	                          idx_t chunk_idx, bool init_heap,
@@ -108,13 +107,8 @@ public:
 	void DestroyHeapBlocks(idx_t heap_block_begin, idx_t heap_block_end);
 
 private:
-	//! Builds out a single part (grabs the lock)
-	unsafe_arena_ptr<TupleDataChunkPart> BuildChunkPart(TupleDataSegment &segment, TupleDataPinState &pin_state,
-	                                                    TupleDataChunkState &chunk_state, const idx_t append_offset,
-	                                                    const idx_t append_count, TupleDataChunk &chunk);
 	//! Internal function for InitializeChunkState
-	void InitializeChunkStateInternal(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state, idx_t offset,
-	                                  bool recompute, bool init_heap_pointers, bool init_heap_sizes,
+	void InitializeChunkStateInternal(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state, bool init_heap,
 	                                  unsafe_vector<reference<TupleDataChunkPart>> &parts,
 	                                  optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
 	//! Internal function for ReleaseOrStoreHandles
@@ -127,9 +121,9 @@ private:
 	void CreateRowBlock(TupleDataSegment &segment, TupleDataPinState &pin_state);
 	void CreateHeapBlock(TupleDataSegment &segment, TupleDataPinState &pin_state, idx_t size);
 	//! Pins the given row block
-	BufferHandle &PinRowBlock(TupleDataPinState &state, const TupleDataChunkPart &part);
+	BufferHandle &PinRowBlock(TupleDataPinState &state, uint32_t row_block_index);
 	//! Pins the given heap block
-	BufferHandle &PinHeapBlock(TupleDataPinState &state, const TupleDataChunkPart &part);
+	BufferHandle &PinHeapBlock(TupleDataPinState &state, uint32_t heap_block_index);
 	//! Gets the pointer to the rows for the given chunk part
 	data_ptr_t GetRowPointer(TupleDataPinState &state, const TupleDataChunkPart &part);
 	//! Gets the base pointer to the heap for the given chunk part

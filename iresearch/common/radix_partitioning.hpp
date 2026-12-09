@@ -112,49 +112,4 @@ private:
 	const idx_t hash_col_idx;
 };
 
-//! RadixPartitionedTupleData is a PartitionedTupleData that partitions input based on the radix of a hash
-class RadixPartitionedTupleData : public PartitionedTupleData {
-public:
-	RadixPartitionedTupleData(BufferManager &buffer_manager, shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-	                          idx_t radix_bits_p, idx_t hash_col_idx_p, QueryContext context = QueryContext(),
-	                          idx_t skip_bits_p = 0);
-	RadixPartitionedTupleData(RadixPartitionedTupleData &other);
-	~RadixPartitionedTupleData() override;
-
-	idx_t GetRadixBits() const {
-		return radix_bits;
-	}
-
-	void ResetAppendState(PartitionedTupleDataAppendState &state,
-	                      TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE) const override;
-
-private:
-	void Initialize();
-
-protected:
-	//===--------------------------------------------------------------------===//
-	// Radix Partitioning interface implementation
-	//===--------------------------------------------------------------------===//
-	void InitializeAppendStateInternal(PartitionedTupleDataAppendState &state,
-	                                   TupleDataPinProperties properties) const override;
-	void ComputePartitionIndices(PartitionedTupleDataAppendState &state, DataChunk &input,
-	                             const SelectionVector &append_sel, const idx_t append_count) override;
-	void ComputePartitionIndices(Vector &row_locations, idx_t count, Vector &partition_indices,
-	                             unique_ptr<Vector> &utility_vector) const override;
-	idx_t MaxPartitionIndex() const override {
-		return RadixPartitioning::NumberOfPartitions(radix_bits) - 1;
-	}
-
-	void RepartitionFinalizeStates(PartitionedTupleData &old_partitioned_data,
-	                               PartitionedTupleData &new_partitioned_data, PartitionedTupleDataAppendState &state,
-	                               idx_t finished_partition_idx) const override;
-
-private:
-	//! The number of radix bits
-	const idx_t radix_bits;
-	//! The index of the column holding the hashes
-	const idx_t hash_col_idx;
-	const idx_t skip_bits;
-};
-
 } // namespace duckdb

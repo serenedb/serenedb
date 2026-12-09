@@ -9,14 +9,6 @@ namespace duckdb {
 static constexpr idx_t PARTITION_KEY_TRACKER_CAPACITY =
     RadixPartitioning::NumberOfPartitions(RadixPartitioning::MAX_RADIX_BITS);
 
-template <bool USE_PARTITION_SEL>
-static idx_t GetPartitionRowIndex(PartitionedTupleDataAppendState &append_state, idx_t idx) {
-	if constexpr (USE_PARTITION_SEL) {
-		return append_state.partition_sel.get_index_unsafe(idx);
-	}
-	return idx;
-}
-
 PartitionKeyTracker::PartitionKeyTracker(Allocator &allocator_p, const vector<LogicalType> &key_types_p)
     : key_count(key_types_p.size()) {
 	single_value_sel.Initialize();
@@ -42,8 +34,7 @@ bool PartitionKeyTracker::CanBypass(idx_t hash_bin) const {
 	return hash_bin < states.size() && states[hash_bin] == PartitionKeyTrackerState::SINGLE_KEY;
 }
 
-void PartitionKeyTracker::Update(DataChunk &keys, Vector &input_hashes, PartitionedTupleDataAppendState &append_state,
-                                 idx_t count) {
+void PartitionKeyTracker::Update(DataChunk &keys, Vector &input_hashes, idx_t count) {
 	if (states.empty() || !count) {
 		return;
 	}
@@ -51,20 +42,7 @@ void PartitionKeyTracker::Update(DataChunk &keys, Vector &input_hashes, Partitio
 	D_ASSERT(keys.ColumnCount() == key_count);
 	D_ASSERT(count <= STANDARD_VECTOR_SIZE);
 
-	idx_t candidate_count;
-	if (append_state.fixed_partition_entries.size()) {
-		if (append_state.fixed_partition_entries.size() > 1) {
-			candidate_count = BuildCandidates<true, true>(keys, input_hashes, append_state, count);
-		} else {
-			candidate_count = BuildCandidates<true, false>(keys, input_hashes, append_state, count);
-		}
-	} else {
-		if (append_state.partition_entries.size() > 1) {
-			candidate_count = BuildCandidates<false, true>(keys, input_hashes, append_state, count);
-		} else {
-			candidate_count = BuildCandidates<false, false>(keys, input_hashes, append_state, count);
-		}
-	}
+	const auto candidate_count = BuildCandidates(keys, input_hashes, count);
 	if (candidate_count) {
 		CompareCandidates(keys, candidate_count);
 	}
@@ -112,48 +90,32 @@ void PartitionKeyTracker::MarkMixed(idx_t bin_idx) {
 	states[bin_idx] = PartitionKeyTrackerState::MULTIPLE_KEYS;
 }
 
-template <bool FIXED, bool USE_PARTITION_SEL>
-idx_t PartitionKeyTracker::BuildCandidates(DataChunk &keys, Vector &input_hashes,
-                                           PartitionedTupleDataAppendState &append_state, const idx_t count) {
-	using GETTER = TemplatedMapGetter<list_entry_t, FIXED>;
-	auto &partition_entries = append_state.GetMap<FIXED>();
+idx_t PartitionKeyTracker::BuildCandidates(DataChunk &keys, Vector &input_hashes, const idx_t count) {
 	UnifiedVectorFormat hash_data;
 	input_hashes.ToUnifiedFormat(hash_data);
 	const auto hash_values = UnifiedVectorFormat::GetData<hash_t>(hash_data);
 	idx_t candidate_count = 0;
-	for (auto it = partition_entries.begin(); it != partition_entries.end(); ++it) {
-		const auto bin_idx = GETTER::GetKey(it);
-		const auto &entry = GETTER::GetValue(it);
-
-		if (states[bin_idx] == PartitionKeyTrackerState::MULTIPLE_KEYS) {
-			continue;
-		}
-
-		idx_t entry_idx = 0;
-		if (states[bin_idx] == PartitionKeyTrackerState::EMPTY) {
-			const auto row_idx = GetPartitionRowIndex<USE_PARTITION_SEL>(append_state, entry.offset);
-			D_ASSERT(row_idx < count);
-			const auto hash_idx = hash_data.sel->get_index(row_idx);
-			StoreRepresentative(keys, row_idx, hash_values[hash_idx], bin_idx);
-			entry_idx++;
-		}
-
-		const auto candidate_start = candidate_count;
-		bool hash_mismatch = false;
-		for (; entry_idx < entry.length; entry_idx++) {
-			const auto row_idx = GetPartitionRowIndex<USE_PARTITION_SEL>(append_state, entry.offset + entry_idx);
-			D_ASSERT(row_idx < count);
-			const auto hash_idx = hash_data.sel->get_index(row_idx);
-			const auto hash_match = this->hashes[bin_idx] == hash_values[hash_idx];
-			hash_mismatch |= !hash_match;
+	for (idx_t row_idx = 0; row_idx < count; row_idx++) {
+		const auto hash = hash_values[hash_data.sel->get_index(row_idx)];
+		const auto bin_idx = RadixPartitioning::ApplyMask(hash, radix_bits);
+		switch (states[bin_idx]) {
+		case PartitionKeyTrackerState::MULTIPLE_KEYS:
+			break;
+		case PartitionKeyTrackerState::EMPTY:
+			StoreRepresentative(keys, row_idx, hash, bin_idx);
+			break;
+		case PartitionKeyTrackerState::SINGLE_KEY:
+			if (this->hashes[bin_idx] != hash) {
+				MarkMixed(bin_idx);
+				break;
+			}
 			candidate_input_sel.set_index(candidate_count, row_idx);
 			candidate_rep_sel.set_index(candidate_count, bin_idx);
-			candidate_count += hash_match;
+			candidate_count++;
+			break;
 		}
-		states[bin_idx] = hash_mismatch ? PartitionKeyTrackerState::MULTIPLE_KEYS : states[bin_idx];
-		candidate_count = hash_mismatch ? candidate_start : candidate_count;
 	}
-	return candidate_count;
+	return CompactCandidates(candidate_count);
 }
 
 idx_t PartitionKeyTracker::CompactCandidates(idx_t candidate_count) {
@@ -240,15 +202,6 @@ void PartitionKeyTracker::CompareTrackerCandidates(const PartitionKeyTracker &so
 	}
 }
 
-template idx_t PartitionKeyTracker::BuildCandidates<true, true>(DataChunk &, Vector &,
-                                                                PartitionedTupleDataAppendState &, idx_t);
-template idx_t PartitionKeyTracker::BuildCandidates<true, false>(DataChunk &, Vector &,
-                                                                 PartitionedTupleDataAppendState &, idx_t);
-template idx_t PartitionKeyTracker::BuildCandidates<false, true>(DataChunk &, Vector &,
-                                                                 PartitionedTupleDataAppendState &, idx_t);
-template idx_t PartitionKeyTracker::BuildCandidates<false, false>(DataChunk &, Vector &,
-                                                                  PartitionedTupleDataAppendState &, idx_t);
-
 RepartitionKeyTracker::RepartitionKeyTracker(Allocator &allocator, PartitionKeyTracker &tracker_p,
                                              const vector<LogicalType> &key_types,
                                              const vector<column_t> &partition_key_ids_p)
@@ -274,7 +227,7 @@ void RepartitionKeyTracker::RepartitionChunk(TupleDataCollection &source_partiti
 	keys.SetChildCardinality(count);
 
 	D_ASSERT(target_append.utility_vector);
-	tracker.Update(keys, *target_append.utility_vector, target_append, count);
+	tracker.Update(keys, *target_append.utility_vector, count);
 }
 
 } // namespace duckdb

@@ -411,7 +411,6 @@ HotColumnReader::HotColumnReader(
   std::vector<std::unique_ptr<ColumnReader>> children)
   : ColumnReader{
       ColumnMeta{.id = id, .type = std::move(type), .data = std::move(blocks)},
-      nullptr,
       std::move(children),
     },
     _chunks{std::move(chunks)} {

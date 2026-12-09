@@ -420,7 +420,7 @@ class ColumnReader {
                std::span<const ColumnBlockMeta> segments,
                std::unique_ptr<ColumnReader> validity,
                std::vector<std::unique_ptr<ColumnReader>> children);
-  ColumnReader(ColumnMeta&& meta, std::unique_ptr<ColumnReader> validity,
+  ColumnReader(ColumnMeta&& meta,
                std::vector<std::unique_ptr<ColumnReader>> children);
 
   static std::unique_ptr<ColumnReader> MakeView(const ColumnMeta& meta,

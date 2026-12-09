@@ -209,11 +209,10 @@ ColumnReader::ScanState& ColumnReader::ScanState::operator=(ScanState&&) =
 ColumnReader::ScanState::~ScanState() = default;
 
 ColumnReader::ColumnReader(ColumnMeta&& meta,
-                           std::unique_ptr<ColumnReader> validity,
                            std::vector<std::unique_ptr<ColumnReader>> children)
   : ColumnReader{meta.id, meta.type,
-                 std::span<const ColumnBlockMeta>{meta.data},
-                 std::move(validity), std::move(children)} {
+                 std::span<const ColumnBlockMeta>{meta.data}, nullptr,
+                 std::move(children)} {
   _meta = std::move(meta);
 }
 

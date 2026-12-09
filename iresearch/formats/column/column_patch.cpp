@@ -640,7 +640,6 @@ NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                                    uint64_t rows)
   : ColumnReader{
       ColumnMeta{.id = id, .type = type, .data = NullBlocks(type, rows)},
-      nullptr,
       {},
     } {
   _in_memory = true;
@@ -700,7 +699,6 @@ PatchedColumnReader::PatchedColumnReader(
         .type = base.Type(),
         .data = PatchedBlocks(base, *patch),
       },
-      nullptr,
       {},
     },
     _patch{std::move(patch)} {

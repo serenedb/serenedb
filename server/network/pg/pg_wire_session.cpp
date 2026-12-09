@@ -2043,21 +2043,21 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
       tag = sdb::pg::BuildCommandTag(*extracted[0], *_conn->context);
       _conn->context->PreprocessStatements(extracted, nullptr, false);
     }
+    // Named statements are stored only after a successful parse: a syntax
+    // error must win over "already exists" and must not define the name.
+    if (!statement_name.empty()) {
+      DropDeallocated(statement_name);
+      if (duckdb::ClientData::Get(*_conn->context)
+            .prepared_statements.contains(statement_name)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
+                        ERR_MSG("prepared statement \"", statement_name,
+                                "\" already exists"));
+      }
+      slot = &_proto.statements.Create(statement_name);
+    }
   } catch (...) {
     _connection_ctx->ReportRefusedQuery(query);
     throw;
-  }
-  // Named statements are stored only after a successful parse: a syntax error
-  // must win over "already exists" and must not define the name.
-  if (!statement_name.empty()) {
-    DropDeallocated(statement_name);
-    if (duckdb::ClientData::Get(*_conn->context)
-          .prepared_statements.contains(statement_name)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
-        ERR_MSG("prepared statement \"", statement_name, "\" already exists"));
-    }
-    slot = &_proto.statements.Create(statement_name);
   }
   Statement& statement = **slot;
   statement.SetTag(
@@ -2097,6 +2097,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
     }();
     if (result->HasError()) {
       _proto.statements.Undefine(statement_name);
+      _connection_ctx->ReportRefusedQuery(query);
       result->GetErrorObject().Throw();
     }
     extracted.erase(extracted.begin());
@@ -2384,40 +2385,46 @@ void PgWireSession<Kind>::HandleBind(std::string_view payload) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
                     ERR_MSG("unnamed prepared statement does not exist"));
   }
-  // Aborted transaction block: reject the Bind (no BindComplete) unless the
-  // bound statement is COMMIT/ROLLBACK.
-  if (!_txn_state->GuardNotAborted(statement)) {
-    _connection_ctx->ReportRefusedQuery(statement.Text());
-    ThrowAbortedTransaction();
-  }
-
-  // The portal this Bind replaces goes first, as in PG (exec_bind_message
-  // creates the portal, dropping the one it supersedes, before it plans): the
-  // replaced portal is the last holder of the plan a re-plan below wants to
-  // release. A Bind that then fails leaves no portal behind.
-  Portal& portal = _proto.portals.Create(portal_name);
-  bool bound = false;
-  absl::Cleanup drop_on_error = [&] {
-    if (!bound) {
-      _proto.portals.Drop(portal_name);
+  try {
+    // Aborted transaction block: reject the Bind (no BindComplete) unless the
+    // bound statement is COMMIT/ROLLBACK.
+    if (!_txn_state->GuardNotAborted(statement)) {
+      ThrowAbortedTransaction();
     }
-  };
-  portal.stmt = slot;  // co-own the statement
-  // Only a Prepared statement carries parameters and result columns; a deferred
-  // COPY or the empty query binds with none. Planning (PendingQuery) is
-  // deferred to Execute, where max_rows picks the wire-collector (full drain)
-  // vs the streaming (cursor paging) path; plan-time errors surface there.
-  if (statement.GetKind() == Statement::Kind::Prepared) {
-    // PG revalidates the cached plan here, before the parameters are decoded:
-    // the parameter types come from the plan, so a plan re-bound against DDL
-    // this session has since done must be the one that describes them.
-    RevalidatePlan(statement);
-    portal.bind_info =
-      ParseBindVars(payload, statement, statement_name, portal_name);
+
+    // The portal this Bind replaces goes first, as in PG (exec_bind_message
+    // creates the portal, dropping the one it supersedes, before it plans): the
+    // replaced portal is the last holder of the plan a re-plan below wants to
+    // release. A Bind that then fails leaves no portal behind.
+    Portal& portal = _proto.portals.Create(portal_name);
+    bool bound = false;
+    absl::Cleanup drop_on_error = [&] {
+      if (!bound) {
+        _proto.portals.Drop(portal_name);
+      }
+    };
+    portal.stmt = slot;  // co-own the statement
+    // Only a Prepared statement carries parameters and result columns; a
+    // deferred COPY or the empty query binds with none. Planning (PendingQuery)
+    // is deferred to Execute, where max_rows picks the wire-collector (full
+    // drain) vs the streaming (cursor paging) path; plan-time errors surface
+    // there.
+    if (statement.GetKind() == Statement::Kind::Prepared) {
+      // PG revalidates the cached plan here, before the parameters are
+      // decoded: the parameter types come from the plan, so a plan re-bound
+      // against DDL this session has since done must be the one that describes
+      // them.
+      RevalidatePlan(statement);
+      portal.bind_info =
+        ParseBindVars(payload, statement, statement_name, portal_name);
+    }
+    portal.plan = statement.Plan();
+    portal.bound_after_abort = _txn_state->StatusByte() == 'E';
+    bound = true;
+  } catch (...) {
+    _connection_ctx->ReportRefusedQuery(statement.Text());
+    throw;
   }
-  portal.plan = statement.Plan();
-  portal.bound_after_abort = _txn_state->StatusByte() == 'E';
-  bound = true;
 
   WriteEmptyFrame(this->_send, PQ_MSG_BIND_COMPLETE);
 }

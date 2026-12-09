@@ -671,6 +671,34 @@ def test_duplicate_named_statement_is_42p05(conn):
     assert len(errs) == 1 and errs[0].get("C") == "42P05"
 
 
+def test_activity_shows_the_statement_a_bind_or_a_parse_refuses(conn):
+    session = WireConn()
+    try:
+        pid = first_field(session.run_ok("select pg_backend_pid()")).decode()
+        prepared = "SELECT $1::int AS refused_param"
+        session.parse("refused_named", prepared)
+        session.sync()
+        assert not errors(session.drain_to_ready())
+
+        def refused(send, sqlstate, query):
+            session.run_ok("SELECT 'other statement'")
+            send()
+            session.sync()
+            assert sqlstates(session.drain_to_ready()) == [sqlstate]
+            assert first_field(conn.run_ok(
+                f"select query from pg_stat_activity where pid = {pid}")) == query.encode()
+
+        refused(lambda: session.bind("", "refused_named", params=(b"abc",)),
+                "22P02", prepared)
+        refused(lambda: session.bind("", "refused_named"), "08P01", prepared)
+        refused(lambda: session.parse("refused_named", "SELECT 1 AS refused_duplicate"),
+                "42P05", "SELECT 1 AS refused_duplicate")
+        refused(lambda: session.parse("", "PIVOT refused_missing ON c USING sum(v)"),
+                "42P01", "PIVOT refused_missing ON c USING sum(v)")
+    finally:
+        session.close()
+
+
 def test_describe_of_a_select_in_a_failed_transaction_is_25p02(conn):
     conn.parse("aborted_describe", "select 1")
     conn.sync()

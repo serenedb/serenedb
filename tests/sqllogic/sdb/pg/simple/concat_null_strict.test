@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE concat_rows AS SELECT 'v' || range AS s FROM range(10);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT NULL || s, s || NULL || s FROM concat_rows;
+----
+QUERY PLAN
+PROJECTION (est=10) Projections: NULL::VARCHAR, NULL::VARCHAR
+  IRESEARCH_SCAN (est=10) Table: concat_rows; Output: row-count only
+
+
+query
+SELECT NULL || s AS a, s || NULL || s AS b, 'x' || s AS c FROM concat_rows WHERE s = 'v1';
+----
+a	b	c
+NULL	NULL	xv1
+
+
+query
+SELECT NULL || ARRAY[1] AS a, ARRAY[1] || NULL AS b, NULL::INT[] || NULL::INT[] AS c;
+----
+a	b	c
+{1}	{1}	NULL
+
+
+statement ok
+CREATE TABLE concat_outer AS SELECT range AS k FROM range(5);
+
+
+statement ok
+CREATE TABLE concat_inner AS SELECT range % 3 AS k, 'v' || range AS s FROM range(10);
+
+
+query
+SELECT o.k, (SELECT max(i.s) || 'x' FROM concat_inner i WHERE i.k = o.k) AS m FROM concat_outer o ORDER BY o.k;
+----
+k	m
+0	v9x
+1	v7x
+2	v8x
+3	NULL
+4	NULL
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.k, (SELECT max(i.s) || 'x' FROM concat_inner i WHERE i.k = o.k) AS m FROM concat_outer o;
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: CAST(#1 AS BIGINT), m
+  HASH_JOIN (est=5) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
+    PROJECTION (est=5) Projections: (max(s) || 'x'), #0
+      PERFECT_HASH_GROUP_BY (est=5) Groups: #0; Aggregates: max(#1)
+        PROJECTION (est=10) Projections: CAST(k AS TINYINT), s
+          IRESEARCH_SCAN (est=10) Table: concat_inner; Projections: k, s
+    PROJECTION (est=5) Projections: CAST(#0 AS TINYINT)
+      IRESEARCH_SCAN (est=5) Table: concat_outer; Projections: k

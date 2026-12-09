@@ -38,7 +38,7 @@
 namespace irs {
 namespace {
 
-constinit std::atomic<uint64_t> gNextFileId{1};
+constinit std::atomic<uint64_t> gNextCacheId{1};
 
 }  // namespace
 
@@ -85,8 +85,9 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
   : _db{&db},
     _file{std::move(file)},
     _ctx{db, _file.get()},
-    _row_group_starts{std::move(meta.row_group_starts)} {
-  MakeReaders(std::move(meta.columns));
+    _row_group_starts{std::move(meta.row_group_starts)},
+    _column_metas{std::move(meta.columns)} {
+  MakeReaders();
 }
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
@@ -100,11 +101,11 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
 
 SegmentReader::~SegmentReader() = default;
 
-void SegmentReader::MakeReaders(std::vector<ColumnMeta>&& columns) {
-  const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
-  _columns.reserve(columns.size());
-  for (auto& column : columns) {
-    AddColumn(ColumnReader::Make(std::move(column), file_id));
+void SegmentReader::MakeReaders() {
+  const auto cache_id = gNextCacheId.fetch_add(1, std::memory_order_relaxed);
+  _columns.reserve(_column_metas.size());
+  for (const auto& column : _column_metas) {
+    AddColumn(ColumnReader::Make(column, cache_id));
   }
 }
 
@@ -122,12 +123,13 @@ const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
 
 void WriteSegmentColumns(duckdb::BinarySerializer& out,
                          const SegmentReader& columns) {
-  const auto readers = columns.Columns();
+  const auto metas = columns.ColumnMetas();
+  SDB_ASSERT(metas.size() == columns.Columns().size());
   out.WriteOptionalList(
-    kSegColumns, "columns", readers.size(),
+    kSegColumns, "columns", metas.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        SerializeColumnMeta(obj, readers[i]->Meta());
+        SerializeColumnMeta(obj, metas[i]);
       });
     });
   const auto starts = columns.RowGroupStarts();

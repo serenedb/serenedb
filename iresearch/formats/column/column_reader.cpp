@@ -208,12 +208,12 @@ ColumnReader::ScanState& ColumnReader::ScanState::operator=(ScanState&&) =
   default;
 ColumnReader::ScanState::~ScanState() = default;
 
-ColumnReader::ColumnReader(ColumnMeta&& meta,
+ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
+                           std::vector<ColumnBlockMeta> blocks,
                            std::vector<std::unique_ptr<ColumnReader>> children)
-  : ColumnReader{meta.id, meta.type,
-                 std::span<const ColumnBlockMeta>{meta.data}, nullptr,
-                 std::move(children)} {
-  _meta = std::move(meta);
+  : ColumnReader{id, std::move(type), std::span<const ColumnBlockMeta>{blocks},
+                 nullptr, std::move(children)} {
+  _owned_blocks = std::move(blocks);
 }
 
 ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
@@ -343,7 +343,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
     return segment;
   }
   auto& slot = segment->cache_slot;
-  slot.file_id = _file_id;
+  slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
   slot.touched = &_touched[block];
   slot.cache = ctx.Cache();
@@ -1855,15 +1855,8 @@ class ArrayColumnReader final : public ColumnReader {
   IRS_COLUMN_READER_GATHER_DENSE
 };
 
-std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
-                                                 uint64_t file_id) {
-  auto col = MakeView(meta, file_id);
-  col->_meta = std::move(meta);
-  return col;
-}
-
-std::unique_ptr<ColumnReader> ColumnReader::MakeView(const ColumnMeta& meta,
-                                                     uint64_t file_id) {
+std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
+                                                 uint64_t cache_id) {
   const auto id = meta.type.id();
   const bool fieldless =
     meta.children.empty() &&
@@ -1881,13 +1874,13 @@ std::unique_ptr<ColumnReader> ColumnReader::MakeView(const ColumnMeta& meta,
       nullptr,
       {},
     });
-    validity->_file_id = file_id;
+    validity->_cache_id = cache_id;
   }
 
   std::vector<std::unique_ptr<ColumnReader>> children;
   children.reserve(meta.children.size());
   for (const auto& c : meta.children) {
-    children.push_back(MakeView(c, file_id));
+    children.push_back(Make(c, cache_id));
   }
 
   std::unique_ptr<ColumnReader> col;
@@ -1895,7 +1888,7 @@ std::unique_ptr<ColumnReader> ColumnReader::MakeView(const ColumnMeta& meta,
     case duckdb::LogicalTypeId::VARIANT:
       SDB_ASSERT(children.empty());
       col = std::make_unique<VariantColumnReader>(
-        meta.id, meta.type, std::move(validity), meta.variant_rgs, file_id);
+        meta.id, meta.type, std::move(validity), meta.variant_rgs, cache_id);
       break;
     case duckdb::LogicalTypeId::UNION:
     case duckdb::LogicalTypeId::STRUCT:
@@ -1923,9 +1916,9 @@ std::unique_ptr<ColumnReader> ColumnReader::MakeView(const ColumnMeta& meta,
       });
       break;
   }
-  col->_distinct = meta.distinct;
+  col->_distinct = meta.distinct.get();
   col->_compression_level = meta.compression_level;
-  col->_file_id = file_id;
+  col->_cache_id = cache_id;
   return col;
 }
 

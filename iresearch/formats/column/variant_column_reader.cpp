@@ -36,7 +36,7 @@ namespace irs {
 VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
                                          std::unique_ptr<ColumnReader> validity,
                                          std::span<const VariantRgMeta> rgs,
-                                         uint64_t file_id)
+                                         uint64_t cache_id)
   : ColumnReader{id,
                  std::move(type),
                  std::span<const ColumnBlockMeta>{},
@@ -48,13 +48,13 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
   auto stats = duckdb::VariantStats::CreateEmpty(_type);
   for (const auto& rg : rgs) {
     VariantRg vrg;
-    vrg.unshredded = MakeView(*rg.unshredded, file_id);
+    vrg.unshredded = Make(*rg.unshredded, cache_id);
     auto rg_s = duckdb::VariantStats::CreateEmpty(_type);
     duckdb::VariantStats::SetUnshreddedStats(
       rg_s, vrg.unshredded->MergedStatistics());
     _row_group_columns.emplace_back(*vrg.unshredded, 1, _row_count);
     if (rg.shredded) {
-      vrg.shredded = MakeView(*rg.shredded, file_id);
+      vrg.shredded = Make(*rg.shredded, cache_id);
       duckdb::child_list_t<duckdb::LogicalType> intermediate_children;
       intermediate_children.emplace_back("unshredded", vrg.unshredded->Type());
       intermediate_children.emplace_back("shredded", vrg.shredded->Type());

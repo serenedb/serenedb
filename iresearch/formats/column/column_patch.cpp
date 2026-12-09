@@ -638,10 +638,7 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
 NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                                    const duckdb::LogicalType& type,
                                    uint64_t rows)
-  : ColumnReader{
-      ColumnMeta{.id = id, .type = type, .data = NullBlocks(type, rows)},
-      {},
-    } {
+  : ColumnReader{id, type, NullBlocks(type, rows), {}} {
   _in_memory = true;
 }
 
@@ -693,14 +690,7 @@ PatchedColumnReader::PatchedColumnReader(
 
 PatchedColumnReader::PatchedColumnReader(
   const ColumnReader& base, std::shared_ptr<const ColumnPatch> patch)
-  : ColumnReader{
-      ColumnMeta{
-        .id = base.Id(),
-        .type = base.Type(),
-        .data = PatchedBlocks(base, *patch),
-      },
-      {},
-    },
+  : ColumnReader{base.Id(), base.Type(), PatchedBlocks(base, *patch), {}},
     _patch{std::move(patch)} {
   _patch_base = &base;
   _validity_view = base.Validity();
@@ -712,9 +702,9 @@ PatchedColumnReader::PatchedColumnReader(
     stats.Merge(_patch->Stats(), duckdb::StatsMergeType::EXPAND_BOUNDS);
     _stats = stats.ToUnique();
   }
-  _distinct = SharedDistinct(base);
+  _distinct = base.Distinct();
   _array_size = base.ArraySize();
-  _file_id = base.FileId();
+  _cache_id = base.CacheId();
   _in_memory = base.InMemory();
 }
 

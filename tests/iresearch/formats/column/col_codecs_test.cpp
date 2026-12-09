@@ -131,12 +131,12 @@ class ColCodecsTest : public TestBase {
 
   std::vector<std::string> CacheKeys(irs::SegmentReader& reader,
                                      const irs::ColumnReader& col) {
-    const auto file_id = irs::tests::ColFileId(reader, col);
+    const auto cache_id = irs::tests::ColCacheId(reader, col);
     std::vector<std::string> keys;
     for (const auto& block : col.DataBlocks()) {
       keys.push_back(
         irs::codecs::SegmentCacheKey<irs::codecs::DecodedDictionary>(
-          file_id, block.file_offset));
+          cache_id, block.file_offset));
     }
     return keys;
   }
@@ -533,19 +533,19 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
   ASSERT_NE(first_segment->shared_size, 0);
   ASSERT_EQ(first_segment->shared_offset, second_segment->shared_offset);
   ASSERT_EQ(first_segment->shared_size, second_segment->shared_size);
-  ASSERT_NE(first_segment->cache_slot.file_id,
-            second_segment->cache_slot.file_id);
+  ASSERT_NE(first_segment->cache_slot.cache_id,
+            second_segment->cache_slot.cache_id);
   irs::codecs::SharedScanState slot;
   first_segment->shared_state = &slot;
   second_segment->shared_state = &slot;
   irs::codecs::ColumnScanState first_state;
   first_state.scan_state = first_segment->function.init_scan(*first_segment);
-  ASSERT_EQ(slot.file_id, first_segment->cache_slot.file_id);
+  ASSERT_EQ(slot.cache_id, first_segment->cache_slot.cache_id);
   const auto first_table = slot.decoded;
   ASSERT_TRUE(first_table);
   irs::codecs::ColumnScanState second_state;
   second_state.scan_state = second_segment->function.init_scan(*second_segment);
-  EXPECT_EQ(slot.file_id, second_segment->cache_slot.file_id);
+  EXPECT_EQ(slot.cache_id, second_segment->cache_slot.cache_id);
   EXPECT_NE(slot.decoded, first_table);
   const auto rows =
     std::min<duckdb::idx_t>(second_segment->count, STANDARD_VECTOR_SIZE);

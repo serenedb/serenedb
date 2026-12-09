@@ -68,10 +68,10 @@ SegmentReader OpenColReader(const ::tests::IndexDir& dir,
                        std::move(meta)};
 }
 
-uint64_t ColFileId(SegmentReader& reader, const ColumnReader& col) {
+uint64_t ColCacheId(SegmentReader& reader, const ColumnReader& col) {
   ReadContext ctx{reader};
   const auto segment = col.OpenSegment(col.Locate(0, BlockWindow{}).block, ctx);
-  return segment->cache_slot.file_id;
+  return segment->cache_slot.cache_id;
 }
 
 ColumnWriter& OpenBlobColumn(ColWriter& w, field_id id) {

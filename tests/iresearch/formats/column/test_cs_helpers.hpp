@@ -58,7 +58,7 @@ std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
 
 SegmentReader OpenColReader(const ::tests::IndexDir& dir,
                             std::string_view segment_name);
-uint64_t ColFileId(SegmentReader& reader, const ColumnReader& col);
+uint64_t ColCacheId(SegmentReader& reader, const ColumnReader& col);
 
 inline bool NullsInData(const ColumnReader& column) {
   return absl::c_any_of(column.DataBlocks(), [](const ColumnBlockMeta& m) {

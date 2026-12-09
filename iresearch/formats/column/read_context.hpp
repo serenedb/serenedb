@@ -66,7 +66,7 @@ class ReadContext final : public BlockManager {
             duckdb::idx_t size);
 
   struct CacheSlot {
-    uint64_t file_id = 0;
+    uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
     duckdb::ObjectCache* cache = nullptr;

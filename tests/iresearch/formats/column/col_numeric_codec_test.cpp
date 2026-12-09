@@ -484,12 +484,12 @@ class ColNumericCodecTest : public TestBase {
   template<typename F>
   void ForEachFrameKey(irs::SegmentReader& reader, const irs::ColumnReader& col,
                        F&& f) {
-    const auto file_id = irs::tests::ColFileId(reader, col);
+    const auto cache_id = irs::tests::ColCacheId(reader, col);
     std::string key;
     for (const auto& block : col.DataBlocks()) {
       const auto segment =
         irs::codecs::SegmentCacheKey<irs::codecs::DecodedFrame>(
-          file_id, block.file_offset);
+          cache_id, block.file_offset);
       for (uint32_t frame = 0; frame < 256; ++frame) {
         irs::codecs::FrameCacheKey(segment, frame, key);
         f(key);
@@ -5887,7 +5887,7 @@ TEST_F(ColNumericCodecTest, AFrameCachedAtAnotherSizeIsDecodedAgain) {
   ASSERT_NE(col, nullptr);
   auto& cache = Db().GetObjectCache();
   const auto segment = irs::codecs::SegmentCacheKey<irs::codecs::DecodedFrame>(
-    irs::tests::ColFileId(r, *col), col->DataBlocks().front().file_offset);
+    irs::tests::ColCacheId(r, *col), col->DataBlocks().front().file_offset);
   std::vector<std::string> keys(frames);
   for (uint32_t f = 0; f < frames; ++f) {
     irs::codecs::FrameCacheKey(segment, f, keys[f]);

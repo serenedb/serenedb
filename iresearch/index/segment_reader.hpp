@@ -84,6 +84,9 @@ class SegmentReader final {
   std::span<const uint64_t> RowGroupStarts() const noexcept {
     return _row_group_starts;
   }
+  std::span<const ColumnMeta> ColumnMetas() const noexcept {
+    return _column_metas;
+  }
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
   std::span<const TermReader* const> Fields(field_id field) const;
@@ -111,7 +114,7 @@ class SegmentReader final {
   };
 
   void AddColumn(std::unique_ptr<const ColumnReader> column);
-  void MakeReaders(std::vector<ColumnMeta>&& columns);
+  void MakeReaders();
   void Adopt(IndexInputs inputs, HnswBases& hnsw, std::string_view name);
   void AddDict(field_id field, const TermReader& dict);
 
@@ -119,6 +122,7 @@ class SegmentReader final {
   duckdb::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
   std::vector<uint64_t> _row_group_starts;
+  std::vector<ColumnMeta> _column_metas;
   std::vector<const ColumnReader*> _columns;
   containers::FlatHashMap<field_id, std::unique_ptr<const ColumnReader>> _by_id;
   duckdb::shared_ptr<duckdb::InputFile> _index_file;

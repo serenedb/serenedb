@@ -16,19 +16,47 @@ statement ok
 SET sdb_faults = 'pause_login_before_register';
 
 
+statement ok
+SET sdb_faults = 'pause_login_after_register';
+
+
 system async ok
-pid=$(cat $__TEST_DIR__/serened_pid); port=$(tr '\0' '\n' < /proc/$pid/cmdline | grep -o 'postgres://[^,?/]*' | head -1 | sed 's/.*://'); PGPASSWORD=cgl_pw timeout -s KILL 5 psql -h 127.0.0.1 -p "$port" -U cgl_user -d $__DATABASE__ -XAtq -c 'SELECT 1' > /dev/null 2>&1; true
+pid=$(cat $__TEST_DIR__/serened_pid); port=$(tr '\0' '\n' < /proc/$pid/cmdline | grep -o 'postgres://[^,?/]*' | head -1 | sed 's/.*://'); PGPASSWORD=cgl_pw psql -h 127.0.0.1 -p "$port" -U cgl_user -d $__DATABASE__ -XAtq -c 'SELECT 1' > /dev/null 2>&1 & echo $! > $__TEST_DIR__/psql_pid; wait; true
 
 
 statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_login_before_register:parked';
 
 
+system ok
+kill -9 $(cat $__TEST_DIR__/psql_pid)
+
+
 wait
+
+
+system ok
+sleep 1
 
 
 statement ok
 SET sdb_faults = 'pause_login_before_register:release';
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_login_after_register:parked';
+
+
+query
+SELECT client_addr IS NOT NULL AS has_addr, client_port > 0 AS has_port
+FROM pg_stat_activity WHERE usename = 'cgl_user';
+----
+has_addr	has_port
+t	t
+
+
+statement ok
+SET sdb_faults = 'pause_login_after_register:release';
 
 
 query ok retry 40 backoff 250ms

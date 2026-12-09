@@ -308,6 +308,7 @@ class Transport : public TransportBase {
   }
 
   std::optional<asio_ns::ip::address> ClientAddress() {
+    SDB_ASSERT(!_handed_off);
     asio_ns::error_code ec;
     asio_ns::ip::address address;
     if (_proxy_client) {
@@ -326,6 +327,7 @@ class Transport : public TransportBase {
 
   std::shared_ptr<const sdb::pg::ClientNetwork> Network(
     std::string_view hostname) {
+    SDB_ASSERT(!_handed_off);
     auto network = std::make_shared<sdb::pg::ClientNetwork>();
     if (const auto address = ClientAddress()) {
       network->address = address->to_string();

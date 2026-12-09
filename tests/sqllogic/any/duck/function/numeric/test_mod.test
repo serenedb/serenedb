@@ -8,10 +8,14 @@ CREATE TABLE modme(a DOUBLE, b INTEGER)
 statement ok
 INSERT INTO modme VALUES (42.123456, 3)
 
+control comparemode duckdb
+
 query
 select mod(a, 40) from modme
 ----
 2.1234559999999973
+
+control comparemode exact
 
 # mod 0 is an error
 statement error
@@ -32,10 +36,14 @@ NULL
 statement ok
 SET error_on_division_by_zero=true;
 
+control comparemode duckdb
+
 query
 select mod(a, 2) from modme
 ----
 0.12345599999999735
+
+control comparemode exact
 
 query
 select mod(b, 2.1) from modme

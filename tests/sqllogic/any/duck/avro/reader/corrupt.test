@@ -10,7 +10,7 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_trunc
 ----
 Invalid Input Error: Avro file block exceeds memory buffer
 
-LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: SELECT * FROM read_avro('<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
@@ -19,7 +19,7 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_sync_
 ----
 Invalid Input Error: Incorrect sync bytes
 
-LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: SELECT * FROM read_avro('<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 

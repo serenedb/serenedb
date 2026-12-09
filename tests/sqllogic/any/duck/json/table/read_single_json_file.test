@@ -24,7 +24,7 @@ SELECT * FROM read_single_json_file(['${TEST_RESOURCES}/duckdb/data/json/example
 ----
 Binder Error: "read_single_json_file" reads a single file - given as a VARCHAR path or as a file struct, not as VARCHAR[]
 
-LINE 1: SELECT * FROM read_single_json_file(['/home/mbkkt/interim/move-tests-work...
+LINE 1: SELECT * FROM read_single_json_file(['<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 

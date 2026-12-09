@@ -17,7 +17,7 @@ SELECT * FROM read_single_parquet_file(['${TEST_RESOURCES}/duckdb/data/parquet-t
 ----
 Binder Error: "read_single_parquet_file" reads a single file - given as a VARCHAR path or as a file struct, not as VARCHAR[]
 
-LINE 1: SELECT * FROM read_single_parquet_file(['/home/mbkkt/interim/move-tests...
+LINE 1: SELECT * FROM read_single_parquet_file(['<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 

@@ -18,10 +18,14 @@ select nextafter(1,NULL)
 ----
 NULL
 
+control comparemode duckdb
+
 query
 select nextafter(99, 1)
 ----
 98.99999999999999
+
+control comparemode exact
 
 query
 select nextafter(99.0::DOUBLE, 1.0::DOUBLE) < 99

@@ -19,10 +19,14 @@ select pow(b, -2) from powerme
 ----
 0.1111111111111111
 
+control comparemode duckdb
+
 query
 select pow(a, b) from powerme
 ----
 9.261000000000001
+
+control comparemode exact
 
 query
 select pow(b, a) from powerme

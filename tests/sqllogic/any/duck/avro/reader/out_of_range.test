@@ -10,7 +10,7 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: SELECT * FROM read_avro('<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
@@ -19,7 +19,7 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: SELECT * FROM read_avro('<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
@@ -28,7 +28,7 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: SELECT * FROM read_avro('<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
@@ -37,7 +37,7 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: SELECT * FROM read_avro('<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
@@ -46,5 +46,5 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: SELECT * FROM read_avro('<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

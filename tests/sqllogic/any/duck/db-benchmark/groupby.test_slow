@@ -38,10 +38,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT id3, sum(v1) AS v1, avg(v3) AS v3 FROM x GROUP BY id3;
 
+control comparemode duckdb
+
 query
 SELECT COUNT(*), sum(v1) AS v1, sum(v3) AS v3 FROM ans;
 ----
 95001	28498857	4749467.63194672
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;
@@ -50,10 +54,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT id4, avg(v1) AS v1, avg(v2) AS v2, avg(v3) AS v3 FROM x GROUP BY id4;
 
+control comparemode duckdb
+
 query
 SELECT COUNT(*), sum(v1) AS v1, sum(v2) AS v2, sum(v3) AS v3 FROM ans
 ----
 96	287.9894309270617	767.8529216923453	4799.873270453373
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;
@@ -62,10 +70,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT id6, sum(v1) AS v1, sum(v2) AS v2, sum(v3) AS v3 FROM x GROUP BY id6;
 
+control comparemode duckdb
+
 query
 SELECT COUNT(*), sum(v1) AS v1, sum(v2) AS v2, sum(v3) AS v3 FROM ans
 ----
 95001	28498857	75988394	474969574.0477783
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;
@@ -100,10 +112,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT id6, v3 AS largest2_v3 FROM (SELECT id6, v3, row_number() OVER (PARTITION BY id6 ORDER BY v3 DESC) AS order_v3 FROM x WHERE v3 IS NOT NULL) sub_query WHERE order_v3 <= 2
 
+control comparemode duckdb
+
 query
 SELECT count(*), sum(largest2_v3) AS largest2_v3 FROM ans
 ----
 190002	18700554.779632065
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;
@@ -112,10 +128,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT id2, id4, pow(corr(v1, v2), 2) AS r2 FROM x GROUP BY id2, id4;
 
+control comparemode duckdb
+
 query
 SELECT count(*), sum(r2) AS r2 FROM ans
 ----
 9216	9.94051551653432
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;

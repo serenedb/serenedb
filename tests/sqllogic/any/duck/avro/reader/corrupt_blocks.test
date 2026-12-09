@@ -16,7 +16,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate_end.av
 ----
 <slt:ignore>Invalid Input Error: Cannot decode file block: Error decompressing block with deflate, possible data error
 
-LINE 1: FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: FROM read_avro('<slt:ignore>
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
 
 
@@ -25,7 +25,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_short.a
 ----
 <slt:ignore>Invalid Input Error: Cannot decode file block: Cannot allocate memory for snappy
 
-LINE 1: FROM read_avro('/home/mbkkt/interim/m<slt:ignore>
+LINE 1: FROM read_avro('<slt:ignore>
 
 
 statement error
@@ -59,7 +59,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_end.
 ----
 <slt:ignore>Invalid Input Error: Cannot decode file block: Truncated zstandard block
 
-LINE 1: FROM read_avro('/home/mbkkt/interim/move-tests-work/core/resources...
+LINE 1: FROM read_avro('<slt:ignore>
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
 
 

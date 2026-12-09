@@ -12,10 +12,14 @@ select abs(-17.4)
 ----
 17.4
 
+control comparemode duckdb
+
 query
 select cbrt(27.0)
 ----
 3.0000000000000004
+
+control comparemode exact
 
 query
 select ceil(-42.8)

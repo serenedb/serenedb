@@ -1395,6 +1395,35 @@ inline constexpr CompressionFunction kWideEntries{
   .compress = CompressWideEntries<W>,
 };
 
+enum class OffsetScale : uint8_t {
+  One,
+  Narrow,
+  Wide,
+};
+
+template<typename W, OffsetScale kScale>
+void ExtendOffsets(const uint64_t* IRS_RESTRICT offsets, uint64_t count,
+                   uint64_t base, [[maybe_unused]] uint64_t scale,
+                   W* IRS_RESTRICT out) noexcept {
+  using Word = decltype(W{}.upper);
+  for (uint64_t i = 0; i < count; ++i) {
+    auto value = offsets[i];
+    if constexpr (kScale == OffsetScale::Narrow) {
+      value =
+        uint64_t{static_cast<uint32_t>(value)} * static_cast<uint32_t>(scale);
+    } else if constexpr (kScale == OffsetScale::Wide) {
+      value *= scale;
+    }
+    value += base;
+    out[i].lower = value;
+    if constexpr (std::is_signed_v<Word>) {
+      out[i].upper = static_cast<int64_t>(value) >> 63;
+    } else {
+      out[i].upper = 0;
+    }
+  }
+}
+
 template<typename W, typename R>
 class WideReader {
  public:
@@ -1423,6 +1452,29 @@ class WideReader {
         base + at,
         Frames(base + at, segment.size - at, segment.count, segment.codec),
         segment.codec, high_slot);
+      return;
+    }
+    if (!duckdb::NumericStats::HasMinMax(segment.stats)) {
+      return;
+    }
+    using Word = decltype(W{}.upper);
+    constexpr auto kLeast = WideKey(W{std::numeric_limits<Word>::min()});
+    constexpr auto kMost = WideKey(W{std::numeric_limits<Word>::max()});
+    const auto least = absl::MakeUint128(_header.base_high, _header.base_low);
+    const auto most =
+      WideKey(duckdb::NumericStats::GetMaxUnsafe<W>(segment.stats));
+    if (least < kLeast || most > kMost || most < least) {
+      return;
+    }
+    _extends = true;
+    const auto scale = std::max<uint64_t>(_low.Scale(), 1);
+    constexpr uint64_t kNarrow = std::numeric_limits<uint32_t>::max();
+    if (scale == 1) {
+      _scale = OffsetScale::One;
+    } else if (scale <= kNarrow && (most - least) / scale <= kNarrow) {
+      _scale = OffsetScale::Narrow;
+    } else {
+      _scale = OffsetScale::Wide;
     }
   }
 
@@ -1493,11 +1545,20 @@ class WideReader {
   }
 
   void ReadOffsets(uint64_t row, uint64_t count, W* out) {
-    _low.Read(row, count, _lows.data());
-    const auto base = Base();
-    for (uint64_t i = 0; i < count; ++i) {
-      out[i] = base(_lows[i]);
+    if (!_extends) {
+      _low.Read(row, count, _lows.data());
+      const auto base = Base();
+      for (uint64_t i = 0; i < count; ++i) {
+        out[i] = base(_lows[i]);
+      }
+      return;
     }
+    _low.template Read<false>(row, count, _lows.data());
+    Resolve<EnumAxis<OffsetScale>>(
+      _scale, [&]<OffsetScale kScale>() IRS_FORCE_INLINE {
+        ExtendOffsets<W, kScale>(_lows.data(), count, _header.base_low,
+                                 _low.Scale(), out);
+      });
   }
 
   void ReadRunFrames(uint64_t row, uint64_t count, W* out) {
@@ -1616,6 +1677,8 @@ class WideReader {
   std::optional<R> _high;
   ScratchVector<uint64_t> _lows;
   ScratchVector<uint64_t> _highs;
+  bool _extends = false;
+  OffsetScale _scale = OffsetScale::One;
 };
 
 template<typename W>

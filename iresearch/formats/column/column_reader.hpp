@@ -419,9 +419,6 @@ class ColumnReader {
                std::span<const ColumnBlockMeta> segments,
                std::unique_ptr<ColumnReader> validity,
                std::vector<std::unique_ptr<ColumnReader>> children);
-  ColumnReader(field_id id, duckdb::LogicalType type,
-               std::vector<ColumnBlockMeta> blocks,
-               std::vector<std::unique_ptr<ColumnReader>> children);
 
   void FinishStats(duckdb::BaseStatistics stats);
 
@@ -509,7 +506,6 @@ class ColumnReader {
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
-  std::vector<ColumnBlockMeta> _owned_blocks;
 };
 
 inline duckdb::Vector& ResetScratch(

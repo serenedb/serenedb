@@ -133,6 +133,7 @@ class HotColumnReader final : public ColumnReader {
     _distinct = _owned_distinct.get();
   }
 
+  std::vector<ColumnBlockMeta> _blocks;
   std::vector<WriteChunk> _chunks;
   std::vector<uint64_t> _starts;
   std::unique_ptr<duckdb::DistinctStatistics> _owned_distinct;

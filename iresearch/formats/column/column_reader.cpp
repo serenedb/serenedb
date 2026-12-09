@@ -209,14 +209,6 @@ ColumnReader::ScanState& ColumnReader::ScanState::operator=(ScanState&&) =
 ColumnReader::ScanState::~ScanState() = default;
 
 ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
-                           std::vector<ColumnBlockMeta> blocks,
-                           std::vector<std::unique_ptr<ColumnReader>> children)
-  : ColumnReader{id, std::move(type), std::span<const ColumnBlockMeta>{blocks},
-                 nullptr, std::move(children)} {
-  _owned_blocks = std::move(blocks);
-}
-
-ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                            std::span<const ColumnBlockMeta> segments,
                            std::unique_ptr<ColumnReader> validity,
                            std::vector<std::unique_ptr<ColumnReader>> children)

@@ -1,0 +1,338 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: pg_staleness_query_enabled gates automatic staleness detection, default tied to pg_use_information_schema_introspection
+
+# ---------------------------------------------------------------------------
+# Default-on for real Postgres (unchanged behavior)
+# ---------------------------------------------------------------------------
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc1 (TYPE POSTGRES)
+
+statement ok
+SET GLOBAL pg_staleness_query_enabled = TRUE
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS wc1.public.staleness_gating_tbl1
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc1' AND table_name = 'staleness_gating_tbl1'
+----
+0
+
+connection con2
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc1b (TYPE POSTGRES)
+
+connection con2
+statement ok
+CREATE TABLE wc1b.public.staleness_gating_tbl1 AS SELECT 1 AS x
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc1' AND table_name = 'staleness_gating_tbl1'
+----
+1
+
+connection con1
+statement ok
+DROP TABLE wc1.public.staleness_gating_tbl1
+
+connection con2
+statement ok
+DETACH wc1b
+
+connection con1
+statement ok
+DETACH wc1
+
+# ---------------------------------------------------------------------------
+# Default-off when compat mode is signaled
+# ---------------------------------------------------------------------------
+statement ok
+SET GLOBAL pg_staleness_query_enabled = NULL
+
+connection con1
+statement ok
+SET pg_use_information_schema_introspection=true
+
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc2 (TYPE POSTGRES)
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS wc2.public.staleness_gating_tbl2
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc2' AND table_name = 'staleness_gating_tbl2'
+----
+0
+
+connection con2
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc2b (TYPE POSTGRES)
+
+connection con2
+statement ok
+CREATE TABLE wc2b.public.staleness_gating_tbl2 AS SELECT 1 AS x
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc2' AND table_name = 'staleness_gating_tbl2'
+----
+0
+
+connection con2
+statement ok
+DROP TABLE wc2b.public.staleness_gating_tbl2
+
+connection con2
+statement ok
+DETACH wc2b
+
+connection con1
+statement ok
+RESET pg_use_information_schema_introspection
+
+connection con1
+statement ok
+DETACH wc2
+
+# ---------------------------------------------------------------------------
+# Explicit override wins, on-direction
+# ---------------------------------------------------------------------------
+connection con1
+statement ok
+SET pg_use_information_schema_introspection=true
+
+connection con1
+statement ok
+SET GLOBAL pg_staleness_query_enabled=true
+
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc3 (TYPE POSTGRES)
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS wc3.public.staleness_gating_tbl3
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc3' AND table_name = 'staleness_gating_tbl3'
+----
+0
+
+connection con2
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc3b (TYPE POSTGRES)
+
+connection con2
+statement ok
+CREATE TABLE wc3b.public.staleness_gating_tbl3 AS SELECT 1 AS x
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc3' AND table_name = 'staleness_gating_tbl3'
+----
+1
+
+connection con1
+statement ok
+DROP TABLE wc3.public.staleness_gating_tbl3
+
+connection con2
+statement ok
+DETACH wc3b
+
+connection con1
+statement ok
+RESET pg_use_information_schema_introspection
+
+connection con1
+statement ok
+RESET GLOBAL pg_staleness_query_enabled
+
+connection con1
+statement ok
+DETACH wc3
+
+# ---------------------------------------------------------------------------
+# Explicit override wins, off-direction
+# ---------------------------------------------------------------------------
+connection con1
+statement ok
+SET GLOBAL pg_staleness_query_enabled=false
+
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc4 (TYPE POSTGRES)
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS wc4.public.staleness_gating_tbl4
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc4' AND table_name = 'staleness_gating_tbl4'
+----
+0
+
+connection con2
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc4b (TYPE POSTGRES)
+
+connection con2
+statement ok
+CREATE TABLE wc4b.public.staleness_gating_tbl4 AS SELECT 1 AS x
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc4' AND table_name = 'staleness_gating_tbl4'
+----
+0
+
+connection con2
+statement ok
+DROP TABLE wc4b.public.staleness_gating_tbl4
+
+connection con2
+statement ok
+DETACH wc4b
+
+connection con1
+statement ok
+RESET GLOBAL pg_staleness_query_enabled
+
+connection con1
+statement ok
+DETACH wc4
+
+# ---------------------------------------------------------------------------
+# Custom query used in place of the default
+# ---------------------------------------------------------------------------
+statement ok
+SET GLOBAL pg_staleness_query_enabled = TRUE
+
+connection con1
+statement ok
+SET GLOBAL pg_staleness_query='SELECT pg_class.oid, relname, pg_class.xmin FROM pg_class JOIN pg_namespace ON relnamespace = pg_namespace.oid WHERE relkind IN (''r'',''v'',''m'',''f'',''p'') AND pg_namespace.nspname = ${SCHEMA} ORDER BY pg_class.oid'
+
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc5 (TYPE POSTGRES)
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS wc5.public.staleness_gating_tbl5
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc5' AND table_name = 'staleness_gating_tbl5'
+----
+0
+
+connection con2
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc5b (TYPE POSTGRES)
+
+connection con2
+statement ok
+CREATE TABLE wc5b.public.staleness_gating_tbl5 AS SELECT 1 AS x
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc5' AND table_name = 'staleness_gating_tbl5'
+----
+1
+
+connection con1
+statement ok
+DROP TABLE wc5.public.staleness_gating_tbl5
+
+connection con2
+statement ok
+DETACH wc5b
+
+connection con1
+statement ok
+RESET GLOBAL pg_staleness_query
+
+connection con1
+statement ok
+DETACH wc5
+
+# ---------------------------------------------------------------------------
+# Missing ${SCHEMA} placeholder is rejected before running
+# ---------------------------------------------------------------------------
+connection con1
+statement error
+SET GLOBAL pg_staleness_query='SELECT pg_class.oid, relname, pg_class.xmin FROM pg_class ORDER BY pg_class.oid'
+----
+<REGEX>:.*pg_staleness_query must contain a \$\{SCHEMA\} placeholder.*
+
+
+# ---------------------------------------------------------------------------
+# Wrong column count is rejected, malformed query fails loud
+# ---------------------------------------------------------------------------
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc7 (TYPE POSTGRES)
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS wc7.public.staleness_gating_tbl7
+
+connection con1
+statement ok
+CREATE TABLE wc7.public.staleness_gating_tbl7 AS SELECT 1 AS x
+
+connection con1
+statement ok
+SET GLOBAL pg_staleness_query='SELECT pg_class.oid FROM pg_class JOIN pg_namespace ON relnamespace = pg_namespace.oid WHERE pg_namespace.nspname = ${SCHEMA}'
+
+connection con1
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc7'
+----
+0
+
+connection con1
+statement error
+SELECT x FROM wc7.public.staleness_gating_tbl7
+----
+<REGEX>:.*pg_staleness_query must return at least 3 columns.*
+
+
+connection con1
+statement ok
+RESET GLOBAL pg_staleness_query
+
+connection con1
+statement ok
+DROP TABLE wc7.public.staleness_gating_tbl7
+
+connection con1
+statement ok
+DETACH wc7
+
+statement ok
+RESET GLOBAL pg_staleness_query_enabled

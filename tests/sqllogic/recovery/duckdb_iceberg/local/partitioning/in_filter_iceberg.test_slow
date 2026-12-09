@@ -1,0 +1,50 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+#FIXME: logging types are not registered to extensions
+statement ok
+LOAD iceberg;
+
+statement ok
+CALL enable_logging('Iceberg');
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+select
+	*
+from
+	my_datalake.default_${__DATABASE__}.lineitem_partitioned_l_shipmode
+where
+	l_shipmode in ('RAIL', 'FOB');
+
+query
+select count(*) FROM sdb_logs() where type = 'Iceberg' and message.contains('data_file')
+----
+4

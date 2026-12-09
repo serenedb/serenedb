@@ -1,0 +1,74 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test LIMIT bug with parallelism (issues #380, #395)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# Create a large table to enable parallelism
+statement ok
+CREATE OR REPLACE TABLE s.limit_test_large AS
+SELECT unnest(generate_series(1, 1000000)) as id,
+       CASE floor(random() * 3)::int
+           WHEN 0 THEN 'Group A'
+           WHEN 1 THEN 'Group B'
+           ELSE 'Group C'
+       END as grp
+
+# Force parallelism with small pages_per_task
+statement ok
+SET pg_pages_per_task=1
+
+# Test 1: Basic LIMIT 1 should return exactly 1 row
+query
+SELECT count(*) FROM (SELECT * FROM s.limit_test_large LIMIT 1)
+----
+1
+
+# Test 2: LIMIT 1 with WHERE clause
+query
+SELECT count(*) FROM (SELECT * FROM s.limit_test_large WHERE grp = 'Group A' LIMIT 1)
+----
+1
+
+# Test 3: Within transaction
+statement ok
+BEGIN
+
+query
+SELECT count(*) FROM (SELECT * FROM s.limit_test_large LIMIT 1)
+----
+1
+
+statement ok
+ROLLBACK
+
+# Test 4: Transaction with index creation (issue #395 scenario)
+statement ok
+BEGIN
+
+statement ok
+CREATE INDEX IF NOT EXISTS limit_test_idx ON s.limit_test_large (grp)
+
+query
+SELECT count(*) FROM (SELECT * FROM s.limit_test_large WHERE grp = 'Group A' LIMIT 1)
+----
+1
+
+statement ok
+ROLLBACK
+
+statement ok
+DROP TABLE IF EXISTS s.limit_test_large

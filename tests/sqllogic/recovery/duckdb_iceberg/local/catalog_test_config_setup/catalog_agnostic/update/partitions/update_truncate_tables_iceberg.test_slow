@@ -1,0 +1,257 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test update on iceberg tables partitioned by truncate transform (INT, BIGINT, VARCHAR)
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+# ---- TRUNCATE / INT — update non-partition column ----
+# truncate(10, id): ids 0-9 → partition 0, ids 10-19 → partition 10, ids 20-29 → partition 20
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_update_truncate_int;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_int (id INT, val VARCHAR)
+PARTITIONED BY (truncate(10, id));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_update_truncate_int VALUES
+    (1, 'a'), (5, 'b'), (11, 'c'), (15, 'd'), (21, 'e');
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_int ORDER BY id;
+----
+1	a
+5	b
+11	c
+15	d
+21	e
+
+# Update val for all rows in truncate partition 0 (ids 1 and 5)
+statement count 2
+UPDATE my_datalake.default_${__DATABASE__}.test_update_truncate_int SET val = 'updated' WHERE id < 10;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_int ORDER BY id;
+----
+1	updated
+5	updated
+11	c
+15	d
+21	e
+
+# Update by non-partition predicate
+statement count 1
+UPDATE my_datalake.default_${__DATABASE__}.test_update_truncate_int SET val = 'changed' WHERE val = 'd';
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_int ORDER BY id;
+----
+1	updated
+5	updated
+11	c
+15	changed
+21	e
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_int;
+
+# ---- TRUNCATE / INT — update partition column (moves rows to new truncate partition) ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_update_truncate_int_partcol;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_int_partcol (id INT, val VARCHAR)
+PARTITIONED BY (truncate(10, id));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_update_truncate_int_partcol VALUES
+    (1, 'a'), (5, 'b'), (11, 'c'), (21, 'd');
+
+# Move id=1 and id=5 (partition 0) to id=50 and id=55 (partition 50)
+statement count 2
+UPDATE my_datalake.default_${__DATABASE__}.test_update_truncate_int_partcol SET id = id + 49 WHERE id < 10;
+
+# Old truncate partition (0) returns no rows
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_int_partcol WHERE id < 10 ORDER BY id;
+----
+
+# New truncate partition (50) contains the updated rows
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_int_partcol WHERE id >= 50 AND id < 60 ORDER BY id;
+----
+50	a
+54	b
+
+# Full scan
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_int_partcol ORDER BY id;
+----
+11	c
+21	d
+50	a
+54	b
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_int_partcol;
+
+# ---- TRUNCATE / BIGINT — update non-partition column ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_update_truncate_bigint;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_bigint (id INT, val BIGINT, label VARCHAR)
+PARTITIONED BY (truncate(10, val));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_update_truncate_bigint VALUES
+    (1, 3::BIGINT,  'a'),
+    (2, 8::BIGINT,  'b'),
+    (3, 12::BIGINT, 'c'),
+    (4, 17::BIGINT, 'd');
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_bigint ORDER BY id;
+----
+1	3	a
+2	8	b
+3	12	c
+4	17	d
+
+# ids 1 and 2 share truncate partition 0 (values 3 and 8 both truncate to 0)
+statement count 2
+UPDATE my_datalake.default_${__DATABASE__}.test_update_truncate_bigint SET label = 'updated' WHERE val < 10;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_bigint ORDER BY id;
+----
+1	3	updated
+2	8	updated
+3	12	c
+4	17	d
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_bigint;
+
+# ---- TRUNCATE / VARCHAR — update non-partition column ----
+# truncate(3, category): 'aardvark'/'aardwolf' → 'aar', 'bear'/'beaver' → 'bea', 'cat' → 'cat'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_update_truncate_varchar;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_varchar (id INT, category VARCHAR, val VARCHAR)
+PARTITIONED BY (truncate(3, category));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_update_truncate_varchar VALUES
+    (1, 'aardvark', 'a'),
+    (2, 'aardwolf', 'b'),
+    (3, 'bear',     'c'),
+    (4, 'beaver',   'd'),
+    (5, 'cat',      'e');
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_varchar ORDER BY id;
+----
+1	aardvark	a
+2	aardwolf	b
+3	bear	c
+4	beaver	d
+5	cat	e
+
+# Update val for the 'aar' partition (both aardvark and aardwolf)
+statement count 2
+UPDATE my_datalake.default_${__DATABASE__}.test_update_truncate_varchar SET val = 'updated' WHERE category LIKE 'aar%';
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_varchar ORDER BY id;
+----
+1	aardvark	updated
+2	aardwolf	updated
+3	bear	c
+4	beaver	d
+5	cat	e
+
+# Update by non-partition predicate
+statement count 1
+UPDATE my_datalake.default_${__DATABASE__}.test_update_truncate_varchar SET val = 'changed' WHERE id = 4;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_varchar ORDER BY id;
+----
+1	aardvark	updated
+2	aardwolf	updated
+3	bear	c
+4	beaver	changed
+5	cat	e
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_varchar;
+
+# ---- TRUNCATE / VARCHAR — update partition column (moves rows to new truncate partition) ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol (id INT, category VARCHAR, val VARCHAR)
+PARTITIONED BY (truncate(3, category));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol VALUES
+    (1, 'aardvark', 'a'),
+    (2, 'aardwolf', 'b'),
+    (3, 'bear',     'c');
+
+# Move 'aar%' rows to 'zebra' — different truncate partition ('zeb')
+statement count 2
+UPDATE my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol SET category = 'zebra' WHERE category LIKE 'aar%';
+
+# Old partition ('aar') returns no rows
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol WHERE category LIKE 'aar%' ORDER BY id;
+----
+
+# New partition ('zeb') contains the updated rows
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol WHERE category = 'zebra' ORDER BY id;
+----
+1	zebra	a
+2	zebra	b
+
+# Untouched partition is unchanged
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol WHERE category = 'bear';
+----
+3	bear	c
+
+# Full scan
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol ORDER BY id;
+----
+1	zebra	a
+2	zebra	b
+3	bear	c
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_update_truncate_varchar_partcol;

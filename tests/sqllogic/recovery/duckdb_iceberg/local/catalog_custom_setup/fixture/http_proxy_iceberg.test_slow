@@ -1,0 +1,74 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test http proxy
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+# Keep track of where the log file will start writing, as proxy logs from previous tests are irrelevant
+statement ok
+CREATE TABLE logs_tracker AS SELECT len(content) AS log_length FROM read_text('mitmproxy.log');
+
+# Extra proxy parameters needed here because of the local SeaweedFS object store
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0,
+    http_proxy '${ICEBERG_HTTP_PROXY}',
+    VERIFY_SSL 0
+);
+
+statement ok
+SET ca_cert_file = '~/.mitmproxy/mitmproxy-ca-cert.pem';
+
+statement ok
+CREATE SECRET http_proxy (
+    TYPE HTTP,
+    http_proxy '${ICEBERG_HTTP_PROXY}'
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+select * from my_datalake.default_${__DATABASE__}.table_unpartitioned order by all;
+----
+2023-03-01	1	a
+2023-03-02	2	b
+2023-03-03	3	c
+2023-03-04	4	d
+2023-03-05	5	e
+2023-03-06	6	f
+2023-03-07	7	g
+2023-03-08	8	h
+2023-03-09	9	i
+2023-03-10	10	j
+2023-03-11	11	k
+2023-03-12	12	l
+
+# Proxy should see a GET request to a manifest file
+query
+SELECT regexp_matches(
+    substr((SELECT content FROM read_text("mitmproxy.log")), (SELECT log_length FROM logs_tracker) + 1),
+    'GET.*\/metadata\/snap.*avro'
+);
+----
+t

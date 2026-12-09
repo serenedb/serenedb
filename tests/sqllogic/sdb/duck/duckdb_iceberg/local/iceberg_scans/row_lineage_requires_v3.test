@@ -1,0 +1,11 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: the row lineage columns _row_id and _last_updated_sequence_number only exist on v3 tables
+
+# v3 table
+query
+SELECT _row_id, _last_updated_sequence_number FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/timestamptz_ns/metadata/v1.metadata.json') LIMIT 0;
+----

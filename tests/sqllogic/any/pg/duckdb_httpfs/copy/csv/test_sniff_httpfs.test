@@ -1,0 +1,7 @@
+# description: Test sniff_csv functions over httpfs with auto-detection on compression
+
+statement ok
+from sniff_csv('https://github.com/duckdb/duckdb/raw/main/data/csv/who.csv.gz');
+
+statement ok
+from sniff_csv('https://github.com/duckdb/duckdb/raw/main/data/csv/who.csv.gz?v=1');

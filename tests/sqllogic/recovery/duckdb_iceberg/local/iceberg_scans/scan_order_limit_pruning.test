@@ -1,0 +1,177 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# is_null_is_not_null has 3 data files with non-overlapping id bounds: [7,8] [4,6] [1,3].
+
+# Ground truth, computed with the scan-order optimization disabled.
+statement ok
+PRAGMA disabled_optimizers='row_group_pruner';
+
+statement ok
+create table oracle_desc as select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null') order by id desc limit 5;
+
+statement ok
+create table oracle_asc as select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null') order by id asc limit 5;
+
+statement ok
+PRAGMA disabled_optimizers='';
+
+# The optimized scan must return exactly the same top-N rows (both directions).
+query
+select count(*) from (
+  (select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null') order by id desc limit 5)
+  except
+  (select id from oracle_desc)
+);
+----
+0
+
+query
+select count(*) from (
+  (select id from oracle_desc)
+  except
+  (select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null') order by id desc limit 5)
+);
+----
+0
+
+query
+select count(*) from (
+  (select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null') order by id asc limit 5)
+  except
+  (select id from oracle_asc)
+);
+----
+0
+
+# Files whose bounds cannot contain a top-N row are skipped before scanning.
+statement ok
+CALL enable_logging('Iceberg');
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null') order by id desc limit 5;
+
+# The pushdown logs a summary only when it actually prunes files.
+query
+SELECT count(*) >= 1
+FROM sdb_logs()
+WHERE type = 'Iceberg' AND message LIKE '%Scan Order Pushdown, kept%';
+----
+t
+
+# Adversarial case: overlapping per-file bounds must NOT lead to pruning.
+# A large insert of scattered values produces several data files whose min/max
+# bounds overlap heavily. Because a file's bound value is not guaranteed to
+# repeat within that file, no file can be proven to fall entirely outside the
+# top-N, so every file must still be scanned and the result must stay correct.
+# hash() is deterministic, so the data (and the overlap) is reproducible.
+statement ok
+COPY (select (hash(range) % 1000000)::BIGINT a from range(250000000)) TO '${__TEST_DIR__}/scan_order_overlap' (FORMAT ICEBERG);
+
+# Sanity: the insert spread across more than one data file.
+query
+SELECT count(*) > 1 FROM iceberg_metadata('${__TEST_DIR__}/scan_order_overlap');
+----
+t
+
+statement ok
+PRAGMA disabled_optimizers='row_group_pruner';
+
+statement ok
+create table overlap_oracle as select a from iceberg_scan('${__TEST_DIR__}/scan_order_overlap') order by a asc limit 10;
+
+statement ok
+PRAGMA disabled_optimizers='';
+
+query
+select count(*) from (
+  (select a from iceberg_scan('${__TEST_DIR__}/scan_order_overlap') order by a asc limit 10)
+  except all
+  (select a from overlap_oracle)
+);
+----
+0
+
+query
+select count(*) from (
+  (select a from overlap_oracle)
+  except all
+  (select a from iceberg_scan('${__TEST_DIR__}/scan_order_overlap') order by a asc limit 10)
+);
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+select a from iceberg_scan('${__TEST_DIR__}/scan_order_overlap') order by a asc limit 10;
+
+# Overlapping bounds: no file can be excluded, so nothing is pruned.
+query
+SELECT count(*)
+FROM sdb_logs()
+WHERE type = 'Iceberg' AND message LIKE '%Scan Order Pushdown, kept%';
+----
+0
+
+# Graceful degradation: small per-file overlap still prunes most files.
+# This is the realistic shape for a time-partitioned table with late-arriving
+# rows: values follow insertion order with only a little jitter, so adjacent
+# files overlap slightly while distant files stay disjoint. Pruning must back
+# off only near the frontier, not give up entirely.
+statement ok
+COPY (select (range + (hash(range) % 1000))::BIGINT a from range(250000000)) TO '${__TEST_DIR__}/scan_order_jitter' (FORMAT ICEBERG, "write.target-file-size-bytes" '8MB', "write.parquet.row-group-size" 100000);
+
+query
+SELECT count(*) > 1 FROM iceberg_metadata('${__TEST_DIR__}/scan_order_jitter');
+----
+t
+
+statement ok
+PRAGMA disabled_optimizers='row_group_pruner';
+
+statement ok
+create table jitter_oracle as select a from iceberg_scan('${__TEST_DIR__}/scan_order_jitter') order by a desc limit 10;
+
+statement ok
+PRAGMA disabled_optimizers='';
+
+query
+select count(*) from (
+  (select a from iceberg_scan('${__TEST_DIR__}/scan_order_jitter') order by a desc limit 10)
+  except all
+  (select a from jitter_oracle)
+);
+----
+0
+
+query
+select count(*) from (
+  (select a from jitter_oracle)
+  except all
+  (select a from iceberg_scan('${__TEST_DIR__}/scan_order_jitter') order by a desc limit 10)
+);
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+select a from iceberg_scan('${__TEST_DIR__}/scan_order_jitter') order by a desc limit 10;
+
+# Slight overlap still lets at least one file be pruned.
+query
+SELECT count(*) >= 1
+FROM sdb_logs()
+WHERE type = 'Iceberg' AND message LIKE '%Scan Order Pushdown, kept%';
+----
+t

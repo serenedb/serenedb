@@ -1,0 +1,57 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Verify static tokens work without triggering new OAuth2 token fetches
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+# First, get a real token via OAuth2
+statement ok
+CREATE SECRET temp_get_token (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens'
+);
+
+# Verify the OAuth POST happened
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST'
+  AND request.url LIKE '%oauth/tokens%';
+----
+1
+
+# Clear logs for the next test
+statement ok
+call truncate_sdb_logs();
+
+# Now test that using the secret (which already has a token) doesn't trigger new OAuth calls
+statement ok
+ATTACH '' AS static_lake (
+    TYPE ICEBERG,
+    SECRET temp_get_token,
+    URI '${ICEBERG_REST_URL}'
+);
+
+# Verify NO new POST requests to OAuth (token was already in the secret)
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST'
+  AND request.url LIKE '%oauth%';
+----
+0
+
+statement ok
+DETACH static_lake;
+
+statement ok
+DROP SECRET temp_get_token;

@@ -1,0 +1,162 @@
+mode skip https://github.com/serenedb/serenedb/issues/3057
+
+# description: Test IPv6 inet type
+
+query
+SELECT '2001:db8:100:0:c59b:cef3:a0d1:6de4'::INET;
+----
+inet
+2001:db8:100:0:c59b:cef3:a0d1:6de4
+
+# Allow upper case hex values
+query
+SELECT '2001:DB8:100:0:C59B:CEF3:A0D1:6DE4'::INET;
+----
+inet
+2001:db8:100:0:c59b:cef3:a0d1:6de4
+
+# Allow a single zero quibble to use double colon notation
+# even though it isn't the proper canonical form.
+query
+SELECT '2001:DB8:100::C59B:CEF3:A0D1:6DE4'::INET;
+----
+inet
+2001:db8:100:0:c59b:cef3:a0d1:6de4
+
+query
+SELECT '2001:db8:100:0:c59b:cef3::/96'::INET;
+----
+inet
+2001:db8:100:0:c59b:cef3::/96
+
+query
+SELECT '2001:db8::cef3:35:363/96'::INET, '2001:db8:0:0:0:cef3:35:363/96'::INET;
+----
+inet	inet
+2001:db8::cef3:35:363/96	2001:db8::cef3:35:363/96
+
+query
+SELECT '::1/128'::INET, '0:0:0:0:0:0:0:1/128'::INET;;
+----
+inet	inet
+::1	::1
+
+query
+SELECT '::1'::INET, '0:0:0:0:0:0:0:1'::INET;
+----
+inet	inet
+::1	::1
+
+query
+SELECT '::'::INET, '0:0:0:0:0:0:0:0'::INET;
+----
+inet	inet
+::	::
+
+query
+SELECT '2001:db8::'::INET, '2001:db8:0:0:0:0:0:0'::INET;
+----
+inet	inet
+2001:db8::	2001:db8::
+
+query
+SELECT '::1234:5678:9abc'::INET, '0:0:0:0:0:1234:5678:9abc'::INET;
+----
+inet	inet
+::1234:5678:9abc	::1234:5678:9abc
+
+query
+SELECT '2001:db8:1::ab9:C0A8:102'::INET, '2001:db8:1:0:0:ab9:C0A8:102'::INET;
+----
+inet	inet
+2001:db8:1::ab9:c0a8:102	2001:db8:1::ab9:c0a8:102
+
+# IPv4 notation
+query
+SELECT '64:ff9b::192.0.2.128/96'::INET, '64:ff9b::c000:280/96'::INET;
+----
+inet	inet
+64:ff9b::c000:280/96	64:ff9b::c000:280/96
+
+# IPv4 notation: deprecated (but supported) IPv4 compatible IPv6 Address
+query
+SELECT '::192.0.2.128/96'::INET, '::c000:280/96'::INET;
+----
+inet	inet
+::192.0.2.128/96	::192.0.2.128/96
+
+# IPv4 notation: ipv4-mapped IPv6 addresses
+query
+SELECT '::ffff:192.0.2.128/96'::INET, '::ffff:c000:280/96'::INET;
+----
+inet	inet
+::ffff:192.0.2.128/96	::ffff:192.0.2.128/96
+
+# Parsable IPv4 address, but non-standard thus displayed as a IPv6
+query
+select '2001:db8:100:0:c59b:cef3:160.209.109.228'::INET;
+----
+inet
+2001:db8:100:0:c59b:cef3:a0d1:6de4
+
+# IPv4 notation: ipv4 translated addresses
+query
+SELECT '::ffff:0:192.0.2.128/96'::INET, '::ffff:0:c000:280/96'::INET;
+----
+inet	inet
+::ffff:0:c000:280/96	::ffff:0:c000:280/96
+
+# quibble with too many digits
+statement error invalid input syntax for type inet
+SELECT '2001:db8:100:0:c59b:cef3:a0d189:6de4'::INET;
+
+# Too many quibbles
+statement error invalid input syntax for type inet
+SELECT '2001:db8:100:0:c59b:cef3:a0d1:6de4:d16d'::INET;
+
+# Not enough quibbles
+statement error invalid input syntax for type inet
+SELECT '2001:db8:100:0:c59b:cef3:a0d1'::INET;
+
+# Not enough quibbles
+statement error invalid input syntax for type inet
+SELECT ':2:'::INET;
+
+# Too many double colons
+statement error invalid input syntax for type inet
+SELECT '2001:db8::cef3::363/96'::INET;
+
+# Triple colons are not valid
+statement error invalid input syntax for type inet
+SELECT ':::1234:5678'::INET
+
+# Invalid subnet mask
+statement error invalid input syntax for type inet
+SELECT '2001:db8:100:0:c59b:cef3::/266'::INET;
+
+# Invalid subnet mask
+statement error invalid input syntax for type inet
+SELECT '2001:db8:100:0:c59b:cef3::/130'::INET;
+
+# Invalid characters
+statement error invalid input syntax for type inet
+SELECT '2001:db8:100:0z:c59b:cef3::/120'::INET;
+
+# Invalid use of the IPv4 format
+statement error invalid input syntax for type inet
+SELECT '64:ff9b::192.0.2.128:1:3/96'::INET;
+
+# Invalid IPv4 address
+statement error invalid input syntax for type inet
+SELECT '::ffff:0:192.0.268.128/96'::INET
+
+# Invalid double colon use
+statement error invalid input syntax for type inet
+SELECT '2001:DB8:100:30::C59B:CEF3:A0D1:6DE4'::INET;
+
+statement error invalid input syntax for type inet: "gggg:gggg:gggg:gggg:gggg:gggg:gggg:gggg/128"
+SELECT 'gggg:gggg:gggg:gggg:gggg:gggg:gggg:gggg/128'::INET
+
+# IPv4 dotted notation after too many hex quibbles (stack buffer overflow fix)
+statement error invalid input syntax for type inet
+SELECT 'a:b:c:d:e:f:a:1.2.3.4'::INET;

@@ -1,0 +1,207 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test creating a schema after a missing schema has been cached
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+# Make sure the schema doesn't exist
+statement ok
+drop schema if exists my_datalake.missing_schema_${__DATABASE__};
+
+# Table creation fails on the missing schema
+statement error Schema with name "missing_schema" does not exist
+CREATE TABLE my_datalake.missing_schema_${__DATABASE__}.target (
+	id INTEGER,
+	data VARCHAR
+);
+
+# Create the schema
+statement ok
+CREATE SCHEMA my_datalake.missing_schema_${__DATABASE__};
+
+# Verift existence
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'missing_schema';
+----
+1
+
+# Create the table again, passes now
+statement ok
+CREATE TABLE my_datalake.missing_schema_${__DATABASE__}.target (
+	id INTEGER,
+	data VARCHAR
+);
+
+# Verify existence of the table
+query
+SELECT count(*) FROM my_datalake.missing_schema_${__DATABASE__}.target;
+----
+0
+
+# Drop the table
+statement ok
+drop table my_datalake.missing_schema_${__DATABASE__}.target;
+
+# Drop the schema
+statement ok
+drop schema my_datalake.missing_schema_${__DATABASE__};
+
+# A schema is visible to its creating transaction and is published to the shared
+# schema set only when that transaction commits.
+statement ok
+drop schema if exists my_datalake.committed_schema_${__DATABASE__};
+
+statement ok
+begin;
+
+statement ok
+create schema my_datalake.committed_schema_${__DATABASE__};
+
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'committed_schema';
+----
+1
+
+statement ok
+commit;
+
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'committed_schema';
+----
+1
+
+statement ok
+drop schema my_datalake.committed_schema_${__DATABASE__};
+
+# Rolling back must not leave an uncommitted entry in the shared schema set.
+statement ok
+drop schema if exists my_datalake.rolled_back_schema_${__DATABASE__};
+
+statement ok
+begin;
+
+statement ok
+create schema my_datalake.rolled_back_schema_${__DATABASE__};
+
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'rolled_back_schema';
+----
+1
+
+statement ok
+rollback;
+
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'rolled_back_schema';
+----
+0
+
+# Uncommitted schemas must not leak to another connection, but the commit must
+# publish the same entry to that connection.
+statement ok
+drop schema if exists my_datalake.connection_schema_${__DATABASE__};
+
+connection con1
+statement ok
+begin;
+
+connection con1
+statement ok
+create schema my_datalake.connection_schema_${__DATABASE__};
+
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'connection_schema';
+----
+0
+
+connection con1
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'connection_schema';
+----
+1
+
+connection con1
+statement ok
+commit;
+
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'connection_schema';
+----
+1
+
+statement ok
+drop schema my_datalake.connection_schema_${__DATABASE__};
+
+# Replacing a stale cached entry must not invalidate another transaction's
+# reference to the old generation. That transaction keeps its original view;
+# a new transaction sees the schema published at commit.
+statement ok
+drop schema if exists my_datalake.pinned_missing_schema_${__DATABASE__};
+
+connection con1
+statement ok
+begin;
+
+connection con1
+statement ok
+drop table if exists my_datalake.pinned_missing_schema_${__DATABASE__}.target;
+
+statement ok
+create schema my_datalake.pinned_missing_schema_${__DATABASE__};
+
+connection con1
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'pinned_missing_schema';
+----
+0
+
+connection con1
+statement ok
+rollback;
+
+connection con1
+query
+SELECT count(*)
+FROM information_schema.schemata
+WHERE catalog_name = 'my_datalake' AND schema_name = 'pinned_missing_schema';
+----
+1
+
+statement ok
+drop schema my_datalake.pinned_missing_schema_${__DATABASE__};

@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test create table
+
+statement ok
+set logging_level='debug'
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists create_table_t1;
+
+# table does not exist
+statement error
+select * from create_table_t1;
+----
+<REGEX>:.*table.*does not exist.*
+
+
+statement ok
+use my_datalake.non_existent_schema_${__DATABASE__};
+
+# schema also does not exist, but we cannot handle that
+statement error
+select * from non_existent_table
+----
+<REGEX>:.*non_existent_table.*does not exist.*
+
+
+query
+select "schema" schema_name from (show all tables) where schema_name like '%non_existent_schema%';
+----
+
+query
+select count(*) > 1 from (show all tables);
+----
+1

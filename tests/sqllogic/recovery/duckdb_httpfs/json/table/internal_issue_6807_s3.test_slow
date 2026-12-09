@@ -1,0 +1,52 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test logarithmic growth of read buffer for sequential reads
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+LOAD json;
+
+statement ok
+LOAD httpfs;
+
+statement ok
+COPY (SELECT i, md5(i::VARCHAR) AS payload FROM range(1000000) t(i))
+TO 's3://test-bucket/${__DATABASE__}/internal_issue_6807.json.gz' (FORMAT JSON, COMPRESSION GZIP);
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+CREATE TABLE T AS FROM 's3://test-bucket/${__DATABASE__}/internal_issue_6807.json.gz';
+
+query
+SELECT count(*) FROM T;
+----
+1000000
+
+query
+SELECT count(*) BETWEEN 2 AND 59 FROM sdb_logs_parsed('HTTP') WHERE request.type = 'GET';
+----
+t

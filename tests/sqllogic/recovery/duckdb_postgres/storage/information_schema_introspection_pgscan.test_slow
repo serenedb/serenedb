@@ -1,0 +1,98 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test pg_use_information_schema_introspection — schema discovery via SQL-standard information_schema instead of pg_catalog
+
+# baseline ATTACH (pg_catalog path) — collect the table set for comparison
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS pgc (TYPE POSTGRES)
+
+# default is false; default path is unchanged
+query
+SELECT current_setting('pg_use_information_schema_introspection')
+----
+off
+
+# snapshot schema as obtained the pg way
+statement ok
+CREATE TEMP TABLE pgc_tables AS SELECT schema_name, table_name FROM sdb_tables() WHERE database_name='pgc' AND schema_name NOT IN ('pg_catalog', 'information_schema')
+
+statement ok
+DETACH pgc
+
+statement ok
+SET pg_use_information_schema_introspection=true
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# the two paths discover the same tables
+query
+SELECT COUNT(*) FROM (
+  SELECT schema_name, table_name FROM sdb_tables() WHERE database_name='s'
+  EXCEPT
+  SELECT schema_name, table_name FROM pgc_tables
+)
+----
+0
+
+# query it the other way around to ensure exact match
+query
+SELECT COUNT(*) FROM (
+  SELECT schema_name, table_name FROM pgc_tables
+  EXCEPT
+  SELECT schema_name, table_name FROM sdb_tables() WHERE database_name='s'
+)
+----
+0
+
+# round-trip a table with the data_type forms the new path has to map
+statement ok
+DROP TABLE IF EXISTS s.public.is_types
+
+statement ok
+CREATE TABLE s.public.is_types(i BIGINT, name VARCHAR, ts TIMESTAMPTZ, flag BOOLEAN)
+
+statement ok
+INSERT INTO s.public.is_types VALUES (42, 'hello', TIMESTAMPTZ '2024-01-01 00:00:00+00', true)
+
+statement ok
+INSERT INTO s.public.is_types VALUES (NULL, NULL, NULL, NULL)
+
+# force a fresh introspection of the new table
+statement ok
+CALL pg_clear_cache()
+
+query
+SELECT i, name, ts, flag FROM s.public.is_types ORDER BY i NULLS LAST
+----
+42	hello	2024-01-01 00:00:00+00	t
+NULL	NULL	NULL	NULL
+
+# information_schema reports verbose data_type names; verify the mapping landed
+# on the right DuckDB types (bigint→BIGINT, character varying→VARCHAR,
+# timestamp with time zone→TIMESTAMPTZ (which duckdb then reports back as timestamp with timezone), boolean→BOOLEAN)
+query
+SELECT typeof(i), typeof(name), typeof(ts), typeof(flag) FROM s.public.is_types LIMIT 1
+----
+BIGINT	VARCHAR	TIMESTAMP WITH TIME ZONE	BOOLEAN
+
+statement ok
+DROP TABLE s.public.is_types
+
+statement ok
+DETACH s
+
+statement ok
+RESET pg_use_information_schema_introspection

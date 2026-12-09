@@ -1,0 +1,62 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE DATABASE my_datalake;
+
+statement ok
+create schema my_datalake.default;
+
+statement ok
+create view my_datalake.default.deletion_vectors as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/deletion_vectors');
+
+statement ok
+CALL enable_logging('Iceberg');
+
+query
+select count(*) from my_datalake.default.deletion_vectors
+----
+50000
+
+query
+select count(*) from my_datalake.default.deletion_vectors where col > 25_000
+----
+37500
+
+query
+select count(*) from my_datalake.default.deletion_vectors where col > 50_000
+----
+25000
+
+query
+select count(*) from my_datalake.default.deletion_vectors where col > 75_000
+----
+12500
+
+query
+select count(*) from my_datalake.default.deletion_vectors where col > 25_000 and col < 75_000
+----
+25000
+
+query
+select count(*) from my_datalake.default.deletion_vectors where col < 25_000
+----
+12500
+
+query rowsort
+select * from my_datalake.default.deletion_vectors where col > 25_000 limit 10;
+----
+25001
+25003
+25005
+25007
+25009
+25011
+25013
+25015
+25017
+25019

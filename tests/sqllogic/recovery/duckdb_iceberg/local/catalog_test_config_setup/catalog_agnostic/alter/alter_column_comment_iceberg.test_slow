@@ -1,0 +1,75 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.comment_table;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.comment_table(
+	id INTEGER,
+	name VARCHAR,
+	payload STRUCT(city VARCHAR, zip INTEGER)
+);
+
+statement ok
+COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.comment_table.id IS 'Primary identifier';
+
+statement ok
+describe my_datalake.default_${__DATABASE__}.comment_table;
+
+query
+select column_name, comment from sdb_columns()
+where database_name = 'my_datalake' and table_name = 'comment_table'
+order by column_index;
+----
+id	Primary identifier
+name	NULL
+payload	NULL
+
+statement ok
+COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.comment_table.id IS NULL;
+
+# FIXME: we have to issue another query to re-fetch the updated state of the table
+statement ok
+select * from my_datalake.default_${__DATABASE__}.comment_table LIMIT 0;
+
+query
+select column_name, comment from sdb_columns()
+where database_name = 'my_datalake' and table_name = 'comment_table'
+order by column_index;
+----
+id	NULL
+name	NULL
+payload	NULL
+
+statement error Column with name 'missing' does not exist on the table 'comment_table', COMMENT ON COLUMN failed
+COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.comment_table.missing IS 'nope';
+
+# Nested struct fields are not supported by COMMENT ON COLUMN yet. The parser
+# only supports relation qualification plus a single column identifier.
+statement error
+COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.comment_table.payload.city IS 'nested city';
+----
+<REGEX>:(.*Parser Error.*Too many qualifications found.*|.*Parser Error.*Invalid column reference.*)

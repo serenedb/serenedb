@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_time_types_upper_lower_bounds;
+
+statement error
+create table my_datalake.default_${__DATABASE__}.test_date_inf WITH (
+	'format-version'='2'
+) as select DATE 'infinity' date_type ;
+
+statement error
+create table my_datalake.default_${__DATABASE__}.test_date_ninf WITH (
+	'format-version'='2'
+) as select DATE '-infinity' date_type;
+
+statement error
+create table my_datalake.default_${__DATABASE__}.test_timestamp_inf WITH (
+	'format-version'='2'
+) as select TIMESTAMP 'infinity' timestamp_type;
+
+statement error
+create table my_datalake.default_${__DATABASE__}.test_dtimestampninf WITH (
+	'format-version'='2'
+) as select TIMESTAMP '-infinity' timestamp_type;
+
+statement error
+create table my_datalake.default_${__DATABASE__}.test_timestamp_tz_inf WITH (
+	'format-version'='2'
+) as select TIMESTAMPTZ 'infinity' timestamptz_type;
+
+statement error
+create table my_datalake.default_${__DATABASE__}.test_timestamp_tz_ninf WITH (
+	'format-version'='2'
+) as select TIMESTAMPTZ '-infinity' timestamptz_type;
+
+# timestamp_ns is v3-only, so a v2 table is refused before infinity is evaluated.
+statement error
+create table my_datalake.default_${__DATABASE__}.test_timestamp_ns_inf WITH (
+	'format-version'='2'
+) as select TIMESTAMP_NS 'infinity' timestamp_ns_type;
+----
+<REGEX>:.*Column 'timestamp_ns_type' of type TIMESTAMP_NS requires Iceberg format-version 3, the table uses 2.*
+
+
+statement error
+create table my_datalake.default_${__DATABASE__}.test_timestamp_ns_ninf WITH (
+	'format-version'='2'
+) as select TIMESTAMP_NS '-infinity' timestamp_ns_type;
+----
+<REGEX>:.*Column 'timestamp_ns_type' of type TIMESTAMP_NS requires Iceberg format-version 3, the table uses 2.*
+
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_infinities;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_infinities WITH (
+	'format-version'='2'
+) as from values
+	(FLOAT 'infinity', DOUBLE 'infinity'),
+	(FLOAT '-infinity', DOUBLE '-infinity')
+t(float_type, double_type);

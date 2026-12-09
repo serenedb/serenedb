@@ -228,50 +228,51 @@ std::string BodyOf(const Case& item, VarFormat format) {
   return Fresh(item, format).substr(sizeof(int32_t));
 }
 
-std::vector<Case> AllRecords(int i) {
-  auto out = Records(i);
-  for (auto& item : ListsOfRecords(i)) {
-    out.push_back(std::move(item));
-  }
-  for (auto& item : RecordsOfRecords(i)) {
-    out.push_back(std::move(item));
+std::vector<Case> AllRecords() {
+  std::vector<Case> out;
+  for (int i = 0; i < 3; ++i) {
+    for (auto& item : Records(i)) {
+      out.push_back(std::move(item));
+    }
+    for (auto& item : ListsOfRecords(i)) {
+      out.push_back(std::move(item));
+    }
+    for (auto& item : RecordsOfRecords(i)) {
+      out.push_back(std::move(item));
+    }
   }
   return out;
 }
 
 TEST(PgSerializeRecordTest, RecordParametersDecodeWithTheirOwnFields) {
+  const auto items = AllRecords();
   for (const auto format : {VarFormat::Text, VarFormat::Binary}) {
     sdb::pg::DeserializeContext shared{};
-    for (int round = 0; round < 3; ++round) {
-      for (const auto& item : AllRecords(round)) {
-        Value out{item.type};
-        sdb::pg::ValueSink sink{item.type, out};
-        EXPECT_TRUE(sdb::pg::GetDeserialization<sdb::pg::ValueSink>(
-          item.type, format)(shared, BodyOf(item, format), sink))
-          << item.type.ToString() << ", format " << static_cast<int>(format);
-        EXPECT_EQ(out.ToString(), item.value.ToString())
-          << item.type.ToString() << ", format " << static_cast<int>(format)
-          << ", round " << round;
-      }
+    for (const auto& item : items) {
+      Value out{item.type};
+      sdb::pg::ValueSink sink{item.type, out};
+      EXPECT_TRUE(sdb::pg::GetDeserialization<sdb::pg::ValueSink>(
+        item.type, format)(shared, BodyOf(item, format), sink))
+        << item.type.ToString() << ", format " << static_cast<int>(format);
+      EXPECT_EQ(out.ToString(), item.value.ToString())
+        << item.type.ToString() << ", format " << static_cast<int>(format);
     }
   }
 }
 
 TEST(PgSerializeRecordTest, RecordsDecodedIntoTheSameVectorKeepTheirOwnFields) {
+  const auto items = AllRecords();
   for (const auto format : {VarFormat::Text, VarFormat::Binary}) {
     sdb::pg::DeserializeContext shared{};
     std::optional<duckdb::Vector> slot;
-    for (int round = 0; round < 3; ++round) {
-      for (const auto& item : AllRecords(round)) {
-        slot.emplace(item.type, 1);
-        sdb::pg::VectorSink sink{*slot, 0};
-        EXPECT_TRUE(sdb::pg::GetDeserialization<sdb::pg::VectorSink>(
-          item.type, format)(shared, BodyOf(item, format), sink))
-          << item.type.ToString() << ", format " << static_cast<int>(format);
-        EXPECT_EQ(slot->GetValue(0).ToString(), item.value.ToString())
-          << item.type.ToString() << ", format " << static_cast<int>(format)
-          << ", round " << round;
-      }
+    for (const auto& item : items) {
+      slot.emplace(item.type, 1);
+      sdb::pg::VectorSink sink{*slot, 0};
+      EXPECT_TRUE(sdb::pg::GetDeserialization<sdb::pg::VectorSink>(
+        item.type, format)(shared, BodyOf(item, format), sink))
+        << item.type.ToString() << ", format " << static_cast<int>(format);
+      EXPECT_EQ(slot->GetValue(0).ToString(), item.value.ToString())
+        << item.type.ToString() << ", format " << static_cast<int>(format);
     }
   }
 }

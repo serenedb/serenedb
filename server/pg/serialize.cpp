@@ -29,6 +29,8 @@
 #include <cstdint>
 #include <cstring>
 #include <duckdb/common/logical_type_info.hpp>
+#include <duckdb/common/operator/multiply.hpp>
+#include <duckdb/common/operator/subtract.hpp>
 #include <duckdb/common/types/bit.hpp>
 #include <duckdb/common/types/time.hpp>
 #include <duckdb/common/types/timestamp.hpp>
@@ -408,13 +410,28 @@ T InfinityToWire(T value, Finite finite) {
   return finite(value);
 }
 
+[[noreturn]] void ThrowTimestampOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("timestamp out of range"));
+}
+
+int64_t ScaledMicrosToWire(int64_t value, int64_t gap, int64_t micros) {
+  int64_t wire;
+  if (!duckdb::TrySubtractOperator::Operation(value, gap, wire) ||
+      !duckdb::TryMultiplyOperator::Operation(wire, micros, wire)) {
+    ThrowTimestampOutOfRange();
+  }
+  return wire;
+}
+
 int64_t TimestampSecondsToWire(int64_t value) {
-  return InfinityToWire(value,
-                        [](int64_t v) { return (v - kGapSec) * 1'000'000; });
+  return InfinityToWire(
+    value, [](int64_t v) { return ScaledMicrosToWire(v, kGapSec, 1'000'000); });
 }
 
 int64_t TimestampMillisToWire(int64_t value) {
-  return InfinityToWire(value, [](int64_t v) { return (v - kGapMs) * 1000; });
+  return InfinityToWire(
+    value, [](int64_t v) { return ScaledMicrosToWire(v, kGapMs, 1000); });
 }
 
 int64_t TimestampNanosToWire(int64_t value) {
@@ -422,12 +439,20 @@ int64_t TimestampNanosToWire(int64_t value) {
 }
 
 int64_t TimestampMicrosToWire(int64_t value) {
-  return InfinityToWire(value, [](int64_t v) { return v - kGapUs; });
+  return InfinityToWire(
+    value, [](int64_t v) { return ScaledMicrosToWire(v, kGapUs, 1); });
 }
 
 int32_t DateDaysToWire(int32_t days) {
-  return InfinityToWire(
-    days, [](int32_t v) { return static_cast<int32_t>(v - kGapDays); });
+  return InfinityToWire(days, [](int32_t v) {
+    int32_t wire;
+    if (!duckdb::TrySubtractOperator::Operation(
+          v, static_cast<int32_t>(kGapDays), wire)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("date out of range"));
+    }
+    return wire;
+  });
 }
 
 template<typename T, int64_t (*kToWire)(int64_t)>

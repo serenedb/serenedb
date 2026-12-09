@@ -26,8 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iresearch/formats/ivf/build_backend_cpu.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
-#include <iresearch/formats/ivf/device_cpu.hpp>
 #include <limits>
 #include <random>
 #include <vector>
@@ -107,7 +107,7 @@ std::vector<float> RunHierarchical(const std::vector<float>& data, size_t n,
   const uint32_t k_meso = static_cast<uint32_t>(std::clamp<size_t>(
     static_cast<size_t>(std::lround(std::sqrt(static_cast<double>(k)))),
     size_t{2}, size_t{k}));
-  irs::CpuIvfDevice cpu;
+  irs::CpuIvfBuildBackend cpu;
   auto meso =
     irs::TrainCentroids(cpu, irs::VectorMetric::L2Sqr, data.data(), n, k_meso,
                         d, seed, /*niter=*/8, /*nredo=*/1, meso_algo);
@@ -181,7 +181,7 @@ class ClusteringFixture : public benchmark::Fixture {
     if (data.empty()) {
       data = MakeMixture(kN, kDim, kSeed);
     }
-    irs::CpuIvfDevice cpu;
+    irs::CpuIvfBuildBackend cpu;
     auto warm = irs::TrainCentroids(
       cpu, irs::VectorMetric::L2Sqr, data.data(), std::min<size_t>(kN, 4096),
       /*k=*/64, kDim, kSeed, /*niter=*/3,
@@ -195,7 +195,7 @@ class ClusteringFixture : public benchmark::Fixture {
 void RunVariant(benchmark::State& state, irs::ClusteringAlgo algo,
                 const std::vector<float>& data) {
   const uint32_t k = static_cast<uint32_t>(state.range(0));
-  irs::CpuIvfDevice cpu;
+  irs::CpuIvfBuildBackend cpu;
   std::vector<float> c;
   for (auto _ : state) {
     c = irs::TrainCentroids(cpu, irs::VectorMetric::L2Sqr, data.data(), kN, k,

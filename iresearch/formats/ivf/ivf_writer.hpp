@@ -31,8 +31,8 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/formats/ivf/build_backend.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
-#include "iresearch/formats/ivf/device.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
@@ -69,7 +69,7 @@ class IvfBuilder {
  public:
   explicit IvfBuilder(AnnInfo info) : _info{std::move(info)} {}
 
-  BuiltIvf Compute(IvfDevice& device, const ColumnReader& vector_column,
+  BuiltIvf Compute(IvfBuildBackend& backend, const ColumnReader& vector_column,
                    ReadContext& ctx, QuantizerWriter* qw) const;
 
  private:
@@ -79,7 +79,7 @@ class IvfBuilder {
 class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
  public:
   IvfTermReader(
-    IvfDevice& device, field_id postings_id,
+    IvfBuildBackend& backend, field_id postings_id,
     std::span<const doc_id_t> cluster_docs,
     std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
     const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
@@ -112,7 +112,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   }
 
  private:
-  IvfDevice& _device;
+  IvfBuildBackend& _backend;
   std::span<const doc_id_t> _cluster_docs;
   std::span<const uint64_t> _cluster_offsets;
   QuantizerWriter* _qw;
@@ -143,7 +143,7 @@ class IvfWriter final {
 
  private:
   struct Result {
-    std::unique_ptr<IvfDevice> device;
+    std::unique_ptr<IvfBuildBackend> backend;
     std::unique_ptr<QuantizerWriter> qw;
     BuiltIvf data;
   };

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/ivf/device_cpu.hpp"
+#include "iresearch/formats/ivf/build_backend_cpu.hpp"
 
 #include <faiss/IndexFlat.h>
 
@@ -26,8 +26,8 @@
 
 namespace irs {
 
-void CpuIvfDevice::TrainKMeans(faiss::Clustering& clustering, size_t n,
-                               const float* rows) {
+void CpuIvfBuildBackend::TrainKMeans(faiss::Clustering& clustering, size_t n,
+                                     const float* rows) {
   const auto d = static_cast<faiss::idx_t>(clustering.d);
   if (clustering.spherical) {
     faiss::IndexFlatIP index{d};
@@ -38,10 +38,11 @@ void CpuIvfDevice::TrainKMeans(faiss::Clustering& clustering, size_t n,
   }
 }
 
-void CpuIvfDevice::AssignNearest(VectorMetric metric,
-                                 std::span<const float> centroids, size_t d,
-                                 std::span<const float> rows,
-                                 std::vector<uint32_t>& out) {
+void CpuIvfBuildBackend::FindNearestCentroids(VectorMetric metric,
+                                              std::span<const float> centroids,
+                                              size_t d,
+                                              std::span<const float> rows,
+                                              std::vector<uint32_t>& out) {
   out.clear();
   AssignNearestRows(metric, rows.data(), rows.size() / d, centroids.data(),
                     static_cast<uint32_t>(centroids.size() / d),

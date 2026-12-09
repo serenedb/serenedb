@@ -235,7 +235,11 @@ target_include_directories(
 )
 sdb_link_duckdb_extensions(iresearch-tests)
 if(SDB_IVF_BUILD_CUDA)
-    target_sources(iresearch-tests PRIVATE formats/ivf/device_cuda_test.cpp)
+    target_sources(
+        iresearch-tests
+        PRIVATE formats/ivf/build_backend_cuda_test.cpp
+    )
+    target_link_libraries(iresearch-tests PRIVATE CUDA::cudart_static)
 endif()
 
 add_executable(iresearch-load-tests search/load_test.cpp)

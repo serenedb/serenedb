@@ -291,6 +291,7 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   bool Settle();
   void Pack();
+  void AwaitStorage() const;
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
                                            uint32_t target_segments);
 

@@ -3574,8 +3574,8 @@ TEST_P(TermDictTest, walks_cross_long_shared_prefixes) {
 
   for (const std::string_view pattern : {"a{20}b.*", "a{40}q", "c{50}q.*"}) {
     SCOPED_TRACE(testing::Message("dead pattern ") << pattern);
-    auto it = reader->iterator(
-      irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
+    auto it = reader->iterator(acceptor);
     ASSERT_FALSE(it->next());
   }
 

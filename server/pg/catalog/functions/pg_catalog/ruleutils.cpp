@@ -269,7 +269,8 @@ Definition ConstraintDefinition(const Session& session, int64_t oid) {
     case duckdb::ConstraintType::CHECK:
       return absl::StrCat(
         "CHECK (",
-        ExpressionText(*constraint.Cast<duckdb::CheckConstraint>().expression),
+        ExpressionText(table,
+                       *constraint.Cast<duckdb::CheckConstraint>().expression),
         ")");
     case duckdb::ConstraintType::NOT_NULL:
       return absl::StrCat(
@@ -305,13 +306,16 @@ struct IndexShape {
   std::string where;
 };
 
-std::string IndexAttribute(const duckdb::ParsedExpression& expression) {
+std::string IndexAttribute(const duckdb::CatalogEntry& relation,
+                           const duckdb::ParsedExpression& expression) {
   if (expression.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
-    return QuoteIdentifier(expression.Cast<duckdb::ColumnRefExpression>()
-                             .GetColumnName()
-                             .GetIdentifierName());
+    const auto& reference = expression.Cast<duckdb::ColumnRefExpression>();
+    const auto& names = reference.ColumnNames();
+    if (catalog::ColumnPart(relation, reference) + 1 == names.size()) {
+      return QuoteIdentifier(names.back().GetIdentifierName());
+    }
   }
-  auto text = ExpressionText(expression);
+  auto text = ExpressionText(relation, expression);
   const bool function_like =
     expression.GetExpressionType() ==
       duckdb::ExpressionType::OPERATOR_COALESCE ||
@@ -337,6 +341,9 @@ IndexShape ShapeOf(const Session& session,
     .method = catalog::kInvertedIndexTypeName,
     .options = Options(index.options),
   };
+  if (!shape.relation) {
+    return shape;
+  }
   for (duckdb::idx_t i = 0; i < index.parsed_expressions.size(); ++i) {
     const std::string_view opclass =
       i < index.column_opclasses.size()
@@ -349,7 +356,7 @@ IndexShape ShapeOf(const Session& session,
     const auto& expression = *index.parsed_expressions[i];
     const bool included = catalog::IsIncluded(index, i);
     IndexElement element{
-      .attribute = IndexAttribute(expression),
+      .attribute = IndexAttribute(*shape.relation, expression),
       .in_include_clause = included && expression.GetExpressionClass() ==
                                          duckdb::ExpressionClass::COLUMN_REF,
     };
@@ -364,7 +371,7 @@ IndexShape ShapeOf(const Session& session,
     (included ? shape.includes : shape.keys).emplace_back(std::move(element));
   }
   if (index.where_clause) {
-    shape.where = ExpressionText(*index.where_clause);
+    shape.where = ExpressionText(*shape.relation, *index.where_clause);
   }
   return shape;
 }

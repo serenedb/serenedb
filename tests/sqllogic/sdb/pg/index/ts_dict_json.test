@@ -87,6 +87,97 @@ terms
 {"\\"yy\\"","\\"zzz\\"",true}
 
 
+# Aggregates over a JSON column read its values, not the dictionary's terms.
+query
+EXPLAIN (FORMAT compact) SELECT j, count(*) FROM tdj_idx GROUP BY j
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=5) Index: tdj_idx; Lookup: search; Projections: j
+
+
+query
+SELECT j, count(*) AS n FROM tdj GROUP BY j ORDER BY j
+----
+j	n
+"x"	1
+"yy"	1
+"zzz"	1
+42	1
+true	1
+
+
+query
+SELECT j, count(*) AS n FROM tdj_idx GROUP BY j ORDER BY j
+----
+j	n
+"x"	1
+"yy"	1
+"zzz"	1
+42	1
+true	1
+
+
+query
+SELECT j, count(*) AS n FROM tdj_text GROUP BY j ORDER BY j
+----
+j	n
+"x"	1
+"yy"	1
+"zzz"	1
+42	1
+true	1
+
+
+query
+SELECT count(DISTINCT j) AS d, min(j) AS lo, max(j) AS hi FROM tdj
+----
+d	lo	hi
+5	"x"	true
+
+
+query
+SELECT count(DISTINCT j) AS d, min(j) AS lo, max(j) AS hi FROM tdj_idx
+----
+d	lo	hi
+5	"x"	true
+
+
+query
+SELECT count(DISTINCT j) AS d, min(j) AS lo, max(j) AS hi FROM tdj_text
+----
+d	lo	hi
+5	"x"	true
+
+statement ok
+CREATE TABLE tdj_nn(id INTEGER PRIMARY KEY, j JSON NOT NULL)
+
+statement ok
+CREATE INDEX tdj_nn_idx ON tdj_nn USING inverted(id, j tdj_kw)
+
+statement ok
+INSERT INTO tdj_nn VALUES (1, '"x"'), (2, '"yy"'), (3, '42'), (4, 'true'), (5, '"x"')
+
+query
+EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT j) FROM tdj_nn
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
+  PROJECTION (est=2) Projections: __internal_decompress_string(#0)
+    HASH_GROUP_BY (est=2) Groups: #0
+      PROJECTION (est=5) Projections: __internal_compress_string_ubigint(j)
+        IRESEARCH_SCAN (est=5) Table: tdj_nn; Projections: j
+
+query
+SELECT count(DISTINCT j) AS d, min(j) AS lo, max(j) AS hi, list_sort(array_agg(DISTINCT j)::VARCHAR[]) AS vals FROM tdj_nn
+----
+d	lo	hi	vals
+4	"x"	true	{"\\"x\\"","\\"yy\\"",42,true}
+
+statement ok
+DROP TABLE tdj_nn
+
+
 statement ok
 DROP VIEW tdj_view
 

@@ -62,12 +62,6 @@ struct OsqTerms {
 
 static_assert(sizeof(OsqTerms) == 4 * sizeof(float));
 
-enum class OsqPacking : uint8_t {
-  Planes,
-  Nibbles,
-  Bytes,
-};
-
 struct OsqLayout {
   uint32_t d = 0;
   uint32_t bits = 1;
@@ -457,7 +451,24 @@ class OsqQuantizerWriter final : public QuantizerWriter {
     : _lay{MakeOsqLayout(d, bits, query_bits)},
       _centroid(d, 0.f),
       _res(d),
-      _codes(d) {}
+      _codes(d),
+      _encoding{
+        .params =
+          {
+            .d = _lay.d,
+            .bits = _lay.bits,
+            .packing = _lay.packing,
+            .plane_bytes = _lay.plane_bytes,
+            .half = _lay.half,
+            .code_bytes = _lay.code_bytes,
+            .record_size = _lay.record_size,
+            .iters = kOsqIters,
+            .grid = kOsqGrid[_lay.bits - 1],
+            .lambda = kOsqLambda,
+            .inner_product = M == VectorMetric::InnerProduct,
+          },
+        .centroid = _centroid,
+      } {}
 
   void Train(const float* /*vecs*/, size_t /*n*/) final {}
 
@@ -493,6 +504,14 @@ class OsqQuantizerWriter final : public QuantizerWriter {
 
   void Finish(duckdb::WriteStream& /*out*/) final {}
 
+  const OsqEncoding* Osq() const noexcept final { return &_encoding; }
+
+  void WriteRecords(duckdb::WriteStream& out,
+                    std::span<const byte_type> records) final {
+    SDB_ASSERT(records.size() % _lay.record_size == 0);
+    out.WriteData(records.data(), records.size());
+  }
+
   void Serialize(duckdb::WriteStream& out) const final {
     out.Write<uint64_t>(sizeof(OsqStatsHeader));
     out.Write(
@@ -526,6 +545,7 @@ class OsqQuantizerWriter final : public QuantizerWriter {
   std::vector<float> _centroid;
   std::vector<float> _res;
   std::vector<uint8_t> _codes;
+  OsqEncoding _encoding;
   std::vector<byte_type> _row;
 };
 

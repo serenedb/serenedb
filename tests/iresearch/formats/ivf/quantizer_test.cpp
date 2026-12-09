@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <core_functions/array_kernels.hpp>
@@ -615,6 +616,88 @@ TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   ASSERT_NE(tiny, nullptr);
   tiny->Train(narrow.data(), n);
   EXPECT_TRUE(SerializeStats(*tiny).empty());
+  EXPECT_EQ(tiny->Rotation(), nullptr);
+}
+
+TEST(panorama_writer_test, encode_rotated_matches_encode) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 3000;
+  const auto points = MakePanoramaData(d, n, 21);
+  const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
+  auto plain = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
+  auto rotated = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
+  plain->Train(points.data(), n);
+  rotated->Train(points.data(), n);
+  ASSERT_NE(rotated->Rotation(), nullptr);
+
+  const auto pca = TrainPcaRotation(points.data(), n, d);
+  ASSERT_TRUE(std::equal(pca.A.begin(), pca.A.end(), rotated->Rotation()));
+  std::vector<float> turned(points.size());
+  pca.apply_noalloc(static_cast<faiss::idx_t>(n), points.data(), turned.data());
+
+  constexpr std::array<size_t, 6> kChunks{5, 1019, 1, 300, 1023, 652};
+  const auto want = EncodeChunks(*plain, points, d, kChunks);
+  duckdb::MemoryStream file;
+  size_t off = 0;
+  for (const size_t m : kChunks) {
+    rotated->EncodeRotated(file, turned.data() + off * d, m);
+    off += m;
+  }
+  rotated->Finish(file);
+  const auto got = ReadPayload(file, 0, file.GetPosition());
+
+  ASSERT_EQ(want.size(), got.size());
+  ASSERT_EQ(want.size() % sizeof(float), 0);
+  for (size_t i = 0; i < want.size(); i += sizeof(float)) {
+    float w = 0;
+    float g = 0;
+    std::memcpy(&w, want.data() + i, sizeof(float));
+    std::memcpy(&g, got.data() + i, sizeof(float));
+    ASSERT_NEAR(w, g, 1e-5f * (1.f + std::fabs(w))) << "float " << i / 4;
+  }
+}
+
+TEST(panorama_writer_test, packed_writes_track_lanes_like_staged_writes) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 3000;
+  constexpr std::array<size_t, 6> kChunks{5, 1019, 1, 300, 1023, 652};
+  const auto points = MakePanoramaData(d, n, 19);
+  const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
+  auto staged = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
+  auto packed = MakeQuantizerWriter(none, d, VectorMetric::InnerProduct);
+  staged->Train(points.data(), n);
+  packed->Train(points.data(), n);
+  ASSERT_NE(staged->Rotation(), nullptr);
+  const auto* layout = packed->PackedLayout();
+  ASSERT_NE(layout, nullptr);
+  const size_t batch_floats =
+    size_t{layout->batch_size} * (size_t{d} + layout->levels + 1);
+
+  duckdb::MemoryStream want;
+  duckdb::MemoryStream got;
+  const auto written_since = [&](uint64_t from) {
+    return std::span<const float>{
+      reinterpret_cast<const float*>(want.GetData() + from),
+      (want.GetPosition() - from) / sizeof(float)};
+  };
+  size_t off = 0;
+  for (const size_t m : kChunks) {
+    const auto from = want.GetPosition();
+    staged->EncodeRotated(want, points.data() + off * d, m);
+    const auto payload = written_since(from);
+    EXPECT_EQ(payload.size() % batch_floats, 0);
+    packed->WritePacked(got, payload, m);
+    EXPECT_EQ(packed->PendingLanes(), staged->PendingLanes()) << off;
+    off += m;
+  }
+  ASSERT_EQ(off, n);
+  ASSERT_NE(packed->PendingLanes(), 0);
+  const auto from = want.GetPosition();
+  staged->Finish(want);
+  packed->FinishPacked(got, written_since(from));
+  EXPECT_EQ(packed->PendingLanes(), 0);
+  ExpectBytesEq(ReadPayload(want, 0, want.GetPosition()),
+                ReadPayload(got, 0, got.GetPosition()));
 }
 
 class rabitq_quantizer_test : public ::testing::TestWithParam<uint32_t> {};

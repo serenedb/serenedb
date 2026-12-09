@@ -29,6 +29,7 @@
 
 #include "faiss/VectorTransform.h"
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/ivf/build_backend.hpp"
 #include "iresearch/index/column_info.hpp"
 
 namespace irs {
@@ -42,12 +43,6 @@ std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
 
 void KeepTrainableRows(std::vector<float>& rows, size_t d);
 
-enum class ClusteringAlgo {
-  Auto,
-  Lloyd,
-  FlatSuperKMeans,
-};
-
 std::vector<float> MakeRotation(uint32_t d, uint32_t seed);
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
@@ -58,16 +53,21 @@ faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d);
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);
 
-std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
-                                  size_t n, uint32_t k, uint32_t d,
-                                  uint32_t seed, uint32_t niter = 8,
+std::vector<float> TrainCentroids(IvfBuildBackend& backend, VectorMetric metric,
+                                  const float* data, size_t n, uint32_t k,
+                                  uint32_t d, uint32_t seed, uint32_t niter = 8,
                                   uint32_t nredo = 1,
                                   ClusteringAlgo algo = ClusteringAlgo::Auto,
                                   const float* rotation = nullptr);
 
-void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
-                          size_t d, std::span<float> data,
-                          std::span<size_t> ids, std::span<size_t> perm = {},
+void AssignNearestRows(VectorMetric metric, const float* data, size_t n,
+                       const float* centroids, uint32_t k, uint32_t d,
+                       std::vector<uint32_t>& out);
+
+void AssignNearestGrouped(IvfBuildBackend& backend, VectorMetric metric,
+                          std::span<const float> centroids, size_t d,
+                          std::span<float> data, std::span<size_t> ids,
+                          std::span<size_t> perm = {},
                           std::span<std::span<const float>> gathered = {});
 
 // Streams the vector column row-batch by row-batch. `vector_column` is the

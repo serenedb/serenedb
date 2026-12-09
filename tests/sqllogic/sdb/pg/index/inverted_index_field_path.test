@@ -62,8 +62,8 @@ query
 SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_doc' ORDER BY indexname
 ----
 indexdef
-CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(meta.x AS VARCHAR))) WHERE (CAST(meta.x AS VARCHAR) = 'a')
-CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(meta.x AS VARCHAR)))
+CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST((meta).x AS VARCHAR))) WHERE (CAST((meta).x AS VARCHAR) = 'a')
+CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST((meta).x AS VARCHAR)))
 
 query
 SELECT a.attname FROM pg_depend d JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid WHERE d.objid = 'fp_doc_key'::regclass ORDER BY 1
@@ -85,8 +85,8 @@ query
 SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_doc' ORDER BY indexname
 ----
 indexdef
-CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(m2.x AS VARCHAR))) WHERE (CAST(m2.x AS VARCHAR) = 'a')
-CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(m2.x AS VARCHAR)))
+CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST((m2).x AS VARCHAR))) WHERE (CAST((m2).x AS VARCHAR) = 'a')
+CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST((m2).x AS VARCHAR)))
 
 statement ok
 INSERT INTO fp_doc VALUES (1, '{"x": "a"}'::JSON::VARIANT, 'b'), (2, '{"x": "c"}'::JSON::VARIANT, 'a')
@@ -138,7 +138,7 @@ query
 SELECT pg_get_indexdef('fp_struct_idx'::regclass) AS def, pg_get_indexdef('fp_struct_idx'::regclass, 2, false) AS key
 ----
 def	key
-CREATE INDEX fp_struct_idx ON public.fp_struct USING inverted (id, (s.f))	(s.f)
+CREATE INDEX fp_struct_idx ON public.fp_struct USING inverted (id, ((s).f))	((s).f)
 
 query
 SELECT indkey::TEXT AS indkey, indexprs IS NULL AS no_exprs FROM pg_index WHERE indexrelid = 'fp_struct_idx'::regclass
@@ -165,9 +165,9 @@ query
 SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_q' ORDER BY indexname
 ----
 indexdef
-CREATE INDEX fp_q_case ON public.fp_q USING inverted (id, (CAST(meta.x AS VARCHAR)))
-CREATE INDEX fp_q_db ON public.fp_q USING inverted (id, (CAST(meta.x AS VARCHAR)))
-CREATE INDEX fp_q_schema ON public.fp_q USING inverted (id, (CAST(meta.x AS VARCHAR)))
+CREATE INDEX fp_q_case ON public.fp_q USING inverted (id, (CAST((meta).x AS VARCHAR)))
+CREATE INDEX fp_q_db ON public.fp_q USING inverted (id, (CAST((meta).x AS VARCHAR)))
+CREATE INDEX fp_q_schema ON public.fp_q USING inverted (id, (CAST((meta).x AS VARCHAR)))
 
 statement ok
 CREATE SCHEMA fp_s
@@ -185,7 +185,7 @@ query
 SELECT indexdef FROM pg_indexes WHERE indexname = 'fp_nested'
 ----
 indexdef
-CREATE INDEX fp_nested ON sub.t USING inverted (id, (CAST(meta.x AS VARCHAR)), (CAST(meta.x AS VARCHAR)))
+CREATE INDEX fp_nested ON sub.t USING inverted (id, (CAST((meta).x AS VARCHAR)), (CAST((meta).x AS VARCHAR)))
 
 statement ok
 CREATE VIEW fp_q_v AS SELECT id, meta FROM fp_q
@@ -197,7 +197,7 @@ query
 SELECT pg_get_indexdef('fp_q_v_idx'::regclass, 2, false) AS key
 ----
 key
-(CAST(meta.x AS VARCHAR))
+(CAST((meta).x AS VARCHAR))
 
 # A view's reference keeps the table it names across a column rename.
 
@@ -313,3 +313,204 @@ SELECT id FROM doc_field WHERE (doc).title = 'f' ORDER BY id
 ----
 id
 1
+
+# A field path key stays the field when a later change gives the table the
+# key's first name or adds a column named like the field.
+
+statement ok
+CREATE TABLE fp_ta (id INT, meta VARIANT, x VARCHAR)
+
+statement ok
+CREATE INDEX fp_ta_idx ON fp_ta USING inverted (id, ((meta.x)::VARCHAR))
+
+statement ok
+ALTER TABLE fp_ta RENAME TO meta2
+
+statement ok
+CREATE TABLE fp_add (id INT, fp_add VARIANT)
+
+statement ok
+CREATE INDEX fp_add_idx ON fp_add USING inverted (id, ((fp_add.x)::VARCHAR))
+
+statement ok
+ALTER TABLE fp_add ADD COLUMN x VARCHAR
+
+statement ok
+CREATE TABLE fp_ren (id INT, fp_ren VARIANT, y VARCHAR)
+
+statement ok
+CREATE INDEX fp_ren_idx ON fp_ren USING inverted (id, ((fp_ren.x)::VARCHAR))
+
+statement ok
+ALTER TABLE fp_ren RENAME COLUMN y TO x
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN ('fp_ta_idx', 'fp_add_idx', 'fp_ren_idx') ORDER BY indexname
+----
+indexname	indexdef
+fp_add_idx	CREATE INDEX fp_add_idx ON public.fp_add USING inverted (id, (CAST((fp_add).x AS VARCHAR)))
+fp_ren_idx	CREATE INDEX fp_ren_idx ON public.fp_ren USING inverted (id, (CAST((fp_ren).x AS VARCHAR)))
+fp_ta_idx	CREATE INDEX fp_ta_idx ON public.meta2 USING inverted (id, (CAST((meta).x AS VARCHAR)))
+
+statement ok
+ALTER TABLE fp_add DROP COLUMN x
+
+statement ok
+INSERT INTO fp_add VALUES (1, '{"x": "a"}'::JSON::VARIANT)
+
+query
+SELECT id FROM fp_add_idx WHERE (fp_add.x)::VARCHAR = 'a' ORDER BY id
+----
+id
+1
+
+# A qualified outer reference in a subquery over a CTE, a derived table or
+# VALUES follows a rename; their columns are known.
+
+statement ok
+CREATE TABLE fp_ct (id INT, a INT)
+
+statement ok
+CREATE TABLE fp_ct2 (y INT)
+
+statement ok
+CREATE VIEW fp_ct_cte AS WITH c AS (SELECT 1 AS y) SELECT id, (SELECT count(*) FROM c WHERE c.y = fp_ct.a) AS n FROM fp_ct
+
+statement ok
+CREATE VIEW fp_ct_alias AS WITH c(y) AS (SELECT 1) SELECT id, (SELECT count(*) FROM c WHERE c.y = fp_ct.a) AS n FROM fp_ct
+
+statement ok
+CREATE VIEW fp_ct_derived AS SELECT id, (SELECT count(*) FROM (SELECT 1 AS y) s WHERE s.y = fp_ct.a) AS n FROM fp_ct
+
+statement ok
+CREATE VIEW fp_ct_values AS SELECT id, (SELECT count(*) FROM (VALUES (1)) v(y) WHERE v.y = fp_ct.a) AS n FROM fp_ct
+
+statement ok
+CREATE VIEW fp_ct_union AS SELECT id, (SELECT count(*) FROM (SELECT 1 AS y UNION SELECT 2) s WHERE s.y = fp_ct.a) AS n FROM fp_ct
+
+statement ok
+CREATE VIEW fp_ct_rec AS WITH RECURSIVE r(y) AS (SELECT 1 UNION ALL SELECT y + 1 FROM r WHERE y < 3) SELECT id, (SELECT count(*) FROM r WHERE r.y = fp_ct.a) AS n FROM fp_ct
+
+statement ok
+CREATE VIEW fp_ct_star AS SELECT id, (SELECT count(*) FROM (SELECT * FROM fp_ct2) s WHERE s.y = fp_ct.a) AS n FROM fp_ct
+
+statement ok
+CREATE VIEW fp_ct_inner AS SELECT id, (SELECT count(*) FROM (SELECT 1 AS a) s WHERE a = 1) AS n, a FROM fp_ct
+
+statement ok
+ALTER TABLE fp_ct RENAME COLUMN a TO b
+
+query
+SELECT viewname, definition FROM pg_views WHERE viewname LIKE 'fp\_ct\_%' ORDER BY viewname
+----
+viewname	definition
+fp_ct_alias	WITH c (y) AS (SELECT 1) SELECT id, (SELECT count_star() FROM c WHERE (c.y = fp_ct.b)) AS n FROM public.fp_ct;
+fp_ct_cte	WITH c AS (SELECT 1 AS y) SELECT id, (SELECT count_star() FROM c WHERE (c.y = fp_ct.b)) AS n FROM public.fp_ct;
+fp_ct_derived	SELECT id, (SELECT count_star() FROM (SELECT 1 AS y) AS s WHERE (s.y = fp_ct.b)) AS n FROM public.fp_ct;
+fp_ct_inner	SELECT id, (SELECT count_star() FROM (SELECT 1 AS a) AS s WHERE (a = 1)) AS n, b AS a FROM public.fp_ct;
+fp_ct_rec	WITH RECURSIVE r (y) AS ((SELECT 1) UNION ALL (SELECT (y + 1) FROM r WHERE (y < 3))) SELECT id, (SELECT count_star() FROM r WHERE (r.y = fp_ct.b)) AS n FROM public.fp_ct;
+fp_ct_star	SELECT id, (SELECT count_star() FROM (SELECT * FROM public.fp_ct2) AS s WHERE (s.y = fp_ct.b)) AS n FROM public.fp_ct;
+fp_ct_union	SELECT id, (SELECT count_star() FROM ((SELECT 1 AS y) UNION (SELECT 2)) AS s WHERE (s.y = fp_ct.b)) AS n FROM public.fp_ct;
+fp_ct_values	SELECT id, (SELECT count_star() FROM (SELECT * FROM (VALUES (1)) AS valueslist) AS v(y) WHERE (v.y = fp_ct.b)) AS n FROM public.fp_ct;
+
+statement ok
+INSERT INTO fp_ct VALUES (1, 1)
+
+query
+SELECT
+  (SELECT n FROM fp_ct_cte) AS cte,
+  (SELECT n FROM fp_ct_alias) AS alias,
+  (SELECT n FROM fp_ct_derived) AS derived,
+  (SELECT n FROM fp_ct_values) AS "values",
+  (SELECT n FROM fp_ct_union) AS "union",
+  (SELECT n FROM fp_ct_rec) AS rec
+----
+cte	alias	derived	values	union	rec
+1	1	1	1	1	1
+
+# A bare reference beside a relation whose columns are unknown is refused, as
+# is a rename whose qualified form reads another relation.
+
+statement ok
+CREATE VIEW fp_ct_fn AS SELECT id, (SELECT count(*) FROM range(3) r(y) WHERE y = b) AS n FROM fp_ct
+
+statement error
+ALTER TABLE fp_ct RENAME COLUMN b TO c
+----
+db error: ERROR: cannot rename column b of table fp_ct because other objects depend on it
+DETAIL: view fp_ct_fn refers to the column where its rename cannot be followed
+
+
+statement ok
+CREATE TABLE fp_rf (id INT, meta INT)
+
+statement ok
+CREATE TABLE fp_rf_o (x INT)
+
+statement ok
+CREATE VIEW fp_rf_v AS SELECT (SELECT count(*) FROM fp_rf_o AS fp_rf WHERE fp_rf.x > meta) AS n FROM fp_rf
+
+statement error
+ALTER TABLE fp_rf RENAME COLUMN meta TO x
+----
+db error: ERROR: cannot rename column meta of table fp_rf because other objects depend on it
+DETAIL: view fp_rf_v refers to the column where its rename cannot be followed
+
+
+# A field named like the renamed column's old name.
+
+statement ok
+CREATE TABLE fp_m2 (id INT, meta STRUCT(meta INT))
+
+statement ok
+CREATE VIEW fp_m2_v AS SELECT meta.meta AS v FROM fp_m2
+
+statement ok
+ALTER TABLE fp_m2 RENAME COLUMN meta TO fp_m2
+
+statement ok
+INSERT INTO fp_m2 VALUES (1, {'meta': 7})
+
+query
+SELECT pg_get_viewdef('fp_m2_v') AS def, (SELECT v FROM fp_m2_v) AS v
+----
+def	v
+SELECT fp_m2.meta AS v FROM public.fp_m2;	7
+
+# A bare column of an ON CONFLICT update in a trigger body is the target's,
+# never excluded's.
+
+statement ok
+CREATE TABLE fp_up (id INT PRIMARY KEY, n INT)
+
+statement ok
+CREATE TABLE fp_ev (id INT)
+
+statement ok
+CREATE TRIGGER fp_up_t AFTER INSERT ON fp_ev FOR EACH STATEMENT INSERT INTO fp_up VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET n = n + excluded.n
+
+statement ok
+ALTER TABLE fp_up RENAME COLUMN n TO m
+
+statement ok
+INSERT INTO fp_ev VALUES (1)
+
+statement ok
+INSERT INTO fp_ev VALUES (2)
+
+query
+SELECT id, m FROM fp_up ORDER BY id
+----
+id	m
+1	2
+
+# A qualified column in a CHECK names the column.
+
+statement ok
+CREATE TABLE fp_ck (a INT CHECK (fp_ck.a > 0))
+
+query
+SELECT conkey::TEXT AS conkey, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fp_ck'::regclass
+----
+conkey	def
+[1]	CHECK ((a > 0))

@@ -979,6 +979,32 @@ def test_a_postgres_test_reads_its_own_copy_of_the_fixture_database(source, tmp_
                       "(TYPE POSTGRES)")
 
 
+def test_a_postgres_test_attaching_the_fixture_database_without_require_env_takes_the_service(source, tmp_path):
+    conv = source("duckdb_postgres")
+    out = convert_text(conv, tmp_path, "statement ok\nATTACH 'dbname=postgresscanner' AS s (TYPE POSTGRES)\n\n"
+                                       "query I\nSELECT 1\n----\n1\n")
+    assert out.services == ["postgres"] and out.isolated
+    assert sql_of(conv, out)[3] == ("ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' "
+                                    "AS s (TYPE POSTGRES)")
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT * FROM iceberg_metadata(my_datalake.\"default\".t)",
+     "SELECT * FROM iceberg_metadata('my_datalake.default.t')"),
+    ("FROM t JOIN ICEBERG_SNAPSHOTS(cat.s.t, version=v1) s ON true",
+     "FROM t JOIN ICEBERG_SNAPSHOTS('cat.s.t', version='v1') s ON true"),
+    ("SELECT * FROM glob(\"azure://c/*.*\")", "SELECT * FROM glob('azure://c/*.*')"),
+    ("CALL enable_logging(level=debug, storage='memory')", "CALL enable_logging(level='debug', storage='memory')"),
+    ("FROM iceberg_scan('x', allow_moved_paths=true)", "FROM iceberg_scan('x', allow_moved_paths=true)"),
+    ("SELECT 'a' GLOB (b) FROM t", "SELECT 'a' GLOB (b) FROM t"),
+    ("USE memory.main", "USE ${__DATABASE__}.public"),
+    ("SELECT * FROM iceberg_metadata(memory.main.t1)", "SELECT * FROM iceberg_metadata('${__DATABASE__}.public.t1')"),
+])
+def test_an_unbound_identifier_as_a_table_function_argument_is_its_name_as_a_string(conv, tmp_path, sql, expected):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n")
+    assert sql_of(conv, out) == [expected]
+
+
 def test_an_iceberg_catalog_test_opens_with_the_fixture_s_on_init_and_namespaces_of_its_own(source, tmp_path):
     conv = source("duckdb_iceberg")
     init = ("CREATE SECRET (TYPE S3,KEY_ID 'admin',SECRET 'password',ENDPOINT '127.0.0.1:9000'); "

@@ -186,6 +186,15 @@ ICEBERG_CUSTOM = ("local/catalog_custom_setup/", "local/partitioning/foldable_ex
                   "local/partitioning/in_filter.test")
 ICEBERG_ALIAS = "my_datalake"
 PG_TEMPLATES = {"postgresscanner": "postgresscanner", "postgres": "postgis"}
+PG_TEMPLATE_INFO = re.compile(r"'(?:postgres:)?[^']*\bdbname=(?:postgresscanner|postgres)\b[^']*'|"
+                              r"postgres(?:ql)?://postgres(?::postgres)?@(?:localhost|127\.0\.0\.1)(?::5432)?/"
+                              r"(?:postgresscanner|postgres)\b")
+NAME_ARGUMENTS = re.compile(
+    r"(?<![\w$.])(?:glob|enable_logging|(?:set_|remove_)?iceberg_(?:column_stats|load_table_response|metadata|"
+    r"partition_stats|rewrite_data_files|rollback_to_snapshot|scan|scan_plan|scan_tasks|schema_properties|snapshots|"
+    r"table_properties|to_ducklake|view_metadata))\s*\(", re.I)
+NAME_PART = r'(?:"[^"]*"|(?:\$\{\w+\}|[A-Za-z_])(?:\$\{\w+\}|[\w$])*)'
+NAME_ARGUMENT = re.compile(rf"(\s*(?:\w+\s*:?=\s*)?)({NAME_PART}(?:\s*\.\s*{NAME_PART})*)(\s*)")
 S3_BUCKETS = re.compile(r"(\bs3a?://test-bucket(?:-2|-public)?/)(?!presigned/)")
 S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", "false"),
                ("s3_url_style", "'path'"), ("s3_region", "'eu-west-1'"),
@@ -512,9 +521,50 @@ def retargeted(o, sql):
 def rename_catalogs(sql, aliases):
     for alias in sorted(aliases):
         sql = re.sub(r"(?<![\w$.])(" + re.escape(alias) + r")\.main\.", r"\1.public.", sql, flags=re.I)
-    sql = re.sub(r"(?<![\w$.])memory\.main\.", "${__DATABASE__}.public.", sql, flags=re.I)
-    sql = re.sub(r"(?<![\w$.])memory\.(?=[\w\"])", "${__DATABASE__}.", sql, flags=re.I)
+    sql = rename_memory(sql)
+    return re.sub(r"(?<![\w$.])memory\.(?=[\w\"])", "${__DATABASE__}.", sql, flags=re.I)
+
+
+def rename_memory(sql):
+    sql = re.sub(r"(?<![\w$.])memory\.main\b", "${__DATABASE__}.public", sql, flags=re.I)
     return re.sub(r"^(\s*USE\s+)memory(\s*;?\s*)$", r"\1${__DATABASE__}\2", sql, flags=re.I)
+
+
+def split_arguments(text):
+    parts, depth, quote, start = [], 0, None, 0
+    for i, ch in enumerate(text):
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and not depth:
+            parts.append(text[start:i])
+            start = i + 1
+    return parts + [text[start:]]
+
+
+def quote_name(argument):
+    m = NAME_ARGUMENT.fullmatch(argument)
+    if not m or m.group(2).lower() in ("true", "false", "null"):
+        return argument
+    name = ".".join(p.strip('"') for p in re.findall(NAME_PART, m.group(2)))
+    return m.group(1) + "'" + name.replace("'", "''") + "'" + m.group(3)
+
+
+def name_arguments(sql):
+    pieces, pos = [], 0
+    for m in NAME_ARGUMENTS.finditer(sql):
+        body = call_arguments(sql, m.end())
+        if m.start() < pos or not body.endswith(")") or not re.search(r"(?:\b(?:FROM|JOIN|CALL)|[,(])\s*$",
+                                                                     sql[:m.start()], re.I):
+            continue
+        pieces += [sql[pos:m.end()], ",".join(map(quote_name, split_arguments(body[:-1]))), ")"]
+        pos = m.end() + len(body)
+    return "".join(pieces) + sql[pos:]
 
 
 @functools.cache
@@ -716,6 +766,10 @@ class Converter:
         if self.ci_special:
             fixtures |= {"iceberg", "proxies"}
             self.needs.add("iceberg")
+        if SOURCE == "duckdb_postgres" and "postgres" not in fixtures and any(
+                r.kind in ("statement", "query") and PG_TEMPLATE_INFO.search(r.sql or "") for r in records):
+            self.needs.add("postgres")
+            self.change(0, "attaches the postgresscanner database without `require-env`: needs the postgres service")
         for fixture in sorted(filter(None, fixtures)):
             self.ci_env.update(CI_ENV[fixture])
         if self.ci_special == "custom":
@@ -1124,6 +1178,13 @@ class Converter:
                               "bytea input, where \\x starts one hex string")
         text = hexed
         text = self.service_sql(text)
+        default = rename_memory(text)
+        if default != text:
+            self.change(line, "DuckDB's `memory` catalog is the file's database")
+        text = name_arguments(default)
+        if text != default:
+            self.change(line, "an unbound identifier as a table function's argument is the string DuckDB made of it: "
+                              "serened turns that deprecated conversion off")
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")

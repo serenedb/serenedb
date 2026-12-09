@@ -1,5 +1,6 @@
 ---
 title: "Apps & Clients"
+description: "Connect to SereneDB with PostgreSQL drivers, tools and framework integrations. See the supported versions and how connection startup parameters apply."
 sidebar_position: 7
 split: page
 ---

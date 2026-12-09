@@ -1,5 +1,6 @@
 ---
 title: Text Analysis
+description: "Set how text is split into tokens and normalized with a text search dictionary: stemming, stop words and accent folding. Preview tokens with ts_lexize."
 sidebar_position: 2
 split: headings
 ---

@@ -1,5 +1,6 @@
 ---
 title: "pipeline"
+description: "Chain analyzer stages with the pipeline template in a text search dictionary: split text on a delimiter, then lowercase, stem or filter each piece."
 split: headings
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: Client Authentication
+description: "Set up client authentication in SereneDB with pg_hba.conf rules managed by SET hba. Methods include SCRAM-SHA-256 passwords, client certificates and LDAP."
 sidebar_position: 5
 split: page
 ---

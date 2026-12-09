@@ -137,11 +137,12 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
     if (!hnsw) {
       continue;
     }
-    if (hnsw->Metric() != metric || hnsw->Rows() == 0) {
+    const auto& header = hnsw->Header();
+    if (header.d != d || header.metric != metric || header.rows == 0) {
       continue;
     }
     const double missing = 1.0 - static_cast<double>(src.alive_count) /
-                                   static_cast<double>(hnsw->Rows());
+                                   static_cast<double>(header.rows);
     if (missing > kHnswMaxMissingRatio) {
       continue;
     }
@@ -152,7 +153,7 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
   }
   if (best.index != nullptr) {
     const auto& data = best.index->Load(On(workers));
-    if (data.header.d != d || data.graph.Empty() || data.graph.M() != m) {
+    if (data.graph.Empty() || data.graph.M() != m) {
       return {};
     }
   }
@@ -1308,12 +1309,14 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
   auto& out = index.BlocksOut();
   const uint64_t offset = out.Position();
 
-  WriteHnswHeader(out, {
-                         .d = _d,
-                         .quant = _info.quant.kind,
-                         .record_size = _record_size,
-                         .rotated = !_rotation.empty(),
-                       });
+  const HnswHeader header{
+    .d = _d,
+    .metric = _info.metric,
+    .quant = _info.quant.kind,
+    .record_size = _record_size,
+    .rows = _rows,
+    .rotated = !_rotation.empty(),
+  };
   const auto write_floats = [&](std::span<const float> values) {
     out.WriteData(reinterpret_cast<const byte_type*>(values.data()),
                   values.size() * sizeof(float));
@@ -1343,8 +1346,7 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
   index.AddHnsw(_info.index_id, HnswMeta{
                                   .offset = offset,
                                   .size = out.Position() - offset,
-                                  .metric = _info.metric,
-                                  .rows = _rows,
+                                  .header = header,
                                   .graph_compression = std::move(graph),
                                 });
 

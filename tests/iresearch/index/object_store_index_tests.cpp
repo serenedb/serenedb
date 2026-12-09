@@ -523,7 +523,7 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   constexpr size_t kChildren = 256;
   auto& store = tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
-  irs::IvfMeta meta;
+  irs::IvfMeta meta{.d = kDim, .metric = irs::VectorMetric::L2Sqr, .level = 1};
   {
     irs::CentroidsNode root{1, kDim};
     root.size = kNodes;
@@ -542,8 +542,6 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
                   static_cast<float>(i) / kChildren);
     }
     auto out = dir.Create("centroids");
-    irs::WriteIvfHeader(
-      *out, {.metric = irs::VectorMetric::L2Sqr, .d = kDim, .level = 1});
     root.Serialize(*out);
     meta.size = out->Position();
     leaves.Serialize(*out);

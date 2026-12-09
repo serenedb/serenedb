@@ -52,12 +52,12 @@ namespace {
 
 IvfMeta WriteTree(duckdb::WriteStream& out, VectorMetric metric, uint32_t d,
                   std::span<const CentroidsNode> nodes) {
-  const uint64_t offset = out.Position();
-  WriteIvfHeader(out, {.metric = metric,
-                       .d = d,
-                       .level = static_cast<uint32_t>(nodes.front().level)});
+  IvfMeta meta{.offset = out.Position(),
+               .d = d,
+               .metric = metric,
+               .level = static_cast<uint32_t>(nodes.front().level)};
   nodes.front().Serialize(out);
-  const IvfMeta meta{.offset = offset, .size = out.Position() - offset};
+  meta.size = out.Position() - meta.offset;
   for (const auto& node : nodes.subspan(1)) {
     node.Serialize(out);
   }
@@ -274,52 +274,48 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
                        {}, d, VectorMetric::L2Sqr, {.posting_size = 1024})
                        .Serialize(file);
   EXPECT_EQ(1, meta.offset);
-  ASSERT_LT(kIvfHeaderBytes, meta.size);
-  EXPECT_EQ(kIvfHeaderBytes, empty.size);
+  ASSERT_LT(0, meta.level);
+  ASSERT_LT(0, meta.size);
+  EXPECT_EQ(0, empty.size);
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
 
   const CentroidsTree tree{meta, 0, *input};
-  ASSERT_LT(1, tree.Levels());
   const auto& root = tree.Root();
-  EXPECT_EQ(tree.Levels() - 1, root.level);
+  EXPECT_EQ(meta.level, root.level);
   ASSERT_LT(0, root.size);
   EXPECT_EQ(root.size * d, root.centroids.size());
   EXPECT_EQ(root.size + 1, root.child_offsets.size());
   EXPECT_EQ(&root, &tree.Root());
-  EXPECT_EQ(d, tree.Dim());
-  EXPECT_EQ(empty.offset, tree.QuantStatsOffset());
 
   auto shorter = meta;
   --shorter.size;
   ASSERT_SQL_ERROR((CentroidsTree{shorter, 0, *input}.Root()),
                    ERRCODE_INDEX_CORRUPTED);
-  ASSERT_SQL_ERROR(
-    (CentroidsTree{
-      {.offset = meta.offset, .size = kIvfHeaderBytes - 1}, 0, *input}
-       .Root()),
-    ERRCODE_INDEX_CORRUPTED);
 
   const CentroidsTree empty_tree{empty, 0, *input};
   EXPECT_EQ(0, empty_tree.Root().size);
   EXPECT_EQ(1, empty_tree.Levels());
   EXPECT_EQ(d, empty_tree.Dim());
-  EXPECT_EQ(empty.offset + kIvfHeaderBytes, empty_tree.QuantStatsOffset());
 }
 
-TEST(centroids_builder_test, root_refuses_a_header_it_cannot_trust) {
-  constexpr uint32_t d = 4;
-  const auto load_root = [](const IvfHeader& header) {
-    duckdb::MemoryStream file;
-    WriteIvfHeader(file, header);
-    const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
-    const CentroidsTree tree{{.offset = 0, .size = kIvfHeaderBytes}, 0, *input};
-    tree.Root();
-  };
-  ASSERT_SQL_ERROR(load_root({.d = d, .stats = uint64_t{1} << 40}),
-                   ERRCODE_INDEX_CORRUPTED);
-  ASSERT_SQL_ERROR(
-    load_root({.metric = static_cast<VectorMetric>(200), .d = d}),
-    ERRCODE_FEATURE_NOT_SUPPORTED);
+TEST(centroids_meta_test, an_unknown_metric_is_refused) {
+  duckdb::DuckDB db;
+  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
+  dir.Seal("seg", [](duckdb::BinarySerializer& out) {
+    out.WriteList(kSegIvf, "ivf", 1,
+                  [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+                    list.WriteObject([](duckdb::BinarySerializer& obj) {
+                      obj.WriteProperty<uint64_t>(0, "id", 1);
+                      obj.WriteProperty<uint64_t>(1, "offset", 0);
+                      obj.WriteProperty<uint64_t>(2, "size", 0);
+                      obj.WriteProperty<uint64_t>(3, "stats", 0);
+                      obj.WriteProperty<uint32_t>(4, "d", 4);
+                      obj.WriteProperty<uint8_t>(5, "metric", 200);
+                      obj.WriteProperty<uint32_t>(6, "level", 0);
+                    });
+                  });
+  });
+  ASSERT_SQL_ERROR(dir.OpenIndex("seg"), ERRCODE_FEATURE_NOT_SUPPORTED);
 }
 
 // The optional gathered-centroid span returns, per vector, the same centroid

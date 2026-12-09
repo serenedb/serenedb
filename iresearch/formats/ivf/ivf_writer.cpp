@@ -379,7 +379,8 @@ void IvfWriter::Flush(IndexWriter& index) {
     return;
   }
   auto& out = index.BlocksOut();
-  const auto meta = _result.data.centroids.Serialize(out);
+  auto meta = _result.data.centroids.Serialize(out);
+  meta.stats = out.Position();
   _result.qw->Serialize(out);
   index.AddIvf(_info.index_id, meta);
 }

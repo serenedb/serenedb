@@ -25,7 +25,6 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 
-#include <algorithm>
 #include <duckdb/common/constants.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
@@ -65,8 +64,7 @@ duckdb::shared_ptr<duckdb::InputFile> OpenInput(
 template<typename Read>
 auto ReadRange(const duckdb::InputFile& file, uint64_t offset, uint64_t size,
                Read&& read) {
-  constexpr uint64_t kAhead = uint64_t{128} << 20;
-  file.Prefetch(offset, std::min(size, kAhead));
+  file.Prefetch(offset, size);
   absl::Cleanup evict = [&] { file.Evict(offset, size); };
   duckdb::InputFileReader in{file};
   in.Seek(offset);

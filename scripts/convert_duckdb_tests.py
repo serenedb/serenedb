@@ -112,7 +112,8 @@ TEST_CONFIGS = re.compile(
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
     r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode)\b[^;]*;?\s*$",
     re.I | re.S)
-SERENED_DUCKDB = ROOT / "third_party" / "duckdb"
+SERENED_DUCKDB = ROOT / "iresearch"
+CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
 SETTING = re.compile(r"^\s*(?:SET|RESET|PRAGMA)\s+(?:(GLOBAL|SESSION|LOCAL)\s+)?\"?(\w+)", re.I)
 EXTENSION_OPTION = re.compile(r"\bAddExtensionOption\(\s*\"(\w+)\"")
 DUCKDB_FILE = re.compile(
@@ -577,20 +578,19 @@ def name_arguments(sql):
 
 @functools.cache
 def server_wide(duckdb):
-    path = duckdb / "src" / "common" / "settings.json"
+    path = duckdb / "common" / "settings.json"
     if not path.is_file():
         raise SystemExit(f"{path} is missing: serened's DuckDB sources tell which settings are server-wide, "
-                         f"check them out or pass --serened-duckdb")
+                         f"pass them as --serened-duckdb")
     names = {"all"}
     for e in load_json(path):
         if "global" in (e.get("scope"), e.get("default_scope")):
             names.update(n.lower() for n in [e["name"], *e.get("aliases", [])])
-    for source in [duckdb / "extension", *sorted(duckdb.parent.glob("duckdb_*"))]:
-        for cpp in sorted(source.rglob("*.cpp")):
-            text = cpp.read_text(errors="replace")
-            for m in EXTENSION_OPTION.finditer(text):
-                if "SetScope::GLOBAL" in call_arguments(text, m.end()):
-                    names.add(m.group(1).lower())
+    for cpp in sorted(duckdb.rglob("*.cpp")):
+        text = cpp.read_text(errors="replace")
+        for m in EXTENSION_OPTION.finditer(text):
+            if "SetScope::GLOBAL" in call_arguments(text, m.end()):
+                names.add(m.group(1).lower())
     return frozenset(names)
 
 
@@ -652,11 +652,11 @@ def rename_namespaces(sql, names):
 
 @functools.cache
 def autoloaded(duckdb):
-    path = duckdb / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp"
+    path = duckdb / "main" / "extension_entries.hpp"
     m = re.search(r"AUTOLOADABLE_EXTENSIONS\[\]\s*=\s*\{([^}]*)\}", path.read_text()) if path.is_file() else None
     if not m:
         raise SystemExit(f"{path} lists no AUTOLOADABLE_EXTENSIONS: serened's DuckDB sources tell which extensions "
-                         f"DuckDB loads itself, check them out or pass --serened-duckdb")
+                         f"DuckDB loads itself, pass them as --serened-duckdb")
     return frozenset(re.findall(r'"(\w+)"', m.group(1)))
 
 
@@ -719,7 +719,7 @@ class Converter:
             return None
         paths = self.expand(path)
         if SOURCE != "duckdb" and not any(glob.glob(str(self.duckdb / p)) for p in paths) and any(
-                glob.glob(str(SERENED_DUCKDB / p)) for p in paths):
+                glob.glob(str(CORE_DATA / p)) for p in paths):
             self.change(0, f"`{path}` is DuckDB's own data, which the extension's tests read in today's CI")
             return "${TEST_RESOURCES}/duckdb/" + path
         self.data.setdefault(DATA + "/" + path, set()).update(paths)

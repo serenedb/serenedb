@@ -39,11 +39,11 @@ def conv(tmp_path_factory):
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    duckdb = tmp_path_factory.mktemp("serened") / "duckdb"
-    for path, text in ((duckdb / "src" / "common" / "settings.json", json.dumps(SETTINGS)),
-                       (duckdb / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp", EXTENSION_ENTRIES),
-                       (duckdb / "extension" / "demo" / "demo_extension.cpp", CORE_EXTENSION),
-                       (duckdb.parent / "duckdb_fork" / "src" / "fork_extension.cpp", FORK_EXTENSION)):
+    duckdb = tmp_path_factory.mktemp("serened") / "iresearch"
+    for path, text in ((duckdb / "common" / "settings.json", json.dumps(SETTINGS)),
+                       (duckdb / "main" / "extension_entries.hpp", EXTENSION_ENTRIES),
+                       (duckdb / "demo" / "demo_extension.cpp", CORE_EXTENSION),
+                       (duckdb / "fork" / "s3" / "fork_extension.cpp", FORK_EXTENSION)):
         path.parent.mkdir(parents=True)
         path.write_text(text)
     module.SERENED_DUCKDB = duckdb
@@ -1071,7 +1071,7 @@ def test_an_extension_test_reads_duckdb_s_data_where_the_extension_lacks_it(sour
     for path in (core / "data" / "core.csv", tmp_path / "data" / "own.csv"):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("a\n1\n")
-    monkeypatch.setattr(conv, "SERENED_DUCKDB", core)
+    monkeypatch.setattr(conv, "CORE_DATA", core)
     out = convert_text(conv, tmp_path, "statement ok\nSELECT * FROM 'data/core.csv', 'data/own.csv'\n")
     assert sql_of(conv, out) == ["SELECT * FROM '${TEST_RESOURCES}/duckdb/data/core.csv', "
                                  "'${TEST_RESOURCES}/duckdb_httpfs/data/own.csv'"]

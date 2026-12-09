@@ -838,6 +838,43 @@ TEST_F(ColCompressionFunctionTest,
 }
 
 TEST_F(ColCompressionFunctionTest,
+       AValidityBlockStoredEmptySaysItsRowsAreValid) {
+  constexpr uint64_t kBlockRows = irs::codecs::kBlockSize /
+                                  duckdb::ValidityMask::STANDARD_MASK_SIZE *
+                                  STANDARD_VECTOR_SIZE;
+  const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
+  const auto empty_blocks = [&](duckdb::CompressionType method) {
+    duckdb::MemoryStream out;
+    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    uint64_t empty = 0;
+    const auto flush = [&](const irs::codecs::Codec& codec,
+                           duckdb::BaseStatistics stats, uint64_t,
+                           std::string_view, std::string_view) {
+      if (codec.type != COMPRESSION_EMPTY) {
+        return;
+      }
+      ++empty;
+      EXPECT_FALSE(stats.CanHaveNull());
+      EXPECT_TRUE(stats.CanHaveNoNull());
+    };
+    ColumnDataCheckpointData data{
+      .type = type,
+      .ctx = &ctx,
+      .flush = flush,
+      .params = {.tier = irs::WriteTier::Flush},
+      .tuning = _tuning,
+      .rows = {_chunks, _values->size()},
+    };
+    irs::codecs::Compress(method, data);
+    return empty;
+  };
+  FillValidity(kManyRows, [](uint64_t) { return true; });
+  EXPECT_EQ(empty_blocks(COMPRESSION_AUTO), 1);
+  FillValidity(2 * kBlockRows, [](uint64_t i) { return i != kBlockRows + 5; });
+  EXPECT_EQ(empty_blocks(COMPRESSION_UNCOMPRESSED), 1);
+}
+
+TEST_F(ColCompressionFunctionTest,
        AValidityRowGroupReadThroughASelectionStoresWhatItsFlatCopyStores) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   const auto valid = [](uint64_t i) { return i % 7 != 3 && i % 64 != 5; };

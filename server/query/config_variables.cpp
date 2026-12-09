@@ -249,6 +249,21 @@ void StackTraceTimeout(duckdb::ClientContext& context, duckdb::SetScope scope,
   }
 }
 
+constexpr uint32_t kMaxCompactionThreads = 1024;
+
+void CompactionThreads(duckdb::ClientContext&, duckdb::SetScope,
+                       duckdb::Value& value) {
+  const auto threads = value.GetValue<uint32_t>();
+  if (threads > kMaxCompactionThreads) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(threads,
+                            " is outside the valid range for parameter "
+                            "\"compaction_threads\" (0 .. ",
+                            kMaxCompactionThreads, ")"));
+  }
+  search::SearchEngine::SetConcurrentCompactions(threads);
+}
+
 template<irs::utils::detail::FixedString Name>
 void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
@@ -1427,12 +1442,10 @@ constexpr std::pair<std::string_view, VariableDescription>
         "inverted indexes on views. 0 chooses "
         "it from the machine: a quarter of its cores minus one, at least 1. "
         "Raise it to finish compaction sooner after a bulk load, lower it to "
-        "leave more of the machine to queries. Default 0. Server-global.",
+        "leave more of the machine to queries. At most 1024. Default 0. "
+        "Server-global.",
         [] { return duckdb::Value::UINTEGER(0); },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          search::SearchEngine::SetConcurrentCompactions(
-            value.GetValue<uint32_t>());
-        },
+        CompactionThreads,
         [](duckdb::ClientContext&, duckdb::SetScope) {
           search::SearchEngine::SetConcurrentCompactions(0);
         },

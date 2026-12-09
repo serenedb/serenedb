@@ -287,6 +287,9 @@ void EmitEmptyValidity(uint64_t rows, BlockRow& sink,
                        TrackedAllocator<> alloc) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
+  if (rows != 0) {
+    m.statistics.SetHasNoNullFast();
+  }
   m.tuple_count = rows;
   m.codec = codecs::GetCodec(COMPRESSION_EMPTY, type.InternalType());
   sink.emplace_back(alloc, std::move(m));

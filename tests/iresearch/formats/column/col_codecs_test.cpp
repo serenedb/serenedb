@@ -33,6 +33,7 @@
 #include <duckdb.hpp>
 #include <duckdb/common/enum_util.hpp>
 #include <duckdb/common/enums/compression_type.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
@@ -4210,6 +4211,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
     std::string_view name;
     void (*corrupt)(irs::codecs::Header&);
     const char* error;
+    duckdb::CompressionType codec = COMPRESSION_DICT_LZ4;
   };
   const Case cases[] = {
     {"frames", [](irs::codecs::Header& h) { h.off_frames = 0; },
@@ -4223,6 +4225,18 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
     {"raw_bytes",
      [](irs::codecs::Header& h) { h.raw_bytes = uint64_t{1} << 46; },
      "Corrupted text segment: frame table is inconsistent"},
+    {"misaligned_lengths",
+     [](irs::codecs::Header& h) {
+       ++h.off_lengths;
+       --h.length_width;
+     },
+     "Corrupted text segment: header is inconsistent"},
+    {"misaligned_lcps",
+     [](irs::codecs::Header& h) {
+       ++h.off_lcps;
+       --h.lcp_width;
+     },
+     "Corrupted text segment: header is inconsistent", COMPRESSION_DICT_FSST},
   };
   const Value values = [](uint64_t g) -> std::optional<std::string> {
     return "value-" + std::to_string((g * 0x9E3779B97F4A7C15ULL >> 40) % 1000);
@@ -4238,7 +4252,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
-      Write(dir, COMPRESSION_DICT_LZ4, {}, 5000, 2048, values);
+      Write(dir, c.codec, {}, 5000, 2048, values);
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
@@ -6165,16 +6179,19 @@ TEST_F(ColCodecsTest, ARoaringScanStateMovedBackReloadsItsContainer) {
 }
 
 TEST_F(ColCodecsTest, ASegmentBufferThatCannotAllocateGivesBackItsReservation) {
-  auto& buffers = duckdb::BufferManager::GetBufferManager(
-    irs::DuckDBEngine::Instance().instance());
-  const auto limit = buffers.GetMaxMemory();
-  buffers.SetMemoryLimit(uint64_t{8192} << 40);
-  const absl::Cleanup restore = [&] { buffers.SetMemoryLimit(limit); };
+  constexpr std::string_view kCannotAllocate =
+    "irs::SegmentBufferCannotAllocate";
+  if (!duckdb::FaultPoints::Arm(kCannotAllocate)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  auto& buffers = Db().GetBufferManager();
   const auto used = buffers.GetUsedMemory();
   irs::codecs::text::SegmentBuffer segment{TestAlloc()};
-  EXPECT_THROW(segment.Extend(uint64_t{1} << 52), std::bad_alloc);
+  EXPECT_THROW(segment.Extend(16), std::bad_alloc);
   EXPECT_EQ(segment.Size(), 0);
   EXPECT_EQ(buffers.GetUsedMemory(), used);
+  duckdb::FaultPoints::Clear();
   auto* at = segment.Extend(16);
   std::memset(at, 'x', 16);
   EXPECT_EQ(segment.View(), std::string(16, 'x'));

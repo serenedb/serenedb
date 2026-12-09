@@ -123,8 +123,7 @@ void CompressedSegment::Flush(ColumnDataCheckpointData& checkpoint_data,
   SDB_ASSERT(size <= kBlockSize);
   const auto physical = _type.InternalType();
   if (_type.id() == duckdb::LogicalTypeId::VALIDITY && !stats.CanHaveNull()) {
-    checkpoint_data.flush(*EmptyCodec(physical),
-                          duckdb::BaseStatistics::CreateEmpty(_type), count, {},
+    checkpoint_data.flush(*EmptyCodec(physical), std::move(stats), count, {},
                           {});
   } else if (const auto* constant = ConstantCodec(physical);
              constant && stats.IsConstant()) {

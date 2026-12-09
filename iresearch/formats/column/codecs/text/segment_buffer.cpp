@@ -22,6 +22,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <duckdb/common/fault_points.hpp>
+#include <new>
 #include <utility>
 
 namespace irs::codecs::text {
@@ -33,6 +35,7 @@ constexpr size_t kMinCapacity = 64 * 1024;
 
 void SegmentBuffer::Grow(size_t need) {
   const size_t capacity = std::max({need, 2 * _data.size(), kMinCapacity});
+  SDB_IF_FAILURE("irs::SegmentBufferCannotAllocate") { throw std::bad_alloc{}; }
   TrackedScratchVector<char> data(capacity, _data.get_allocator());
   if (_size != 0) {
     std::memcpy(data.data(), _data.data(), _size);

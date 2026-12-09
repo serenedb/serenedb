@@ -7805,6 +7805,38 @@ TEST_F(ColumnReaderTest, VectorColumnForcedUncompressed) {
   }
 }
 
+TEST_F(ColumnReaderTest, AnEmptyValidityBlockReadsItsRowsAsValid) {
+  irs::ColumnMeta meta;
+  meta.id = 7;
+  meta.type = duckdb::LogicalType::BIGINT;
+  const duckdb::LogicalType validity{duckdb::LogicalTypeId::VALIDITY};
+  for (const uint64_t rows : {uint64_t{0}, uint64_t{10}}) {
+    meta.validity.push_back(irs::ColumnBlockMeta{
+      .statistics = duckdb::BaseStatistics::CreateEmpty(validity),
+      .tuple_count = rows,
+      .codec =
+        irs::codecs::GetCodec(COMPRESSION_EMPTY, duckdb::PhysicalType::BIT),
+    });
+  }
+
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer serializer{stream};
+  serializer.Begin();
+  irs::SerializeColumnMeta(serializer, meta);
+  serializer.End();
+
+  stream.Rewind();
+  duckdb::BinaryDeserializer deserializer{stream};
+  deserializer.Set<duckdb::DatabaseInstance&>(Db());
+  deserializer.Begin();
+  const auto read = irs::DeserializeColumnMeta(deserializer);
+  deserializer.End();
+  ASSERT_EQ(read.validity.size(), 2);
+  EXPECT_FALSE(read.validity[0].statistics.CanHaveNoNull());
+  EXPECT_FALSE(read.validity[1].statistics.CanHaveNull());
+  EXPECT_TRUE(read.validity[1].statistics.CanHaveNoNull());
+}
+
 TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
   for (const auto type : {duckdb::CompressionType{200}, COMPRESSION_AUTO,
                           COMPRESSION_DICTIONARY}) {

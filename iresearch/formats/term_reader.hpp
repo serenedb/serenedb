@@ -99,18 +99,28 @@ struct TermReader : public AttributeProvider {
 
   virtual SeekTermIterator::ptr iterator(const RegexpAcceptor& acceptor,
                                          ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpAcceptor&&,
+                                 ArenaAllocator&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(const LevenshteinAcceptor& acceptor,
                                          ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&&,
+                                 ArenaAllocator&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
     const LevenshteinPrefixAcceptor& acceptor, ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&&,
+                                 ArenaAllocator&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(const RegexpConjunction& acceptor,
                                          ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpConjunction&&,
+                                 ArenaAllocator&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(const FuzzyConjunction& acceptor,
                                          ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const FuzzyConjunction&&,
+                                 ArenaAllocator&) const = delete;
 
   // Returns field metadata.
   virtual const FieldMeta& meta() const = 0;

@@ -924,9 +924,13 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
     }
   }
   auto cleanup = CleanupUnsafe().res;
+  AwaitStorage();
+  return cleanup;
+}
+
+void Store::AwaitStorage() const {
   catalog::Transactions::Get().AwaitPublished(
     _storage_tick.load(std::memory_order_acquire));
-  return cleanup;
 }
 
 Store::GroupCompaction Store::CompactGroup(

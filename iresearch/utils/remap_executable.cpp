@@ -58,10 +58,12 @@
 #define MADV_POPULATE_READ 22
 #endif
 
+#if defined(__linux__)
 extern "C" int JemallocControl(const char* name, void* old_value,
                                size_t* old_size, void* new_value,
                                size_t new_size) __asm__("mallctl")
   __attribute__((weak));
+#endif
 
 namespace irs {
 namespace {
@@ -276,6 +278,7 @@ bool RemapText(const Mapping& text) {
 }  // namespace
 
 bool SetAllocatorBackgroundThreads(bool enabled) {
+#if defined(__linux__)
   if (!JemallocControl) {
     return false;
   }
@@ -284,6 +287,9 @@ bool SetAllocatorBackgroundThreads(bool enabled) {
   return JemallocControl("background_thread", &previous, &previous_size,
                          &enabled, sizeof(enabled)) == 0 &&
          previous;
+#else
+  return false;
+#endif
 }
 
 ExecutableRemap RemapExecutable(bool remap_text, size_t threads) {

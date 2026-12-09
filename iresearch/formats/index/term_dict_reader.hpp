@@ -56,6 +56,7 @@ class TermReaderImpl final : public TermReader {
                  duckdb::ReadStream& in,
                  std::span<const TermReaderImpl* const> levels = {});
 
+  using TermReader::iterator;
   SeekTermIterator::ptr iterator(ArenaAllocator& arena) const final;
   SeekTermIterator::ptr IteratorUntil(bytes_view upper,
                                       ArenaAllocator& arena) const final;

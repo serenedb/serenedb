@@ -3640,10 +3640,9 @@ TEST_P(TermDictTest, walks_cross_long_shared_prefixes) {
     SCOPED_TRACE(testing::Message("dead pattern ") << pattern);
     irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
-    auto it = reader->iterator(
-      irs::RegexpAcceptor{TestAccount(),
-                          irs::ViewCast<irs::byte_type>(pattern)},
-      arena);
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::ViewCast<irs::byte_type>(pattern)};
+    auto it = reader->iterator(acceptor, arena);
     ASSERT_FALSE(it->next());
   }
 

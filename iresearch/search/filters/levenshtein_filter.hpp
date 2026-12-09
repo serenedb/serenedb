@@ -139,6 +139,9 @@ struct LevenshteinAutomatonOptions {
                               bool with_transpositions, bool starts_with,
                               bool bytes, bytes_view prefix, bytes_view term,
                               size_t max_terms);
+  LevenshteinAutomatonOptions(TrackedAllocator<>, const ParametricDescription&&,
+                              ByEditDistanceAllOptions::pdp_f, bool, bool, bool,
+                              bytes_view, bytes_view, size_t) = delete;
 
   bool operator==(const LevenshteinAutomatonOptions& rhs) const noexcept {
     return target == rhs.target && utf8_target_size == rhs.utf8_target_size &&

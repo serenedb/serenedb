@@ -531,6 +531,8 @@ class BasicLevenshteinAcceptor final : public LevenshteinAcceptor {
                            const ParametricDescription& description,
                            bytes_view prefix, bytes_view target)
     : LevenshteinAcceptor{alloc, description, prefix, target, kBytes} {}
+  BasicLevenshteinAcceptor(TrackedAllocator<>, const ParametricDescription&&,
+                           bytes_view, bytes_view) = delete;
 
   State Step(const State& state, byte_type label) const noexcept {
     if constexpr (kBytes) {
@@ -586,6 +588,10 @@ inline std::shared_ptr<const LevenshteinAcceptor> MakeLevenshteinAcceptor(
         alloc, alloc, description, prefix, target);
     });
 }
+
+std::shared_ptr<const LevenshteinAcceptor> MakeLevenshteinAcceptor(
+  const ParametricDescription&&, bytes_view, bytes_view, bool,
+  TrackedAllocator<>) = delete;
 
 class LevenshteinPrefixAcceptor {
  public:

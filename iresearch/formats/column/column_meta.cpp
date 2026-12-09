@@ -63,6 +63,10 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
               ", which this release of SereneDB does not have; it was written "
               "by a newer release"));
   }
+  if (codec->type == duckdb::CompressionType::COMPRESSION_EMPTY &&
+      tuple_count != 0) {
+    stats.SetHasNoNullFast();
+  }
   return ColumnBlockMeta{std::move(stats), tuple_count, file_offset,
                          byte_size,        codec,       shared_offset,
                          shared_size};

@@ -974,14 +974,19 @@ std::vector<duckdb::LogicalIndex> WithGeneratedDependents(
   return result;
 }
 
-bool ReferencesColumn(const duckdb::ParsedExpression& expression,
+bool ReferencesColumn(const duckdb::TableCatalogEntry& table,
+                      const duckdb::ParsedExpression& expression,
                       const duckdb::Identifier& column,
                       const duckdb::IdentifierEquality& same_name) {
   bool references = false;
   duckdb::ParsedExpressionIterator::VisitExpression<
     duckdb::ColumnRefExpression>(
     expression, [&](const duckdb::ColumnRefExpression& reference) {
-      references = references || same_name(reference.GetColumnName(), column);
+      references =
+        references ||
+        same_name(
+          reference.ColumnNames()[catalog::ColumnPart(table, reference)],
+          column);
     });
   return references;
 }
@@ -993,7 +998,7 @@ void ForEachIndexOn(
   const duckdb::IdentifierEquality same_name{
     table.GetColumns().IsCaseSensitive()};
   const auto uses_column = [&](const auto& expression) {
-    return ReferencesColumn(*expression, column.Name(), same_name);
+    return ReferencesColumn(table, *expression, column.Name(), same_name);
   };
   table.ParentSchema(context).Scan(
     context, duckdb::CatalogType::INDEX_ENTRY,

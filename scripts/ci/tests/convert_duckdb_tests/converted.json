@@ -18,9 +18,12 @@
    "result-regex"
   ],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "query plans are serened's own",
-  "rule": "sdb"
+  "rule": "sdb",
+  "services": []
  },
  "storage/catalog/restart_loop.test": {
   "area": "storage/*",
@@ -49,9 +52,12 @@
    "loop-condition"
   ],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": true,
   "reason": "our tables' storage: what a restart replays from our log, what a checkpoint writes",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "storage/catalog/restart_table.test": {
   "area": "storage/*",
@@ -73,9 +79,12 @@
   "explain": false,
   "features": [],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": true,
   "reason": "our tables' storage: what a restart replays from our log, what a checkpoint writes",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "storage/compression/rle.test": {
   "area": "storage/*",
@@ -93,9 +102,12 @@
   "explain": false,
   "features": [],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "our tables' storage: what a restart replays from our log, what a checkpoint writes",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "storage/wal_size.test": {
   "area": "storage/*",
@@ -113,9 +125,12 @@
   "explain": false,
   "features": [],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "our tables' storage: what a restart replays from our log, what a checkpoint writes",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "storage_version/bump.test": {
   "area": "storage_version/*",
@@ -133,9 +148,12 @@
   "explain": false,
   "features": [],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "DuckDB's storage versions, the format of its database files",
-  "rule": "drop"
+  "rule": "drop",
+  "services": []
  },
  "types/basic.test": {
   "area": "*",
@@ -203,9 +221,12 @@
    "error-regex"
   ],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "types/duckdb_files.test": {
   "area": "*",
@@ -235,9 +256,12 @@
   "explain": false,
   "features": [],
   "isolated": true,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "types/files.test": {
   "area": "*",
@@ -280,9 +304,12 @@
    "maybe"
   ],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "types/indexes.test": {
   "area": "*",
@@ -306,9 +333,12 @@
    "index"
   ],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "types/loops.test": {
   "area": "*",
@@ -344,9 +374,12 @@
    "mode-skip"
   ],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "types/needs_env.test": {
   "area": "*",
@@ -354,19 +387,28 @@
   "changes": [
    [
     5,
-    "file dropped: `require-env S3_TEST_SERVER_AVAILABLE 1`: needs a service of DuckDB's CI"
+    "`require-env S3_TEST_SERVER_AVAILABLE`: holds as in today's CI, dropped"
+   ],
+   [
+    0,
+    "the S3 settings DuckDB's CI took from its environment are set in each session"
    ]
   ],
   "custom": null,
   "data": [],
   "databases": false,
-  "drop": "`require-env S3_TEST_SERVER_AVAILABLE 1`: needs a service of DuckDB's CI",
+  "drop": null,
   "explain": false,
   "features": [],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": [
+   "s3"
+  ]
  },
  "types/reconnect.test": {
   "area": "*",
@@ -384,9 +426,12 @@
   "explain": false,
   "features": [],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": true,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "types/records.test": {
   "area": "*",
@@ -444,9 +489,12 @@
    "mode-skip"
   ],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "types/settings.test": {
   "area": "*",
@@ -464,9 +512,12 @@
   "explain": false,
   "features": [],
   "isolated": true,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  },
  "types/variable_foreach.test": {
   "area": "*",
@@ -486,8 +537,11 @@
    "foreach"
   ],
   "isolated": false,
+  "isolation": null,
+  "missing": [],
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
-  "rule": "pg duck"
+  "rule": "pg duck",
+  "services": []
  }
 }

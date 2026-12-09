@@ -146,6 +146,52 @@ LINKED_EXTENSIONS = {
     "postgres_scanner", "autocomplete", "icu", "inet", "azure", "spatial", "markdown",
     "clickhouse_scanner", "arrow",
 }
+CI_CONFIGS = ROOT / "tests" / "duckdb" / "config"
+CI_SUITES = {"duckdb_azure": "azure", "duckdb_httpfs": "httpfs", "duckdb_iceberg": "iceberg",
+             "duckdb_spatial": "spatial"}
+CI_FIXTURES = (
+    ("S3_", "s3"), ("DUCKDB_S3_", "s3"), ("AWS_", "s3"), ("POSTGRES_TEST_DATABASE_AVAILABLE", "postgres"),
+    ("FIXTURE_SERVER_AVAILABLE", "iceberg"), ("DUCKDB_ICEBERG_HAVE_GENERATED_DATA", "iceberg"),
+    ("VENDED_CREDENTIAL_REFRESH_PROXY", "iceberg"), ("AZURE_STORAGE_CONNECTION_STRING", "azurite"),
+    ("AZ_", "azurite"), ("HTTP_PROXY_", "proxies"), ("PYTHON_HTTP_SERVER_", "http"),
+    ("TEST_PERSISTENT_SECRETS_AVAILABLE", "secrets"),
+)
+CI_ENV = {
+    "s3": {"S3_TEST_SERVER_AVAILABLE": "1", "AWS_DEFAULT_REGION": "eu-west-1",
+           "AWS_ACCESS_KEY_ID": "${MINIO_ACCESS_KEY}", "AWS_SECRET_ACCESS_KEY": "${MINIO_SECRET_KEY}",
+           "DUCKDB_S3_ENDPOINT": "${MINIO_HOST}:${MINIO_PORT}", "DUCKDB_S3_USE_SSL": "false",
+           "S3_ATTACH_DB": "s3://test-bucket/presigned/attach.db",
+           **{v: "${" + v + "}" for v in ("S3_SMALL_CSV_PRESIGNED_URL", "S3_SMALL_PARQUET_PRESIGNED_URL",
+                                          "S3_LARGE_PARQUET_PRESIGNED_URL", "S3_ATTACH_DB_PRESIGNED_URL")}},
+    "postgres": {"POSTGRES_TEST_DATABASE_AVAILABLE": "1", "HAS_POSTGIS": "1", "SANITIZER_BUILD": "1"},
+    "azurite": {"AZURE_STORAGE_CONNECTION_STRING": "${AZURITE_CONNECTION_STRING}",
+                "AZURE_STORAGE_ACCOUNT": "devstoreaccount1", "AZ_STORAGE_ACCOUNT": "devstoreaccount1",
+                "AZ_DATA_DIR": "testing-private", "AZ_TEMP_DIR": "writes/${__DATABASE__}"},
+    "proxies": {"HTTP_PROXY_RUNNING": "1", "HTTP_PROXY_PUBLIC": "${HTTP_PROXY_PUBLIC}",
+                "HTTP_PROXY_PRIVATE": "${HTTP_PROXY_PRIVATE}", "HTTP_PROXY_PRIVATE_USERNAME": "john",
+                "HTTP_PROXY_PRIVATE_PASSWORD": "doe"},
+    "http": {"PYTHON_HTTP_SERVER_DIR": "${PYTHON_HTTP_SERVER_DIR}",
+             "PYTHON_HTTP_SERVER_URL": "${PYTHON_HTTP_SERVER_URL}"},
+    "iceberg": {"FIXTURE_SERVER_AVAILABLE": "1", "DUCKDB_ICEBERG_HAVE_GENERATED_DATA": "1",
+                "ICEBERG_HTTP_PROXY": "${ICEBERG_HTTP_PROXY}",
+                "VENDED_CREDENTIAL_REFRESH_PROXY": "${VENDED_CREDENTIAL_REFRESH_PROXY}"},
+    "secrets": {"TEST_PERSISTENT_SECRETS_AVAILABLE": "true"},
+}
+CI_NEEDS = {"DUCKDB_ICEBERG_HAVE_GENERATED_DATA": "iceberg-spark", "VENDED_CREDENTIAL_REFRESH_PROXY": "mitmproxy",
+            "ICEBERG_HTTP_PROXY": "mitmproxy", "TEST_PERSISTENT_SECRETS_AVAILABLE": None}
+SERVICE_SUFFIXES = {"s3": "_s3", "postgres": "_pgscan", "azurite": "_azure", "iceberg": "_iceberg"}
+SERVICE_NAMES = ("_s3", "_azure", "_iceberg", "_ollama", "_kev", "_pgscan", "_pgscan_tls", "_chscan")
+ICEBERG_SETUP = "local/catalog_test_config_setup/"
+ICEBERG_CUSTOM = ("local/catalog_custom_setup/", "local/partitioning/foldable_expression_filter.test",
+                  "local/partitioning/in_filter.test")
+ICEBERG_ALIAS = "my_datalake"
+PG_TEMPLATES = {"postgresscanner": "postgresscanner", "postgres": "postgis"}
+S3_BUCKETS = re.compile(r"(\bs3a?://test-bucket(?:-2|-public)?/)(?!presigned/)")
+S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", "false"),
+               ("s3_url_style", "'path'"), ("s3_region", "'eu-west-1'"),
+               ("s3_access_key_id", "'${MINIO_ACCESS_KEY}'"), ("s3_secret_access_key", "'${MINIO_SECRET_KEY}'"))
+FOREIGN_ATTACH = re.compile(r"^\s*ATTACH\b[^;]*\bTYPE\s+'?(?!DUCKDB\b)\w+", re.I | re.S)
+CREATE_SECRET = re.compile(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:PERSISTENT|TEMPORARY)\s+)?SECRET\b", re.I)
 VECTOR_SIZE = 2048
 BLOCK_SIZE = 262144
 REQUIRE_ALWAYS = {
@@ -327,6 +373,9 @@ class Converted:
     persistent: bool = False
     isolated: bool = False
     databases: bool = False
+    isolation: str = None
+    services: list = field(default_factory=list)
+    missing: list = field(default_factory=list)
 
 
 def area_rule(rel):
@@ -488,6 +537,62 @@ def server_wide(duckdb):
 
 
 @functools.cache
+def ci_skips(source):
+    suite = CI_SUITES.get(source)
+    skips = {}
+    for group in (load_json(CI_CONFIGS / f"{suite}.json", {}) if suite else {}).get("skip_tests", []):
+        for path in group.get("paths", []):
+            skips[source_rel(path)] = group.get("reason", "").split(". ")[0]
+    return skips
+
+
+@functools.cache
+def iceberg_fixture(duckdb):
+    config = load_json(duckdb / "test" / "configs" / "fixture.json", {})
+    return {e["env_name"]: e["env_value"] for e in config.get("test_env", [])}, config.get("on_init", "")
+
+
+def ci_fixture(var):
+    return next((fixture for prefix, fixture in CI_FIXTURES if var.startswith(prefix)), None)
+
+
+def pg_conninfo(text, dbnames):
+    def keywords(m):
+        info = m.group(2)
+        found = re.search(r"\bdbname=(\w+)", info)
+        if found and found.group(1) in PG_TEMPLATES:
+            dbnames.add(found.group(1))
+            info = info[:found.start()] + "dbname=${__DATABASE__}" + info[found.end():]
+        info = re.sub(r"\s*\b(?:port=5432|host=(?:localhost|127\.0\.0\.1))\b", "", info).strip()
+        return f"'{m.group(1)}host=${{PGHOST}} port=${{PGPORT}} user=${{PGUSER}} {info}'"
+
+    text = re.sub(r"'((?:postgres:)?)([^']*\bdbname=[^']*)'", keywords, text)
+    uri = re.compile(r"postgres(?:ql)?://postgres(?::postgres)?@(?:localhost|127\.0\.0\.1)(?::5432)?/(\w+)")
+    for m in uri.finditer(text):
+        dbnames.add(m.group(1))
+    return uri.sub(lambda m: "postgresql://${PGUSER}@${PGHOST}:${PGPORT}/" + (
+        "${__DATABASE__}" if m.group(1) in PG_TEMPLATES else m.group(1)), text)
+
+
+def iceberg_namespaces(sql):
+    found = set()
+    for m in re.finditer(r'(?<![\w$])' + ICEBERG_ALIAS + r'\s*\.\s*"?([A-Za-z_]\w*)', sql, re.I):
+        if re.match(r'[^"\s.,;()]*"?\s*\.', sql[m.end():]) or re.search(
+                r"\b(?:SCHEMA|USE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?$", sql[:m.start()], re.I):
+            found.add(m.group(1).lower())
+    return found
+
+
+def rename_namespaces(sql, names):
+    def one(m):
+        if m.group(3).lower() not in names:
+            return m.group(0)
+        return m.group(1) + m.group(2) + m.group(3) + "_${__DATABASE__}"
+
+    return re.sub(r'(?<![\w$])(' + ICEBERG_ALIAS + r'\s*\.\s*)("?)([A-Za-z_]\w*)', one, sql, flags=re.I)
+
+
+@functools.cache
 def autoloaded(duckdb):
     path = duckdb / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp"
     m = re.search(r"AUTOLOADABLE_EXTENSIONS\[\]\s*=\s*\{([^}]*)\}", path.read_text()) if path.is_file() else None
@@ -527,6 +632,13 @@ class Converter:
         self.frames = []
         self.loaded = None
         self.restarted = False
+        self.ci_special = None
+        if SOURCE == "duckdb_iceberg" and rel.startswith((ICEBERG_SETUP, *ICEBERG_CUSTOM)):
+            self.ci_special = "setup" if rel.startswith(ICEBERG_SETUP) else "custom"
+        self.ci_env = {}
+        self.needs = set()
+        self.namespaces = set()
+        self.pg_dbnames = set()
 
     def change(self, line, message):
         self.out.changes.append((line, message))
@@ -595,7 +707,37 @@ class Converter:
             value = re.sub(r"(?<![\w/>])(?=(?:data|test|benchmark|extension)/)", "<slt:ignore>", value)
         return value
 
+    def ci_setup(self, records):
+        skip = ci_skips(SOURCE).get(self.rel)
+        if skip is not None:
+            self.drop(0, f"never ran in CI: tests/duckdb/config/{CI_SUITES[SOURCE]}.json skips it: {skip}")
+            return records
+        fixtures = {ci_fixture(r.params[0]) for r in records if r.kind == "require-env" and r.params}
+        if self.ci_special:
+            fixtures |= {"iceberg", "proxies"}
+            self.needs.add("iceberg")
+        for fixture in sorted(filter(None, fixtures)):
+            self.ci_env.update(CI_ENV[fixture])
+        if self.ci_special == "custom":
+            self.ci_env.update(CATALOG_TEST_CONFIG_SETUP="fixture", HTTP_PROXY_PUBLIC="${ICEBERG_HTTP_PROXY}")
+        if self.ci_special == "setup":
+            env, init = iceberg_fixture(self.duckdb)
+            self.ci_env.update(env)
+            self.env.update(env)
+            self.change(0, "runs on the Iceberg REST catalog of the iceberg service, as with DuckDB's "
+                           "test/configs/fixture.json, whose on_init opens the file")
+            records = [Record(line=0, kind="statement", params=["ok"], sql=sql)
+                       for sql in split_statements(init)] + records
+        if self.ci_special:
+            for r in records:
+                self.namespaces |= iceberg_namespaces(r.sql)
+            self.namespaces.add("default")
+        return records
+
     def convert(self, records):
+        records = self.ci_setup(records)
+        if self.stopped():
+            return self.out
         records = [self.rename_prepared(part) for r in records for part in self.one_statement_each(r)]
         statements = [r for r in records if r.kind in RUNNABLE]
         if statements and all(TEST_CONFIGS.match(r.sql) for r in statements):
@@ -670,8 +812,78 @@ class Converter:
             self.drop(0, "holds no test")
         if self.stopped():
             return
+        self.isolate_server_wide()
+        self.service_setup()
         self.hash_threshold()
         self.explain_shape()
+
+    def isolate_server_wide(self):
+        if self.out.isolated:
+            return
+        for o in self.out.records:
+            if o.kind not in RUNNABLE or "service" in o.tags or "duck-only" in o.tags or \
+                    o.header.startswith(("statement error", "query error")):
+                continue
+            what = "attaches a catalog" if FOREIGN_ATTACH.search(o.sql) else \
+                "creates a secret" if CREATE_SECRET.search(o.sql) else None
+            if what:
+                self.out.isolated = True
+                self.out.isolation = f"{what}, which is server-wide in serened: a server of its own"
+                self.change(o.src, f"{self.out.isolation[:-len(': a server of its own')]}: the file runs on a "
+                                   f"server of its own")
+                return
+
+    def service_setup(self):
+        order = [n for n in ("iceberg", "azurite", "postgres", "s3") if n in self.needs]
+        self.out.services = order[:1]
+        self.out.missing = sorted(self.needs - set(order[:1]) - ({"s3"} if "iceberg" in order else set()))
+        first = []
+        if "postgres" in self.needs:
+            template = PG_TEMPLATES["postgres" if self.pg_dbnames == {"postgres"} else "postgresscanner"]
+            admin = "pg_admin_${__DATABASE__}"
+            first = [f"ATTACH 'host=${{PGHOST}} port=${{PGPORT}} user=${{PGUSER}} dbname=postgres' AS {admin} "
+                     f"(TYPE POSTGRES);",
+                     f"CALL postgres_execute('{admin}', 'CREATE DATABASE ${{__DATABASE__}} TEMPLATE {template}', "
+                     f"use_transaction = false);",
+                     f"DETACH {admin};"]
+            self.change(0, f"the file's PostgreSQL database is a copy of the postgres service's {template}, its own")
+        session = [f"SET {name} = {value};" for name, value in S3_SETTINGS] if "s3" in self.needs else []
+        if session:
+            self.change(0, "the S3 settings DuckDB's CI took from its environment are set in each session")
+        if not first and not session:
+            return
+
+        def statements(sqls, conn=None):
+            return [Out(kind="statement", header="statement ok", sql=sql, connection=conn,
+                        tags={"setup", "service"}) for sql in sqls]
+
+        records, seen = self.out.records, set()
+        outs = statements(first + session)
+        if records:
+            outs[0].comments, records[0].comments = records[0].comments, []
+        for o in records:
+            if session and o.kind in RUNNABLE and o.connection and o.connection not in seen:
+                seen.add(o.connection)
+                outs += statements(session, o.connection)
+            outs.append(o)
+            if session and "restart" in o.tags and o.header.startswith("statement ok retry"):
+                outs += statements(session)
+        self.out.records = outs
+
+    def service_sql(self, text):
+        if "iceberg" in self.needs:
+            text = re.sub(r"\b(?:127\.0\.0\.1|localhost):9000\b", "${MINIO_HOST}:${MINIO_PORT}", text)
+            text = re.sub(r"\bhttps?://(?:127\.0\.0\.1|localhost):8181\b", "${ICEBERG_REST_URL}", text)
+            text = re.sub(r"(\bKEY_ID\s+)'admin'", r"\1'${MINIO_ACCESS_KEY}'", text, flags=re.I)
+            text = re.sub(r"(\bSECRET\s+)'password'", r"\1'${MINIO_SECRET_KEY}'", text, flags=re.I)
+            text = text.replace("s3://warehouse/", "s3://${MINIO_BUCKET}/warehouse/")
+        if self.namespaces:
+            text = rename_namespaces(text, self.namespaces)
+        if "s3" in self.needs:
+            text = S3_BUCKETS.sub(r"\1${__DATABASE__}/", text)
+        if "postgres" in self.needs:
+            text = pg_conninfo(text, self.pg_dbnames)
+        return text
 
     def rename_prepared(self, r):
         sql = PREPARED_NAME.sub(r"\1\2p\3", r.sql) if r.kind in ("statement", "query") else r.sql
@@ -911,6 +1123,7 @@ class Converter:
             self.change(line, "a blob literal with \\x escapes is from_hex(): serened reads a string as PostgreSQL's "
                               "bytea input, where \\x starts one hex string")
         text = hexed
+        text = self.service_sql(text)
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
@@ -1066,6 +1279,9 @@ class Converter:
 
     def on_require(self, r):
         name = r.params[0].lower() if r.params else ""
+        if name.endswith(";") and name.rstrip(";") in LINKED_EXTENSIONS:
+            self.change(r.line, f"`require {name}`: the `;` is a typo, which made DuckDB skip the file")
+            name = name.rstrip(";")
         arg = r.params[1] if len(r.params) > 1 else ""
         if name in REQUIRE_NEVER:
             self.drop(r.line, f"`require {name}`: {REQUIRE_NEVER[name]}")
@@ -1108,7 +1324,19 @@ class Converter:
         return []
 
     def on_require_env(self, r):
-        self.drop(r.line, f"`{r.kind} {' '.join(r.params)}`: needs a service of DuckDB's CI")
+        name, want = r.params[0], (r.params[1] if len(r.params) > 1 else None)
+        have = self.ci_env.get(name)
+        if (have is not None and want in (None, have)) != (r.kind == "require-env"):
+            self.drop(r.line, f"never ran in CI: `{r.kind} {' '.join(r.params)}`, and today's CI " +
+                      (f"sets no {name}" if have is None else f"sets {name} to {have}"))
+            return []
+        if r.kind == "require-env":
+            self.env[name] = have
+            need = CI_NEEDS.get(name, "mitmproxy" if self.ci_special == "custom" and name.startswith("HTTP_PROXY_")
+                                else ci_fixture(name))
+            if need:
+                self.needs.add(need)
+        self.change(r.line, f"`{r.kind} {name}`: holds as in today's CI, dropped")
         return []
 
     on_require_env_not = on_require_env
@@ -1867,6 +2095,7 @@ def convert(work, duckdb, rels=None):
         converted[rel] = {"rule": conv.rule, "area": conv.area, "reason": conv.reason, "changes": conv.changes,
                           "features": sorted(conv.features), "data": sorted(conv.data),
                           "persistent": conv.persistent, "isolated": conv.isolated, "databases": conv.databases,
+                          "isolation": conv.isolation, "services": conv.services, "missing": conv.missing,
                           "drop": conv.drop,
                           "custom": conv.custom,
                           "explain": any("explain" in o.tags for o in conv.records), "blob": blob_id(data)}
@@ -1973,7 +2202,22 @@ def reference(args):
 
 
 def runs_on(entry, engine):
+    if entry.get("services") or entry.get("missing"):
+        return False
     return engine == "duck" or not (entry["persistent"] or entry["isolated"]) and "pg" in entry["rule"].split()
+
+
+def dest_rel(rel, entry, rels):
+    path = Path(rel)
+    stem = path.stem
+    named = next((s for s in sorted(SERVICE_NAMES, key=len, reverse=True) if stem.endswith(s)), None)
+    if named:
+        stem = named[1:] + "_" + stem[:-len(named)]
+    if not entry.get("services"):
+        return str(path.with_name(stem + path.suffix))
+    if path.suffix == ".test_slow" and str(path.with_suffix(".test")) in rels:
+        stem += "_slow"
+    return str(path.with_name(stem + SERVICE_SUFFIXES[entry["services"][0]] + ".test_slow"))
 
 
 def load_reference(work, engine, rel):
@@ -2151,6 +2395,7 @@ def place(args):
             continue
         conv = convert_file(duckdb, rel)
         outs = conv.records
+        out_rel = dest_rel(rel, entry, manifest)
         refs = {}
         for engine in ("pg", "duck"):
             ref = load_reference(work, engine, rel) if runs_on(entry, engine) else None
@@ -2166,8 +2411,9 @@ def place(args):
         duck_map = refs.get("duck", (None, {}))[1]
         result = {"parts": [], "differences": {}}
         if entry["persistent"] or entry["isolated"]:
-            result["parts"].append(write_part(work, "recovery", rel, sdb_values(outs, duck_map)))
+            result["parts"].append(write_part(work, "recovery", out_rel, sdb_values(outs, duck_map)))
             result["why"] = "persistence across a restart" if entry["persistent"] else \
+                entry["isolation"] if entry.get("isolation") else \
                 "creates databases, which are server-wide: a server of its own" if entry.get("databases") else \
                 "changes a server-wide setting: a server of its own"
             placement[rel] = result
@@ -2176,7 +2422,7 @@ def place(args):
                       and supported(refs[d][1], runnable)), None)
         if whole:
             text = finalize_reference(refs[whole][0]["out_text"], work)
-            path = placed_root / DEST[whole] / rel
+            path = placed_root / DEST[whole] / out_rel
             write_text(path, text)
             result["parts"].append({"dest": whole, "path": str(path.relative_to(placed_root))})
             result["why"] = f"the whole file runs on {'PostgreSQL 18' if whole == 'pg' else 'DuckDB 2.0.1'}"
@@ -2185,7 +2431,7 @@ def place(args):
             continue
         split = plan_split(outs, allowed, refs, explain)
         if split:
-            pending[rel] = (outs, split, refs, result)
+            pending[rel] = (outs, split, refs, result, out_rel)
             for dest, indices in split.items():
                 if dest in ("pg", "duck"):
                     text, emitted = render(described(outs, indices, [outs[i] for i in indices]), names=dest == "pg")
@@ -2194,7 +2440,7 @@ def place(args):
                     write_text(path, text)
                     verify.append((dest, rel, path, emitted, indices))
             continue
-        result["parts"].append(write_part(work, "sdb", rel, sdb_values(outs, duck_map)))
+        result["parts"].append(write_part(work, "sdb", out_rel, sdb_values(outs, duck_map)))
         result["why"] = why_sdb(entry, refs, allowed, explain)
         placement[rel] = result
     verified = {}
@@ -2213,13 +2459,13 @@ def place(args):
                 outcomes, _, _ = record_outcomes(in_text, out_text if ok else None,
                                                  failed_record_lines(log, path))
                 verified[(dest, rel)] = ok and all(o in ("same", "values", "n/a") for o in outcomes)
-    for rel, (outs, split, refs, result) in pending.items():
+    for rel, (outs, split, refs, result, out_rel) in pending.items():
         duck_map = refs.get("duck", (None, {}))[1]
         if all(verified.get((d, rel), True) for d in split):
             for dest, indices in split.items():
                 if dest in ("pg", "duck"):
                     text = finalize_reference(read_text(work / "parts" / dest / "out" / rel), work)
-                    path = placed_root / DEST[dest] / rel
+                    path = placed_root / DEST[dest] / out_rel
                     write_text(path, text)
                     result["parts"].append({"dest": dest, "path": str(path.relative_to(placed_root)),
                                             "lines": line_ranges(outs, indices)})
@@ -2228,13 +2474,13 @@ def place(args):
                 else:
                     part = sdb_values([outs[i] for i in indices],
                                       {indices.index(k): v for k, v in duck_map.items() if k in indices})
-                    written = write_part(work, "sdb", rel, described(outs, indices, part))
+                    written = write_part(work, "sdb", out_rel, described(outs, indices, part))
                     written["lines"] = line_ranges(outs, indices)
                     result["parts"].append(written)
             result["why"] = "split: " + ", ".join(f"{d} {len(i)} records" for d, i in split.items())
         else:
             failed = [d for d in split if not verified.get((d, rel), True)]
-            result["parts"].append(write_part(work, "sdb", rel, sdb_values(outs, duck_map)))
+            result["parts"].append(write_part(work, "sdb", out_rel, sdb_values(outs, duck_map)))
             result["why"] = "a split part fails on its reference (" + ", ".join(failed) + "): whole file in sdb"
         placement[rel] = result
     save_json(work / "placement.json", placement)
@@ -2271,6 +2517,9 @@ def in_ranges(outs, ranges):
 
 
 def why_sdb(entry, refs, allowed, explain):
+    if entry.get("services") or entry.get("missing"):
+        return "needs " + ", ".join(entry.get("services", []) + entry.get("missing", [])) + \
+            ", which the references lack: serened's test"
     if not allowed:
         return f"{entry['reason']}: our own test"
     if explain:

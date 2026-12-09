@@ -181,8 +181,17 @@
   "types/needs_env.test": {
    "area": "*",
    "blob": "d1e5ef02ba68c2cdf117f9fc99df966fa6d5602c",
-   "dropped": "`require-env S3_TEST_SERVER_AVAILABLE 1`: needs a service of DuckDB's CI",
-   "edits": []
+   "edits": [
+    "line 5: `require-env S3_TEST_SERVER_AVAILABLE`: holds as in today's CI, dropped",
+    "the S3 settings DuckDB's CI took from its environment are set in each session"
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/types/needs_env_s3.test_slow"
+    }
+   ],
+   "why": "needs s3, which the references lack: serened's test"
   },
   "types/reconnect.test": {
    "area": "*",

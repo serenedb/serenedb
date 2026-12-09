@@ -136,7 +136,7 @@ def test_the_report_tells_where_each_file_went_and_how_it_runs_on_serened(conv, 
     (work / "check" / "results.json").write_text(json.dumps(results))
     conv.main(["report", "--work", str(work), "--root", str(root)])
     text = (work / "report.md").read_text()
-    for line in ("| sdb | 8 |", "| recovery | 5 |", "| dropped | 2 |",
+    for line in ("| sdb | 9 |", "| recovery | 5 |", "| dropped | 1 |",
                  "| `*` | pg duck | SQL semantics: PostgreSQL first, then DuckDB | 10 |",
                  "| sdb | 1 | 1 |", "| values | 1 | 1 |",
                  "- why: changes a server-wide setting: a server of its own; area `*`",
@@ -678,7 +678,7 @@ def test_the_data_a_loop_reads_is_every_file_of_the_loop(conv, tmp_path):
 @pytest.mark.parametrize("attach", ["ATTACH 'host=x' AS p (TYPE postgres)", "ATTACH 'f.sqlite' AS s (TYPE sqlite)"])
 def test_another_catalog_type_is_not_a_duckdb_database(conv, tmp_path, attach):
     out = convert_text(conv, tmp_path, f"statement ok\n{attach}\n\nquery I\nSELECT 1\n----\n1\n")
-    assert sql_of(conv, out)[0] == attach and not out.isolated
+    assert sql_of(conv, out)[0] == attach and out.isolated
 
 
 def test_detach_drops_our_database(conv, tmp_path):
@@ -915,3 +915,105 @@ def test_a_failure_on_serened_gets_its_class(conv, outcome, want, got, names, cl
 
     entry = conv.failure_entry(outcome, slt(*want), slt(*got) if got else None, names)
     assert entry["class"] == cls
+
+
+@pytest.mark.parametrize("sql, isolation", [
+    ("ATTACH 'dbname=x' AS pg (TYPE POSTGRES)", "attaches a catalog"),
+    ("ATTACH '' AS lake (TYPE ICEBERG, URI 'http://x')", "attaches a catalog"),
+    ("CREATE SECRET s (TYPE S3, KEY_ID 'k', SECRET 's')", "creates a secret"),
+    ("CREATE OR REPLACE PERSISTENT SECRET (TYPE S3)", "creates a secret"),
+    ("SELECT 1", None),
+])
+def test_a_file_that_attaches_a_catalog_or_creates_a_secret_runs_on_a_server_of_its_own(conv, tmp_path, sql,
+                                                                                         isolation):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert out.isolated == bool(isolation)
+    assert (out.isolation or "").startswith(isolation or "")
+
+
+def test_a_secret_or_catalog_expected_to_fail_keeps_the_shared_server(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement error\nCREATE SECRET s (TYPE NOPE)\n----\nunknown\n\n"
+                                       "query I\nSELECT 1\n----\n1\n")
+    assert not out.isolated
+
+
+@pytest.fixture
+def source(conv):
+    def use(name):
+        conv.use_source(name)
+        return conv
+    yield use
+    conv.use_source("duckdb")
+    conv.DEST = {"pg": "any/pg/duckdb", "duck": "any/duck", "sdb": "sdb/duck", "recovery": "recovery/duckdb"}
+
+
+def test_a_require_env_today_s_ci_never_met_drops_the_file(source, tmp_path):
+    conv = source("duckdb_httpfs")
+    out = convert_text(conv, tmp_path, "require-env HUGGING_FACE_TOKEN\n\nquery I\nSELECT 1\n----\n1\n")
+    assert out.drop == "never ran in CI: `require-env HUGGING_FACE_TOKEN`, and today's CI sets no HUGGING_FACE_TOKEN"
+    out = convert_text(conv, tmp_path, "require-env S3_TEST_SERVER_AVAILABLE 2\n\nquery I\nSELECT 1\n----\n1\n")
+    assert out.drop.endswith("today's CI sets S3_TEST_SERVER_AVAILABLE to 1")
+
+
+def test_a_require_env_of_an_s3_test_takes_the_minio_service(source, tmp_path):
+    conv = source("duckdb_httpfs")
+    out = convert_text(conv, tmp_path, "require-env S3_TEST_SERVER_AVAILABLE 1\n\nrequire-env DUCKDB_S3_ENDPOINT\n\n"
+                                       "statement ok\nset s3_endpoint='{DUCKDB_S3_ENDPOINT}'\n\n"
+                                       "query I\nSELECT count(*) FROM 's3://test-bucket/a/b.csv'\n----\n1\n")
+    assert out.services == ["s3"] and not out.missing and not out.drop
+    sql = sql_of(conv, out)
+    assert sql[:2] == ["SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';", "SET s3_use_ssl = false;"]
+    assert sql[-2:] == ["set s3_endpoint='${MINIO_HOST}:${MINIO_PORT}'",
+                        "SELECT count(*) FROM 's3://test-bucket/${__DATABASE__}/a/b.csv'"]
+
+
+def test_a_postgres_test_reads_its_own_copy_of_the_fixture_database(source, tmp_path):
+    conv = source("duckdb_postgres")
+    out = convert_text(conv, tmp_path, "require-env POSTGRES_TEST_DATABASE_AVAILABLE\n\n"
+                                       "statement ok\nATTACH 'dbname=postgresscanner port=5432' AS s (TYPE POSTGRES)\n\n"
+                                       "query I\nSELECT 1\n----\n1\n")
+    assert out.services == ["postgres"] and out.isolated
+    sql = sql_of(conv, out)
+    assert "TEMPLATE postgresscanner" in sql[1]
+    assert sql[3] == ("ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s "
+                      "(TYPE POSTGRES)")
+
+
+def test_an_iceberg_catalog_test_opens_with_the_fixture_s_on_init_and_namespaces_of_its_own(source, tmp_path):
+    conv = source("duckdb_iceberg")
+    init = ("CREATE SECRET (TYPE S3,KEY_ID 'admin',SECRET 'password',ENDPOINT '127.0.0.1:9000'); "
+            "ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',"
+            "URI 'http://127.0.0.1:8181'); Create schema if not exists my_datalake.default;")
+    config = tmp_path / "test" / "configs" / "fixture.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"on_init": init, "test_env": [
+        {"env_name": "CATALOG_TEST_CONFIG_SETUP", "env_value": "fixture"}]}))
+    conv.iceberg_fixture.cache_clear()
+    out = convert_text(conv, tmp_path, "require-env CATALOG_TEST_CONFIG_SETUP\n\n"
+                                       "statement ok\nCREATE TABLE my_datalake.myschema.t AS SELECT 1\n\n"
+                                       "query I\nSELECT count(*) FROM my_datalake.myschema.t, my_datalake.t2\n----\n1\n",
+                       rel="local/catalog_test_config_setup/t.test")
+    assert out.services == ["iceberg"] and out.isolated
+    assert sql_of(conv, out) == [
+        "CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',"
+        "ENDPOINT '${MINIO_HOST}:${MINIO_PORT}');",
+        "ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');",
+        "Create schema if not exists my_datalake.default_${__DATABASE__};",
+        "CREATE TABLE my_datalake.myschema_${__DATABASE__}.t AS SELECT 1",
+        "SELECT count(*) FROM my_datalake.myschema_${__DATABASE__}.t, my_datalake.t2"]
+
+
+@pytest.mark.parametrize("rel, entry, name", [
+    ("s3/a.test", {"services": ["s3"]}, "s3/a_s3.test_slow"),
+    ("s3/a.test_slow", {"services": ["s3"]}, "s3/a_slow_s3.test_slow"),
+    ("x/connection_caching_s3.test", {}, "x/s3_connection_caching.test"),
+    ("x/plain.test", {}, "x/plain.test"),
+])
+def test_a_file_s_service_names_its_placed_file(conv, rel, entry, name):
+    assert conv.dest_rel(rel, entry, {"s3/a.test", "s3/a.test_slow"}) == name
+
+
+def test_a_require_with_a_stray_semicolon_names_the_extension(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "require json;\n\nquery I\nSELECT 1\n----\n1\n")
+    assert not out.drop and "`require json;`: the `;` is a typo, which made DuckDB skip the file" in \
+        [m for _, m in out.changes]

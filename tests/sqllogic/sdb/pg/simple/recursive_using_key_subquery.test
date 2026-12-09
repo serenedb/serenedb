@@ -1,0 +1,17 @@
+statement error
+WITH RECURSIVE t(k, v) USING KEY (k, max(v + (SELECT 5)) AS v) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 2) TABLE t;
+----
+db error: ERROR: Subqueries are not yet supported for aggregates in USING KEY
+
+
+statement error
+WITH RECURSIVE t(k, v) USING KEY (k, max(v + (SELECT max(v) FROM t)) AS v) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 2) TABLE t;
+----
+db error: ERROR: Subqueries are not yet supported for aggregates in USING KEY
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v) AS v) AS (SELECT 1, 1 UNION SELECT k, v + (SELECT 1) FROM t WHERE v < 3) SELECT k, v FROM t;
+----
+k	v
+1	3

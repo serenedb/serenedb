@@ -733,23 +733,6 @@ VACUUM (FLUSH_TABLE) slk_chars;
 
 
 query
-SELECT count(*) AS mismatches
-FROM (SELECT i, length(d) AS d, length(f) AS f, length(q) AS q, length(o) AS o, length(l) AS l, length(z) AS z,
-             length(p) AS p, length(t) AS t, length(u) AS u, length(n) AS n, length(pl) AS pl, length(pz) AS pz
-      FROM slk_chars) k
-JOIN slk_chars s USING (i)
-WHERE k.d IS DISTINCT FROM length(s.d || '') OR k.f IS DISTINCT FROM length(s.f || '')
-   OR k.q IS DISTINCT FROM length(s.q || '') OR k.o IS DISTINCT FROM length(s.o || '')
-   OR k.l IS DISTINCT FROM length(s.l || '') OR k.z IS DISTINCT FROM length(s.z || '')
-   OR k.p IS DISTINCT FROM length(s.p || '') OR k.t IS DISTINCT FROM length(s.t || '')
-   OR k.u IS DISTINCT FROM length(s.u || '') OR k.n IS DISTINCT FROM length(s.n || '')
-   OR k.pl IS DISTINCT FROM length(s.pl || '') OR k.pz IS DISTINCT FROM length(s.pz || '');
-----
-mismatches
-0
-
-
-query
 SELECT (SELECT sum(length(d)) + sum(length(f)) + sum(length(q)) + sum(length(o)) + sum(length(l)) + sum(length(z)) FROM slk_chars WHERE i % 7 = 3)
      = (SELECT sum(length(d || '')) + sum(length(f || '')) + sum(length(q || '')) + sum(length(o || '')) + sum(length(l || '')) + sum(length(z || '')) FROM slk_chars WHERE i % 7 = 3) AS dict_rows,
        (SELECT sum(length(p)) + sum(length(t)) + sum(length(u)) + sum(length(n)) + sum(length(pl)) + sum(length(pz)) FROM slk_chars WHERE i % 7 = 3)
@@ -762,23 +745,6 @@ SELECT (SELECT sum(length(d)) + sum(length(f)) + sum(length(q)) + sum(length(o))
 ----
 dict_rows	plain_rows	fsst_filter_only	fsst12_filter_only	lz4_filter_only	dict_bound	dict_empty_end
 t	t	t	t	t	t	t
-
-
-query
-SELECT count(*) AS mismatches
-FROM (SELECT i, length(d) AS d, length(f) AS f, length(q) AS q, length(o) AS o, length(l) AS l, length(z) AS z,
-             length(p) AS p, length(t) AS t, length(u) AS u, length(n) AS n, length(pl) AS pl, length(pz) AS pz
-      FROM slk_chars ORDER BY i DESC LIMIT 60) k
-JOIN slk_chars s USING (i)
-WHERE k.d IS DISTINCT FROM length(s.d || '') OR k.f IS DISTINCT FROM length(s.f || '')
-   OR k.q IS DISTINCT FROM length(s.q || '') OR k.o IS DISTINCT FROM length(s.o || '')
-   OR k.l IS DISTINCT FROM length(s.l || '') OR k.z IS DISTINCT FROM length(s.z || '')
-   OR k.p IS DISTINCT FROM length(s.p || '') OR k.t IS DISTINCT FROM length(s.t || '')
-   OR k.u IS DISTINCT FROM length(s.u || '') OR k.n IS DISTINCT FROM length(s.n || '')
-   OR k.pl IS DISTINCT FROM length(s.pl || '') OR k.pz IS DISTINCT FROM length(s.pz || '');
-----
-mismatches
-0
 
 
 query

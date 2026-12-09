@@ -1950,16 +1950,6 @@ std::optional<duckdb::LogicalType> ValueTypeOf(
   return Unaliased(type);
 }
 
-char SeparatorOf(const duckdb::LogicalType& element) {
-  if (element.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    return ':';
-  }
-  const auto geometric = (element.id() == duckdb::LogicalTypeId::STRUCT)
-                           ? GeometricOf(element)
-                           : std::nullopt;
-  return geometric == Geometric::Box ? ';' : ',';
-}
-
 class TextBuilder {
  public:
   explicit TextBuilder(SerializationContext& context) : _context{context} {}
@@ -2082,7 +2072,7 @@ class TextBuilder {
     while (IsArrayDimension(*leaf)) {
       leaf = &ChildOf(*leaf);
     }
-    const char separator = SeparatorOf(*leaf);
+    const char separator = ArrayDelimiter(*leaf);
     const auto& child_type = ChildOf(type);
     auto child = IsArrayDimension(child_type)
                    ? Inline(child_type, level, null_element)

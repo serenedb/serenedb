@@ -596,6 +596,26 @@ def test_an_untyped_token_list_parameter_is_text(conn):
         (b"{a,bb}",))) == [b"{bb}"]
 
 
+def test_geometry_parameters_take_what_the_server_sends(conn):
+    point = "0101000000000000000000F03F0000000000000040"
+    conn.run_ok("DROP TABLE IF EXISTS geometry_params")
+    conn.run_ok("CREATE TABLE geometry_params (id INT, g geometry, a geometry[])")
+    _run_with(conn, "INSERT INTO geometry_params VALUES (1, $1, $2)",
+              (point.encode(), b"{POINT(3 4):NULL}"))
+    conn.parse("", "INSERT INTO geometry_params VALUES (2, $1, NULL)")
+    conn.bind("", "", params=(bytes.fromhex(point),), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    assert not errors(conn.drain_to_ready())
+    assert all_fields(conn.run_ok(
+        "SELECT ST_AsText(g), a FROM geometry_params WHERE id = 1")) == [
+            b"POINT (1 2)", b"{010100000000000000000008400000000000001040:NULL}"]
+    assert all_fields(conn.run_ok(
+        "SELECT ST_AsText(g), a FROM geometry_params WHERE id = 2")) == [
+            b"POINT (1 2)", None]
+    conn.run_ok("DROP TABLE geometry_params")
+
+
 def test_empty_query_extended(conn):
     conn.parse("", "")
     conn.bind("", "")

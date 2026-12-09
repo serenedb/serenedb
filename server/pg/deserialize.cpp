@@ -1173,43 +1173,40 @@ struct BitBin {
   }
 };
 
+template<typename Sink>
+bool CastInto(const duckdb::Value& value, Sink& sink) {
+  auto casted = value.DefaultTryCastAs(sink.Type(), /*error_message=*/nullptr,
+                                       /*strict=*/true);
+  if (!casted) {
+    return false;
+  }
+  if constexpr (std::is_same_v<Sink, VectorSink>) {
+    sink.vec.SetValue(sink.row, std::move(*casted));
+  } else {
+    sink.out = std::move(*casted);
+  }
+  return true;
+}
+
 // Types without a dedicated decoder (e.g. VARIANT): text routes through the
 // generic string->type cast, the same path PG's input functions take for exotic
 // types. Binary has no portable recv format here, so it is rejected -- matching
 // PG, which errors rather than coercing on a binary type mismatch.
-bool DeserializeTextDefaultInto(std::string_view data,
-                                const duckdb::LogicalType& type,
-                                duckdb::Value& out) {
-  auto casted = duckdb::Value{data}.DefaultTryCastAs(
-    type, /*error_message=*/nullptr, /*strict=*/true);
-  if (!casted) {
-    return false;
-  }
-  out = std::move(*casted);
-  return true;
-}
-
 struct DefaultText {
   template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink);
+  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    return CastInto(duckdb::Value{data}, sink);
+  }
 };
 
-template<>
-bool DefaultText::Decode<VectorSink>(DeserializeContext&, std::string_view data,
-                                     VectorSink& sink) {
-  duckdb::Value casted;
-  if (!DeserializeTextDefaultInto(data, sink.vec.GetType(), casted)) {
-    return false;
+struct WkbBin {
+  template<typename Sink>
+  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    return CastInto(duckdb::Value::BLOB(
+                      duckdb::const_data_ptr_cast(data.data()), data.size()),
+                    sink);
   }
-  sink.vec.SetValue(sink.row, std::move(casted));
-  return true;
-}
-
-template<>
-bool DefaultText::Decode<ValueSink>(DeserializeContext&, std::string_view data,
-                                    ValueSink& sink) {
-  return DeserializeTextDefaultInto(data, sink.type, sink.out);
-}
+};
 
 template<RegKind Kind>
 struct RegText {
@@ -1596,12 +1593,12 @@ bool StripWrap(std::string_view& s, char open, char close) {
   return true;
 }
 
-char ArrayDelimiter(const duckdb::LogicalType& type) {
+const duckdb::LogicalType& ArrayElement(const duckdb::LogicalType& type) {
   const auto* leaf = &type;
   while (leaf->id() == duckdb::LogicalTypeId::LIST) {
     leaf = &duckdb::ListType::GetChildType(*leaf);
   }
-  return GeometricOf(*leaf) == Geometric::Box ? ';' : ',';
+  return *leaf;
 }
 
 std::string_view Unbackslash(std::string_view text, std::string& scratch) {
@@ -1818,7 +1815,7 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   const bool nested = child_type.id() == duckdb::LogicalTypeId::LIST &&
                       IsArrayDimension(child_type);
   const auto cur = duckdb::ListVector::GetListSize(vec);
-  const auto delim = ArrayDelimiter(vec.GetType());
+  const auto delim = ArrayDelimiter(ArrayElement(vec.GetType()));
   ArrayElements elements{ctx};
   if (!elements.Split(body, delim)) {
     return false;
@@ -2504,6 +2501,8 @@ DeserializationFunction<Sink> GetDeserialization(
     case MAP:
       return SelectDecoder<Nested<DeserializeBinaryMap>,
                            Nested<DeserializeTextMap>, Sink>(binary);
+    case GEOMETRY:
+      return SelectDecoder<WkbBin, DefaultText, Sink>(binary);
     default:
       return SelectDecoder<DefaultBin, DefaultText, Sink>(binary);
   }

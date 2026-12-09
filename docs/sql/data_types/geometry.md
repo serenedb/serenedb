@@ -35,6 +35,10 @@ Geometries can also be cast to and from `BLOB` (`bytea`) in ["Well-Known Binary"
 
 <SqlLogicTest id="sql/data_types/geometry/example_013" />
 
+PostgreSQL clients receive geometries as hexadecimal WKB, in text and in the output of `COPY`, like PostGIS sends them. Text in this form is accepted wherever WKT is, so `COPY ... FROM` reads back what `COPY ... TO` writes. In the array syntax `{...}` the elements are separated by colons, because WKT contains commas:
+
+<SqlLogicTest id="sql/data_types/geometry/hex_wkb" />
+
 ## Multi-Dimensional Geometries
 
 The `GEOMETRY` type is primarily used to model shapes in two dimensions (e.g. `X`/`Y` or `longitude`/`latitude`), but it also supports shapes with additional vertex dimensions such as `Z` for elevation or `M` for "measure", or both.

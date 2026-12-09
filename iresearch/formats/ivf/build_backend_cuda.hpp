@@ -20,25 +20,37 @@
 
 #pragma once
 
-#include "iresearch/formats/ivf/device.hpp"
+#include <memory>
+
+#include "iresearch/formats/ivf/build_backend.hpp"
+#include "iresearch/formats/ivf/cuda/flat_search.hpp"
+#include "iresearch/formats/ivf/cuda/rotation.hpp"
 
 namespace irs {
 
-class CpuIvfDevice final : public IvfDevice {
+class CudaIvfBuildBackend final : public IvfBuildBackend {
  public:
+  explicit CudaIvfBuildBackend(uint32_t d) : _d{d} {}
+
+  static bool Available();
+
   std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d,
-                                 size_t k, const KMeansParams& params) final {
-    return TrainLloyd(rows, n, d, k, params);
-  }
+                                 size_t k, const KMeansParams& params) final;
 
-  void AssignNearest(VectorMetric metric, std::span<const float> centroids,
-                     size_t d, std::span<const float> rows,
-                     std::vector<uint32_t>& out) final;
+  void FindNearestCentroids(VectorMetric metric,
+                            std::span<const float> centroids, size_t d,
+                            std::span<const float> rows,
+                            std::vector<uint32_t>& out) final;
 
-  void Encode(QuantizerWriter& qw, duckdb::WriteStream& out, const float* rows,
-              size_t n) final {
-    qw.Encode(out, rows, n);
-  }
+  void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
+                     const float* rows, size_t n) final;
+
+ private:
+  cuda::FlatSearch& Search();
+
+  uint32_t _d;
+  std::unique_ptr<cuda::FlatSearch> _search;
+  std::unique_ptr<cuda::HostRotation> _rotation;
 };
 
 }  // namespace irs

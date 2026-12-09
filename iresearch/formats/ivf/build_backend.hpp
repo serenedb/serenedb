@@ -33,23 +33,24 @@
 
 namespace irs {
 
-class IvfDevice {
+class IvfBuildBackend {
  public:
-  virtual ~IvfDevice() = default;
+  virtual ~IvfBuildBackend() = default;
 
   virtual std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d,
                                          size_t k,
                                          const KMeansParams& params) = 0;
 
-  virtual void AssignNearest(VectorMetric metric,
-                             std::span<const float> centroids, size_t d,
-                             std::span<const float> rows,
-                             std::vector<uint32_t>& out) = 0;
+  virtual void FindNearestCentroids(VectorMetric metric,
+                                    std::span<const float> centroids, size_t d,
+                                    std::span<const float> rows,
+                                    std::vector<uint32_t>& out) = 0;
 
-  virtual void Encode(QuantizerWriter& qw, duckdb::WriteStream& out,
-                      const float* rows, size_t n) = 0;
+  virtual void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
+                             const float* rows, size_t n) = 0;
 };
 
-std::unique_ptr<IvfDevice> MakeIvfDevice(const AnnInfo& info, uint32_t d);
+std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(const AnnInfo& info,
+                                                     uint32_t d);
 
 }  // namespace irs

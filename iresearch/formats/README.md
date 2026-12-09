@@ -15,6 +15,7 @@ The files outside the directories are what the parts agree on: who receives the 
 | `column/filter` | which rows a filter on a column keeps, asked of whole blocks and dictionaries where they can answer |
 | `hnsw` | the HNSW graph for vector search |
 | `ivf` | clusters of vectors for vector search |
+| `ivf/cuda` | the parts of a cluster build that run on an NVIDIA GPU |
 | `ivf/quantizers` | how the vectors of a cluster are compressed |
 | `norm` | the lengths of fields, for scores, in a file of their own |
 | `posting` | the documents of a term and the positions in them, in blocks |

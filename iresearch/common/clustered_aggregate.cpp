@@ -6,7 +6,9 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 
+#include <array>
 #include <cstring>
+#include <numeric>
 
 namespace duckdb {
 
@@ -324,6 +326,25 @@ bool ClusteredAggrState::TryBuild(ClusteredAggr &clustered, const uint64_t *grou
 	skipped_opportunities = retry_backoff;
 	retry_backoff = MinValue<idx_t>(NumericLimits<idx_t>::Maximum() / 2, retry_backoff) * 2;
 	return false;
+}
+
+void ClusteredAggrState::BuildRuns(ClusteredAggr &clustered, const sel_t starts[], const idx_t runs,
+                                   const data_ptr_t groups[], const idx_t state_offset) {
+	static const auto rows = [] {
+		std::array<sel_t, STANDARD_VECTOR_SIZE> result;
+		std::iota(result.begin(), result.end(), sel_t(0));
+		return result;
+	}();
+	if (!group_runs) {
+		group_runs = make_unsafe_uniq_array_uninitialized<ClusteredAggr::GroupRun>(ClusteredAggr::MAX_RUNS);
+	}
+	for (idx_t run = 0; run < runs; run++) {
+		group_runs[run] = {groups[run] + state_offset, rows.data() + starts[run], run,
+		                   idx_t(starts[run + 1] - starts[run])};
+	}
+	clustered.group_runs = group_runs.get();
+	clustered.n_group_runs = runs;
+	clustered.state = this;
 }
 
 optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(const Vector &input) const {

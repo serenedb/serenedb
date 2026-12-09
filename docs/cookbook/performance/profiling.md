@@ -47,11 +47,14 @@ Below is an example of running `EXPLAIN ANALYZE` on a join query. The output is 
 
 <SqlLogicTest id="cookbook/performance/explain_analyze/example_002" />
 
+The `deterministic` key of `profiling_renderer_settings` prints every timing as zero and leaves out the bytes read and written, in the `text` and `compact` formats, so the output of a query stays the same from run to run.
+
 ### The `FORMAT` Option
 
 The `EXPLAIN [ANALYZE]` statement allows exporting to several formats:
 
 -   `text` – default ASCII-art style output
+-   `compact` – one operator per line, with its properties after it and its trees indented below it
 -   `graphviz` – produces a DOT output, which can be rendered with [Graphviz](https://graphviz.org/)
 -   `html` – produces an HTML output, which can be rendered with [treeflex](https://www.jsdelivr.com/package/npm/treeflex)
 -   `json` – produces a JSON output

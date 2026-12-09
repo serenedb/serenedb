@@ -964,649 +964,311 @@ g	a1	a2
 
 # P count/sum sameinput plain nofilter -- one input slot
 query
-EXPLAIN SELECT count(x) AS a1, sum(x) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(x) AS a1, sum(x) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────╮
-│ Aggregates: count(#0),           │
-│             sum_no_overflow(#0)  │
-│ ~1 row                           │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: mx                        │
-│ Projections: x                   │
-│ ~7 rows                          │
-╰──────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: x
 
 
 # P count/sum sameinput plain samefilter -- one input slot
 query
-EXPLAIN SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(x) FILTER (WHERE f1 > 10) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(x) FILTER (WHERE f1 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────────────────────╮
-│ Aggregates:                                       │
-│ count(#0) FILTER (WHERE #1) Filter: #1,           │
-│ sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1  │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections: x, f1 > 10                           │
-│ ~7 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Table: mx                                         │
-│ Projections: f1, x                                │
-│ ~7 rows                                           │
-╰───────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=7) Projections: x, (f1 > 10)
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x
 
 
 # P count/sum sameinput plain difffilter -- one input slot
 query
-EXPLAIN SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(x) FILTER (WHERE f2 > 10) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(x) FILTER (WHERE f2 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────────────────────╮
-│ Aggregates:                                       │
-│ count(#0) FILTER (WHERE #1) Filter: #1,           │
-│ sum_no_overflow(#0) FILTER (WHERE #2) Filter: #2  │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections: x, f1 > 10, f2 > 10                  │
-│ ~7 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Table: mx                                         │
-│ Projections: f1, x, f2                            │
-│ ~7 rows                                           │
-╰───────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#0) FILTER (WHERE #2) Filter: #2
+  PROJECTION (est=7) Projections: x, (f1 > 10), (f2 > 10)
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, f2
 
 
 # P count/sum sameinput distinct nofilter -- one input slot, one radix table
 query
-EXPLAIN SELECT count(DISTINCT x) AS a1, sum(DISTINCT x) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) AS a1, sum(DISTINCT x) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────╮
-│ Aggregates: count(#0),           │
-│             sum_no_overflow(#0)  │
-│ ~1 row                           │
-╰─────────────────┬────────────────╯
-╭─ PROJECTION ────┴────────────────╮
-│ Projections: CAST(#0 AS INTEGER) │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──────────╮
-│ Groups: #0                       │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ PROJECTION ────┴────────────────╮
-│ Projections: CAST(x AS TINYINT)  │
-│ ~7 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: mx                        │
-│ Projections: x                   │
-│ ~7 rows                          │
-╰──────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#0)
+  PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+    PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+      PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+        IRESEARCH_SCAN (est=7) Table: mx; Projections: x
 
 
 # P count/sum sameinput distinct samefilter -- one input slot, one radix table
 query
-EXPLAIN SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT x) FILTER (WHERE f1 > 10) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT x) FILTER (WHERE f1 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────────────────────╮
-│ Aggregates:                                       │
-│ count(#0) FILTER (WHERE #1) Filter: #1,           │
-│ sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1  │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections: CAST(#0 AS INTEGER), #1              │
-│ ~3 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ HASH_GROUP_BY ─────────┴─────────────────────────╮
-│ Groups: #0, #1                                    │
-│ ~3 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections: CAST(x AS TINYINT), f1 > 10          │
-│ ~7 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Table: mx                                         │
-│ Projections: f1, x                                │
-│ ~7 rows                                           │
-╰───────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+    HASH_GROUP_BY (est=3) Groups: #0, #1
+      PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f1 > 10)
+        IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x
 
 
 # P count/sum sameinput distinct difffilter -- one input slot; differing filters keep the tables apart
 query
-EXPLAIN SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT x) FILTER (WHERE f2 > 10) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT x) FILTER (WHERE f2 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __aggregate_cte_7        │
-│ Table Index: 7                     │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├──────────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ────────────┴────────────────────────╮
-│ Table: mx                          │  │ Projections: #1, #0                              │
-│ Projections: f1, x, f2             │  │ ~1 row                                           │
-│ ~7 rows                            │  ╰─────────────────────────┬────────────────────────╯
-╰────────────────────────────────────╯  ╭─ CROSS_PRODUCT ─────────┴────────────────────────╮
-                                        ╰─────────────────────────┬────────────────────────╯
-                                                                  ├────────────────────────────────────────────────╮
-                                        ╭─ UNGROUPED_AGGREGATE ───┴────────────────────────╮  ╭─ UNGROUPED_AGGREGATE ──────────────────╮
-                                        │ Aggregates:                                      │  │ Aggregates:                            │
-                                        │ sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1 │  │ count(#0) FILTER (WHERE #1) Filter: #1 │
-                                        │ ~1 row                                           │  │ ~1 row                                 │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ────────────┴────────────────────────╮  ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: CAST(#0 AS INTEGER), #1             │  │ Projections: CAST(#0 AS INTEGER), #1   │
-                                        │ ~3 rows                                          │  │ ~3 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ HASH_GROUP_BY ─────────┴────────────────────────╮  ╭─ HASH_GROUP_BY ────┴───────────────────╮
-                                        │ Groups: #0, #1                                   │  │ Groups: #0, #1                         │
-                                        │ ~3 rows                                          │  │ ~3 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ────────────┴────────────────────────╮  ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: CAST(x AS TINYINT), f2 > 10         │  │ Projections: CAST(x AS TINYINT),       │
-                                        │ ~7 rows                                          │  │              f1 > 10                   │
-                                        ╰─────────────────────────┬────────────────────────╯  │ ~7 rows                                │
-                                        ╭─ CTE_SCAN ──────────────┴────────────────────────╮  ╰────────────────────┬───────────────────╯
-                                        │ CTE Index: 7                                     │  ╭─ CTE_SCAN ─────────┴───────────────────╮
-                                        │ ~7 rows                                          │  │ CTE Index: 7                           │
-                                        ╰──────────────────────────────────────────────────╯  │ ~7 rows                                │
-                                                                                              ╰────────────────────────────────────────╯
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, f2
+  PROJECTION (est=1) Projections: #1, #0
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=3) Groups: #0, #1
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f2 > 10)
+              CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=3) Groups: #0, #1
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f1 > 10)
+              CTE_SCAN (est=7) CTE Index: 7
 
 
 # P count/sum diffinput plain nofilter -- an input slot each
 query
-EXPLAIN SELECT count(x) AS a1, sum(y) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(x) AS a1, sum(y) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────╮
-│ Aggregates: count(#0),           │
-│             sum_no_overflow(#1)  │
-│ ~1 row                           │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: mx                        │
-│ Projections: x, y                │
-│ ~7 rows                          │
-╰──────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
 
 
 # P count/sum diffinput plain samefilter -- an input slot each
 query
-EXPLAIN SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(y) FILTER (WHERE f1 > 10) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(y) FILTER (WHERE f1 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────────────────────╮
-│ Aggregates:                                       │
-│ count(#0) FILTER (WHERE #1) Filter: #1,           │
-│ sum_no_overflow(#2) FILTER (WHERE #1) Filter: #1  │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections: x, f1 > 10, y                        │
-│ ~7 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Table: mx                                         │
-│ Projections: f1, x, y                             │
-│ ~7 rows                                           │
-╰───────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#2) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=7) Projections: x, (f1 > 10), y
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, y
 
 
 # P count/sum diffinput plain difffilter -- an input slot each
 query
-EXPLAIN SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(y) FILTER (WHERE f2 > 10) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(y) FILTER (WHERE f2 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────────────────────╮
-│ Aggregates:                                       │
-│ count(#0) FILTER (WHERE #1) Filter: #1,           │
-│ sum_no_overflow(#2) FILTER (WHERE #3) Filter: #3  │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections: x, f1 > 10, y, f2 > 10               │
-│ ~7 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Table: mx                                         │
-│ Projections: f1, x, f2, y                         │
-│ ~7 rows                                           │
-╰───────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=7) Projections: x, (f1 > 10), y, (f2 > 10)
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, f2, y
 
 
 # P count/sum diffinput distinct nofilter -- an input slot each
 query
-EXPLAIN SELECT count(DISTINCT x) AS a1, sum(DISTINCT y) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) AS a1, sum(DISTINCT y) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __aggregate_cte_7        │
-│ Table Index: 7                     │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├──────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ────┴────────────────╮
-│ Table: mx                          │  │ Projections: #1, #0              │
-│ Projections: x, y                  │  │ ~1 row                           │
-│ ~7 rows                            │  ╰─────────────────┬────────────────╯
-╰────────────────────────────────────╯  ╭─ CROSS_PRODUCT ─┴────────────────╮
-                                        ╰─────────────────┬────────────────╯
-                                                          ├─────────────────────────────────────╮
-                                        ╭─ UNGROUPED_AGGREGATE ────────────╮  ╭─ UNGROUPED_AGGREGATE ────────────╮
-                                        │ Aggregates: sum_no_overflow(#0)  │  │ Aggregates: count(#0)            │
-                                        │ ~1 row                           │  │ ~1 row                           │
-                                        ╰─────────────────┬────────────────╯  ╰─────────────────┬────────────────╯
-                                        ╭─ PROJECTION ────┴────────────────╮  ╭─ PROJECTION ────┴────────────────╮
-                                        │ Projections: CAST(#0 AS INTEGER) │  │ Projections: CAST(#0 AS INTEGER) │
-                                        │ ~3 rows                          │  │ ~3 rows                          │
-                                        ╰─────────────────┬────────────────╯  ╰─────────────────┬────────────────╯
-                                        ╭─ PERFECT_HASH_GROUP_BY ──────────╮  ╭─ PERFECT_HASH_GROUP_BY ──────────╮
-                                        │ Groups: #0                       │  │ Groups: #0                       │
-                                        │ ~3 rows                          │  │ ~3 rows                          │
-                                        ╰─────────────────┬────────────────╯  ╰─────────────────┬────────────────╯
-                                        ╭─ PROJECTION ────┴────────────────╮  ╭─ PROJECTION ────┴────────────────╮
-                                        │ Projections: CAST(y AS SMALLINT) │  │ Projections: CAST(x AS TINYINT)  │
-                                        │ ~7 rows                          │  │ ~7 rows                          │
-                                        ╰─────────────────┬────────────────╯  ╰─────────────────┬────────────────╯
-                                        ╭─ CTE_SCAN ──────┴────────────────╮  ╭─ CTE_SCAN ──────┴────────────────╮
-                                        │ CTE Index: 7                     │  │ CTE Index: 7                     │
-                                        │ ~7 rows                          │  │ ~7 rows                          │
-                                        ╰──────────────────────────────────╯  ╰──────────────────────────────────╯
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
+  PROJECTION (est=1) Projections: #1, #0
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+            PROJECTION (est=7) Projections: CAST(y AS SMALLINT)
+              CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+              CTE_SCAN (est=7) CTE Index: 7
 
 
 # P count/sum diffinput distinct samefilter -- an input slot each
 query
-EXPLAIN SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT y) FILTER (WHERE f1 > 10) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT y) FILTER (WHERE f1 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __aggregate_cte_7        │
-│ Table Index: 7                     │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├──────────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ────────────┴────────────────────────╮
-│ Table: mx                          │  │ Projections: #1, #0                              │
-│ Projections: f1, x, y              │  │ ~1 row                                           │
-│ ~7 rows                            │  ╰─────────────────────────┬────────────────────────╯
-╰────────────────────────────────────╯  ╭─ CROSS_PRODUCT ─────────┴────────────────────────╮
-                                        ╰─────────────────────────┬────────────────────────╯
-                                                                  ├────────────────────────────────────────────────╮
-                                        ╭─ UNGROUPED_AGGREGATE ───┴────────────────────────╮  ╭─ UNGROUPED_AGGREGATE ──────────────────╮
-                                        │ Aggregates:                                      │  │ Aggregates:                            │
-                                        │ sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1 │  │ count(#0) FILTER (WHERE #1) Filter: #1 │
-                                        │ ~1 row                                           │  │ ~1 row                                 │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ────────────┴────────────────────────╮  ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: CAST(#0 AS INTEGER), #1             │  │ Projections: CAST(#0 AS INTEGER), #1   │
-                                        │ ~3 rows                                          │  │ ~3 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ HASH_GROUP_BY ─────────┴────────────────────────╮  ╭─ HASH_GROUP_BY ────┴───────────────────╮
-                                        │ Groups: #0, #1                                   │  │ Groups: #0, #1                         │
-                                        │ ~3 rows                                          │  │ ~3 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ────────────┴────────────────────────╮  ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: CAST(y AS SMALLINT), f1 > 10        │  │ Projections: CAST(x AS TINYINT),       │
-                                        │ ~7 rows                                          │  │              f1 > 10                   │
-                                        ╰─────────────────────────┬────────────────────────╯  │ ~7 rows                                │
-                                        ╭─ CTE_SCAN ──────────────┴────────────────────────╮  ╰────────────────────┬───────────────────╯
-                                        │ CTE Index: 7                                     │  ╭─ CTE_SCAN ─────────┴───────────────────╮
-                                        │ ~7 rows                                          │  │ CTE Index: 7                           │
-                                        ╰──────────────────────────────────────────────────╯  │ ~7 rows                                │
-                                                                                              ╰────────────────────────────────────────╯
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, y
+  PROJECTION (est=1) Projections: #1, #0
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=3) Groups: #0, #1
+            PROJECTION (est=7) Projections: CAST(y AS SMALLINT), (f1 > 10)
+              CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=3) Groups: #0, #1
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f1 > 10)
+              CTE_SCAN (est=7) CTE Index: 7
 
 
 # P count/sum diffinput distinct difffilter -- an input slot each
 query
-EXPLAIN SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT y) FILTER (WHERE f2 > 10) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT y) FILTER (WHERE f2 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __aggregate_cte_7        │
-│ Table Index: 7                     │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├──────────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ────────────┴────────────────────────╮
-│ Table: mx                          │  │ Projections: #1, #0                              │
-│ Projections: f1, x, f2, y          │  │ ~1 row                                           │
-│ ~7 rows                            │  ╰─────────────────────────┬────────────────────────╯
-╰────────────────────────────────────╯  ╭─ CROSS_PRODUCT ─────────┴────────────────────────╮
-                                        ╰─────────────────────────┬────────────────────────╯
-                                                                  ├────────────────────────────────────────────────╮
-                                        ╭─ UNGROUPED_AGGREGATE ───┴────────────────────────╮  ╭─ UNGROUPED_AGGREGATE ──────────────────╮
-                                        │ Aggregates:                                      │  │ Aggregates:                            │
-                                        │ sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1 │  │ count(#0) FILTER (WHERE #1) Filter: #1 │
-                                        │ ~1 row                                           │  │ ~1 row                                 │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ────────────┴────────────────────────╮  ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: CAST(#0 AS INTEGER), #1             │  │ Projections: CAST(#0 AS INTEGER), #1   │
-                                        │ ~3 rows                                          │  │ ~3 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ HASH_GROUP_BY ─────────┴────────────────────────╮  ╭─ HASH_GROUP_BY ────┴───────────────────╮
-                                        │ Groups: #0, #1                                   │  │ Groups: #0, #1                         │
-                                        │ ~3 rows                                          │  │ ~3 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ────────────┴────────────────────────╮  ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: CAST(y AS SMALLINT), f2 > 10        │  │ Projections: CAST(x AS TINYINT),       │
-                                        │ ~7 rows                                          │  │              f1 > 10                   │
-                                        ╰─────────────────────────┬────────────────────────╯  │ ~7 rows                                │
-                                        ╭─ CTE_SCAN ──────────────┴────────────────────────╮  ╰────────────────────┬───────────────────╯
-                                        │ CTE Index: 7                                     │  ╭─ CTE_SCAN ─────────┴───────────────────╮
-                                        │ ~7 rows                                          │  │ CTE Index: 7                           │
-                                        ╰──────────────────────────────────────────────────╯  │ ~7 rows                                │
-                                                                                              ╰────────────────────────────────────────╯
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, f2, y
+  PROJECTION (est=1) Projections: #1, #0
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=3) Groups: #0, #1
+            PROJECTION (est=7) Projections: CAST(y AS SMALLINT), (f2 > 10)
+              CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=3) Groups: #0, #1
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f1 > 10)
+              CTE_SCAN (est=7) CTE Index: 7
 
 
 # P covar_pop/corr sameinput plain nofilter -- same argument list
 query
-EXPLAIN SELECT covar_pop(x, y) AS a1, corr(x, y) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT covar_pop(x, y) AS a1, corr(x, y) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: covar_pop(#0, #1),  │
-│             corr(#0, #1)        │
-│ ~1 row                          │
-╰────────────────┬────────────────╯
-╭─ PROJECTION ───┴────────────────╮
-│ Projections: CAST(x AS DOUBLE), │
-│              CAST(y AS DOUBLE)  │
-│ ~7 rows                         │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: mx                       │
-│ Projections: x, y               │
-│ ~7 rows                         │
-╰─────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: covar_pop(#0, #1), corr(#0, #1)
+  PROJECTION (est=7) Projections: CAST(x AS DOUBLE), CAST(y AS DOUBLE)
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
 
 
 # P covar_pop/corr sameinput distinct nofilter -- same argument list
 query
-EXPLAIN SELECT covar_pop(DISTINCT x, y) AS a1, corr(DISTINCT x, y) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT covar_pop(DISTINCT x, y) AS a1, corr(DISTINCT x, y) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: covar_pop(#0, #1),  │
-│             corr(#0, #1)        │
-│ ~1 row                          │
-╰────────────────┬────────────────╯
-╭─ HASH_GROUP_BY ┴────────────────╮
-│ Groups: #0, #1                  │
-│ ~3 rows                         │
-╰────────────────┬────────────────╯
-╭─ PROJECTION ───┴────────────────╮
-│ Projections: CAST(x AS DOUBLE), │
-│              CAST(y AS DOUBLE)  │
-│ ~7 rows                         │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: mx                       │
-│ Projections: x, y               │
-│ ~7 rows                         │
-╰─────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: covar_pop(#0, #1), corr(#0, #1)
+  HASH_GROUP_BY (est=3) Groups: #0, #1
+    PROJECTION (est=7) Projections: CAST(x AS DOUBLE), CAST(y AS DOUBLE)
+      IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
 
 
 # P covar_pop/corr diffinput plain nofilter -- swapped arguments are a different list
 query
-EXPLAIN SELECT covar_pop(x, y) AS a1, corr(y, x) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT covar_pop(x, y) AS a1, corr(y, x) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: covar_pop(#0, #1),  │
-│             corr(#1, #0)        │
-│ ~1 row                          │
-╰────────────────┬────────────────╯
-╭─ PROJECTION ───┴────────────────╮
-│ Projections: CAST(x AS DOUBLE), │
-│              CAST(y AS DOUBLE)  │
-│ ~7 rows                         │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: mx                       │
-│ Projections: x, y               │
-│ ~7 rows                         │
-╰─────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: covar_pop(#0, #1), corr(#1, #0)
+  PROJECTION (est=7) Projections: CAST(x AS DOUBLE), CAST(y AS DOUBLE)
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
 
 
 # P covar_pop/corr diffinput distinct nofilter -- swapped arguments are a different list
 query
-EXPLAIN SELECT covar_pop(DISTINCT x, y) AS a1, corr(DISTINCT y, x) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT covar_pop(DISTINCT x, y) AS a1, corr(DISTINCT y, x) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __aggregate_cte_7        │
-│ Table Index: 7                     │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├─────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ CROSS_PRODUCT ┴────────────────╮
-│ Table: mx                          │  ╰────────────────┬────────────────╯
-│ Projections: x, y                  │                   ├────────────────────────────────────╮
-│ ~7 rows                            │  ╭─ UNGROUPED_AGGREGATE ───────────╮  ╭─ UNGROUPED_AGGREGATE ───────────╮
-╰────────────────────────────────────╯  │ Aggregates: covar_pop(#0, #1)   │  │ Aggregates: corr(#0, #1)        │
-                                        │ ~1 row                          │  │ ~1 row                          │
-                                        ╰────────────────┬────────────────╯  ╰────────────────┬────────────────╯
-                                        ╭─ HASH_GROUP_BY ┴────────────────╮  ╭─ HASH_GROUP_BY ┴────────────────╮
-                                        │ Groups: #0, #1                  │  │ Groups: #0, #1                  │
-                                        │ ~3 rows                         │  │ ~3 rows                         │
-                                        ╰────────────────┬────────────────╯  ╰────────────────┬────────────────╯
-                                        ╭─ PROJECTION ───┴────────────────╮  ╭─ PROJECTION ───┴────────────────╮
-                                        │ Projections: CAST(x AS DOUBLE), │  │ Projections: CAST(y AS DOUBLE), │
-                                        │              CAST(y AS DOUBLE)  │  │              CAST(x AS DOUBLE)  │
-                                        │ ~7 rows                         │  │ ~7 rows                         │
-                                        ╰────────────────┬────────────────╯  ╰────────────────┬────────────────╯
-                                        ╭─ CTE_SCAN ─────┴────────────────╮  ╭─ CTE_SCAN ─────┴────────────────╮
-                                        │ CTE Index: 7                    │  │ CTE Index: 7                    │
-                                        │ ~7 rows                         │  │ ~7 rows                         │
-                                        ╰─────────────────────────────────╯  ╰─────────────────────────────────╯
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
+  CROSS_PRODUCT
+    UNGROUPED_AGGREGATE (est=1) Aggregates: covar_pop(#0, #1)
+      HASH_GROUP_BY (est=3) Groups: #0, #1
+        PROJECTION (est=7) Projections: CAST(x AS DOUBLE), CAST(y AS DOUBLE)
+          CTE_SCAN (est=7) CTE Index: 7
+    UNGROUPED_AGGREGATE (est=1) Aggregates: corr(#0, #1)
+      HASH_GROUP_BY (est=3) Groups: #0, #1
+        PROJECTION (est=7) Projections: CAST(y AS DOUBLE), CAST(x AS DOUBLE)
+          CTE_SCAN (est=7) CTE Index: 7
 
 
 # P list/first sameinput plain nofilter noorder -- no order expressions
 query
-EXPLAIN SELECT list(x) AS a1, min(x) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT list(x) AS a1, min(x) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─╮
-│ Aggregates: list(#0), │
-│             min(#0)   │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Table: mx             │
-│ Projections: x        │
-│ ~7 rows               │
-╰───────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0), min(#0)
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: x
 
 
 # P list/first sameinput plain nofilter sameorder -- one input slot; first is rewritten to
 # arg_min_null over a sort key, so each aggregate materialises its own order expression
 query
-EXPLAIN SELECT list(x ORDER BY o1) AS a1, first(x ORDER BY o1) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT list(x ORDER BY o1) AS a1, first(x ORDER BY o1) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────────╮
-│ Aggregates: list(#0, #1),              │
-│             arg_min_null(#0, #2)       │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ PROJECTION ───────┴───────────────────╮
-│ Projections:                           │
-│ x, o1,                                 │
-│ create_sort_key(o1, 'ASC NULLS LAST')  │
-│ ~7 rows                                │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Table: mx                              │
-│ Projections: x, o1                     │
-│ ~7 rows                                │
-╰────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0, #1), arg_min_null(#0, #2)
+  PROJECTION (est=7) Projections: x, o1, create_sort_key(o1, 'ASC NULLS LAST')
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: x, o1
 
 
 # P list/first sameinput plain nofilter difforder -- one input slot, an order slot each
 query
-EXPLAIN SELECT list(x ORDER BY o1) AS a1, list(x ORDER BY o2) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT list(x ORDER BY o1) AS a1, list(x ORDER BY o2) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: list(#0, #1), │
-│             list(#0, #2)  │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Table: mx                 │
-│ Projections: x, o1, o2    │
-│ ~7 rows                   │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0, #1), list(#0, #2)
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: x, o1, o2
 
 
 # P list/first sameinput distinct nofilter noorder -- no order expressions
 query
-EXPLAIN SELECT list(DISTINCT x) AS a1, min(DISTINCT x) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT list(DISTINCT x) AS a1, min(DISTINCT x) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __aggregate_cte_7        │
-│ Table Index: 7                     │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├──────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ CROSS_PRODUCT ─┴────────────────╮
-│ Table: mx                          │  ╰─────────────────┬────────────────╯
-│ Projections: x                     │                    ├───────────────────────────────╮
-│ ~7 rows                            │  ╭─ UNGROUPED_AGGREGATE ────────────╮  ╭─ UNGROUPED_AGGREGATE ─╮
-╰────────────────────────────────────╯  │ Aggregates: list(#0)             │  │ Aggregates: min(#0)   │
-                                        │ ~1 row                           │  │ ~1 row                │
-                                        ╰─────────────────┬────────────────╯  ╰───────────┬───────────╯
-                                        ╭─ PROJECTION ────┴────────────────╮  ╭─ CTE_SCAN ┴───────────╮
-                                        │ Projections: CAST(#0 AS INTEGER) │  │ CTE Index: 7          │
-                                        │ ~3 rows                          │  │ ~7 rows               │
-                                        ╰─────────────────┬────────────────╯  ╰───────────────────────╯
-                                        ╭─ PERFECT_HASH_GROUP_BY ──────────╮
-                                        │ Groups: #0                       │
-                                        │ ~3 rows                          │
-                                        ╰─────────────────┬────────────────╯
-                                        ╭─ PROJECTION ────┴────────────────╮
-                                        │ Projections: CAST(x AS TINYINT)  │
-                                        │ ~7 rows                          │
-                                        ╰─────────────────┬────────────────╯
-                                        ╭─ CTE_SCAN ──────┴────────────────╮
-                                        │ CTE Index: 7                     │
-                                        │ ~7 rows                          │
-                                        ╰──────────────────────────────────╯
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: x
+  CROSS_PRODUCT
+    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+      PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+        PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+          PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+            CTE_SCAN (est=7) CTE Index: 7
+    UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
+      CTE_SCAN (est=7) CTE Index: 7
 
 
 # P list/first sameinput distinct nofilter sameorder -- one input slot; list has its ORDER BY
 # hoisted into an outer list_sort while first becomes arg_min_null over a sort key, so the
 # two aggregates end up with different children and keep their own tables
 query
-EXPLAIN SELECT list(DISTINCT x ORDER BY x) AS a1, first(DISTINCT x ORDER BY x) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT list(DISTINCT x ORDER BY x) AS a1, first(DISTINCT x ORDER BY x) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections:                              │
-│ list_sort(#0, 'ASCENDING', 'NULLS LAST'), │
-│ a2                                        │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ CTE ───────────────┴─────────────────────╮
-│ CTE Name: __aggregate_cte_7               │
-│ Table Index: 7                            │
-│ Execution Mode: PIPELINE_DEPENDENT        │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-                      ├──────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮  ╭─ PROJECTION ────┴────────────────╮
-│ Table: mx                                 │  │ Projections: #0, #1              │
-│ Projections: x                            │  │ ~1 row                           │
-│ ~7 rows                                   │  ╰─────────────────┬────────────────╯
-╰───────────────────────────────────────────╯  ╭─ CROSS_PRODUCT ─┴────────────────╮
-                                               ╰─────────────────┬────────────────╯
-                                                                 ├───────────────────────────────────────╮
-                                               ╭─ UNGROUPED_AGGREGATE ────────────╮  ╭─ CROSS_PRODUCT ───┴───────────────────╮
-                                               │ Aggregates: list(#0)             │  ╰───────────────────┬───────────────────╯
-                                               │ ~1 row                           │                      ├────────────────────────────────────╮
-                                               ╰─────────────────┬────────────────╯  ╭─ UNGROUPED_AGGREGATE ─────────────────╮  ╭─ PROJECTION ┴────────────╮
-                                               ╭─ PROJECTION ────┴────────────────╮  │ Aggregates: arg_min_null(#0, #1)      │  │ Projections: 42          │
-                                               │ Projections: CAST(#0 AS INTEGER) │  │ ~1 row                                │  │ ~1 row                   │
-                                               │ ~3 rows                          │  ╰───────────────────┬───────────────────╯  ╰─────────────┬────────────╯
-                                               ╰─────────────────┬────────────────╯  ╭─ PROJECTION ──────┴───────────────────╮  ╭─ UNGROUPED_AGGREGATE ────╮
-                                               ╭─ PERFECT_HASH_GROUP_BY ──────────╮  │ Projections:                          │  │ Aggregates: count_star() │
-                                               │ Groups: #0                       │  │ #0,                                   │  │ ~1 row                   │
-                                               │ ~3 rows                          │  │ create_sort_key(x, 'ASC NULLS LAST')  │  ╰─────────────┬────────────╯
-                                               ╰─────────────────┬────────────────╯  │ ~3 rows                               │  ╭─ CTE_SCAN ──┴────────────╮
-                                               ╭─ PROJECTION ────┴────────────────╮  ╰───────────────────┬───────────────────╯  │ CTE Index: 7             │
-                                               │ Projections: CAST(x AS TINYINT)  │  ╭─ PROJECTION ──────┴───────────────────╮  │ ~7 rows                  │
-                                               │ ~7 rows                          │  │ Projections: CAST(#0 AS INTEGER)      │  ╰──────────────────────────╯
-                                               ╰─────────────────┬────────────────╯  │ ~3 rows                               │
-                                               ╭─ CTE_SCAN ──────┴────────────────╮  ╰───────────────────┬───────────────────╯
-                                               │ CTE Index: 7                     │  ╭─ PERFECT_HASH_GROUP_BY ───────────────╮
-                                               │ ~7 rows                          │  │ Groups: #0                            │
-                                               ╰──────────────────────────────────╯  │ ~3 rows                               │
-                                                                                     ╰───────────────────┬───────────────────╯
-                                                                                     ╭─ PROJECTION ──────┴───────────────────╮
-                                                                                     │ Projections: CAST(x AS TINYINT)       │
-                                                                                     │ ~7 rows                               │
-                                                                                     ╰───────────────────┬───────────────────╯
-                                                                                     ╭─ CTE_SCAN ────────┴───────────────────╮
-                                                                                     │ CTE Index: 7                          │
-                                                                                     │ ~7 rows                               │
-                                                                                     ╰───────────────────────────────────────╯
+PROJECTION (est=1) Projections: list_sort(#0, 'ASCENDING', 'NULLS LAST'), a2
+  CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: x
+    PROJECTION (est=1) Projections: #0, #1
+      CROSS_PRODUCT
+        UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+          PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+            PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+              PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+                CTE_SCAN (est=7) CTE Index: 7
+        CROSS_PRODUCT
+          UNGROUPED_AGGREGATE (est=1) Aggregates: arg_min_null(#0, #1)
+            PROJECTION (est=3) Projections: #0, create_sort_key(x, 'ASC NULLS LAST')
+              PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+                PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+                  PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+                    CTE_SCAN (est=7) CTE Index: 7
+          PROJECTION (est=1) Projections: 42
+            UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+              CTE_SCAN (est=7) CTE Index: 7
 
 
 # P count/sum sameinput distinct volatile-filter -- volatile filters are never shared, so the aggregates stay apart
 query
-EXPLAIN SELECT count(DISTINCT x) FILTER (WHERE random() < 0.5) AS a1, sum(DISTINCT x) FILTER (WHERE random() < 0.5) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) FILTER (WHERE random() < 0.5) AS a1, sum(DISTINCT x) FILTER (WHERE random() < 0.5) AS a2 FROM mx;
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __aggregate_cte_8        │
-│ Table Index: 8                     │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├──────────────────────────────────────────────╮
-╭─ PROJECTION ─────┴─────────────────╮  ╭─ PROJECTION ────────────┴────────────────────────╮
-│ Projections: #0, random() < 0.5,   │  │ Projections: #1, #0                              │
-│              random() < 0.5        │  │ ~1 row                                           │
-│ ~7 rows                            │  ╰─────────────────────────┬────────────────────────╯
-╰──────────────────┬─────────────────╯  ╭─ CROSS_PRODUCT ─────────┴────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╰─────────────────────────┬────────────────────────╯
-│ Table: mx                          │                            ├────────────────────────────────────────────────╮
-│ Projections: x                     │  ╭─ UNGROUPED_AGGREGATE ───┴────────────────────────╮  ╭─ UNGROUPED_AGGREGATE ──────────────────╮
-│ ~7 rows                            │  │ Aggregates:                                      │  │ Aggregates:                            │
-╰────────────────────────────────────╯  │ sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1 │  │ count(#0) FILTER (WHERE #1) Filter: #1 │
-                                        │ ~1 row                                           │  │ ~1 row                                 │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ────────────┴────────────────────────╮  ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: CAST(#0 AS INTEGER), #1             │  │ Projections: CAST(#0 AS INTEGER), #1   │
-                                        │ ~3 rows                                          │  │ ~3 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ HASH_GROUP_BY ─────────┴────────────────────────╮  ╭─ HASH_GROUP_BY ────┴───────────────────╮
-                                        │ Groups: #0, #1                                   │  │ Groups: #0, #1                         │
-                                        │ ~3 rows                                          │  │ ~3 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ────────────┴────────────────────────╮  ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: CAST(x AS TINYINT), #2              │  │ Projections: CAST(x AS TINYINT), #1    │
-                                        │ ~7 rows                                          │  │ ~7 rows                                │
-                                        ╰─────────────────────────┬────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ CTE_SCAN ──────────────┴────────────────────────╮  ╭─ CTE_SCAN ─────────┴───────────────────╮
-                                        │ CTE Index: 8                                     │  │ CTE Index: 8                           │
-                                        │ ~7 rows                                          │  │ ~7 rows                                │
-                                        ╰──────────────────────────────────────────────────╯  ╰────────────────────────────────────────╯
+CTE (est=1) CTE Name: __aggregate_cte_8; Table Index: 8; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=7) Projections: #0, (random() < 0.5), (random() < 0.5)
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: x
+  PROJECTION (est=1) Projections: #1, #0
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=3) Groups: #0, #1
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT), #2
+              CTE_SCAN (est=7) CTE Index: 8
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
+        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
+          HASH_GROUP_BY (est=3) Groups: #0, #1
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT), #1
+              CTE_SCAN (est=7) CTE Index: 8

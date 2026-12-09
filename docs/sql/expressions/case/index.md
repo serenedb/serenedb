@@ -26,13 +26,17 @@ The `ELSE` clause of the `CASE` expression is optional. If no `ELSE` clause is p
 
 <SqlLogicTest id="sql/expressions/case/index/example_004" />
 
-It is also possible to provide an individual expression after the `CASE` but before the `WHEN`. When this is done, the `CASE` expression is effectively transformed into a `switch` statement.
+It is also possible to provide an individual expression after the `CASE` but before the `WHEN`, which makes the `CASE` expression a `switch` statement: the first `WHEN` value equal to the expression selects the result.
 
 <SqlLogicTest id="sql/expressions/case/index/example_005" />
 
 This is equivalent to:
 
 <SqlLogicTest id="sql/expressions/case/index/example_006" />
+
+Rows are compared as values, so two `NULL` fields are equal and a row containing `NULL` can match:
+
+<SqlLogicTest id="sql/expressions/case/index/example_009" />
 
 ## `SWITCH` Expression
 

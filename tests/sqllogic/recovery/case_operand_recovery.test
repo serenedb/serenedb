@@ -1,0 +1,135 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE case_operand_rows (a int, b int);
+
+
+statement ok
+INSERT INTO case_operand_rows VALUES (1, 1), (2, NULL), (3, 3);
+
+
+statement ok
+CREATE VIEW case_operand_view AS
+SELECT a, CASE ROW(a, b) WHEN ROW(2, NULL::int) THEN 'null' WHEN ROW(3, 3) THEN 'three' ELSE 'other' END AS c
+FROM case_operand_rows;
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/case_operand.db' AS case_operand_duck (TYPE duckdb, STORAGE_VERSION 'v2.0.0');
+
+
+statement ok
+CREATE VIEW case_operand_duck.v AS
+SELECT x, CASE x WHEN 1 THEN 'one' WHEN 2 THEN 'two' ELSE 'other' END AS c, CASE WHEN x > 2 THEN 'big' END AS big
+FROM (VALUES (1), (2), (3)) t(x);
+
+
+statement ok
+CREATE VIEW case_operand_duck.w AS
+SELECT a, CASE ROW(a, b) WHEN ROW(2, NULL::int) THEN 'null' WHEN ROW(3, 3) THEN 'three' ELSE 'other' END AS c
+FROM (VALUES (1, 1), (2, NULL), (3, 3)) t(a, b);
+
+
+statement ok
+CREATE MACRO case_operand_duck.pick(x) AS CASE x WHEN 1 THEN 'one' ELSE 'other' END;
+
+
+statement ok
+CREATE MACRO case_operand_duck.pick_row(p) AS CASE p WHEN ROW(1, NULL::int) THEN 'eq' ELSE 'ne' END;
+
+
+query
+SELECT case_operand_duck.pick_row(ROW(x, NULL::int)) AS r FROM (VALUES (1), (2)) v(x) ORDER BY x;
+----
+r
+eq
+ne
+
+
+statement ok
+CREATE TABLE case_operand_duck.checked (a int CHECK (CASE a WHEN 0 THEN false ELSE true END));
+
+
+statement ok
+DETACH case_operand_duck;
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_restart
+query
+SELECT a, c FROM case_operand_view ORDER BY a;
+----
+a	c
+1	other
+2	null
+3	three
+
+
+connection after_restart
+statement ok
+ATTACH '${__TEST_DIR__}/case_operand.db' AS case_operand_duck (TYPE duckdb);
+
+
+connection after_restart
+query
+SELECT x, c, big FROM case_operand_duck.v ORDER BY x;
+----
+x	c	big
+1	one	NULL
+2	two	NULL
+3	other	big
+
+
+connection after_restart
+query
+SELECT a, c FROM case_operand_duck.w ORDER BY a;
+----
+a	c
+1	other
+2	null
+3	three
+
+
+connection after_restart
+query
+SELECT case_operand_duck.pick(1) AS one, case_operand_duck.pick(2) AS other;
+----
+one	other
+one	other
+
+
+connection after_restart
+query
+SELECT case_operand_duck.pick_row(ROW(x, NULL::int)) AS r FROM (VALUES (1), (2)) v(x) ORDER BY x;
+----
+r
+eq
+ne
+
+
+connection after_restart
+statement ok
+INSERT INTO case_operand_duck.checked VALUES (1);
+
+
+connection after_restart
+statement error (?i)check constraint
+INSERT INTO case_operand_duck.checked VALUES (0);
+
+
+connection after_restart
+statement ok
+DETACH case_operand_duck;

@@ -34,32 +34,15 @@ SELECT i,
 FROM generate_series(16, 30) t(i)
 
 query
-EXPLAIN SELECT id, title FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3
+EXPLAIN (FORMAT compact) SELECT id, title FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: rowid                        │
-│ ~3 rows                           │
-╰─────────────────┬─────────────────╯
-                  ├───────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ───╮
-│ Top: 3                            │  │ Index: tl_idx      │
-│ Order By: id DESC                 │  │ Lookup: search     │
-│ ~3 rows                           │  │ Projections: title │
-╰─────────────────┬─────────────────╯  │ ~3 rows            │
-╭─ IRESEARCH_SCAN ┴─────────────────╮  ╰────────────────────╯
-│ Index: tl_idx                     │
-│ Lookup: search                    │
-│ Index Filter:                     │
-│ ╭─ Term ──────────────╮           │
-│ │ Field: body(string) │           │
-│ │ Value: fox          │           │
-│ ╰─────────────────────╯           │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (id > ?) │
-│ Projections: id, rowid            │
-│ ~6 rows                           │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: id DESC
+    IRESEARCH_SCAN (est=6) Index: tl_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id > ?); Projections: id, rowid
+      Index Filter:
+        Term {Field: body(string); Value: fox}
+  IRESEARCH_SCAN (est=3) Index: tl_idx; Lookup: search; Projections: title
 
 query
 SELECT id, title FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 3
@@ -70,35 +53,14 @@ id	title
 24	title-24-long-enough-to-not-inline
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
 FROM tl_idx ORDER BY docs DESC, term LIMIT 3
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────────────────────────╮
-│ Top: 3                                               │
-│ Order By: docs DESC, term ASC                        │
-│ ~3 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ term,                                                │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~6 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~6 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: tl_idx                                        │
-│ Lookup: search                                       │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~12 rows                                             │
-╰──────────────────────────────────────────────────────╯
+TOP_N (est=3) Top: 3; Order By: docs DESC, term ASC
+  PROJECTION (est=6) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=6) Groups: #0; Aggregates: sum(#1)
+      IRESEARCH_SCAN (est=12) Index: tl_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
@@ -110,40 +72,16 @@ cat	20
 even	15
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
 FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY docs DESC, term LIMIT 3
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────────────────────────╮
-│ Top: 3                                               │
-│ Order By: docs DESC, term ASC                        │
-│ ~3 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Projections:                                         │
-│ term,                                                │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~6 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~6 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: tl_idx                                        │
-│ Lookup: search                                       │
-│ Index Filter:                                        │
-│ ╭─ Term ──────────────╮                              │
-│ │ Field: body(string) │                              │
-│ │ Value: fox          │                              │
-│ ╰─────────────────────╯                              │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~12 rows                                             │
-╰──────────────────────────────────────────────────────╯
+TOP_N (est=3) Top: 3; Order By: docs DESC, term ASC
+  PROJECTION (est=6) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+    HASH_GROUP_BY (est=6) Groups: #0; Aggregates: sum(#1)
+      IRESEARCH_SCAN (est=12) Index: tl_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+        Index Filter:
+          Term {Field: body(string); Value: fox}
 
 query
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
@@ -260,45 +198,25 @@ blue cat odd	1
 red fox odd	1
 
 query
-EXPLAIN SELECT d.id, d.title, t.term
+EXPLAIN (FORMAT compact) SELECT d.id, d.title, t.term
 FROM (SELECT id, title FROM tl_idx WHERE body @@ ts_phrase('fox') ORDER BY id DESC LIMIT 2) d
 CROSS JOIN (SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
             FROM tl_idx ORDER BY docs DESC, term LIMIT 2) t
 ORDER BY d.id, t.term
 ----
 QUERY PLAN
-╭─ ORDER_BY ────────────────────────╮
-│ Order By: id ASC, term ASC        │
-│ ~4 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ CROSS_PRODUCT ─┴─────────────────╮
-╰─────────────────┬─────────────────╯
-                  ├────────────────────────────────────────────────────────────────────────╮
-╭─ LOOKUP_JOIN ───┴─────────────────╮                          ╭─ TOP_N ───────────────────┴──────────────────────────╮
-│ Key: rowid                        │                          │ Top: 2                                               │
-│ ~2 rows                           │                          │ Order By: docs DESC, term ASC                        │
-╰─────────────────┬─────────────────╯                          │ ~2 rows                                              │
-                  ├───────────────────────────────╮            ╰───────────────────────────┬──────────────────────────╯
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ───╮  ╭─ PROJECTION ──────────────┴──────────────────────────╮
-│ Top: 2                            │  │ Index: tl_idx      │  │ Projections:                                         │
-│ Order By: id DESC                 │  │ Lookup: search     │  │ term,                                                │
-│ ~2 rows                           │  │ Projections: title │  │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-╰─────────────────┬─────────────────╯  │ ~2 rows            │  │ ~6 rows                                              │
-╭─ IRESEARCH_SCAN ┴─────────────────╮  ╰────────────────────╯  ╰───────────────────────────┬──────────────────────────╯
-│ Index: tl_idx                     │                          ╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Lookup: search                    │                          │ Groups: #0                                           │
-│ Index Filter:                     │                          │ Aggregates: sum(#1)                                  │
-│ ╭─ Term ──────────────╮           │                          │ ~6 rows                                              │
-│ │ Field: body(string) │           │                          ╰───────────────────────────┬──────────────────────────╯
-│ │ Value: fox          │           │                          ╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ ╰─────────────────────╯           │                          │ Index: tl_idx                                        │
-│ Column Filter:                    │                          │ Lookup: search                                       │
-│ optional: Dynamic Filter (id > ?) │                          │ TsDict: body                                         │
-│ Projections: id, rowid            │                          │ Projections:                                         │
-│ ~6 rows                           │                          │ sdb_inverted_index_term$body,                        │
-╰───────────────────────────────────╯                          │ sdb_inverted_index_term_count$body                   │
-                                                               │ ~12 rows                                             │
-                                                               ╰──────────────────────────────────────────────────────╯
+ORDER_BY (est=4) Order By: id ASC, term ASC
+  CROSS_PRODUCT
+    LOOKUP_JOIN (est=2) Key: rowid
+      TOP_N (est=2) Top: 2; Order By: id DESC
+        IRESEARCH_SCAN (est=6) Index: tl_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id > ?); Projections: id, rowid
+          Index Filter:
+            Term {Field: body(string); Value: fox}
+      IRESEARCH_SCAN (est=2) Index: tl_idx; Lookup: search; Projections: title
+    TOP_N (est=2) Top: 2; Order By: docs DESC, term ASC
+      PROJECTION (est=6) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+        HASH_GROUP_BY (est=6) Groups: #0; Aggregates: sum(#1)
+          IRESEARCH_SCAN (est=12) Index: tl_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
 
 query
 SELECT d.id, d.title, t.term

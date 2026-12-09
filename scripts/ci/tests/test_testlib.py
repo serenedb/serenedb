@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness"),
-                str(ROOT / "tests" / "sqllogic")]
+                str(ROOT / "tests" / "sqllogic"), str(ROOT / "tests" / "pg_regress")]
 
 import ci  # noqa: E402
 import generated  # noqa: E402
@@ -170,6 +170,7 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
 
 @pytest.mark.parametrize("config,args,targets", [
     ("perf", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game"),
+    ("bench", [], "serenedb search-benchmark-game"),
     ("dev", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game "
                 "croaring-tests iresearch-load-tests iresearch-tests re2-tests serenedb-tests "
                 "unittest"),
@@ -229,6 +230,16 @@ def test_shards_balance_cpu_seconds():
     units = [unit("wide", cost=100.0, cpus=4), *(unit(f"narrow:{i}", cost=100.0) for i in range(4))]
     shards = [{u.id for u in cli.shard(units, i, 2)} for i in range(2)]
     assert {"wide"} in shards
+
+
+def test_a_run_makes_its_temporary_directory_only_once_a_unit_needs_one(monkeypatch, tmp_path):
+    monkeypatch.setenv("SDB_TEST_TMP_ROOT", str(tmp_path / "tmp"))
+    ctx = scheduler.Context(root=ROOT, build=None, config=SimpleNamespace(slowdown=1.0), out_dir=tmp_path,
+                            timing=None, jobs=1, mem_gb=1.0, verbose=False, base_env={})
+    assert not (tmp_path / "tmp").exists()
+    first, second = ctx.unit_tmp(), ctx.unit_tmp()
+    assert first.parent == second.parent == ctx.tmp_root and first.is_dir() and second.is_dir()
+    assert ctx.tmp_root.parent == tmp_path / "tmp"
 
 
 def test_a_failure_after_the_run_was_interrupted_is_not_a_failure():
@@ -338,16 +349,16 @@ def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatc
 @pytest.mark.parametrize("postgres,expected", [
     (None, ""), ("changed", "--postgres changed --changed origin/main"), ("all", "--postgres all")])
 def test_select_suites_adds_the_postgres_validation(capsys, postgres, expected):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, everything=True, iresearch=False, re2=False,
-                                         croaring=False, duckdb_suites="", no_duckdb=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
+                                         re2=False, croaring=False, duckdb_suites="", no_duckdb=False,
                                          postgres=postgres))
     assert capsys.readouterr().out.strip() == expected
 
 
 @pytest.mark.parametrize("croaring", [False, True])
 def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, everything=False, iresearch=False, re2=False,
-                                         croaring=croaring, duckdb_suites="", no_duckdb=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+                                         re2=False, croaring=croaring, duckdb_suites="", no_duckdb=False,
                                          postgres=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
 

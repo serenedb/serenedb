@@ -993,17 +993,10 @@ id
 
 
 query
-EXPLAIN SELECT id FROM geo_data_g_idx WHERE geo <-> 'POINT(37.616 55.704)' < 0.01
+EXPLAIN (FORMAT compact) SELECT id FROM geo_data_g_idx WHERE geo <-> 'POINT(37.616 55.704)' < 0.01
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: geo_data_g_idx                              │
-│ Lookup: search                                     │
-│ Projections: id                                    │
-│ Column Filter:                                     │
-│ (geo <-> 'POINT (37.616 55.704)'::GEOMETRY) < 0.01 │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: geo_data_g_idx; Lookup: search; Projections: id; Column Filter: ((geo <-> 'POINT (37.616 55.704)'::GEOMETRY) < 0.01)
 
 
 query error
@@ -1030,44 +1023,21 @@ db error: ERROR: No function matches the given name and argument types '<->(JSON
 # would surface here.
 
 query
-EXPLAIN SELECT id, BM25(places_idx.tableoid) > 0 as has_score FROM places_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(places_idx.tableoid) > 0 as has_score FROM places_idx
 WHERE body @@ 'cafe'
   AND ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}')
 ORDER BY id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ──────────────────────────────────────╮
-│ Order By: id ASC                                │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections: id, has_score                      │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Index: places_idx                               │
-│ Lookup: search                                  │
-│ Index Filter:                                   │
-│ ╭─ And ───────────────╮                         │
-│ ╰──────────┬──────────╯                         │
-│            ├────────────────────────╮           │
-│ ╭─ Terms ──┴──────────╮  ╭─ Geo ────┴─────────╮ │
-│ │ Field: body(string) │  │ Field: geo(string) │ │
-│ │ Values: 'cafe'      │  │ Op: Intersects     │ │
-│ ╰─────────────────────╯  │ Shape: S2Polygon   │ │
-│                          │ Verify: false      │ │
-│                          ╰────────────────────╯ │
-│ Table Filter:                                   │
-│ ╭─ Geo ────────────────╮                        │
-│ │ Field: geo(string)   │                        │
-│ │ Op: Intersects       │                        │
-│ │ Shape: S2Polygon     │                        │
-│ │ Verify: table filter │                        │
-│ ╰──────────────────────╯                        │
-│ Score: bm25(k1=1.2, b=0.75)                     │
-│ Projections: id, sdb_inverted_index_score       │
-│ ~1 row                                          │
-╰─────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, has_score
+    IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Terms {Field: body(string); Values: 'cafe'}
+          Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: false}
+      Table Filter:
+        Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: table filter}
 
 
 # Locks the GEO_DISTANCE printer's range rendering (unbounded lower
@@ -1077,39 +1047,21 @@ QUERY PLAN
 # so the OR shows the term pair only.
 
 query
-EXPLAIN SELECT id FROM places_idx
+EXPLAIN (FORMAT compact) SELECT id FROM places_idx
 WHERE body @@ ('blue'::TSQUERY ^ 1000.0 || 'red')
   AND ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 500.0
 ORDER BY BM25(places_idx.tableoid) DESC, id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────────╮
-│ Order By: #1 DESC, id ASC                                │
-│ ~1 row                                                   │
-╰─────────────────────────────┬────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────┴────────────────────────────╮
-│ Index: places_idx                                        │
-│ Lookup: search                                           │
-│ Index Filter:                                            │
-│ ╭─ And ────────────────────────╮                         │
-│ ╰───────────────┬──────────────╯                         │
-│                 ├────────────────────────────╮           │
-│ ╭─ Or ──────────┴──────────────╮  ╭─ Geo Distance ─────╮ │
-│ ╰───────────────┬──────────────╯  │ Field: geo(string) │ │
-│ ╭─ Terms ───────┴──────────────╮  │ Range: *, <500     │ │
-│ │ Field: body(string)          │  │ Verify: false      │ │
-│ │ Values: 'blue' (1000), 'red' │  ╰────────────────────╯ │
-│ ╰──────────────────────────────╯                         │
-│ Table Filter:                                            │
-│ ╭─ Geo Distance ───────╮                                 │
-│ │ Field: geo(string)   │                                 │
-│ │ Range: *, <500       │                                 │
-│ │ Verify: table filter │                                 │
-│ ╰──────────────────────╯                                 │
-│ Score: bm25(k1=1.2, b=0.75)                              │
-│ Projections: id, sdb_inverted_index_score                │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: #1 DESC, id ASC
+  IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      And
+        Or
+          Terms {Field: body(string); Values: 'blue' (1000), 'red'}
+        Geo Distance {Field: geo(string); Range: *, <500; Verify: false}
+    Table Filter:
+      Geo Distance {Field: geo(string); Range: *, <500; Verify: table filter}
 
 
 # --- GEOMETRY column + source coding ---
@@ -1513,29 +1465,17 @@ id
 4
 
 query
-EXPLAIN SELECT id FROM places_idx
+EXPLAIN (FORMAT compact) SELECT id FROM places_idx
 WHERE (ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}') OR id < 0) AND body @@ 'blue'
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────╮
-│ Index: places_idx                                                       │
-│ Lookup: search                                                          │
-│ Index Filter:                                                           │
-│ ╭─ And ───────────────╮                                                 │
-│ ╰──────────┬──────────╯                                                 │
-│            ├────────────────────────╮                                   │
-│ ╭─ Terms ──┴──────────╮  ╭─ Or ─────┴─────────╮                         │
-│ │ Field: body(string) │  ╰──────────┬─────────╯                         │
-│ │ Values: 'blue'      │             ├───────────────────────╮           │
-│ ╰─────────────────────╯  ╭─ Geo ────┴─────────╮  ╭─ Granular Range ───╮ │
-│                          │ Field: geo(string) │  │ Field: id(numeric) │ │
-│                          │ Op: Intersects     │  │ Range: <0          │ │
-│                          │ Shape: S2Polygon   │  ╰────────────────────╯ │
-│                          │ Verify: inline     │                         │
-│                          ╰────────────────────╯                         │
-│ Projections: id                                                         │
-│ ~1 row                                                                  │
-╰─────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'blue'}
+      Or
+        Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: inline}
+        Granular Range {Field: id(numeric); Range: <0}
 
 query
 SELECT id FROM places_idx

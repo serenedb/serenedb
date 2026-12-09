@@ -596,6 +596,7 @@ def test_rows_without_order_by_compare_sorted(conv, tmp_path, record, header):
     ("SELECT '\\xAA\\xBB'::BLOB", "SELECT from_hex('AABB')::BLOB"),
     ("SELECT blob 'aa\\x80' || BYTEA 'it''s\\x00'", "SELECT from_hex('616180') || from_hex('6974277300')"),
     ("SELECT 'x', 'a\\x41' :: VARBINARY", "SELECT 'x', from_hex('6141') :: VARBINARY"),
+    ("SELECT '\\xE2\\x98'::BINARY", "SELECT from_hex('E298')::BINARY"),
     ("INSERT INTO blobs VALUES ('\\xAA\\xFF')", "INSERT INTO blobs VALUES ('\\xAA\\xFF')"),
     ("SELECT E'\\x41'::BLOB, 'é\\x00'::BLOB", "SELECT E'\\x41'::BLOB, 'é\\x00'::BLOB"),
 ])
@@ -1027,6 +1028,7 @@ def test_a_postgres_test_attaching_the_fixture_database_without_require_env_take
     ("CALL enable_logging(level=debug, storage='memory')", "CALL enable_logging(level='debug', storage='memory')"),
     ("FROM iceberg_scan('x', allow_moved_paths=true)", "FROM iceberg_scan('x', allow_moved_paths=true)"),
     ("SELECT 'a' GLOB (b) FROM t", "SELECT 'a' GLOB (b) FROM t"),
+    ("SELECT * FROM postgres_query(s, 'SELECT 1')", "SELECT * FROM postgres_query('s', 'SELECT 1')"),
     ("USE memory.main", "USE ${__DATABASE__}.public"),
     ("SELECT * FROM iceberg_metadata(memory.main.t1)", "SELECT * FROM iceberg_metadata('${__DATABASE__}.public.t1')"),
 ])

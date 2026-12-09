@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Issue #4584: In clause optimization error

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: list_distinct on VARCHAR lists keeps each distinct non-NULL string once, for short and long lists

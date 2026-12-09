@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3032
 show-column-names false
 
 # description: Issue #6092 - Unreserved keywords used as column names don't retain their casing

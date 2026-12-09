@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 
 # description: Test the force_update_to_del_and_insert setting

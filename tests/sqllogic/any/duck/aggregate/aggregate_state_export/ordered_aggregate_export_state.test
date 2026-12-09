@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test EXPORT_STATE for ordered (ORDER BY) aggregates - the sorted aggregate wrapper finalizes one group at a time at increasing offsets

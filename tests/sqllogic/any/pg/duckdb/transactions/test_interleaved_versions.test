@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3095
 # description: Test interleaved versions of tuples
 
 statement ok

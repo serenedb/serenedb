@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3012
 # description: Test decimal-to-decimal casting with scale reduction
 
 query

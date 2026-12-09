@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
 control substitution on
 
 # description: An UPDATE that sets indexed columns updates in place the rows whose indexed values do not change

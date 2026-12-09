@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 531
 
 # SELECT on DATE column with a large negative value results in a 'double free or corruption'

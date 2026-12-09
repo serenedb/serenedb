@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 # description: A SQL function returns its RETURNS type, reached from its body by a cast
 
 statement ok

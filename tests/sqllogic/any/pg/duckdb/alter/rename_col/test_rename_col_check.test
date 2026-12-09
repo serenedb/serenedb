@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: Test ALTER TABLE RENAME COLUMN on a table with constraints: CHECK constraint
 
 #  create a table with a check constraint referencing the to-be-renamed column

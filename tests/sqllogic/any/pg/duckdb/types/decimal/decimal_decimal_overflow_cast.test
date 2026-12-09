@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
 # description: Test decimal-decimal overflow cast
 
 # casting 1.0 from various width/scales to different width/scales

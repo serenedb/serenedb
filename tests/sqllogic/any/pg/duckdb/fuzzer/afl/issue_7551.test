@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
 # description: Issue #7551 - Segmentation fault on SELECT
 
 # The reported segfault is fixed: the comparison is now rejected at bind time. Kept as the

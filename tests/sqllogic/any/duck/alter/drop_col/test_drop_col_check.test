@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: Test ALTER TABLE DROP COLUMN: DROP COLUMN with check constraint

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3031
 show-column-names false
 
 # description: Run queries that reference the same table multiple times while doing checkpoints

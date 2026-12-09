@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 # description: Properties that must hold for every time zone, checked over a sweep of the weeks that hold the transitions

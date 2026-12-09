@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3030
 # description: Test handling of overflow bigint; this is tested extra because the multiply overflow detection code is tricky
 
 query

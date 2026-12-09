@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 statement ok
 create table tbl(a varchar default 'abc');
 

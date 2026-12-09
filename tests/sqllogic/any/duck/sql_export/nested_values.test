@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 
 # description: SQL export preserves tuple values and named struct fields

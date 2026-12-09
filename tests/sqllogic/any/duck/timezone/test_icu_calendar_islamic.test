@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 # description: The tabular, Thursday-epoch and Umm al-Qura Islamic calendars

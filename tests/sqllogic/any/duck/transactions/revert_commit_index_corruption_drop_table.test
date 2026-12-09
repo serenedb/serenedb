@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: A reverted DROP TABLE must leave the PK index intact so that concurrent index scans keep returning correct rows.

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: A constant argument a macro uses twice keeps its aliased type

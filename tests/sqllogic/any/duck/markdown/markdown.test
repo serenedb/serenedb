@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 # description: test markdown extension

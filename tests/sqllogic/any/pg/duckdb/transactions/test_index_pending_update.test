@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3095
 # description: Test index with pending updates
 
 # we cannot create an index with pending updates

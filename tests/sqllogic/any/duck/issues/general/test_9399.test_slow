@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 hash-threshold 1

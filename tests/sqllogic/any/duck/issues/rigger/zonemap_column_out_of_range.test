@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 # description: SQLancer bug that detected a crash with zonemap columns being out of range

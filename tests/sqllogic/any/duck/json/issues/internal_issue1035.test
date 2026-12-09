@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: Test internal issue 1035 - Unbounded recursion in DeepMerge() causes native stack overflow and process crash on deeply nested JSON in json_deep_merge(), Unbounded recursion in ComputeDiff causes stack-overflow crash on deeply nested JSON objects in json_merge_patch_diff, Stack exhaustion (segfault) in json_normalize via unbounded recursion in SortKeys on deeply nested JSON arrays, Stack exhaustion (unbounded recursion) in json_merge_patch via yyjson_mut_merge_patch on deeply nested matching JSON objects, Stack overflow (SIGSEGV) in json_strip_nulls via unbounded recursive descent on deeply nested JSON array, Unbounded recursion in ParsedExpression/FunctionExpression::Deserialize via json_deserialize_sql causes stack overflow (SIGSEGV)

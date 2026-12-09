@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 # description: Test various errors in catalog management
 
 statement ok

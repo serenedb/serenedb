@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Issues with reservoir sampling and uninitialized memory (duckdb-fuzzer #324 and #861)

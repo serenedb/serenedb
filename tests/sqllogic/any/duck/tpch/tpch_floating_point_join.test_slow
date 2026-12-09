@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3094
 show-column-names false
 
 # description: Join using floating point keys

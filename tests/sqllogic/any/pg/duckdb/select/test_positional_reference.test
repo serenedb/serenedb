@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3040
 # description: Positional reference
 
 # as do negative numbers

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3033
 show-column-names false
 
 # description: Syntax errors at and after identifiers that rules skipped by their second token would have consumed

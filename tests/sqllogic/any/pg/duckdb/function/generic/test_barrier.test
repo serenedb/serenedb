@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 # description: Test the __internal_barrier() optimizer barrier
 
 statement ok

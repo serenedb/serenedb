@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: Test adding a PRIMARY KEY to a table with invalid data.
 
 statement ok

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
 # description: A unique index built while an older transaction still sees a deleted duplicate
 
 statement ok

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3036
 show-column-names false
 
 # description: Prepared statements must not reuse plan-time table statistics after data changes

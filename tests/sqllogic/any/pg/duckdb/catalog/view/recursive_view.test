@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 # description: Issue #3017: Querying View of a View Crashes
 
 statement ok

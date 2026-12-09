@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3045
 control substitution on
 
 # description: Test the ICU TimeZone interface

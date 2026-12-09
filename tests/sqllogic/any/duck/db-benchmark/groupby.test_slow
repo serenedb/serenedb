@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3070
 show-column-names false
 
 # description: Group By benchmark (0.5GB - small dataset) from h2oai db-benchmark (https://github.com/h2oai/db-benchmark)

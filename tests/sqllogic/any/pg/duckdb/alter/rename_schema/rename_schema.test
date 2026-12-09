@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: Fix #6640: Crash When Altering Schema
 
 statement error

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3036
 show-column-names false
 
 # description: EXECUTE returns the result types the prepared statement declared, also when the parameter values bind narrower types

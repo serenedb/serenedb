@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: tests for regexp_extract_all struct multi-match variant

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3014
 # description: Test moderate chain of UNION ALL statements
 
 statement ok

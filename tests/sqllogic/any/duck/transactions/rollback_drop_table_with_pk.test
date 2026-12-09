@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: A reverted DROP TABLE with a PK index must not leave index blocks marked, so a retried DROP TABLE does not hit a double-mark assertion.

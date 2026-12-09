@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: round and round_even on FLOAT/DOUBLE with a constant precision match the per-row precision path

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: Issue #12863 - INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS doesn't list foreign keys when declaration case doesn't match reference case

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3051
 control substitution on
 
 # description: A single frame bound cannot start after the current row

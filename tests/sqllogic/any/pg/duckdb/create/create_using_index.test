@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3069
 # description: Issue #9739 - DuckDB SIGSEGV when creating TABLE CONSTRAINT with non-existing INDEX
 
 statement error

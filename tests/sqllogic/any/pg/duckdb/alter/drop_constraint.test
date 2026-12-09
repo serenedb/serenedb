@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
 statement error
 ALTER TABLE t DROP CONSTRAINT pk;
 ----

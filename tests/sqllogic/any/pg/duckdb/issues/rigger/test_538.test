@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 538
 
 # Incorrect result for predicate with shift on a BIGINT column

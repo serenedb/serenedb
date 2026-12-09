@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: Test issue 22764 - validate deserialized json

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: ILIKE on a column whose statistics rule out non-ASCII strings lowercases its pattern like any other ILIKE

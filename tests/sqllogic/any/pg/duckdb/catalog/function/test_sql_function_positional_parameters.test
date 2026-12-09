@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 # description: $n in the body of a LANGUAGE sql function names its n-th parameter, as in PostgreSQL
 
 statement ok

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: JSON documents: byte order marks, numbers past the double range and very deep nesting

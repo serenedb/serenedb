@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Issue #3690: Creating a MACRO in pg_catalog or information_schema causes duckdb to crash

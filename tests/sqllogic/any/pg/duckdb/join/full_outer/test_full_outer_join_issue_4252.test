@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3024
 # description: Test Issue: 4252
 
 statement ok

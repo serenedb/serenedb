@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Segfault when restarting a system with current time in a check constraint

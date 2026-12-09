@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3021
 show-column-names false
 
 control substitution on

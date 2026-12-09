@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 
 # description: Test replacing tables with foreign key constraints

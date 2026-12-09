@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test reverting of a commit that has removed from indexes

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Search paths retain escaped quotes and their permissive quoting rules

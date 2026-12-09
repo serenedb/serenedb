@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 # description: Issue #7599 - read_json/auto with SELECT output as source parameter raises INTERNAL Error

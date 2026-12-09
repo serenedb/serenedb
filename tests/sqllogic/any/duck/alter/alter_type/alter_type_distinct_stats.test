@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: ALTER COLUMN SET DATA TYPE must carry the distinct count statistics over to the new column

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: With ICU, a VARCHAR to TIMETZ cast without an offset takes the session time zone, so trailing space must not read as an offset

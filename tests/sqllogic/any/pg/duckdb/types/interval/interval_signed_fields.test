@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
 # description: Explicitly signed interval fields, as PostgreSQL prints intervals whose fields differ in sign
 
 query

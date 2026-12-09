@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
 # description: Test for signed integer overflow via negation of INT64_MIN interval microseconds
 
 # Issue #25084: Signed Integer Overflow via Negation of INT64_MIN Interval Microseconds

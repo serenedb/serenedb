@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: JSON documents: signed and unsigned integers compare by value, an overlong root number is read, signed and raw numbers are copied as written

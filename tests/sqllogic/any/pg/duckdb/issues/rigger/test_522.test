@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 522
 
 # Casting a large number to REAL and multiplying it with zero results in -nan

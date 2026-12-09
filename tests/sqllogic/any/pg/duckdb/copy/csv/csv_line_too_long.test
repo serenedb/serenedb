@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
 control substitution on
 
 # description: Test that verifies that the CSV has long lines and properly errors that

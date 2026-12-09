@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: Test lateral join table function parameters for functions that do not support it

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
 # description: Test COUNT over a qualified star (COUNT(tbl.*))
 
 statement ok

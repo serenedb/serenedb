@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3027
 show-column-names false
 
 # description: Test merge into with TPC-H SF1

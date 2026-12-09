@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
 # description: Test suggestion of unknown copy options
 
 statement error

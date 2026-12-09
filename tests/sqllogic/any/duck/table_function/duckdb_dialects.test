@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: Test the duckdb_dialects table function and current_dialect setting

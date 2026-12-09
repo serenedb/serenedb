@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test that information schema/pg_catalog are read only

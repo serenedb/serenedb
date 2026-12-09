@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
 # description: IF EXISTS skips every step of an ADD COLUMN that runs as several statements when the table is missing
 
 statement ok

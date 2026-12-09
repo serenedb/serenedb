@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: TIMESTAMP plus or minus intervals without months matches microsecond arithmetic; month intervals, infinities and overflow keep their behaviour

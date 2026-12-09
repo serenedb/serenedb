@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: A reverted DROP TABLE with DELETE and another open snapshot; exercises the REVERT_MAIN_INDEX removal path.

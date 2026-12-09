@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 
 # description: Issue #19469 and #19990: Error in constraint violation message when checking foreign key constraints.

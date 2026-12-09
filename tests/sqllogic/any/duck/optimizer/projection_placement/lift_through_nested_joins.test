@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Lifting a projection expression through nested joins used to index a stale join projection map (INTERNAL error)

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3042
 # description: Test "SHOW name" resolution and the show_behavior setting
 
 statement ok

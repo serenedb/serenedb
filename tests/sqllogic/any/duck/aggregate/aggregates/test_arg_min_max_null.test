@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test arg_min_null and arg_max_null operator

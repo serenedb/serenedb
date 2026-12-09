@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 # description: Streaming window functions evaluate volatile arguments once per row

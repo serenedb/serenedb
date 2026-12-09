@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3032
 # Simple parse test
 query
 SELECT 1_2

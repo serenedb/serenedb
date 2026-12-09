@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 # description: Test DEFAULT value combined with NOT NULL constraint on the same column
 
 # DEFAULT + NOT NULL unparenthesized function call

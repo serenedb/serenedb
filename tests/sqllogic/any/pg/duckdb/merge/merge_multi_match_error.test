@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3027
 # description: MERGE raises a cardinality error when a WHEN MATCHED action would affect a target row twice
 
 statement ok

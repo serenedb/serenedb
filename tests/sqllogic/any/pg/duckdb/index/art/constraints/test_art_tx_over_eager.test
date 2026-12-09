@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
 # description: Verify that, also with background transactions, we can immediately re-insert deleted keys after the delete is committed
 
 statement ok

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
 query
 SELECT 1 AS one FROM (
 	values

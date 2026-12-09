@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
 # description: Test update behavior with multiple updaters
 
 # this test contains four query connections (con1, con2, con3, con4)

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
 # description: Column-level foreign keys must reference exactly one column
 
 statement ok

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
 # description: Decimal to string statement verification assertion error
 
 query

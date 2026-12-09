@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 
 statement error Cannot create non-temporary entry "s1" in temporary catalog

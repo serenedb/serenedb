@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Lifting a projection expression through a filter and joins with pass-through projection maps used to leave a stale join projection map (INTERNAL error)

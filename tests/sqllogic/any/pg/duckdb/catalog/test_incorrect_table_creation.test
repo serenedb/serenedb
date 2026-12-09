@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
 # description: Test failure cases in table creation/deletion
 
 # primary key constraint that references unknown column

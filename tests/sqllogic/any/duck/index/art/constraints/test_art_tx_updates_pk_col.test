@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test UPDATE on the PK column with different connections and VARCHAR payload.

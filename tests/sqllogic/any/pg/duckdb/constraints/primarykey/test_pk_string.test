@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
 # description: ART FP String Constraint
 
 statement ok

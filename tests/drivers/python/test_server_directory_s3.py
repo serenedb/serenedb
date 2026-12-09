@@ -371,6 +371,7 @@ def test_a_first_start_that_crashed_keeps_the_server_for_its_wal_directory(
             crashed.kill()
         owner = fake.objects[("bucket", f"{prefix}/OWNER")].data
         assert f"{prefix}/snapshot" not in fake.keys("bucket", prefix)
+        assert (tmp_path / "a" / "wal" / "OWNER").read_bytes()[-16:] == owner
 
         other = _Server(url, tmp_path / "b", env)
         try:

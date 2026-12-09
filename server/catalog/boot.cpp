@@ -21,7 +21,7 @@
 #include "catalog/boot.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/strip.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
@@ -79,7 +79,6 @@ constexpr std::string_view kWalDir = "wal";
 constexpr std::string_view kTempDir = "temp";
 constexpr std::string_view kSnapshotFile = "snapshot";
 constexpr std::string_view kBackupsDir = "backups";
-constexpr std::string_view kFirstStart = "first start";
 
 std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
                                         const ServerDirectory& layout) {
@@ -120,8 +119,11 @@ void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
 
 std::string WalOwner(const UniqueId& server_id, const UniqueId& wal_id,
                      bool first_start) {
-  return absl::StrCat(server_id.Bytes(), wal_id.Bytes(),
-                      first_start ? kFirstStart : std::string_view{});
+  auto content = absl::StrCat(server_id.Bytes(), wal_id.Bytes());
+  if (first_start) {
+    absl::StrAppend(&content, wal_id.Bytes());
+  }
+  return content;
 }
 
 UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
@@ -132,7 +134,12 @@ UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
     return wal_id;
   }
   std::string_view content = owner.content;
-  const bool first_start = absl::ConsumeSuffix(&content, kFirstStart);
+  const bool first_start = content.size() == 3 * UniqueId::kBytes &&
+                           content.substr(UniqueId::kBytes, UniqueId::kBytes) ==
+                             content.substr(2 * UniqueId::kBytes);
+  if (first_start) {
+    content.remove_suffix(UniqueId::kBytes);
+  }
   const auto server = UniqueId::FromBytes(content.substr(0, UniqueId::kBytes));
   const auto wal = content.size() == 2 * UniqueId::kBytes
                      ? UniqueId::FromBytes(content.substr(UniqueId::kBytes))

@@ -246,12 +246,14 @@ struct PlainScan final : SegmentScanState {
     if constexpr (O == ColumnOutput::Values) {
       SelectValues(result, result_offset, start, span, rows, count);
     } else if constexpr (O == ColumnOutput::Utf8Length && Leaf::kWalksGroups) {
-      entries.Allocate();
-      entries.leaf->SelectChars(
-        entries,
-        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset,
-        count, [start, &rows](idx_t i) { return start + rows.get_index(i); },
-        static_cast<uint32_t>(start), static_cast<uint32_t>(start + span));
+      auto& values = Scratch(selected, duckdb::LogicalType::VARCHAR);
+      SelectValues(values, 0, start, span, rows, count);
+      const auto* strings = duckdb::FlatVector::GetData<string_t>(values);
+      auto* out =
+        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
+      for (idx_t i = 0; i < count; ++i) {
+        out[i] = Output<ColumnOutput::Utf8Length>::Of(strings[i]);
+      }
     } else if constexpr (IsLength(O)) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
@@ -293,6 +295,7 @@ struct PlainScan final : SegmentScanState {
   EntryFrames<Shape::Plain, Leaf> entries;
   bool ascii;
   OutputArgs args;
+  std::unique_ptr<VectorScratch> selected;
 };
 
 }  // namespace irs::codecs::text

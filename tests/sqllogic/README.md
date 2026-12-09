@@ -13,6 +13,8 @@ scripts/ci/test.py --build-dir build_clangd --suite sqllogic --list
 
 The summary lands in `out/test/summary.txt`, every file's result in `out/test/results.jsonl`, and a failed file's runner log under `out/test/units/`.
 
+The services also hold what the tests from DuckDB's extensions read. MinIO has the buckets `test-bucket` (versioned, with the presigned URLs `S3_SMALL_CSV_PRESIGNED_URL` and `S3_SMALL_PARQUET_PRESIGNED_URL`), `test-bucket-2` and `test-bucket-public` (readable without credentials). Azurite has the containers `testing-private` and `testing-public` (readable without credentials), both holding `tests/resources/duckdb_azure/data`, and `writes`. PostgreSQL has the databases `postgresscanner` (DuckDB's postgres_scanner fixtures) and `postgis`, both in `C.UTF-8`: a test copies one into a database of its own (`CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner`), since files run side by side on one service.
+
 `--server` runs the files against a server you started, for an edit-run loop, and `--override` runs them on one wire engine and rewrites the records whose outcome differs from their expectation, leaving every other line as it is; a record it can't rewrite, such as a statement with a typo, fails the unit:
 
 ```bash

@@ -334,7 +334,8 @@ class Transport : public TransportBase {
 
   void CaptureNetwork() {
     SDB_ASSERT(!_handed_off);
-    ClientAddress();
+    _client = ClientAddress();
+    _client_port = _proxy_client ? _proxy_port : _remote_port;
     if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
       asio_ns::error_code ec;
       if (const auto local = _socket.Lowest().local_endpoint(ec); !ec) {
@@ -352,18 +353,10 @@ class Transport : public TransportBase {
   std::shared_ptr<const sdb::pg::ClientNetwork> Network(
     std::string_view hostname) const {
     auto network = std::make_shared<sdb::pg::ClientNetwork>();
-    if (_proxy_client) {
-      asio_ns::error_code ec;
-      if (const auto address = asio_ns::ip::make_address(*_proxy_client, ec);
-          !ec) {
-        network->address = pg::hba::Canonical(address).to_string();
-        network->hostname = hostname;
-        network->port = _proxy_port;
-      }
-    } else if (_remote) {
-      network->address = _remote->to_string();
+    if (_client) {
+      network->address = _client->to_string();
       network->hostname = hostname;
-      network->port = _remote_port;
+      network->port = _client_port;
     }
     if (_local) {
       network->server_address = _local->to_string();
@@ -486,6 +479,8 @@ class Transport : public TransportBase {
   bool _remote_read = false;
   std::optional<asio_ns::ip::address> _remote;
   uint16_t _remote_port = 0;
+  std::optional<asio_ns::ip::address> _client;
+  uint16_t _client_port = 0;
   std::optional<asio_ns::ip::address> _local;
   uint16_t _local_port = 0;
   pg::SslFacts _tls;

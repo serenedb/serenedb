@@ -191,6 +191,15 @@ struct Scan : EntryScan {
   }
 
   template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE static void Empties(Frames& s, uint32_t first, uint32_t end,
+                                       Visit&& visit) {
+    s.length_reader.ForEach(
+      first, end, [&](duckdb::idx_t e, uint32_t count) IRS_FORCE_INLINE {
+        visit(static_cast<uint32_t>(e), count == 0);
+      });
+  }
+
+  template<typename Frames, typename Visit>
   void ByteLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
     s.ForEachFrame(
       first, end,
@@ -220,21 +229,20 @@ struct Scan : EntryScan {
   void FramePrefixes(Frames& s, uint32_t f, const FrameMeta& m, uint32_t first,
                      uint32_t to, Visit& visit) {
     const uint64_t limit = m.raw_len;
-    auto* out = Reserve(starts, std::min(visit.Bound(), limit) + kMaxToken);
+    auto* out = Reserve(heads, std::min(visit.Bound(), limit) + kMaxToken);
     WalkTokens(
       s, f, m, first, to,
       [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count)
         IRS_FORCE_INLINE {
-          auto decoded = table.DecodePrefix(stream, token, count, out,
-                                            std::min(visit.Want(), limit));
-          const auto need = visit.Value(e, std::string_view{out, decoded.size},
-                                        decoded.whole || decoded.size >= limit);
-          if (need > decoded.size && !decoded.whole && decoded.size < limit) {
-            decoded = table.DecodePrefix(stream, token, count, out,
-                                         std::min(need, limit));
-            visit.Value(e, std::string_view{out, decoded.size},
-                        decoded.whole || decoded.size >= limit);
-          }
+          std::string_view value;
+          bool whole = false;
+          visit.Entry(e, value, whole, limit,
+                      [&](uint64_t want) IRS_FORCE_INLINE {
+                        const auto decoded =
+                          table.DecodePrefix(stream, token, count, out, want);
+                        value = {out, decoded.size};
+                        whole = decoded.whole || decoded.size >= limit;
+                      });
         });
   }
 

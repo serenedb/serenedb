@@ -236,7 +236,7 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                                       const irs::OutputSpec& output) {
   for (auto& c : _cols) {
     if (c.field == field && c.extract_path.empty() &&
-        !(output.output != irs::ColumnOutput::Values && c.nested) &&
+        (output.output == irs::ColumnOutput::Values || !c.nested) &&
         (c.output_slots.empty() || c.output == output)) {
       c.output_slots.push_back(slot);
       c.output = output;

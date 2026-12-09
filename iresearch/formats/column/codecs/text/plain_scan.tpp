@@ -24,6 +24,7 @@
 
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/storage/statistics/string_stats.hpp>
 #include <string_view>
 #include <utility>
 
@@ -82,7 +83,7 @@ struct PlainScan final : SegmentScanState {
   PlainScan(const ColumnSegment& segment, duckdb::BufferHandle handle,
             const OutputSpec& output)
     : entries{segment, std::move(handle)},
-      ascii{Ascii(segment.stats)},
+      ascii{!duckdb::StringStats::CanContainUnicode(segment.stats)},
       args{output.args} {
     entries.Open(segment);
   }
@@ -118,6 +119,16 @@ struct PlainScan final : SegmentScanState {
       static_cast<uint32_t>(start), static_cast<uint32_t>(start + count),
       [out, start](uint32_t e, uint64_t n)
         IRS_FORCE_INLINE { out[e - start] = static_cast<int64_t>(n); });
+  }
+
+  void ScanEmpties(duckdb::Vector& result, idx_t result_offset, idx_t start,
+                   idx_t count) {
+    auto* out =
+      duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
+    entries.Empties(
+      static_cast<uint32_t>(start), static_cast<uint32_t>(start + count),
+      [out, start](uint32_t e, bool empty)
+        IRS_FORCE_INLINE { out[e - start] = !empty; });
   }
 
   template<typename Visit>

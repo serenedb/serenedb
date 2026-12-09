@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <duckdb/common/allocator.hpp>
@@ -101,22 +102,21 @@ struct VectorScratch {
 };
 
 inline duckdb::Vector& Scratch(std::unique_ptr<VectorScratch>& scratch,
-                               const duckdb::LogicalType& type) {
-  if (!scratch || scratch->vector.GetType() != type) {
-    scratch = std::make_unique<VectorScratch>(type);
+                               const duckdb::LogicalType& type,
+                               duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
+  if (!scratch || scratch->vector.GetType() != type ||
+      scratch->cache.GetCapacity().GetIndex() < capacity) {
+    scratch = std::make_unique<VectorScratch>(
+      type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
     return scratch->vector;
   }
   return scratch->Reset();
 }
 
-inline bool Ascii(const duckdb::BaseStatistics& stats) {
-  return !duckdb::StringStats::CanContainUnicode(stats);
-}
-
 template<typename State, typename Emit>
 void EmitAs(const duckdb::BaseStatistics& stats, State& state,
             duckdb::Vector& result, Emit&& emit) {
-  const bool ascii = Ascii(stats);
+  const bool ascii = !duckdb::StringStats::CanContainUnicode(stats);
   Resolve(ForSegment(state.spec.output, ascii), [&]<ColumnOutput O>()
                                                   IRS_FORCE_INLINE {
     if constexpr (IsLength(O)) {
@@ -169,17 +169,17 @@ struct ColumnScanState {
   std::unique_ptr<VectorScratch> values;
 };
 
-class ScopedOutput {
+class [[nodiscard]] ScopedOutput final {
  public:
-  ScopedOutput(ColumnScanState& state, ColumnOutput output) noexcept
-    : _state{state}, _saved{std::exchange(state.spec.output, output)} {}
+  ScopedOutput(ColumnScanState& state, const OutputSpec& output) noexcept
+    : _state{state}, _saved{std::exchange(state.spec, output)} {}
   ScopedOutput(const ScopedOutput&) = delete;
   ScopedOutput& operator=(const ScopedOutput&) = delete;
-  ~ScopedOutput() { _state.spec.output = _saved; }
+  ~ScopedOutput() { _state.spec = _saved; }
 
  private:
   ColumnScanState& _state;
-  ColumnOutput _saved;
+  OutputSpec _saved;
 };
 
 struct ColumnFetchState {

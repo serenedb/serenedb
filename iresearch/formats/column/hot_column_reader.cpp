@@ -457,14 +457,9 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
       std::min<duckdb::idx_t>(count, _chunks[chunk].count - in_chunk);
     const auto& source = _chunks[chunk].data;
     if (IsDerived(output.output)) {
-      Resolve(output.output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-        if constexpr (IsDerived(O)) {
-          WriteOutput<O>(
-            source, take, [in_chunk](duckdb::idx_t i) { return in_chunk + i; },
-            [out_offset](duckdb::idx_t i) { return out_offset + i; }, out,
-            output.args, false);
-        }
-      });
+      WriteDerived(
+        source, take, [in_chunk](duckdb::idx_t i) { return in_chunk + i; },
+        [out_offset](duckdb::idx_t i) { return out_offset + i; }, out, output);
     } else if (share_strings &&
                source.GetType().InternalType() ==
                  duckdb::PhysicalType::VARCHAR &&

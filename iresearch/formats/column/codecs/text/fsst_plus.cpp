@@ -262,6 +262,16 @@ struct Scan : EntryScan {
   }
 
   template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE static void Empties(Frames& s, uint32_t first, uint32_t end,
+                                       Visit&& visit) {
+    PackedReader ids{s.base + s.header.off_lcps, s.header.lcp_width};
+    s.length_reader.ForEach(
+      first, end, [&](duckdb::idx_t e, uint32_t enc) IRS_FORCE_INLINE {
+        visit(static_cast<uint32_t>(e), enc == 0 && ids.At(e) == 0);
+      });
+  }
+
+  template<typename Frames, typename Visit>
   void ByteLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
     s.ForEachFrame(
       first, end,
@@ -305,7 +315,7 @@ struct Scan : EntryScan {
     constexpr auto kNoId = std::numeric_limits<uint32_t>::max();
     const uint64_t limit = m.raw_len;
     auto* out =
-      Reserve(starts, std::min(visit.Bound(), limit) + fsst::kPrefixSlack);
+      Reserve(heads, std::min(visit.Bound(), limit) + fsst::kPrefixSlack);
     uint32_t held = kNoId;
     uint32_t prev = kNoId;
     uint64_t need = 0;
@@ -319,29 +329,20 @@ struct Scan : EntryScan {
                     }
                     std::string_view value = prefix;
                     bool whole = enc == 0;
-                    const auto decode = [&](uint64_t want) IRS_FORCE_INLINE {
-                      if (held != id) {
-                        if (!prefix.empty()) {
-                          std::memcpy(out, prefix.data(), prefix.size());
+                    need = visit.Entry(
+                      e, value, whole, limit, [&](uint64_t want) IRS_FORCE_INLINE {
+                        if (held != id) {
+                          if (!prefix.empty()) {
+                            std::memcpy(out, prefix.data(), prefix.size());
+                          }
+                          held = id;
                         }
-                        held = id;
-                      }
-                      const auto rest = want - prefix.size();
-                      const auto dec = decoder.DecodeHead(
-                        s.Data() + enc_off, enc, out + prefix.size(), rest);
-                      value = {out, prefix.size() + dec};
-                      whole = dec < rest || value.size() >= limit;
-                    };
-                    if (const auto want = std::min(visit.Want(), limit);
-                        !whole && prefix.size() < want) {
-                      decode(want);
-                    }
-                    need = visit.Value(e, value, whole);
-                    if (need > value.size() && !whole) {
-                      decode(std::min(need, limit));
-                      need = visit.Value(e, value, whole);
-                      SDB_ASSERT(need <= value.size() || whole);
-                    }
+                        const auto rest = want - prefix.size();
+                        const auto dec = decoder.DecodeHead(
+                          s.Data() + enc_off, enc, out + prefix.size(), rest);
+                        value = {out, prefix.size() + dec};
+                        whole = dec < rest || value.size() >= limit;
+                      });
                     prev = id;
                   });
   }

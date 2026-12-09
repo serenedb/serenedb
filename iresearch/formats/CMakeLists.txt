@@ -26,6 +26,7 @@ target_sources(
         column/segment_columns.cpp
         column/col_writer.cpp
         column/column_meta.cpp
+        column/column_output.cpp
         column/column_patch.cpp
         column/column_reader.cpp
         column/column_reader_point.cpp

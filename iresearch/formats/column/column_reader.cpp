@@ -40,6 +40,7 @@
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <duckdb/storage/statistics/array_stats.hpp>
 #include <duckdb/storage/statistics/list_stats.hpp>
+#include <duckdb/storage/statistics/string_stats.hpp>
 #include <duckdb/storage/statistics/struct_stats.hpp>
 #include <duckdb/storage/table/column_segment.hpp>
 #include <functional>
@@ -70,7 +71,7 @@ using enum duckdb::CompressionType;
 
 constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::PAGE_SIZE;
 constexpr size_t kBlocksAhead = 32;
-constexpr uint32_t kReadShareBits = 16;
+constexpr uint32_t kPrefixRowBits = 16;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
                    uint64_t size) noexcept {
@@ -350,7 +351,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     }
     return;
   }
-  const auto first_bytes = ReadBytes(*file, block, *s);
+  const auto first_bytes = BytesToRead(*file, block, *s);
   const bool sequential = block != 0 && s->opened_block + 1 == block;
   if (block < s->advised_end || first_bytes == 0) {
     if (first_bytes != first.byte_size) {
@@ -434,7 +435,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   s->advised_end = b;
 }
 
-uint64_t ColumnReader::ReadBytes(const duckdb::InputFile& file, size_t block,
+uint64_t ColumnReader::BytesToRead(const duckdb::InputFile& file, size_t block,
                                  ScanState& s) const noexcept {
   const auto& m = _segments[block];
   const auto& fn = m.codec->decompression;
@@ -444,8 +445,8 @@ uint64_t ColumnReader::ReadBytes(const duckdb::InputFile& file, size_t block,
   }
   const auto bytes =
     fn.prefix_bytes(file.Data() + m.file_offset, m.byte_size, s.reads);
-  s.read_share = static_cast<uint32_t>(
-    std::max<uint64_t>(1, (bytes << kReadShareBits) / m.byte_size));
+  s.prefix_row_bytes = std::max<uint64_t>(
+    1, (bytes << kPrefixRowBits) / std::max<uint64_t>(1, m.tuple_count));
   return bytes;
 }
 
@@ -453,13 +454,13 @@ uint64_t ColumnReader::AheadBytes(size_t block,
                                   const ScanState& s) const noexcept {
   const auto& m = _segments[block];
   const auto& fn = m.codec->decompression;
-  if (s.read_share == 0 || !fn.reads_prefix ||
+  if (s.prefix_row_bytes == 0 || !fn.reads_prefix ||
       !fn.reads_prefix(m.statistics, s.reads)) {
     return m.byte_size;
   }
-  return std::min<uint64_t>(m.byte_size,
-                            ((m.byte_size * s.read_share) >> kReadShareBits) +
-                              duckdb::PageResidency::PAGE_SIZE);
+  return std::min<uint64_t>(
+    m.byte_size, ((m.tuple_count * s.prefix_row_bytes) >> kPrefixRowBits) +
+                   duckdb::PageResidency::PAGE_SIZE);
 }
 
 void SetScanOutput(ColumnReader::ScanState& s, const OutputSpec& output,
@@ -1118,7 +1119,9 @@ duckdb::idx_t ColumnReader::FilterBlock(
   } else {
     ResetAllValid(result, span);
     approved = FilterScanned(s, span, sel, approved, filter_state, result,
-                             within_segment && codecs::Ascii(seg.stats));
+                             within_segment &&
+                               !duckdb::StringStats::CanContainUnicode(
+                                 seg.stats));
   }
   return approved;
 }
@@ -1137,7 +1140,9 @@ duckdb::idx_t ColumnReader::FilterScanned(
                       ? result
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
-      const codecs::ScopedOutput as{s.st, into_result ? output : cmp.output};
+      const codecs::ScopedOutput as{
+        s.st, {.output = into_result ? output : cmp.output,
+               .emptiness = !into_result && cmp.emptiness}};
       ColumnReader::ScanCount(s, lengths, span, 0);
     }
     const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
@@ -1155,7 +1160,7 @@ duckdb::idx_t ColumnReader::FilterScanned(
   return Resolve(output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
     auto& values = codecs::ValuesFor<O>(s.st, _type, result);
     {
-      const codecs::ScopedOutput as{s.st, ColumnOutput::Values};
+      const codecs::ScopedOutput as{s.st, kValuesOutput};
       ColumnReader::ScanCount(s, values, span, 0);
     }
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
@@ -1240,7 +1245,7 @@ class ListColumnReader final : public ColumnReader {
       NewOutputVector(s);
     }
     auto& codes_vec =
-      ResetScratch(List(s).codes, duckdb::LogicalType::UBIGINT, hits);
+      codecs::Scratch(List(s).codes, duckdb::LogicalType::UBIGINT, hits);
     uint64_t pos = GatherCursor(s);
     codecs::ForEachRun(
       sel, 0, hits, codecs::Contiguous,
@@ -1349,7 +1354,7 @@ class ListColumnReader final : public ColumnReader {
     SeekChild(s, 1, from);
     const uint64_t end_count = first + count - from;
     auto& ends_vec =
-      ResetScratch(list.ends, duckdb::LogicalType::UBIGINT, end_count);
+      codecs::Scratch(list.ends, duckdb::LogicalType::UBIGINT, end_count);
     _children[1]->ScanCount(s.child_states[2], ends_vec,
                             static_cast<duckdb::idx_t>(end_count), 0);
     const auto* ends = duckdb::FlatVector::GetData<uint64_t>(ends_vec);
@@ -1375,7 +1380,7 @@ class ListColumnReader final : public ColumnReader {
     for (uint64_t pos = 0; pos < d.ends.size();) {
       const auto take =
         std::min<uint64_t>(d.ends.size() - pos, STANDARD_VECTOR_SIZE);
-      auto& chunk = ResetScratch(scratch, duckdb::LogicalType::UBIGINT);
+      auto& chunk = codecs::Scratch(scratch, duckdb::LogicalType::UBIGINT);
       _children[1]->ScanCount(s.child_states[2], chunk,
                               static_cast<duckdb::idx_t>(take), 0);
       std::copy_n(duckdb::FlatVector::GetData<uint64_t>(chunk), take,
@@ -1576,7 +1581,7 @@ class ListColumnReader final : public ColumnReader {
       return 0;
     }
     auto& codes_vec =
-      ResetScratch(List(s).codes, duckdb::LogicalType::UBIGINT, count);
+      codecs::Scratch(List(s).codes, duckdb::LogicalType::UBIGINT, count);
     const auto scan_count =
       ScanVector(s, codes_vec, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     SDB_ASSERT(scan_count > 0);

@@ -504,27 +504,18 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
       enc_off += enc;
       continue;
     }
-    uint64_t held = std::min(lcp, valid);
-    bool whole = (enc == 0 && held == lcp) || held >= limit;
-    const auto want = std::min(visit.Want(), limit);
-    if (held == lcp && want > lcp && enc != 0) {
-      const auto dec =
-        fsst.DecodeHead(in + enc_off, enc, out + lcp, want - lcp);
-      held = lcp + dec;
-      whole = dec < want - lcp || held >= limit;
-    }
-    need = visit.Value(e, std::string_view{out, held}, whole);
-    if (need > held && !whole) {
-      SDB_ASSERT(held >= lcp);
-      const auto more = std::min(need, limit) - lcp;
-      const auto dec = fsst.DecodeHead(in + enc_off, enc, out + lcp, more);
-      held = lcp + dec;
-      whole = dec < more || held >= limit;
-      need = visit.Value(e, std::string_view{out, held}, whole);
-      SDB_ASSERT(need <= held || whole);
-    }
-    valid = held;
-    prev_len = whole ? held : kUnknown;
+    std::string_view value{out, std::min(lcp, valid)};
+    bool whole = (enc == 0 && value.size() == lcp) || value.size() >= limit;
+    need = visit.Entry(
+      e, value, whole, limit, [&](uint64_t want) IRS_FORCE_INLINE {
+        SDB_ASSERT(value.size() >= lcp);
+        const auto dec =
+          fsst.DecodeHead(in + enc_off, enc, out + lcp, want - lcp);
+        value = {out, lcp + dec};
+        whole = dec < want - lcp || value.size() >= limit;
+      });
+    valid = value.size();
+    prev_len = whole ? value.size() : kUnknown;
     enc_off += enc;
   }
 }
@@ -1039,6 +1030,24 @@ struct Scan {
                        groups.Offset(s.length_reader, s.frames[f], f, g),
                        s.header.data_size, probe,
                        [&](uint32_t, std::string_view v) { return before(v); });
+  }
+
+  template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE static void Empties(Frames& s, uint32_t first, uint32_t end,
+                                       Visit&& visit) {
+    PackedReader lcps{s.base + s.header.off_lcps, s.header.lcp_width};
+    s.ForEachFrame(first, end,
+                   [&](uint32_t, const FrameMeta& m, uint32_t from, uint32_t to)
+                     IRS_FORCE_INLINE {
+                       s.length_reader.ForEach(
+                         from, to,
+                         [&](duckdb::idx_t e, uint32_t enc) IRS_FORCE_INLINE {
+                           visit(static_cast<uint32_t>(e),
+                                 enc == 0 &&
+                                   ((e - m.first_entry) % kChainRestart == 0 ||
+                                    lcps.At(e) == 0));
+                         });
+                     });
   }
 
   template<typename Frames, typename Visit>

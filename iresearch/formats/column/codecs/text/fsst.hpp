@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <duckdb/common/swar.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <memory>
 #include <span>
@@ -157,21 +158,18 @@ struct Fsst8 {
   IRS_FORCE_INLINE static bool Codes(const unsigned char* in, size_t size,
                                      Code&& code, Literal&& literal) noexcept {
     size_t i = 0;
-    while (i + sizeof(uint32_t) <= size) {
-      uint32_t block;
+    while (i + duckdb::SwarWord::SIZE <= size) {
+      uint64_t block;
       std::memcpy(&block, in + i, sizeof(block));
-      const uint32_t escapes =
-        (block & 0x80808080u) &
-        ((((~block) & 0x7F7F7F7Fu) + 0x7F7F7F7Fu) ^ 0x80808080u);
+      const auto escapes = duckdb::SwarWord::ZeroBytes(~block);
       if (escapes == 0) [[likely]] {
-        code(in[i]);
-        code(in[i + 1]);
-        code(in[i + 2]);
-        code(in[i + 3]);
-        i += sizeof(block);
+        for (size_t k = 0; k < duckdb::SwarWord::SIZE; ++k) {
+          code(in[i + k]);
+        }
+        i += duckdb::SwarWord::SIZE;
         continue;
       }
-      const auto stop = i + static_cast<size_t>(std::countr_zero(escapes)) / 8;
+      const auto stop = i + duckdb::SwarWord::FirstFlagged(escapes);
       for (; i < stop; ++i) {
         code(in[i]);
       }

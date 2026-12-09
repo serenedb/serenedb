@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <array>
-#include <core_functions/scalar/string_functions.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/enums/expression_type.hpp>
@@ -35,14 +34,11 @@
 #include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/function/scalar/string_common.hpp>
 #include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <limits>
 #include <optional>
 #include <string_view>
 #include <utility>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -207,69 +203,25 @@ void WriteOutput(const duckdb::Vector& values, duckdb::idx_t count, From from,
 struct OutputSpec {
   ColumnOutput output = ColumnOutput::Invalid;
   OutputArgs args;
+  bool emptiness = false;
 
   bool operator==(const OutputSpec&) const noexcept = default;
 };
 
 inline constexpr OutputSpec kValuesOutput{.output = ColumnOutput::Values};
 
-inline bool ConstantArgument(const duckdb::Expression& expr, int64_t& value) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& constant =
-    expr.Cast<duckdb::BoundConstantExpression>().GetValue();
-  if (constant.IsNull() ||
-      constant.type().id() != duckdb::LogicalTypeId::BIGINT) {
-    return false;
-  }
-  value = constant.GetValue<int64_t>();
-  return true;
+template<typename From, typename To>
+void WriteDerived(const duckdb::Vector& values, duckdb::idx_t count, From from,
+                  To to, duckdb::Vector& out, const OutputSpec& output) {
+  SDB_ASSERT(IsDerived(output.output));
+  Resolve(output.output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+    if constexpr (IsDerived(O)) {
+      WriteOutput<O>(values, count, from, to, out, output.args, false);
+    }
+  });
 }
 
-inline OutputSpec OutputOf(const duckdb::Expression& expr) {
-  if (duckdb::ExpressionFilter::GetByteLengthInput(expr)) {
-    return {.output = ColumnOutput::OctetLength};
-  }
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
-    return {};
-  }
-  const auto& fn = expr.Cast<duckdb::BoundFunctionExpression>();
-  const auto& children = fn.GetChildren();
-  const auto& name = fn.Function().GetName();
-  const auto result = fn.GetReturnType().id();
-  if (children.size() == 1) {
-    if (children[0]->GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR ||
-        result != duckdb::LogicalTypeId::BIGINT ||
-        !duckdb::ExpressionFilter::IsCharacterLength(name)) {
-      return {};
-    }
-    return {.output = ColumnOutput::Utf8Length};
-  }
-  if (result != duckdb::LogicalTypeId::VARCHAR ||
-      !duckdb::ExpressionFilter::IsStringSlice(expr)) {
-    return {};
-  }
-  const bool left = name == duckdb::LeftFun::Name;
-  if (children.size() != (left ? 2 : 3)) {
-    return {};
-  }
-  const auto argument = [&](size_t i) {
-    return children[i]
-      ->Cast<duckdb::BoundConstantExpression>()
-      .GetValue()
-      .GetValue<int64_t>();
-  };
-  const int64_t first = left ? 1 : argument(1);
-  const int64_t count = argument(children.size() - 1);
-  constexpr int64_t kMax = std::numeric_limits<uint32_t>::max();
-  if (first < 1 || first > kMax || count < 0 || first - 1 > kMax - count) {
-    return {};
-  }
-  return {.output = ColumnOutput::Substring,
-          .args = {.skip = static_cast<uint32_t>(first - 1),
-                   .take = static_cast<uint32_t>(count)}};
-}
+OutputSpec OutputOf(const duckdb::Expression& expr);
 
 struct ComparisonAxis
   : Axis<duckdb::ExpressionType::COMPARE_EQUAL,
@@ -319,66 +271,7 @@ struct LengthComparison {
   }
 };
 
-inline LengthComparison LengthComparisonOf(const duckdb::Expression& expr) {
-  const auto* filter = &expr;
-  if (const auto child =
-        duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
-    filter = child.get();
-  }
-  bool empty = false;
-  if (const auto input =
-        duckdb::ExpressionFilter::GetEmptinessInput(*filter, empty)) {
-    if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*input)) {
-      return {};
-    }
-    return {
-      .output = ColumnOutput::OctetLength,
-      .comparison = empty ? duckdb::ExpressionType::COMPARE_EQUAL
-                          : duckdb::ExpressionType::COMPARE_GREATERTHAN,
-      .emptiness = empty,
-    };
-  }
-  if (filter->GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
-    return {};
-  }
-  const auto& fn = filter->Cast<duckdb::BoundFunctionExpression>();
-  auto comparison = fn.GetExpressionType();
-  switch (comparison) {
-    case duckdb::ExpressionType::COMPARE_EQUAL:
-    case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-    case duckdb::ExpressionType::COMPARE_LESSTHAN:
-    case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case duckdb::ExpressionType::COMPARE_GREATERTHAN:
-    case duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      break;
-    default:
-      return {};
-  }
-  if (fn.GetChildren().size() != 2) {
-    return {};
-  }
-  const auto* length_side = fn.GetChildren()[0].get();
-  const auto* constant_side = fn.GetChildren()[1].get();
-  if (length_side->GetExpressionClass() ==
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
-    std::swap(length_side, constant_side);
-    comparison = duckdb::FlipComparisonExpression(comparison);
-  }
-  const auto output = OutputOf(*length_side).output;
-  int64_t constant = 0;
-  if (!IsLength(output) ||
-      !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
-        *length_side->Cast<duckdb::BoundFunctionExpression>()
-           .GetChildren()[0]) ||
-      !ConstantArgument(*constant_side, constant)) {
-    return {};
-  }
-  return {
-    .output = output,
-    .comparison = comparison,
-    .constant = constant,
-  };
-}
+LengthComparison LengthComparisonOf(const duckdb::Expression& expr);
 
 enum class ScanReads : uint8_t {
   Values,

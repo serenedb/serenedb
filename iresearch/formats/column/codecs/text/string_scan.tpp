@@ -33,6 +33,7 @@
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
 #include <duckdb/storage/buffer/buffer_handle.hpp>
+#include <duckdb/storage/statistics/string_stats.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -99,7 +100,16 @@ struct EntryFrames {
       dict_data, duckdb::make_uniq<ImmutablePayloads>());
   }
 
+  template<typename Visit>
+  void Empties(uint32_t first, uint32_t end, Visit&& visit) {
+    LoadFrames();
+    Leaf::Empties(*this, first, end, std::forward<Visit>(visit));
+  }
+
   void LoadFrames() {
+    if (std::exchange(frames_loaded, true)) {
+      return;
+    }
     frames.resize(header.frame_count);
     frame_off.resize(header.frame_count);
     decoded.assign(header.frame_count, 0);
@@ -344,6 +354,7 @@ struct EntryFrames {
   std::vector<uint8_t> decoded;
   size_t decoded_count = 0;
   uint32_t sparse_frame = kNoFrame;
+  bool frames_loaded = false;
   std::optional<Leaf> leaf;
 };
 
@@ -421,17 +432,16 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
 template<typename Scan>
 bool ReadsPrefix(const duckdb::BaseStatistics& stats,
                  ScanReads reads) noexcept {
-  if (reads == ScanReads::Emptiness && Scan::kShape == Shape::Dictionary) {
-    return true;
-  }
-  return Scan::kStoredSizes &&
-         (reads == ScanReads::OctetLengths || reads == ScanReads::Emptiness ||
-          (reads == ScanReads::Utf8Lengths && Ascii(stats)));
+  return reads == ScanReads::Emptiness ||
+         (Scan::kStoredSizes &&
+          (reads == ScanReads::OctetLengths ||
+           (reads == ScanReads::Utf8Lengths &&
+            !duckdb::StringStats::CanContainUnicode(stats))));
 }
 
 template<typename Scan>
 uint64_t PrefixBytes(duckdb::const_data_ptr_t base, uint64_t size,
-                     ScanReads reads) noexcept {
+                     ScanReads) noexcept {
   if (size < kHeaderSize) {
     return size;
   }
@@ -440,13 +450,7 @@ uint64_t PrefixBytes(duckdb::const_data_ptr_t base, uint64_t size,
       h.off_data > size) {
     return size;
   }
-  if constexpr (Scan::kStoredSizes) {
-    return h.off_symtab;
-  } else {
-    return reads == ScanReads::Emptiness && h.sorted != 0
-             ? std::min(size, uint64_t{h.off_data} + kFirstEntryBytes)
-             : size;
-  }
+  return Scan::kStoredSizes ? h.off_symtab : h.off_data;
 }
 
 template<ColumnOutput O>
@@ -460,6 +464,17 @@ void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
   auto& scan = state.scan_state->Cast<Scan>();
   Resolve(ForSegment(state.spec.output, scan.ascii), [&]<ColumnOutput O>()
                                                        IRS_FORCE_INLINE {
+    if constexpr (Scan::kShape == Shape::Plain &&
+                  O == ColumnOutput::OctetLength) {
+      if (state.spec.emptiness) {
+        scan.ScanEmpties(
+          result,
+          scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR ? 0
+                                                                  : result_offset,
+          state.GetPositionInSegment(), scan_count);
+        return;
+      }
+    }
     if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
       scan.template ScanVector<kScanned<O>>(
         result, state.GetPositionInSegment(), scan_count);
@@ -567,7 +582,7 @@ void FetchEntries(const ColumnSegment& segment, ColumnFetchState& state,
       }
       if (!frames.decoded) {
         absl::c_sort(order, [](const EntryAt& l, const EntryAt& r) {
-          return l.entry < r.entry;
+          return l.entry > r.entry;
         });
         return fetch.template SizedLengths<Scan, O>(segment,
                                                     DistinctEntries(order));
@@ -632,7 +647,7 @@ template<typename Scan>
 void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
-  const bool ascii = Ascii(segment.stats);
+  const bool ascii = !duckdb::StringStats::CanContainUnicode(segment.stats);
   Resolve(ForSegment(state.spec.output, ascii), [&]<ColumnOutput O>()
                                                   IRS_FORCE_INLINE {
     if constexpr (O == ColumnOutput::Substring) {

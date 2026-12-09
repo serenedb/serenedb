@@ -257,7 +257,7 @@ struct EntryScan {
   std::vector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
   std::string probe;
-  std::string starts;
+  std::string heads;
 };
 
 duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
@@ -269,6 +269,25 @@ std::string OffsetsKey(const ReadContext::CacheSlot& slot);
 
 duckdb::buffer_ptr<duckdb::DictionaryEntry> CachedEntryArray(
   const ReadContext::CacheSlot& slot, const std::string& key);
+
+struct EntryArraySlot {
+  template<typename Key>
+  bool Probe(const ReadContext::CacheSlot& slot, Key&& key) {
+    if (!array && !std::exchange(probed, true) && Touched(slot)) {
+      array = CachedEntryArray(slot, key());
+    }
+    return static_cast<bool>(array);
+  }
+
+  duckdb::buffer_ptr<duckdb::DictionaryEntry> array;
+  bool probed = false;
+};
+
+inline constexpr uint64_t kSizedEntriesShare = 4;
+
+constexpr bool SizeEveryEntry(uint64_t sized, uint64_t entry_count) noexcept {
+  return sized * kSizedEntriesShare >= entry_count;
+}
 
 bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
 
@@ -321,8 +340,24 @@ class PrefixSlices {
       _bound{ascii ? _end : 4 * _end},
       _keep{std::move(keep)} {}
 
-  uint64_t Want() const noexcept { return _want; }
   uint64_t Bound() const noexcept { return _bound; }
+
+  template<typename Decode>
+  IRS_FORCE_INLINE uint64_t Entry(uint32_t e, std::string_view& value,
+                                  bool& whole, uint64_t limit,
+                                  Decode&& decode) {
+    if (const auto want = std::min(_want, limit);
+        !whole && value.size() < want) {
+      decode(want);
+    }
+    auto need = Value(e, value, whole);
+    if (need > value.size() && !whole) {
+      decode(std::min(need, limit));
+      need = Value(e, value, whole);
+      SDB_ASSERT(need <= value.size() || whole);
+    }
+    return need;
+  }
 
   IRS_FORCE_INLINE uint64_t Value(uint32_t e, std::string_view prefix,
                                   bool whole) {

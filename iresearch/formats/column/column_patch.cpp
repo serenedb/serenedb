@@ -196,13 +196,9 @@ void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
              chunk.values.size(), index, at, length);
     return;
   }
-  Resolve(output.output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-    if constexpr (IsDerived(O)) {
-      WriteOutput<O>(
-        chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
-        [at](duckdb::idx_t i) { return at + i; }, out, output.args, false);
-    }
-  });
+  WriteDerived(
+    chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
+    [at](duckdb::idx_t i) { return at + i; }, out, output);
 }
 
 void ApplyRange(const ColumnPatch& patch, uint64_t first, uint64_t count,
@@ -681,16 +677,15 @@ duckdb::idx_t NullColumnReader::GatherFilter(
   duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
   const duckdb::TableFilter&, duckdb::TableFilterState& filter_state,
   NullCheckKind, duckdb::Vector& scratch) const {
-  SDB_ASSERT(anchor >= s.st.offset_in_column,
-             "GatherFilter requires ascending rows");
+  SDB_ASSERT(anchor >= s.st.offset_in_column);
   s.st.offset_in_column = anchor + span;
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
-  return Resolve(s.st.spec.output, [&]<ColumnOutput O>()
-                                     IRS_FORCE_INLINE -> duckdb::idx_t {
-    auto& values = codecs::ValuesFor<O>(s.st, _type, scratch);
-    duckdb::ConstantVector::SetNull(values, duckdb::count_t{span});
-    return codecs::FilterRows(sel, values, filter_state, span, sel_count);
-  });
+  if (!IsDerived(s.st.spec.output)) {
+    return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
+  }
+  auto& values = codecs::Scratch(s.st.values, _type);
+  duckdb::ConstantVector::SetNull(values, duckdb::count_t{span});
+  return codecs::FilterRows(sel, values, filter_state, span, sel_count);
 }
 
 bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,
@@ -826,7 +821,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
     auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
     {
-      const codecs::ScopedOutput as{s.st, ColumnOutput::Values};
+      const codecs::ScopedOutput as{s.st, kValuesOutput};
       _patch_base->ScanCount(s, values, span, 0);
     }
     if (values.size() < span) {

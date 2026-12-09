@@ -71,7 +71,7 @@ void ScatterRuns(const Kind& self, ColumnReader::ScanState& s, uint64_t anchor,
     [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
         duckdb::idx_t) IRS_FORCE_INLINE {
       const uint64_t target = anchor + first;
-      SDB_ASSERT(target >= pos, "GatherScatter requires ascending rows");
+      SDB_ASSERT(target >= pos);
       if (target > pos) {
         self.Kind::Skip(s, target - pos);
       }

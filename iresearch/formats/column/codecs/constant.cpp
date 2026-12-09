@@ -31,6 +31,7 @@
 #include <duckdb/storage/compression/roaring/roaring.hpp>
 #include <duckdb/storage/statistics/numeric_stats.hpp>
 #include <duckdb/storage/statistics/stats_writer.hpp>
+#include <duckdb/storage/statistics/string_stats.hpp>
 #include <duckdb/storage/table/column_segment.hpp>
 #include <span>
 #include <type_traits>
@@ -151,7 +152,8 @@ void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
                                static_cast<uint32_t>(segment.size)}
                            : T{};
     if constexpr (O == ColumnOutput::Substring) {
-      const auto slice = SliceOf(stored, args, Ascii(segment.stats));
+      const auto slice = SliceOf(
+        stored, args, !duckdb::StringStats::CanContainUnicode(segment.stats));
       write(slice.IsInlined()
               ? slice
               : duckdb::StringVector::AddStringOrBlob(result, slice));

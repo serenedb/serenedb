@@ -2948,8 +2948,6 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     const bool stored =
       codec != COMPRESSION_DICT_FSST && codec != COMPRESSION_FSST;
-    const bool dictionary =
-      codec != COMPRESSION_LZ4 && codec != COMPRESSION_FSST;
     tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
     {
       irs::ColWriter w{Db(), mem.Tracker("seg"), irs::WriteTier::Merge};
@@ -2992,22 +2990,14 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       EXPECT_FALSE(fn.reads_prefix(b.statistics, ScanReads::Values));
       EXPECT_EQ(fn.reads_prefix(b.statistics, ScanReads::OctetLengths), stored);
       EXPECT_EQ(fn.reads_prefix(b.statistics, ScanReads::Utf8Lengths), stored);
-      EXPECT_EQ(fn.reads_prefix(b.statistics, ScanReads::Emptiness),
-                stored || dictionary);
+      EXPECT_TRUE(fn.reads_prefix(b.statistics, ScanReads::Emptiness));
+      const uint64_t prefix = stored ? h.off_symtab : h.off_data;
       if (stored) {
         EXPECT_EQ(fn.prefix_bytes(at, b.byte_size, ScanReads::OctetLengths),
-                  h.off_symtab);
-        EXPECT_EQ(fn.prefix_bytes(at, b.byte_size, ScanReads::Emptiness),
-                  h.off_symtab);
-      } else if (dictionary) {
-        EXPECT_EQ(
-          fn.prefix_bytes(at, b.byte_size, ScanReads::Emptiness),
-          h.sorted != 0
-            ? std::min<uint64_t>(b.byte_size, uint64_t{h.off_data} +
-                                                irs::codecs::kFirstEntryBytes)
-            : b.byte_size);
+                  prefix);
       }
-      const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
+      EXPECT_EQ(fn.prefix_bytes(at, b.byte_size, ScanReads::Emptiness), prefix);
+      const auto first = (b.file_offset + prefix + kPage - 1) / kPage;
       string_pages.push_back(first);
       const auto end = b.file_offset + b.byte_size;
       strings += end > first * kPage ? end - first * kPage : 0;
@@ -3042,6 +3032,35 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         }
       }
     };
+    const auto nonempty = [&] {
+      duckdb::Connection con{Db()};
+      const duckdb::ExpressionFilter filter{
+        duckdb::BoundComparisonExpression::Create(
+          duckdb::ExpressionType::COMPARE_NOTEQUAL,
+          duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+            duckdb::LogicalType::VARCHAR, 0),
+          duckdb::make_uniq<duckdb::BoundConstantExpression>(
+            duckdb::Value{""}))};
+      auto filter_state =
+        duckdb::TableFilterState::Initialize(*con.context, filter);
+      auto state = col.InitScan(r.Ctx());
+      irs::SetScanOutput(state, {.output = ColumnOutput::RowsOnly}, &filter);
+      uint64_t kept = 0;
+      for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+        for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
+          sel.set_index(k, k);
+        }
+        duckdb::Vector scratch{col.Type(), STANDARD_VECTOR_SIZE};
+        kept += col.GatherFilter(state, pos, STANDARD_VECTOR_SIZE, sel,
+                                 STANDARD_VECTOR_SIZE, filter, *filter_state,
+                                 irs::NullCheckKind::None, scratch);
+      }
+      return kept;
+    };
+    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
+    EXPECT_EQ(nonempty(), kRows - (kRows + 12) / 13);
+    EXPECT_LT(resident() * 4, strings);
     if (!stored) {
       continue;
     }

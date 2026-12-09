@@ -28,6 +28,7 @@
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/planner/filter/expression_filter.hpp>
 #include <duckdb/storage/statistics/base_statistics.hpp>
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <limits>
@@ -132,7 +133,7 @@ class ColumnReader {
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
     ScanReads reads = ScanReads::Values;
-    uint32_t read_share = 0;
+    uint64_t prefix_row_bytes = 0;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
@@ -451,8 +452,8 @@ class ColumnReader {
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
-  uint64_t ReadBytes(const duckdb::InputFile& file, size_t block,
-                     ScanState& s) const noexcept;
+  uint64_t BytesToRead(const duckdb::InputFile& file, size_t block,
+                       ScanState& s) const noexcept;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               ScanState* s = nullptr) const;
@@ -518,15 +519,5 @@ class ColumnReader {
 
 void SetScanOutput(ColumnReader::ScanState& s, const OutputSpec& output,
                    const duckdb::ExpressionFilter* filter = nullptr);
-
-inline duckdb::Vector& ResetScratch(
-  std::unique_ptr<codecs::VectorScratch>& slot, const auto& type,
-  duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
-  if (!slot || slot->cache.GetCapacity().GetIndex() < capacity) {
-    slot = std::make_unique<codecs::VectorScratch>(
-      type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
-  }
-  return slot->Reset();
-}
 
 }  // namespace irs

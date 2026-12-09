@@ -22,9 +22,9 @@
 #include <cmath>
 #include <cstring>
 #include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/formats/ivf/build_backend_cpu.hpp>
+#include <iresearch/formats/ivf/build_backend_cuda.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
-#include <iresearch/formats/ivf/device_cpu.hpp>
-#include <iresearch/formats/ivf/device_cuda.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
 #include <random>
 #include <span>
@@ -60,23 +60,24 @@ std::vector<float> Payload(duckdb::MemoryStream& file) {
   return floats;
 }
 
-std::vector<float> EncodeChunks(IvfDevice& device, QuantizerWriter& writer,
+std::vector<float> EncodeChunks(IvfBuildBackend& backend,
+                                QuantizerWriter& writer,
                                 std::span<const float> rows, uint32_t d) {
   constexpr std::array<size_t, 5> kChunks{7, 2048, 1, 900, 44};
   duckdb::MemoryStream file;
   size_t off = 0;
   for (const size_t m : kChunks) {
-    device.Encode(writer, file, rows.data() + off * d, m);
+    backend.EncodePayload(writer, file, rows.data() + off * d, m);
     off += m;
   }
   writer.Finish(file);
   return Payload(file);
 }
 
-class ivf_cuda_device_test : public ::testing::Test {
+class ivf_cuda_build_backend_test : public ::testing::Test {
  protected:
   void SetUp() final {
-    if (!CudaIvfDevice::Available()) {
+    if (!CudaIvfBuildBackend::Available()) {
       GTEST_SKIP() << "no CUDA device";
     }
   }
@@ -84,19 +85,21 @@ class ivf_cuda_device_test : public ::testing::Test {
 
 }  // namespace
 
-TEST_F(ivf_cuda_device_test, assigns_like_the_cpu) {
+TEST_F(ivf_cuda_build_backend_test, assigns_like_the_cpu) {
   constexpr uint32_t d = 64;
   constexpr size_t n = 5000;
   constexpr size_t k = 100;
   const auto rows = MakeRows(d, n, 1);
   const auto centroids = MakeRows(d, k, 2);
-  CpuIvfDevice cpu;
-  CudaIvfDevice cuda{d};
+  CpuIvfBuildBackend cpu;
+  CudaIvfBuildBackend cuda{d};
   std::vector<uint32_t> want;
   std::vector<uint32_t> got;
   for (int round = 0; round < 2; ++round) {
-    cpu.AssignNearest(VectorMetric::InnerProduct, centroids, d, rows, want);
-    cuda.AssignNearest(VectorMetric::InnerProduct, centroids, d, rows, got);
+    cpu.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
+                             want);
+    cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
+                              got);
     ASSERT_EQ(want.size(), n);
     ASSERT_EQ(got.size(), n);
     for (size_t i = 0; i < n; ++i) {
@@ -110,18 +113,18 @@ TEST_F(ivf_cuda_device_test, assigns_like_the_cpu) {
     }
   }
 
-  cuda.AssignNearest(VectorMetric::InnerProduct, std::span{centroids}.first(d),
-                     d, rows, got);
+  cuda.FindNearestCentroids(VectorMetric::InnerProduct,
+                            std::span{centroids}.first(d), d, rows, got);
   EXPECT_EQ(got, std::vector<uint32_t>(n, 0));
 }
 
-TEST_F(ivf_cuda_device_test, trains_like_the_cpu) {
+TEST_F(ivf_cuda_build_backend_test, trains_like_the_cpu) {
   constexpr uint32_t d = 64;
   constexpr size_t n = 4000;
   constexpr uint32_t k = 32;
   const auto rows = MakeRows(d, n, 3);
-  CpuIvfDevice cpu;
-  CudaIvfDevice cuda{d};
+  CpuIvfBuildBackend cpu;
+  CudaIvfBuildBackend cuda{d};
   const auto want = TrainCentroids(cpu, VectorMetric::InnerProduct, rows.data(),
                                    n, k, d, /*seed=*/11, /*niter=*/10,
                                    /*nredo=*/1, ClusteringAlgo::Lloyd);
@@ -135,7 +138,7 @@ TEST_F(ivf_cuda_device_test, trains_like_the_cpu) {
   }
 }
 
-TEST_F(ivf_cuda_device_test, encodes_like_the_cpu) {
+TEST_F(ivf_cuda_build_backend_test, encodes_like_the_cpu) {
   constexpr uint32_t d = 64;
   constexpr size_t n = 3000;
   const auto rows = MakeRows(d, n, 4);
@@ -145,8 +148,8 @@ TEST_F(ivf_cuda_device_test, encodes_like_the_cpu) {
   cpu_writer->Train(rows.data(), n);
   cuda_writer->Train(rows.data(), n);
   ASSERT_NE(cuda_writer->Rotation(), nullptr);
-  CpuIvfDevice cpu;
-  CudaIvfDevice cuda{d};
+  CpuIvfBuildBackend cpu;
+  CudaIvfBuildBackend cuda{d};
   const auto want = EncodeChunks(cpu, *cpu_writer, rows, d);
   const auto got = EncodeChunks(cuda, *cuda_writer, rows, d);
   ASSERT_EQ(want.size(), got.size());
@@ -156,7 +159,7 @@ TEST_F(ivf_cuda_device_test, encodes_like_the_cpu) {
   }
 }
 
-TEST_F(ivf_cuda_device_test, encodes_unrotated_rows_unchanged) {
+TEST_F(ivf_cuda_build_backend_test, encodes_unrotated_rows_unchanged) {
   constexpr uint32_t d = 32;
   constexpr size_t n = 3000;
   const auto rows = MakeRows(d, n, 5);
@@ -166,8 +169,8 @@ TEST_F(ivf_cuda_device_test, encodes_unrotated_rows_unchanged) {
   cpu_writer->Train(rows.data(), n);
   cuda_writer->Train(rows.data(), n);
   ASSERT_EQ(cuda_writer->Rotation(), nullptr);
-  CpuIvfDevice cpu;
-  CudaIvfDevice cuda{d};
+  CpuIvfBuildBackend cpu;
+  CudaIvfBuildBackend cuda{d};
   EXPECT_EQ(EncodeChunks(cpu, *cpu_writer, rows, d),
             EncodeChunks(cuda, *cuda_writer, rows, d));
 }

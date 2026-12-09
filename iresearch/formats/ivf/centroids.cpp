@@ -38,8 +38,8 @@
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
-#include "iresearch/formats/ivf/device_cpu.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -200,15 +200,15 @@ size_t RemoveEmptyCentroids(std::vector<float>& centroids,
   return kept;
 }
 
-auto BuildAndSplit(IvfDevice& device, std::span<float> data, size_t d,
+auto BuildAndSplit(IvfBuildBackend& backend, std::span<float> data, size_t d,
                    std::span<size_t> ids, size_t n_clusters,
                    VectorMetric metric, size_t niter, const float* rotation) {
   auto centroids = TrainCentroids(
-    device, metric, data.data(), data.size() / d,
+    backend, metric, data.data(), data.size() / d,
     static_cast<uint32_t>(n_clusters), static_cast<uint32_t>(d), kTrainSeed,
     static_cast<uint32_t>(niter), static_cast<uint32_t>(kClusterRedos),
     ClusteringAlgo::Auto, rotation);
-  AssignNearestGrouped(device, metric, centroids, d, data, ids);
+  AssignNearestGrouped(backend, metric, centroids, d, data, ids);
   RemoveEmptyCentroids(centroids, ids, d);
   return centroids;
 }
@@ -224,10 +224,10 @@ void ForEachGroup(std::span<const size_t> ids, size_t n_groups, Fn&& fn) {
   }
 }
 
-void Build(IvfDevice& device, std::vector<CentroidsBuilder::Node>& nodes,
+void Build(IvfBuildBackend& backend, std::vector<CentroidsBuilder::Node>& nodes,
            std::span<float> data, size_t d, std::span<size_t> ids,
            const BuildSettings& settings) {
-  CpuIvfDevice leaf_device;
+  CpuIvfBuildBackend leaf_backend;
   std::vector<float> rotation;
   const auto rotation_for = [&](size_t n, size_t k) -> const float* {
     if (!UsesSuperKMeans(settings.metric, n, static_cast<uint32_t>(k),
@@ -260,7 +260,7 @@ void Build(IvfDevice& device, std::vector<CentroidsBuilder::Node>& nodes,
         nodes[entry.parent].children.emplace_back(0);
       } else if (sample_size > 0) {
         auto centroids = TrainCentroids(
-          leaf_device, settings.metric, entry.sample.data(), sample_size,
+          leaf_backend, settings.metric, entry.sample.data(), sample_size,
           /*k=*/1, static_cast<uint32_t>(d), kTrainSeed,
           static_cast<uint32_t>(kLeafClusterIters),
           static_cast<uint32_t>(kClusterRedos), ClusteringAlgo::Auto,
@@ -272,7 +272,7 @@ void Build(IvfDevice& device, std::vector<CentroidsBuilder::Node>& nodes,
       continue;
     }
     const size_t n_clusters = settings.Fanout(sample_size);
-    auto centroids = BuildAndSplit(device, entry.sample, d, entry.ids,
+    auto centroids = BuildAndSplit(backend, entry.sample, d, entry.ids,
                                    n_clusters, settings.metric, settings.niter,
                                    rotation_for(sample_size, n_clusters));
     size_t n_built = centroids.size() / d;
@@ -508,8 +508,9 @@ void CentroidsTree::Search(std::span<const float> query,
   });
 }
 
-void CentroidsBuilder::BuildTree(IvfDevice& device, std::vector<float> sample,
-                                 size_t leaf_size, size_t max_fanout) {
+void CentroidsBuilder::BuildTree(IvfBuildBackend& backend,
+                                 std::vector<float> sample, size_t leaf_size,
+                                 size_t max_fanout) {
   BuildSettings settings{
     .posting_size = std::max<size_t>(1, leaf_size),
     .max_fanout = max_fanout,
@@ -521,7 +522,7 @@ void CentroidsBuilder::BuildTree(IvfDevice& device, std::vector<float> sample,
   if (_metric == VectorMetric::Cosine) {
     NormalizeRows(sample.data(), n, _d);
   }
-  Build(device, _nodes, sample, _d, ids, settings);
+  Build(backend, _nodes, sample, _d, ids, settings);
   _row_bases.resize(_nodes.size());
   for (size_t j = 0; j < _nodes.size(); ++j) {
     _row_bases[j] = _n_rows;
@@ -530,17 +531,17 @@ void CentroidsBuilder::BuildTree(IvfDevice& device, std::vector<float> sample,
 }
 
 CentroidsBuilder CentroidsBuilder::BuildFromSample(
-  IvfDevice& device, std::vector<float> sample, uint32_t d, VectorMetric metric,
-  size_t leaf_size, size_t max_fanout) {
+  IvfBuildBackend& backend, std::vector<float> sample, uint32_t d,
+  VectorMetric metric, size_t leaf_size, size_t max_fanout) {
   CentroidsBuilder builder;
   builder._metric = metric;
   builder._d = d;
-  builder.BuildTree(device, std::move(sample), leaf_size,
+  builder.BuildTree(backend, std::move(sample), leaf_size,
                     max_fanout != 0 ? max_fanout : kMaxFanout);
   return builder;
 }
 
-CentroidsBuilder CentroidsBuilder::Create(IvfDevice& device,
+CentroidsBuilder CentroidsBuilder::Create(IvfBuildBackend& backend,
                                           const ColumnReader& vector_column,
                                           ReadContext& ctx, size_t rows,
                                           VectorMetric metric, uint32_t d,
@@ -562,15 +563,15 @@ CentroidsBuilder CentroidsBuilder::Create(IvfDevice& device,
           1, static_cast<size_t>(static_cast<double>(sample_size) / rows * t));
   auto sample =
     GatherTrainingSample(vector_column, rows, d, ctx, sample_size, kTrainSeed);
-  return BuildFromSample(device, std::move(sample), d, metric, tau,
+  return BuildFromSample(backend, std::move(sample), d, metric, tau,
                          params.max_fanout);
 }
 
 CentroidsBuilder CentroidsBuilder::CreateFromSample(
-  IvfDevice& device, std::vector<float> sample, uint32_t d, VectorMetric metric,
-  const CentroidsBuildParams& params) {
+  IvfBuildBackend& backend, std::vector<float> sample, uint32_t d,
+  VectorMetric metric, const CentroidsBuildParams& params) {
   SDB_ASSERT(params.posting_size > 0);
-  return BuildFromSample(device, std::move(sample), d, metric,
+  return BuildFromSample(backend, std::move(sample), d, metric,
                          params.posting_size, params.max_fanout);
 }
 
@@ -646,7 +647,7 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
 }
 
 AssignedCentroids CentroidsBuilder::AssignCentroids(
-  IvfDevice& root_device, std::span<float> data, size_t d,
+  IvfBuildBackend& root_backend, std::span<float> data, size_t d,
   std::span<std::span<const float>> centroids_out) const {
   const size_t n = data.size() / d;
   AssignedCentroids result;
@@ -661,14 +662,14 @@ AssignedCentroids CentroidsBuilder::AssignCentroids(
     size_t start;
     size_t count;
   };
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   std::vector<Range> pending{{.node = 0, .start = 0, .count = n}};
   while (!pending.empty()) {
     const auto [node_index, start, count] = pending.back();
     pending.pop_back();
     const auto& node = _nodes[node_index];
     const auto ids = std::span{result.ids}.subspan(start, count);
-    AssignNearestGrouped(node_index == 0 ? root_device : cpu, _metric,
+    AssignNearestGrouped(node_index == 0 ? root_backend : cpu, _metric,
                          node.centroids, d, data.subspan(start * d, count * d),
                          ids, std::span{result.perm}.subspan(start, count),
                          centroids_out.empty()

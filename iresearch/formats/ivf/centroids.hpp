@@ -31,7 +31,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/ivf/device.hpp"
+#include "iresearch/formats/ivf/build_backend.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/lazy.hpp"
@@ -196,32 +196,32 @@ class CentroidsBuilder {
 
   CentroidsBuilder() = default;
 
-  static CentroidsBuilder Create(IvfDevice& device,
+  static CentroidsBuilder Create(IvfBuildBackend& backend,
                                  const ColumnReader& vector_column,
                                  ReadContext& ctx, size_t rows,
                                  VectorMetric metric, uint32_t d,
                                  const CentroidsBuildParams& params = {});
 
   static CentroidsBuilder CreateFromSample(
-    IvfDevice& device, std::vector<float> sample, uint32_t d,
+    IvfBuildBackend& backend, std::vector<float> sample, uint32_t d,
     VectorMetric metric, const CentroidsBuildParams& params = {});
 
   IvfMeta Serialize(duckdb::WriteStream& out) const;
 
   AssignedCentroids AssignCentroids(
-    IvfDevice& root_device, std::span<float> data, size_t d,
+    IvfBuildBackend& root_backend, std::span<float> data, size_t d,
     std::span<std::span<const float>> centroids_out = {}) const;
 
   size_t NumClusters() const noexcept { return _nodes.empty() ? 1 : _n_rows; }
 
  private:
-  static CentroidsBuilder BuildFromSample(IvfDevice& device,
+  static CentroidsBuilder BuildFromSample(IvfBuildBackend& backend,
                                           std::vector<float> sample, uint32_t d,
                                           VectorMetric metric, size_t leaf_size,
                                           size_t max_fanout);
 
-  void BuildTree(IvfDevice& device, std::vector<float> sample, size_t leaf_size,
-                 size_t max_fanout);
+  void BuildTree(IvfBuildBackend& backend, std::vector<float> sample,
+                 size_t leaf_size, size_t max_fanout);
 
   std::vector<Node> _nodes;
   std::vector<size_t> _row_bases;

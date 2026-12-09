@@ -399,8 +399,8 @@ struct FetchFrames {
   }
 
   template<ColumnOutput O>
-  uint64_t Length(const ColumnSegment& segment, data_ptr_t base,
-                  uint32_t entry, bool batched) {
+  uint64_t Length(const ColumnSegment& segment, data_ptr_t base, uint32_t entry,
+                  bool batched) {
     Locate(base, entry);
     if constexpr (O == ColumnOutput::OctetLength) {
       return leaf.ByteLength(segment, header, base, lengths, frame_index, frame,
@@ -462,27 +462,27 @@ void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
                 duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  Resolve(ForSegment(state.spec.output, scan.ascii), [&]<ColumnOutput O>()
-                                                       IRS_FORCE_INLINE {
-    if constexpr (Scan::kShape == Shape::Plain &&
-                  O == ColumnOutput::OctetLength) {
-      if (state.spec.emptiness) {
-        scan.ScanEmpties(
-          result,
-          scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR ? 0
-                                                                  : result_offset,
-          state.GetPositionInSegment(), scan_count);
-        return;
-      }
-    }
-    if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-      scan.template ScanVector<kScanned<O>>(
-        result, state.GetPositionInSegment(), scan_count);
+  if constexpr (Scan::kShape == Shape::Plain) {
+    if (state.spec.emptiness &&
+        state.spec.output == ColumnOutput::OctetLength) {
+      scan.ScanEmpties(
+        result,
+        scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR ? 0
+                                                                : result_offset,
+        state.GetPositionInSegment(), scan_count);
       return;
     }
-    scan.template ScanFlat<kScanned<O>>(
-      result, result_offset, state.GetPositionInSegment(), scan_count);
-  });
+  }
+  Resolve(ForSegment(state.spec.output, scan.ascii),
+          [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+            if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
+              scan.template ScanVector<kScanned<O>>(
+                result, state.GetPositionInSegment(), scan_count);
+              return;
+            }
+            scan.template ScanFlat<kScanned<O>>(
+              result, result_offset, state.GetPositionInSegment(), scan_count);
+          });
 }
 
 template<typename Scan>
@@ -491,12 +491,12 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
-  Resolve(ForSegment(state.spec.output, scan.ascii), [&]<ColumnOutput O>()
-                                                       IRS_FORCE_INLINE {
-    scan.template Select<kScanned<O>>(result, result_offset,
-                                      state.GetPositionInSegment(),
-                                      vector_count, sel, sel_count, scan_type);
-  });
+  Resolve(ForSegment(state.spec.output, scan.ascii),
+          [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+            scan.template Select<kScanned<O>>(
+              result, result_offset, state.GetPositionInSegment(), vector_count,
+              sel, sel_count, scan_type);
+          });
 }
 
 template<typename Scan>
@@ -505,11 +505,12 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             idx_t& sel_count, const duckdb::TableFilter& filter,
             duckdb::TableFilterState& filter_state) {
   auto& scan = state.scan_state->Cast<Scan>();
-  Resolve(ForSegment(state.spec.output, scan.ascii), [&]<ColumnOutput O>()
-                                                       IRS_FORCE_INLINE {
-    scan.template Filter<O>(result, state.GetPositionInSegment(), vector_count,
-                            sel, sel_count, filter, filter_state);
-  });
+  Resolve(ForSegment(state.spec.output, scan.ascii),
+          [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+            scan.template Filter<O>(result, state.GetPositionInSegment(),
+                                    vector_count, sel, sel_count, filter,
+                                    filter_state);
+          });
 }
 
 template<typename Scan>
@@ -599,9 +600,13 @@ void FetchEntries(const ColumnSegment& segment, ColumnFetchState& state,
         return;
       }
     }
-    if (const auto* lengths = sized({&one, 1})) {
-      out[one.at] = lengths[one.entry];
-    } else if (frames.decoded || whole()) {
+    if constexpr (kSizesEntries) {
+      if (const auto* lengths = sized({&one, 1})) {
+        out[one.at] = lengths[one.entry];
+        return;
+      }
+    }
+    if (frames.decoded || whole()) {
       decoded({&one, 1});
     } else {
       emit(one.entry, one.at, false);
@@ -611,11 +616,13 @@ void FetchEntries(const ColumnSegment& segment, ColumnFetchState& state,
   }
   fetch.Read(base, rows, count, result, result_sel, result_offset);
   auto& order = frames.order;
-  if (const auto* lengths = sized(order)) {
-    for (const auto& one : order) {
-      out[one.at] = lengths[one.entry];
+  if constexpr (kSizesEntries) {
+    if (const auto* lengths = sized(order)) {
+      for (const auto& one : order) {
+        out[one.at] = lengths[one.entry];
+      }
+      return;
     }
-    return;
   }
   const bool batched = order.size() > 1;
   if constexpr (kWhole) {
@@ -648,22 +655,22 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
   const bool ascii = !duckdb::StringStats::CanContainUnicode(segment.stats);
-  Resolve(ForSegment(state.spec.output, ascii), [&]<ColumnOutput O>()
-                                                  IRS_FORCE_INLINE {
-    if constexpr (O == ColumnOutput::Substring) {
-      auto& values = Scratch(state.values, segment.type);
-      FetchEntries<Scan, ColumnOutput::Values>(segment, state, rows, count,
-                                               values, result_sel,
-                                               result_offset);
-      const auto at = [&](idx_t i) {
-        return result_offset + result_sel.get_index(i);
-      };
-      WriteSlices(values, count, at, at, result, state.spec.args, ascii);
-    } else {
-      FetchEntries<Scan, kScanned<O>>(segment, state, rows, count, result,
-                                      result_sel, result_offset);
-    }
-  });
+  Resolve(ForSegment(state.spec.output, ascii),
+          [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+            if constexpr (O == ColumnOutput::Substring) {
+              auto& values = Scratch(state.values, segment.type);
+              FetchEntries<Scan, ColumnOutput::Values>(
+                segment, state, rows, count, values, result_sel, result_offset);
+              const auto at = [&](idx_t i) {
+                return result_offset + result_sel.get_index(i);
+              };
+              WriteSlices(values, count, at, at, result, state.spec.args,
+                          ascii);
+            } else {
+              FetchEntries<Scan, kScanned<O>>(
+                segment, state, rows, count, result, result_sel, result_offset);
+            }
+          });
 }
 
 template<typename Scan>

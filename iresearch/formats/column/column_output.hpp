@@ -165,9 +165,8 @@ void WriteLengths(const duckdb::Vector& values, duckdb::idx_t count, From from,
                   To to, duckdb::Vector& out) {
   static_assert(IsLength(O));
   WriteMapped<int64_t>(values, count, from, to, out,
-                       [](duckdb::string_t value) IRS_FORCE_INLINE {
-                         return Output<O>::Of(value);
-                       });
+                       [](duckdb::string_t value)
+                         IRS_FORCE_INLINE { return Output<O>::Of(value); });
 }
 
 IRS_FORCE_INLINE inline duckdb::string_t SliceOf(duckdb::string_t value,

@@ -139,8 +139,7 @@ struct DictionaryFetch final : SegmentScanState {
   }
 
   template<typename Scan, ColumnOutput O>
-  const int64_t* SizedLengths(const ColumnSegment& segment,
-                              uint64_t distinct) {
+  const int64_t* SizedLengths(const ColumnSegment& segment, uint64_t distinct) {
     sized += distinct;
     if (!SizeEveryEntry(sized, frames.header.entry_count)) {
       return nullptr;
@@ -596,7 +595,8 @@ struct DictionaryScan final : SegmentScanState {
     if (slot.Probe(cache_slot, key)) {
       return slot.array;
     }
-    slot.array = duckdb::DictionaryVector::CreateReusableDictionary(type, count);
+    slot.array =
+      duckdb::DictionaryVector::CreateReusableDictionary(type, count);
     bytes += fill(slot.array->data);
     if (SecondTouch(cache_slot) && HasRoom(cache_slot, bytes)) {
       cache_slot.cache->Put(
@@ -609,9 +609,8 @@ struct DictionaryScan final : SegmentScanState {
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& EntryLengths(bool walk) {
     const uint32_t n = entries.header.entry_count;
     return CachedArray(
-      entry_lengths[LengthSlot<O>()],
-      [&] { return LengthsKey(cache_slot, O); }, duckdb::LogicalType::BIGINT, n,
-      uint64_t{n} * (sizeof(int64_t) + 1),
+      entry_lengths[LengthSlot<O>()], [&] { return LengthsKey(cache_slot, O); },
+      duckdb::LogicalType::BIGINT, n, uint64_t{n} * (sizeof(int64_t) + 1),
       [&](duckdb::Vector& data) -> uint64_t {
         FillLengths<O>({duckdb::FlatVector::GetDataMutable<int64_t>(data), n},
                        walk);
@@ -672,9 +671,9 @@ struct DictionaryScan final : SegmentScanState {
 
   template<ColumnOutput O>
   bool LengthsHeld() {
-    return entry_lengths[LengthSlot<O>()].Probe(
-             cache_slot, [&] { return LengthsKey(cache_slot, O); }) ||
-           (O == ColumnOutput::OctetLength && full);
+    return entry_lengths[LengthSlot<O>()].Probe(cache_slot, [&] {
+      return LengthsKey(cache_slot, O);
+    }) || (O == ColumnOutput::OctetLength && full);
   }
 
   template<ColumnOutput O>
@@ -684,7 +683,8 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   bool SlicesReady() {
-    return slices.Probe(cache_slot, [&] { return SlicesKey(cache_slot, args); });
+    return slices.Probe(cache_slot,
+                        [&] { return SlicesKey(cache_slot, args); });
   }
 
   const uint32_t* EntryOffsets() {
@@ -762,25 +762,25 @@ struct DictionaryScan final : SegmentScanState {
       ResolveEmptiness(*cmp.emptiness);
       return true;
     }
-    return irs::Resolve(ForSegment(cmp.output, ascii), [&]<ColumnOutput O>()
-                                                         IRS_FORCE_INLINE {
-      if constexpr (IsLength(O)) {
-        const uint32_t n = entries.header.entry_count;
-        if (!every_entry && !LengthsReady<O>()) {
+    return irs::Resolve(
+      ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+        if constexpr (IsLength(O)) {
+          const uint32_t n = entries.header.entry_count;
+          if (!every_entry && !LengthsReady<O>()) {
+            return false;
+          }
+          const auto* lengths =
+            duckdb::FlatVector::GetData<int64_t>(EntryLengths<O>(walk)->data);
+          cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
+            verdicts.AcceptWhere(
+              n, nullable ? kFirstEntry : kNullEntry,
+              [&](uint32_t e) IRS_FORCE_INLINE { return pass(lengths[e]); });
+          });
+          return true;
+        } else {
           return false;
         }
-        const auto* lengths =
-          duckdb::FlatVector::GetData<int64_t>(EntryLengths<O>(walk)->data);
-        cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
-          verdicts.AcceptWhere(n, nullable ? kFirstEntry : kNullEntry,
-                               [&](uint32_t e)
-                                 IRS_FORCE_INLINE { return pass(lengths[e]); });
-        });
-        return true;
-      } else {
-        return false;
-      }
-    });
+      });
   }
 
   void ResolveEmptiness(bool empty) {
@@ -1100,9 +1100,8 @@ struct DictionaryScan final : SegmentScanState {
   template<ColumnOutput O>
   uint64_t EntryLength(uint32_t e) {
     uint64_t length = 0;
-    const auto keep = [&](uint32_t, uint64_t n) IRS_FORCE_INLINE {
-      length = n;
-    };
+    const auto keep = [&](uint32_t, uint64_t n)
+                        IRS_FORCE_INLINE { length = n; };
     if constexpr (O == ColumnOutput::OctetLength) {
       entries.leaf->ByteLengths(entries, e, e + 1, keep);
     } else {
@@ -1125,8 +1124,9 @@ struct DictionaryScan final : SegmentScanState {
     IRS_FORCE_INLINE int64_t operator()(uint32_t code) const {
       auto& slot = slots[code % kSizeSlots];
       if (slot.entry != code) {
-        slot = {.entry = code,
-                .size = static_cast<uint32_t>(s->template EntryLength<O>(code))};
+        slot = {
+          .entry = code,
+          .size = static_cast<uint32_t>(s->template EntryLength<O>(code))};
         ++s->sized_entries[LengthSlot<O>()];
       }
       return slot.size;
@@ -1155,17 +1155,14 @@ struct DictionaryScan final : SegmentScanState {
 
   template<ColumnOutput O>
   struct AsLengths {
-    static bool Ready(DictionaryScan& s) {
-      return s.template LengthsHeld<O>();
-    }
+    static bool Ready(DictionaryScan& s) { return s.template LengthsHeld<O>(); }
     static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
       DictionaryScan& s) {
       return s.template EntryLengths<O>(true);
     }
     static bool Sized(const DictionaryScan& s) noexcept {
-      return !s.full &&
-             (O == ColumnOutput::OctetLength ||
-              (!Leaf::kStoredSizes && !Leaf::kWalksGroups));
+      return !s.full && (O == ColumnOutput::OctetLength ||
+                         (!Leaf::kStoredSizes && !Leaf::kWalksGroups));
     }
     template<typename Entry>
     static void Prepare(DictionaryScan& s, idx_t count, idx_t span,

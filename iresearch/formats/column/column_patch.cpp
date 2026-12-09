@@ -816,21 +816,21 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   const auto cur = _patch_base->GatherCursor(s);
   SDB_ASSERT(anchor >= cur, "GatherFilter requires ascending rows");
   _patch_base->Skip(s, anchor - cur);
-  return Resolve(s.st.spec.output, [&]<ColumnOutput O>()
-                                     IRS_FORCE_INLINE -> duckdb::idx_t {
-    scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
-    auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
-    {
-      const codecs::ScopedOutput as{s.st, kValuesOutput};
-      _patch_base->ScanCount(s, values, span, 0);
-    }
-    if (values.size() < span) {
-      duckdb::FlatVector::SetSize(values, span);
-    }
-    ApplyRange(*_patch, anchor, span, values, 0, kValuesOutput);
-    return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
-                                   scratch, s.st.spec.args, false);
-  });
+  return Resolve(
+    s.st.spec.output, [&]<ColumnOutput O>() IRS_FORCE_INLINE -> duckdb::idx_t {
+      scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
+      auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
+      {
+        const codecs::ScopedOutput as{s.st, kValuesOutput};
+        _patch_base->ScanCount(s, values, span, 0);
+      }
+      if (values.size() < span) {
+        duckdb::FlatVector::SetSize(values, span);
+      }
+      ApplyRange(*_patch, anchor, span, values, 0, kValuesOutput);
+      return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
+                                     scratch, s.st.spec.args, false);
+    });
 }
 
 bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,

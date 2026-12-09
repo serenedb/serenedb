@@ -125,10 +125,10 @@ struct PlainScan final : SegmentScanState {
                    idx_t count) {
     auto* out =
       duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
-    entries.Empties(
-      static_cast<uint32_t>(start), static_cast<uint32_t>(start + count),
-      [out, start](uint32_t e, bool empty)
-        IRS_FORCE_INLINE { out[e - start] = !empty; });
+    entries.Empties(static_cast<uint32_t>(start),
+                    static_cast<uint32_t>(start + count),
+                    [out, start](uint32_t e, bool empty)
+                      IRS_FORCE_INLINE { out[e - start] = !empty; });
   }
 
   template<typename Visit>
@@ -255,16 +255,15 @@ struct PlainScan final : SegmentScanState {
     } else if constexpr (IsLength(O)) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
-      ForEachRun(
-        rows, 0, count, Contiguous,
-        [&](idx_t i, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
-          const auto from = static_cast<uint32_t>(start + first);
-          LeafLengths<O>(from, static_cast<uint32_t>(start + end),
-                         [out, i, from](uint32_t e, uint64_t n)
-                           IRS_FORCE_INLINE {
-                             out[i + (e - from)] = static_cast<int64_t>(n);
-                           });
-        });
+      ForEachRun(rows, 0, count, Contiguous,
+                 [&](idx_t i, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
+                   const auto from = static_cast<uint32_t>(start + first);
+                   LeafLengths<O>(
+                     from, static_cast<uint32_t>(start + end),
+                     [out, i, from](uint32_t e, uint64_t n) IRS_FORCE_INLINE {
+                       out[i + (e - from)] = static_cast<int64_t>(n);
+                     });
+                 });
     } else if constexpr (O == ColumnOutput::Substring) {
       if constexpr (Leaf::kDecodesPrefixes) {
         if (!WalksPastRows(start, rows, count)) {

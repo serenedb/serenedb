@@ -321,13 +321,12 @@ class Decoder {
                          std::forward<Visit>(visit));
   }
 
-  uint64_t Chars(const char* in, size_t in_length,
-                 const uint8_t* masks) const {
+  uint64_t Chars(const char* in, size_t in_length, const uint8_t* masks) const {
     uint64_t chars = 0;
     if (!Symbols(in, in_length, masks,
-                 [&](uint32_t, uint32_t mask)
-                   IRS_FORCE_INLINE { chars += std::popcount(mask); }))
-      [[unlikely]] {
+                 [&](uint32_t, uint32_t mask) IRS_FORCE_INLINE {
+                   chars += std::popcount(mask);
+                 })) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
     return chars;

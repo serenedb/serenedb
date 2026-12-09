@@ -277,11 +277,11 @@ struct Scan : EntryScan {
       first, end,
       [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
         WalkEntries(s, f, m, from, to,
-                    [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
-                      IRS_FORCE_INLINE {
-                        visit(e, Prefix(id).size() +
-                                   decoder.DecodedSize(s.Data() + enc_off, enc));
-                      });
+                    [&](uint32_t e, uint32_t id, uint64_t enc_off,
+                        uint64_t enc) IRS_FORCE_INLINE {
+                      visit(e, Prefix(id).size() +
+                                 decoder.DecodedSize(s.Data() + enc_off, enc));
+                    });
       });
   }
 
@@ -300,12 +300,11 @@ struct Scan : EntryScan {
       first, end,
       [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
         WalkEntries(s, f, m, from, to,
-                    [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
-                      IRS_FORCE_INLINE {
-                        visit(e, prefix_chars[id] +
-                                   decoder.Chars(s.Data() + enc_off, enc,
-                                                 masks));
-                      });
+                    [&](uint32_t e, uint32_t id, uint64_t enc_off,
+                        uint64_t enc) IRS_FORCE_INLINE {
+                      visit(e, prefix_chars[id] +
+                                 decoder.Chars(s.Data() + enc_off, enc, masks));
+                    });
       });
   }
 
@@ -330,7 +329,8 @@ struct Scan : EntryScan {
                     std::string_view value = prefix;
                     bool whole = enc == 0;
                     need = visit.Entry(
-                      e, value, whole, limit, [&](uint64_t want) IRS_FORCE_INLINE {
+                      e, value, whole, limit,
+                      [&](uint64_t want) IRS_FORCE_INLINE {
                         if (held != id) {
                           if (!prefix.empty()) {
                             std::memcpy(out, prefix.data(), prefix.size());

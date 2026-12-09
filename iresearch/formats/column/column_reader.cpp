@@ -436,7 +436,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
 }
 
 uint64_t ColumnReader::BytesToRead(const duckdb::InputFile& file, size_t block,
-                                 ScanState& s) const noexcept {
+                                   ScanState& s) const noexcept {
   const auto& m = _segments[block];
   const auto& fn = m.codec->decompression;
   if (s.reads == ScanReads::Values || m.byte_size == 0 || !file.IsPaged() ||
@@ -1054,20 +1054,19 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
     const auto approved =
       FilterBlock(s, anchor + base, count, part_rows, offered, filter,
                   filter_state, null_check, part);
-    codecs::ForEachRun(part_rows, 0, approved, codecs::Contiguous,
-                       [&](duckdb::idx_t i, duckdb::idx_t j,
-                           duckdb::idx_t first,
-                           duckdb::idx_t end) IRS_FORCE_INLINE {
-                         if (null_check == NullCheckKind::None &&
-                             s.st.spec.output != ColumnOutput::RowsOnly) {
-                           duckdb::ImmutableStrings::Copy(part, result, end,
-                                                          first, base + first);
-                         }
-                         for (; i < j; ++i) {
-                           rows.set_index(kept++,
-                                          base + part_rows.get_index(i));
-                         }
-                       });
+    codecs::ForEachRun(
+      part_rows, 0, approved, codecs::Contiguous,
+      [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
+          duckdb::idx_t end) IRS_FORCE_INLINE {
+        if (null_check == NullCheckKind::None &&
+            s.st.spec.output != ColumnOutput::RowsOnly) {
+          duckdb::ImmutableStrings::Copy(part, result, end, first,
+                                         base + first);
+        }
+        for (; i < j; ++i) {
+          rows.set_index(kept++, base + part_rows.get_index(i));
+        }
+      });
   }
   for (duckdb::idx_t i = 0; i < kept; ++i) {
     sel.set_index(i, rows.get_index(i));
@@ -1118,10 +1117,9 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    approved = FilterScanned(s, span, sel, approved, filter_state, result,
-                             within_segment &&
-                               !duckdb::StringStats::CanContainUnicode(
-                                 seg.stats));
+    approved = FilterScanned(
+      s, span, sel, approved, filter_state, result,
+      within_segment && !duckdb::StringStats::CanContainUnicode(seg.stats));
   }
   return approved;
 }
@@ -1141,8 +1139,9 @@ duckdb::idx_t ColumnReader::FilterScanned(
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
       const codecs::ScopedOutput as{
-        s.st, {.output = into_result ? output : cmp.output,
-               .emptiness = !into_result && cmp.emptiness}};
+        s.st,
+        {.output = into_result ? output : cmp.output,
+         .emptiness = !into_result && cmp.emptiness}};
       ColumnReader::ScanCount(s, lengths, span, 0);
     }
     const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
@@ -1249,22 +1248,22 @@ class ListColumnReader final : public ColumnReader {
     uint64_t pos = GatherCursor(s);
     codecs::ForEachRun(
       sel, 0, hits, codecs::Contiguous,
-      [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
-          duckdb::idx_t) IRS_FORCE_INLINE {
-        const uint64_t target = anchor + first;
-        SDB_ASSERT(target >= pos);
-        const auto run = j - i;
-        if (target > pos) {
-          ColumnReader::Skip(s, static_cast<duckdb::idx_t>(target - pos));
-        }
-        ScanVector(s, codes_vec, run,
-                   duckdb::ScanVectorType::SCAN_FLAT_VECTOR, i);
-        if (_validity) {
-          _validity->ColumnReader::ScanCount(s.child_states[0], out, run,
-                                             at + i);
-        }
-        pos = target + run;
-      });
+      [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first, duckdb::idx_t)
+        IRS_FORCE_INLINE {
+          const uint64_t target = anchor + first;
+          SDB_ASSERT(target >= pos);
+          const auto run = j - i;
+          if (target > pos) {
+            ColumnReader::Skip(s, static_cast<duckdb::idx_t>(target - pos));
+          }
+          ScanVector(s, codes_vec, run,
+                     duckdb::ScanVectorType::SCAN_FLAT_VECTOR, i);
+          if (_validity) {
+            _validity->ColumnReader::ScanCount(s.child_states[0], out, run,
+                                               at + i);
+          }
+          pos = target + run;
+        });
     ResolveCodes<false>(
       s, out, {duckdb::FlatVector::GetData<uint64_t>(codes_vec), hits}, at);
   }

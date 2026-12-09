@@ -506,8 +506,8 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
     }
     std::string_view value{out, std::min(lcp, valid)};
     bool whole = (enc == 0 && value.size() == lcp) || value.size() >= limit;
-    need = visit.Entry(
-      e, value, whole, limit, [&](uint64_t want) IRS_FORCE_INLINE {
+    need =
+      visit.Entry(e, value, whole, limit, [&](uint64_t want) IRS_FORCE_INLINE {
         SDB_ASSERT(value.size() >= lcp);
         const auto dec =
           fsst.DecodeHead(in + enc_off, enc, out + lcp, want - lcp);
@@ -1036,18 +1036,17 @@ struct Scan {
   IRS_FORCE_INLINE static void Empties(Frames& s, uint32_t first, uint32_t end,
                                        Visit&& visit) {
     PackedReader lcps{s.base + s.header.off_lcps, s.header.lcp_width};
-    s.ForEachFrame(first, end,
-                   [&](uint32_t, const FrameMeta& m, uint32_t from, uint32_t to)
-                     IRS_FORCE_INLINE {
-                       s.length_reader.ForEach(
-                         from, to,
-                         [&](duckdb::idx_t e, uint32_t enc) IRS_FORCE_INLINE {
-                           visit(static_cast<uint32_t>(e),
-                                 enc == 0 &&
-                                   ((e - m.first_entry) % kChainRestart == 0 ||
-                                    lcps.At(e) == 0));
-                         });
-                     });
+    s.ForEachFrame(
+      first, end,
+      [&](uint32_t, const FrameMeta& m, uint32_t from, uint32_t to)
+        IRS_FORCE_INLINE {
+          s.length_reader.ForEach(
+            from, to, [&](duckdb::idx_t e, uint32_t enc) IRS_FORCE_INLINE {
+              visit(static_cast<uint32_t>(e),
+                    enc == 0 && ((e - m.first_entry) % kChainRestart == 0 ||
+                                 lcps.At(e) == 0));
+            });
+        });
   }
 
   template<typename Frames, typename Visit>
@@ -1145,8 +1144,8 @@ struct Fetch {
     }
     const uint32_t group = (entry - f.first_entry) / kChainRestart;
     return DecodeChainHeads(
-      *decoder, reinterpret_cast<const char*>(base + h.off_data), lengths,
-      lcps, f.first_entry + group * kChainRestart, entry,
+      *decoder, reinterpret_cast<const char*>(base + h.off_data), lengths, lcps,
+      f.first_entry + group * kChainRestart, entry,
       groups.Offset(offsets, f, lo, group), h.data_size, chain, walked);
   }
 

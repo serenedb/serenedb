@@ -6972,10 +6972,9 @@ TEST_F(ColCodecsTest, EmptinessTestsCombineWithRangesOnASortedDictionary) {
     return duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
       kind, std::move(a), std::move(b));
   };
-  const duckdb::ExpressionFilter filled_below{
-    join(Cmp::CONJUNCTION_AND,
-         Compared(Cmp::COMPARE_NOTEQUAL, duckdb::Value{""}),
-         Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{hi}))};
+  const duckdb::ExpressionFilter filled_below{join(
+    Cmp::CONJUNCTION_AND, Compared(Cmp::COMPARE_NOTEQUAL, duckdb::Value{""}),
+    Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{hi}))};
   const duckdb::ExpressionFilter empty_or_above{
     join(Cmp::CONJUNCTION_OR, Compared(Cmp::COMPARE_EQUAL, duckdb::Value{""}),
          Compared(Cmp::COMPARE_GREATERTHANOREQUALTO, duckdb::Value{hi}))};

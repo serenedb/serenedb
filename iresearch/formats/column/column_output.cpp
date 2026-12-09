@@ -87,8 +87,8 @@ LengthComparison LengthComparisonOf(const duckdb::Expression& expr) {
     return {};
   }
   return {
-    .output = length->characters ? ColumnOutput::Utf8Length
-                                 : ColumnOutput::OctetLength,
+    .output =
+      length->characters ? ColumnOutput::Utf8Length : ColumnOutput::OctetLength,
     .comparison = length->comparison,
     .constant = length->constant,
   };

@@ -230,20 +230,19 @@ struct Scan : EntryScan {
                      uint32_t to, Visit& visit) {
     const uint64_t limit = m.raw_len;
     auto* out = Reserve(heads, std::min(visit.Bound(), limit) + kMaxToken);
-    WalkTokens(
-      s, f, m, first, to,
-      [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count)
-        IRS_FORCE_INLINE {
-          std::string_view value;
-          bool whole = false;
-          visit.Entry(e, value, whole, limit,
-                      [&](uint64_t want) IRS_FORCE_INLINE {
-                        const auto decoded =
-                          table.DecodePrefix(stream, token, count, out, want);
-                        value = {out, decoded.size};
-                        whole = decoded.whole || decoded.size >= limit;
-                      });
-        });
+    WalkTokens(s, f, m, first, to,
+               [&](uint32_t e, const uint8_t* stream, uint64_t token,
+                   uint64_t count) IRS_FORCE_INLINE {
+                 std::string_view value;
+                 bool whole = false;
+                 visit.Entry(
+                   e, value, whole, limit, [&](uint64_t want) IRS_FORCE_INLINE {
+                     const auto decoded =
+                       table.DecodePrefix(stream, token, count, out, want);
+                     value = {out, decoded.size};
+                     whole = decoded.whole || decoded.size >= limit;
+                   });
+               });
   }
 
   uint64_t HeapBytes() const noexcept {

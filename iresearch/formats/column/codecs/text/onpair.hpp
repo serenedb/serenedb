@@ -241,9 +241,11 @@ class Codec {
     uint32_t len;
   };
 
-  struct Chain {
-    uint16_t lens;
-    uint16_t ids[kMaxToken];
+  static constexpr size_t kBlockKeys = 8;
+
+  struct alignas(64) Block {
+    std::array<uint64_t, kBlockKeys> hi;
+    std::array<uint64_t, kBlockKeys> lo;
   };
 
   using Key = unsigned __int128;
@@ -267,6 +269,7 @@ class Codec {
   uint32_t Insert(Key key, uint32_t len);
   Match Longest(const char* rest, size_t left) const;
   void Finalize();
+  uint32_t Resolve(uint32_t q, uint32_t len) const noexcept;
 
   containers::FlatHashMap<Token, uint32_t> _ids;
   std::unique_ptr<std::array<uint16_t, 65536>> _lengths;
@@ -274,8 +277,11 @@ class Codec {
   std::vector<uint32_t> _order;
   containers::FlatHashMap<uint32_t, uint8_t> _pairs;
   std::vector<Key> _keys;
-  std::vector<uint32_t> _buckets;
-  std::vector<Chain> _chains;
+  std::vector<Key> _samples;
+  std::vector<Block> _blocks;
+  std::vector<uint16_t> _first_blocks;
+  std::vector<uint16_t> _paths;
+  std::vector<uint16_t> _parents;
   std::vector<uint32_t> _stack;
   uint8_t _bits = 8;
 };

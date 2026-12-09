@@ -220,6 +220,7 @@ constexpr auto kPrefixes = [] {
 constexpr uint64_t kTrainMinBytes = 64 * 1024;
 constexpr uint8_t kMinThreshold = 2;
 constexpr uint32_t kSingles = 256;
+constexpr uint64_t kSign = uint64_t{1} << 63;
 
 uint32_t PairKey(uint32_t left, uint32_t right) noexcept {
   return (left << 16) | right;
@@ -472,12 +473,28 @@ void Codec::Finalize() {
   for (uint32_t p = 1; p < firsts.size(); ++p) {
     firsts[p] += firsts[p - 1];
   }
-  _buckets.resize(65536);
-  for (uint32_t p = 0; p < 65536; ++p) {
-    const auto lo = firsts[p] == 0 ? 0 : firsts[p] - 1;
-    _buckets[p] = lo | ((firsts[p + 1] - lo - 1) << 16);
+  const auto blocks = (n + kBlockKeys - 1) / kBlockKeys;
+  _blocks.resize(blocks);
+  for (auto& block : _blocks) {
+    block.hi.fill(~uint64_t{0} ^ kSign);
+    block.lo.fill(~uint64_t{0} ^ kSign);
   }
-  _chains.resize(n);
+  for (uint32_t t = 0; t < n; ++t) {
+    auto& block = _blocks[t / kBlockKeys];
+    block.hi[t % kBlockKeys] = static_cast<uint64_t>(_keys[t] >> 64) ^ kSign;
+    block.lo[t % kBlockKeys] = static_cast<uint64_t>(_keys[t]) ^ kSign;
+  }
+  _samples.resize(blocks);
+  for (uint32_t b = 0; b < blocks; ++b) {
+    _samples[b] = _keys[b * kBlockKeys];
+  }
+  _first_blocks.resize(firsts.size());
+  for (size_t p = 0; p < firsts.size(); ++p) {
+    _first_blocks[p] =
+      static_cast<uint16_t>(firsts[p] == 0 ? 0 : (firsts[p] - 1) / kBlockKeys);
+  }
+  _paths.resize(n);
+  _parents.resize(n);
   _stack.clear();
   const auto starts_with = [&](uint32_t t, uint32_t s) {
     return _lens[s] <= _lens[t] && (_keys[t] & kPrefixes[_lens[s]]) == _keys[s];
@@ -486,18 +503,23 @@ void Codec::Finalize() {
     while (!_stack.empty() && !starts_with(t, _stack.back())) {
       _stack.pop_back();
     }
-    auto& chain = _chains[t];
+    const auto own = static_cast<uint16_t>(1u << (_lens[t] - 1));
     if (_stack.empty()) {
-      chain.lens = 0;
+      _parents[t] = static_cast<uint16_t>(t);
+      _paths[t] = own;
     } else {
-      chain = _chains[_stack.back()];
+      _parents[t] = static_cast<uint16_t>(_stack.back());
+      _paths[t] = _paths[_stack.back()] | own;
     }
     _stack.push_back(t);
-    chain.lens |= static_cast<uint16_t>(1u << (_lens[t] - 1));
-    for (auto l = _lens[t]; l <= kMaxToken; ++l) {
-      chain.ids[l - 1] = static_cast<uint16_t>(t);
-    }
   }
+}
+
+uint32_t Codec::Resolve(uint32_t q, uint32_t len) const noexcept {
+  while (_lens[q] > len) {
+    q = _parents[q];
+  }
+  return q;
 }
 
 Codec::Key Codec::KeyOf(std::string_view bytes) noexcept {
@@ -539,9 +561,38 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
   alignas(32) std::array<uint64_t, kLanes> low;
   alignas(32) std::array<uint32_t, kLanes> lo;
   alignas(32) std::array<uint32_t, kLanes> n;
-  const auto* keys = _keys.data();
-  const auto* buckets = _buckets.data();
-  const auto* chains = _chains.data();
+  const auto* samples = _samples.data();
+  const auto* blocks = _blocks.data();
+  const auto* first_blocks = _first_blocks.data();
+  const auto* paths = _paths.data();
+  const auto last = static_cast<uint32_t>(_keys.size() - 1);
+  const auto rank = [](const Block& block, Key query) IRS_FORCE_INLINE {
+#if defined(__AVX2__)
+    const auto qh = _mm256_set1_epi64x(
+      static_cast<int64_t>(static_cast<uint64_t>(query >> 64) ^ kSign));
+    const auto ql = _mm256_set1_epi64x(
+      static_cast<int64_t>(static_cast<uint64_t>(query) ^ kSign));
+    const auto greater = [&](size_t at) IRS_FORCE_INLINE {
+      const auto h = _mm256_load_si256(
+        reinterpret_cast<const __m256i*>(block.hi.data() + at));
+      const auto l = _mm256_load_si256(
+        reinterpret_cast<const __m256i*>(block.lo.data() + at));
+      return static_cast<unsigned>(_mm256_movemask_pd(_mm256_castsi256_pd(
+        _mm256_or_si256(_mm256_cmpgt_epi64(h, qh),
+                        _mm256_and_si256(_mm256_cmpeq_epi64(h, qh),
+                                         _mm256_cmpgt_epi64(l, ql))))));
+    };
+    return static_cast<uint32_t>(kBlockKeys) -
+           static_cast<uint32_t>(std::popcount(greater(0) | (greater(4) << 4)));
+#else
+    uint32_t r = 0;
+    for (size_t i = 0; i < kBlockKeys; ++i) {
+      const auto key = (Key{block.hi[i] ^ kSign} << 64) | (block.lo[i] ^ kSign);
+      r += key <= query ? 1 : 0;
+    }
+    return r;
+#endif
+  };
   size_t next = 0;
   uint64_t offset = 0;
   const auto take = [&](size_t k) {
@@ -580,9 +631,9 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
       simd::Load<simd::U8x16>(kShuffles[std::min(left, kMaxToken)].data())));
     hi[k] = bytes[1];
     low[k] = bytes[0];
-    const auto bucket = buckets[static_cast<uint32_t>(bytes[1] >> 48)];
-    lo[k] = bucket & 0xFFFF;
-    n[k] = (bucket >> 16) + 1;
+    const auto prefix = static_cast<uint32_t>(bytes[1] >> 48);
+    lo[k] = first_blocks[prefix];
+    n[k] = first_blocks[prefix + 1] + 1U - first_blocks[prefix];
   };
   uint64_t active = 0;
   for (size_t k = 0; k < kLanes; ++k) {
@@ -597,7 +648,7 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
     }
   }
 #if defined(__AVX2__)
-  const auto* words = reinterpret_cast<const long long*>(keys);
+  const auto* words = reinterpret_cast<const long long*>(samples);
   const auto sign = _mm256_set1_epi64x(std::numeric_limits<int64_t>::min());
   const auto pick = _mm256_setr_epi32(0, 2, 4, 6, 0, 2, 4, 6);
 #endif
@@ -637,7 +688,7 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
     for (size_t k = 0; k < kLanes; ++k) {
       const auto half = n[k] / 2;
       const auto query = (Key{hi[k]} << 64) | low[k];
-      lo[k] = keys[lo[k] + half] <= query ? lo[k] + half : lo[k];
+      lo[k] = samples[lo[k] + half] <= query ? lo[k] + half : lo[k];
       n[k] -= half;
       done |= uint64_t{n[k] == 1} << k;
     }
@@ -646,14 +697,22 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
     while (done != 0) {
       const auto k = static_cast<size_t>(std::countr_zero(done));
       done &= done - 1;
-      const auto diff = keys[lo[k]] ^ ((Key{hi[k]} << 64) | low[k]);
+      const auto query = (Key{hi[k]} << 64) | low[k];
+      const auto& block = blocks[lo[k]];
+      const auto slot = rank(block, query) - 1;
+      SDB_ASSERT(slot < kBlockKeys);
+      const auto q = std::min<uint32_t>(
+        lo[k] * static_cast<uint32_t>(kBlockKeys) + slot, last);
+      const auto diff =
+        ((Key{block.hi[slot] ^ kSign} << 64) | (block.lo[slot] ^ kSign)) ^
+        query;
       const auto common =
         diff == 0 ? kMaxToken : static_cast<size_t>(std::countl_zero(diff) / 8);
       const auto left = static_cast<size_t>(end[k] - pos[k]);
-      const auto& chain = chains[lo[k]];
-      const auto fits = chain.lens & ((1u << std::min(common, left)) - 1);
+      const auto fits =
+        static_cast<uint32_t>(paths[q]) & ((1u << std::min(common, left)) - 1);
       const auto len = static_cast<uint32_t>(std::bit_width(fits));
-      *out[k]++ = chain.ids[len - 1];
+      *out[k]++ = static_cast<uint16_t>(Resolve(q, len));
       pos[k] += len;
       if (pos[k] == end[k]) {
         counts[entry[k]] = static_cast<uint32_t>(out[k] - begin[k]);
@@ -672,7 +731,6 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
 void Codec::ReleaseTraining() noexcept {
   _ids = {};
   _lengths.reset();
-  _lens = {};
   _order = {};
   _pairs = {};
   _stack = {};

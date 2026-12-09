@@ -56,7 +56,7 @@ host all drv_login_missing 127.0.0.1/32 trust
 host all drv_login_expired 127.0.0.1/32 scram-sha-256
 host all drv_login_expired_trust 127.0.0.1/32 trust
 host all drv_login_nologin 127.0.0.1/32 trust
-host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope
+host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope ldapbasedn=dc=x
 """
 
 

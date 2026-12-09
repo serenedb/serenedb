@@ -49,6 +49,7 @@ constexpr SystemTable* kSystemTables[] = {
 constexpr SystemTable* kSystemTableFunctions[] = {
   &gPgConfig,
   &gPgHbaFileRules,
+  &gPgIdentFileMappings,
   &gPgPreparedStatement,
   &gPgShowAllSettings,
 };

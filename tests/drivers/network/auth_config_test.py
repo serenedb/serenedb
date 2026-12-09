@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""auth_config_test
+
+Runnable standalone:
+    python3 tests/drivers/network/auth_config_test.py --serened ./build/bin/serened
+"""
+
+import argparse
+import os
+import sys
+
+import psycopg
+
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "harness"))
+
+from serened import Serened  # noqa: E402
+
+
+def run(binary):
+    failures = []
+
+    def check(name, got, want):
+        ok = got == want
+        print(f"[{'OK' if ok else 'FAIL'}] {name} -> {got!r} (want {want!r})")
+        if not ok:
+            failures.append(name)
+
+    srv = Serened(binary, prefix="auth_config_",
+                  extra_args=["--max_connections=5"])
+    srv.start()
+
+    def connect(user="postgres", **options):
+        return psycopg.connect(srv.dsn(user=user), autocommit=True, **options)
+
+    def refusal(user):
+        try:
+            connect(user).close()
+            return "connected"
+        except psycopg.OperationalError as error:
+            return str(error).strip().splitlines()[-1].split("FATAL:  ")[-1]
+
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as out:
+            out.write(text)
+
+    admin = connect()
+    sql = admin.execute
+    try:
+        for role in ("worker1", "worker2", "worker3", "h1", "h2", "h3", "h4"):
+            sql(f"CREATE ROLE {role} LOGIN")
+
+        with connect(application_name="first_app") as conn:
+            check("activity over tcp", conn.execute(
+                "SELECT application_name, host(client_addr), "
+                "client_port = inet_client_port(), "
+                "host(inet_server_addr()), inet_server_port(), "
+                "(SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) "
+                "FROM pg_stat_activity WHERE pid = pg_backend_pid()")
+                .fetchone(),
+                ("first_app", "127.0.0.1", True, "127.0.0.1", srv.port,
+                 False))
+            conn.execute("SET application_name = 'second_app'")
+            check("application_name follows SET", conn.execute(
+                "SELECT application_name FROM pg_stat_activity "
+                "WHERE pid = pg_backend_pid()").fetchone()[0], "second_app")
+        check("pg_stat_gssapi", sql(
+            "SELECT gss_authenticated, encrypted FROM pg_stat_gssapi "
+            "WHERE pid = pg_backend_pid()").fetchone(), (False, False))
+
+        sql("SET hba = 'host all h1 localhost trust\n"
+            "host all h2 samehost trust\n"
+            "host all h3 samenet trust\n"
+            "host all h4 .example.invalid trust'")
+        check("hostname rule", refusal("h1"), "connected")
+        with connect("h1") as conn:
+            check("client_hostname", conn.execute(
+                "SELECT client_hostname FROM pg_stat_activity "
+                "WHERE pid = pg_backend_pid()").fetchone()[0], "localhost")
+        check("samehost rule", refusal("h2"), "connected")
+        check("samenet rule", refusal("h3"), "connected")
+        check("hostname suffix rule", refusal("h4"),
+              'no pg_hba.conf entry for host "127.0.0.1", user "h4", '
+              'database "postgres", no encryption')
+
+        hba = os.path.join(srv.datadir, "pg_hba.conf")
+        write(os.path.join(srv.datadir, "hba.d", "10-workers.conf"),
+              "host all @workers 127.0.0.1/32 trust\n")
+        write(os.path.join(srv.datadir, "hba.d", "workers"),
+              "worker1\nworker2\n")
+        write(hba, "include_dir hba.d\nhost all all 127.0.0.1/32 reject\n")
+        check("pg_reload_conf", sql("SELECT pg_reload_conf()").fetchone()[0],
+              True)
+        check("included rule", refusal("worker1"), "connected")
+        check("main file rule", refusal("worker3"),
+              'pg_hba.conf rejects connection for host "127.0.0.1", user '
+              '"worker3", database "postgres", no encryption')
+        check("pg_hba_file_rules files", sql(
+            "SELECT array_agg(regexp_replace(file_name, '.*/', '') "
+            "ORDER BY rule_number) FROM pg_hba_file_rules "
+            "WHERE line_number IS NOT NULL").fetchone()[0],
+            ["10-workers.conf", "pg_hba.conf"])
+        check("SHOW hba after reload", sql("SHOW hba").fetchone()[0],
+              "include_dir hba.d\nhost all all 127.0.0.1/32 reject\n")
+
+        write(hba, "host all all 127.0.0.1/32 bogus\n")
+        cursor = admin.cursor()
+        notices = []
+        admin.add_notice_handler(lambda notice: notices.append(
+            notice.message_primary))
+        check("broken file reload", cursor.execute(
+            "SELECT pg_reload_conf()").fetchone()[0], True)
+        check("broken file warning", notices, [
+            f"hba config file '{hba}': line 1: invalid authentication "
+            'method "bogus"'])
+        check("old rules kept", refusal("worker1"), "connected")
+
+        write(os.path.join(srv.datadir, "pg_ident.conf"),
+              "office alice worker1\n" r"office /^(.*)@corp$ \1" "\n")
+        sql("SELECT pg_reload_conf()")
+        check("pg_ident_file_mappings", sql(
+            "SELECT map_number, map_name, sys_name, pg_username "
+            "FROM pg_ident_file_mappings ORDER BY map_number").fetchall(),
+            [(1, "office", "alice", "worker1"),
+             (2, "office", "/^(.*)@corp$", "\\1")])
+
+        with connect("worker1") as conn:
+            check("pg_reload_conf needs superuser", conn.execute(
+                "SELECT has_function_privilege('pg_reload_conf()', "
+                "'EXECUTE')").fetchone()[0], False)
+
+        sql("SET hba = 'host all all 127.0.0.1/32 trust'")
+        sql("SET superuser_reserved_connections = 2")
+        sql("SET reserved_connections = 1")
+        held = [connect("worker1")]
+        check("reserved for pg_use_reserved_connections", refusal("worker2"),
+              "remaining connection slots are reserved for roles with "
+              'privileges of the "pg_use_reserved_connections" role')
+        sql("GRANT pg_use_reserved_connections TO worker2")
+        held.append(connect("worker2"))
+        check("reserved for superusers", refusal("worker2"),
+              "remaining connection slots are reserved for roles with the "
+              "SUPERUSER attribute")
+        held.append(connect())
+        check("superuser past the reserve", len(held), 3)
+        for conn in held:
+            conn.close()
+        sql("RESET superuser_reserved_connections")
+        sql("RESET reserved_connections")
+        sql("RESET hba")
+        sql("RESET sdb_ident")
+    finally:
+        admin.close()
+        srv.stop()
+    if failures:
+        print(f"\nFAILED: {', '.join(failures)}")
+        return 1
+    print("\nAll auth config cases passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serened", default="./build/bin/serened",
+                    help="path to the serened binary")
+    args = ap.parse_args()
+    if not os.path.exists(args.serened):
+        sys.exit(f"serened not found: {args.serened}")
+    sys.exit(run(args.serened))

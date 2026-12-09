@@ -104,19 +104,12 @@ namespace sdb::network::pg {
 
 // `ssl` is non-null when TLS is configured; then the pg endpoint runs as
 // SocketKind::MaybeTls and answers SSLRequest with 'S' + an in-band upgrade.
-enum class AuthMethod : uint8_t {
-  Scram,
-  Md5,
-  Cleartext,
-};
-
 struct PgServerContext {
   asio_ns::ssl::context* ssl = nullptr;
   const CredentialProvider* credentials = nullptr;
   bool allow_cleartext_without_tls = false;
   // sslmode=require/verify-ca/verify-full: reject a plaintext startup.
   bool require_tls = false;
-  AuthMethod auth_method = AuthMethod::Scram;
   CancelRegistry* cancel = nullptr;
   uint32_t max_message_bytes = kDefaultMaxMessageBytes;
   // Shared live-connection counter + the cap this listener enforces (0 =
@@ -178,7 +171,6 @@ class PgWireSession
       _credentials{ctx.credentials},
       _allow_cleartext{ctx.allow_cleartext_without_tls},
       _require_tls{ctx.require_tls},
-      _auth_method{ctx.auth_method},
       _cancel{ctx.cancel},
       _max_message{ctx.max_message_bytes},
       _active{ctx.active},
@@ -197,7 +189,6 @@ class PgWireSession
       _credentials{ctx.credentials},
       _allow_cleartext{ctx.allow_cleartext_without_tls},
       _require_tls{ctx.require_tls},
-      _auth_method{ctx.auth_method},
       _cancel{ctx.cancel},
       _max_message{ctx.max_message_bytes},
       _active{ctx.active},
@@ -216,7 +207,6 @@ class PgWireSession
       _credentials{ctx.credentials},
       _allow_cleartext{true},
       _require_tls{false},
-      _auth_method{ctx.auth_method},
       _cancel{ctx.cancel},
       _max_message{ctx.max_message_bytes},
       _active{ctx.active},
@@ -304,6 +294,7 @@ class PgWireSession
   yaclib::Task<Frame> AwaitFrame(FrameKind kind, uint32_t max_len);
   void DrainNotices();
   void ReportChangedParameters();
+  void ReportParameter(std::string_view name, std::string_view value);
   // At a sync point (client Sync, or the self-sync after a simple query):
   // commit our implicit block if we own it, then emit ReadyForQuery + kick the
   // writer. Shared so the two sync points cannot drift apart.
@@ -317,9 +308,24 @@ class PgWireSession
   void AfterTxnStatement();
 
   yaclib::Task<bool> Authenticate();
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> OffIo(Func func);
+  bool AuthFailed(hba::Method method);
+  yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
+                                     std::string& out);
+  yaclib::Task<bool> ReadCleartextPassword(std::string& password);
+  yaclib::Task<bool> AuthenticatePassword(hba::Method method);
   yaclib::Task<bool> AuthenticateCleartext(const Credential& credential);
   yaclib::Task<bool> AuthenticateMd5(std::string stored_md5);
   yaclib::Task<bool> AuthenticateScram(ScramVerifier verifier, bool doomed);
+  yaclib::Task<bool> AuthenticatePeer(const hba::Rule& rule,
+                                      std::string& authn_id);
+  yaclib::Task<bool> AuthenticateIdent(const hba::Rule& rule,
+                                       std::string& authn_id);
+  yaclib::Task<bool> AuthenticateLdap(const hba::Rule& rule,
+                                      std::string& authn_id);
+  yaclib::Task<bool> AuthenticateOauth(const hba::Rule& rule,
+                                       std::string& authn_id);
 
   // The duck-side half of the session: an endless coroutine hosted by _task
   // on the DuckDB scheduler. Prologue (SetupConnection + startup burst) ->
@@ -449,7 +455,6 @@ class PgWireSession
   const CredentialProvider* _credentials = nullptr;
   bool _allow_cleartext = false;
   bool _require_tls = false;
-  AuthMethod _auth_method = AuthMethod::Scram;
   CancelRegistry* _cancel = nullptr;
   std::shared_ptr<CancelToken> _cancel_token;
   uint64_t _cancel_key = 0;
@@ -460,6 +465,7 @@ class PgWireSession
   std::chrono::milliseconds _auth_timeout{0};
   ProxyMode _proxy = ProxyMode::Off;
   std::span<const hba::AddrMatcher> _proxy_from;
+  hba::HostLookup _host;
   std::string _system_user;
   FrameReader _frames;
   // The current command frame's pending _recv consume. Normally the command

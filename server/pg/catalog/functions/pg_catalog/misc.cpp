@@ -63,6 +63,7 @@
 #include <duckdb/planner/planner_extension.hpp>
 #include <duckdb/storage/data_table.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -81,6 +82,7 @@
 #include "catalog/entry/search_table.h"
 #include "connector/common.h"
 #include "network/cancel_registry.h"
+#include "network/pg/login.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
@@ -568,6 +570,46 @@ void PgBackendPidFunction(duckdb::DataChunk& args,
   const auto& conn_ctx = ConnectionContext::Get(state.GetContext());
   result.Reference(duckdb::Value::INTEGER(conn_ctx.GetBackendPid()),
                    duckdb::count_t(args.size()));
+}
+
+template<bool kClient>
+void InetAddrFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                      duckdb::Vector& result) {
+  const auto& network =
+    ConnectionContext::Get(state.GetContext()).ProgressSource()->network;
+  const std::string_view address =
+    !network  ? std::string_view{}
+    : kClient ? std::string_view{network->address}
+              : std::string_view{network->server_address};
+  result.Reference(
+    address.empty() ? duckdb::Value{INET()}
+                    : duckdb::Value{address}.CastAs(state.GetContext(), INET()),
+    duckdb::count_t(args.size()));
+}
+
+template<bool kClient>
+void InetPortFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                      duckdb::Vector& result) {
+  const auto& network =
+    ConnectionContext::Get(state.GetContext()).ProgressSource()->network;
+  const int32_t port = !network  ? -1
+                       : kClient ? network->port
+                                 : network->server_port;
+  result.Reference(port < 0 ? duckdb::Value{duckdb::LogicalType::INTEGER}
+                            : duckdb::Value::INTEGER(port),
+                   duckdb::count_t(args.size()));
+}
+
+void PgReloadConfFunction(duckdb::DataChunk& args,
+                          duckdb::ExpressionState& state,
+                          duckdb::Vector& result) {
+  auto& conn_ctx = ConnectionContext::Get(state.GetContext());
+  for (const auto& error : network::pg::ReloadAuthConfig()) {
+    SDB_WARN(GENERAL, error);
+    conn_ctx.AddNotice(
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(error)));
+  }
+  result.Reference(duckdb::Value::BOOLEAN(true), duckdb::count_t(args.size()));
 }
 
 template<bool kTerminate>
@@ -1710,6 +1752,21 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 
   ExtendScalar(loader, "pg_backend_pid", CONSISTENT_WITHIN_QUERY, nullptr,
                {duckdb::ScalarFunction{{}, int4, PgBackendPidFunction}});
+
+  ExtendScalar(loader, "inet_client_addr", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, INET(), InetAddrFunction<true>}});
+  ExtendScalar(loader, "inet_server_addr", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, INET(), InetAddrFunction<false>}});
+  ExtendScalar(loader, "inet_client_port", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, int4, InetPortFunction<true>}});
+  ExtendScalar(loader, "inet_server_port", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, int4, InetPortFunction<false>}});
+
+  {
+    duckdb::ScalarFunction reload{{}, boolean, PgReloadConfFunction};
+    reload.required_capability = duckdb::RoleCapability::Superuser;
+    ExtendScalar(loader, "pg_reload_conf", VOLATILE, nullptr, {reload});
+  }
 
   {
     duckdb::ScalarFunction cancel{

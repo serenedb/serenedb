@@ -103,7 +103,7 @@ System views provide convenient access to system information. System tables ofte
 | pg_file_settings | 🟡 | Summarizes contents of configuration files. |
 | pg_group | 🟢 | Displays groups of database users. |
 | pg_hba_file_rules | 🟢 | Summarizes client authentication configuration. |
-| pg_ident_file_mappings | 🟡 | Summarizes client user name mapping configuration. |
+| pg_ident_file_mappings | 🟢 | Lists the user name maps in effect, from `pg_ident.conf` in the server directory or from `SET sdb_ident`. `error` is always `NULL`: a map file with an error is not loaded, and the maps before it stay in effect. |
 | pg_indexes | 🟢 | Shows information about indexes. |
 | pg_locks | 🟡 | Displays locks currently held or awaited. |
 | pg_matviews | 🟡 | Lists materialized views. |
@@ -120,8 +120,10 @@ System views provide convenient access to system information. System tables ofte
 | pg_settings | 🟢 | Lists SereneDB's settings and the [PostgreSQL settings it accepts](../configuration/overview.md), each with SereneDB's own value, with PostgreSQL's columns. A lookup by `name` reads only that setting. |
 | pg_shadow | 🟢 | Displays database users. |
 | pg_shmem_allocations | 🟡 | Shows shared memory allocations. |
-| pg_stat_activity | 🟡 | Shows one row per session. `state` (`active`, `idle`, `idle in transaction` or `idle in transaction (aborted)`), `backend_start`, `xact_start`, `query_start` (the last statement's start while idle), `state_change` and `query` follow PostgreSQL. `application_name`, the client's address, host name and port, the wait events, `backend_xid`, `backend_xmin`, `leader_pid` and `query_id` are `NULL`, and `backend_type` is `client backend`. Another role's sessions show only their `pid`, database and user, with `query` `<insufficient privilege>`, unless you are a superuser or a member of that role. |
+| pg_stat_activity | 🟡 | Shows one row per session. `state` (`active`, `idle`, `idle in transaction` or `idle in transaction (aborted)`), `backend_start`, `xact_start`, `query_start` (the last statement's start while idle), `state_change`, `query`, `application_name`, `client_addr` and `client_port` (`-1` on a unix socket) follow PostgreSQL; `client_hostname` is set when a host name rule of the [HBA ruleset](../security/client_authentication.md#the-hba-ruleset) looked the client up. The wait events, `backend_xid`, `backend_xmin`, `leader_pid` and `query_id` are `NULL`, and `backend_type` is `client backend`. Another role's sessions show only their `pid`, database, user and `application_name`, with `query` `<insufficient privilege>`, unless you are a superuser or a member of that role. |
 | pg_stat_database | 🟢 | Shows one row per database, plus a row with `datid` `0` for shared objects. `numbackends`, `xact_commit`, `xact_rollback`, `sessions` and `session_time` count from the moment the server started; a restart sets them back to `0`. The other counters are always `0` and `stats_reset` is `NULL`. |
+| pg_stat_gssapi | 🟢 | Shows one row per client connection. SereneDB has no GSSAPI, so `gss_authenticated`, `encrypted` and `credentials_delegated` are `false` and `principal` is `NULL`. |
+| pg_stat_ssl | 🟢 | Shows one row per client connection: whether it uses TLS and, if so, the protocol version, the cipher and its key bits, and the subject, serial number and issuer of the client certificate. A serial number of more than 38 digits shows as `NULL`. |
 | pg_stats | 🟡 | Provides planner statistics. |
 | pg_stats_ext | 🟡 | Displays extended planner statistics. |
 | pg_stats_ext_exprs | 🟡 | Shows extended planner statistics for expressions. |

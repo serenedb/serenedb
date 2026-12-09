@@ -106,21 +106,35 @@ AuthResult HttpAuthenticator::Password(std::string_view user,
   if (user.empty()) {
     return {.status = HttpStatus::Unauthorized};
   }
-  using Kind = pg::hba::Decision::Kind;
+  using pg::hba::Method;
+  const auto ruleset = pg::hba::GetHbaRuleset();
+  pg::hba::HostLookup host;
   const auto decision = pg::DecideLogin(
-    peer, user,
-    database.empty() ? irs::StaticStrings::kDefaultDatabase : database);
-  if (decision.kind != Kind::Trust && decision.kind != Kind::Method) {
+    *ruleset, peer, user,
+    database.empty() ? irs::StaticStrings::kDefaultDatabase : database, host);
+  const auto method = decision.method;
+  if (method != Method::Trust && method != Method::Password &&
+      method != Method::Md5 && method != Method::Scram &&
+      method != Method::Cert) {
     return {.status = HttpStatus::Unauthorized};
+  }
+  const auto& rule = *decision.rule;
+  if (rule.clientcert != pg::hba::ClientCert::Off) {
+    const auto cert =
+      peer.ssl ? pg::ReadPeerCertificate(peer.ssl) : pg::PeerCertificate{};
+    if (!cert.verified || (rule.clientcert == pg::hba::ClientCert::VerifyFull &&
+                           !pg::CertificateMatches(rule, cert, user))) {
+      return {.status = HttpStatus::Unauthorized};
+    }
   }
   const auto role = pg::ReadRoleLogin(user);
   if (!role.can_login) {
     return {.status = HttpStatus::Unauthorized};
   }
-  if (decision.kind == Kind::Method) {
+  if (method != Method::Trust && method != Method::Cert) {
     const auto credential = _credentials->LookupCredential(user);
     if (!credential || role.password_expired ||
-        !PasswordMatches(*credential, decision.method, user, password)) {
+        !PasswordMatches(*credential, method, user, password)) {
       return {.status = HttpStatus::Unauthorized};
     }
   }

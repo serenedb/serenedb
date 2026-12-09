@@ -218,9 +218,12 @@ class HttpSession final
         absl::MutexLock lock{&_cancel_token->mu};
         _cancel_token->ctx = _conn->context.get();
       }
+      _connection_ctx->ProgressSource()->network = this->Network({});
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
-      if (auto error = sdb::pg::ConnectionLimitError(login, dbname)) {
+      if (auto error = sdb::pg::ConnectionLimitError(
+            *_conn->context, login, dbname, _max_conn,
+            _active ? _active->load(std::memory_order_relaxed) : 0)) {
         ReleaseConnection();
         THROW_SQL_ERROR_FROM_DATA(std::move(*error));
       }

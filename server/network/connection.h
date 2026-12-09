@@ -47,9 +47,11 @@
 #include "network/gate.h"
 #include "network/io_context.h"
 #include "network/pg/login.h"
+#include "network/pg/tls_peer.h"
 #include "network/proxy_protocol.h"
 #include "network/send_gate.h"
 #include "network/socket.h"
+#include "pg/progress_registry.h"
 #include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 
@@ -287,6 +289,7 @@ class Transport : public TransportBase {
         co_return true;
       }
       _proxy_client = r.source_addr;
+      _proxy_port = r.source_port;
       if (have > r.length) {
         InjectRecv(tmp.data() + r.length, have - r.length);
       }
@@ -308,6 +311,10 @@ class Transport : public TransportBase {
     if (ec) {
       return std::nullopt;
     }
+    return Unmapped(address);
+  }
+
+  static asio_ns::ip::address Unmapped(const asio_ns::ip::address& address) {
     if (address.is_v6()) {
       if (const auto v6 = address.to_v6(); v6.is_v4_mapped()) {
         return asio_ns::ip::make_address_v4(asio_ns::ip::v4_mapped, v6);
@@ -316,11 +323,51 @@ class Transport : public TransportBase {
     return address;
   }
 
+  std::shared_ptr<const sdb::pg::ClientNetwork> Network(
+    std::string_view hostname) {
+    auto network = std::make_shared<sdb::pg::ClientNetwork>();
+    if (const auto address = ClientAddress()) {
+      network->address = address->to_string();
+      network->hostname = hostname;
+      network->port = _proxy_port;
+    }
+    if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
+      asio_ns::error_code ec;
+      if (const auto remote = _socket.Lowest().remote_endpoint(ec);
+          !ec && !_proxy_client) {
+        network->port = remote.port();
+      }
+      if (const auto local = _socket.Lowest().local_endpoint(ec); !ec) {
+        network->server_address = Unmapped(local.address()).to_string();
+        network->server_port = local.port();
+      }
+    }
+    if constexpr (Socket<Kind>::kSslBacked) {
+      if (_socket.IsTls()) {
+        auto status = pg::ReadSslStatus(_socket.TlsStream().native_handle());
+        network->ssl = true;
+        network->ssl_version = status.version;
+        network->ssl_cipher = status.cipher;
+        network->ssl_bits = status.bits;
+        network->ssl_client_dn = std::move(status.client_dn);
+        network->ssl_client_serial = std::move(status.client_serial);
+        network->ssl_issuer_dn = std::move(status.issuer_dn);
+      }
+    }
+    return network;
+  }
+
   pg::LoginPeer Peer() {
     const auto address = ClientAddress();
-    return {.address = address ? *address : asio_ns::ip::address{},
-            .is_local = Kind == SocketKind::Unix && !_proxy_client,
-            .is_ssl = _socket.IsTls()};
+    pg::LoginPeer peer{.address = address ? *address : asio_ns::ip::address{},
+                       .is_local = Kind == SocketKind::Unix && !_proxy_client,
+                       .is_ssl = _socket.IsTls()};
+    if constexpr (Socket<Kind>::kSslBacked) {
+      if (peer.is_ssl) {
+        peer.ssl = _socket.TlsStream().native_handle();
+      }
+    }
+    return peer;
   }
 
   void InjectRecv(const uint8_t* data, size_t len) {
@@ -410,6 +457,7 @@ class Transport : public TransportBase {
   SendGate _send_gate{_send_written, *_task};
   bool _handed_off = false;
   std::optional<std::string> _proxy_client;
+  uint16_t _proxy_port = 0;
 
  private:
   static duckdb::shared_ptr<CpuResumer> MakeResumer() {

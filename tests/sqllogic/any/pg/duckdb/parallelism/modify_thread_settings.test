@@ -1,5 +1,0 @@
-# description: Test modifying the number of threads repeatedly
-
-loop i 0 10
-
-endloop

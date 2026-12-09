@@ -1,3 +1,4 @@
+import argparse
 import importlib.util
 import json
 import shutil
@@ -106,7 +107,7 @@ def test_an_import_runs_both_references_and_places_each_file_by_the_rule(conv, t
     assert conv.main(["import", "--duckdb", str(tmp_path / "duckdb"), "--work", str(tmp_path / "work"),
                       "--root", str(root), "--runner", str(runner), "--pg", "--fake pg", "--duck",
                       "--fake duck", "--jobs", "2"]) == 0
-    files = json.loads((root / SQLLOGIC / "duckdb_import.json").read_text())["files"]
+    files = json.loads((root / "tests" / "resources" / "duckdb_import.json").read_text())["files"]
     assert {rel: [(p["dest"], p.get("lines")) for p in e["parts"]] for rel, e in files.items()} == {
         "x/own.test": [("sdb", None)],
         "x/split.test": [("pg", ["1-9"]), ("sdb", ["1-3", "11-15"])],
@@ -238,7 +239,7 @@ def test_a_rerun_places_new_files_merges_changed_ones_and_reports_the_rest(conv,
     assert "<<<<<<< ours\none\n=======\n2\n>>>>>>> theirs\n" in conflicted
     assert (root / SQLLOGIC / "sdb" / "duck" / "explain" / "explain_select.test").exists()
 
-    manifest = json.loads((root / SQLLOGIC / "duckdb_import.json").read_text())
+    manifest = json.loads((root / "tests" / "resources" / "duckdb_import.json").read_text())
     assert manifest["upstream"] == git(upstream, "rev-parse", "HEAD")
     assert manifest["files"]["types/new_file.test"]["parts"] == [
         {"dest": "sdb", "path": "sdb/duck/types/new_file.test"}]
@@ -557,12 +558,16 @@ def test_rows_without_order_by_compare_sorted(conv, tmp_path, record, header):
 
 
 def test_an_extension_forks_tests_and_data_go_under_its_name(conv, tmp_path, monkeypatch):
-    for name in ("SOURCE", "DATA", "DEST", "MANIFEST"):
+    for name in ("SOURCE", "DATA", "DEST"):
         monkeypatch.setattr(conv, name, getattr(conv, name))
     conv.use_source("duckdb_demo")
     assert conv.DEST == {"pg": "any/pg/duckdb_demo", "duck": "any/duck/duckdb_demo", "sdb": "sdb/duck/duckdb_demo",
                          "recovery": "recovery/duckdb_demo"}
-    assert conv.MANIFEST == conv.SQLLOGIC / "duckdb_demo_import.json"
+    root = tmp_path / "root"
+    assert conv.manifest_path(argparse.Namespace(resources=None), root) == \
+        root / "tests" / "resources" / "duckdb_demo_import.json"
+    assert conv.manifest_path(argparse.Namespace(resources=tmp_path / "res"), root) == \
+        tmp_path / "res" / "duckdb_demo_import.json"
     out = convert_text(conv, tmp_path, "query I\nSELECT count(*) FROM 'data/csv/a.csv'\n----\n1\n")
     assert [o.sql for o in out.records if o.kind == "query"] == [
         "SELECT count(*) FROM '${TEST_RESOURCES}/duckdb_demo/data/csv/a.csv'"]
@@ -686,6 +691,28 @@ def test_duckdbs_storage_index_and_transactions_run_on_ours(conv, tmp_path, rel,
     out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\nquery I\nSELECT count(*) FROM t\n"
                                        "----\n0\n", rel)
     assert out.drop == dropped
+
+
+@pytest.mark.parametrize("text", ["# name: test/sql/x/t.test\n# group: [x]\n\n",
+                                  "require parquet\n\nrequire json\n"])
+def test_a_file_that_checks_nothing_is_dropped(conv, tmp_path, text):
+    assert convert_text(conv, tmp_path, text).drop == "holds no test"
+
+
+def test_a_file_of_nothing_but_test_settings_tests_them(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "loop i 0 2\n\nstatement ok\nSET threads=8\n\nstatement ok\nSET threads=1\n\n"
+                                       "endloop\n")
+    assert not out.drop
+    assert [o.sql for o in out.records if o.kind == "statement"] == ["SET threads=8", "SET threads=1"]
+
+
+def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):
+    long = "db error: ERROR: malformed array literal: \"" + "[{\"a\":" * 300 + "\""
+    text = (f"# x\nstatement error\nSELECT 1\n----\n{long}\nDETAIL: \"[\" must introduce dimensions.\n\n"
+            f"query I\nSELECT 1\n----\n{long}\n")
+    assert conv.shorten_errors(text) == (
+        f"# x\nstatement error\nSELECT 1\n----\n{long[:200]}<slt:ignore>{long[-50:]}\n"
+        f"DETAIL: \"[\" must introduce dimensions.\n\nquery I\nSELECT 1\n----\n{long}\n")
 
 
 def test_server_wide_settings_are_the_global_ones_of_serened_duckdb(conv):

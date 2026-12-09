@@ -31,7 +31,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SQLLOGIC = Path("tests/sqllogic")
-MANIFEST = SQLLOGIC / "duckdb_import.json"
 DEST = {"pg": "any/pg/duckdb", "duck": "any/duck", "sdb": "sdb/duck", "recovery": "recovery/duckdb"}
 STAGED_LINKS = {"sdb/duck/any": "../../any/duck/", "duck/any": "../any/duck/"}
 RESOURCES = Path("tests/resources")
@@ -524,6 +523,9 @@ class Converter:
         return value
 
     def convert(self, records):
+        statements = [r for r in records if r.kind in RUNNABLE]
+        if statements and all(TEST_CONFIGS.match(r.sql) for r in statements):
+            self.keep_settings = True
         stack = [[]]
         heads = []
         pending = []
@@ -590,6 +592,8 @@ class Converter:
         self.remove_storage_checks()
         self.redirect_writes()
         self.keep_read_data()
+        if not self.stopped() and not any(o.kind in RUNNABLE + ("skip",) for o in self.out.records):
+            self.drop(0, "holds no test")
         if self.stopped():
             return
         self.hash_threshold()
@@ -1700,12 +1704,19 @@ def save_meta(work, duckdb):
 
 
 def use_source(name):
-    global SOURCE, DATA, DEST, MANIFEST
+    global SOURCE, DATA, DEST
     SOURCE, DATA = name, "${TEST_RESOURCES}/" + name
     if name != "duckdb":
         DEST = {"pg": f"any/pg/{name}", "duck": f"any/duck/{name}", "sdb": f"sdb/duck/{name}",
                 "recovery": f"recovery/{name}"}
-        MANIFEST = SQLLOGIC / f"{name}_import.json"
+
+
+def resources_of(args, root):
+    return args.resources.resolve() if args.resources else root / RESOURCES
+
+
+def manifest_path(args, root):
+    return resources_of(args, root) / f"{SOURCE}_import.json"
 
 
 def converted_all(work):
@@ -1981,7 +1992,26 @@ def finalize_reference(text, work):
     real = str(Path(meta(work)["duckdb"]))
     for prefix in (resources + "/", real + "/"):
         text = text.replace(prefix, "<slt:ignore>")
-    return text
+    return shorten_errors(text)
+
+
+LONG_ERROR_LINE = 1000
+
+
+def shorten_errors(text):
+    lines = text.split("\n")
+    start = 0
+    for i, line in enumerate(lines + [""]):
+        if line.strip():
+            continue
+        record = lines[start:i]
+        header = next((h for h in record if not h.startswith(("#", "skipif", "onlyif"))), "")
+        if header.startswith(("statement error", "query error")) and "----" in record:
+            for j in range(start + record.index("----") + 1, i):
+                if len(lines[j]) > LONG_ERROR_LINE:
+                    lines[j] = lines[j][:200] + "<slt:ignore>" + lines[j][-50:]
+        start = i + 1
+    return "\n".join(lines)
 
 
 def place(args):
@@ -2405,7 +2435,7 @@ def edit_kind(message):
 def report(args):
     work = args.work.resolve()
     root = args.root.resolve()
-    manifest = load_json(root / MANIFEST)
+    manifest = load_json(manifest_path(args, root))
     duckdb = Path(meta(work)["duckdb"])
     checked = load_json(work / "check" / "results.json", {})
     files = manifest["files"]
@@ -2534,7 +2564,7 @@ def install_files(args, work, root, manifest, rels):
             write_text(root / SQLLOGIC / part["path"], read_text(work / "placed" / part["path"]))
         used.update(entry.get("data", []))
         manifest["files"][rel] = entry
-    data = (args.resources.resolve() if args.resources else root / RESOURCES) / SOURCE
+    data = resources_of(args, root) / SOURCE
     if args.link_data:
         if not data.exists():
             data.parent.mkdir(parents=True, exist_ok=True)
@@ -2554,12 +2584,13 @@ def install(args):
     work = args.work.resolve()
     root = args.root.resolve()
     _, converted = converted_all(work)
-    manifest = load_json(root / MANIFEST, {"files": {}})
+    path = manifest_path(args, root)
+    manifest = load_json(path, {"files": {}})
     install_files(args, work, root, manifest, sorted(r for r in converted if selected(args, r)))
     manifest["upstream"] = meta(work)["commit"]
     manifest["duckdb"] = args.duckdb_release
-    save_json(root / MANIFEST, manifest)
-    print(f"{root / MANIFEST}: {len(manifest['files'])} files")
+    save_json(path, manifest)
+    print(f"{path}: {len(manifest['files'])} files")
 
 
 def run_import(args, work, duckdb, rels):
@@ -2598,9 +2629,10 @@ def chosen_files(args, duckdb, known):
 
 def update(args):
     work, duckdb, root = args.work.resolve(), args.duckdb.resolve(), args.root.resolve()
-    manifest = load_json(root / MANIFEST)
+    path = manifest_path(args, root)
+    manifest = load_json(path)
     if manifest is None:
-        raise SystemExit(f"{root / MANIFEST} does not exist: import first")
+        raise SystemExit(f"{path} does not exist: import first")
     save_meta(work, duckdb)
     files = manifest["files"]
     present = set(all_rels(duckdb))
@@ -2627,7 +2659,7 @@ def update(args):
         merge(args, work, duckdb, root, rel, entry, old, data, summary)
     manifest["upstream"] = upstream_commit(duckdb) or manifest.get("upstream")
     manifest["duckdb"] = args.duckdb_release
-    save_json(root / MANIFEST, manifest)
+    save_json(path, manifest)
     save_json(work / "update.json", summary)
     print(f"{len(new)} new, {len(summary['merged'])} merged, {len(summary['conflicts'])} with conflicts, "
           f"{len(deleted)} deleted upstream, {len(summary['kept dropped'])} changed but kept dropped; "
@@ -2754,11 +2786,12 @@ def main(argv):
             engine_options(p, name == "reference")
         if name in ("install", "import", "update", "report"):
             p.add_argument("--root", type=Path, required=True)
+            p.add_argument("--resources", type=Path,
+                           help="the checkout of serenedb-resources that holds the data files and the import's "
+                                "record (default: <root>/tests/resources)")
         if name in ("install", "import", "update"):
             p.add_argument("--duckdb-release", default="2.0.1")
             p.add_argument("--link-data", action="store_true", help="link the data files instead of copying them")
-            p.add_argument("--resources", type=Path,
-                           help="the checkout of serenedb-resources the data files go to (default: <root>/tests/resources)")
         if name in ("convert", "reference", "place", "install", "import", "check"):
             p.add_argument("--only", action="append", default=[],
                            help="paths (globs) to take: source paths, or placed paths for check")

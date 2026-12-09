@@ -250,9 +250,8 @@ class FilterVerdicts {
     _ranged = ranges.size() <= 1 ||
               (ranges.size() == 2 && ranges[1].lo == ranges[0].hi + 1);
     if (_ranged) {
-      _range = ranges.empty()
-                 ? EntryRange{}
-                 : EntryRange{ranges.front().lo, ranges.back().hi};
+      _range = ranges.empty() ? EntryRange{}
+                              : EntryRange{ranges.front().lo, ranges.back().hi};
       _matches = _range.hi - _range.lo;
       if (ranges.size() == 2) {
         _hole = ranges[0].hi;

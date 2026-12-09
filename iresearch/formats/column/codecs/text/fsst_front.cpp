@@ -1019,13 +1019,13 @@ struct Scan {
     s.ForEachFrame(
       first, end,
       [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        runs.End(f, to,
-                 ChainSizes(decoder, s.Data(), s.length_reader, lcps, from, to,
-                            runs.Start(s, groups, m, f, from), CompEnd(m),
-                            from == m.first_entry
-                              ? 0
-                              : std::numeric_limits<uint64_t>::max(),
-                            visit));
+        runs.End(
+          f, to,
+          ChainSizes(
+            decoder, s.Data(), s.length_reader, lcps, from, to,
+            runs.Start(s, groups, m, f, from), CompEnd(m),
+            from == m.first_entry ? 0 : std::numeric_limits<uint64_t>::max(),
+            visit));
       });
   }
 

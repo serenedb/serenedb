@@ -59,8 +59,8 @@ std::string LengthsKey(const ReadContext::CacheSlot& slot,
 }
 
 std::string SlicesKey(const ReadContext::CacheSlot& slot, OutputArgs args) {
-  return SegmentCacheKey<DecodedDictionary>(slot.file_id, slot.file_offset,
-                                            "#slice", args.skip, ":", args.take);
+  return SegmentCacheKey<DecodedDictionary>(
+    slot.file_id, slot.file_offset, "#slice", args.skip, ":", args.take);
 }
 
 std::string OffsetsKey(const ReadContext::CacheSlot& slot) {

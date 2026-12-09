@@ -773,18 +773,24 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE b <> '\x'::BYTEA;
 ----
 QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (b != ''::BLOB)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE length(b) > 0;
 ----
 QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (b != ''::BLOB)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE b > '\xabab'::BYTEA;
 ----
 QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (b > '\\xAB\\xAB'::BLOB)
 
 
 query

@@ -435,7 +435,8 @@ const uint8_t* Table::LeadCounts() {
   const auto words = _bytes.size() / sizeof(uint64_t);
   std::vector<uint8_t> marks(words + sizeof(uint64_t), 0);
   for (size_t w = 0; w < words; ++w) {
-    marks[w] = LeadByteFlags(duckdb::Load<uint64_t>(bytes + w * sizeof(uint64_t)));
+    marks[w] =
+      LeadByteFlags(duckdb::Load<uint64_t>(bytes + w * sizeof(uint64_t)));
   }
   _leads.resize(_count);
   for (uint32_t code = 0; code < _count; ++code) {

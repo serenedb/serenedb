@@ -107,8 +107,7 @@ struct EntryFrames {
     if constexpr (Leaf::kPrefixedEntries) {
       length_reader.ForEach(
         first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-          visit(static_cast<uint32_t>(e),
-                len == 0 && prefix_reader.At(e) == 0);
+          visit(static_cast<uint32_t>(e), len == 0 && prefix_reader.At(e) == 0);
         });
     } else {
       length_reader.ForEach(

@@ -105,9 +105,9 @@ struct PlainScan final : SegmentScanState {
   template<ColumnOutput O, bool kEmpties, typename Visit>
   IRS_FORCE_INLINE void Sizes(uint32_t first, uint32_t end, Visit&& visit) {
     if constexpr (kEmpties) {
-      entries.Empties(first, end,
-                      [&](uint32_t e, bool empty)
-                        IRS_FORCE_INLINE { visit(e, uint64_t{!empty}); });
+      entries.Empties(first, end, [&](uint32_t e, bool empty) IRS_FORCE_INLINE {
+        visit(e, uint64_t{!empty});
+      });
     } else {
       entries.Open();
       entries.template Lengths<O>(first, end, visit);

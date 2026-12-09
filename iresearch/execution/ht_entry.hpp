@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/assert.hpp"
+#include "iresearch/common/likely.hpp"
 #include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
@@ -99,6 +100,29 @@ private:
 // uses an AND operation to apply the modulo operation instead of an if condition that could be branch mispredicted
 inline void IncrementAndWrap(idx_t &offset, const uint64_t &capacity_mask) {
 	++offset &= capacity_mask;
+}
+
+template <class OPS>
+DUCKDB_NOINLINE OPS ProbeEntries(ht_entry_t *const entries, const uint64_t mask, const idx_t count, OPS ops) {
+	for (idx_t i = 0; i < count; i++) {
+		const auto hash = ops.Hash(i);
+		const auto salt = ht_entry_t::ExtractSalt(hash);
+		idx_t offset = hash & mask;
+		while (true) {
+			auto &entry = entries[offset];
+			if (!entry.IsOccupied()) {
+				ops.Empty(i, entry, offset, hash, salt);
+				break;
+			}
+			if (ops.Matches(i, entry, salt)) {
+				ops.Found(i, entry.GetPointer(), offset);
+				break;
+			}
+			offset = ops.Next(offset, salt, mask);
+		}
+		ops.Advance();
+	}
+	return ops;
 }
 
 } // namespace duckdb

@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: groups hashed while their keys are packed land in the same groups as constant groups, which are hashed column by column, and NULL group keys stay apart from the values stored for NULL
+
+statement ok
+SET threads = 1
+
+query
+SELECT a, b, count(*) FROM (
+	SELECT 7000000000 AS a, 2::TINYINT AS b FROM range(5000)
+	UNION ALL
+	SELECT (i % 3) * 3500000000, (i % 5)::TINYINT FROM range(15000) r(i)
+) GROUP BY a, b HAVING a = 7000000000 AND b = 2
+----
+7000000000	2	6000
+
+query
+SELECT count(*) FROM (
+	SELECT a, b FROM (
+		SELECT 7000000000 AS a, 2::TINYINT AS b FROM range(5000)
+		UNION ALL
+		SELECT (i % 3) * 3500000000, (i % 5)::TINYINT FROM range(15000) r(i)
+	) GROUP BY a, b
+)
+----
+15
+
+statement ok
+CREATE TABLE g AS SELECT * FROM (VALUES (NULL::INTEGER, 1::TINYINT), (-2147483648, 1), (NULL, 1), (5, NULL), (5, -128), (5, NULL)) t(a, b)
+
+query
+SELECT a, b, count(*) FROM g GROUP BY a, b ORDER BY ALL
+----
+-2147483648	1	1
+5	-128	1
+5	NULL	2
+NULL	1	2

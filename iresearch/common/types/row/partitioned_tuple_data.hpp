@@ -62,6 +62,34 @@ public:
 	                   const idx_t append_count = DConstants::INVALID_INDEX);
 	//! Flushes any remaining data in the append state into this PartitionedTupleData
 	void FlushAppendState(PartitionedTupleDataAppendState &state);
+	class RowTaker {
+	public:
+		RowTaker(PartitionedTupleData &data_p, PartitionedTupleDataAppendState &state_p)
+		    : data(data_p), state(state_p), cursors(state_p.cursors.data()), row_width(data_p.layout.GetRowWidth()) {
+			D_ASSERT(data.layout.AllConstant());
+		}
+		RowTaker(const RowTaker &) = delete;
+		RowTaker &operator=(const RowTaker &) = delete;
+		~RowTaker() {
+			data.count += taken;
+			data.data_size += taken * row_width;
+		}
+		data_ptr_t Take(const idx_t partition_index) {
+			auto &cursor = cursors[partition_index];
+			if (DUCKDB_UNLIKELY(!cursor.Fits(0))) {
+				data.AdvanceCursor(state, partition_index, 0);
+			}
+			taken++;
+			return cursor.rows.Take(row_width);
+		}
+
+	private:
+		PartitionedTupleData &data;
+		PartitionedTupleDataAppendState &state;
+		TupleDataCursor *cursors;
+		const idx_t row_width;
+		idx_t taken = 0;
+	};
 	//! Combine another PartitionedTupleData into this PartitionedTupleData
 	void Combine(PartitionedTupleData &other);
 	//! Resets this PartitionedTupleData

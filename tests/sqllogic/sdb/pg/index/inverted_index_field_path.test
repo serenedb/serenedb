@@ -1,3 +1,5 @@
+control substitution on
+
 # An index key or predicate on a field path such as meta.x uses the column
 # meta, not a column x.
 
@@ -129,3 +131,171 @@ SELECT indkey::TEXT AS indkey, indexprs IS NULL AS no_exprs FROM pg_index WHERE 
 ----
 indkey	no_exprs
 1 0	f
+
+# A key qualified like the binder qualifies it, by catalog, schema path or a
+# name in another case, is stored as the field path it reads.
+
+statement ok
+CREATE TABLE fp_q (id INT, meta VARIANT, x VARCHAR)
+
+statement ok
+CREATE INDEX fp_q_schema ON fp_q USING inverted (id, ((public.fp_q.meta.x)::VARCHAR))
+
+statement ok
+CREATE INDEX fp_q_db ON fp_q USING inverted (id, ((${__DATABASE__}.public.fp_q.meta.x)::VARCHAR))
+
+statement ok
+CREATE INDEX fp_q_case ON fp_q USING inverted (id, ((FP_Q.meta.x)::VARCHAR))
+
+query
+SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_q' ORDER BY indexname
+----
+indexdef
+CREATE INDEX fp_q_case ON public.fp_q USING inverted (id, (CAST(meta.x AS VARCHAR)))
+CREATE INDEX fp_q_db ON public.fp_q USING inverted (id, (CAST(meta.x AS VARCHAR)))
+CREATE INDEX fp_q_schema ON public.fp_q USING inverted (id, (CAST(meta.x AS VARCHAR)))
+
+statement ok
+CREATE SCHEMA fp_s
+
+statement ok
+CREATE SCHEMA fp_s.sub
+
+statement ok
+CREATE TABLE fp_s.sub.t (id INT, meta VARIANT, x VARCHAR)
+
+statement ok
+CREATE INDEX fp_nested ON fp_s.sub.t USING inverted (id, ((fp_s.sub.t.meta.x)::VARCHAR), ((sub.t.meta.x)::VARCHAR))
+
+query
+SELECT indexdef FROM pg_indexes WHERE indexname = 'fp_nested'
+----
+indexdef
+CREATE INDEX fp_nested ON sub.t USING inverted (id, (CAST(meta.x AS VARCHAR)), (CAST(meta.x AS VARCHAR)))
+
+statement ok
+CREATE VIEW fp_q_v AS SELECT id, meta FROM fp_q
+
+statement ok
+CREATE INDEX fp_q_v_idx ON fp_q_v USING inverted (id, ((fp_q_v.meta.x)::VARCHAR))
+
+query
+SELECT pg_get_indexdef('fp_q_v_idx'::regclass, 2, false) AS key
+----
+key
+(CAST(meta.x AS VARCHAR))
+
+# A view's reference keeps the table it names across a column rename.
+
+statement ok
+CREATE TABLE "FP_Up" (id INT, meta VARIANT, x VARCHAR)
+
+statement ok
+CREATE VIEW fp_up_v AS SELECT (fp_up.meta.x)::VARCHAR AS a FROM "FP_Up"
+
+statement ok
+ALTER TABLE "FP_Up" RENAME COLUMN meta TO m2
+
+query
+SELECT pg_get_viewdef('fp_up_v') AS def
+----
+def
+SELECT CAST(fp_up.m2.x AS VARCHAR) AS a FROM public.FP_Up;
+
+# meta.x reads the column meta of fp_dt: the table meta has no column x.
+
+statement ok
+CREATE TABLE fp_dt (id INT, meta VARIANT)
+
+statement ok
+CREATE TABLE meta (id INT, y INT)
+
+statement ok
+CREATE VIEW fp_dt_v AS SELECT (meta.x)::VARCHAR AS a, meta.y FROM fp_dt, meta
+
+statement ok
+ALTER TABLE fp_dt RENAME COLUMN meta TO m2
+
+query
+SELECT pg_get_viewdef('fp_dt_v') AS def
+----
+def
+SELECT CAST(m2.x AS VARCHAR) AS a, meta.y FROM public.fp_dt , public.meta;
+
+statement ok
+INSERT INTO fp_dt VALUES (1, '{"x": "a"}'::JSON::VARIANT)
+
+statement ok
+INSERT INTO meta VALUES (1, 2)
+
+query
+SELECT a, y FROM fp_dt_v ORDER BY a
+----
+a	y
+a	2
+
+# Renaming meta to the table's name rn would make rn.x read the column x.
+
+statement ok
+CREATE TABLE rn (id INT, meta VARIANT, x VARCHAR)
+
+statement ok
+CREATE VIEW rn_v AS SELECT (meta.x)::VARCHAR AS a, x FROM rn
+
+statement ok
+CREATE INDEX rn_idx ON rn USING inverted (id, ((meta.x)::VARCHAR))
+
+statement ok
+ALTER TABLE rn RENAME COLUMN meta TO rn
+
+query
+SELECT pg_get_viewdef('rn_v') AS def, pg_get_indexdef('rn_idx'::regclass, 2, false) AS key
+----
+def	key
+SELECT CAST(rn.rn.x AS VARCHAR) AS a, x FROM public.rn;	(CAST((rn).x AS VARCHAR))
+
+statement ok
+INSERT INTO rn VALUES (1, '{"x": "a"}'::JSON::VARIANT, 'b')
+
+query
+SELECT a, x FROM rn_v ORDER BY a
+----
+a	x
+a	b
+
+query
+SELECT id FROM rn_idx WHERE (rn.x)::VARCHAR = 'a' ORDER BY id
+----
+id
+1
+
+# In a table named like its struct column, doc.title is the column title and
+# doc.doc.title the field.
+
+statement ok
+CREATE TABLE doc (id INT, doc STRUCT(title VARCHAR), title VARCHAR)
+
+statement ok
+CREATE INDEX doc_col ON doc USING inverted (id, doc.title)
+
+statement ok
+CREATE INDEX doc_field ON doc USING inverted (id, (doc.doc.title))
+
+statement ok
+ALTER TABLE doc RENAME TO doc2
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'doc2' ORDER BY indexname
+----
+indexname	indexdef
+doc_col	CREATE INDEX doc_col ON public.doc2 USING inverted (id, title)
+doc_field	CREATE INDEX doc_field ON public.doc2 USING inverted (id, ((doc).title))
+
+statement ok
+INSERT INTO doc2 VALUES (1, {'title': 'f'}, 't'), (2, {'title': 't'}, 'f')
+
+query
+SELECT id FROM doc_field WHERE (doc).title = 'f' ORDER BY id
+----
+id
+1

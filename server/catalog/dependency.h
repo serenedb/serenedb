@@ -86,8 +86,26 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       std::span<const duckdb::idx_t> moving,
                       std::vector<PendingDefault>& defaults);
 
+using ColumnTest = absl::FunctionRef<bool(const duckdb::Identifier&)>;
+
+bool HasColumn(const duckdb::CatalogEntry& relation,
+               const duckdb::Identifier& column);
+
+size_t ColumnPart(const duckdb::CatalogEntry& relation,
+                  const duckdb::vector<duckdb::Identifier>& names,
+                  ColumnTest has_column);
+
 size_t ColumnPart(const duckdb::CatalogEntry& relation,
                   const duckdb::ColumnRefExpression& reference);
+
+struct ColumnRename {
+  const duckdb::Identifier& from;
+  const duckdb::Identifier& to;
+};
+
+bool Unqualify(const duckdb::CatalogEntry& relation,
+               duckdb::unique_ptr<duckdb::ParsedExpression>& expression,
+               const ColumnRename* rename = nullptr);
 
 bool IsNested(duckdb::CatalogTransaction transaction,
               const duckdb::CatalogEntry& schema);

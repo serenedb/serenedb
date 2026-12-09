@@ -7,7 +7,9 @@ BASE_REF="${1:-origin/main}"
 git fetch --no-tags origin "${BASE_REF#origin/}" 2>/dev/null || true
 changed="$(git diff --name-only "${BASE_REF}...HEAD")"
 
-ENGINE_DIRS="duckdb abseil-cpp ada brotli fast_float fmt jemalloc jemalloc-cmake llvm-project lz4 re2 simdjson simdutf snappy tcmalloc zlib-ng zstd"
+DUCKDB_DIRS="arrow autocomplete avro catalog common core_functions duckdb.h duckdb.hpp duckdb_extension.h duckdb_extension_v2.h duckdb_static_extension.h duckdb_v2.h execution formats function icu json logging main markdown optimizer original parallel parquet parser planner shell storage tpcds tpch transaction"
+BUNDLED_DIRS="concurrentqueue fastpforlib fsst hyperloglog jaro_winkler mbedtls parquet pcg pdqsort ska_sort skiplist tdigest utf8proc vergesort"
+ENGINE_DIRS="abseil-cpp ada brotli fast_float fmt jemalloc jemalloc-cmake llvm-project lz4 re2 simdjson simdutf snappy tcmalloc zlib-ng zstd $BUNDLED_DIRS"
 
 iresearch=false other_tp=false re2=false croaring=false pg=false duck="" sqlsmith=false everything=false
 
@@ -23,7 +25,7 @@ while IFS= read -r f; do
 	case "$f" in
 	third_party/re2 | third_party/re2/* | third_party/abseil-cpp | third_party/abseil-cpp/* | \
 		third_party/googletest | third_party/googletest/* | third_party/simdutf | third_party/simdutf/* | \
-		third_party/duckdb | third_party/duckdb/* | third_party/llvm-project | third_party/llvm-project/* | \
+		third_party/llvm-project | third_party/llvm-project/* | \
 		third_party/jemalloc | third_party/jemalloc/* | third_party/jemalloc-cmake | third_party/jemalloc-cmake/* | \
 		third_party/tcmalloc | third_party/tcmalloc/* | third_party/CMakeLists.txt)
 		re2=true
@@ -41,7 +43,20 @@ while IFS= read -r f; do
 		;;
 	esac
 	case "$f" in
-	iresearch/* | tests/iresearch/* | resources/tests/iresearch/*)
+	iresearch/storage/versions/*)
+		continue
+		;;
+	iresearch/*)
+		dir="${f#iresearch/}"
+		[[ " $DUCKDB_DIRS " != *" ${dir%%/*} "* ]] || re2=true sqlsmith=true
+		iresearch=true
+		continue
+		;;
+	scripts/codegen/*)
+		iresearch=true re2=true sqlsmith=true
+		continue
+		;;
+	tests/iresearch/* | resources/tests/iresearch/*)
 		iresearch=true
 		continue
 		;;
@@ -51,9 +66,6 @@ while IFS= read -r f; do
 		;;
 	tests/sqllogic/duck/* | tests/sqllogic/any/duck/*)
 		[[ "$duck" == all ]] || duck=changed
-		continue
-		;;
-	third_party/duckdb_versions/*)
 		continue
 		;;
 	esac
@@ -68,6 +80,7 @@ while IFS= read -r f; do
 		dir="${dir%%/*}"
 		other_tp=true
 		[[ " $ENGINE_DIRS " != *" $dir "* ]] || sqlsmith=true
+		[[ " $BUNDLED_DIRS " != *" $dir "* ]] || re2=true
 		;;
 	esac
 done <<<"$changed"

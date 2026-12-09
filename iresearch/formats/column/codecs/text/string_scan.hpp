@@ -237,13 +237,15 @@ class RunCursor {
 
 struct EntryScan {
   template<typename Frames>
-  explicit EntryScan(const Frames& s) : entry_decoded(s.header.entry_count, 0) {
+  explicit EntryScan(const Frames& s) {
     groups.Reset(s);
   }
 
   template<typename Self, typename Frames>
   void EnsureEntry(this Self& self, Frames& s, uint32_t e, uint32_t f) {
-    if (self.entry_decoded[e]) {
+    if (self.entry_decoded.empty()) {
+      self.entry_decoded.assign(s.header.entry_count, 0);
+    } else if (self.entry_decoded[e]) {
       return;
     }
     const auto v = self.Decode(
@@ -274,7 +276,8 @@ struct EntryScan {
       s.frames[0].first_entry, s.header.entry_count, [&](size_t i) {
         const auto e = static_cast<uint32_t>(i);
         const auto f = s.FrameOf(e);
-        if (s.decoded[f] || self.entry_decoded[e]) {
+        if (s.decoded[f] ||
+            (!self.entry_decoded.empty() && self.entry_decoded[e])) {
           return before(s.values[e].AsView());
         }
         return before(self.Decode(s, e, f, self.probe));

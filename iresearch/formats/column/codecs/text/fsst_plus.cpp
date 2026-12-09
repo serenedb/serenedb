@@ -180,19 +180,30 @@ struct Scan : EntryScan {
                        decoder)) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
-    prefix_ends.assign(prefixes.Count() + 1, 0);
-    for (uint32_t id = 1; id <= prefixes.Count(); ++id) {
-      const auto encoded = prefixes.Encoded(id);
-      const auto at = heap.size();
-      heap.resize(at + encoded.size() * fsst::kMaxExpansion);
-      const auto room = heap.size() - at;
-      const auto n =
-        decoder.Decode(encoded.data(), encoded.size(), heap.data() + at, room);
-      if (n > room) [[unlikely]] {
-        ThrowCorrupted("text", "prefix is inconsistent");
+    const uint32_t count = prefixes.Count();
+    prefix_ends.assign(count + 1, 0);
+    uint64_t capacity = 0;
+    for (uint32_t id = 1; id <= count; ++id) {
+      capacity += prefixes.Encoded(id).size() * fsst::kMaxExpansion;
+    }
+    bool consistent = true;
+    heap.resize_and_overwrite(capacity, [&](char* out, size_t room) {
+      size_t at = 0;
+      for (uint32_t id = 1; id <= count; ++id) {
+        const auto encoded = prefixes.Encoded(id);
+        const auto n =
+          decoder.Decode(encoded.data(), encoded.size(), out + at, room - at);
+        if (n > room - at) [[unlikely]] {
+          consistent = false;
+          return at;
+        }
+        at += n;
+        prefix_ends[id] = at;
       }
-      heap.resize(at + n);
-      prefix_ends[id] = heap.size();
+      return at;
+    });
+    if (!consistent) [[unlikely]] {
+      ThrowCorrupted("text", "prefix is inconsistent");
     }
   }
 
@@ -204,11 +215,10 @@ struct Scan : EntryScan {
   }
 
   template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE uint64_t WalkEntries(Frames& s, uint32_t f,
-                                        const FrameMeta& m, uint32_t from,
-                                        uint32_t to, Visit&& visit) {
+  IRS_FORCE_INLINE uint64_t WalkEntriesFrom(Frames& s, const FrameMeta& m,
+                                            uint64_t enc_off, uint32_t from,
+                                            uint32_t to, Visit&& visit) {
     const uint64_t enc_end = CompEnd(m);
-    auto enc_off = runs.Start(s.length_reader, groups, m, f, from);
     for (auto e = from; e < to; ++e) {
       const auto id = s.prefix_reader.At(e);
       const uint64_t enc = s.length_reader.At(e);
@@ -216,16 +226,24 @@ struct Scan : EntryScan {
       visit(e, id, enc_off, enc);
       enc_off += enc;
     }
-    runs.End(f, to, enc_off);
     return enc_off;
+  }
+
+  template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE void WalkEntries(Frames& s, uint32_t f, const FrameMeta& m,
+                                    uint32_t from, uint32_t to, Visit&& visit) {
+    runs.End(f, to,
+             WalkEntriesFrom(s, m,
+                             runs.Start(s.length_reader, groups, m, f, from),
+                             from, to, visit));
   }
 
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
     uint64_t off = 0;
-    const auto enc_end = WalkEntries(
-      s, f, m, m.first_entry, s.FrameEnd(f),
+    const auto enc_end = WalkEntriesFrom(
+      s, m, m.comp_off, m.first_entry, s.FrameEnd(f),
       [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
         IRS_FORCE_INLINE {
           const auto prefix = Prefix(id);

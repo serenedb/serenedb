@@ -1146,10 +1146,10 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    approved = FilterScanned(
-      s, span, sel, approved, filter_state, result,
-      within_segment && IsDerived(s.st.spec.output) &&
-        !duckdb::StringStats::CanContainUnicode(seg.stats));
+    approved =
+      FilterScanned(s, span, sel, approved, filter_state, result,
+                    within_segment && IsDerived(s.st.spec.output) &&
+                      !duckdb::StringStats::CanContainUnicode(seg.stats));
   }
   return approved;
 }

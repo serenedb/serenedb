@@ -81,7 +81,10 @@ namespace irs::codecs::text {
 inline constexpr uint64_t kInListProbeCost = 8;
 inline constexpr uint32_t kSizeSlots = 1024;
 
-enum class Measure : bool { Never, All };
+enum class Measure : bool {
+  Never,
+  All,
+};
 
 class RowCodes {
  public:

@@ -1007,11 +1007,10 @@ struct Scan {
       }
       return end;
     }
-    return WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader,
-                       first, end,
-                       groups.Offset(s.length_reader, s.frames[f], f, g),
-                       s.header.data_size, probe,
-                       [&](uint32_t, std::string_view v) { return before(v); });
+    return WalkInPlace(
+      decoder, s.Data(), s.length_reader, s.prefix_reader, first, end,
+      groups.Offset(s.length_reader, s.frames[f], f, g), s.header.data_size,
+      probe, [&](uint32_t, std::string_view v) { return before(v); });
   }
 
   template<typename Frames, typename Visit>
@@ -1051,8 +1050,8 @@ struct Scan {
                       restart, to, enc_off, CompEnd(m), chain,
                       [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
                         if (e >= from) {
-                          visit(e, duckdb::Utf8CharacterCount(v.data(),
-                                                              v.size()));
+                          visit(e,
+                                duckdb::Utf8CharacterCount(v.data(), v.size()));
                         }
                         return true;
                       });

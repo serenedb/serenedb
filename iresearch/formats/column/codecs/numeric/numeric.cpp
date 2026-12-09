@@ -1478,9 +1478,7 @@ class WideReader {
         segment.codec, high_slot);
       return;
     }
-    if (!duckdb::NumericStats::HasMinMax(segment.stats)) {
-      return;
-    }
+    SDB_ASSERT(duckdb::NumericStats::HasMinMax(segment.stats));
     using Word = decltype(W{}.upper);
     constexpr auto kLeast = WideKey(W{std::numeric_limits<Word>::min()});
     constexpr auto kMost = WideKey(W{std::numeric_limits<Word>::max()});

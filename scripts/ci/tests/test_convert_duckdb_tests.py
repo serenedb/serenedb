@@ -855,9 +855,10 @@ def test_a_file_that_sets_a_server_wide_setting_runs_on_a_server_of_its_own(conv
     assert conv.convert_file(tmp_path, "x/setting.test").isolated == isolated
 
 
-def test_a_server_wide_setting_named_by_a_loop_runs_on_a_server_of_its_own(conv, tmp_path):
+@pytest.mark.parametrize("statement", ["${kind} ${name}='nulls_first'", "{kind} {name}='nulls_first'"])
+def test_a_server_wide_setting_named_by_a_loop_runs_on_a_server_of_its_own(conv, tmp_path, statement):
     out = convert_text(conv, tmp_path, "foreach kind PRAGMA SET\n\nforeach name explain_output default_null_order\n\n"
-                                       "statement ok\n${kind} ${name}='nulls_first'\n\nendloop\n\nendloop\n")
+                                       f"statement ok\n{statement}\n\nendloop\n\nendloop\n")
     assert out.isolated
 
 
@@ -922,10 +923,12 @@ def test_a_failure_on_serened_gets_its_class(conv, outcome, want, got, names, cl
     ("ATTACH '' AS lake (TYPE ICEBERG, URI 'http://x')", "attaches a catalog"),
     ("CREATE SECRET s (TYPE S3, KEY_ID 'k', SECRET 's')", "creates a secret"),
     ("CREATE OR REPLACE PERSISTENT SECRET (TYPE S3)", "creates a secret"),
+    ("CALL enable_logging('QueryLog')", "changes the logging"),
+    ("CALL disable_logging()", "changes the logging"),
+    ("CALL truncate_duckdb_logs()", "changes the logging"),
     ("SELECT 1", None),
 ])
-def test_a_file_that_attaches_a_catalog_or_creates_a_secret_runs_on_a_server_of_its_own(conv, tmp_path, sql,
-                                                                                         isolation):
+def test_a_file_that_changes_what_the_whole_server_shares_runs_on_a_server_of_its_own(conv, tmp_path, sql, isolation):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
     assert out.isolated == bool(isolation)
     assert (out.isolation or "").startswith(isolation or "")

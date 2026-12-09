@@ -199,6 +199,7 @@ S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", 
                ("s3_access_key_id", "'${MINIO_ACCESS_KEY}'"), ("s3_secret_access_key", "'${MINIO_SECRET_KEY}'"))
 FOREIGN_ATTACH = re.compile(r"^\s*ATTACH\b[^;]*\bTYPE\s+'?(?!DUCKDB\b)\w+", re.I | re.S)
 CREATE_SECRET = re.compile(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:PERSISTENT|TEMPORARY)\s+)?SECRET\b", re.I)
+LOGGING_CONTROL = re.compile(r"\b(?:enable_logging|disable_logging|truncate_\w+_logs)\s*\(", re.I)
 VECTOR_SIZE = 2048
 BLOCK_SIZE = 262144
 REQUIRE_ALWAYS = {
@@ -720,7 +721,14 @@ class Converter:
         self.out.data = set() if self.out.drop else {p for read, paths in self.data.items()
                                                      if self.out.custom or read in text for p in paths}
 
+    def loop_variables(self, text):
+        for names in self.loops:
+            for name in names:
+                text = re.sub(r"(?<!\$)\{" + re.escape(name) + r"\}", "${" + name + "}", text)
+        return text
+
     def expand(self, path):
+        path = self.loop_variables(path)
         m = re.search(r"\$\{(\w+)\}", path)
         if not m:
             return [path]
@@ -732,9 +740,7 @@ class Converter:
     def keywords(self, text, line):
         for name, value in self.env.items():
             text = text.replace("${" + name + "}", value).replace("{" + name + "}", value)
-        for names in self.loops:
-            for name in names:
-                text = re.sub(r"(?<!\$)\{" + re.escape(name) + r"\}", "${" + name + "}", text)
+        text = self.loop_variables(text)
         text = re.sub(r"\{(?:TEST_DIR|TEMP_DIR|LOCAL_TEMP_DIR|TEMP_DIR_ABSOLUTE|TEMP_DIR_ROOT)\}|"
                       r"(?<!\$\{)__TEST_DIR__(?!\})", "${__TEST_DIR__}", text)
         text = text.replace("{CATALOG_DIR}", "${__TEST_DIR__}/catalog")
@@ -882,7 +888,8 @@ class Converter:
                     o.header.startswith(("statement error", "query error")):
                 continue
             what = "attaches a catalog" if FOREIGN_ATTACH.search(o.sql) else \
-                "creates a secret" if CREATE_SECRET.search(o.sql) else None
+                "creates a secret" if CREATE_SECRET.search(o.sql) else \
+                "changes the logging" if LOGGING_CONTROL.search(o.sql) else None
             if what:
                 self.out.isolated = True
                 self.out.isolation = f"{what}, which is server-wide in serened: a server of its own"

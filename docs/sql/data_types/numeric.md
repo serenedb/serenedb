@@ -34,6 +34,10 @@ The types `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT` and `UHUGEINT` store wh
 
 The type integer is the common choice, as it offers the best balance between range, storage size, and performance. The `SMALLINT` type is generally only used if disk space is at a premium. The `BIGINT` and `HUGEINT` types are designed to be used when the range of the integer type is insufficient.
 
+Text converted to an integer type, by a cast or by `COPY`, may use the notations of [integer literals](../../sql/data_types/literal_types.md#integer-literals): a sign, the prefixes `0x`, `0o` and `0b` in either case, and single underscores between digits and after the prefix. Spaces around the number are ignored:
+
+<SqlLogicTest id="sql/data_types/numeric/integer_text" />
+
 ## Variable-Length Integers
 
 The previously mentioned integer types all have in common that the numbers in the minimum and maximum range all have the same storage size, `UTINYINT` is 1 byte, `SMALLINT` is 2 bytes, etc.

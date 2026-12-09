@@ -2992,6 +2992,17 @@ std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type) {
   return std::nullopt;
 }
 
+char ArrayDelimiter(const duckdb::LogicalType& element) {
+  switch (element.id()) {
+    case duckdb::LogicalTypeId::GEOMETRY:
+      return ':';
+    case duckdb::LogicalTypeId::STRUCT:
+      return GeometricOf(element) == Geometric::Box ? ';' : ',';
+    default:
+      return ',';
+  }
+}
+
 std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
                                                     std::string_view text,
                                                     duckdb::Vector& result,

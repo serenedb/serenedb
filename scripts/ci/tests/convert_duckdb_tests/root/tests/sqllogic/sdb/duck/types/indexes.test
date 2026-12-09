@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Indexes are serened's own
+
+statement ok
+CREATE TABLE ix(i INTEGER, s VARCHAR)
+
+statement ok
+CREATE INDEX ix_i ON ix (i)
+
+statement ok
+CREATE UNIQUE INDEX ix_s ON ix(s)
+
+query
+SELECT count(*) FROM ix WHERE i = 1
+----
+0

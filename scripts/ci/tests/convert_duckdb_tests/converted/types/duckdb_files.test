@@ -1,0 +1,14 @@
+# description: Only the sections that use a DuckDB database file go
+
+statement ok
+CREATE TABLE a(i INTEGER)
+
+# a PostgreSQL database keeps its section
+statement ok
+ATTACH 'dbname=x' AS remote (TYPE postgres)
+
+# back to the table
+query
+SELECT count(*) FROM a
+----
+0

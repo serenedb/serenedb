@@ -596,6 +596,26 @@ def test_an_untyped_token_list_parameter_is_text(conn):
         (b"{a,bb}",))) == [b"{bb}"]
 
 
+def test_geometry_parameters_take_what_the_server_sends(conn):
+    point = "0101000000000000000000F03F0000000000000040"
+    conn.run_ok("DROP TABLE IF EXISTS geometry_params")
+    conn.run_ok("CREATE TABLE geometry_params (id INT, g geometry, a geometry[])")
+    _run_with(conn, "INSERT INTO geometry_params VALUES (1, $1, $2)",
+              (point.encode(), b"{POINT(3 4):NULL}"))
+    conn.parse("", "INSERT INTO geometry_params VALUES (2, $1, NULL)")
+    conn.bind("", "", params=(bytes.fromhex(point),), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    assert not errors(conn.drain_to_ready())
+    assert all_fields(conn.run_ok(
+        "SELECT ST_AsText(g), a FROM geometry_params WHERE id = 1")) == [
+            b"POINT (1 2)", b"{010100000000000000000008400000000000001040:NULL}"]
+    assert all_fields(conn.run_ok(
+        "SELECT ST_AsText(g), a FROM geometry_params WHERE id = 2")) == [
+            b"POINT (1 2)", None]
+    conn.run_ok("DROP TABLE geometry_params")
+
+
 def test_empty_query_extended(conn):
     conn.parse("", "")
     conn.bind("", "")
@@ -649,6 +669,74 @@ def test_duplicate_named_statement_is_42p05(conn):
     conn.sync()
     errs = errors(conn.drain_to_ready())
     assert len(errs) == 1 and errs[0].get("C") == "42P05"
+
+
+def test_activity_shows_the_statement_a_bind_or_a_parse_refuses(conn):
+    session = WireConn()
+    try:
+        pid = first_field(session.run_ok("select pg_backend_pid()")).decode()
+        prepared = "SELECT $1::int AS refused_param"
+        session.parse("refused_named", prepared)
+        session.sync()
+        assert not errors(session.drain_to_ready())
+
+        def refused(send, sqlstate, query):
+            session.run_ok("SELECT 'other statement'")
+            send()
+            session.sync()
+            assert sqlstates(session.drain_to_ready()) == [sqlstate]
+            assert first_field(conn.run_ok(
+                f"select query from pg_stat_activity where pid = {pid}")) == query.encode()
+
+        refused(lambda: session.bind("", "refused_named", params=(b"abc",)),
+                "22P02", prepared)
+        refused(lambda: session.bind("", "refused_named"), "08P01", prepared)
+        refused(lambda: session.parse("refused_named", "SELECT 1 AS refused_duplicate"),
+                "42P05", "SELECT 1 AS refused_duplicate")
+        refused(lambda: session.parse("", "PIVOT refused_missing ON c USING sum(v)"),
+                "42P01", "PIVOT refused_missing ON c USING sum(v)")
+    finally:
+        session.close()
+
+
+def test_describe_of_a_select_in_a_failed_transaction_is_25p02(conn):
+    conn.parse("aborted_describe", "select 1")
+    conn.sync()
+    assert not errors(conn.drain_to_ready())
+    conn.run_ok("begin")
+    m = conn.run("select * from no_such_table_for_describe")
+    assert errors(m) and statuses(m) == ["E"]
+    conn.describe("S", "aborted_describe")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert [e["C"] for e in errors(m)] == ["25P02"], errors(m)
+    assert "t" not in types(m) and statuses(m) == ["E"]
+    conn.run_ok("rollback")
+
+
+def _list_of_parameters(count: int) -> str:
+    return "select [" + ", ".join(f"${i}::int" for i in range(1, count + 1)) + "]"
+
+
+def test_describe_of_more_parameters_than_the_protocol_counts_is_54000(conn):
+    conn.sock.settimeout(60)
+    conn.parse("widest_params", _list_of_parameters(65535))
+    conn.describe("S", "widest_params")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    (description,) = [p for t, p in m if t == "t"]
+    assert struct.unpack("!H", description[:2])[0] == 65535
+    conn.parse("too_many_params", _list_of_parameters(65536))
+    conn.describe("S", "too_many_params")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert [(e["C"], e["M"]) for e in errors(m)] == [
+        ("54000", "statement exceeds maximum allowed number of parameters (65535)")
+    ], errors(m)
+    assert "t" not in types(m)
+    m = conn.run_ok("select 42")
+    assert rows(m)[0].endswith(b"42")
 
 
 def test_parameterized_select_with_type_hint(conn):
@@ -4111,6 +4199,45 @@ def test_prepared_statement_reshaped_without_redescribe(conn):
     assert [c[0] for c in row_description(m)] == ["id", "extra"]
     assert all_fields(m) == [b"3", None]
     _drop(conn, "ddl_fx")
+
+
+def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):
+    conn.parse(
+        "dp",
+        "SELECT date_part($1, TIMESTAMP '2000-02-29 23:54:56.125') AS p, "
+        "current_date IS NOT NULL AS t",
+    )
+    conn.describe("S", "dp")
+    conn.bind("dp1", "dp", params=[b"hour"], result_format=1)
+    conn.execute("dp1")
+    conn.bind("dp2", "dp", params=[b"epoch"], result_format=1)
+    conn.execute("dp2")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert [c[1] for c in row_description(m)] == [701, 16]
+    assert [all_fields([("D", r)]) for r in rows(m)] == [
+        [struct.pack("!d", 23.0), b"\x01"],
+        [struct.pack("!d", 951868496.125), b"\x01"],
+    ]
+
+
+def test_every_execution_of_a_statement_starts_anew(conn):
+    probe = "SELECT query_start_us FROM sdb_progress WHERE pid = pg_backend_pid()"
+
+    def starts(m):
+        assert not errors(m), errors(m)
+        return [int(all_fields([("D", r)])[0]) for r in rows(m)]
+
+    conn.parse("qs", probe)
+    for portal in ("qs1", "qs2"):
+        conn.bind(portal, "qs")
+        conn.execute(portal)
+    conn.sync()
+    pipelined = starts(conn.drain_to_ready())
+    conn.send("Q", _cstr(f"{probe}; {probe}"))
+    simple = starts(conn.drain_to_ready())
+    assert pipelined[0] < pipelined[1] and simple[0] < simple[1]
 
 
 def test_rolled_back_drop_leaves_the_table(conn):

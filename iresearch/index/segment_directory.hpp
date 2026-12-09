@@ -72,25 +72,25 @@ class SegmentDirectory {
   bool _pack;
 };
 
-class SegmentFileUsers {
+class SegmentPartRefs {
  public:
-  explicit SegmentFileUsers(uint8_t parts) noexcept
+  explicit SegmentPartRefs(uint8_t parts) noexcept
     : _parts{static_cast<uint32_t>(std::popcount(parts))} {
     ForEachSetBit(parts, [&](uint32_t part) {
-      _users[part].store(1, std::memory_order_relaxed);
+      _refs[part].store(1, std::memory_order_relaxed);
     });
   }
-  SegmentFileUsers(const SegmentFileUsers&) = delete;
-  SegmentFileUsers& operator=(const SegmentFileUsers&) = delete;
+  SegmentPartRefs(const SegmentPartRefs&) = delete;
+  SegmentPartRefs& operator=(const SegmentPartRefs&) = delete;
 
   void Hold(size_t part) noexcept {
-    [[maybe_unused]] const auto users =
-      _users[part].fetch_add(1, std::memory_order_relaxed);
-    SDB_ASSERT(users != 0);
+    [[maybe_unused]] const auto refs =
+      _refs[part].fetch_add(1, std::memory_order_relaxed);
+    SDB_ASSERT(refs != 0);
   }
 
   [[nodiscard]] bool Release(size_t part) noexcept {
-    if (_users[part].fetch_sub(1, std::memory_order_acq_rel) != 1) {
+    if (_refs[part].fetch_sub(1, std::memory_order_acq_rel) != 1) {
       return false;
     }
     if (_parts.fetch_sub(1, std::memory_order_acq_rel) == 1) {
@@ -100,7 +100,7 @@ class SegmentFileUsers {
   }
 
  private:
-  std::array<std::atomic<uint32_t>, kFileParts.size()> _users{};
+  std::array<std::atomic<uint32_t>, kFileParts.size()> _refs{};
   std::atomic<uint32_t> _parts;
 };
 

@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <array>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
@@ -87,39 +86,21 @@ void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
   }
 }
 
-Segment::Parts MakeParts(const SegmentDirectory& directory,
-                         const SegmentFiles& files, uint8_t kinds) {
-  std::array<uint64_t, kFileParts.size()> numbers{};
+Segment::Parts MakeParts(const SegmentDirectory& directory, uint8_t kinds) {
   uint8_t held = 0;
   for (size_t part = 0; part != kFileParts.size(); ++part) {
-    const auto part_kinds =
-      static_cast<uint8_t>(files.kinds & kinds & kFileParts[part]);
-    if (part_kinds != 0) {
+    if ((kinds & kFileParts[part]) != 0) {
       held |= static_cast<uint8_t>(1U << part);
-      numbers[part] = files.Id(LowestKind(part_kinds));
     }
   }
-  std::array<std::unique_ptr<SegmentFileUsers>, kFileParts.size()> made;
   Segment::Parts parts{};
-  ForEachSetBit(held, [&](uint32_t part) {
-    if (parts[part]) {
-      return;
-    }
-    uint8_t same = 0;
-    ForEachSetBit(held, [&](uint32_t other) {
-      if (numbers[other] == numbers[part]) {
-        same |= static_cast<uint8_t>(1U << other);
-      }
-    });
-    made[part] = std::make_unique<SegmentFileUsers>(same);
-    ForEachSetBit(same,
-                  [&](uint32_t other) { parts[other] = made[part].get(); });
-  });
+  if (held == 0) {
+    return parts;
+  }
+  auto* refs = new SegmentPartRefs{held};
+  ForEachSetBit(held, [&](uint32_t part) { parts[part] = refs; });
   if (const auto& released = directory.Released()) {
     ForEachSetBit(held, [&](uint32_t) { released->Acquire(); });
-  }
-  for (auto& users : made) {
-    users.release();
   }
   return parts;
 }
@@ -187,14 +168,14 @@ std::shared_ptr<const Segment> OpenWritten(
                                 .version = BuildVersions().written,
                               },
                               SegmentBytes(files.sizes));
-  segment->_parts = MakeParts(*directory, files, written);
+  segment->_parts = MakeParts(*directory, written);
   if (kept.from) {
     SDB_ASSERT(kept.from->Directory().Released() == directory->Released());
     const auto part = static_cast<size_t>(absl::c_find(kFileParts, kept_kinds) -
                                           kFileParts.begin());
-    auto* users = kept.from->_parts[part];
-    users->Hold(part);
-    segment->_parts[part] = users;
+    auto* refs = kept.from->_parts[part];
+    refs->Hold(part);
+    segment->_parts[part] = refs;
   }
   segment->_reader.Get([&] { return std::move(reader); });
   tracker.Disown();
@@ -218,9 +199,8 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
 
 Segment::Segment(const std::shared_ptr<const SegmentDirectory>& directory,
                  const SegmentEntry& entry)
-  : Segment{Private{}, directory,
-            MakeParts(*directory, entry.files, entry.files.kinds), entry,
-            SegmentBytes(entry.files.sizes)} {}
+  : Segment{Private{}, directory, MakeParts(*directory, entry.files.kinds),
+            entry, SegmentBytes(entry.files.sizes)} {}
 
 Segment::~Segment() {
   if (!_directory) {

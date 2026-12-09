@@ -60,7 +60,7 @@ class Segment {
   };
 
  public:
-  using Parts = std::array<SegmentFileUsers*, kFileParts.size()>;
+  using Parts = std::array<SegmentPartRefs*, kFileParts.size()>;
 
   Segment(const std::shared_ptr<const SegmentDirectory>& directory,
           const SegmentEntry& entry);

@@ -29,6 +29,7 @@
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -194,6 +195,10 @@ irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network,
                                   uint16_t mask);
 irs::TrackedBstring ExactUpperOf(Family family, const Bytes& network);
 irs::TrackedBstring CoarsestLevelPrefixOf(Family family);
+
+void AppendExactTerm(const Inet& value, irs::containers::TrackedStrings& terms);
+void AppendExactPrefix(Family family, const Bytes& network, uint16_t mask,
+                       irs::containers::TrackedStrings& prefixes);
 
 std::string Describe(irs::bytes_view term);
 

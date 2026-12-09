@@ -339,10 +339,9 @@ void AddContains(BoolTarget target, const SearchColumnInfo& column,
   irs::containers::TrackedStrings prefixes{filter.get_allocator()};
   prefixes.reserve(max_mask + 1);
   for (uint32_t bits = 0; bits <= max_mask; ++bits) {
-    const auto prefix =
-      inet_terms::ExactPrefixOf(value.family, inet_terms::Network(value, bits),
-                                static_cast<uint16_t>(bits));
-    prefixes.push_back(irs::ViewCast<char>(irs::bytes_view{prefix}));
+    inet_terms::AppendExactPrefix(value.family,
+                                  inet_terms::Network(value, bits),
+                                  static_cast<uint16_t>(bits), prefixes);
   }
   filter.mutable_options()->SetPrefixes(std::move(prefixes));
 }
@@ -487,8 +486,7 @@ absl::Status FromInetIn(BoolTarget filter, const FilterContext& ctx,
     if (!value) {
       return Unsupported();
     }
-    terms.push_back(
-      irs::ViewCast<char>(irs::bytes_view{inet_terms::ExactTermOf(*value)}));
+    inet_terms::AppendExactTerm(*value, terms);
   }
   if ((ctx.negated && has_null) || terms.empty()) {
     AddFilter<irs::Empty>(filter);

@@ -91,33 +91,19 @@ std::string MemoryRoot(duckdb::idx_t db_id, duckdb::idx_t id) {
     absl::StrCat(duckdb::MemoryFileSystem::PREFIX, db_id), absl::StrCat(id));
 }
 
-template<typename Visit>
-void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
-  for (const auto& entry : state.entries) {
-    if (!entry->piece) {
-      for (const auto& file : irs::SegmentFileNames(entry->segment->Files(),
-                                                    irs::GlobalAccount())) {
-        visit(std::string{file.AsView()});
-      }
-    }
-  }
-}
-
-std::vector<std::string> UnpinnedFiles(const std::string& root,
-                                       irs::ReleasedSegmentList& segments) {
+irs::containers::TrackedStrings UnpinnedFiles(
+  const std::string& root, irs::ReleasedSegmentList& segments) {
   auto& pins = catalog::Pins::Get();
-  std::vector<std::string> files;
+  irs::containers::TrackedStrings files{irs::GlobalAccount()};
   segments.EraseIf([&](std::string_view segment, uint8_t kinds) {
-    std::vector<std::string> names;
-    for (const auto& name :
-         irs::SegmentFileNames(segment, kinds, irs::GlobalAccount())) {
-      names.emplace_back(name.AsView());
-    }
+    const auto first = files.size();
+    irs::AppendSegmentFileNames(files, segment, kinds);
     uint64_t id = 0;
-    if (irs::ParseSegmentId(segment, id) && pins.ParkIfHeld(root, id, names)) {
+    if (irs::ParseSegmentId(segment, id) &&
+        pins.ParkIfHeld(root, id, {files.begin() + first, files.end()})) {
+      files.Truncate(first);
       return true;
     }
-    absl::c_move(names, std::back_inserter(files));
     return false;
   });
   return files;
@@ -137,7 +123,7 @@ bool RemoveSegments(const std::string& root,
   const auto files = UnpinnedFiles(root, segments);
   SDB_IF_FAILURE("pause_removal_midway") {
     if (!files.empty()) {
-      fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
+      fs.RemoveFile(fs.JoinPath(root, absl::c_min_element(files)->AsView()));
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
@@ -1038,11 +1024,16 @@ StoreReplay* Store::Replay() {
   return _versions ? &_replay : nullptr;
 }
 
-void Store::CollectFiles(
-  irs::containers::FlatHashSet<std::string>& files) const {
-  if (OwnsFiles() && _versions) {
-    VisitSegmentFiles(*HeadState(),
-                      [&](std::string file) { files.insert(std::move(file)); });
+void Store::CollectFiles(irs::containers::TrackedStrings& files) const {
+  if (!OwnsFiles() || !_versions) {
+    return;
+  }
+  const auto state = HeadState();
+  for (const auto& entry : state->entries) {
+    if (!entry->piece) {
+      files.Append(
+        irs::SegmentFileNames(entry->segment->Files(), files.get_allocator()));
+    }
   }
 }
 

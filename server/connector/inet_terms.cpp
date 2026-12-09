@@ -139,6 +139,11 @@ class EncodedTerms {
     return ToBString(_terms[i]);
   }
 
+  std::string_view View(uint32_t i) const {
+    SDB_ASSERT(i < _count);
+    return _terms[i].AsView();
+  }
+
  private:
   duckdb::string_t _terms[kMaxTerms];
   uint8_t _bytes[kV6LongTermBytes];
@@ -332,6 +337,18 @@ irs::TrackedBstring ExactUpperOf(Family family, const Bytes& network) {
   auto upper = ExactPrefixOf(family, network);
   upper.append(LongExactSize(family) - upper.size(), irs::byte_type{kAllBits});
   return upper;
+}
+
+void AppendExactTerm(const Inet& value,
+                     irs::containers::TrackedStrings& terms) {
+  terms.push_back(EncodedTerms{value}.View(0));
+}
+
+void AppendExactPrefix(Family family, const Bytes& network, uint16_t mask,
+                       irs::containers::TrackedStrings& prefixes) {
+  const EncodedTerms terms{NetworkValue(family, network, mask)};
+  SDB_ASSERT(terms.View(0).size() == ShortExactSize(family));
+  prefixes.push_back(terms.View(0));
 }
 
 irs::TrackedBstring CoarsestLevelPrefixOf(Family family) {

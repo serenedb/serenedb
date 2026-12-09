@@ -95,6 +95,8 @@ struct AutoScratch {
   ScratchVector<uint64_t> aux;
   std::vector<AutoPlan> plans;
   std::shared_ptr<AutoProfile> profile;
+  std::unique_ptr<AutoScratch> sample;
+  ScratchVector<int64_t> sample_values;
 };
 
 struct AutoParams {

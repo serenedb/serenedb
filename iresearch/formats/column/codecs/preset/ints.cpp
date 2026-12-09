@@ -2742,6 +2742,46 @@ struct DebugClock {
 DebugClock gDebugClock;
 
 Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
+                  AutoScratch& s, AutoProfile& p);
+
+constexpr size_t kSampleMini = 1024;
+constexpr size_t kSampleStride = 8;
+constexpr size_t kSampleMin = 4 * kSampleStride * kSampleMini;
+constexpr double kSampleSlack = 1.0;
+
+bool Coded(Kind kind) noexcept {
+  return kind == Kind::Dict || kind == Kind::DictFreq || kind == Kind::Local ||
+         kind == Kind::Lookback;
+}
+
+bool CodedMayWin(std::span<const int64_t> w, const AutoParams& params,
+                 AutoScratch& s) {
+  if (w.size() < kSampleMin) {
+    return true;
+  }
+  if (!s.sample) {
+    s.sample = std::make_unique<AutoScratch>();
+  }
+  auto& values = s.sample_values;
+  values.clear();
+  for (size_t i = 0; i < w.size(); i += kSampleStride * kSampleMini) {
+    const auto take = std::min(kSampleMini, w.size() - i);
+    values.insert(values.end(), w.begin() + static_cast<ptrdiff_t>(i),
+                  w.begin() + static_cast<ptrdiff_t>(i + take));
+  }
+  auto& sub = *s.sample;
+  auto& p = ProfileOf(sub);
+  Profile(values, params, sub, p);
+  auto coded = kInf;
+  auto plain = kInf;
+  for (const auto& x : Decide(values, params, sub, p)) {
+    auto& best = Coded(x.kind) ? coded : plain;
+    best = std::min(best, x.cost);
+  }
+  return coded <= plain * kSampleSlack;
+}
+
+Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
                   AutoScratch& s, AutoProfile& p) {
   Candidates c;
   const auto& b = p.b;
@@ -2861,7 +2901,16 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
     }
   }
   LeafPick dl;
-  dict = dict && may_win(0, (kDictRow + kBpLatent) * n);
+  bool sampled = false;
+  bool coded = true;
+  const auto coded_may_win = [&] {
+    if (!sampled) {
+      sampled = true;
+      coded = b.bins || CodedMayWin(w, params, s);
+    }
+    return coded;
+  };
+  dict = dict && may_win(0, (kDictRow + kBpLatent) * n) && coded_may_win();
   if (dict) {
     EnsureIds(s, p);
     const auto from = c.size();
@@ -2879,7 +2928,8 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
   const auto pointer_bytes = params.plain ? (n - literals) / 8 : 0;
   const bool lookback =
     m != 0 && !params.direct && p.estimate < kLookbackHeads * runs &&
-    may_win(literal_bytes + pointer_bytes, (kLookbackRow + kBpLatent) * n);
+    may_win(literal_bytes + pointer_bytes, (kLookbackRow + kBpLatent) * n) &&
+    coded_may_win();
   if (local || lookback) {
     EnsureIds(s, p);
     const auto levels = LevelsOf(params, m);

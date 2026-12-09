@@ -232,10 +232,10 @@ struct Scan : EntryScan {
   template<typename Frames, typename Visit>
   IRS_FORCE_INLINE void WalkEntries(Frames& s, uint32_t f, const FrameMeta& m,
                                     uint32_t from, uint32_t to, Visit&& visit) {
-    runs.End(f, to,
-             WalkEntriesFrom(s, m,
-                             runs.Start(s.length_reader, groups, m, f, from),
-                             from, to, visit));
+    runs.End(
+      f, to,
+      WalkEntriesFrom(s, m, runs.Start(s.length_reader, groups, m, f, from),
+                      from, to, visit));
   }
 
   template<typename Frames>

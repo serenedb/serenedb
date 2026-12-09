@@ -173,26 +173,26 @@ struct Scan : EntryScan {
   IRS_FORCE_INLINE void WalkTokens(Frames& s, uint32_t f, const FrameMeta& m,
                                    uint32_t from, uint32_t to, Visit&& visit) {
     const auto tokens = TokenFrame(m, table.Bits());
-    runs.End(f, to,
-             WalkTokensFrom(
-               s, m, tokens,
-               runs.Start(s.length_reader, groups, tokens, f, from), from, to,
-               visit));
+    runs.End(
+      f, to,
+      WalkTokensFrom(s, m, tokens,
+                     runs.Start(s.length_reader, groups, tokens, f, from), from,
+                     to, visit));
   }
 
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
     uint64_t off = 0;
-    WalkTokensFrom(s, m, TokenFrame(m, table.Bits()), 0, m.first_entry,
-                   s.FrameEnd(f),
-                   [&](uint32_t e, const uint8_t* stream, uint64_t token,
-                       uint64_t count) IRS_FORCE_INLINE {
-                     const auto n = table.Decode(stream, token, count,
-                                                 out + off, m.raw_len - off);
-                     s.Keep(e, std::string_view{out + off, n});
-                     off += n;
-                   });
+    WalkTokensFrom(
+      s, m, TokenFrame(m, table.Bits()), 0, m.first_entry, s.FrameEnd(f),
+      [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count)
+        IRS_FORCE_INLINE {
+          const auto n =
+            table.Decode(stream, token, count, out + off, m.raw_len - off);
+          s.Keep(e, std::string_view{out + off, n});
+          off += n;
+        });
     if (off != m.raw_len) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }

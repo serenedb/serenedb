@@ -65,6 +65,14 @@ target_sources(
         piece_fields.cpp
         posting/block_codec.cpp
 )
+set_property(
+    SOURCE column/codecs/preset/leaves.cpp TARGET_DIRECTORY iresearch
+    APPEND
+    PROPERTY
+        INCLUDE_DIRECTORIES
+            ${CMAKE_SOURCE_DIR}/third_party/zxc/src/lib
+            ${CMAKE_SOURCE_DIR}/third_party/zxc/src/lib/vendors
+)
 
 if(IRESEARCH_BENCH)
     return()

@@ -39,6 +39,10 @@ extern "C" {
 #include <huf.h>
 }
 
+#undef LIKELY
+#undef UNLIKELY
+#include "zxc_internal.h"
+
 namespace irs::codecs::preset {
 namespace {
 
@@ -1294,12 +1298,20 @@ const uint8_t* SkipBytes(const uint8_t* in) {
         p += size == 0 ? std::min<uint64_t>(HUF_BLOCKSIZE_MAX, n - at) : size;
       }
       return p;
-    case ByteCoder::Fse: {
+    case ByteCoder::Fse:
+    case ByteCoder::Pivco: {
       const auto size = GetVarint(p);
       return p + size;
     }
   }
   throw std::runtime_error{"bytes: unknown coder"};
+}
+
+bool PivcoLengths(std::span<const uint32_t, 256> freq,
+                  std::span<uint8_t, 256> lengths) {
+  std::vector<uint8_t> work(ZXC_HUF_BUILD_SCRATCH_SIZE);
+  return zxc_huf_build_code_lengths(freq.data(), lengths.data(), work.data(),
+                                    ZXC_HUF_MAX_CODE_LEN_ULTRA) == ZXC_OK;
 }
 
 }  // namespace
@@ -1337,8 +1349,28 @@ void EncodeBytes(ByteCoder coder, std::span<const uint8_t> bytes,
     out.push_back(static_cast<char>(bytes[0]));
     return;
   }
+  if (coder == ByteCoder::Huf && n >= kPivcoMin) {
+    coder = ByteCoder::Pivco;
+  }
   std::string packed;
-  if (coder == ByteCoder::Huf) {
+  if (coder == ByteCoder::Pivco) {
+    std::array<uint32_t, 256> freq{};
+    for (const auto b : bytes) {
+      ++freq[b];
+    }
+    std::array<uint8_t, 256> lengths{};
+    if (PivcoLengths(freq, lengths)) {
+      std::string section(
+        zxc_huf_calc_size(freq.data(), lengths.data(), 1) + ZXC_PAD_SIZE, '\0');
+      const auto size = zxc_huf_encode_section(
+        bytes.data(), n, freq.data(), lengths.data(),
+        reinterpret_cast<uint8_t*>(section.data()), section.size());
+      if (size > 0) {
+        PutVarint(packed, static_cast<uint64_t>(size));
+        packed.append(section.data(), static_cast<size_t>(size));
+      }
+    }
+  } else if (coder == ByteCoder::Huf) {
     alignas(8) std::array<uint64_t, HUF_WORKSPACE_SIZE_U64> wksp;
     std::vector<HUF_CElt> table(HUF_CTABLE_SIZE_ST(HUF_SYMBOLVALUE_MAX));
     std::string chunk(HUF_compressBound(HUF_BLOCKSIZE_MAX), '\0');
@@ -1463,6 +1495,19 @@ size_t DecodeBytes(const uint8_t* in, std::span<uint8_t> bytes) {
       p += size;
       break;
     }
+    case ByteCoder::Pivco: {
+      const auto size = GetVarint(p);
+      static thread_local std::vector<uint8_t> work;
+      work.resize(2 * n + ZXC_PAD_SIZE + ZXC_PIVCO_SCRATCH_PAD);
+      auto* out = work.data();
+      if (zxc_huf_decode_section(p, size, out, n, out + n + ZXC_PAD_SIZE) !=
+          ZXC_OK) {
+        throw std::runtime_error{"pivco: corrupt stream"};
+      }
+      std::memcpy(bytes.data(), out, n);
+      p += size;
+      break;
+    }
   }
   return static_cast<size_t>(p - in);
 }
@@ -1477,6 +1522,9 @@ void EncodePagedBytes(ByteCoder coder, std::span<const uint8_t> bytes,
     EncodeBytes(coder, bytes, out);
     return;
   }
+  if (coder == ByteCoder::Huf && page >= kPivcoMin) {
+    coder = ByteCoder::Pivco;
+  }
   std::array<unsigned, 256> counts{};
   for (const auto b : bytes) {
     ++counts[b];
@@ -1488,7 +1536,23 @@ void EncodePagedBytes(ByteCoder coder, std::span<const uint8_t> bytes,
   std::string table;
   std::vector<HUF_CElt> huf;
   std::vector<FSE_CTable> fse;
-  if (coder == ByteCoder::Huf) {
+  zxc_pivco_tree_t tree;
+  std::array<uint32_t, 256> codes{};
+  std::array<uint8_t, 256> lengths{};
+  if (coder == ByteCoder::Pivco) {
+    if (!PivcoLengths(counts, lengths)) {
+      EncodeBytes(ByteCoder::Raw, bytes, out);
+      return;
+    }
+    table.resize(ZXC_HUF_TABLE_SIZE);
+    auto* packed = reinterpret_cast<uint8_t*>(table.data());
+    zxc_huf_pack_lengths(lengths.data(), packed);
+    if (zxc_huf_dict_tree_build(packed, &tree, codes.data(), lengths.data()) !=
+        ZXC_OK) {
+      EncodeBytes(ByteCoder::Raw, bytes, out);
+      return;
+    }
+  } else if (coder == ByteCoder::Huf) {
     alignas(8) std::array<uint64_t, HUF_WORKSPACE_SIZE_U64> wksp;
     huf.resize(HUF_CTABLE_SIZE_ST(HUF_SYMBOLVALUE_MAX));
     const auto log = HUF_optimalTableLog(HUF_TABLELOG_DEFAULT, n, max_symbol,
@@ -1538,6 +1602,15 @@ void EncodePagedBytes(ByteCoder coder, std::span<const uint8_t> bytes,
       if (coder == ByteCoder::Fse) {
         size = FSE_compress_usingCTable(buf.data(), buf.size(), part.data(),
                                         part.size(), fse.data());
+      } else if (coder == ByteCoder::Pivco) {
+        std::array<uint32_t, 256> freq{};
+        for (const auto b : part) {
+          ++freq[b];
+        }
+        const auto got = zxc_huf_encode_section_dict(
+          part.data(), part.size(), freq.data(), lengths.data(), &tree,
+          codes.data(), reinterpret_cast<uint8_t*>(buf.data()), buf.size());
+        size = got > 0 ? static_cast<size_t>(got) : 0;
       } else if (part.size() >= kQuadHuf) {
         size =
           HUF_compress4X_usingCTable(buf.data(), buf.size(), part.data(),
@@ -1629,7 +1702,8 @@ const uint8_t* PagedBytes::Open(const uint8_t* in, uint64_t page, bool scan) {
     _page = page == 0 ? std::max<uint64_t>(_size, 1) : page;
     _data = p;
     if (_size > _page &&
-        (_coder == ByteCoder::Huf || _coder == ByteCoder::Fse)) {
+        (_coder == ByteCoder::Huf || _coder == ByteCoder::Fse ||
+         _coder == ByteCoder::Pivco)) {
       throw std::runtime_error{"bytes: unpaged stream in a paged leaf"};
     }
     return SkipBytes(in);
@@ -1655,6 +1729,19 @@ const uint8_t* PagedBytes::Open(const uint8_t* in, uint64_t page, bool scan) {
          : HUF_readDTableX1_wksp(_table.data(), table, table_size, wksp.data(),
                                  sizeof(wksp), HUF_flags_bmi2);
     Check(read, "huf dtable");
+  } else if (_coder == ByteCoder::Pivco) {
+    if (table_size != ZXC_HUF_TABLE_SIZE) {
+      throw std::runtime_error{"pivco: bad table"};
+    }
+    _table.resize((sizeof(zxc_pivco_tree_t) + sizeof(uint32_t) - 1) /
+                  sizeof(uint32_t));
+    std::array<uint32_t, 256> codes;
+    std::array<uint8_t, 256> lengths;
+    if (zxc_huf_dict_tree_build(
+          table, reinterpret_cast<zxc_pivco_tree_t*>(_table.data()),
+          codes.data(), lengths.data()) != ZXC_OK) {
+      throw std::runtime_error{"pivco: bad table"};
+    }
   } else {
     std::array<short, 256> norm;
     unsigned max_symbol = 255;
@@ -1704,6 +1791,16 @@ void PagedBytes::Page(size_t k, uint8_t* out) const {
             : HUF_decompress1X_usingDTable(out, len, src, stored, _table.data(),
                                            HUF_flags_bmi2),
           "huf page");
+  } else if (_coder == ByteCoder::Pivco) {
+    static thread_local std::vector<uint8_t> spill;
+    spill.resize(2 * len + ZXC_PAD_SIZE + ZXC_PIVCO_SCRATCH_PAD);
+    if (zxc_huf_decode_section_dict(
+          src, stored, spill.data(), len,
+          reinterpret_cast<const zxc_pivco_tree_t*>(_table.data()),
+          spill.data() + len + ZXC_PAD_SIZE) != ZXC_OK) {
+      throw std::runtime_error{"pivco: corrupt page"};
+    }
+    std::memcpy(out, spill.data(), len);
   } else {
     const auto got = _fast
                        ? FseDecode<true>(out, len, src, stored, _table.data())

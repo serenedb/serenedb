@@ -273,13 +273,16 @@ size_t DecodePackedLeaf(const uint8_t* in, std::span<T> out, uint64_t base,
 uint64_t GetLeaf(const uint8_t* in, uint64_t count, uint64_t index);
 std::string_view LeafName(Leaf leaf);
 
-// Entropy coding of a byte stream with zstd's Huffman or FSE stage alone.
+// Entropy coding of a byte stream: zstd's Huffman or FSE stage alone, or
+// Huffman codes in PivCo's layout.
 enum class ByteCoder : uint8_t {
   Raw,
   Rle,
   Huf,
   Fse,
+  Pivco,
 };
+inline constexpr uint64_t kPivcoMin = 4096;
 void EncodeBytes(ByteCoder coder, std::span<const uint8_t> bytes,
                  std::string& out);
 size_t DecodeBytes(const uint8_t* in, std::span<uint8_t> bytes);

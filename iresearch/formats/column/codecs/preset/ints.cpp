@@ -819,6 +819,10 @@ constexpr double kPatchHeadBytes = 4;
 constexpr double kPrefixRow = 0.3;
 constexpr double kResolveRow = 1.0;
 constexpr double kLookbackHeads = 0.95;
+constexpr double kPivcoIds = 0.16;
+constexpr double kPivcoSectionNs = 300;
+constexpr double kPivcoTableBytes = 128;
+constexpr double kHufTableBytes = 6;
 
 double Pages(double count, uint32_t page) noexcept {
   return page == 0 || count <= page ? 0 : std::ceil(count / page);
@@ -862,6 +866,11 @@ struct LeafPick {
   uint8_t width = kAnyWidth;
 };
 
+bool Pivco(const Stream& s, Leaf leaf, uint32_t page) noexcept {
+  return leaf == Leaf::BinsHuf &&
+         (page == 0 || s.count <= page ? s.count : page) >= kPivcoMin;
+}
+
 double LeafNs(const Stream& s, Leaf leaf, uint32_t page) {
   if (leaf == Leaf::Bitpack) {
     return s.count * (kBpLatent + kBpBit * s.width);
@@ -873,6 +882,10 @@ double LeafNs(const Stream& s, Leaf leaf, uint32_t page) {
     return s.count * kSingleBin;
   }
   const auto pages = Pages(s.count, page);
+  if (Pivco(s, leaf, page)) {
+    return s.count * (kPivcoIds + kOffsets + (pages == 0 ? 0 : kPageLatentNs)) +
+           std::max(pages, 1.0) * kPivcoSectionNs;
+  }
   return s.count * ((leaf == Leaf::BinsFse ? kFseIds : kHufIds) + kOffsets +
                     (pages == 0 ? 0 : kPageLatentNs)) +
          pages * kPageNs;
@@ -891,6 +904,9 @@ double LatentAccess(const Stream& s, Leaf leaf, uint32_t page, bool direct) {
   if (leaf == Leaf::Bitpack || leaf == Leaf::Patched) {
     return page * kBpUnpack;
   }
+  if (s.bins.bins > 1 && Pivco(s, leaf, page)) {
+    return page * (kPivcoIds + kOffsets) + kPivcoSectionNs + kOpenNs / kTouched;
+  }
   const auto per = s.bins.bins <= 1        ? kSingleBin
                    : leaf == Leaf::BinsHuf ? kHufRandom + kOffsets
                                            : kFseRandom + kOffsets;
@@ -900,6 +916,12 @@ double LatentAccess(const Stream& s, Leaf leaf, uint32_t page, bool direct) {
 double PageBytes(const Stream& s, Leaf leaf, uint32_t page) {
   if (leaf == Leaf::Bitpack || leaf == Leaf::Patched || s.bins.bins <= 1) {
     return 0;
+  }
+  if (Pivco(s, leaf, page)) {
+    return kPivcoTableBytes - kHufTableBytes -
+           static_cast<double>(s.bins.bins) / 2 +
+           Pages(s.count, page) *
+             (kStepBytes + static_cast<double>(s.bins.bins - 1) / 2);
   }
   const auto per = leaf == Leaf::BinsFse ? kFsePageBytes
                    : page < kQuadPage    ? kHufPageBytes

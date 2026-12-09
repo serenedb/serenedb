@@ -2701,27 +2701,6 @@ size_t EnsureIds(AutoScratch& s, AutoProfile& p) {
   return distinct;
 }
 
-struct DebugClock {
-  uint64_t profile = 0;
-  uint64_t decide = 0;
-  uint64_t encode = 0;
-  uint64_t ids = 0;
-  uint64_t walk = 0;
-  uint64_t dict = 0;
-  ~DebugClock() {
-    if (std::getenv("SDB_DEBUG_INTS_CLOCK")) {
-      std::fprintf(
-        stderr,
-        "clock profile=%.1fms decide=%.1fms encode=%.1fms ids=%.1fms "
-        "walk=%.1fms dict=%.1fms\n",
-        static_cast<double>(profile) / 3e6, static_cast<double>(decide) / 3e6,
-        static_cast<double>(encode) / 3e6, static_cast<double>(ids) / 3e6,
-        static_cast<double>(walk) / 3e6, static_cast<double>(dict) / 3e6);
-    }
-  }
-};
-DebugClock gDebugClock;
-
 Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
                   AutoScratch& s, AutoProfile& p);
 
@@ -2771,7 +2750,6 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
   bool small = false;
   bool dict = false;
   size_t distinct = 0;
-  const auto t0 = __rdtsc();
   if (m != 0) {
     p.estimate = DistinctEstimate(s.runs, s);
     small = p.estimate <= kHashedDict;
@@ -2780,7 +2758,6 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
       distinct = EnsureIds(s, p);
     }
   }
-  gDebugClock.ids += __rdtsc() - t0;
   auto best = kInf;
   const auto add = [&](const Candidate& x) {
     c.push_back(x);
@@ -2895,9 +2872,7 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
   if (dict) {
     EnsureIds(s, p);
     const auto from = c.size();
-    const auto t2 = __rdtsc();
     dl = EstimateDict(m, b, params, s, p, c);
-    gDebugClock.dict += __rdtsc() - t2;
     settle(from);
   }
   const bool local = dict && small &&
@@ -2914,7 +2889,6 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
   if (local || lookback) {
     EnsureIds(s, p);
     const auto levels = LevelsOf(params, m);
-    const auto t1 = __rdtsc();
     const auto walk = [&]<bool kFine>() {
       if (!local) {
         WalkRuns<true, false, kFine>(b, m, levels, s, p);
@@ -2929,7 +2903,6 @@ Candidates Decide(std::span<const int64_t> w, const AutoParams& params,
     } else {
       walk.template operator()<false>();
     }
-    gDebugClock.walk += __rdtsc() - t1;
     const auto from = c.size();
     if (local) {
       EstimateLocal(m, b, params, s, p, dl, c);
@@ -4204,13 +4177,8 @@ namespace {
 Candidates Estimate(std::span<const int64_t> values, const AutoParams& params,
                     AutoScratch& scratch) {
   auto& p = ProfileOf(scratch);
-  const auto t0 = __rdtsc();
   Profile(values, params, scratch, p);
-  const auto t1 = __rdtsc();
-  auto c = Decide(values, params, scratch, p);
-  gDebugClock.profile += t1 - t0;
-  gDebugClock.decide += __rdtsc() - t1;
-  return c;
+  return Decide(values, params, scratch, p);
 }
 
 }  // namespace
@@ -4245,18 +4213,8 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
     if (p.data != values.data() || p.size != values.size()) {
       Profile(values, params, scratch, p);
     }
-    size_t pick = 0;
-    if (const char* force = std::getenv("SDB_DEBUG_FORCE_KIND")) {
-      for (size_t i = 0; i < c.size(); ++i) {
-        if (KindName(c[i].kind) == force) {
-          pick = i;
-          break;
-        }
-      }
-    }
-    const auto& x = c[pick];
-    const bool coded = x.kind == Kind::Dict || x.kind == Kind::DictFreq ||
-                       x.kind == Kind::Local || x.kind == Kind::Lookback;
+    const auto& x = c[0];
+    const bool coded = Coded(x.kind);
     if (coded) {
       EnsureIds(scratch, p);
     }
@@ -4280,25 +4238,7 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                                     : std::span<const uint32_t>{},
                     .first_width = x.first_width,
                     .second_width = x.second_width};
-    const auto t2 = __rdtsc();
     EncodeBlock(x.kind, values, plan, best);
-    gDebugClock.encode += __rdtsc() - t2;
-    if (std::getenv("SDB_DEBUG_INTS") && values.size() > 100000) {
-      for (size_t i = 0; i < c.size(); ++i) {
-        std::fprintf(stderr,
-                     "cand %zu kind=%s first=%s second=%s page=%u frame=%u "
-                     "bytes=%.0f ns=%.0f cost=%.0f\n",
-                     i, std::string{KindName(c[i].kind)}.c_str(),
-                     std::string{LeafName(c[i].first)}.c_str(),
-                     std::string{LeafName(c[i].second)}.c_str(), c[i].page,
-                     unsigned{c[i].frame}, c[i].est.bytes, c[i].est.ns,
-                     c[i].cost);
-      }
-      std::fprintf(stderr,
-                   "chosen %s actual=%zu distinct=%.0f runs=%zu rows=%zu\n",
-                   best.Name().c_str(), best.bytes.size(), p.estimate,
-                   scratch.runs.size(), values.size());
-    }
   }
   out += best.bytes;
   if (choice != nullptr) {

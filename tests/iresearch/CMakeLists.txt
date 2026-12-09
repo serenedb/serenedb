@@ -231,6 +231,13 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
 )
 sdb_link_duckdb_extensions(iresearch-tests)
+if(SDB_IVF_BUILD_CUDA)
+    target_sources(
+        iresearch-tests
+        PRIVATE formats/ivf/build_backend_cuda_test.cpp
+    )
+    target_link_libraries(iresearch-tests PRIVATE CUDA::cudart_static)
+endif()
 
 add_executable(iresearch-load-tests search/load_test.cpp)
 target_link_libraries(

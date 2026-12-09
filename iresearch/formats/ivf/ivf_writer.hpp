@@ -31,6 +31,7 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/formats/ivf/build_backend.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -56,10 +57,12 @@ struct BuiltIvf {
   bool empty = true;
   uint32_t d = 0;
   std::vector<doc_id_t> cluster_docs;
+  std::vector<uint32_t> cache_rows;
   std::vector<uint64_t> cluster_offsets;
   irs::containers::FlatHashMap<uint32_t, std::span<const float>>
     cluster_centroids;
   CentroidsBuilder centroids;
+  std::unique_ptr<IvfVectorCache> cache;
 };
 
 class QuantizerWriter;
@@ -68,8 +71,8 @@ class IvfBuilder {
  public:
   explicit IvfBuilder(AnnInfo info) : _info{std::move(info)} {}
 
-  BuiltIvf Compute(const ColumnReader& vector_column, ReadContext& ctx,
-                   QuantizerWriter* qw) const;
+  BuiltIvf Compute(IvfBuildBackend& backend, const ColumnReader& vector_column,
+                   ReadContext& ctx, QuantizerWriter* qw) const;
 
  private:
   AnnInfo _info;
@@ -78,12 +81,14 @@ class IvfBuilder {
 class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
  public:
   IvfTermReader(
-    field_id postings_id, std::span<const doc_id_t> cluster_docs,
+    IvfBuildBackend& backend, field_id postings_id,
+    std::span<const doc_id_t> cluster_docs,
     std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
     const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
     const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
       cluster_centroids,
-    bool normalize);
+    bool normalize, IvfVectorCache* cache,
+    std::span<const uint32_t> cache_rows);
   ~IvfTermReader() final;
 
   TermOnlyIterator::ptr iterator() const final;
@@ -110,6 +115,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   }
 
  private:
+  IvfBuildBackend& _backend;
   std::span<const doc_id_t> _cluster_docs;
   std::span<const uint64_t> _cluster_offsets;
   QuantizerWriter* _qw;
@@ -119,6 +125,8 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
     _cluster_centroids;
   bool _normalize;
+  IvfVectorCache* _cache;
+  std::span<const uint32_t> _cache_rows;
   size_t _count;
   size_t _term_idx = 0;
   FieldMeta _meta;
@@ -140,6 +148,7 @@ class IvfWriter final {
 
  private:
   struct Result {
+    std::unique_ptr<IvfBuildBackend> backend;
     std::unique_ptr<QuantizerWriter> qw;
     BuiltIvf data;
   };

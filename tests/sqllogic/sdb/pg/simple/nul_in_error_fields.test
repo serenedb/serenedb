@@ -1,0 +1,20 @@
+statement ok
+CREATE TABLE nef_t (v VARCHAR PRIMARY KEY);
+
+
+statement ok
+INSERT INTO nef_t VALUES ('hello'), ('hello' || chr(0));
+
+
+statement error
+INSERT INTO nef_t VALUES ('hello' || chr(0));
+----
+db error: ERROR: duplicate key value violates unique constraint "nef_t_pkey"
+DETAIL: Key (v)=(hello\x00) already exists.
+
+
+query
+SELECT count(*) AS n FROM nef_t;
+----
+n
+2

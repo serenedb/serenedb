@@ -55,10 +55,20 @@ constexpr size_t kMaxShortMessage = 30000;
 constexpr size_t kMaxCopyColumns =
   (kMaxShortMessage - kInt32 - 1 - kInt16) / kInt16;
 
-void WriteNoticeField(message::Writer& w, char tag, std::string_view value) {
-  w.Write({&tag, 1});
+void WriteCString(message::Writer& w, std::string_view value) {
+  for (auto nul = value.find('\0'); nul != std::string_view::npos;
+       nul = value.find('\0')) {
+    w.Write(value.substr(0, nul));
+    w.Write("\\x00");
+    value.remove_prefix(nul + 1);
+  }
   w.Write(value);
   w.Write(kNull);
+}
+
+void WriteNoticeField(message::Writer& w, char tag, std::string_view value) {
+  w.Write({&tag, 1});
+  WriteCString(w, value);
 }
 
 void WriteCopyResponse(message::Buffer& out, char type, bool binary,
@@ -278,10 +288,8 @@ void WriteParameterStatus(message::Buffer& out, std::string_view name,
   message::Writer w{out};
   const auto start = w.Written();
   auto* prefix = w.Alloc(kFrameHeader);
-  w.Write(name);
-  w.Write(kNull);
-  w.Write(value);
-  w.Write(kNull);
+  WriteCString(w, name);
+  WriteCString(w, value);
   prefix[0] = PQ_MSG_PARAMETER_STATUS;
   absl::big_endian::Store32(
     prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
@@ -300,8 +308,7 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
   const auto default_format =
     formats.empty() ? sdb::pg::VarFormat::Text : formats[0];
   for (uint16_t i = 0; i < num_fields; ++i) {
-    w.Write(names[i].GetIdentifierName());
-    w.Write(kNull);
+    WriteCString(w, names[i].GetIdentifierName());
     absl::big_endian::Store32(w.Alloc(kInt32), 0);
     absl::big_endian::Store16(w.Alloc(kInt16), 0);
     const auto type_info = sdb::pg::Logical2Pg(types[i]);
@@ -489,8 +496,7 @@ void WriteNegotiateProtocolVersion(
   absl::big_endian::Store32(w.Alloc(kInt32),
                             static_cast<int32_t>(unrecognized_options.size()));
   for (const auto& option : unrecognized_options) {
-    w.Write(option);
-    w.Write(kNull);
+    WriteCString(w, option);
   }
   prefix[0] = PQ_MSG_NEGOTIATE_PROTOCOL_VERSION;
   absl::big_endian::Store32(

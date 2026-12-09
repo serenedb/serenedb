@@ -44,7 +44,7 @@
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
@@ -562,7 +562,7 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
     const auto& sub = segments[segment];
     std::optional<irs::ReadContext> read;
     if (segment_info) {
-      read.emplace(sub.Base().Columns());
+      read.emplace(sub.Base().Reader());
     }
     for (const auto* column : sub.Columns()) {
       const auto column_id = locate(column->Id());
@@ -1797,7 +1797,7 @@ void SearchTableEntry::VerifyExistingRows(
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);
-  rows.Version().OpenColumns();
+  rows.Version().Open();
   for (const auto& segment : rows.Version().Segments()) {
     connector::ScanLiveRows(
       context, segment, 0, segment.Docs(), projections, filter_states,

@@ -38,8 +38,8 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/column/list_ingest.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
@@ -111,7 +111,7 @@ class FlushedBlocks {
     return self._meta.data;
   }
 
-  irs::SegmentColumns Open(const tests::IndexDir& dir) {
+  irs::SegmentReader Open(const tests::IndexDir& dir) {
     constexpr std::string_view kFile = "blocks";
     {
       auto out = dir.Create(kFile);
@@ -119,9 +119,9 @@ class FlushedBlocks {
                      _file.size());
       out->Close();
     }
-    irs::ColFooter footer;
+    irs::SegmentMeta footer;
     footer.columns.push_back(std::move(_meta));
-    return irs::SegmentColumns{
+    return irs::SegmentReader{
       dir.Db(), dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL),
       std::move(footer)};
   }
@@ -163,7 +163,7 @@ class Rows {
   std::span<const irs::WriteChunk> Chunks() const noexcept { return _chunks; }
   uint64_t Count() const noexcept { return _values.size(); }
 
-  void ExpectReadBack(irs::SegmentColumns& r) const {
+  void ExpectReadBack(irs::SegmentReader& r) const {
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     ASSERT_EQ(col->RowCount(), _values.size());
@@ -243,8 +243,8 @@ class ColCompressionFunctionTest : public ::testing::Test {
   std::vector<duckdb::CompressionType> Blocks(
     const duckdb::LogicalType& type, duckdb::CompressionType method,
     irs::WriteTier tier, irs::codecs::CodecSet disabled = {}) {
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
+    auto& ctx = scratch.Ctx();
     std::vector<duckdb::CompressionType> blocks;
     const auto flush = [&](const irs::codecs::Codec& codec,
                            duckdb::BaseStatistics, uint64_t, std::string_view,
@@ -278,8 +278,8 @@ class ColCompressionFunctionTest : public ::testing::Test {
   void Checkpoint(const duckdb::LogicalType& type, const Rows& rows,
                   irs::ColCodecParams params, irs::codecs::CodecSet disabled,
                   bool contested, FlushedBlocks& blocks, Run&& run) {
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
+    auto& ctx = scratch.Ctx();
     const auto flush = [&](const irs::codecs::Codec& codec,
                            duckdb::BaseStatistics stats, uint64_t count,
                            std::string_view bytes, std::string_view shared) {
@@ -715,8 +715,8 @@ TEST_F(ColCompressionFunctionTest,
   const Rows rows{type, RepeatedUrls(5000, 700)};
   FlushedBlocks blocks{type};
   size_t segments = 0;
-  duckdb::MemoryStream out;
-  irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+  tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
   const auto flush = [&](const irs::codecs::Codec& codec,
                          duckdb::BaseStatistics stats, uint64_t count,
                          std::string_view bytes, std::string_view shared) {
@@ -837,8 +837,7 @@ TEST_F(ColCompressionFunctionTest,
                                   STANDARD_VECTOR_SIZE;
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   const auto empty_blocks = [&](duckdb::CompressionType method) {
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
     uint64_t empty = 0;
     const auto flush = [&](const irs::codecs::Codec& codec,
                            duckdb::BaseStatistics stats, uint64_t,
@@ -852,7 +851,7 @@ TEST_F(ColCompressionFunctionTest,
     };
     ColumnDataCheckpointData data{
       .type = type,
-      .ctx = &ctx,
+      .ctx = &scratch.Ctx(),
       .flush = flush,
       .params = {.tier = irs::WriteTier::Flush},
       .tuning = _tuning,
@@ -878,8 +877,8 @@ TEST_F(ColCompressionFunctionTest,
   };
   const auto store = [&] {
     Stored stored;
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
+    auto& ctx = scratch.Ctx();
     const auto flush = [&](const irs::codecs::Codec& codec,
                            duckdb::BaseStatistics stats, uint64_t,
                            std::string_view bytes, std::string_view) {

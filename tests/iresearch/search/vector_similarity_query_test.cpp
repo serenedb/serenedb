@@ -26,7 +26,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -278,6 +278,23 @@ TEST_F(VectorSimilarityQueryTest, ScoredLeadAndProbe) {
     ASSERT_NE(nullptr, probe);
     check_scores(*probe, [&](auto doc) { return probe->Probe(doc); });
   }
+}
+
+TEST_F(VectorSimilarityQueryTest, RadiusOfAnotherDimensionMatchesNothing) {
+  Build(100);
+  irs::ByRadius filter;
+  *filter.mutable_field_id() = kVec;
+  auto& opts = *filter.mutable_options();
+  opts.query.assign(kDim + 1, 0.f);
+  opts.column_id = kVec;
+  opts.ann_id = kVec;
+  opts.metric = irs::VectorMetric::L2Sqr;
+  opts.quant = irs::VectorQuantization::SQ8;
+  opts.radius = 100000.f;
+  const tests::PreparedFilter prepared{filter, _reader};
+  ASSERT_EQ(1U, prepared.size());
+  ASSERT_NE(nullptr, prepared.Query(0));
+  EXPECT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
 }
 
 TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
@@ -542,8 +559,9 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
       cw.Append(v, take);
     }
     ASSERT_TRUE(w.Commit(0));
+    dir.Seal("seg", *w.TakeReader());
   }
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);
   ASSERT_NE(nullptr, col);
   ASSERT_NE(nullptr, col->Child());

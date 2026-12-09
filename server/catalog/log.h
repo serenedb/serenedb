@@ -48,15 +48,6 @@ namespace sdb::catalog {
 
 using Lsn = uint64_t;
 
-struct StorageVersions {
-  duckdb::StorageVersion written = duckdb::StorageVersion::SDB_LATEST;
-  duckdb::StorageVersion oldest = duckdb::SDB_VERSION_LOWER;
-  duckdb::StorageVersion newest = duckdb::SDB_VERSION_UPPER;
-};
-
-StorageVersions& BuildVersions();
-void CheckStorageVersion(std::string_view what, duckdb::StorageVersion version);
-
 class RecordBuffer final : public duckdb::WriteStream {
  public:
   static constexpr size_t kFrameBytes = 2 * sizeof(uint32_t);

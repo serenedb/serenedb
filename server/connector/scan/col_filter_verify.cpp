@@ -51,7 +51,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
     _ctx.reset();
     return;
   }
-  const auto& columns = seg.Base().Columns();
+  const auto& columns = seg.Base().Reader();
   if (_ctx) {
     _ctx->Reset(columns);
   } else {

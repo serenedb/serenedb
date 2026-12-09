@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <functional>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
@@ -48,7 +48,7 @@ namespace sdb::connector {
 SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
                                    uint64_t row_group_size)
   : row_group_size{row_group_size}, docs{segment.Docs()} {
-  starts = segment.Base().Columns().RowGroupStarts();
+  starts = segment.Base().Reader().RowGroupStarts();
 }
 
 uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,

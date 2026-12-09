@@ -38,6 +38,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/index/storage_versions.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
@@ -46,6 +47,7 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -385,11 +387,7 @@ uint64_t ColumnBytes(const irs::ColumnReader& column) noexcept {
 
 uint64_t PartBytes(const irs::SegmentFiles& files, uint8_t kinds) noexcept {
   uint64_t bytes = 0;
-  for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
-    if ((kinds & (1U << kind)) != 0) {
-      bytes += files.sizes[kind].file;
-    }
-  }
+  irs::ForEachSetBit(kinds, [&](uint32_t bit) { bytes += files.sizes[bit]; });
   return bytes;
 }
 
@@ -408,7 +406,7 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
       uint64_t input = 0;
       if (member.keep) {
         for (const auto id : inverted) {
-          if (const auto* column = segment.Columns().Column(id)) {
+          if (const auto* column = segment.Reader().Column(id)) {
             input += ColumnBytes(*column);
           }
         }
@@ -460,7 +458,8 @@ std::vector<irs::field_id> DistinctColumns(
 bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
   SDB_IF_FAILURE("search_backfill_rewrites_all") { return false; }
   const auto& segment = view.Base();
-  if (segment.InMemory()) {
+  if (segment.InMemory() ||
+      segment.Entry().version != irs::BuildVersions().written) {
     return false;
   }
   const auto kinds = segment.Files().kinds;
@@ -473,7 +472,7 @@ bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
   if (plan.stored.empty() && plan.distinct.empty()) {
     return true;
   }
-  const auto& columns = segment.Columns();
+  const auto& columns = segment.Reader();
   return absl::c_all_of(
            plan.stored,
            [&](irs::field_id id) { return columns.HasColumn(id); }) &&
@@ -997,7 +996,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
   for (;;) {
     const auto reader = shard.BuildSnapshot();
     if (keep.part == irs::SegmentPart::Columns) {
-      reader->OpenColumns();
+      reader->Open();
     }
     std::vector<Member> group;
     uint64_t live = 0;

@@ -25,9 +25,9 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/log.h"
+#include "iresearch/index/storage_versions.hpp"
 
-namespace sdb::test {
+namespace tests {
 
 inline duckdb::StorageVersion SdbVersion(uint64_t n) {
   return static_cast<duckdb::StorageVersion>(
@@ -37,19 +37,19 @@ inline duckdb::StorageVersion SdbVersion(uint64_t n) {
 class FakeBuild final {
  public:
   FakeBuild(uint64_t written, uint64_t oldest, uint64_t newest)
-    : _real{std::exchange(catalog::BuildVersions(),
-                          catalog::StorageVersions{
-                            .written = SdbVersion(written),
-                            .oldest = SdbVersion(oldest),
-                            .newest = SdbVersion(newest),
-                          })} {}
-  ~FakeBuild() { catalog::BuildVersions() = _real; }
+    : _real{
+        std::exchange(irs::BuildVersions(), irs::StorageVersions{
+                                              .written = SdbVersion(written),
+                                              .oldest = SdbVersion(oldest),
+                                              .newest = SdbVersion(newest),
+                                            })} {}
+  ~FakeBuild() { irs::BuildVersions() = _real; }
 
   FakeBuild(const FakeBuild&) = delete;
   FakeBuild& operator=(const FakeBuild&) = delete;
 
  private:
-  catalog::StorageVersions _real;
+  irs::StorageVersions _real;
 };
 
 struct VersionCase {
@@ -73,4 +73,4 @@ inline constexpr VersionCase kVersionCases[] = {
   {"a newer build refuses a version two behind", 1, 3, 2, 3, false},
 };
 
-}  // namespace sdb::test
+}  // namespace tests

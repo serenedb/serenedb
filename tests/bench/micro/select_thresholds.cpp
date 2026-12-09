@@ -53,10 +53,13 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/formats/format_utils.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -95,7 +98,7 @@ constexpr Shape kShapes[] = {
 // One opened block of ~W rows plus everything keeping it alive.
 struct Blk {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   std::unique_ptr<irs::ReadContext> ctx;
   std::unique_ptr<irs::codecs::ColumnSegment> block;
   duckdb::LogicalType type;
@@ -114,7 +117,8 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     std::abort();
   }
   const auto col_type = qr->GetTypes()[0];
-  irs::FileSizes sizes;
+  irs::SegmentMeta meta;
+  uint64_t col_size = 0;
   {
     irs::FileTracker tracker{blk->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
@@ -130,11 +134,20 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
       pos += take;
     }
     writer.Commit(w);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    const auto reader = writer.TakeReader();
+    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                                 irs::format_utils::View(irs::WriteSegment(
+                                   tracker, [&](duckdb::BinarySerializer& out) {
+                                     irs::WriteSegmentColumns(out, *reader);
+                                   })));
+    col_size = tracker.Written(0).Size(irs::kColFile);
   }
-  blk->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), blk->fs, kRoot, kSegName, sizes,
-    duckdb::MappedFileAccess::SEQUENTIAL);
+  blk->reader = std::make_unique<irs::SegmentReader>(
+    CsDb(),
+    irs::format_utils::OpenInput(
+      blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
+      duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta));
   const auto* col = blk->reader->Column(kField);
   if (col == nullptr) {
     std::fprintf(stderr, "BuildBlk(%s): column missing\n", shape.name);

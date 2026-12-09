@@ -99,9 +99,7 @@ class StoreVersion {
   uint64_t LiveDocs() const noexcept { return _live; }
   uint64_t PatchedDocs() const noexcept { return _patched; }
 
-  void Open(bool columns, bool index) const;
-  void OpenColumns() const { Open(true, false); }
-  void OpenIndex() const { Open(false, true); }
+  void Open() const;
   void LoadStats() const;
   void LoadColumnStats() const { LoadedColumns(); }
   void LoadTermStats() const { LoadedTerms(); }

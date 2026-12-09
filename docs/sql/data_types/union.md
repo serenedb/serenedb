@@ -1,5 +1,6 @@
 ---
-title: Union
+title: Union Type
+sidebar_label: Union
 split: headings
 ---
 

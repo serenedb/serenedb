@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Reading and Writing Parquet Files
+sidebar_label: Overview
+description: Query Parquet files by name or with read_parquet, inspect their schema and metadata, create tables and views over them, and write query results to Parquet with COPY.
 sidebar_position: 1
 split: headings
 ---

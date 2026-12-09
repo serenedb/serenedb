@@ -156,6 +156,14 @@ Value AcrossInt64Edge(int64_t upper, uint64_t g) {
     duckdb::hugeint_t{upper, (uint64_t{1} << 63) - 32 + g % 64});
 }
 
+Value Offset40(const LogicalType& type, uint64_t g) {
+  const auto offset = Mix(g) >> 24;
+  if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
+    return Value::HUGEINT(duckdb::hugeint_t{static_cast<int64_t>(offset)});
+  }
+  return Value::UHUGEINT(duckdb::uhugeint_t{offset});
+}
+
 Value ScaledOffset(const LogicalType& type, uint64_t g, uint64_t factor) {
   const auto step = static_cast<int64_t>(g % 2048) - 1024;
   if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
@@ -679,6 +687,8 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
              COMPRESSION_BITPACKING, Periodic, [&](uint64_t g) {
                return ScaledOffset(type, g, uint64_t{1} << 33);
              }});
+      Check({name("offsets wider than 32 bits"), type, COMPRESSION_BITPACKING,
+             Periodic, [&](uint64_t g) { return Offset40(type, g); }});
     }
     if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
       Check({name("offsets across the int64 maximum"), type,

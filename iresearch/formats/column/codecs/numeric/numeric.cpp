@@ -1583,12 +1583,36 @@ class WideReader {
       }
       return;
     }
-    _low.template Read<false>(row, count, _lows.data());
-    Resolve<EnumAxis<OffsetScale>>(
-      _scale, [&]<OffsetScale kScale>() IRS_FORCE_INLINE {
-        ExtendOffsets<W, kScale>(_lows.data(), count, _header.base_low,
-                                 _low.Scale(), out);
-      });
+    for (uint64_t done = 0; done < count;) {
+      auto piece = count - done;
+      if constexpr (requires(uint64_t* words) {
+                      _low.ExtendDirect(row, count, Extension{}, words);
+                    }) {
+        if (_scale != OffsetScale::Wide) {
+          constexpr int64_t kBelow = std::is_signed_v<decltype(W{}.upper)>
+                                       ? 0
+                                       : std::numeric_limits<int64_t>::min();
+          if (const auto n =
+                _low.ExtendDirect(row + done, piece,
+                                  {.base = _header.base_low,
+                                   .scale = std::max<uint64_t>(_low.Scale(), 1),
+                                   .below = kBelow},
+                                  reinterpret_cast<uint64_t*>(out + done))) {
+            done += n;
+            continue;
+          }
+          piece = std::min<uint64_t>(
+            piece, kBlockValues - (row + done) % kBlockValues);
+        }
+      }
+      _low.template Read<false>(row + done, piece, _lows.data());
+      Resolve<EnumAxis<OffsetScale>>(
+        _scale, [&]<OffsetScale kScale>() IRS_FORCE_INLINE {
+          ExtendOffsets<W, kScale>(_lows.data(), piece, _header.base_low,
+                                   _low.Scale(), out + done);
+        });
+      done += piece;
+    }
   }
 
   void ReadRunFrames(uint64_t row, uint64_t count, W* out) {

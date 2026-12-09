@@ -107,62 +107,142 @@ OsqLayout MakeOsqLayout(uint32_t d, uint32_t bits,
   return l;
 }
 
-double OsqLoss(const float* v, uint32_t d, double a, double b, double points,
-               double norm2) noexcept {
-  const double step = (b - a) / (points - 1.0);
-  const double inv = 1.0 / step;
-  double xe = 0.0;
-  double e = 0.0;
-  for (uint32_t i = 0; i < d; ++i) {
-    const double x = v[i];
-    const double xq = a + step * std::round((std::clamp(x, a, b) - a) * inv);
-    xe += x * (x - xq);
-    e += (x - xq) * (x - xq);
+using F64x8 = simd::Vec<double, 8>;
+
+struct OsqMoments {
+  double lo = 0.0;
+  double hi = 0.0;
+  double sum = 0.0;
+  double sum2 = 0.0;
+};
+
+OsqMoments OsqMomentsOf(const float* v, uint32_t d) noexcept {
+  constexpr auto kInf = std::numeric_limits<float>::infinity();
+  simd::F32x8 lo = simd::F32x8{} + kInf;
+  simd::F32x8 hi = simd::F32x8{} - kInf;
+  F64x8 sum{};
+  F64x8 sum2{};
+  uint32_t i = 0;
+  for (; i + 8 <= d; i += 8) {
+    const auto f = simd::Load<simd::F32x8>(v + i);
+    lo = __builtin_elementwise_minnum(lo, f);
+    hi = __builtin_elementwise_maxnum(hi, f);
+    const auto x = __builtin_convertvector(f, F64x8);
+    sum += x;
+    sum2 += x * x;
   }
-  return (1.0 - kOsqLambda) * xe * xe / norm2 + kOsqLambda * e;
+  OsqMoments m{.lo = kInf,
+               .hi = -kInf,
+               .sum = simd::ReduceAdd(sum),
+               .sum2 = simd::ReduceAdd(sum2)};
+  for (uint32_t j = 0; j < simd::kLanes<simd::F32x8>; ++j) {
+    m.lo = std::min(m.lo, double{lo[j]});
+    m.hi = std::max(m.hi, double{hi[j]});
+  }
+  for (; i < d; ++i) {
+    const double x = v[i];
+    m.lo = std::min(m.lo, x);
+    m.hi = std::max(m.hi, x);
+    m.sum += x;
+    m.sum2 += x * x;
+  }
+  return m;
+}
+
+struct OsqCounts {
+  double k = 0.0;
+  double k2 = 0.0;
+  double xk = 0.0;
+};
+
+template<bool kCodes>
+OsqCounts OsqCountsOf(const float* v, uint32_t d, double a, double b,
+                      double step, uint8_t* codes) noexcept {
+  const double inv = step > 0.0 ? 1.0 / step : 0.0;
+  const F64x8 va = F64x8{} + a;
+  const F64x8 vb = F64x8{} + b;
+  F64x8 k{};
+  F64x8 k2{};
+  F64x8 xk{};
+  uint32_t i = 0;
+  for (; i + 8 <= d; i += 8) {
+    const auto x =
+      __builtin_convertvector(simd::Load<simd::F32x8>(v + i), F64x8);
+    const auto c = __builtin_elementwise_round(
+      (__builtin_elementwise_minnum(__builtin_elementwise_maxnum(x, va), vb) -
+       va) *
+      inv);
+    k += c;
+    k2 += c * c;
+    xk += x * c;
+    if constexpr (kCodes) {
+      const auto bytes = __builtin_convertvector(c, simd::U8x8);
+      std::memcpy(codes + i, &bytes, sizeof(bytes));
+    }
+  }
+  OsqCounts out{.k = simd::ReduceAdd(k),
+                .k2 = simd::ReduceAdd(k2),
+                .xk = simd::ReduceAdd(xk)};
+  for (; i < d; ++i) {
+    const double x = v[i];
+    const double c = std::round((std::clamp(x, a, b) - a) * inv);
+    out.k += c;
+    out.k2 += c * c;
+    out.xk += x * c;
+    if constexpr (kCodes) {
+      codes[i] = static_cast<uint8_t>(c);
+    }
+  }
+  return out;
+}
+
+double OsqLoss(const OsqMoments& m, const OsqCounts& c, uint32_t d, double a,
+               double step) noexcept {
+  const double cross = a * m.sum + step * c.xk;
+  const double xe = m.sum2 - cross;
+  const double e = m.sum2 - 2.0 * cross + static_cast<double>(d) * a * a +
+                   2.0 * a * step * c.k + step * step * c.k2;
+  return (1.0 - kOsqLambda) * xe * xe / m.sum2 + kOsqLambda * e;
+}
+
+double OsqDot(const float* x, const float* y, uint32_t d) noexcept {
+  F64x8 acc{};
+  uint32_t i = 0;
+  for (; i + 8 <= d; i += 8) {
+    acc += __builtin_convertvector(simd::Load<simd::F32x8>(x + i), F64x8) *
+           __builtin_convertvector(simd::Load<simd::F32x8>(y + i), F64x8);
+  }
+  double dot = simd::ReduceAdd(acc);
+  for (; i < d; ++i) {
+    dot += double{x[i]} * y[i];
+  }
+  return dot;
 }
 
 OsqTerms OsqQuantize(const float* v, uint32_t d, uint32_t bits,
                      uint8_t* codes) noexcept {
-  double mean = 0.0;
-  double m2 = 0.0;
-  double norm2 = 0.0;
-  double lo = std::numeric_limits<double>::max();
-  double hi = std::numeric_limits<double>::lowest();
-  for (uint32_t i = 0; i < d; ++i) {
-    const double x = v[i];
-    lo = std::min(lo, x);
-    hi = std::max(hi, x);
-    norm2 += x * x;
-    const double delta = x - mean;
-    mean += delta / static_cast<double>(i + 1);
-    m2 += delta * (x - mean);
-  }
-  const double sd = d != 0 ? std::sqrt(m2 / d) : 0.0;
+  const auto m = OsqMomentsOf(v, d);
+  const auto n = static_cast<double>(d);
+  const double mean = d != 0 ? m.sum / n : 0.0;
+  const double sd =
+    d != 0 ? std::sqrt(std::max(m.sum2 / n - mean * mean, 0.0)) : 0.0;
   const double grid = kOsqGrid[bits - 1];
-  double a = d != 0 ? std::clamp(mean - grid * sd, lo, hi) : 0.0;
-  double b = d != 0 ? std::clamp(mean + grid * sd, lo, hi) : 0.0;
-  const double points = static_cast<double>(1U << bits);
-  if (b > a && norm2 > 0.0) {
-    double loss = OsqLoss(v, d, a, b, points, norm2);
-    const double scale = (1.0 - kOsqLambda) / norm2;
+  double a = d != 0 ? std::clamp(mean - grid * sd, m.lo, m.hi) : 0.0;
+  double b = d != 0 ? std::clamp(mean + grid * sd, m.lo, m.hi) : 0.0;
+  const auto span = static_cast<double>((1U << bits) - 1);
+  if (b > a && m.sum2 > 0.0) {
+    auto counts = OsqCountsOf<false>(v, d, a, b, (b - a) / span, nullptr);
+    double loss = OsqLoss(m, counts, d, a, (b - a) / span);
+    const double scale = (1.0 - kOsqLambda) / m.sum2;
     for (uint32_t it = 0; it < kOsqIters; ++it) {
-      const double inv = (points - 1.0) / (b - a);
-      double daa = 0.0;
-      double dab = 0.0;
-      double dbb = 0.0;
-      double dax = 0.0;
-      double dbx = 0.0;
-      for (uint32_t i = 0; i < d; ++i) {
-        const double x = v[i];
-        const double s =
-          std::round((std::clamp(x, a, b) - a) * inv) / (points - 1.0);
-        daa += (1.0 - s) * (1.0 - s);
-        dab += (1.0 - s) * s;
-        dbb += s * s;
-        dax += x * (1.0 - s);
-        dbx += x * s;
-      }
+      const double s = counts.k / span;
+      const double s2 = counts.k2 / (span * span);
+      const double xs = counts.xk / span;
+      const double daa = n - 2.0 * s + s2;
+      const double dab = s - s2;
+      const double dbb = s2;
+      const double dax = m.sum - xs;
+      const double dbx = xs;
       const double m0 = scale * dax * dax + kOsqLambda * daa;
       const double m1 = scale * dax * dbx + kOsqLambda * dab;
       const double mb = scale * dbx * dbx + kOsqLambda * dbb;
@@ -178,28 +258,25 @@ OsqTerms OsqQuantize(const float* v, uint32_t d, uint32_t bits,
       if (!(nb > na)) {
         break;
       }
-      const double next = OsqLoss(v, d, na, nb, points, norm2);
+      const double next_step = (nb - na) / span;
+      const auto next_counts =
+        OsqCountsOf<false>(v, d, na, nb, next_step, nullptr);
+      const double next = OsqLoss(m, next_counts, d, na, next_step);
       if (next > loss) {
         break;
       }
       a = na;
       b = nb;
       loss = next;
+      counts = next_counts;
     }
   }
-  const double step = b > a ? (b - a) / (points - 1.0) : 0.0;
-  const double inv = step > 0.0 ? 1.0 / step : 0.0;
-  uint32_t sum = 0;
-  for (uint32_t i = 0; i < d; ++i) {
-    const auto k = static_cast<uint32_t>(
-      std::lround((std::clamp(static_cast<double>(v[i]), a, b) - a) * inv));
-    codes[i] = static_cast<uint8_t>(k);
-    sum += k;
-  }
+  const double step = b > a ? (b - a) / span : 0.0;
+  const auto counts = OsqCountsOf<true>(v, d, a, b, step, codes);
   return {.lower = static_cast<float>(a),
           .step = static_cast<float>(step),
-          .extra = static_cast<float>(norm2),
-          .sum = static_cast<float>(sum)};
+          .extra = static_cast<float>(m.sum2),
+          .sum = static_cast<float>(counts.k)};
 }
 
 template<typename Dots>
@@ -509,14 +586,12 @@ class OsqQuantizerWriter final : public QuantizerWriter {
 
  private:
   void EncodeRow(const float* x, byte_type* out) {
-    double centroid_dot = 0.0;
     for (uint32_t i = 0; i < _lay.d; ++i) {
       _res[i] = x[i] - _centroid[i];
-      centroid_dot += double{x[i]} * _centroid[i];
     }
     OsqTerms terms = OsqQuantize(_res.data(), _lay.d, _lay.bits, _codes.data());
     if constexpr (M == VectorMetric::InnerProduct) {
-      terms.extra = static_cast<float>(centroid_dot);
+      terms.extra = static_cast<float>(OsqDot(x, _centroid.data(), _lay.d));
     }
     OsqPack(_lay, _codes.data(), reinterpret_cast<uint8_t*>(out));
     std::memcpy(out + _lay.code_bytes, &terms, sizeof(terms));
@@ -595,11 +670,9 @@ class OsqQuantizerReader final : public QuantizerReader {
   void StartCluster(const float* centroid) final {
     SDB_ASSERT(centroid);
     _cluster = centroid;
-    double cc = 0.0;
-    for (uint32_t i = 0; i < _lay.d; ++i) {
-      cc += double{centroid[i]} * centroid[i];
+    if constexpr (M == VectorMetric::InnerProduct) {
+      _centroid_dot = static_cast<float>(OsqDot(centroid, centroid, _lay.d));
     }
-    _centroid_dot = static_cast<float>(cc);
     KeyQuery();
   }
 
@@ -711,7 +784,7 @@ class OsqQuantizerReader final : public QuantizerReader {
     const auto span = static_cast<float>((1U << _lay.bits) - 1);
     const auto grid = static_cast<float>(kOsqGrid[_lay.bits - 1]);
     const auto row_unit = static_cast<float>(OsqStepVariance(_lay.bits));
-    const auto query_norm2 = static_cast<float>(_query_norm2);
+    const float query_norm2 = _query_norm2;
     const float query_var = _query.step * _query.step / 12.f;
     for (size_t i = 0; i < n; ++i) {
       const OsqTerms t = RowTerms(row(i));
@@ -745,17 +818,13 @@ class OsqQuantizerReader final : public QuantizerReader {
 
   void KeyQuery() {
     const auto query = _cur->Query();
-    double centroid_dot = 0.0;
-    double norm2 = 0.0;
     for (uint32_t i = 0; i < _lay.d; ++i) {
       _res[i] = query[i] - _cluster[i];
-      centroid_dot += double{query[i]} * _cluster[i];
-      norm2 += double{_res[i]} * _res[i];
     }
-    _query_norm2 = norm2;
     _query = OsqQuantize(_res.data(), _lay.d, _lay.query_bits, _codes.data());
+    _query_norm2 = _query.extra;
     if constexpr (M == VectorMetric::InnerProduct) {
-      _query.extra = static_cast<float>(centroid_dot);
+      _query.extra = static_cast<float>(OsqDot(query.data(), _cluster, _lay.d));
     }
     std::fill(_q.begin(), _q.end(), int8_t{0});
     for (uint32_t i = 0; i < _lay.d; ++i) {
@@ -799,7 +868,7 @@ class OsqQuantizerReader final : public QuantizerReader {
   OsqLayout _lay;
   const float* _cluster = nullptr;
   float _centroid_dot = 0.f;
-  double _query_norm2 = 0.0;
+  float _query_norm2 = 0.f;
   OsqTerms _query;
   std::vector<int8_t> _q;
   std::vector<float> _res;

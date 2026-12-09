@@ -184,6 +184,25 @@ void BM_Usq4Joint(benchmark::State& state) {
   ScoreBlocks(state, {.kind = USQ4}, true);
 }
 
+void KeyCluster(benchmark::State& state, const irs::AnnInfo::Quantizer& quant,
+                irs::VectorMetric metric) {
+  const auto d = static_cast<uint32_t>(state.range(0));
+  auto c = MakeCluster(quant, d, 1, metric);
+  const auto centroid = Gaussian(1, d, kSeed + 3);
+  for (auto _ : state) {
+    c.readers.front()->StartCluster(centroid.data());
+    benchmark::ClobberMemory();
+  }
+}
+
+void BM_OsqKeyCluster(benchmark::State& state) {
+  KeyCluster(state, {.kind = OSQ, .nb_bits = 4}, irs::VectorMetric::L2Sqr);
+}
+void BM_OsqIpKeyCluster(benchmark::State& state) {
+  KeyCluster(state, {.kind = OSQ, .nb_bits = 4},
+             irs::VectorMetric::InnerProduct);
+}
+
 void BlockArgs(benchmark::internal::Benchmark* b) {
   for (const int64_t d : {128, 768, 1536}) {
     for (const int64_t queries : {1, 4, 8, 16}) {
@@ -210,6 +229,8 @@ BENCHMARK(BM_Sq4IpSingle)->Apply(BlockArgs);
 BENCHMARK(BM_Sq4IpJoint)->Apply(BlockArgs);
 BENCHMARK(BM_Usq4Single)->Apply(BlockArgs);
 BENCHMARK(BM_Usq4Joint)->Apply(BlockArgs);
+BENCHMARK(BM_OsqKeyCluster)->Arg(128)->Arg(768)->Arg(1536);
+BENCHMARK(BM_OsqIpKeyCluster)->Arg(128)->Arg(768)->Arg(1536);
 
 void Route(benchmark::State& state, bool gemm) {
   const auto queries = static_cast<int>(state.range(0));

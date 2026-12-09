@@ -35,7 +35,7 @@
 #include "iresearch/analysis/wildcard_tokenizer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/filters/all_filter.hpp"

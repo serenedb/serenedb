@@ -20,46 +20,19 @@
 
 #pragma once
 
+#include <array>
+#include <duckdb_versions/storage_version.hpp>
 #include <memory>
 #include <span>
 #include <utility>
 
-#include "iresearch/formats/column/segment_columns.hpp"
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment_directory.hpp"
+#include "iresearch/index/segment_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/lazy.hpp"
 
 namespace irs {
-
-template<typename Reader>
-class LazyPart {
- public:
-  explicit LazyPart(std::shared_ptr<const SegmentFileHold> hold,
-                    std::shared_ptr<const Reader> reader = nullptr) noexcept
-    : _hold{std::move(hold)} {
-    if (reader) {
-      _reader.Get([&] { return std::move(reader); });
-    }
-  }
-  LazyPart(const LazyPart& other) noexcept
-    : LazyPart{other._hold, other._reader.Share()} {}
-  LazyPart& operator=(const LazyPart&) = delete;
-
-  const std::shared_ptr<const SegmentFileHold>& Hold() const noexcept {
-    return _hold;
-  }
-  bool Opened() const noexcept { return _reader.Done(); }
-
-  template<typename Open>
-  const Reader& Get(Open&& open) const {
-    return *_reader.Get(std::forward<Open>(open));
-  }
-
- private:
-  std::shared_ptr<const SegmentFileHold> _hold;
-  Lazy<std::shared_ptr<const Reader>> _reader;
-};
 
 enum class SegmentPart : uint8_t {
   Columns,
@@ -73,75 +46,79 @@ struct KeptPart {
   SegmentPart part = SegmentPart::Columns;
 };
 
+struct SegmentEntry {
+  uint64_t Id() const noexcept { return files.id; }
+
+  SegmentFiles files;
+  doc_id_t rows = 0;
+  duckdb::StorageVersion version = duckdb::StorageVersion::INVALID;
+};
+
 class Segment {
   struct Private {
     explicit Private() = default;
   };
 
  public:
-  using ColumnsPart = LazyPart<SegmentColumns>;
-  using IndexPart = LazyPart<SegmentIndex>;
+  using Parts = std::array<SegmentPartRefs*, kFileParts.size()>;
 
-  Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
-          SegmentFiles files);
+  Segment(const std::shared_ptr<const SegmentDirectory>& directory,
+          const SegmentEntry& entry);
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
-          std::shared_ptr<const SegmentColumns> columns,
-          std::shared_ptr<const SegmentIndex> index);
-  Segment(Private, ColumnsPart columns, IndexPart index, doc_id_t docs,
-          SegmentFiles files, uint64_t bytes) noexcept
-    : _columns{std::move(columns)},
-      _index{std::move(index)},
-      _files{files},
-      _bytes{bytes},
-      _docs{docs} {}
+          std::shared_ptr<const SegmentReader>&& reader);
+  Segment(Private, std::shared_ptr<const SegmentDirectory> directory,
+          const Parts& parts, const SegmentEntry& entry,
+          uint64_t bytes) noexcept
+    : _directory{std::move(directory)},
+      _parts{parts},
+      _entry{entry},
+      _bytes{bytes} {}
   Segment(const Segment&) = delete;
   Segment& operator=(const Segment&) = delete;
+  ~Segment();
 
   std::shared_ptr<const Segment> Reopen() const;
 
-  uint64_t Id() const noexcept { return _files.Id(); }
-  doc_id_t Docs() const noexcept { return _docs; }
-  const SegmentFiles& Files() const noexcept { return _files; }
+  uint64_t Id() const noexcept { return _entry.Id(); }
+  doc_id_t Docs() const noexcept { return _entry.rows; }
+  const SegmentFiles& Files() const noexcept { return _entry.files; }
+  const SegmentEntry& Entry() const noexcept { return _entry; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  bool InMemory() const noexcept { return !_columns.Hold(); }
-  const SegmentDirectory& Directory() const noexcept {
-    return *_columns.Hold()->Directory();
-  }
+  bool InMemory() const noexcept { return !_directory; }
+  const SegmentDirectory& Directory() const noexcept { return *_directory; }
 
-  const SegmentColumns& Columns() const;
-  const SegmentIndex& Index() const;
-  bool ColumnsOpened() const noexcept { return _columns.Opened(); }
-  bool IndexOpened() const noexcept { return _index.Opened(); }
+  const SegmentReader& Reader() const;
+  bool Opened() const noexcept { return _reader.Done(); }
 
   const ColumnReader* Column(field_id field) const {
-    return Columns().Column(field);
+    return Reader().Column(field);
   }
-  std::span<const field_id> FieldIds() const { return Index().FieldIds(); }
+  std::span<const field_id> FieldIds() const { return Reader().FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {
-    return Index().Fields(field);
+    return Reader().Fields(field);
   }
   const TermReader* Field(field_id field, DictRef dict = {}) const;
-  const HnswIndex* Hnsw(field_id field) const { return Index().Hnsw(field); }
+  const HnswIndex* Hnsw(field_id field) const { return Reader().Hnsw(field); }
   const CentroidsTree* Centroids(field_id field) const {
-    return Index().Centroids(field);
+    return Reader().Centroids(field);
   }
 
  private:
   friend std::shared_ptr<const Segment> OpenWritten(
-    std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
-    uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
-    IndexInputs index, KeptPart kept);
+    const std::shared_ptr<const SegmentDirectory>& directory,
+    FileTracker& tracker, uint64_t id, doc_id_t docs,
+    std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);
 
-  ColumnsPart _columns;
-  IndexPart _index;
-  SegmentFiles _files;
+  std::shared_ptr<const SegmentDirectory> _directory;
+  Parts _parts;
+  SegmentEntry _entry;
   uint64_t _bytes;
-  doc_id_t _docs;
+  Lazy<std::shared_ptr<const SegmentReader>> _reader;
 };
 
 std::shared_ptr<const Segment> OpenWritten(
-  std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
-  uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
-  IndexInputs index, KeptPart kept);
+  const std::shared_ptr<const SegmentDirectory>& directory,
+  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);
 
 }  // namespace irs

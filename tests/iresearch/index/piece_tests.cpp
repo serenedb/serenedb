@@ -448,7 +448,7 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
     auto norms = piece.Norms(norm);
     ASSERT_NE(nullptr, norms);
     EXPECT_EQ(3, norms->Get(doc_limits::min()));
-    const ReadContext context{piece.Base().Columns(), /*random_access=*/false};
+    const ReadContext context{piece.Base().Reader(), /*random_access=*/false};
     EXPECT_EQ(DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
   }
 }

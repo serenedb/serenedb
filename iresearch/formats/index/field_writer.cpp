@@ -24,12 +24,10 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <span>
 
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::term_dict {
@@ -122,16 +120,16 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   if (meta.docs_count == 0) {
     return;
   }
-  RecordOutput record;
-  _pw.Encode(record, meta);
-  _heads.push_back({
+  auto& head = _heads.emplace_back(FieldHead{
     .id = id,
     .layout = _dict.layout,
     .member = _dict.member,
     .term_count = 1,
     .doc_count = meta.docs_count,
-    .record = std::string{ViewCast<char>(record.View())},
   });
+  RecordOutput record{head.record};
+  _pw.Encode(record, meta);
+  head.record.size = record.Size();
 }
 
 void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
@@ -242,7 +240,7 @@ void FieldWriter::WriteLevels(FieldHead& head) {
     dict.term_count = count;
     dict.doc_count = head.doc_count;
     dict.width = head.width;
-    dict.min = ViewCast<char>(bytes_view{_min});
+    dict.min = _min;
     EndKeyed(dict);
     _records.Close();
   }
@@ -364,11 +362,11 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     head.text.has_score_bounds = stats.has_score_bounds;
   }
   head.width = _width;
-  head.min = ViewCast<char>(bytes_view{_min});
+  head.min = _min;
   if (_terms == 1) {
-    RecordOutput record;
+    RecordOutput record{head.record};
     _pw.Encode(record, _single);
-    head.record = ViewCast<char>(record.View());
+    head.record.size = record.Size();
     return;
   }
   head.fsst_table = _encoder.TakeFsstTable();
@@ -377,7 +375,7 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
 
 void FieldWriter::EndKeyed(FieldHead& head) {
   const uint32_t last = _encoder.Count() - 1;
-  head.max = ViewCast<char>(_encoder.Key(last).substr(_key_prefix.size()));
+  head.max = _encoder.Key(last).substr(_key_prefix.size());
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
@@ -424,12 +422,10 @@ void FieldWriter::end() {
   Cut();
   _pw.End();
   if (!_heads.empty()) {
-    auto& out = Out();
-    const auto blocks_end = out.Position();
+    const auto blocks_end = _out ? _out->Position() : 0;
     uint32_t ordinal = 0;
     size_t gated = 0;
     bstring prefix;
-    duckdb::MemoryStream section;
     const auto write_index = [&](FieldHead& head) {
       prefix.clear();
       AppendOrdinal(prefix, ordinal++, _ordinal_bytes);
@@ -441,11 +437,8 @@ void FieldWriter::end() {
       if (GatesTerms(head.member, head.width)) {
         sections = std::move(_sections[gated++]);
       }
-      section.Rewind();
-      DictIndex{head, prefix, blocks, _separators, std::move(sections)}.Write(
-        section);
-      head.index.assign(reinterpret_cast<const char*>(section.GetData()),
-                        section.GetPosition());
+      head.index =
+        BuildTrie(head, prefix, blocks, _separators, std::move(sections));
     };
     for (auto& head : _heads) {
       if (head.term_count == 1) {

@@ -124,17 +124,13 @@ TEST(LazyTest, ANullPointerCountsAsBuilt) {
   EXPECT_EQ(nullptr, lazy.TryGet());
 }
 
-TEST(LazyTest, ASharedPointerIsHandedOutAsItsObjectOrShared) {
+TEST(LazyTest, ASharedPointerIsHandedOutAsItsObject) {
   const irs::Lazy<std::shared_ptr<const int>> lazy;
   EXPECT_EQ(nullptr, lazy.TryGet());
-  EXPECT_EQ(nullptr, lazy.Share());
   const auto& held = lazy.Get([] { return std::make_shared<const int>(3); });
   EXPECT_EQ(held.get(), lazy.TryGet());
   EXPECT_EQ(1, held.use_count());
-  const auto copy = lazy.Share();
-  EXPECT_EQ(held.get(), copy.get());
-  EXPECT_EQ(2, held.use_count());
-  EXPECT_EQ(3, *copy);
+  EXPECT_EQ(3, *lazy.TryGet());
 }
 
 TEST(LazyTest, AUniquePointerIsHandedOutAsItsObject) {

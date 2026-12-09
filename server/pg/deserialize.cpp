@@ -1383,8 +1383,9 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
   const auto key = reinterpret_cast<uintptr_t>(&type.GetTypeInfo()) |
                    static_cast<uintptr_t>(format == VarFormat::Binary ? 1 : 0);
   auto [it, inserted] = ctx.record_cache->fields.try_emplace(key);
-  auto& fns = it->second;
+  auto& fns = it->second.fields;
   if (inserted) {
+    it->second.type = type;
     if (type.id() == duckdb::LogicalTypeId::MAP) {
       fns.push_back(
         GetDeserialization<VectorSink>(duckdb::MapType::KeyType(type), format));
@@ -1399,6 +1400,7 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
       }
     }
   }
+  SDB_ASSERT(it->second.type == type);
   return fns;
 }
 

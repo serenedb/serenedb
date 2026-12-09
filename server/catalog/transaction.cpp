@@ -700,10 +700,11 @@ void Transactions::CommitStorage(
 
 void Transactions::AppendUnlessDropped(const DatabaseDirectory& database,
                                        RecordBuffer record) {
+  SDB_ASSERT(_log);
   Log::Range range;
   {
     absl::ReaderMutexLock gate{&_commit_gate};
-    if (!_log || database.Dropped()) {
+    if (database.Dropped()) {
       return;
     }
     range = _log->Reserve(record.PayloadBytes());

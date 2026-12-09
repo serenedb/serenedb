@@ -41,7 +41,7 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
   static std::string ObjectType() { return "col-dict"; }
 
   DecodedDictionary(duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary,
-                    uint64_t bytes, std::string_view heap = {}) noexcept
+                    uint64_t bytes, std::string_view heap) noexcept
     : _dictionary{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
 
   std::string GetObjectType() final { return ObjectType(); }

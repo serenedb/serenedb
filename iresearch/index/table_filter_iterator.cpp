@@ -59,6 +59,11 @@ void SetNullColumn(duckdb::Vector& vector) {
   duckdb::ConstantVector::SetNull(vector, true);
 }
 
+void ConfigureScan(ColFilterChain::Col& c) {
+  c.scan.st.dynamic_filter = c.is_dynamic;
+  SetScanOutput(c.scan, c.output, c.expr);
+}
+
 }  // namespace
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
@@ -214,7 +219,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .extract_type = spec.extract_type,
       .extract = std::move(extract),
     });
-    _cols.back().Configure();
+    ConfigureScan(_cols.back());
   }
 }
 
@@ -235,7 +240,7 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
         (c.output_slots.empty() || c.output == output)) {
       c.output_slots.push_back(slot);
       c.output = output;
-      c.Configure();
+      ConfigureScan(c);
       return true;
     }
   }
@@ -251,7 +256,7 @@ void ColFilterChain::FinishBind() {
         *c.filter, c.extract ? *c.extract_type : c.reader->Type());
       if (!c.nested && c.extract_path.empty()) {
         c.output = {.output = irs::ColumnOutput::RowsOnly};
-        c.Configure();
+        ConfigureScan(c);
       }
     } else if (c.nested) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
@@ -772,7 +777,7 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   for (auto& f : _cols) {
     f.scan = f.reader->InitScan(ctx);
-    f.Configure();
+    ConfigureScan(f);
     if (f.extract) {
       f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
                       _context);

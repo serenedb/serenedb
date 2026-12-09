@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <utility>
 #include <duckdb/common/helper.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/immutable_strings.hpp>
@@ -49,6 +50,28 @@ duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
   }
   return slot.cache->Get<DecodedDictionary>(
     SegmentCacheKey<DecodedDictionary>(slot.file_id, slot.file_offset));
+}
+
+std::string LengthsKey(const ReadContext::CacheSlot& slot,
+                       ColumnOutput output) {
+  return SegmentCacheKey<DecodedArray>(slot.file_id, slot.file_offset, "#",
+                                       std::to_underlying(output));
+}
+
+std::string SlicesKey(const ReadContext::CacheSlot& slot, OutputArgs args) {
+  return SegmentCacheKey<DecodedArray>(slot.file_id, slot.file_offset,
+                                       "#slice", args.skip, ":", args.take);
+}
+
+std::string OffsetsKey(const ReadContext::CacheSlot& slot) {
+  return SegmentCacheKey<DecodedArray>(slot.file_id, slot.file_offset,
+                                       "#offsets");
+}
+
+duckdb::buffer_ptr<duckdb::DictionaryEntry> CachedEntryArray(
+  const ReadContext::CacheSlot& slot, const std::string& key) {
+  const auto hit = slot.cache->Get<DecodedArray>(key);
+  return hit ? hit->Array() : nullptr;
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,

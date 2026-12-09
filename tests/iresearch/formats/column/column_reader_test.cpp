@@ -2902,7 +2902,8 @@ TEST(ScanReadsTest, LengthsAndEmptinessNeedNoValues) {
   const irs::LengthComparison values;
   const irs::LengthComparison empty{
     .output = ColumnOutput::OctetLength,
-    .comparison = duckdb::ExpressionType::COMPARE_EQUAL};
+    .comparison = duckdb::ExpressionType::COMPARE_EQUAL,
+    .emptiness = true};
   const irs::LengthComparison longer{
     .output = ColumnOutput::Utf8Length,
     .comparison = duckdb::ExpressionType::COMPARE_GREATERTHAN,
@@ -3025,8 +3026,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     };
     const auto scan = [&](ColumnOutput output) {
       auto state = col.InitScan(r.Ctx());
-      state.st.spec = {.output = output};
-      state.reads = irs::ReadsOf(output, nullptr);
+      irs::SetScanOutput(state, {.output = output});
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::Vector result{irs::OutputType(output, col.Type()),
                               STANDARD_VECTOR_SIZE};

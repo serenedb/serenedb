@@ -983,9 +983,10 @@ struct Fetch {
 
   uint64_t CharLength(const ColumnSegment&, const Header& h,
                       duckdb::data_ptr_t base, PackedReader& lengths,
-                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
-    const auto value = Slice(h, base, lengths, lo, f, entry, false);
-    return duckdb::Utf8CharacterCount(value.data(), value.size());
+                      uint32_t lo, const FrameMeta& f, uint32_t entry,
+                      bool batched) {
+    return static_cast<uint64_t>(Output<ColumnOutput::Utf8Length>::Of(
+      Slice(h, base, lengths, lo, f, entry, batched)));
   }
 
   IRS_FORCE_INLINE std::string_view Slice(const Header& h,

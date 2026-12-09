@@ -329,6 +329,13 @@ ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, const char* in,
     .entry = end, .written = off, .enc_off = enc_off, .prev_len = prev_len};
 }
 
+IRS_FORCE_INLINE inline void CheckChain(uint64_t lcp, uint64_t prev_len,
+                                        uint64_t entry_end, uint64_t enc_end) {
+  if (!(lcp <= prev_len && entry_end <= enc_end)) [[unlikely]] {
+    ThrowCorrupted("text", "front coding is inconsistent");
+  }
+}
+
 template<typename Impl, typename Visit>
 uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
                      PackedReader& lengths, PackedReader& lcps, uint32_t first,
@@ -338,9 +345,7 @@ uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
   for (auto e = first; e < end; ++e) {
     const uint64_t lcp = e == first ? 0 : lcps.At(e);
     const uint64_t enc = lengths.At(e);
-    if (!(lcp <= len && enc_off + enc <= enc_end)) [[unlikely]] {
-      ThrowCorrupted("text", "front coding is inconsistent");
-    }
+    CheckChain(lcp, len, enc_off + enc, enc_end);
     len = DecodeSuffix(fsst, in + enc_off, enc, lcp, buf);
     if (!visit(e, std::string_view{buf.data(), len})) {
       return e;
@@ -358,14 +363,8 @@ void ChainSizes(const fsst::Decoder<Impl>& fsst, const char* in,
   for (auto e = first; e < end; ++e) {
     const uint64_t lcp = lcps.At(e);
     const uint64_t enc = lengths.At(e);
-    if (!(lcp <= prev_len && enc_off + enc <= enc_end)) [[unlikely]] {
-      ThrowCorrupted("text", "front coding is inconsistent");
-    }
-    const auto dec = fsst.DecodedSize(in + enc_off, enc);
-    if (dec > enc * fsst::kMaxExpansion) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
-    prev_len = lcp + dec;
+    CheckChain(lcp, prev_len, enc_off + enc, enc_end);
+    prev_len = lcp + fsst.DecodedSize(in + enc_off, enc);
     visit(e, prev_len);
     enc_off += enc;
   }
@@ -440,9 +439,7 @@ void ChainChars(const fsst::Decoder<Impl>& fsst, const uint8_t* masks,
   for (auto e = restart; e < end; ++e) {
     const uint64_t lcp = e == restart ? 0 : lcps.At(e);
     const uint64_t enc = lengths.At(e);
-    if (!(lcp <= prev_len && enc_off + enc <= enc_end)) [[unlikely]] {
-      ThrowCorrupted("text", "front coding is inconsistent");
-    }
+    CheckChain(lcp, prev_len, enc_off + enc, enc_end);
     bits.Reserve(lcp + enc * fsst::kMaxExpansion);
     auto cursor = bits.Share(lcp);
     uint64_t chars = cursor.Chars();
@@ -464,17 +461,6 @@ void ChainChars(const fsst::Decoder<Impl>& fsst, const uint8_t* masks,
   }
 }
 
-template<typename Impl>
-IRS_FORCE_INLINE uint64_t DecodeSuffixPrefix(const fsst::Decoder<Impl>& fsst,
-                                             const char* in, uint64_t enc,
-                                             char* out, uint64_t want) {
-  const auto dec = fsst.DecodePrefix(in, enc, out, want);
-  if (dec > want + fsst::kPrefixSlack) [[unlikely]] {
-    ThrowCorrupted("text", "entry is inconsistent");
-  }
-  return dec;
-}
-
 template<typename Impl, typename Visit>
 void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
                    PackedReader& lengths, PackedReader& lcps, uint32_t restart,
@@ -494,14 +480,12 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
     for (auto e = restart; e < first; ++e) {
       const uint64_t lcp = e == restart ? 0 : lcps.At(e);
       const uint64_t enc = lengths.At(e);
-      if (!(lcp <= prev_len && enc_off + enc <= enc_end)) [[unlikely]] {
-        ThrowCorrupted("text", "front coding is inconsistent");
-      }
+      CheckChain(lcp, prev_len, enc_off + enc, enc_end);
       const auto want = keep[e - restart];
       prev_len = enc == 0 ? lcp : kUnknown;
       if (want > lcp && enc != 0) {
         const auto dec =
-          DecodeSuffixPrefix(fsst, in + enc_off, enc, out + lcp, want - lcp);
+          fsst.DecodeHead(in + enc_off, enc, out + lcp, want - lcp);
         prev_len = dec < want - lcp ? lcp + dec : kUnknown;
       }
       enc_off += enc;
@@ -512,9 +496,7 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
   for (auto e = first; e < end; ++e) {
     const uint64_t lcp = e == restart ? 0 : lcps.At(e);
     const uint64_t enc = lengths.At(e);
-    if (!(lcp <= prev_len && enc_off + enc <= enc_end)) [[unlikely]] {
-      ThrowCorrupted("text", "front coding is inconsistent");
-    }
+    CheckChain(lcp, prev_len, enc_off + enc, enc_end);
     if (e != first && lcp >= need) {
       visit.Same(e);
       valid = std::min(valid, lcp);
@@ -527,7 +509,7 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
     const auto want = std::min(visit.Want(), limit);
     if (held == lcp && want > lcp && enc != 0) {
       const auto dec =
-        DecodeSuffixPrefix(fsst, in + enc_off, enc, out + lcp, want - lcp);
+        fsst.DecodeHead(in + enc_off, enc, out + lcp, want - lcp);
       held = lcp + dec;
       whole = dec < want - lcp || held >= limit;
     }
@@ -535,8 +517,7 @@ void ChainPrefixes(const fsst::Decoder<Impl>& fsst, const char* in,
     if (need > held && !whole) {
       SDB_ASSERT(held >= lcp);
       const auto more = std::min(need, limit) - lcp;
-      const auto dec =
-        DecodeSuffixPrefix(fsst, in + enc_off, enc, out + lcp, more);
+      const auto dec = fsst.DecodeHead(in + enc_off, enc, out + lcp, more);
       held = lcp + dec;
       whole = dec < more || held >= limit;
       need = visit.Value(e, std::string_view{out, held}, whole);
@@ -1147,19 +1128,24 @@ struct Fetch {
 
   uint64_t DecodedBytes() const noexcept { return 0; }
 
+  ChainTail Tail(const ColumnSegment& segment, const Header& h,
+                 duckdb::data_ptr_t base, PackedReader& lengths, uint32_t lo,
+                 const FrameMeta& f, uint32_t entry) {
+    if (groups.Empty()) {
+      Open(segment, h, base);
+    }
+    const uint32_t group = (entry - f.first_entry) / kChainRestart;
+    return DecodeChainHeads(
+      *decoder, reinterpret_cast<const char*>(base + h.off_data), lengths,
+      lcps, f.first_entry + group * kChainRestart, entry,
+      groups.Offset(offsets, f, lo, group), h.data_size, chain, walked);
+  }
+
   void Emit(const ColumnSegment& segment, const Header& h,
             duckdb::data_ptr_t base, PackedReader& lengths, uint32_t lo,
             const FrameMeta& f, uint32_t entry, duckdb::Vector& result,
             duckdb::idx_t result_idx, bool) {
-    if (groups.Empty()) {
-      Open(segment, h, base);
-    }
-    const auto* in = reinterpret_cast<const char*>(base + h.off_data);
-    const uint32_t group = (entry - f.first_entry) / kChainRestart;
-    const uint32_t restart = f.first_entry + group * kChainRestart;
-    const auto tail = DecodeChainHeads(
-      *decoder, in, lengths, lcps, restart, entry,
-      groups.Offset(offsets, f, lo, group), h.data_size, chain, walked);
+    const auto tail = Tail(segment, h, base, lengths, lo, f, entry);
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     if (tail.lcp + tail.enc == 0) {
       out[result_idx] = duckdb::string_t{};
@@ -1192,18 +1178,11 @@ struct Fetch {
 
   uint64_t CharLength(const ColumnSegment& segment, const Header& h,
                       duckdb::data_ptr_t base, PackedReader& lengths,
-                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
-    if (groups.Empty()) {
-      Open(segment, h, base);
-    }
-    const uint32_t group = (entry - f.first_entry) / kChainRestart;
-    uint64_t chars = 0;
-    ChainChars(*decoder, decoder->LeadMasks(),
-               reinterpret_cast<const char*>(base + h.off_data), lengths, lcps,
-               f.first_entry + group * kChainRestart, entry, entry + 1,
-               groups.Offset(offsets, f, lo, group), CompEnd(f), bits,
-               [&](uint32_t, uint64_t n) IRS_FORCE_INLINE { chars = n; });
-    return chars;
+                      uint32_t lo, const FrameMeta& f, uint32_t entry, bool) {
+    const auto tail = Tail(segment, h, base, lengths, lo, f, entry);
+    return decoder->Chars(tail.in, tail.enc, decoder->LeadMasks()) +
+           static_cast<uint64_t>(Output<ColumnOutput::Utf8Length>::Of(
+             std::string_view{chain.data(), tail.lcp}));
   }
 
   void Open(const ColumnSegment& segment, const Header& h,
@@ -1214,7 +1193,6 @@ struct Fetch {
   }
 
   std::optional<fsst::Decoder<Impl>> decoder;
-  LeadBits bits;
   PackedReader lcps{nullptr, 0};
   PackedReader offsets{nullptr, 0};
   ChainGroups groups;

@@ -457,8 +457,8 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
       std::min<duckdb::idx_t>(count, _chunks[chunk].count - in_chunk);
     const auto& source = _chunks[chunk].data;
     if (IsDerived(output.output)) {
-      Resolve(output.output, [&]<ColumnOutput O>() {
-        if constexpr (kDerivedOutput<O>) {
+      Resolve(output.output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+        if constexpr (IsDerived(O)) {
           WriteOutput<O>(
             source, take, [in_chunk](duckdb::idx_t i) { return in_chunk + i; },
             [out_offset](duckdb::idx_t i) { return out_offset + i; }, out,
@@ -544,7 +544,8 @@ duckdb::idx_t HotColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE, "GatherFilter decodes one vector");
   s.st.offset_in_column = anchor + span;
-  return Resolve(s.st.spec.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+  return Resolve(s.st.spec.output, [&]<ColumnOutput O>()
+                                     IRS_FORCE_INLINE -> duckdb::idx_t {
     auto& values = codecs::ValuesFor<O>(s.st, _type, scratch);
     if (anchor < _row_count) {
       const auto chunk = ChunkOf(anchor);

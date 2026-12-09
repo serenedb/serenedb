@@ -30,7 +30,6 @@
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -49,16 +48,8 @@ inline constexpr size_t kPrefixSlack = 31;
 inline constexpr uint64_t kEncodeExpansion = 2;
 inline constexpr uint64_t kEncodeSlack = 8;
 
-constexpr uint32_t Lead(uint32_t byte) noexcept {
-  return (byte & 0xC0) != 0x80;
-}
-
 inline uint8_t LeadMask(uint64_t symbol, uint32_t len) noexcept {
-  const auto leads =
-    ~duckdb::Utf8ContinuationBytes(symbol) & duckdb::SwarWord::MSB;
-  const auto mask =
-    static_cast<uint32_t>(((leads >> 7) * 0x0102040810204080ULL) >> 56);
-  return static_cast<uint8_t>(mask & ((1u << len) - 1));
+  return static_cast<uint8_t>(LeadByteFlags(symbol) & ((1u << len) - 1));
 }
 
 struct Fsst8 {
@@ -155,7 +146,10 @@ struct Fsst8 {
       [&](uint32_t code) IRS_FORCE_INLINE {
         visit(uint32_t{imported.len[code]}, uint32_t{masks[code]});
       },
-      [&](uint32_t literal) IRS_FORCE_INLINE { visit(1u, Lead(literal)); });
+      [&](uint32_t literal) IRS_FORCE_INLINE {
+        visit(1u, uint32_t{!duckdb::Utf8Proc::IsContinuation(
+                    static_cast<uint8_t>(literal))});
+      });
   }
 
  private:
@@ -299,9 +293,22 @@ class Decoder {
       reinterpret_cast<unsigned char*>(out), bytes);
   }
 
-  size_t DecodedSize(const char* in, size_t in_length) const noexcept {
-    return Impl::DecompressedSize(
+  IRS_FORCE_INLINE size_t DecodeHead(const char* in, size_t in_length,
+                                     char* out, size_t want) const {
+    const auto dec = DecodePrefix(in, in_length, out, want);
+    if (dec > want + kPrefixSlack) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return dec;
+  }
+
+  IRS_FORCE_INLINE size_t DecodedSize(const char* in, size_t in_length) const {
+    const auto dec = Impl::DecompressedSize(
       _imported, reinterpret_cast<const unsigned char*>(in), in_length);
+    if (dec > in_length * kMaxExpansion) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return dec;
   }
 
   const uint8_t* LeadMasks() { return Impl::LeadMasks(_imported, _masks); }
@@ -316,13 +323,14 @@ class Decoder {
                          std::forward<Visit>(visit));
   }
 
-  std::optional<uint64_t> Chars(const char* in, size_t in_length,
-                                const uint8_t* masks) const noexcept {
+  uint64_t Chars(const char* in, size_t in_length,
+                 const uint8_t* masks) const {
     uint64_t chars = 0;
     if (!Symbols(in, in_length, masks,
                  [&](uint32_t, uint32_t mask)
-                   IRS_FORCE_INLINE { chars += std::popcount(mask); })) {
-      return std::nullopt;
+                   IRS_FORCE_INLINE { chars += std::popcount(mask); }))
+      [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
     }
     return chars;
   }

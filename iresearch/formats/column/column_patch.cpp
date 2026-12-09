@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/column_patch.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <duckdb/common/vector/constant_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -197,8 +196,8 @@ void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
              chunk.values.size(), index, at, length);
     return;
   }
-  Resolve(output.output, [&]<ColumnOutput O>() {
-    if constexpr (kDerivedOutput<O>) {
+  Resolve(output.output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+    if constexpr (IsDerived(O)) {
       WriteOutput<O>(
         chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
         [at](duckdb::idx_t i) { return at + i; }, out, output.args, false);
@@ -686,7 +685,8 @@ duckdb::idx_t NullColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   s.st.offset_in_column = anchor + span;
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
-  return Resolve(s.st.spec.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+  return Resolve(s.st.spec.output, [&]<ColumnOutput O>()
+                                     IRS_FORCE_INLINE -> duckdb::idx_t {
     auto& values = codecs::ValuesFor<O>(s.st, _type, scratch);
     duckdb::ConstantVector::SetNull(values, duckdb::count_t{span});
     return codecs::FilterRows(sel, values, filter_state, span, sel_count);
@@ -821,12 +821,12 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   const auto cur = _patch_base->GatherCursor(s);
   SDB_ASSERT(anchor >= cur, "GatherFilter requires ascending rows");
   _patch_base->Skip(s, anchor - cur);
-  return Resolve(s.st.spec.output, [&]<ColumnOutput O>() -> duckdb::idx_t {
+  return Resolve(s.st.spec.output, [&]<ColumnOutput O>()
+                                     IRS_FORCE_INLINE -> duckdb::idx_t {
     scratch.Reference(duckdb::Vector{OutputType(O, Type()), span});
     auto& values = codecs::ValuesFor<O>(s.st, Type(), scratch);
     {
-      const auto output = std::exchange(s.st.spec.output, ColumnOutput::Values);
-      const absl::Cleanup restore = [&] { s.st.spec.output = output; };
+      const codecs::ScopedOutput as{s.st, ColumnOutput::Values};
       _patch_base->ScanCount(s, values, span, 0);
     }
     if (values.size() < span) {

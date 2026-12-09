@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/column_reader.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <atomic>
@@ -440,7 +439,7 @@ uint64_t ColumnReader::ReadBytes(const duckdb::InputFile& file, size_t block,
   const auto& m = _segments[block];
   const auto& fn = m.codec->decompression;
   if (s.reads == ScanReads::Values || m.byte_size == 0 || !file.IsPaged() ||
-      fn.reads_prefix == nullptr || !fn.reads_prefix(m.statistics, s.reads)) {
+      !fn.reads_prefix || !fn.reads_prefix(m.statistics, s.reads)) {
     return m.byte_size;
   }
   const auto bytes =
@@ -454,13 +453,21 @@ uint64_t ColumnReader::AheadBytes(size_t block,
                                   const ScanState& s) const noexcept {
   const auto& m = _segments[block];
   const auto& fn = m.codec->decompression;
-  if (s.read_share == 0 || fn.reads_prefix == nullptr ||
+  if (s.read_share == 0 || !fn.reads_prefix ||
       !fn.reads_prefix(m.statistics, s.reads)) {
     return m.byte_size;
   }
   return std::min<uint64_t>(m.byte_size,
                             ((m.byte_size * s.read_share) >> kReadShareBits) +
                               duckdb::PageResidency::PAGE_SIZE);
+}
+
+void SetScanOutput(ColumnReader::ScanState& s, const OutputSpec& output,
+                   const duckdb::ExpressionFilter* filter) {
+  s.st.spec = output;
+  s.length_filter =
+    filter ? LengthComparisonOf(*filter->expr) : LengthComparison{};
+  s.reads = ReadsOf(output.output, filter ? &s.length_filter : nullptr);
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(
@@ -1046,9 +1053,10 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
     const auto approved =
       FilterBlock(s, anchor + base, count, part_rows, offered, filter,
                   filter_state, null_check, part);
-    codecs::ForEachRun(part_rows, approved, codecs::Contiguous,
+    codecs::ForEachRun(part_rows, 0, approved, codecs::Contiguous,
                        [&](duckdb::idx_t i, duckdb::idx_t j,
-                           duckdb::idx_t first, duckdb::idx_t end) {
+                           duckdb::idx_t first,
+                           duckdb::idx_t end) IRS_FORCE_INLINE {
                          if (null_check == NullCheckKind::None &&
                              s.st.spec.output != ColumnOutput::RowsOnly) {
                            duckdb::ImmutableStrings::Copy(part, result, end,
@@ -1109,35 +1117,27 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    approved =
-      FilterScanned(s, span, sel, approved, filter, filter_state, result,
-                    within_segment && codecs::Ascii(seg.stats));
+    approved = FilterScanned(s, span, sel, approved, filter_state, result,
+                             within_segment && codecs::Ascii(seg.stats));
   }
   return approved;
 }
 
 duckdb::idx_t ColumnReader::FilterScanned(
   ScanState& s, duckdb::idx_t span, duckdb::SelectionVector& sel,
-  duckdb::idx_t sel_count, const duckdb::TableFilter& filter,
-  duckdb::TableFilterState& filter_state, duckdb::Vector& result,
-  bool ascii) const {
-  if (s.length_filter_of != &filter) {
-    s.length_filter_of = &filter;
-    s.length_filter =
-      LengthComparisonOf(*filter.Cast<duckdb::ExpressionFilter>().expr);
-  }
+  duckdb::idx_t sel_count, duckdb::TableFilterState& filter_state,
+  duckdb::Vector& result, bool ascii) const {
   const auto& cmp = s.length_filter;
   const auto output = s.st.spec.output;
   if (cmp.output != ColumnOutput::Invalid &&
       (output == ColumnOutput::RowsOnly || output == cmp.output ||
-       (IsLength(output) && cmp.Emptiness()))) {
+       (IsLength(output) && cmp.emptiness))) {
     const bool into_result = IsLength(output);
     auto& lengths = into_result
                       ? result
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
-      s.st.spec.output = into_result ? output : cmp.output;
-      const absl::Cleanup restore = [&] { s.st.spec.output = output; };
+      const codecs::ScopedOutput as{s.st, into_result ? output : cmp.output};
       ColumnReader::ScanCount(s, lengths, span, 0);
     }
     const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
@@ -1152,11 +1152,10 @@ duckdb::idx_t ColumnReader::FilterScanned(
     });
     return kept;
   }
-  return Resolve(output, [&]<ColumnOutput O>() {
+  return Resolve(output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
     auto& values = codecs::ValuesFor<O>(s.st, _type, result);
     {
-      s.st.spec.output = ColumnOutput::Values;
-      const absl::Cleanup restore = [&] { s.st.spec.output = output; };
+      const codecs::ScopedOutput as{s.st, ColumnOutput::Values};
       ColumnReader::ScanCount(s, values, span, 0);
     }
     return codecs::FilterValues<O>(values, sel, sel_count, filter_state, span,
@@ -1243,21 +1242,24 @@ class ListColumnReader final : public ColumnReader {
     auto& codes_vec =
       ResetScratch(List(s).codes, duckdb::LogicalType::UBIGINT, hits);
     uint64_t pos = GatherCursor(s);
-    for (duckdb::idx_t i = 0; i < hits;) {
-      const uint64_t target = anchor + sel.get_index(i);
-      SDB_ASSERT(target >= pos);
-      const auto run = column_internal::ConsecutiveRows(sel, i, hits);
-      if (target > pos) {
-        ColumnReader::Skip(s, static_cast<duckdb::idx_t>(target - pos));
-      }
-      ScanVector(s, codes_vec, run, duckdb::ScanVectorType::SCAN_FLAT_VECTOR,
-                 i);
-      if (_validity) {
-        _validity->ColumnReader::ScanCount(s.child_states[0], out, run, at + i);
-      }
-      pos = target + run;
-      i += run;
-    }
+    codecs::ForEachRun(
+      sel, 0, hits, codecs::Contiguous,
+      [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
+          duckdb::idx_t) IRS_FORCE_INLINE {
+        const uint64_t target = anchor + first;
+        SDB_ASSERT(target >= pos);
+        const auto run = j - i;
+        if (target > pos) {
+          ColumnReader::Skip(s, static_cast<duckdb::idx_t>(target - pos));
+        }
+        ScanVector(s, codes_vec, run,
+                   duckdb::ScanVectorType::SCAN_FLAT_VECTOR, i);
+        if (_validity) {
+          _validity->ColumnReader::ScanCount(s.child_states[0], out, run,
+                                             at + i);
+        }
+        pos = target + run;
+      });
     ResolveCodes<false>(
       s, out, {duckdb::FlatVector::GetData<uint64_t>(codes_vec), hits}, at);
   }

@@ -24,7 +24,6 @@
 
 #include <array>
 #include <cstdint>
-#include <cstring>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/enums/scan_vector_type.hpp>
 #include <duckdb/common/insertion_order_preserving_map.hpp>
@@ -34,7 +33,6 @@
 #include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <duckdb/storage/buffer/buffer_handle.hpp>
 #include <duckdb/storage/statistics/base_statistics.hpp>
 #include <duckdb/storage/statistics/string_stats.hpp>
@@ -119,8 +117,9 @@ template<typename State, typename Emit>
 void EmitAs(const duckdb::BaseStatistics& stats, State& state,
             duckdb::Vector& result, Emit&& emit) {
   const bool ascii = Ascii(stats);
-  Resolve(ForSegment(state.spec.output, ascii), [&]<ColumnOutput O>() {
-    if constexpr (kLengthOutput<O>) {
+  Resolve(ForSegment(state.spec.output, ascii), [&]<ColumnOutput O>()
+                                                  IRS_FORCE_INLINE {
+    if constexpr (IsLength(O)) {
       auto& heap = Scratch(state.values, duckdb::LogicalType::VARCHAR);
       auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
       emit(heap, [out](duckdb::idx_t at, duckdb::string_t value)
@@ -168,6 +167,19 @@ struct ColumnScanState {
   bool dynamic_filter = false;
   OutputSpec spec = kValuesOutput;
   std::unique_ptr<VectorScratch> values;
+};
+
+class ScopedOutput {
+ public:
+  ScopedOutput(ColumnScanState& state, ColumnOutput output) noexcept
+    : _state{state}, _saved{std::exchange(state.spec.output, output)} {}
+  ScopedOutput(const ScopedOutput&) = delete;
+  ScopedOutput& operator=(const ScopedOutput&) = delete;
+  ~ScopedOutput() { _state.spec.output = _saved; }
+
+ private:
+  ColumnScanState& _state;
+  ColumnOutput _saved;
 };
 
 struct ColumnFetchState {
@@ -397,13 +409,13 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
 
 template<typename Joins, typename Visit>
 IRS_FORCE_INLINE void ForEachRun(const duckdb::SelectionVector& rows,
-                                 duckdb::idx_t count, Joins&& joins,
-                                 Visit&& visit) {
-  for (duckdb::idx_t i = 0; i < count;) {
+                                 duckdb::idx_t begin, duckdb::idx_t end,
+                                 Joins&& joins, Visit&& visit) {
+  for (duckdb::idx_t i = begin; i < end;) {
     const auto first = rows.get_index(i);
     auto last = first;
     auto j = i + 1;
-    for (; j < count && joins(last, rows.get_index(j)); ++j) {
+    for (; j < end && joins(last, rows.get_index(j)); ++j) {
       last = rows.get_index(j);
     }
     visit(i, j, first, last + 1);
@@ -420,7 +432,7 @@ template<ColumnOutput O>
 duckdb::Vector& ValuesFor(ColumnScanState& state,
                           const duckdb::LogicalType& type,
                           duckdb::Vector& result) {
-  if constexpr (kDerivedOutput<O>) {
+  if constexpr (IsDerived(O)) {
     return Scratch(state.values, type);
   } else {
     return result;
@@ -434,7 +446,7 @@ duckdb::idx_t FilterValues(duckdb::Vector& values, duckdb::SelectionVector& sel,
                            duckdb::idx_t span, duckdb::Vector& result,
                            OutputArgs args, bool ascii) {
   const auto kept = FilterRows(sel, values, filter_state, span, sel_count);
-  if constexpr (kDerivedOutput<O>) {
+  if constexpr (IsDerived(O)) {
     const auto survivor = [&sel](duckdb::idx_t i) { return sel.get_index(i); };
     WriteOutput<O>(values, kept, survivor, survivor, result, args, ascii);
   }

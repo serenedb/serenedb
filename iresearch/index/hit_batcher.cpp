@@ -106,8 +106,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.out_type = irs::OutputType(output.output, r.Type());
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
-    c.state->st.spec = output;
-    c.state->reads = irs::ReadsOf(output.output, nullptr);
+    irs::SetScanOutput(*c.state, output);
     if (!_rg_col) {
       _rg_col = &r;
     }

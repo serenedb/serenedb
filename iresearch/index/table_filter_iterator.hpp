@@ -184,15 +184,6 @@ class ColFilterChain {
     std::unique_ptr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
-
-    void Configure() noexcept {
-      scan.st.dynamic_filter = is_dynamic;
-      scan.st.spec = output;
-      const auto cmp = expr == nullptr ? irs::LengthComparison{}
-                                       : irs::LengthComparisonOf(*expr->expr);
-      scan.reads =
-        irs::ReadsOf(output.output, filter == nullptr ? nullptr : &cmp);
-    }
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }

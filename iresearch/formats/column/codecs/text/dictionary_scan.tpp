@@ -44,7 +44,6 @@
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
 #include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
 #include <duckdb/storage/table/column_segment.hpp>
 #include <functional>
 #include <limits>
@@ -130,27 +129,27 @@ struct DictionaryFetch final : SegmentScanState {
     sized = 0;
   }
 
-  template<typename Scan, ColumnOutput O>
-  const int64_t* Lengths(const ColumnSegment& segment, uint64_t touched) {
+  template<ColumnOutput O>
+  const int64_t* CachedLengths(const ColumnSegment& segment) {
     auto& array = lengths[LengthSlot<O>()];
     if (!array && !std::exchange(lengths_probed[LengthSlot<O>()], true) &&
         Touched(segment.cache_slot)) {
-      const auto& slot = segment.cache_slot;
-      if (const auto hit = slot.cache->Get<DecodedArray>(
-            SegmentCacheKey<DecodedArray>(slot.file_id, slot.file_offset, "#",
-                                          Scan::template kLengthsKey<O>))) {
-        array = hit->Array();
-      }
+      array = CachedEntryArray(segment.cache_slot,
+                               LengthsKey(segment.cache_slot, O));
     }
-    if (!array) {
-      sized += touched;
-      if (touched == 0 ||
-          sized * kSizedEntriesShare < frames.header.entry_count) {
-        return nullptr;
-      }
-      Scan scan{segment, segment.Pin(), {.output = O}};
-      array = scan.template EntryLengths<O>(true);
+    return array ? duckdb::FlatVector::GetData<int64_t>(array->data) : nullptr;
+  }
+
+  template<typename Scan, ColumnOutput O>
+  const int64_t* SizedLengths(const ColumnSegment& segment,
+                              uint64_t distinct) {
+    sized += distinct;
+    if (sized * kSizedEntriesShare < frames.header.entry_count) {
+      return nullptr;
     }
+    Scan scan{segment, segment.Pin(), {.output = O}};
+    auto& array = lengths[LengthSlot<O>()];
+    array = scan.template EntryLengths<O>(true);
     return duckdb::FlatVector::GetData<int64_t>(array->data);
   }
 
@@ -592,44 +591,25 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  template<typename... Suffix>
-  std::string ArrayKey(const Suffix&... suffix) const {
-    return SegmentCacheKey<DecodedArray>(cache_slot.file_id,
-                                         cache_slot.file_offset, suffix...);
-  }
-
-  template<typename... Suffix>
   bool AdoptCachedArray(duckdb::buffer_ptr<duckdb::DictionaryEntry>& array,
-                        std::string& key, const Suffix&... suffix) {
-    if (array) {
-      return true;
+                        const std::string& key) {
+    if (!array && Touched(cache_slot)) {
+      array = CachedEntryArray(cache_slot, key);
     }
-    if (!Touched(cache_slot)) {
-      return false;
-    }
-    key = ArrayKey(suffix...);
-    if (const auto hit = cache_slot.cache->Get<DecodedArray>(key)) {
-      array = hit->Array();
-      return true;
-    }
-    return false;
+    return static_cast<bool>(array);
   }
 
-  template<typename Fill, typename... Suffix>
+  template<typename Fill>
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& CachedArray(
-    duckdb::buffer_ptr<duckdb::DictionaryEntry>& array,
+    duckdb::buffer_ptr<duckdb::DictionaryEntry>& array, std::string key,
     const duckdb::LogicalType& type, uint64_t count, uint64_t bytes,
-    Fill&& fill, const Suffix&... suffix) {
-    std::string key;
-    if (AdoptCachedArray(array, key, suffix...)) {
+    Fill&& fill) {
+    if (AdoptCachedArray(array, key)) {
       return array;
     }
     array = duckdb::DictionaryVector::CreateReusableDictionary(type, count);
     bytes += fill(array->data);
     if (SecondTouch(cache_slot) && HasRoom(cache_slot, bytes)) {
-      if (key.empty()) {
-        key = ArrayKey(suffix...);
-      }
       cache_slot.cache->Put(
         std::move(key), duckdb::make_shared_ptr<DecodedArray>(array, bytes));
     }
@@ -637,13 +617,14 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  static constexpr uint32_t kLengthsKey = std::to_underlying(O);
-
-  template<ColumnOutput O>
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& EntryLengths(bool walk) {
+    auto& lengths = entry_lengths[LengthSlot<O>()];
+    if (lengths) {
+      return lengths;
+    }
     const uint32_t n = entries.header.entry_count;
     return CachedArray(
-      entry_lengths[LengthSlot<O>()], duckdb::LogicalType::BIGINT, n,
+      lengths, LengthsKey(cache_slot, O), duckdb::LogicalType::BIGINT, n,
       uint64_t{n} * (sizeof(int64_t) + 1),
       [&](duckdb::Vector& data) -> uint64_t {
         FillLengths<O>({duckdb::FlatVector::GetDataMutable<int64_t>(data), n},
@@ -652,8 +633,7 @@ struct DictionaryScan final : SegmentScanState {
           duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
         }
         return 0;
-      },
-      "#", kLengthsKey<O>);
+      });
   }
 
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Slices() {
@@ -665,9 +645,9 @@ struct DictionaryScan final : SegmentScanState {
     }
     const uint32_t n = entries.header.entry_count;
     return CachedArray(
-      slices, entries.type, n, uint64_t{n} * (sizeof(string_t) + 1),
-      [&](duckdb::Vector& data) { return FillSlices(data); }, "#slice",
-      args.skip, ":", args.take);
+      slices, SlicesKey(cache_slot, args), entries.type, n,
+      uint64_t{n} * (sizeof(string_t) + 1),
+      [&](duckdb::Vector& data) { return FillSlices(data); });
   }
 
   uint64_t FillSlices(duckdb::Vector& data) {
@@ -705,29 +685,35 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  bool LengthsReady() {
+  bool LengthsHeld() {
     auto& lengths = entry_lengths[LengthSlot<O>()];
     if (!lengths && !std::exchange(lengths_probed[LengthSlot<O>()], true)) {
-      std::string key;
-      AdoptCachedArray(lengths, key, "#", kLengthsKey<O>);
+      AdoptCachedArray(lengths, LengthsKey(cache_slot, O));
     }
-    return lengths ||
-           (O == ColumnOutput::OctetLength && (Leaf::kStoredSizes || full));
+    return lengths || (O == ColumnOutput::OctetLength && full);
+  }
+
+  template<ColumnOutput O>
+  bool LengthsReady() {
+    return LengthsHeld<O>() ||
+           (O == ColumnOutput::OctetLength && Leaf::kStoredSizes);
   }
 
   bool SlicesReady() {
     if (!slices && !std::exchange(slices_probed, true)) {
-      std::string key;
-      AdoptCachedArray(slices, key, "#slice", args.skip, ":", args.take);
+      AdoptCachedArray(slices, SlicesKey(cache_slot, args));
     }
     return static_cast<bool>(slices);
   }
 
   const uint32_t* EntryOffsets() {
+    if (entry_offsets) {
+      return duckdb::FlatVector::GetData<uint32_t>(entry_offsets->data);
+    }
     const uint32_t count = entries.header.entry_count - kFirstEntry;
     const auto& offsets = CachedArray(
-      entry_offsets, duckdb::LogicalType::UINTEGER, uint64_t{count} + 1,
-      (uint64_t{count} + 1) * sizeof(uint32_t),
+      entry_offsets, OffsetsKey(cache_slot), duckdb::LogicalType::UINTEGER,
+      uint64_t{count} + 1, (uint64_t{count} + 1) * sizeof(uint32_t),
       [&](duckdb::Vector& data) -> uint64_t {
         auto* starts = duckdb::FlatVector::GetDataMutable<uint32_t>(data);
         uint32_t end = 0;
@@ -738,8 +724,7 @@ struct DictionaryScan final : SegmentScanState {
         starts[count] = end;
         SDB_ASSERT(end == decoded_heap.size());
         return 0;
-      },
-      "#offsets");
+      });
     return duckdb::FlatVector::GetData<uint32_t>(offsets->data);
   }
 
@@ -791,8 +776,9 @@ struct DictionaryScan final : SegmentScanState {
     if (cmp.output == ColumnOutput::Invalid) {
       return false;
     }
-    return irs::Resolve(ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() {
-      if constexpr (kLengthOutput<O>) {
+    return irs::Resolve(ForSegment(cmp.output, ascii), [&]<ColumnOutput O>()
+                                                         IRS_FORCE_INLINE {
+      if constexpr (IsLength(O)) {
         const uint32_t n = entries.header.entry_count;
         if (!every_entry && !LengthsReady<O>()) {
           return false;
@@ -916,13 +902,12 @@ struct DictionaryScan final : SegmentScanState {
         }
         if (const auto cmp = LengthComparisonOf(expr);
             cmp.output != ColumnOutput::Invalid) {
-          const auto empty = cmp.Emptiness();
-          if (!empty || entries.header.sorted == 0) {
+          if (!cmp.emptiness || entries.header.sorted == 0) {
             return false;
           }
           const auto end = EmptyEnd();
-          out = Normalize(
-            {*empty ? EntryRange{kFirstEntry, end} : EntryRange{end, n}});
+          out = Normalize({*cmp.emptiness ? EntryRange{kFirstEntry, end}
+                                          : EntryRange{end, n}});
           return true;
         }
         return entries.header.sorted != 0 &&
@@ -1158,7 +1143,7 @@ struct DictionaryScan final : SegmentScanState {
   template<ColumnOutput O>
   struct AsLengths {
     static bool Ready(DictionaryScan& s) {
-      return s.template LengthsReady<O>();
+      return s.template LengthsHeld<O>();
     }
     static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
       DictionaryScan& s) {
@@ -1289,14 +1274,13 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  void ScanFlat(ColumnScanState&, duckdb::Vector& result, idx_t result_offset,
-                idx_t start, idx_t count) {
+  void ScanFlat(duckdb::Vector& result, idx_t result_offset, idx_t start,
+                idx_t count) {
     ScanFlatAs<Entries<O>>(result, result_offset, start, count);
   }
 
   template<ColumnOutput O>
-  void ScanVector(ColumnScanState&, duckdb::Vector& result, idx_t start,
-                  idx_t count) {
+  void ScanVector(duckdb::Vector& result, idx_t start, idx_t count) {
     using T = Entries<O>;
     if (count * 2 < STANDARD_VECTOR_SIZE && !T::Ready(*this)) {
       ScanFlatAs<T>(result, 0, start, count);
@@ -1307,10 +1291,9 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  void Select(ColumnScanState&, duckdb::Vector& result, idx_t result_offset,
-              idx_t start, idx_t vector_count,
-              const duckdb::SelectionVector& sel, idx_t sel_count,
-              duckdb::ScanVectorType scan_type) {
+  void Select(duckdb::Vector& result, idx_t result_offset, idx_t start,
+              idx_t vector_count, const duckdb::SelectionVector& sel,
+              idx_t sel_count, duckdb::ScanVectorType scan_type) {
     using T = Entries<O>;
     const auto& codes = Codes(start, vector_count, sel, sel_count);
     const bool ready = T::Ready(*this);
@@ -1326,9 +1309,9 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  void Filter(ColumnScanState&, duckdb::Vector& result, idx_t start,
-              idx_t vector_count, duckdb::SelectionVector& sel,
-              idx_t& sel_count, const duckdb::TableFilter& filter,
+  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
+              duckdb::SelectionVector& sel, idx_t& sel_count,
+              const duckdb::TableFilter& filter,
               duckdb::TableFilterState& filter_state) {
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;

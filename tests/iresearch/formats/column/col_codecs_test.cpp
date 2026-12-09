@@ -3182,7 +3182,8 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
     duckdb::UnifiedVectorFormat format;
     out.ToUnifiedFormat(count, format);
     const auto idx = format.sel->get_index(at);
-    ASSERT_EQ(format.validity.RowIsValid(idx), v.has_value()) << "row " << row;
+    ASSERT_EQ(format.validity.RowIsValid(idx), static_cast<bool>(v))
+      << "row " << row;
     if (v) {
       ASSERT_EQ(duckdb::UnifiedVectorFormat::GetData<int64_t>(format)[idx],
                 expected_of(length, *v))
@@ -3218,7 +3219,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
         SCOPED_TRACE(static_cast<int>(length));
         for (const duckdb::idx_t stride : {1, 3, 97}) {
           auto state = col->InitScan(r.Ctx());
-          state.st.spec.output = length;
+          irs::SetScanOutput(state, {.output = length});
           for (uint64_t anchor = 0; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
             const auto span =
@@ -3247,7 +3248,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
           duckdb::Vector one{duckdb::LogicalType::BIGINT, 1};
           for (uint64_t g = 0; g < kRows; g += 101) {
             duckdb::FlatVector::ValidityMutable(one).Reset();
-            EXPECT_EQ(point.FetchRow(g, one, 0), value(g).has_value())
+            EXPECT_EQ(point.FetchRow(g, one, 0), static_cast<bool>(value(g)))
               << "row " << g;
             expect_row(one, 1, 0, length, value(g), g);
           }
@@ -3259,7 +3260,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
           auto filter_state =
             duckdb::TableFilterState::Initialize(*con.context, filter);
           auto state = col->InitScan(r.Ctx());
-          state.st.spec.output = output;
+          irs::SetScanOutput(state, {.output = output}, &filter);
           for (uint64_t anchor = 0; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
             const auto span =
@@ -3348,7 +3349,8 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
     duckdb::UnifiedVectorFormat format;
     out.ToUnifiedFormat(count, format);
     const auto idx = format.sel->get_index(at);
-    ASSERT_EQ(format.validity.RowIsValid(idx), v.has_value()) << "row " << row;
+    ASSERT_EQ(format.validity.RowIsValid(idx), static_cast<bool>(v))
+      << "row " << row;
     if (v) {
       const auto got =
         duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format)[idx];
@@ -3416,7 +3418,7 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
           duckdb::Vector one{duckdb::LogicalType::VARCHAR, 1};
           for (uint64_t g = 0; g < kOutputRows; g += 101) {
             duckdb::FlatVector::ValidityMutable(one).Reset();
-            EXPECT_EQ(point.FetchRow(g, one, 0), value(g).has_value())
+            EXPECT_EQ(point.FetchRow(g, one, 0), static_cast<bool>(value(g)))
               << "row " << g;
             expect_row(one, 1, 0, args, value(g), g);
           }
@@ -6501,6 +6503,8 @@ void ExpectFilterKeeps(irs::SegmentColumns& r, const irs::ColumnReader& col,
                        const Passes& passes) {
   auto filter_state = duckdb::TableFilterState::Initialize(context, filter);
   auto state = col.InitScan(r.Ctx());
+  irs::SetScanOutput(state, irs::kValuesOutput,
+                     &filter.Cast<duckdb::ExpressionFilter>());
   for (uint64_t anchor = 0; anchor < rows; anchor += STANDARD_VECTOR_SIZE) {
     ExpectFilteredSpan(col, state, anchor,
                        std::min<uint64_t>(rows - anchor, STANDARD_VECTOR_SIZE),
@@ -6963,32 +6967,22 @@ TEST_F(ColCodecsTest, EmptinessTestsCombineWithRangesOnASortedDictionary) {
     return Clustered(Scattered(g, 4000));
   };
   const auto hi = Clustered(2000);
-  const auto octet_length = [](Cmp cmp, int64_t constant) {
-    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> children;
-    children.push_back(duckdb::make_uniq<duckdb::BoundReferenceExpression>(
-      duckdb::LogicalType::VARCHAR, 0));
-    return duckdb::BoundComparisonExpression::Create(
-      cmp,
-      duckdb::make_uniq<duckdb::BoundFunctionExpression>(
-        duckdb::BoundScalarFunction(
-          duckdb::OctetLengthFun::GetFunctions().GetFunctionByOffset(0)),
-        std::move(children), nullptr),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
-        duckdb::Value::BIGINT(constant)));
-  };
   const auto join = [](Cmp kind, duckdb::unique_ptr<duckdb::Expression> a,
                        duckdb::unique_ptr<duckdb::Expression> b) {
     return duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
       kind, std::move(a), std::move(b));
   };
   const duckdb::ExpressionFilter filled_below{
-    join(Cmp::CONJUNCTION_AND, octet_length(Cmp::COMPARE_GREATERTHAN, 0),
+    join(Cmp::CONJUNCTION_AND,
+         Compared(Cmp::COMPARE_NOTEQUAL, duckdb::Value{""}),
          Compared(Cmp::COMPARE_LESSTHAN, duckdb::Value{hi}))};
   const duckdb::ExpressionFilter empty_or_above{
-    join(Cmp::CONJUNCTION_OR, octet_length(Cmp::COMPARE_EQUAL, 0),
+    join(Cmp::CONJUNCTION_OR, Compared(Cmp::COMPARE_EQUAL, duckdb::Value{""}),
          Compared(Cmp::COMPARE_GREATERTHANOREQUALTO, duckdb::Value{hi}))};
-  const duckdb::ExpressionFilter empty{octet_length(Cmp::COMPARE_LESSTHAN, 1)};
-  const duckdb::ExpressionFilter filled{octet_length(Cmp::COMPARE_NOTEQUAL, 0)};
+  const duckdb::ExpressionFilter empty{
+    Compared(Cmp::COMPARE_EQUAL, duckdb::Value{""})};
+  const duckdb::ExpressionFilter filled{
+    Compared(Cmp::COMPARE_NOTEQUAL, duckdb::Value{""})};
   duckdb::Connection con{_db};
   for (const auto codec :
        {COMPRESSION_DICT_FSST, COMPRESSION_COL_DICT_FSST12,

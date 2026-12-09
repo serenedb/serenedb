@@ -289,7 +289,7 @@ struct Fetch {
 
   uint64_t CharLength(const ColumnSegment&, const Header& h,
                       duckdb::data_ptr_t base, PackedReader& counts,
-                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
+                      uint32_t lo, const FrameMeta& f, uint32_t entry, bool) {
     const auto at = Locate(h, base, counts, lo, f, entry);
     return table.Chars(table.LeadCounts(), at.stream, at.first, at.count);
   }
@@ -431,15 +431,13 @@ const uint8_t* Table::LeadCounts() {
   if (!_leads.empty()) {
     return _leads.data();
   }
-  constexpr uint64_t kHigh = 0x8080808080808080;
   const auto* bytes = reinterpret_cast<const uint8_t*>(_bytes.data());
   const auto words = _bytes.size() / sizeof(uint64_t);
   std::vector<uint8_t> marks(words + sizeof(uint64_t), 0);
   for (size_t w = 0; w < words; ++w) {
     uint64_t word;
     std::memcpy(&word, bytes + w * sizeof(word), sizeof(word));
-    const auto leads = (~(word & ~(word << 1)) & kHigh) >> 7;
-    marks[w] = static_cast<uint8_t>((leads * 0x0102040810204080) >> 56);
+    marks[w] = LeadByteFlags(word);
   }
   _leads.resize(_count);
   for (uint32_t code = 0; code < _count; ++code) {

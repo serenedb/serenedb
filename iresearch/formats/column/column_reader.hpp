@@ -32,7 +32,6 @@
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -140,7 +139,6 @@ class ColumnReader {
     duckdb::ValidityMask validity_spare;
     std::unique_ptr<codecs::VectorScratch> scanned;
     std::unique_ptr<codecs::VectorScratch> lengths;
-    const duckdb::TableFilter* length_filter_of = nullptr;
     LengthComparison length_filter;
     std::unique_ptr<ListScanState> list;
     struct Fetch {
@@ -486,7 +484,6 @@ class ColumnReader {
   duckdb::idx_t FilterScanned(ScanState& s, duckdb::idx_t span,
                               duckdb::SelectionVector& sel,
                               duckdb::idx_t sel_count,
-                              const duckdb::TableFilter& filter,
                               duckdb::TableFilterState& filter_state,
                               duckdb::Vector& result, bool ascii) const;
 
@@ -518,6 +515,9 @@ class ColumnReader {
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
+
+void SetScanOutput(ColumnReader::ScanState& s, const OutputSpec& output,
+                   const duckdb::ExpressionFilter* filter = nullptr);
 
 inline duckdb::Vector& ResetScratch(
   std::unique_ptr<codecs::VectorScratch>& slot, const auto& type,

@@ -150,9 +150,8 @@ class Table {
   }
 
   template<bool kTail>
-  IRS_NO_INLINE uint64_t Copy(const uint8_t* stream, uint64_t first,
-                              uint64_t count, char* out,
-                              uint64_t capacity) const {
+  uint64_t Copy(const uint8_t* stream, uint64_t first, uint64_t count,
+                char* out, uint64_t capacity) const {
     const auto* tokens = _tokens.data();
     const auto* bytes = _bytes.data();
     uint64_t off = 0;

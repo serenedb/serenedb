@@ -263,6 +263,13 @@ struct EntryScan {
 duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
 
+std::string LengthsKey(const ReadContext::CacheSlot& slot, ColumnOutput output);
+std::string SlicesKey(const ReadContext::CacheSlot& slot, OutputArgs args);
+std::string OffsetsKey(const ReadContext::CacheSlot& slot);
+
+duckdb::buffer_ptr<duckdb::DictionaryEntry> CachedEntryArray(
+  const ReadContext::CacheSlot& slot, const std::string& key);
+
 bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
 
 Header SegmentHeader(duckdb::const_data_ptr_t base,

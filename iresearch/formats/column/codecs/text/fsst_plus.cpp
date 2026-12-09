@@ -269,12 +269,8 @@ struct Scan : EntryScan {
         WalkEntries(s, f, m, from, to,
                     [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
                       IRS_FORCE_INLINE {
-                        const auto dec =
-                          decoder.DecodedSize(s.Data() + enc_off, enc);
-                        if (dec > enc * fsst::kMaxExpansion) [[unlikely]] {
-                          ThrowCorrupted("text", "entry is inconsistent");
-                        }
-                        visit(e, Prefix(id).size() + dec);
+                        visit(e, Prefix(id).size() +
+                                   decoder.DecodedSize(s.Data() + enc_off, enc));
                       });
       });
   }
@@ -296,12 +292,9 @@ struct Scan : EntryScan {
         WalkEntries(s, f, m, from, to,
                     [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
                       IRS_FORCE_INLINE {
-                        const auto chars =
-                          decoder.Chars(s.Data() + enc_off, enc, masks);
-                        if (!chars) [[unlikely]] {
-                          ThrowCorrupted("text", "entry is inconsistent");
-                        }
-                        visit(e, prefix_chars[id] + *chars);
+                        visit(e, prefix_chars[id] +
+                                   decoder.Chars(s.Data() + enc_off, enc,
+                                                 masks));
                       });
       });
   }
@@ -334,11 +327,8 @@ struct Scan : EntryScan {
                         held = id;
                       }
                       const auto rest = want - prefix.size();
-                      const auto dec = decoder.DecodePrefix(
+                      const auto dec = decoder.DecodeHead(
                         s.Data() + enc_off, enc, out + prefix.size(), rest);
-                      if (dec > rest + fsst::kPrefixSlack) [[unlikely]] {
-                        ThrowCorrupted("text", "entry is inconsistent");
-                      }
                       value = {out, prefix.size() + dec};
                       whole = dec < rest || value.size() >= limit;
                     };
@@ -430,26 +420,17 @@ struct Fetch {
                       duckdb::data_ptr_t base, PackedReader& lengths,
                       uint32_t lo, const FrameMeta& f, uint32_t entry) {
     const auto [in, enc, prefix] = Locate(h, base, lengths, lo, f, entry);
-    const auto head = decoder->DecodedSize(prefix.data(), prefix.size());
-    const auto dec = decoder->DecodedSize(in, enc);
-    if (head > prefix.size() * fsst::kMaxExpansion ||
-        dec > enc * fsst::kMaxExpansion) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
-    return head + dec;
+    return decoder->DecodedSize(prefix.data(), prefix.size()) +
+           decoder->DecodedSize(in, enc);
   }
 
   uint64_t CharLength(const ColumnSegment&, const Header& h,
                       duckdb::data_ptr_t base, PackedReader& lengths,
-                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
+                      uint32_t lo, const FrameMeta& f, uint32_t entry, bool) {
     const auto [in, enc, prefix] = Locate(h, base, lengths, lo, f, entry);
     const auto* masks = decoder->LeadMasks();
-    const auto head = decoder->Chars(prefix.data(), prefix.size(), masks);
-    const auto chars = decoder->Chars(in, enc, masks);
-    if (!head || !chars) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
-    return *head + *chars;
+    return decoder->Chars(prefix.data(), prefix.size(), masks) +
+           decoder->Chars(in, enc, masks);
   }
 
   void Open(const Header& h, duckdb::const_data_ptr_t base) {

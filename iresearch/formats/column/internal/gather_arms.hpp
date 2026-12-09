@@ -26,6 +26,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -60,33 +61,23 @@ inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
   return true;
 }
 
-inline duckdb::idx_t ConsecutiveRows(const duckdb::SelectionVector& sel,
-                                     duckdb::idx_t i,
-                                     duckdb::idx_t end) noexcept {
-  duckdb::idx_t run = 1;
-  while (i + run < end &&
-         sel.get_index(i + run) == sel.get_index(i + run - 1) + 1) {
-    ++run;
-  }
-  return run;
-}
-
 template<typename Kind>
 void ScatterRuns(const Kind& self, ColumnReader::ScanState& s, uint64_t anchor,
-                 const duckdb::SelectionVector& sel, duckdb::idx_t i,
+                 const duckdb::SelectionVector& sel, duckdb::idx_t begin,
                  duckdb::idx_t end, duckdb::Vector& out, duckdb::idx_t at) {
   uint64_t pos = self.Kind::GatherCursor(s);
-  while (i < end) {
-    const uint64_t target = anchor + sel.get_index(i);
-    SDB_ASSERT(target >= pos, "GatherScatter requires ascending rows");
-    const auto run = ConsecutiveRows(sel, i, end);
-    if (target > pos) {
-      self.Kind::Skip(s, target - pos);
-    }
-    self.Kind::ScanCount(s, out, run, at + i);
-    pos = target + run;
-    i += run;
-  }
+  codecs::ForEachRun(
+    sel, begin, end, codecs::Contiguous,
+    [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
+        duckdb::idx_t) IRS_FORCE_INLINE {
+      const uint64_t target = anchor + first;
+      SDB_ASSERT(target >= pos, "GatherScatter requires ascending rows");
+      if (target > pos) {
+        self.Kind::Skip(s, target - pos);
+      }
+      self.Kind::ScanCount(s, out, j - i, at + i);
+      pos = target + (j - i);
+    });
 }
 
 template<typename Kind>

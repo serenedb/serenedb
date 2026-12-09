@@ -93,6 +93,7 @@ pg_clear_cache
 pg_config
 pg_extension_update_paths
 pg_hba_file_rules
+pg_ident_file_mappings
 pg_prepared_statement
 pg_show_all_settings
 pg_show_replication_origin_status

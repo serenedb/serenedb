@@ -40,4 +40,8 @@ echo "[network] running PROXY source test (serened=$SERENED)"
 python3 "${SCRIPT_DIR}/proxy_source_test.py" --serened "$SERENED" || status=1
 echo "[network] running superuser password test (serened=$SERENED)"
 python3 "${SCRIPT_DIR}/superuser_password_test.py" --serened "$SERENED" || status=1
+echo "[network] running client authentication test (serened=$SERENED)"
+python3 "${SCRIPT_DIR}/client_auth_test.py" --serened "$SERENED" || status=1
+echo "[network] running auth config test (serened=$SERENED)"
+python3 "${SCRIPT_DIR}/auth_config_test.py" --serened "$SERENED" || status=1
 exit "$status"

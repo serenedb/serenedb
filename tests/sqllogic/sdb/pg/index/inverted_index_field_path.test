@@ -33,6 +33,20 @@ SELECT id, other FROM fp_drop ORDER BY id
 id	other
 2	2
 
+# A key reading meta and then another column still depends on meta.
+
+statement ok
+CREATE TABLE fp_two (id INT, meta VARIANT, other INT)
+
+statement ok
+CREATE INDEX fp_two_idx ON fp_two USING inverted (id, ((meta.x)::VARCHAR || other::VARCHAR))
+
+statement error
+ALTER TABLE fp_two ALTER COLUMN meta TYPE VARCHAR
+----
+db error: ERROR: Cannot change the type of column "meta": index "fp_two_idx" depends on it
+
+
 # A column x beside meta is not what the index reads.
 
 statement ok

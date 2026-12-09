@@ -164,6 +164,10 @@ class OidIndex {
     duckdb::idx_t oid,
     absl::FunctionRef<void(EntrySet&, const duckdb::Identifier&)> visit);
 
+  void VisitSettled(
+    duckdb::transaction_t own, duckdb::idx_t oid,
+    absl::FunctionRef<void(EntrySet&, const duckdb::Identifier&)> visit);
+
   void Erase(duckdb::idx_t oid, const EntrySet& set,
              const duckdb::Identifier& name)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -251,6 +255,9 @@ class EntrySet {
   void CheckSubjectLive(const duckdb::SnapshotView& view,
                         const duckdb::Identifier& name, duckdb::idx_t oid,
                         duckdb::idx_t part, bool columns);
+
+  bool Settles(duckdb::transaction_t own, const duckdb::Identifier& name,
+               duckdb::idx_t oid);
 
   void CheckSubjectExists(duckdb::transaction_t own,
                           const duckdb::Identifier& name, duckdb::idx_t oid);

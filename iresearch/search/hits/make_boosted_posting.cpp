@@ -26,6 +26,7 @@
 #include "iresearch/search/hits/posting.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
+#include "iresearch/utils/empty.hpp"
 
 namespace irs::hits {
 

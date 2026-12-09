@@ -87,8 +87,8 @@ class ColumnPatch final {
   uint64_t Bytes() const noexcept { return _bytes; }
   const duckdb::BaseStatistics& Stats() const noexcept { return _stats; }
 
-  Entries EntriesSince(const ColumnPatch* since, TrackedAllocator<> alloc,
-                       duckdb::Allocator& buffers) const;
+  Entries EntriesSince(const ColumnPatch* since,
+                       TrackedAllocator<> alloc) const;
 
   const Chunk* FindChunk(uint64_t chunk) const noexcept;
   bool Overlaps(uint64_t first, uint64_t last) const noexcept;

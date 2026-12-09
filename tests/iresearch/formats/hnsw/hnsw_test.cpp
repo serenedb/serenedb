@@ -996,11 +996,10 @@ void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
 }
 
 irs::HnswBases::Basis TestBasis(std::span<const float> values) {
-  return irs::MakeBasis(
-    [&](irs::TrackedAllocator<> box) {
-      return irs::TrackedVector<float>(values.begin(), values.end(), box);
-    },
-    TestAccount());
+  auto box =
+    irs::MakeTrackedShared<irs::BasisBox>(TestAccount(), TestAccount());
+  box->values.assign(values.begin(), values.end());
+  return irs::HnswBases::Basis{box, &box->values};
 }
 
 }  // namespace

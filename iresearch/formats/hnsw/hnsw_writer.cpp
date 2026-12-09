@@ -429,18 +429,19 @@ struct HnswRawDistFactory {
 
 struct HnswCodeBuildDist {
   explicit HnswCodeBuildDist(TrackedAllocator<> alloc) noexcept
-    : decoded_query{alloc}, decoded_pair{alloc} {}
+    : arena{alloc}, decoded_query{alloc}, decoded_pair{alloc} {}
 
+  ArenaAllocator arena;
   const byte_type* codes = nullptr;
   uint32_t record_size = 0;
   uint32_t d = 0;
   std::span<const float> pair_terms;
   std::shared_ptr<const QuantizerCodebook> query_book;
-  TrackedUniquePtr<QuantizerReader> query_reader;
+  QuantizerReader::ptr query_reader;
   TrackedVector<float> decoded_query;
   bool symmetric = false;
   std::shared_ptr<const QuantizerCodebook> pair_book;
-  TrackedUniquePtr<QuantizerReader> pair_reader;
+  QuantizerReader::ptr pair_reader;
   TrackedVector<float> decoded_pair;
   uint32_t pair_key = kHnswInvalidNode;
   const float* window = nullptr;
@@ -526,7 +527,12 @@ struct HnswCodeDistFactory {
   }
 
   bool PreparePairTerms(uint64_t rows, TrackedVector<float>& terms) const {
-    auto reader = MakeReader(terms.get_allocator());
+    const TrackedAllocator<> alloc = terms.get_allocator();
+    ArenaAllocator arena{alloc};
+    const TrackedVector<float> scratch(d, 0.f, alloc);
+    auto book = stats->MakeBuildCodebook(alloc, scratch);
+    auto reader = MakeQuantizerReader(arena, book);
+    reader->StartCluster(centroid);
     if (!reader->SupportsPairScores()) {
       return false;
     }
@@ -542,25 +548,16 @@ struct HnswCodeDistFactory {
     dist.symmetric = !pair_terms.empty();
     dist.decoded_query.assign(d, 0.f);
     dist.query_book = stats->MakeBuildCodebook(alloc, dist.decoded_query);
-    dist.query_reader = MakeQuantizerReader(alloc, dist.query_book);
+    dist.query_reader = MakeQuantizerReader(dist.arena, dist.query_book);
     dist.query_reader->StartCluster(centroid);
     if (!dist.symmetric) {
       dist.decoded_pair.assign(d, 0.f);
       dist.pair_book = stats->MakeBuildCodebook(alloc, dist.decoded_pair);
-      dist.pair_reader = MakeQuantizerReader(alloc, dist.pair_book);
+      dist.pair_reader = MakeQuantizerReader(dist.arena, dist.pair_book);
       dist.pair_reader->StartCluster(centroid);
     }
     dist.SetWindow(resident, 0, resident ? rows : 0);
     return dist;
-  }
-
- private:
-  TrackedUniquePtr<QuantizerReader> MakeReader(TrackedAllocator<> alloc) const {
-    const TrackedVector<float> scratch(d, 0.f, alloc);
-    auto book = stats->MakeBuildCodebook(alloc, scratch);
-    auto reader = MakeQuantizerReader(alloc, book);
-    reader->StartCluster(centroid);
-    return reader;
   }
 };
 
@@ -1020,10 +1017,9 @@ bool PanoramaEnough(std::span<const uint8_t> valid, uint32_t d) {
   return static_cast<size_t>(absl::c_count(valid, uint8_t{1})) >= floor;
 }
 
-TrackedVector<float> TrainPanoramaBasis(std::span<const float> vectors,
-                                        std::span<const uint8_t> valid,
-                                        uint32_t d, TrackedAllocator<> alloc,
-                                        TrackedAllocator<> out) {
+void TrainPanoramaBasis(std::span<const float> vectors,
+                        std::span<const uint8_t> valid, uint32_t d,
+                        TrackedAllocator<> alloc, TrackedVector<float>& out) {
   const size_t rows = valid.size();
   const size_t want = std::max(kPanoramaTrainRows, size_t{8} * d);
   const size_t live = static_cast<size_t>(absl::c_count(valid, uint8_t{1}));
@@ -1040,7 +1036,7 @@ TrackedVector<float> TrainPanoramaBasis(std::span<const float> vectors,
                     vectors.begin() + (row + 1) * d);
     }
   }
-  return TrainPcaRotation(alloc, out, sample.data(), sample.size() / d, d);
+  TrainPcaRotation(alloc, sample.data(), sample.size() / d, d, out);
 }
 
 void RotateForPanorama(std::span<float> vectors, size_t rows, uint32_t d,
@@ -1106,11 +1102,9 @@ HnswBases::Basis AcquireBasis(HnswBases& bases, field_id field,
     basis = donor.index->Load(On(workers)).rotation;
   }
   if (!basis && enough) {
-    basis = MakeBasis(
-      [&](TrackedAllocator<> box) {
-        return TrainPanoramaBasis(vectors, valid, d, alloc, box);
-      },
-      alloc);
+    auto box = MakeTrackedShared<BasisBox>(alloc, alloc);
+    TrainPanoramaBasis(vectors, valid, d, alloc, box->values);
+    basis = HnswBases::Basis{box, &box->values};
   }
   if (basis) {
     basis = bases.Publish(field, std::move(basis));
@@ -1129,8 +1123,9 @@ void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
                 LocalBudget budget{tails.get_allocator()};
                 const TrackedAllocator<> alloc{budget};
                 const TrackedVector<float> zero(d, 0.f, alloc);
+                ArenaAllocator arena{alloc};
                 auto reader =
-                  MakeQuantizerReader(alloc, stats.MakeCodebook(alloc, zero));
+                  MakeQuantizerReader(arena, stats.MakeCodebook(alloc, zero));
                 TrackedVector<float> row(d, alloc);
                 const size_t first = part * kPanoramaApplyRows;
                 const size_t last = std::min(rows, first + kPanoramaApplyRows);

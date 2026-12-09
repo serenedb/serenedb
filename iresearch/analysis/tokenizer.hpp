@@ -182,10 +182,6 @@ class Tokenizer {
     : _traits{traits}, _scratch{alloc} {}
   virtual ~Tokenizer() = default;
 
-  TrackedAllocator<> get_allocator() const noexcept {
-    return TrackedAllocator<>{_scratch.Parent()};
-  }
-
   virtual TypeInfo::type_id type() const noexcept = 0;
 
   TokenTraits Traits() const noexcept { return _traits; }

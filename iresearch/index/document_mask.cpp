@@ -161,14 +161,6 @@ struct ContainerFree {
   }
 };
 
-std::shared_ptr<const void> Own(container_t* container, uint8_t type) {
-  if (!container) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                    ERR_MSG("Failed to allocate a document mask container"));
-  }
-  return {container, ContainerFree{type}, GlobalAccount()};
-}
-
 using OwnedContainer = std::unique_ptr<container_t, ContainerFree>;
 
 std::shared_ptr<const void> Share(OwnedContainer&& owned) {
@@ -177,6 +169,14 @@ std::shared_ptr<const void> Share(OwnedContainer&& owned) {
   }
   const auto type = owned.get_deleter().type;
   return {owned.release(), ContainerFree{type}, GlobalAccount()};
+}
+
+std::shared_ptr<const void> Own(container_t* container, uint8_t type) {
+  if (!container) [[unlikely]] {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                    ERR_MSG("Failed to allocate a document mask container"));
+  }
+  return Share(OwnedContainer{container, ContainerFree{type}});
 }
 
 struct UnitedContainer {

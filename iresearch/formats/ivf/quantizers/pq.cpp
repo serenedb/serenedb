@@ -379,9 +379,7 @@ class ProductQuantizerCodebook final : public QuantizerCodebook {
     }
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const faiss::ProductQuantizer& Pq() const noexcept { return _stats->Pq(); }
   const PqErrorTerms& ErrorTerms() const noexcept { return _error_terms; }
@@ -480,16 +478,9 @@ class ProductQuantizerReader final : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr ProductQuantizerCodebook<M>::MakeReader(
-  PlanMemory& plan) const {
+  ArenaAllocator& arena) const {
   return MakeReaderT<ProductQuantizerCodebook<M>, ProductQuantizerReader<M>>(
-    this, plan);
-}
-
-template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> ProductQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc) const {
-  return MakeReaderT<ProductQuantizerCodebook<M>, ProductQuantizerReader<M>>(
-    this, alloc);
+    this, arena);
 }
 
 template<VectorMetric M>
@@ -1147,9 +1138,7 @@ class ProductQuantizer8Codebook final : public QuantizerCodebook {
     }
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const std::shared_ptr<const ProductQuantizer8Stats<M>>& StatsPtr()
     const noexcept {
@@ -1579,16 +1568,9 @@ class ProductQuantizer8Reader final : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr ProductQuantizer8Codebook<M>::MakeReader(
-  PlanMemory& plan) const {
+  ArenaAllocator& arena) const {
   return MakeReaderT<ProductQuantizer8Codebook<M>, ProductQuantizer8Reader<M>>(
-    this, plan);
-}
-
-template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> ProductQuantizer8Codebook<M>::MakeReader(
-  TrackedAllocator<> alloc) const {
-  return MakeReaderT<ProductQuantizer8Codebook<M>, ProductQuantizer8Reader<M>>(
-    this, alloc);
+    this, arena);
 }
 
 template<VectorMetric M>

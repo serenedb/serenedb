@@ -36,6 +36,7 @@
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
+#include "iresearch/utils/empty.hpp"
 
 namespace irs::detail {
 

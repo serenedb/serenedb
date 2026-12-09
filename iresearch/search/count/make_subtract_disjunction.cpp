@@ -26,6 +26,7 @@
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/subtract.hpp"
 #include "iresearch/search/detail/boolean_builder.hpp"
+#include "iresearch/utils/empty.hpp"
 
 namespace irs::count {
 

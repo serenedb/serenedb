@@ -63,9 +63,8 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
 namespace {
 
 template<typename Tokens>
-void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
-                 Tokens& tokens) {
-  irs::LocalBudget budget{irs::GlobalAccount()};
+void AnalyzeText(irs::LocalBudget& budget, irs::analysis::Tokenizer& analyzer,
+                 std::string_view text, Tokens& tokens) {
   irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
@@ -192,7 +191,7 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
   irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{
     ctx.tokenizer.Traits(), irs::TrackedAllocator<>{budget}};
-  AnalyzeText(ctx.tokenizer, text, tokens);
+  AnalyzeText(budget, ctx.tokenizer, text, tokens);
   if (tokens.terms().empty()) {
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
     return;
@@ -211,7 +210,7 @@ void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,
   irs::LocalBudget budget{irs::GlobalAccount()};
   irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{
     ctx.tokenizer.Traits(), irs::TrackedAllocator<>{budget}};
-  AnalyzeText(ctx.tokenizer, text, tokens);
+  AnalyzeText(budget, ctx.tokenizer, text, tokens);
   const auto pos = tokens.pos();
   if (!pos.empty() && pos.front() != pos.back()) {
     BuildFtsPhrase(parent, ctx, column_info, text);

@@ -206,14 +206,16 @@ TEST(ObjectStoreIndexTest, norms_are_read_when_first_scored) {
   }
   const auto opened = store.Requests();
   for (const auto& segment : reader) {
+    irs::PlanMemory memory{TestAlloc().Budget()};
     EXPECT_NE(nullptr,
-              segment.Norms(segment.Field(kText)->meta().norm, TestAlloc()));
+              segment.Norms(memory, segment.Field(kText)->meta().norm));
   }
   const auto scored = store.Requests();
   EXPECT_LE(opened.bytes_read + kDocs, scored.bytes_read);
   for (const auto& segment : reader) {
+    irs::PlanMemory memory{TestAlloc().Budget()};
     EXPECT_NE(nullptr,
-              segment.Norms(segment.Field(kText)->meta().norm, TestAlloc()));
+              segment.Norms(memory, segment.Field(kText)->meta().norm));
   }
   EXPECT_EQ(scored.get, store.Requests().get);
 }

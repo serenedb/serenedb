@@ -36,7 +36,7 @@
 
 namespace irs::analysis {
 
-class TokenizerPool final : public duckdb::ObjectCacheEntry, public Counted {
+class TokenizerPool final : public duckdb::ObjectCacheEntry, public Tracked {
  public:
   struct Deleter {
     duckdb::shared_ptr<TokenizerPool> pool;

@@ -36,10 +36,7 @@ class DatabaseInstance;
 }  // namespace duckdb
 namespace irs {
 
-class CountedBlock final : public duckdb::Block, public Counted {
- public:
-  using Block::Block;
-};
+using TrackedBlock = TrackedOf<duckdb::Block>;
 
 class BlockManager : public duckdb::BlockManager {
  public:
@@ -60,7 +57,7 @@ class BlockManager : public duckdb::BlockManager {
   duckdb::unique_ptr<duckdb::Block> ConvertBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer& source_buffer) final {
     return duckdb::unique_ptr<duckdb::Block>{
-      new (_alloc) CountedBlock(source_buffer, block_id, GetBlockHeaderSize())};
+      new (_alloc) TrackedBlock(source_buffer, block_id, GetBlockHeaderSize())};
   }
   duckdb::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
@@ -68,7 +65,7 @@ class BlockManager : public duckdb::BlockManager {
       return ConvertBlock(block_id, *source_buffer);
     }
     return duckdb::unique_ptr<duckdb::Block>{
-      new (_alloc) CountedBlock(*_allocator, block_id, *this)};
+      new (_alloc) TrackedBlock(*_allocator, block_id, *this)};
   }
 
   duckdb::block_id_t GetFreeBlockIdForCheckpoint() final {

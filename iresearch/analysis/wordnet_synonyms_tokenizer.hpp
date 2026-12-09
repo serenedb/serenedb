@@ -46,7 +46,7 @@ class WordnetSynonymsTokenizer final
 
   using SynonymsMap = dict::StringMap<Group, containers::TrackedFlatHashMap>;
 
-  struct State : duckdb::ObjectCacheEntry, Counted {
+  struct State : duckdb::ObjectCacheEntry, Tracked {
     explicit State(TrackedAllocator<> alloc) noexcept : budget{alloc} {}
 
     static constexpr std::string_view ObjectType() {

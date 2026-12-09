@@ -49,9 +49,6 @@ class TopKHeap : private util::Noncopyable {
     std::ranges::uninitialized_value_construct(_items);
   }
 
-  size_t Capacity() const noexcept { return _capacity; }
-  size_t Size() const noexcept { return _size; }
-  bool Empty() const noexcept { return _size == 0; }
   bool Full() const noexcept { return _size >= _capacity; }
 
   const T& Min() const noexcept {

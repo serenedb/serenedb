@@ -27,6 +27,7 @@
 #include <absl/hash/hash.h>
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstring>
 #include <memory>
@@ -112,6 +113,23 @@ struct TermCollector {
 
   uint64_t docs_with_term = 0;
   uint64_t total_term_freq = 0;
+};
+
+template<typename Value>
+struct TermThread {
+  explicit TermThread(TrackedAllocator<> account)
+    : budget{account}, keys{budget}, terms{TrackedAllocator<>{budget}} {}
+
+  TermCollector& Intern(bytes_view term)
+    requires std::same_as<Value, TermCollector>
+  {
+    return irs::Intern(terms, keys, term, 0,
+                       [](byte_type*) noexcept { return TermCollector{}; });
+  }
+
+  LocalBudget budget;
+  ArenaAllocator keys;
+  TermMap<Value> terms;
 };
 
 inline void Accumulate(FieldCollector& into,
@@ -296,6 +314,10 @@ class SlotsCollector : public FieldPrepareCollector {
 
   void Describe(field_id field, TermAt term,
                 explain::StatsIndex& out) const override;
+
+ protected:
+  ArenaAppender<explain::TermStats> SlotTerms(TermAt term,
+                                              ArenaAllocator& arena) const;
 };
 
 class ExpandedSlotsCollector final : public SlotsCollector {
@@ -323,12 +345,9 @@ class ExpandedSlotsCollector final : public SlotsCollector {
                 explain::StatsIndex& out) const final;
 
  private:
-  struct Thread {
+  struct Thread : TermThread<TermCollector> {
     explicit Thread(TrackedAllocator<> account)
-      : budget{account},
-        keys{budget},
-        terms{TrackedAllocator<>{budget}},
-        key{TrackedAllocator<byte_type>{budget}} {}
+      : TermThread{account}, key{TrackedAllocator<byte_type>{budget}} {}
 
     void Collect(uint32_t slot, bytes_view term, const PostingMeta& meta) {
       key.resize(sizeof(slot) + term.size());
@@ -336,14 +355,9 @@ class ExpandedSlotsCollector final : public SlotsCollector {
       if (!term.empty()) {
         std::memcpy(key.data() + sizeof(slot), term.data(), term.size());
       }
-      Intern(terms, keys, key, 0, [](byte_type*) noexcept {
-        return TermCollector{};
-      }).Collect(meta);
+      Intern(key).Collect(meta);
     }
 
-    LocalBudget budget;
-    ArenaAllocator keys;
-    TermMap<TermCollector> terms;
     TrackedBstring key;
   };
 

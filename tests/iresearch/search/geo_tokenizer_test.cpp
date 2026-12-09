@@ -322,7 +322,7 @@ TEST(GeoPointTokenizerTest, ctor) {
 TEST(GeoPointTokenizerTest, tokenizePointFromArray) {
   auto json = tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   json::ParseCoordinates<true>(json.value(), shape, false);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Point, shape.type());
 
@@ -381,7 +381,7 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObject) {
   auto json_object =
     tests::FromJson(R"({ "lat": 63.57789956676574, "lon": 53.72314453125 })");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   json::ParseCoordinates<true>(json.value(), shape, false);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Point, shape.type());
 
@@ -444,7 +444,7 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObjectComplexPath) {
   auto json_object = tests::FromJson(
     R"({ "subObj": { "lat": 63.57789956676574, "lon": 53.72314453125 } })");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   json::ParseCoordinates<true>(json.value(), shape, false);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Point, shape.type());
 
@@ -646,7 +646,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
@@ -763,7 +763,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
@@ -882,7 +882,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polyline, shape.type());
 
@@ -1011,7 +1011,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolygon) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
@@ -1066,7 +1066,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Multipoint, shape.type());
 
@@ -1227,7 +1227,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
     ]
   })");
 
-  irs::geo::ShapeContainer shape{irs::tests::GeoAlloc()};
+  irs::geo::ShapeContainer shape{TestAccount()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(ShapeContainer::Type::S2Multipolyline, shape.type());
 
@@ -1310,7 +1310,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     ]
   })");
 
-  ShapeContainer shape{irs::tests::GeoAlloc()};
+  ShapeContainer shape{TestAccount()};
   irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(ShapeContainer::Type::S2Point, shape.type());
 
@@ -1469,8 +1469,8 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
 TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
   auto json = tests::FromJson(R"([ 53.72314453125, 63.57789956676574 ])");
 
-  ShapeContainer shape{irs::tests::GeoAlloc()};
-  TrackedVector<S2LatLng> cache{irs::tests::GeoAlloc()};
+  ShapeContainer shape{TestAccount()};
+  TrackedVector<S2LatLng> cache{TestAccount()};
   ASSERT_TRUE(ParseShape<Parsing::OnlyPoint>(
     json.value(), shape, cache, coding::Options::Invalid, nullptr));
   ASSERT_EQ(ShapeContainer::Type::S2Point, shape.type());
@@ -1968,16 +1968,16 @@ TEST(GeoJsonTokenizerShapeTest, storedShapeDecodesToTheParsedShape) {
                     &store)
                     .has_value());
       Decoder decoder{store.data(), store.size()};
-      irs::geo::ShapeContainer decoded{irs::tests::GeoAlloc()};
-      TrackedVector<S2Point> points{irs::tests::GeoAlloc()};
+      irs::geo::ShapeContainer decoded{TestAccount()};
+      TrackedVector<S2Point> points{TestAccount()};
       ASSERT_TRUE(decoded.Decode(decoder, points));
       EXPECT_EQ(0U, decoder.avail());
 
       simdjson::ondemand::parser parser;
       const simdjson::padded_string json{shape};
       auto doc = parser.iterate(json);
-      irs::geo::ShapeContainer expected{irs::tests::GeoAlloc()};
-      TrackedVector<S2LatLng> cache{irs::tests::GeoAlloc()};
+      irs::geo::ShapeContainer expected{TestAccount()};
+      TrackedVector<S2LatLng> cache{TestAccount()};
       ASSERT_TRUE(irs::geo::ParseShape<irs::geo::Parsing::GeoJson>(
         doc.get_value(), expected, cache,
         irs::geo::coding::Options{std::to_underlying(coding)}, nullptr));

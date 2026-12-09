@@ -181,9 +181,8 @@ TrackedVector<float> MakeRotation(TrackedAllocator<> alloc, uint32_t d,
   return rotation;
 }
 
-TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
-                                      TrackedAllocator<> out, const float* data,
-                                      size_t n, uint32_t d) {
+void TrainPcaRotation(TrackedAllocator<> alloc, const float* data, size_t n,
+                      uint32_t d, TrackedVector<float>& rotation) {
   SDB_ASSERT(d);
   SDB_ASSERT(n != 0);
   const auto dim = static_cast<int>(d);
@@ -216,12 +215,11 @@ TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
   ssyevd_("V", "U", &dim, cov.data(), &dim, eigenvalues.data(), work.data(),
           &lwork, iwork.data(), &liwork, &info);
   SDB_ENSURE(info == 0, "ssyevd failed: ", info);
-  TrackedVector<float> rotation(size_t{d} * d, out);
+  rotation.resize(size_t{d} * d);
   for (uint32_t i = 0; i < d; ++i) {
     std::copy_n(cov.data() + size_t{d - 1 - i} * d, d,
                 rotation.data() + size_t{i} * d);
   }
-  return rotation;
 }
 
 void RotateVector(const float* rotation, const float* in, float* out,
@@ -335,22 +333,6 @@ size_t TrainCentroidsInto(TrackedAllocator<> alloc, VectorMetric metric,
     NormalizeRows(out.data(), k, d);
   }
   return k;
-}
-
-TrainedCentroids TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
-                                const float* data, size_t n, uint32_t k,
-                                uint32_t d, uint32_t seed, uint32_t niter,
-                                uint32_t nredo, ClusteringAlgo algo,
-                                const float* rotation) {
-  TrainedCentroids centroids{
-    faiss::detail::MemoryStlAllocator<float>{ClusteringMemory(alloc)}};
-  if (n == 0 || k == 0) {
-    return centroids;
-  }
-  centroids.resize(std::min<size_t>(k, n) * d);
-  TrainCentroidsInto(alloc, metric, data, n, k, d, seed, niter, nredo, algo,
-                     rotation, centroids);
-  return centroids;
 }
 
 namespace {

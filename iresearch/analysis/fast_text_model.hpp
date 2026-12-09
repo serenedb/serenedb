@@ -52,7 +52,7 @@ class TextBuf final : public std::streambuf {
 
 class Model final : public fasttext::ImmutableFastText,
                     public duckdb::ObjectCacheEntry,
-                    public Counted {
+                    public Tracked {
  public:
   static constexpr std::string_view ObjectType() {
     return "sdb_fasttext_model";

@@ -597,7 +597,7 @@ TEST_F(ColumnReaderTest, CopiedInMemoryColumnsReadBack) {
   irs::StagedColumn staged{
     .id = kA,
     .type = duckdb::LogicalType::BIGINT,
-    .chunks = irs::MakeChunks(
+    .chunks = irs::MakeArray<WriteChunk>(
       arena, (3 * kRgSize + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE,
       [&](size_t i) {
         const uint64_t first = i * STANDARD_VECTOR_SIZE;
@@ -1195,9 +1195,9 @@ void ExpectConcatReadsItsParts(
         irs::StagedColumn{
           .id = kId,
           .type = type,
-          .chunks =
-            irs::MakeChunks(sources, staged.size(),
-                            [&](size_t i) { return std::move(staged[i]); }),
+          .chunks = irs::MakeArray<WriteChunk>(
+            sources, staged.size(),
+            [&](size_t i) { return std::move(staged[i]); }),
           .distinct = irs::DistinctStats::Exact,
         },
         &stats, sources));
@@ -1212,8 +1212,8 @@ void ExpectConcatReadsItsParts(
     irs::StagedColumn{
       .id = kId,
       .type = type,
-      .chunks = irs::MakeChunks(sources, all.size(),
-                                [&](size_t i) { return std::move(all[i]); }),
+      .chunks = irs::MakeArray<WriteChunk>(
+        sources, all.size(), [&](size_t i) { return std::move(all[i]); }),
       .distinct = irs::DistinctStats::Exact,
     },
     &all_stats, sources);
@@ -6358,7 +6358,8 @@ TEST_F(ColumnReaderTest, NormColumnRoundTrip) {
   const auto* nr = index->Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
   ASSERT_EQ(nr->RowCount(), kDocs);
-  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  const auto reader = irs::MakePersistedNormReader(memory, *nr);
   for (uint64_t d = 0; d < kDocs; ++d) {
     const auto expected = has_norm(d) ? norm_val(d) : 0u;
     EXPECT_EQ(
@@ -6402,7 +6403,8 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  const auto reader = irs::MakePersistedNormReader(memory, *nr);
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_EQ(prefetched.size(), 1);
@@ -6451,7 +6453,8 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  const auto reader = irs::MakePersistedNormReader(memory, *nr);
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_TRUE(prefetched.empty());
@@ -6487,7 +6490,8 @@ TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
     const auto* nr = index->Norms().Column(kN);
     ASSERT_NE(nr, nullptr);
     ASSERT_FALSE(nr->Paged());
-    const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    const auto reader = irs::MakePersistedNormReader(memory, *nr);
     reader->Hint(doc(1000), doc(1127));
     reader->Hint(doc(30000), doc(30127));
     for (uint64_t d = 1000; d != 1128; ++d) {
@@ -6531,7 +6535,8 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  const auto reader = irs::MakePersistedNormReader(memory, *nr);
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_TRUE(prefetched.empty());
@@ -6575,7 +6580,8 @@ TEST_F(ColumnReaderTest,
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  const auto reader = irs::MakePersistedNormReader(memory, *nr);
 
   fs.mapped->on_prefetch = [&] {
     duckdb::PageResidency::Invalidate();

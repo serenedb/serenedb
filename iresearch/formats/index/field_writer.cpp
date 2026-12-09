@@ -42,7 +42,6 @@ FieldWriter::FieldWriter(bool compaction, TrackedAllocator<> alloc)
     _records{alloc},
     _ranges{alloc},
     _meta{alloc},
-    _heads{alloc},
     _index{alloc},
     _min{alloc},
     _last{alloc},
@@ -143,7 +142,7 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   }
   RecordOutput record;
   _pw.Encode(record, meta);
-  auto& head = _heads.emplace_back();
+  auto& head = _meta.fields.emplace_back();
   head.id = id;
   head.layout = _dict.layout;
   head.member = _dict.member;
@@ -230,7 +229,7 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
   }
   _records.Close();
   if (_ranges.Active() && _ranges.Height() != 0) {
-    WriteLevels(_heads.back());
+    WriteLevels(_meta.fields.back());
   }
   ResetField();
 }
@@ -368,7 +367,7 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     return;
   }
 
-  auto& head = _heads.emplace_back();
+  auto& head = _meta.fields.emplace_back();
   head.id = id;
   head.layout = _dict.layout;
   head.member = _dict.member;
@@ -427,7 +426,6 @@ void FieldWriter::Reset() noexcept {
   _meta.arena->Rewind();
   _meta.spans.clear();
   _meta.fields.clear();
-  _heads.clear();
   _last.clear();
   _separators.arena.clear();
   _separators.offsets.resize(1);
@@ -448,7 +446,7 @@ void FieldWriter::end() {
   _clusters.clear();
   Cut();
   _pw.End();
-  if (!_heads.empty()) {
+  if (!_meta.fields.empty()) {
     auto& out = Out();
     const auto blocks_end = out.Position();
     const auto separators = Slice(_separators);
@@ -472,7 +470,7 @@ void FieldWriter::end() {
       head.index = ArenaString(
         *_meta.arena, bytes_view{section.GetData(), section.GetPosition()});
     };
-    for (auto& head : _heads) {
+    for (auto& head : _meta.fields) {
       if (head.term_count == 1) {
         continue;
       }
@@ -485,7 +483,6 @@ void FieldWriter::end() {
     _meta.blocks = _blocks;
     _meta.first_page = _first_page;
     _meta.blocks_end = blocks_end;
-    _meta.fields = std::move(_heads);
     _meta.ordinal_bytes = _ordinal_bytes;
     _idx->SetTerms(std::exchange(_meta, TermsMeta{_alloc}));
   }

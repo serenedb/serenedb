@@ -25,6 +25,7 @@
 #include <limits>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/window.hpp"
@@ -37,6 +38,7 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace irs {
 
@@ -209,6 +211,13 @@ typename Family::Result PlanConstant(const QueryBuilder& matches, score_t value,
   }
   return Family::template Constant<ApproxNode<Result>>(ctx, value,
                                                        std::move(node));
+}
+
+template<template<typename...> typename Shape, typename... Parts,
+         typename Context, typename... Args>
+ArenaUniquePtr<Shape<Parts...>> MakeShape(const Context& ctx, Args&&... args) {
+  return MakeArenaUnique<Shape<Parts...>>(ctx.memory,
+                                          std::forward<Args>(args)...);
 }
 
 }  // namespace detail

@@ -48,10 +48,6 @@ class PaddedKey {
  public:
   explicit PaddedKey(TrackedAllocator<> alloc)
     : _bytes(kKeyPad, byte_type{0}, TrackedAllocator<byte_type>{alloc}) {}
-  PaddedKey(TrackedAllocator<> alloc, bytes_view key)
-    : _bytes{TrackedAllocator<byte_type>{alloc}} {
-    Assign(key);
-  }
   PaddedKey(const PaddedKey&) = delete;
   PaddedKey& operator=(const PaddedKey&) = delete;
 

@@ -85,12 +85,6 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
   static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
-                                          const ByPrefixOptions& options) {
-    return PrepareSegment(segment, ctx, reader, options.term, options.merge);
-  }
-  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
-                                          const PrepareContext& ctx,
-                                          const TermReader* reader,
                                           bytes_view prefix,
                                           ScoreMergeType merge);
 

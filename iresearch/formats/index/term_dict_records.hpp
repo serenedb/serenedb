@@ -334,7 +334,6 @@ class RecordRun {
   Stats Stage(const PostingMeta& meta) const;
   uint64_t SizeOf(const Stats& stats) const noexcept;
   void Commit(const PostingMeta& meta, const Stats& staged);
-  void Write(duckdb::WriteStream& out) const { Write(out, Current()); }
   void Write(duckdb::WriteStream& out, const Run& run) const;
 
  private:

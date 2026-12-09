@@ -76,8 +76,10 @@ struct TermReader : public AttributeProvider {
   // df == 1 term straight from its record -- which is why a primary-key probe
   // goes through here rather than building a term iterator and a postings
   // iterator per key.
-  virtual void ReadDocs(bytes_view term, Acceptor acceptor,
-                        TrackedAllocator<> alloc) const = 0;
+  void ReadDocs(bytes_view term, Acceptor acceptor,
+                TrackedAllocator<> alloc) const {
+    ReadDocs(Lookup(term, alloc), acceptor);
+  }
   virtual void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const = 0;
 
   // The record of `term`; `docs_count == 0` when the field does not hold it,

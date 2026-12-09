@@ -129,7 +129,7 @@ QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
   return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
-                        options());
+                        options().term, options().merge);
 }
 
 QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,

@@ -93,8 +93,8 @@ const std::vector<uint32_t>& IndexNorms() {
           continue;
         }
         irs::LocalBudget budget{TestAccount()};
-        auto norms =
-          segment.Norms(terms->meta().norm, irs::TrackedAllocator<>{budget});
+        irs::PlanMemory memory{budget};
+        auto norms = segment.Norms(memory, terms->meta().norm);
         if (!norms) {
           continue;
         }
@@ -260,7 +260,8 @@ struct PackedColumn {
   duckdb::shared_ptr<duckdb::InputFile> in;
   irs::ArenaAllocator arena{TestAlloc().Budget()};
   std::unique_ptr<irs::NormColumnReader> column;
-  irs::TrackedUniquePtr<irs::NormReader> reader;
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  irs::NormReader::ptr reader;
   size_t bytes = 0;
 
   void Build(const std::vector<uint32_t>& values) {
@@ -278,7 +279,7 @@ struct PackedColumn {
     in = tests::OpenBytes(data);
     column = std::make_unique<irs::NormColumnReader>(1, writer.Meta(), in.get(),
                                                      arena);
-    reader = irs::MakePersistedNormReader(*column, TestAlloc());
+    reader = irs::MakePersistedNormReader(memory, *column);
   }
 
   size_t Bytes() const noexcept { return bytes; }

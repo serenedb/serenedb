@@ -56,6 +56,16 @@ using namespace irs;
 
 namespace {
 
+TrackedVector<float> TrainCentroidsVec(
+  TrackedAllocator<> alloc, VectorMetric metric, const float* data, size_t n,
+  uint32_t k, uint32_t d, uint32_t seed, uint32_t niter = 8, uint32_t nredo = 1,
+  ClusteringAlgo algo = ClusteringAlgo::Auto, const float* rotation = nullptr) {
+  TrackedVector<float> centroids(std::min<size_t>(k, n) * d, alloc);
+  TrainCentroidsInto(alloc, metric, data, n, k, d, seed, niter, nredo, algo,
+                     rotation, centroids);
+  return centroids;
+}
+
 // Writes [IVFHeader][root level][layer blobs...] exactly as
 // CentroidsBuilder::Serialize does: nodes coarsest-first, each layer's
 // centroids followed by its child_offsets (size+1, absolute) unless it is the
@@ -584,8 +594,8 @@ TEST(clustering_test, cosine_centroids_are_unit_norm) {
     }
     NormalizeRows(data.data(), n, d);
     auto centroids =
-      TrainCentroids(TestAlloc(), VectorMetric::Cosine, data.data(), n, k, d,
-                     /*seed=*/1, /*niter=*/2);
+      TrainCentroidsVec(TestAlloc(), VectorMetric::Cosine, data.data(), n, k, d,
+                        /*seed=*/1, /*niter=*/2);
     ASSERT_EQ(centroids.size(), static_cast<size_t>(k) * d);
     for (uint32_t c = 0; c < k; ++c) {
       float sum = 0.f;
@@ -813,7 +823,8 @@ TEST(pca_rotation_test, orthonormal_preserves_distances_and_concentrates) {
   const size_t n = 4096;
   auto data = MakeAnisotropic(d, n, 11);
 
-  auto rotation = TrainPcaRotation(TestAlloc(), data.data(), n, d);
+  TrackedVector<float> rotation{TestAlloc()};
+  TrainPcaRotation(TestAlloc(), data.data(), n, d, rotation);
   ASSERT_EQ(rotation.size(), size_t{d} * d);
 
   for (uint32_t i = 0; i < d; ++i) {
@@ -863,7 +874,8 @@ TEST(pca_rotation_test, eigenvalues_are_descending) {
   const uint32_t d = 32;
   const size_t n = 2048;
   auto data = MakeAnisotropic(d, n, 5);
-  auto rotation = TrainPcaRotation(TestAlloc(), data.data(), n, d);
+  TrackedVector<float> rotation{TestAlloc()};
+  TrainPcaRotation(TestAlloc(), data.data(), n, d, rotation);
   ASSERT_EQ(rotation.size(), size_t{d} * d);
 
   std::vector<float> rotated(data.size());
@@ -1167,10 +1179,10 @@ TEST(clustering_test, superkmeans_matches_kmeans_quality_and_is_deterministic) {
   const size_t n = nclusters * per;
   const uint32_t k = 64;
 
-  auto skm = TrainCentroids(
+  auto skm = TrainCentroidsVec(
     TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d,
     /*seed=*/1234, /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans);
-  auto lloyd = TrainCentroids(
+  auto lloyd = TrainCentroidsVec(
     TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d,
     /*seed=*/1234, /*niter=*/8, /*nredo=*/1, ClusteringAlgo::Lloyd);
 
@@ -1184,8 +1196,9 @@ TEST(clustering_test, superkmeans_matches_kmeans_quality_and_is_deterministic) {
   EXPECT_LE(obj_skm, 1.5 * obj_lloyd)
     << "skm=" << obj_skm << " lloyd=" << obj_lloyd;
 
-  auto skm2 = TrainCentroids(TestAlloc(), VectorMetric::L2Sqr, data.data(), n,
-                             k, d, 1234, 8, 1, ClusteringAlgo::FlatSuperKMeans);
+  auto skm2 =
+    TrainCentroidsVec(TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d,
+                      1234, 8, 1, ClusteringAlgo::FlatSuperKMeans);
   ASSERT_EQ(skm.size(), skm2.size());
   EXPECT_EQ(0,
             std::memcmp(skm.data(), skm2.data(), skm.size() * sizeof(float)));
@@ -1202,13 +1215,13 @@ TEST(clustering_test, superkmeans_injected_rotation_matches_self_init) {
   auto rotation = MakeRotation(TestAlloc(), d, seed);
   ASSERT_EQ(rotation.size(), static_cast<size_t>(d) * d);
 
-  auto injected = TrainCentroids(
+  auto injected = TrainCentroidsVec(
     TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d, seed,
     /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans, rotation.data());
-  auto self_init =
-    TrainCentroids(TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d, seed,
-                   /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans,
-                   /*rotation=*/nullptr);
+  auto self_init = TrainCentroidsVec(
+    TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d, seed,
+    /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans,
+    /*rotation=*/nullptr);
 
   ASSERT_EQ(injected.size(), static_cast<size_t>(k) * d);
   ASSERT_EQ(injected.size(), self_init.size());
@@ -1281,7 +1294,7 @@ TEST(clustering_test, superkmeans_angular_centroids_unit_norm) {
   const size_t n = 40 * 20;
   NormalizeRows(data.data(), n, d);
   const uint32_t k = 32;
-  auto c = TrainCentroids(
+  auto c = TrainCentroidsVec(
     TestAlloc(), VectorMetric::Cosine, data.data(), n, k, d,
     /*seed=*/7, /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans);
   ASSERT_EQ(c.size(), static_cast<size_t>(k) * d);
@@ -1580,9 +1593,9 @@ TEST(clustering_test, lloyd_centroids_and_index_over_the_budget_throw) {
   const auto data = RandomRows(n, d, 9);
   const auto train = [&](SharedBudget& account) {
     LocalBudget budget{account};
-    return TrainCentroids(TrackedAllocator<>{budget}, VectorMetric::L2Sqr,
-                          data.data(), n, k, d, /*seed=*/1, /*niter=*/2,
-                          /*nredo=*/2, ClusteringAlgo::Lloyd)
+    return TrainCentroidsVec(TrackedAllocator<>{budget}, VectorMetric::L2Sqr,
+                             data.data(), n, k, d, /*seed=*/1, /*niter=*/2,
+                             /*nredo=*/2, ClusteringAlgo::Lloyd)
       .size();
   };
   SharedBudget roomy{4 * kMiB};
@@ -1602,14 +1615,14 @@ TEST(clustering_test, superkmeans_random_rotation_over_the_budget_throws) {
   {
     LocalBudget budget{account};
     const TrackedAllocator<> alloc{budget};
-    EXPECT_EQ(size_t{k} * d,
-              TrainCentroids(alloc, VectorMetric::L2Sqr, data.data(), n, k, d,
-                             /*seed=*/11, /*niter=*/2, /*nredo=*/1,
-                             ClusteringAlgo::FlatSuperKMeans, rotation.data())
-                .size());
-    EXPECT_THROW(TrainCentroids(alloc, VectorMetric::L2Sqr, data.data(), n, k,
-                                d, /*seed=*/11, /*niter=*/2, /*nredo=*/1,
-                                ClusteringAlgo::FlatSuperKMeans),
+    EXPECT_EQ(size_t{k} * d, TrainCentroidsVec(
+                               alloc, VectorMetric::L2Sqr, data.data(), n, k, d,
+                               /*seed=*/11, /*niter=*/2, /*nredo=*/1,
+                               ClusteringAlgo::FlatSuperKMeans, rotation.data())
+                               .size());
+    EXPECT_THROW(TrainCentroidsVec(alloc, VectorMetric::L2Sqr, data.data(), n,
+                                   k, d, /*seed=*/11, /*niter=*/2, /*nredo=*/1,
+                                   ClusteringAlgo::FlatSuperKMeans),
                  duckdb::OutOfMemoryException);
   }
   EXPECT_EQ(0u, account.Used());

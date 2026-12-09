@@ -994,9 +994,7 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
     }
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const TurboQuantizerStats<M>& Stats() const noexcept { return *_stats; }
   const std::shared_ptr<const TurboQuantizerStats<M>>& StatsPtr()
@@ -1736,16 +1734,9 @@ class TurboQuantizerReader final : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr TurboQuantizerCodebook<M>::MakeReader(
-  PlanMemory& plan) const {
+  ArenaAllocator& arena) const {
   return MakeReaderT<TurboQuantizerCodebook<M>, TurboQuantizerReader<M>>(this,
-                                                                         plan);
-}
-
-template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> TurboQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc) const {
-  return MakeReaderT<TurboQuantizerCodebook<M>, TurboQuantizerReader<M>>(this,
-                                                                         alloc);
+                                                                         arena);
 }
 
 template<VectorMetric M>

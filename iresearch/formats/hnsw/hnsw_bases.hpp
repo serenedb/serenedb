@@ -78,12 +78,13 @@ class HnswBases {
   TrackedVector<Narrowed> _narrowed;
 };
 
-HnswBases::Basis MakeBasis(
-  absl::FunctionRef<TrackedVector<float>(TrackedAllocator<>)> make,
-  TrackedAllocator<> alloc);
+struct BasisBox {
+  explicit BasisBox(TrackedAllocator<> alloc)
+    : budget{alloc}, values{TrackedAllocator<float>{budget}} {}
 
-HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis,
-                                   TrackedAllocator<> alloc);
+  LocalBudget budget;
+  TrackedVector<float> values;
+};
 
 struct PanoramaQuery {
   PanoramaQuery(TrackedAllocator<> account, size_t rotated_size,

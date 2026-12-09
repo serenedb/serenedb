@@ -87,7 +87,6 @@ class FieldWriter final : public FieldSink {
   BlockRecords _records;
   RangeWriter _ranges;
   TermsMeta _meta;
-  TrackedVector<FieldHead> _heads;
   DictIndexBuilder _index;
   OrdinalPrefix _key_prefix;
   TrackedBstring _min;

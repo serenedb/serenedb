@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -576,19 +577,16 @@ class PersistedNormReader final : public NormReaderBase {
   }
 };
 
-inline TrackedUniquePtr<NormReader> MakePersistedNormReader(
-  const NormColumnReader& column, TrackedAllocator<> alloc) {
+template<typename Make>
+IRS_FORCE_INLINE decltype(auto) ResolvePersistedNormReader(
+  const NormColumnReader& column, Make&& make) {
   SDB_ASSERT(column.RegionCount() > 0);
-  const auto make = [&]<bool Paged> -> TrackedUniquePtr<NormReader> {
-    if (column.RegionCount() == 1) {
-      return MakeTrackedUnique<PersistedNormReader<false, Paged>>(alloc, column,
-                                                                  alloc);
-    }
-    return MakeTrackedUnique<PersistedNormReader<true, Paged>>(alloc, column,
-                                                               alloc);
-  };
-  return column.Paged() ? make.template operator()<true>()
-                        : make.template operator()<false>();
+  return Resolve(column.Paged(), [&]<bool Paged> -> decltype(auto) {
+    return Resolve(
+      column.RegionCount() != 1, [&]<bool Multi> -> decltype(auto) {
+        return make.template operator()<PersistedNormReader<Multi, Paged>>();
+      });
+  });
 }
 
 using PersistedNormReaders =
@@ -600,32 +598,18 @@ using PersistedNormReaders =
 inline NormReader& EmplacePersistedNormReader(PersistedNormReaders& readers,
                                               const NormColumnReader& column,
                                               TrackedAllocator<> alloc) {
-  SDB_ASSERT(column.RegionCount() > 0);
-  const auto make = [&]<bool Paged> -> NormReader& {
-    if (column.RegionCount() == 1) {
-      return readers.template emplace<PersistedNormReader<false, Paged>>(column,
-                                                                         alloc);
-    }
-    return readers.template emplace<PersistedNormReader<true, Paged>>(column,
-                                                                      alloc);
-  };
-  return column.Paged() ? make.template operator()<true>()
-                        : make.template operator()<false>();
+  return ResolvePersistedNormReader(
+    column, [&]<typename Reader> -> NormReader& {
+      return readers.template emplace<Reader>(column, alloc);
+    });
 }
 
 inline NormReader::ptr MakePersistedNormReader(PlanMemory& memory,
                                                const NormColumnReader& column) {
-  SDB_ASSERT(column.RegionCount() > 0);
-  const auto make = [&]<bool Paged> -> NormReader::ptr {
-    if (column.RegionCount() == 1) {
-      return MakeArenaUnique<PersistedNormReader<false, Paged>>(
-        memory, column, memory.Account());
-    }
-    return MakeArenaUnique<PersistedNormReader<true, Paged>>(memory, column,
-                                                             memory.Account());
-  };
-  return column.Paged() ? make.template operator()<true>()
-                        : make.template operator()<false>();
+  return ResolvePersistedNormReader(
+    column, [&]<typename Reader> -> NormReader::ptr {
+      return MakeArenaUnique<Reader>(memory, column, memory.Account());
+    });
 }
 
 }  // namespace irs

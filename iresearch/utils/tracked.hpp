@@ -412,24 +412,7 @@ std::shared_ptr<T> MakeTrackedShared(TrackedAllocator<> alloc, Args&&... args) {
                                  std::forward<Args>(args)...);
 }
 
-template<typename T>
-std::shared_ptr<T> ShareTracked(TrackedUniquePtr<T> owned) {
-  static_assert(!std::is_array_v<T>);
-  if (!owned) {
-    return {};
-  }
-  auto deleter = owned.get_deleter();
-  const auto from = BudgetRef::FromOpaque(deleter.budget);
-  const TrackedAllocator<> account{from.Account()};
-  if (!from.IsShared()) {
-    account.Budget().Charge(deleter.size);
-    from.Free(deleter.size);
-    deleter.budget = account.Budget().Opaque();
-  }
-  return std::shared_ptr<T>{owned.release(), deleter, account};
-}
-
-struct Counted {
+struct Tracked {
   static void* operator new(size_t size, TrackedAllocator<> alloc);
   static void* operator new(size_t size, std::align_val_t alignment,
                             TrackedAllocator<> alloc);
@@ -440,6 +423,11 @@ struct Counted {
   static void operator delete(void* p, std::align_val_t alignment,
                               TrackedAllocator<>) noexcept;
   static void operator delete(void*, void*) noexcept {}
+};
+
+template<typename Base>
+struct TrackedOf final : Base, Tracked {
+  using Base::Base;
 };
 
 }  // namespace irs

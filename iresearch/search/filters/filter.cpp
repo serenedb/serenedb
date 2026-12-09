@@ -51,10 +51,6 @@ PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
   return nullptr;
 }
 
-Filter::ptr Filter::empty(TrackedAllocator<> alloc) {
-  return MakeTrackedObject<Empty>(alloc);
-}
-
 TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader,
                                               ArenaAllocator& arena) const {
   auto predicate = CompileTermPredicate();

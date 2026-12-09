@@ -804,7 +804,7 @@ Filter::ptr PartFilter(TrackedAllocator<> alloc, field_id field, DictRef dict,
     [&]<typename Options>(Options& options) -> Filter::ptr {
       if constexpr (std::is_same_v<Options, TermSetOptions>) {
         if (options.terms.empty()) {
-          return Filter::empty(alloc);
+          return MakeTrackedObject<Empty>(alloc);
         }
         auto node = MakeTrackedObject<BooleanFilter>(alloc);
         for (size_t i = 0; i != options.terms.size(); ++i) {

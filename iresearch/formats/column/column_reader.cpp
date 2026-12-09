@@ -493,7 +493,7 @@ ColumnReader::ScanState ColumnReader::InitScan(
 
 namespace {
 
-struct ScannedStrings final : duckdb::AuxiliaryDataHolder, Counted {
+struct ScannedStrings final : duckdb::AuxiliaryDataHolder, Tracked {
   ScannedStrings(std::shared_ptr<ReadContext> ctx,
                  duckdb::BufferHandle pin) noexcept
     : ctx{std::move(ctx)}, pin{std::move(pin)} {}
@@ -1948,10 +1948,7 @@ ArenaUniquePtr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
     validity = MakeArenaUnique<ColumnReader>(
       arena, arena, meta.id,
       duckdb::LogicalType{duckdb::LogicalTypeId::VALIDITY},
-      MakeArray<ColumnBlockMeta>(
-        arena, meta.validity.size(),
-        [&](size_t i) { return std::move(meta.validity[i]); }),
-      Owned{}, Children{});
+      MoveToArena(arena, meta.validity), Owned{}, Children{});
     validity->_file_id = file_id;
   }
 

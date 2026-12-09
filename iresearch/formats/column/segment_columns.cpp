@@ -77,8 +77,7 @@ void CheckColumnMetaRanges(const ColumnMeta& meta, uint64_t footer_offset) {
 
 void MoveDataBlocks(ColumnMeta& meta, ArenaAllocator& arena) {
   auto blocks = std::move(meta.data);
-  meta.data = MakeArray<ColumnBlockMeta>(
-    arena, blocks.size(), [&](size_t i) { return std::move(blocks[i]); });
+  meta.data = MoveToArena(arena, blocks);
   for (auto& child : meta.children) {
     MoveDataBlocks(child, arena);
   }

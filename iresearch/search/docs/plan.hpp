@@ -34,11 +34,6 @@
 
 namespace irs::docs {
 
-template<template<typename...> typename Shape, typename... Parts,
-         typename... Args>
-Root::ptr MakeShape(const Context& ctx, Args&&... args) {
-  return MakeArenaUnique<Shape<Parts...>>(ctx.memory,
-                                          std::forward<Args>(args)...);
-}
+using detail::MakeShape;
 
 }  // namespace irs::docs

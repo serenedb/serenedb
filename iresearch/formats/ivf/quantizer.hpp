@@ -173,9 +173,7 @@ class QuantizerCodebook
   : public std::enable_shared_from_this<QuantizerCodebook> {
  public:
   virtual ~QuantizerCodebook() = default;
-  virtual QuantizerReader::ptr MakeReader(PlanMemory& plan) const = 0;
-  virtual TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const = 0;
+  virtual QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const = 0;
 };
 
 class QuantizerCodeBound {
@@ -241,10 +239,7 @@ std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
   bool row_major = false);
 
 QuantizerReader::ptr MakeQuantizerReader(
-  PlanMemory* plan, const std::shared_ptr<const QuantizerCodebook>& codebook);
-
-TrackedUniquePtr<QuantizerReader> MakeQuantizerReader(
-  TrackedAllocator<> alloc,
+  ArenaAllocator& arena,
   const std::shared_ptr<const QuantizerCodebook>& codebook);
 
 void GenerateSigns(uint32_t rotated_d, int64_t seed,

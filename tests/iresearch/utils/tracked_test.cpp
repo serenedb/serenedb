@@ -1191,14 +1191,22 @@ TEST(TrackedTest, KMeansOverTheLimitThrows) {
        {irs::ClusteringAlgo::FlatSuperKMeans, irs::ClusteringAlgo::Lloyd}) {
     irs::LocalBudget budget{TestAccount()};
     const irs::TrackedAllocator<> alloc{budget};
-    EXPECT_EQ(kClusters * kDim,
-              irs::TrainCentroids(alloc, irs::VectorMetric::L2Sqr, data.data(),
-                                  kRows, kClusters, kDim, 1, 2, 1, algo)
-                .size());
+    {
+      irs::TrackedVector<float> centroids(kClusters * kDim, alloc);
+      EXPECT_EQ(kClusters * kDim,
+                irs::TrainCentroidsInto(alloc, irs::VectorMetric::L2Sqr,
+                                        data.data(), kRows, kClusters, kDim, 1,
+                                        2, 1, algo, nullptr, centroids) *
+                  kDim);
+    }
     MemoryLimit limit{kMiB / 4};
     EXPECT_THROW(
-      irs::TrainCentroids(alloc, irs::VectorMetric::L2Sqr, data.data(), kRows,
-                          kClusters, kDim, 1, 2, 1, algo),
+      {
+        irs::TrackedVector<float> centroids(kClusters * kDim, alloc);
+        irs::TrainCentroidsInto(alloc, irs::VectorMetric::L2Sqr, data.data(),
+                                kRows, kClusters, kDim, 1, 2, 1, algo, nullptr,
+                                centroids);
+      },
       duckdb::OutOfMemoryException);
   }
   EXPECT_EQ(base, TrackedMemory());
@@ -1244,9 +1252,10 @@ TEST(TrackedTest, PcaTrainingOverTheLimitThrows) {
   }
   const auto train = [&] {
     irs::LocalBudget budget{TestAccount()};
-    return irs::TrainPcaRotation(irs::TrackedAllocator<>{budget}, data.data(),
-                                 kRows, kDim)
-      .size();
+    const irs::TrackedAllocator<> alloc{budget};
+    irs::TrackedVector<float> rotation{alloc};
+    irs::TrainPcaRotation(alloc, data.data(), kRows, kDim, rotation);
+    return rotation.size();
   };
   const auto base = TrackedMemory();
   EXPECT_EQ(size_t{kDim} * kDim, train());
@@ -1762,8 +1771,8 @@ TEST(TrackedTest, TrackedUniquePtrFreesTheMostDerivedObjectThroughAnyBase) {
   EXPECT_EQ(0U, account.Used());
 }
 
-TEST(TrackedTest, CountedObjectsChargeTheAccountTheyAreCreatedOn) {
-  struct Base : irs::Counted {
+TEST(TrackedTest, TrackedObjectsChargeTheAccountTheyAreCreatedOn) {
+  struct Base : irs::Tracked {
     virtual ~Base() = default;
   };
   struct Derived final : Base {
@@ -1791,8 +1800,8 @@ TEST(TrackedTest, CountedObjectsChargeTheAccountTheyAreCreatedOn) {
   EXPECT_EQ(root, TrackedMemory());
 }
 
-TEST(TrackedTest, CountedObjectsGiveTheirBytesBackWhenConstructionThrows) {
-  struct Throwing : irs::Counted {
+TEST(TrackedTest, TrackedObjectsGiveTheirBytesBackWhenConstructionThrows) {
+  struct Throwing : irs::Tracked {
     Throwing() { throw std::runtime_error{"constructor"}; }
     std::array<uint64_t, 64> values{};
   };
@@ -1802,26 +1811,23 @@ TEST(TrackedTest, CountedObjectsGiveTheirBytesBackWhenConstructionThrows) {
   EXPECT_EQ(0U, account.Used());
 }
 
-TEST(TrackedTest, SharedAndCountedObjectsOutliveTheLocalBudgetTheyCameFrom) {
+TEST(TrackedTest, SharedAndTrackedObjectsOutliveTheLocalBudgetTheyCameFrom) {
   using Values = std::array<uint64_t, 64>;
-  struct Owned : irs::Counted {
+  struct Owned : irs::Tracked {
     Values values{};
   };
   irs::SharedBudget account{irs::SharedBudget::kUnlimited};
   std::shared_ptr<const Values> shared;
-  std::unique_ptr<Owned> counted;
-  std::shared_ptr<const Owned> unique_shared;
+  std::unique_ptr<Owned> tracked;
   {
     irs::LocalBudget local{account};
     const irs::TrackedAllocator<> alloc{local};
     shared = irs::MakeTrackedShared<const Values>(alloc);
-    counted.reset(new (alloc) Owned);
-    unique_shared = irs::ShareTracked(irs::MakeTrackedUnique<Owned>(alloc));
+    tracked.reset(new (alloc) Owned);
   }
-  EXPECT_LT(3 * sizeof(Values), account.Used());
+  EXPECT_LT(2 * sizeof(Values), account.Used());
   shared.reset();
-  counted.reset();
-  unique_shared.reset();
+  tracked.reset();
   EXPECT_EQ(0U, account.Used());
 }
 

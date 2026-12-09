@@ -123,14 +123,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
     byte_type* stats = nullptr;
   };
 
-  struct Thread {
-    explicit Thread(TrackedAllocator<> account)
-      : budget{account}, keys{budget}, terms{TrackedAllocator<>{budget}} {}
-
-    LocalBudget budget;
-    ArenaAllocator keys;
-    TermMap<Slot> terms;
-  };
+  using Thread = TermThread<Slot>;
 
   TrackedAllocator<> _account;
   size_t _slot;
@@ -147,10 +140,7 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
 
   void Collect(uint32_t thread, bytes_view term, const PostingMeta& meta) {
     SDB_ASSERT(thread < _threads.size());
-    auto& own = _threads[thread];
-    Intern(own.terms, own.keys, term, 0, [](byte_type*) noexcept {
-      return TermCollector{};
-    }).Collect(meta);
+    _threads[thread].Intern(term).Collect(meta);
   }
 
   void Finish(StatsArena& stats) final {
@@ -179,14 +169,7 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
   }
 
  private:
-  struct Thread {
-    explicit Thread(TrackedAllocator<> account)
-      : budget{account}, keys{budget}, terms{TrackedAllocator<>{budget}} {}
-
-    LocalBudget budget;
-    ArenaAllocator keys;
-    TermMap<TermCollector> terms;
-  };
+  using Thread = TermThread<TermCollector>;
 
   TrackedAllocator<> _account;
   containers::Fixed<Thread> _threads;

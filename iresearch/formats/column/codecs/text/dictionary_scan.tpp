@@ -473,8 +473,8 @@ struct DictionaryScan final : SegmentScanState {
     }
     const TrackedAllocator<> alloc{entries.frames.get_allocator()};
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::unique_ptr<CountedBufferHolder>{
-              new (alloc) CountedBufferHolder(owner->data.GetBufferRef())});
+      view, duckdb::unique_ptr<TrackedBufferHolder>{
+              new (alloc) TrackedBufferHolder(owner->data.GetBufferRef())});
     duckdb::StringVector::AddAuxiliaryData(
       view,
       duckdb::unique_ptr<ImmutablePayloads>{new (alloc) ImmutablePayloads()});

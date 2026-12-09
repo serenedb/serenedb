@@ -572,9 +572,7 @@ class OsqQuantizerCodebook final : public QuantizerCodebook {
     _query.assign(query.begin(), query.end());
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const std::shared_ptr<const OsqQuantizerStats<M>>& StatsPtr() const noexcept {
     return _stats;
@@ -821,16 +819,9 @@ class OsqQuantizerReader final : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr OsqQuantizerCodebook<M>::MakeReader(
-  PlanMemory& plan) const {
+  ArenaAllocator& arena) const {
   return MakeReaderT<OsqQuantizerCodebook<M>, OsqQuantizerReader<M>>(this,
-                                                                     plan);
-}
-
-template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> OsqQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc) const {
-  return MakeReaderT<OsqQuantizerCodebook<M>, OsqQuantizerReader<M>>(this,
-                                                                     alloc);
+                                                                     arena);
 }
 
 template<VectorMetric M>

@@ -128,7 +128,7 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
     }
 
     void Begin(bool dense) noexcept {
-      _dense = dense;
+      _window.dense = dense;
       _sub_interned = false;
     }
 
@@ -136,11 +136,7 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
 
     void Prepare(duckdb::string_t value) noexcept {
       _first = terms.size();
-      _dense_pos = 0;
-      const auto size = value.GetSize();
-      _val_begin =
-        size > duckdb::string_t::INLINE_LENGTH ? value.GetData() : nullptr;
-      _val_end = _val_begin ? _val_begin + size : nullptr;
+      _window.Reset(value);
     }
 
     void Discard() noexcept {
@@ -159,14 +155,9 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
     TrackedVector<uint32_t> pos;
 
    private:
-    static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
-
     ArenaAllocator _arena;
-    const char* _val_begin = nullptr;
-    const char* _val_end = nullptr;
+    ValueWindow _window;
     size_t _first = 0;
-    uint32_t _dense_pos = 0;
-    bool _dense = true;
     bool _interned = false;
     bool _sub_interned = false;
   };

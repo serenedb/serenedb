@@ -685,7 +685,6 @@ class TokenSink : util::Noncopyable {
     }
   }
 
-  static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
   static constexpr uint32_t kMaxRuns = TokenBatch::kCapacity + 1;
   static constexpr uint32_t kOutsideValue =
     std::numeric_limits<uint32_t>::max();

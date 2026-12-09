@@ -419,9 +419,7 @@ class ScalarQuantizerCodebook final : public QuantizerCodebook {
       _stats{std::move(stats)},
       _query(query.begin(), query.end(), TrackedAllocator<>{_budget}) {}
 
-  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const faiss::ScalarQuantizer& Sq() const noexcept { return _stats->Sq(); }
   std::span<const float> Query() const noexcept { return _query; }
@@ -709,16 +707,9 @@ class ScalarQuantizerReader final : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr ScalarQuantizerCodebook<M>::MakeReader(
-  PlanMemory& plan) const {
+  ArenaAllocator& arena) const {
   return MakeReaderT<ScalarQuantizerCodebook<M>, ScalarQuantizerReader<M>>(
-    this, plan);
-}
-
-template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> ScalarQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc) const {
-  return MakeReaderT<ScalarQuantizerCodebook<M>, ScalarQuantizerReader<M>>(
-    this, alloc);
+    this, arena);
 }
 
 template<VectorMetric M>

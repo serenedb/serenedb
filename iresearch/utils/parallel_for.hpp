@@ -53,7 +53,7 @@ Workers QueryWorkers(duckdb::ClientContext& context);
 Workers IoWorkers(duckdb::DatabaseInstance& db);
 
 template<typename Body>
-class ParallelForTask final : public duckdb::BaseExecutorTask, public Counted {
+class ParallelForTask final : public duckdb::BaseExecutorTask, public Tracked {
  public:
   ParallelForTask(duckdb::TaskExecutor& executor, std::atomic<size_t>& next,
                   size_t count, Body& body)

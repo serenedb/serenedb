@@ -55,6 +55,15 @@ constexpr size_t kN = 16384;
 constexpr uint32_t kSeed = 12345;
 constexpr size_t kObjSample = 2000;
 
+irs::TrackedVector<float> TrainCentroidsVec(
+  irs::VectorMetric metric, const float* data, size_t n, uint32_t k, uint32_t d,
+  uint32_t seed, uint32_t niter, uint32_t nredo, irs::ClusteringAlgo algo) {
+  irs::TrackedVector<float> centroids(std::min<size_t>(k, n) * d, TestAlloc());
+  irs::TrainCentroidsInto(TestAlloc(), metric, data, n, k, d, seed, niter,
+                          nredo, algo, nullptr, centroids);
+  return centroids;
+}
+
 std::vector<float> MakeMixture(size_t n, uint32_t d, uint32_t seed) {
   std::mt19937 rng{seed};
   constexpr size_t kCenters = 512;
@@ -110,8 +119,8 @@ std::vector<float> RunHierarchical(const std::vector<float>& data, size_t n,
     static_cast<size_t>(std::lround(std::sqrt(static_cast<double>(k)))),
     size_t{2}, size_t{k}));
   auto meso =
-    irs::TrainCentroids(TestAlloc(), irs::VectorMetric::L2Sqr, data.data(), n,
-                        k_meso, d, seed, /*niter=*/8, /*nredo=*/1, meso_algo);
+    TrainCentroidsVec(irs::VectorMetric::L2Sqr, data.data(), n, k_meso, d, seed,
+                      /*niter=*/8, /*nredo=*/1, meso_algo);
   const uint32_t km = static_cast<uint32_t>(meso.size() / d);
 
   std::vector<uint32_t> label(n);
@@ -168,10 +177,9 @@ std::vector<float> RunHierarchical(const std::vector<float>& data, size_t n,
     if (kg[g] == 0) {
       continue;
     }
-    auto c = irs::TrainCentroids(TestAlloc(), irs::VectorMetric::L2Sqr,
-                                 grouped.data() + offset[g] * d, counts[g],
-                                 kg[g], d, seed, /*niter=*/5, /*nredo=*/1,
-                                 irs::ClusteringAlgo::Lloyd);
+    auto c = TrainCentroidsVec(
+      irs::VectorMetric::L2Sqr, grouped.data() + offset[g] * d, counts[g],
+      kg[g], d, seed, /*niter=*/5, /*nredo=*/1, irs::ClusteringAlgo::Lloyd);
     out.insert(out.end(), c.begin(), c.end());
   }
   return out;
@@ -183,11 +191,10 @@ class ClusteringFixture : public benchmark::Fixture {
     if (data.empty()) {
       data = MakeMixture(kN, kDim, kSeed);
     }
-    auto warm =
-      irs::TrainCentroids(TestAlloc(), irs::VectorMetric::L2Sqr, data.data(),
-                          std::min<size_t>(kN, 4096),
-                          /*k=*/64, kDim, kSeed, /*niter=*/3,
-                          /*nredo=*/1, irs::ClusteringAlgo::FlatSuperKMeans);
+    auto warm = TrainCentroidsVec(
+      irs::VectorMetric::L2Sqr, data.data(), std::min<size_t>(kN, 4096),
+      /*k=*/64, kDim, kSeed, /*niter=*/3,
+      /*nredo=*/1, irs::ClusteringAlgo::FlatSuperKMeans);
     benchmark::DoNotOptimize(warm.data());
   }
 
@@ -197,10 +204,10 @@ class ClusteringFixture : public benchmark::Fixture {
 void RunVariant(benchmark::State& state, irs::ClusteringAlgo algo,
                 const std::vector<float>& data) {
   const uint32_t k = static_cast<uint32_t>(state.range(0));
-  irs::TrainedCentroids c;
+  irs::TrackedVector<float> c{TestAlloc()};
   for (auto _ : state) {
-    c = irs::TrainCentroids(TestAlloc(), irs::VectorMetric::L2Sqr, data.data(),
-                            kN, k, kDim, kSeed, /*niter=*/8, /*nredo=*/1, algo);
+    c = TrainCentroidsVec(irs::VectorMetric::L2Sqr, data.data(), kN, k, kDim,
+                          kSeed, /*niter=*/8, /*nredo=*/1, algo);
     benchmark::DoNotOptimize(c.data());
   }
   state.counters["k"] = static_cast<double>(k);

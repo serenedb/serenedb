@@ -238,9 +238,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
     _pano->compute_query_cum_sums(_query.data(), _cums.data());
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   uint32_t Dim() const noexcept { return _stats->Dim(); }
   uint32_t Levels() const noexcept { return _levels; }
@@ -378,16 +376,9 @@ class PanoramaQuantizerReader final : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr PanoramaQuantizerCodebook<M>::MakeReader(
-  PlanMemory& plan) const {
+  ArenaAllocator& arena) const {
   return MakeReaderT<PanoramaQuantizerCodebook<M>, PanoramaQuantizerReader<M>>(
-    this, plan);
-}
-
-template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc) const {
-  return MakeReaderT<PanoramaQuantizerCodebook<M>, PanoramaQuantizerReader<M>>(
-    this, alloc);
+    this, arena);
 }
 
 template<VectorMetric M>

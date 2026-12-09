@@ -157,13 +157,6 @@ const NormColumnReader* SegmentNorms::Column(field_id id) const {
             .reader;
 }
 
-TrackedUniquePtr<NormReader> SegmentNorms::Reader(
-  field_id id, TrackedAllocator<> alloc) const {
-  const auto* column = Column(id);
-  return column ? MakePersistedNormReader(*column, alloc)
-                : TrackedUniquePtr<NormReader>{};
-}
-
 NormReader::ptr SegmentNorms::Reader(PlanMemory& memory, field_id id) const {
   const auto* column = Column(id);
   return column ? MakePersistedNormReader(memory, *column) : nullptr;

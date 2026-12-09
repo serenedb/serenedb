@@ -33,6 +33,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/analysis/line_cursor.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -84,21 +85,11 @@ void ParseParams(std::string_view line, size_t line_number, Params& out) {
 class WordnetEntries {
  public:
   explicit WordnetEntries(std::span<char> input) noexcept
-    : _input{input}, _rest{input.data(), input.size()} {}
+    : _input{input}, _lines{.rest = {input.data(), input.size()}} {}
 
   bool Next() {
-    while (!_done) {
-      const auto end = _rest.find('\n');
-      auto line = _rest.substr(0, end);
-      if (end == std::string_view::npos) {
-        _done = true;
-      } else {
-        _rest.remove_prefix(end + 1);
-      }
-      ++_line_number;
-      if (line.ends_with('\r')) {
-        line.remove_suffix(1);
-      }
+    std::string_view line;
+    while (_lines.Next(line)) {
       if (line.empty()) {
         continue;
       }
@@ -114,14 +105,14 @@ class WordnetEntries {
  private:
   void Parse(std::string_view line) {
     Params params;
-    ParseParams(line, _line_number, params);
+    ParseParams(line, _lines.number, params);
 
     _id = params[0];
     const std::string_view raw_synonym = params[2];
 
     if (raw_synonym.size() < 3 || raw_synonym.front() != '\'' ||
         raw_synonym.back() != '\'') {
-      ThrowBadLine(_line_number);
+      ThrowBadLine(_lines.number);
     }
 
     _synonym = raw_synonym.substr(1, raw_synonym.size() - 2);
@@ -142,11 +133,9 @@ class WordnetEntries {
   }
 
   std::span<char> _input;
-  std::string_view _rest;
+  LineCursor _lines;
   std::string_view _synonym;
   std::string_view _id;
-  size_t _line_number = 0;
-  bool _done = false;
 };
 
 struct Entry {

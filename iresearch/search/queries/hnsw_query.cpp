@@ -130,7 +130,7 @@ void WithHnswDist(PlanMemory& memory, const HnswData& data,
                   const PanoramaQuery* panorama, VectorMetric metric,
                   uint32_t d, uint32_t record_size, Fn&& fn) {
   if (codebook) {
-    auto reader = MakeQuantizerReader(&memory, codebook);
+    auto reader = MakeQuantizerReader(memory, codebook);
     reader->StartCluster(data.centroid.empty() ? nullptr
                                                : data.centroid.data());
     HnswCodeDist dist{.codes = data.codes.data(),

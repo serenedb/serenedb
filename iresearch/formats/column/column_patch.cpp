@@ -450,9 +450,8 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
   return next;
 }
 
-ColumnPatch::Entries ColumnPatch::EntriesSince(
-  const ColumnPatch* since, TrackedAllocator<> alloc,
-  duckdb::Allocator& buffers) const {
+ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since,
+                                               TrackedAllocator<> alloc) const {
   const auto changed = [&](auto&& visit) {
     auto old = since ? since->_groups.begin() : _groups.end();
     const auto old_end = since ? since->_groups.end() : _groups.end();
@@ -476,8 +475,9 @@ ColumnPatch::Entries ColumnPatch::EntriesSince(
   };
   size_t count = 0;
   changed([&](uint64_t, const Chunk& chunk) { count += chunk.offsets.size(); });
-  Entries entries{.rows = TrackedVector<uint64_t>{alloc},
-                  .values = PatchValues(_type, count, buffers)};
+  Entries entries{
+    .rows = TrackedVector<uint64_t>{alloc},
+    .values = PatchValues(_type, count, duckdb::Allocator::DefaultAllocator())};
   entries.rows.reserve(count);
   changed([&](uint64_t chunk_row, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {

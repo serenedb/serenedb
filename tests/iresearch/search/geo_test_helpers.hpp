@@ -97,8 +97,6 @@ class JsonDoc {
 
 inline JsonDoc FromJson(std::string_view json) { return JsonDoc{json}; }
 
-inline TrackedAllocator<> GeoAlloc() noexcept { return TestAccount(); }
-
 inline void ParseRegion(simdjson::ondemand::value json,
                         geo::ShapeContainer& region) {
   TrackedVector<S2LatLng> cache{region.get_allocator()};

@@ -260,11 +260,6 @@ void PieceTermReader::LookupBatch(size_t count, TermAt term, FoundTerm found,
   }
 }
 
-void PieceTermReader::ReadDocs(bytes_view term, Acceptor acceptor,
-                               TrackedAllocator<> alloc) const {
-  ReadDocs(Lookup(term, alloc), acceptor);
-}
-
 void PieceTermReader::ReadDocs(const PostingMeta& meta,
                                Acceptor acceptor) const {
   _owner->Postings().ReadDocs(_meta.index_features, meta, false, acceptor);

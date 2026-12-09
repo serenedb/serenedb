@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/search/detail/boolean_planner.hpp"
+#include "iresearch/utils/empty.hpp"
 
 namespace irs::detail::builder {
 

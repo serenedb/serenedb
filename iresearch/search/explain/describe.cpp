@@ -52,18 +52,19 @@ std::span<const explain::TermStats> OneTerm(ArenaAllocator& arena,
   return {ArenaNew<explain::TermStats>(arena, TermOf(arena, term, counts)), 1};
 }
 
-void AppendSlots(size_t count, auto&& total, PrepareCollector::TermAt term,
-                 ArenaAppender<explain::TermStats>& terms,
-                 ArenaAllocator& arena) {
-  for (size_t i = 0; i != count; ++i) {
-    const auto counts = total(i);
+}  // namespace
+
+ArenaAppender<explain::TermStats> SlotsCollector::SlotTerms(
+  TermAt term, ArenaAllocator& arena) const {
+  ArenaAppender<explain::TermStats> terms{arena};
+  for (size_t i = 0, count = _counters.Terms(); i != count; ++i) {
+    const auto counts = TermTotal(i);
     if (counts.docs_with_term != 0) {
       terms.push_back(TermOf(arena, term(i), counts));
     }
   }
+  return terms;
 }
-
-}  // namespace
 
 void ByTermsCollector::Describe(field_id field, TermAt term,
                                 explain::StatsIndex& out) const {
@@ -78,10 +79,7 @@ void ByTermsCollector::Describe(field_id field, TermAt term,
 void SlotsCollector::Describe(field_id field, TermAt term,
                               explain::StatsIndex& out) const {
   auto stats = FieldTotalOf(*this, field);
-  ArenaAppender<explain::TermStats> terms{out.Arena()};
-  AppendSlots(
-    _counters.Terms(), [&](size_t i) { return TermTotal(i); }, term, terms,
-    out.Arena());
+  auto terms = SlotTerms(term, out.Arena());
   stats.terms = terms.Finish();
   out.Set(Record().stats, stats);
 }
@@ -89,10 +87,7 @@ void SlotsCollector::Describe(field_id field, TermAt term,
 void ExpandedSlotsCollector::Describe(field_id field, TermAt term,
                                       explain::StatsIndex& out) const {
   auto stats = FieldTotalOf(*this, field);
-  ArenaAppender<explain::TermStats> terms{out.Arena()};
-  AppendSlots(
-    _counters.Terms(), [&](size_t i) { return TermTotal(i); }, term, terms,
-    out.Arena());
+  auto terms = SlotTerms(term, out.Arena());
   VisitExpanded([&](bytes_view expanded, const TermCollector& counts) {
     terms.push_back(TermOf(out.Arena(), expanded, counts));
   });

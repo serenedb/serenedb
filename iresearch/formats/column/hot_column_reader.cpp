@@ -362,15 +362,13 @@ ColumnReader::Owned HotColumnReader::Concat(
   }
   flush();
   SDB_ASSERT(left == 0);
-  auto reader = Build(
-    db,
-    StagedColumn{
-      .id = id,
-      .type = type,
-      .chunks = MakeChunks(arena, chunks.size(),
-                           [&](size_t i) { return std::move(chunks[i]); }),
-    },
-    &stats, arena);
+  auto reader = Build(db,
+                      StagedColumn{
+                        .id = id,
+                        .type = type,
+                        .chunks = MoveToArena(arena, chunks),
+                      },
+                      &stats, arena);
   reader->_distinct = std::move(merged);
   return reader;
 }
@@ -387,7 +385,7 @@ ArenaUniquePtr<HotColumnReader> HotColumnReader::Build(
       StagedColumn child{
         .id = column.id,
         .type = child_types[i].second,
-        .chunks = MakeChunks(
+        .chunks = MakeArray<WriteChunk>(
           arena, column.chunks.size(),
           [&](size_t c) {
             const auto& chunk = column.chunks[c];
@@ -402,7 +400,7 @@ ArenaUniquePtr<HotColumnReader> HotColumnReader::Build(
     StagedColumn child{
       .id = column.id,
       .type = duckdb::ArrayType::GetChildType(column.type),
-      .chunks = MakeChunks(
+      .chunks = MakeArray<WriteChunk>(
         arena, column.chunks.size(),
         [&](size_t c) {
           const auto& chunk = column.chunks[c];

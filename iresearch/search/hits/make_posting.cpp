@@ -27,6 +27,7 @@
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/plan.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
+#include "iresearch/utils/empty.hpp"
 
 namespace irs::hits {
 

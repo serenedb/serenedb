@@ -85,7 +85,12 @@ inline AnchorFreqs::ptr MakeAnchorFreqs(PlanMemory& memory,
 class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count, PlanMemory& memory)
-    : PhraseRows{query, count, memory.Account()} {}
+    : _col_reader{&query.Segment().Base().Columns()},
+      _ctx{*_col_reader, memory.Account()},
+      _column{&query.Column()},
+      _state{_column->InitScan(_ctx)},
+      _out{_column->Type()},
+      _check{memory.Account(), query.Compiled(), query.Tokenizer(), count} {}
 
   PhraseRows(PhraseRows&&) = delete;
   PhraseRows& operator=(PhraseRows&&) = delete;
@@ -114,15 +119,6 @@ class PhraseRows {
   }
 
  private:
-  PhraseRows(const TokenPhraseQuery& query, bool count,
-             TrackedAllocator<> alloc)
-    : _col_reader{&query.Segment().Base().Columns()},
-      _ctx{*_col_reader, alloc},
-      _column{&query.Column()},
-      _state{_column->InitScan(_ctx)},
-      _out{_column->Type()},
-      _check{alloc, query.Compiled(), query.Tokenizer(), count} {}
-
   const SegmentColumns* _col_reader;
   ReadContext _ctx;
   const ColumnReader* _column;

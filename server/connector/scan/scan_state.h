@@ -739,6 +739,11 @@ struct RankedLocalState : public ScanLocalState, FetchLocalState {
   std::vector<uint32_t> answer_order;
   duckdb::SelectionVector emit_sel;
   duckdb::buffer_ptr<duckdb::SelectionData> emit_sel_data;
+
+  void ReleaseScoring() {
+    score_fetcher.Clear();
+    plan_memory.Rewind();
+  }
 };
 
 struct TopKLocalState final : public RankedLocalState {
@@ -750,8 +755,7 @@ struct TopKLocalState final : public RankedLocalState {
 
   void ReleasePlans() final {
     root = nullptr;
-    score_fetcher.Clear();
-    plan_memory.Rewind();
+    ReleaseScoring();
   }
 };
 
@@ -771,8 +775,7 @@ struct AnnLocalState final : public RankedLocalState {
 
   void ReleasePlans() final {
     root = nullptr;
-    score_fetcher.Clear();
-    plan_memory.Rewind();
+    ReleaseScoring();
   }
 };
 

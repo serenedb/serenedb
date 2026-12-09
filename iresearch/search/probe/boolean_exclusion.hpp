@@ -30,6 +30,7 @@
 #include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/probe/all_docs.hpp"
 #include "iresearch/search/probe/boolean_planner.hpp"
+#include "iresearch/utils/empty.hpp"
 
 namespace irs::probe {
 

@@ -245,8 +245,6 @@ class Filter {
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader,
                                                 ArenaAllocator& arena) const;
 
-  static Filter::ptr empty(TrackedAllocator<> alloc);
-
  protected:
   virtual PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                                   StatsArena& stats,

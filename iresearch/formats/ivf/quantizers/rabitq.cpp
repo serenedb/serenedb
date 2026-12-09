@@ -405,9 +405,7 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
     _lut.Build(lut.data(), m, kFastScanKsub);
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const std::shared_ptr<const RaBitQuantizerStats<M>>& StatsPtr()
     const noexcept {
@@ -749,16 +747,9 @@ class RaBitQuantizerReader final : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr RaBitQuantizerCodebook<M>::MakeReader(
-  PlanMemory& plan) const {
+  ArenaAllocator& arena) const {
   return MakeReaderT<RaBitQuantizerCodebook<M>, RaBitQuantizerReader<M>>(this,
-                                                                         plan);
-}
-
-template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> RaBitQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc) const {
-  return MakeReaderT<RaBitQuantizerCodebook<M>, RaBitQuantizerReader<M>>(this,
-                                                                         alloc);
+                                                                         arena);
 }
 
 template<VectorMetric M>

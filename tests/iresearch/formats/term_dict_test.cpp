@@ -2169,7 +2169,7 @@ TEST(TermDictRecordsTest, runs_decode_every_record_in_any_order) {
       run.Commit(record.meta, run.Stage(record.meta));
     }
     duckdb::MemoryStream out;
-    run.Write(out);
+    run.Write(out, run.Current());
     ASSERT_EQ(run.Bytes(), out.GetPosition());
     irs::bstring bytes{out.GetData(), out.GetPosition()};
     bytes.resize(bytes.size() + irs::term_dict::kSlack);
@@ -2216,7 +2216,7 @@ TEST(TermDictRecordsTest, runs_refuse_corruption) {
     run.Commit(meta, run.Stage(meta));
   }
   duckdb::MemoryStream out;
-  run.Write(out);
+  run.Write(out, run.Current());
   irs::bstring bytes{out.GetData(), out.GetPosition()};
   bytes.resize(bytes.size() + irs::term_dict::kSlack);
   ASSERT_EQ(3, irs::term_dict::ParseRun(bytes.data(), features).count);
@@ -2244,7 +2244,7 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
       run.Commit(meta, run.Stage(meta));
     }
     duckdb::MemoryStream out;
-    run.Write(out);
+    run.Write(out, run.Current());
     irs::bstring bytes{out.GetData(), out.GetPosition()};
     bytes.resize(bytes.size() + irs::term_dict::kSlack);
     return bytes;
@@ -4137,7 +4137,8 @@ INSTANTIATE_TEST_SUITE_P(
 TEST(TermDictKeyTest, padded_mismatch_ignores_bytes_past_size) {
   for (size_t size = 0; size != 2 * sizeof(uint64_t); ++size) {
     const irs::bstring key(size, irs::byte_type{'k'});
-    irs::term_dict::PaddedKey padded{TestAccount(), key};
+    irs::term_dict::PaddedKey padded{TestAccount()};
+    padded.Assign(key);
     auto unpadded = std::make_unique_for_overwrite<irs::byte_type[]>(
       size + irs::term_dict::kKeyPad);
     std::memcpy(unpadded.get(), key.data(), size);
@@ -4241,7 +4242,8 @@ void AssertRouting(std::vector<irs::bstring> terms, size_t block_size,
   irs::term_dict::PrefixTrie::Finger finger{alloc};
   for (const auto& probe : probes) {
     SCOPED_TRACE(testing::Message("probe ") << probe.size());
-    const irs::term_dict::PaddedKey padded{alloc, probe};
+    irs::term_dict::PaddedKey padded{alloc};
+    padded.Assign(probe);
     const auto expected = static_cast<uint32_t>(
       absl::c_upper_bound(separators, irs::bytes_view{probe}) -
       separators.begin());
@@ -4262,8 +4264,8 @@ void AssertRouting(std::vector<irs::bstring> terms, size_t block_size,
   finger.steps.clear();
   finger.key.clear();
   for (size_t i = 0; i != dict->terms.size(); ++i) {
-    const irs::term_dict::PaddedKey padded{
-      alloc, irs::bstring{prefix} + dict->terms[i]};
+    irs::term_dict::PaddedKey padded{alloc};
+    padded.Assign(irs::bstring{prefix} + dict->terms[i]);
     ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View()));
     ASSERT_EQ(dict->blocks[i], index.BlockHolding(padded.View(), finger));
   }
@@ -4535,7 +4537,8 @@ void AssertSeparatorRouting(std::vector<irs::bstring> separators,
   for (const auto* index : {&written, &read}) {
     for (const auto& probe : probes) {
       const irs::bytes_view key{probe};
-      const irs::term_dict::PaddedKey padded{TestAccount(), key};
+      irs::term_dict::PaddedKey padded{TestAccount()};
+      padded.Assign(key);
       const auto view = padded.View();
       const auto expected =
         static_cast<uint32_t>(absl::c_upper_bound(views, key) - views.begin());
@@ -4790,8 +4793,8 @@ TEST(TermDictIndexTest, an_index_reads_back_as_written) {
     ASSERT_EQ(Describe(written.Trie()), Describe(read.Trie()));
     for (const auto& run : blocks) {
       for (const auto& term : run) {
-        const irs::term_dict::PaddedKey padded{TestAccount(),
-                                               irs::bytes_view{term}};
+        irs::term_dict::PaddedKey padded{TestAccount()};
+        padded.Assign(irs::bytes_view{term});
         ASSERT_EQ(written.BlockOf(padded.View()), read.BlockOf(padded.View()));
       }
     }

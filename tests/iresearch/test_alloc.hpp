@@ -22,10 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/storage/buffer_manager.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
-#include <iresearch/utils/arena_allocator.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <string_view>
 

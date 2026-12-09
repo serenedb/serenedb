@@ -30,6 +30,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/analysis/line_cursor.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -58,21 +59,11 @@ void SplitLine(std::string_view line, size_t line_number,
 class SynonymsLines {
  public:
   SynonymsLines(std::string_view input, TrackedAllocator<> alloc) noexcept
-    : _rest{input}, _in{alloc}, _out{alloc} {}
+    : _lines{.rest = input}, _in{alloc}, _out{alloc} {}
 
   bool Next() {
-    while (!_done) {
-      const auto end = _rest.find('\n');
-      auto line = _rest.substr(0, end);
-      if (end == std::string_view::npos) {
-        _done = true;
-      } else {
-        _rest.remove_prefix(end + 1);
-      }
-      ++_line_number;
-      if (line.ends_with('\r')) {
-        line.remove_suffix(1);
-      }
+    std::string_view line;
+    while (_lines.Next(line)) {
       if (line.empty() || line[0] == '#') {
         continue;
       }
@@ -94,7 +85,7 @@ class SynonymsLines {
     const auto arrow = line.find(kArrow);
     if (arrow == std::string_view::npos) {
       _in.clear();
-      SplitLine(line, _line_number, _out);
+      SplitLine(line, _lines.number, _out);
       return;
     }
     const auto rhs = line.substr(arrow + kArrow.size());
@@ -103,15 +94,13 @@ class SynonymsLines {
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("expand_solr_synonyms: failed to parse synonyms: More than one "
                 "explicit mapping specified on the line ",
-                _line_number));
+                _lines.number));
     }
-    SplitLine(line.substr(0, arrow), _line_number, _in);
-    SplitLine(rhs, _line_number, _out);
+    SplitLine(line.substr(0, arrow), _lines.number, _in);
+    SplitLine(rhs, _lines.number, _out);
   }
 
-  std::string_view _rest;
-  size_t _line_number = 0;
-  bool _done = false;
+  LineCursor _lines;
   TrackedVector<std::string_view> _in;
   TrackedVector<std::string_view> _out;
 };

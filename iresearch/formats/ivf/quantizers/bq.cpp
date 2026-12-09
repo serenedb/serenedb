@@ -672,9 +672,7 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
     }
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
-  TrackedUniquePtr<QuantizerReader> MakeReader(
-    TrackedAllocator<> alloc) const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const std::shared_ptr<const BinaryQuantizerStats<M>>& StatsPtr()
     const noexcept {
@@ -908,16 +906,9 @@ class BinaryQuantizerReader final : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr BinaryQuantizerCodebook<M>::MakeReader(
-  PlanMemory& plan) const {
+  ArenaAllocator& arena) const {
   return MakeReaderT<BinaryQuantizerCodebook<M>, BinaryQuantizerReader<M>>(
-    this, plan);
-}
-
-template<VectorMetric M>
-TrackedUniquePtr<QuantizerReader> BinaryQuantizerCodebook<M>::MakeReader(
-  TrackedAllocator<> alloc) const {
-  return MakeReaderT<BinaryQuantizerCodebook<M>, BinaryQuantizerReader<M>>(
-    this, alloc);
+    this, arena);
 }
 
 template<VectorMetric M>

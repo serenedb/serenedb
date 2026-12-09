@@ -63,13 +63,6 @@ void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
                     duckdb::Vector& hashes, duckdb::Allocator& buffers);
 
-template<typename Make>
-containers::Fixed<WriteChunk> MakeChunks(ArenaAllocator& arena, size_t count,
-                                         Make&& make) {
-  return {arena, count, std::piecewise_construct,
-          [&](size_t i) { return std::tuple<WriteChunk>{make(i)}; }};
-}
-
 struct StagedColumn {
   field_id id;
   duckdb::LogicalType type;

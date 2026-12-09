@@ -37,7 +37,6 @@
 #include "iresearch/search/lead/two_phase.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
-#include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/memory.hpp"
 
 namespace irs::lead {

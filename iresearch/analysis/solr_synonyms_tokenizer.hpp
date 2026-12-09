@@ -39,7 +39,7 @@ class SolrSynonymsTokenizer final
   using SynonymsMap =
     dict::StringMap<dict::TermList, containers::TrackedFlatHashMap>;
 
-  struct State : duckdb::ObjectCacheEntry, Counted {
+  struct State : duckdb::ObjectCacheEntry, Tracked {
     explicit State(TrackedAllocator<> alloc) noexcept : budget{alloc} {}
 
     static constexpr std::string_view ObjectType() {

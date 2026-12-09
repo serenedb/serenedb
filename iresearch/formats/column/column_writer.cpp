@@ -306,25 +306,13 @@ void ResizeChildren(ArenaAllocator& arena, TrackedAllocator<> alloc,
     MakeArray<ColumnMeta>(arena, count, [](size_t) { return ColumnMeta{}; });
 }
 
-ColumnReader::BlockMetas FreezeBlocks(ArenaAllocator& arena, BlockRow& sink) {
-  auto blocks = MakeArray<ColumnBlockMeta>(
-    arena, sink.size(), [&](size_t i) { return std::move(sink[i]); });
-  sink.clear();
-  return blocks;
-}
-
-containers::Fixed<VariantRgMeta> FreezeLayouts(
-  ArenaAllocator& arena, containers::TrackedBuffer<VariantRgMeta>& layouts) {
-  auto frozen = MakeArray<VariantRgMeta>(
-    arena, layouts.size(), [&](size_t i) { return std::move(layouts[i]); });
-  layouts.clear();
-  return frozen;
-}
-
 void Freeze(ArenaAllocator& arena, ColumnMeta& meta, ColumnWriteState& state) {
-  meta.data = FreezeBlocks(arena, state.data);
-  meta.validity = FreezeBlocks(arena, state.validity);
-  meta.variant_rgs = FreezeLayouts(arena, state.variant_rgs);
+  meta.data = MoveToArena(arena, state.data);
+  state.data.clear();
+  meta.validity = MoveToArena(arena, state.validity);
+  state.validity.clear();
+  meta.variant_rgs = MoveToArena(arena, state.variant_rgs);
+  state.variant_rgs.clear();
   SDB_ASSERT(meta.children.size() <= state.children.size());
   for (size_t i = 0; i != meta.children.size(); ++i) {
     Freeze(arena, meta.children[i], state.children[i]);
@@ -1199,7 +1187,7 @@ containers::Fixed<WriteChunk> ColumnWriter::Snapshot(
     covered += _staged[count++].count;
   }
   auto left = total;
-  return MakeChunks(arena, count, [&](size_t i) {
+  return MakeArray<WriteChunk>(arena, count, [&](size_t i) {
     const auto& chunk = _staged[i];
     const auto take =
       static_cast<duckdb::idx_t>(std::min<uint64_t>(left, chunk.count));

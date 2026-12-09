@@ -187,7 +187,7 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
   _hnsw = containers::Fixed<HnswIndex>{
     _arena, entries.size(), std::piecewise_construct, [&](size_t i) {
       return std::forward_as_tuple(std::move(entries[i].meta), entries[i].id,
-                                   hnsw, *_file);
+                                   hnsw, *_file, Allocator());
     }};
   _hnsw_by_field.reserve(_hnsw.size());
   for (size_t i = 0; i != _hnsw.size(); ++i) {

@@ -26,12 +26,10 @@
 
 namespace irs {
 
-struct ImmutablePayloads final : duckdb::AuxiliaryDataHolder, Counted {
+struct ImmutablePayloads final : duckdb::AuxiliaryDataHolder, Tracked {
   bool CertifiesImmutablePayloads() const final { return true; }
 };
 
-struct CountedBufferHolder final : duckdb::VectorBufferHolder, Counted {
-  using VectorBufferHolder::VectorBufferHolder;
-};
+using TrackedBufferHolder = TrackedOf<duckdb::VectorBufferHolder>;
 
 }  // namespace irs

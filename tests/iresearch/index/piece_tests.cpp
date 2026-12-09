@@ -263,8 +263,9 @@ void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
   }
   const auto norm = expected.Fields(kText).front()->meta().norm;
   ASSERT_TRUE(field_limits::valid(norm));
-  auto expected_norms = expected.Norms(norm, TestAlloc());
-  auto actual_norms = actual.Norms(norm, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  auto expected_norms = expected.Norms(memory, norm);
+  auto actual_norms = actual.Norms(memory, norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
   for (doc_id_t doc = doc_limits::min();
@@ -405,8 +406,9 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
 
   const auto norm = expected.Fields(kText).front()->meta().norm;
   ASSERT_TRUE(field_limits::valid(norm));
-  auto expected_norms = expected.Norms(norm, TestAlloc());
-  auto actual_norms = piece->Norms(norm, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  auto expected_norms = expected.Norms(memory, norm);
+  auto actual_norms = piece->Norms(memory, norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
   for (doc_id_t doc = doc_limits::min(); doc != doc_limits::min() + kDocs;
@@ -489,7 +491,8 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
     const auto fields = piece.Fields(kText);
     ASSERT_EQ(1, fields.size());
     const auto norm = fields.front()->meta().norm;
-    auto norms = piece.Norms(norm, TestAlloc());
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    auto norms = piece.Norms(memory, norm);
     ASSERT_NE(nullptr, norms);
     EXPECT_EQ(3, norms->Get(doc_limits::min()));
     const ReadContext context{piece.Base().Columns(), TestAlloc(),

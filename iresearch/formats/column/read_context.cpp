@@ -55,7 +55,7 @@ class ColMapping final : public duckdb::MemoryMappedFile {
   void Close() final {}
 };
 
-class PinnedColBlock final : public duckdb::Block, public Counted {
+class PinnedColBlock final : public duckdb::Block, public Tracked {
  public:
   PinnedColBlock(duckdb::BlockAllocator& allocator, duckdb::block_id_t id,
                  duckdb::MemoryMappedFile& bytes, uint64_t size,
@@ -184,7 +184,7 @@ duckdb::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   const auto [offset, size] = *range;
   if (Maps(offset, size)) {
     return duckdb::unique_ptr<duckdb::Block>{
-      new (_alloc) CountedBlock(*_allocator, block_id, *_mapping, offset, size,
+      new (_alloc) TrackedBlock(*_allocator, block_id, *_mapping, offset, size,
                                 /*block_header_size=*/0)};
   }
   duckdb::FilePin pinned;

@@ -662,8 +662,8 @@ TEST(GeoDistanceFilterTest, query) {
   }
 
   {
-    irs::geo::ShapeContainer lhs{GeoAlloc()}, rhs{GeoAlloc()};
-    TrackedVector<S2LatLng> cache{GeoAlloc()};
+    irs::geo::ShapeContainer lhs{TestAccount()}, rhs{TestAccount()};
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));
@@ -695,8 +695,8 @@ TEST(GeoDistanceFilterTest, query) {
   }
 
   {
-    irs::geo::ShapeContainer lhs{GeoAlloc()}, rhs{GeoAlloc()};
-    TrackedVector<S2LatLng> cache{GeoAlloc()};
+    irs::geo::ShapeContainer lhs{TestAccount()}, rhs{TestAccount()};
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));
@@ -814,8 +814,8 @@ TEST(GeoDistanceFilterTest, query) {
   }
 
   {
-    irs::geo::ShapeContainer lhs{GeoAlloc()}, rhs{GeoAlloc()};
-    TrackedVector<S2LatLng> cache{GeoAlloc()};
+    irs::geo::ShapeContainer lhs{TestAccount()}, rhs{TestAccount()};
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));

@@ -37,6 +37,62 @@
 
 namespace irs {
 
+struct ValueWindow {
+  const char* begin = nullptr;
+  const char* end = nullptr;
+  uint32_t dense_pos = 0;
+  bool dense = true;
+
+  void Reset(duckdb::string_t value) noexcept {
+    dense_pos = 0;
+    const auto size = value.GetSize();
+    begin = size > duckdb::string_t::INLINE_LENGTH ? value.GetData() : nullptr;
+    end = begin ? begin + size : nullptr;
+  }
+
+  bool AppendTerms(const TokenBatch& batch,
+                   TrackedVector<duckdb::string_t>& terms,
+                   ArenaAllocator& arena) {
+    const auto count = batch.count;
+    const auto first = terms.size();
+    terms.insert(terms.end(), batch.terms, batch.terms + count);
+    auto* const added = terms.data() + first;
+    bool interned = false;
+    for (uint32_t i = 0; i < count; ++i) {
+      const auto size = added[i].GetSize();
+      if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
+        continue;
+      }
+      const auto* data = added[i].GetData();
+      if (begin && data >= begin && data + size <= end) {
+        continue;
+      }
+      interned = true;
+      added[i] = Intern(arena, data, static_cast<uint32_t>(size));
+    }
+    return interned;
+  }
+
+  void AppendPos(const TokenBatch& batch, TrackedVector<uint32_t>& pos) {
+    const auto count = batch.count;
+    if (dense) {
+      const auto ordinals =
+        std::views::iota(dense_pos + 1, dense_pos + 1 + count);
+      pos.insert(pos.end(), ordinals.begin(), ordinals.end());
+      dense_pos += count;
+    } else {
+      pos.insert(pos.end(), batch.pos, batch.pos + count);
+    }
+  }
+
+ private:
+  IRS_NO_INLINE static duckdb::string_t Intern(ArenaAllocator& arena,
+                                               const char* data,
+                                               uint32_t size) {
+    return ArenaString(arena, std::string_view{data, size});
+  }
+};
+
 template<TokenLayout L = TokenLayout::Terms>
 class ValueTokens final : public TokenConsumer, public StoreSink {
  public:
@@ -94,11 +150,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
       _arena.Rewind();
       _interned = false;
     }
-    _dense_pos = 0;
-    const auto size = value.GetSize();
-    _val_begin =
-      size > duckdb::string_t::INLINE_LENGTH ? value.GetData() : nullptr;
-    _val_end = _val_begin ? _val_begin + size : nullptr;
+    _window.Reset(value);
   }
 
   void Assign(std::span<const duckdb::string_t> terms)
@@ -125,29 +177,11 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
   void Consume(TokenBatch& batch, DocRuns) final {
     const auto count = batch.count;
-    const auto first = _terms.size();
-    _terms.insert(_terms.end(), batch.terms, batch.terms + count);
-    auto* const terms = _terms.data() + first;
-    for (uint32_t i = 0; i < count; ++i) {
-      const auto size = terms[i].GetSize();
-      if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
-        continue;
-      }
-      const auto* data = terms[i].GetData();
-      if (_val_begin && data >= _val_begin && data + size <= _val_end) {
-        continue;
-      }
-      terms[i] = Intern(data, static_cast<uint32_t>(size));
+    if (_window.AppendTerms(batch, _terms, _arena)) {
+      _interned = true;
     }
     if constexpr (L != TokenLayout::Terms) {
-      if (_dense) {
-        const auto ordinals =
-          std::views::iota(_dense_pos + 1, _dense_pos + 1 + count);
-        _pos.insert(_pos.end(), ordinals.begin(), ordinals.end());
-        _dense_pos += count;
-      } else {
-        _pos.insert(_pos.end(), batch.pos, batch.pos + count);
-      }
+      _window.AppendPos(batch, _pos);
     }
     if constexpr (L == TokenLayout::TermsPosOffs) {
       if (_offsets) {
@@ -164,8 +198,6 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   }
 
  private:
-  static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
-
   ValueTokens(TrackedAllocator<> alloc, TokenTraits producer)
     : _arena{alloc.Budget(), {.keep = kMaxRetainedArenaBytes}},
       _terms{alloc},
@@ -173,13 +205,8 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
       _offs_start{alloc},
       _offs_end{alloc},
       _store{alloc},
-      _dense{!producer.explicit_pos},
+      _window{.dense = !producer.explicit_pos},
       _offsets{producer.offsets} {}
-
-  IRS_NO_INLINE duckdb::string_t Intern(const char* data, uint32_t size) {
-    _interned = true;
-    return ArenaString(_arena, std::string_view{data, size});
-  }
 
   ArenaAllocator _arena;
   TrackedVector<duckdb::string_t> _terms;
@@ -190,10 +217,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
                                     TrackedVector<uint32_t>> _offs_end;
   TrackedBstring _store;
-  const char* _val_begin = nullptr;
-  const char* _val_end = nullptr;
-  uint32_t _dense_pos = 0;
-  bool _dense = true;
+  ValueWindow _window;
   bool _offsets = false;
   bool _interned = false;
 };

@@ -104,6 +104,13 @@ containers::Fixed<T> MakeArray(ArenaAllocator& arena, size_t count,
                               [&](size_t i) { return std::tuple<T>{make(i)}; }};
 }
 
+template<typename Range>
+auto MoveToArena(ArenaAllocator& arena, Range&& src) {
+  using T = std::remove_cvref_t<decltype(*src.begin())>;
+  return MakeArray<T>(arena, src.size(),
+                      [&](size_t i) { return std::move(src[i]); });
+}
+
 struct ColumnMeta;
 
 struct VariantRgMeta {

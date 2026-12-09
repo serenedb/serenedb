@@ -27,6 +27,7 @@
 #include "iresearch/search/top/posting.hpp"
 #include "iresearch/search/top/single_posting.hpp"
 #include "iresearch/search/top/walk.hpp"
+#include "iresearch/utils/empty.hpp"
 
 namespace irs::top {
 

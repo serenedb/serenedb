@@ -137,15 +137,9 @@ void QuantizerReader::ComputeGathered(const byte_type* base,
 }
 
 QuantizerReader::ptr MakeQuantizerReader(
-  PlanMemory* plan, const std::shared_ptr<const QuantizerCodebook>& codebook) {
-  SDB_ASSERT(plan);
-  return codebook ? codebook->MakeReader(*plan) : nullptr;
-}
-
-TrackedUniquePtr<QuantizerReader> MakeQuantizerReader(
-  TrackedAllocator<> alloc,
+  ArenaAllocator& arena,
   const std::shared_ptr<const QuantizerCodebook>& codebook) {
-  return codebook ? codebook->MakeReader(alloc) : nullptr;
+  return codebook ? codebook->MakeReader(arena) : nullptr;
 }
 
 }  // namespace irs

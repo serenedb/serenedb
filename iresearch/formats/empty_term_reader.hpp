@@ -72,8 +72,7 @@ class EmptyTermReader final : public irs::TermReader {
     return false;
   }
 
-  void ReadDocs(bytes_view, Acceptor, TrackedAllocator<>) const noexcept final {
-  }
+  using TermReader::ReadDocs;
   void ReadDocs(const PostingMeta&, Acceptor) const noexcept final {}
 
   const FieldMeta& meta() const noexcept final { return FieldMeta::kEmpty; }

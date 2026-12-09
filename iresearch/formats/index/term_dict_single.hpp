@@ -53,10 +53,7 @@ class SingleTermReader final : public TermReader {
   }
   void LookupBatch(size_t count, TermAt term, FoundTerm found,
                    TrackedAllocator<> alloc) const final;
-  void ReadDocs(bytes_view term, Acceptor acceptor,
-                TrackedAllocator<> alloc) const final {
-    ReadDocs(Lookup(term, alloc), acceptor);
-  }
+  using TermReader::ReadDocs;
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
   bool CoverRange(bytes_view from, bytes_view to, TermVisitor visit,
                   TrackedAllocator<> alloc) const final;

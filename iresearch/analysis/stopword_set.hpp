@@ -41,7 +41,7 @@ struct StopwordMemory {
 };
 
 struct StopwordSet final : duckdb::ObjectCacheEntry,
-                           Counted,
+                           Tracked,
                            private StopwordMemory,
                            dict::StringSet<containers::TrackedFlatHashSet> {
   using Set = dict::StringSet<containers::TrackedFlatHashSet>;

@@ -73,31 +73,11 @@ Tokenizer::ptr UnionTokenizer::Make(const Options& options,
 UnionTokenizer::~UnionTokenizer() = default;
 
 void UnionTokenizer::SubTokens::Consume(TokenBatch& batch, DocRuns) {
-  const auto count = batch.count;
-  const auto first = terms.size();
-  terms.insert(terms.end(), batch.terms, batch.terms + count);
-  auto* const added = terms.data() + first;
-  for (uint32_t i = 0; i < count; ++i) {
-    const auto size = added[i].GetSize();
-    if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
-      continue;
-    }
-    const auto* data = added[i].GetData();
-    if (_val_begin && data >= _val_begin && data + size <= _val_end) {
-      continue;
-    }
+  if (_window.AppendTerms(batch, terms, _arena)) {
     _interned = true;
     _sub_interned = true;
-    added[i] = ArenaString(_arena, std::string_view{data, size});
   }
-  if (_dense) {
-    const auto ordinals =
-      std::views::iota(_dense_pos + 1, _dense_pos + 1 + count);
-    pos.insert(pos.end(), ordinals.begin(), ordinals.end());
-    _dense_pos += count;
-  } else {
-    pos.insert(pos.end(), batch.pos, batch.pos + count);
-  }
+  _window.AppendPos(batch, pos);
 }
 
 void UnionTokenizer::CollectSubs(duckdb::string_t data) {

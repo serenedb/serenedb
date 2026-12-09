@@ -49,7 +49,7 @@ struct ClusterFeed {
                QuantizerReader::ptr, VectorBlockReader, uint32_t>;
 
   Args operator()(size_t c) const {
-    auto quantizer = MakeQuantizerReader(memory, state->codebook);
+    auto quantizer = MakeQuantizerReader(*memory, state->codebook);
     SDB_ASSERT(quantizer);
     const float* centroid =
       has_centroids ? state->cluster_centroids.data() + c * state->d : nullptr;

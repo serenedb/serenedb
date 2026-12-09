@@ -82,24 +82,6 @@ float ByteDot(const int8_t* row, const int16_t* q, uint32_t d) noexcept {
   return sum + static_cast<float>(tail);
 }
 
-struct BasisBox {
-  explicit BasisBox(TrackedAllocator<> alloc)
-    : budget{alloc}, values{TrackedAllocator<float>{budget}} {}
-
-  LocalBudget budget;
-  TrackedVector<float> values;
-};
-
-}  // namespace
-
-HnswBases::Basis MakeBasis(
-  absl::FunctionRef<TrackedVector<float>(TrackedAllocator<>)> make,
-  TrackedAllocator<> alloc) {
-  auto box = MakeTrackedShared<BasisBox>(alloc, alloc);
-  box->values = make(TrackedAllocator<>{box->budget});
-  return {box, &box->values};
-}
-
 HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis,
                                    TrackedAllocator<> alloc) {
   const auto d = static_cast<size_t>(
@@ -121,6 +103,8 @@ HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis,
   }
   return bytes;
 }
+
+}  // namespace
 
 HnswBases::ByteBasis HnswBases::Bytes(const Basis& basis) {
   absl::MutexLock lock{&_mutex};

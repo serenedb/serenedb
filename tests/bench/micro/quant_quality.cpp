@@ -658,7 +658,8 @@ int Main(int argc, char** argv) {
       LocalBudget query_budget{TrackedAllocator<>{budget}};
       const TrackedAllocator<> query_alloc{query_budget};
       auto cb = stats->MakeCodebook(query_alloc, q);
-      auto reader = MakeQuantizerReader(query_alloc, cb);
+      ArenaAllocator arena{query_alloc};
+      auto reader = MakeQuantizerReader(arena, cb);
       reader->StartCluster(centroid.empty() ? nullptr : centroid.data());
       std::vector<float> s(n);
       const auto t0 = std::chrono::steady_clock::now();
@@ -684,7 +685,7 @@ int Main(int argc, char** argv) {
         const auto s0 = std::chrono::steady_clock::now();
         plan.Rewind();
         auto cb = stats->MakeCodebook(TrackedAllocator<>{budget}, q);
-        auto reader = MakeQuantizerReader(&plan, cb);
+        auto reader = MakeQuantizerReader(plan, cb);
         reader->StartCluster(centroid.empty() ? nullptr : centroid.data());
         setup += static_cast<uint64_t>(
           std::chrono::duration_cast<std::chrono::nanoseconds>(

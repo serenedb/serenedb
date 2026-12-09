@@ -131,17 +131,9 @@ H ReadPodHeader(std::span<const byte_type> in) noexcept {
 inline constexpr uint32_t kTurboQuantLutChunk = 256;
 
 template<typename Codebook, typename Reader>
-QuantizerReader::ptr MakeReaderT(const Codebook* self, PlanMemory& plan) {
+QuantizerReader::ptr MakeReaderT(const Codebook* self, ArenaAllocator& arena) {
   return MakeArenaUnique<Reader>(
-    plan, plan.Account(),
-    std::static_pointer_cast<const Codebook>(self->shared_from_this()));
-}
-
-template<typename Codebook, typename Reader>
-TrackedUniquePtr<QuantizerReader> MakeReaderT(const Codebook* self,
-                                              TrackedAllocator<> alloc) {
-  return MakeTrackedUnique<Reader>(
-    alloc, alloc,
+    arena, arena.Account(),
     std::static_pointer_cast<const Codebook>(self->shared_from_this()));
 }
 

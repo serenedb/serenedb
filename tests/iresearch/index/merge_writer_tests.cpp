@@ -756,7 +756,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
       {
         ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-        const auto norms = segment.Norms(field.norm, TestAlloc());
+        irs::PlanMemory memory{TestAlloc().Budget()};
+        const auto norms = segment.Norms(memory, field.norm);
         ASSERT_NE(nullptr, norms);
 
         std::unordered_map<uint32_t, irs::doc_id_t> expected_values{{4, 1},
@@ -952,7 +953,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
       {
         ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-        const auto norms = segment.Norms(field.norm, TestAlloc());
+        irs::PlanMemory memory{TestAlloc().Budget()};
+        const auto norms = segment.Norms(memory, field.norm);
         ASSERT_NE(nullptr, norms);
 
         ASSERT_EQ(3u, norms->Get(irs::doc_limits::min()));
@@ -1145,7 +1147,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
     {
       ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-      const auto norms = segment->Norms(field.norm, TestAlloc());
+      irs::PlanMemory memory{TestAlloc().Budget()};
+      const auto norms = segment->Norms(memory, field.norm);
       ASSERT_NE(nullptr, norms);
 
       std::unordered_map<uint32_t, irs::doc_id_t> expected_values{

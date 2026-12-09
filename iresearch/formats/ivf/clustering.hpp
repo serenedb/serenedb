@@ -56,15 +56,8 @@ TrackedVector<float> MakeRotation(TrackedAllocator<> alloc, uint32_t d,
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo = ClusteringAlgo::Auto);
 
-TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
-                                      TrackedAllocator<> out, const float* data,
-                                      size_t n, uint32_t d);
-
-inline TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
-                                             const float* data, size_t n,
-                                             uint32_t d) {
-  return TrainPcaRotation(alloc, alloc, data, n, d);
-}
+void TrainPcaRotation(TrackedAllocator<> alloc, const float* data, size_t n,
+                      uint32_t d, TrackedVector<float>& rotation);
 
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);
@@ -91,20 +84,11 @@ class TrackedFlatIndex final : public faiss::Index {
   TrackedVector<float> _vectors;
 };
 
-using TrainedCentroids = faiss::detail::AllocatedVector<float>;
-
 size_t TrainCentroidsInto(TrackedAllocator<> alloc, VectorMetric metric,
                           const float* data, size_t n, uint32_t k, uint32_t d,
                           uint32_t seed, uint32_t niter, uint32_t nredo,
                           ClusteringAlgo algo, const float* rotation,
                           std::span<float> out);
-
-TrainedCentroids TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
-                                const float* data, size_t n, uint32_t k,
-                                uint32_t d, uint32_t seed, uint32_t niter = 8,
-                                uint32_t nredo = 1,
-                                ClusteringAlgo algo = ClusteringAlgo::Auto,
-                                const float* rotation = nullptr);
 
 void AssignNearestGrouped(TrackedAllocator<> alloc, VectorMetric metric,
                           std::span<const float> centroids, size_t d,

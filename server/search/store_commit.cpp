@@ -208,7 +208,7 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
             irs::StagedColumn{
               .id = columns[i],
               .type = types[i],
-              .chunks = irs::MakeChunks(
+              .chunks = irs::MakeArray<WriteChunk>(
                 arena, chunks.size(),
                 [&](size_t c) {
                   return irs::WriteChunk{duckdb::Vector::Ref(chunks[c].data[i]),
@@ -365,8 +365,7 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
       for (const auto& [field, column] : patch.fields) {
         irs::LocalBudget budget{irs::GlobalAccount()};
         const auto entries =
-          column->EntriesSince(nullptr, irs::TrackedAllocator<>{budget},
-                               duckdb::Allocator::DefaultAllocator());
+          column->EntriesSince(nullptr, irs::TrackedAllocator<>{budget});
         FollowPatch(state, patch.segment, field, column->Type(), entries.rows,
                     entries.values, next);
       }
@@ -467,8 +466,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
     }
     irs::LocalBudget budget{irs::GlobalAccount()};
     const auto entries =
-      patch->EntriesSince(nullptr, irs::TrackedAllocator<>{budget},
-                          duckdb::Allocator::DefaultAllocator());
+      patch->EntriesSince(nullptr, irs::TrackedAllocator<>{budget});
     const auto& rows = entries.rows;
     const auto begin = absl::c_lower_bound(rows, first) - rows.begin();
     const auto stop = absl::c_lower_bound(rows, end) - rows.begin();
@@ -636,8 +634,7 @@ void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
   entries.reserve(fields.size());
   for (const auto& [field, patch] : fields) {
     entries.push_back(
-      patch->EntriesSince(nullptr, irs::TrackedAllocator<>{budget},
-                          duckdb::Allocator::DefaultAllocator()));
+      patch->EntriesSince(nullptr, irs::TrackedAllocator<>{budget}));
   }
   std::vector<SegmentPatch> carried;
   for (const auto& map : maps) {
@@ -1288,8 +1285,7 @@ Store::Replacement Store::PrepareReplace(
       }
       irs::LocalBudget budget{irs::GlobalAccount()};
       const auto entries =
-        patch->EntriesSince(since, irs::TrackedAllocator<>{budget},
-                            duckdb::Allocator::DefaultAllocator());
+        patch->EntriesSince(since, irs::TrackedAllocator<>{budget});
       if (entries.rows.empty()) {
         continue;
       }

@@ -68,16 +68,11 @@ const HnswData& HnswIndex::Load(Parallel parallel) const {
       }
     };
     const auto read_rotation = [&] {
-      auto rotation = MakeBasis(
-        [&](TrackedAllocator<> box) {
-          TrackedVector<float> out(size_t{_meta.header.d} * _meta.header.d,
-                                   box);
-          in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
-                      out.size() * sizeof(float));
-          return out;
-        },
-        alloc);
-      data.rotation = _bases.Share(_field, std::move(rotation));
+      auto box = MakeTrackedShared<BasisBox>(alloc, alloc);
+      box->values.resize(size_t{_meta.header.d} * _meta.header.d);
+      in.ReadOnce(reinterpret_cast<byte_type*>(box->values.data()),
+                  box->values.size() * sizeof(float));
+      data.rotation = _bases.Share(_field, HnswBases::Basis{box, &box->values});
     };
     if (_meta.header.quant == VectorQuantization::None) {
       read_floats(data.vectors,

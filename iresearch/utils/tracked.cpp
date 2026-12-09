@@ -239,18 +239,18 @@ void ThrowAllocationFailure(std::string_view message) {
 
 namespace {
 
-struct CountedHeader {
+struct ObjectHeader {
   void* budget;
   size_t size;
 };
 
-size_t CountedOffset(size_t alignment) noexcept {
+size_t ObjectOffset(size_t alignment) noexcept {
   return std::max(alignment, size_t{__STDCPP_DEFAULT_NEW_ALIGNMENT__});
 }
 
-void* CountedNew(size_t size, size_t alignment, TrackedAllocator<> alloc) {
-  static_assert(sizeof(CountedHeader) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
-  const auto offset = CountedOffset(alignment);
+void* AllocateObject(size_t size, size_t alignment, TrackedAllocator<> alloc) {
+  static_assert(sizeof(ObjectHeader) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+  const auto offset = ObjectOffset(alignment);
   const auto total = size + offset;
   const BudgetRef budget{alloc.Budget().Account()};
   budget.Charge(total);
@@ -261,17 +261,17 @@ void* CountedNew(size_t size, size_t alignment, TrackedAllocator<> alloc) {
       : ::operator new(total));
   std::move(release).Cancel();
   auto* object = raw + offset;
-  std::construct_at(reinterpret_cast<CountedHeader*>(object) - 1,
-                    CountedHeader{.budget = budget.Opaque(), .size = total});
+  std::construct_at(reinterpret_cast<ObjectHeader*>(object) - 1,
+                    ObjectHeader{.budget = budget.Opaque(), .size = total});
   return object;
 }
 
-void CountedDelete(void* p, size_t alignment) noexcept {
+void FreeObject(void* p, size_t alignment) noexcept {
   if (!p) {
     return;
   }
-  const auto header = *(static_cast<CountedHeader*>(p) - 1);
-  auto* raw = static_cast<std::byte*>(p) - CountedOffset(alignment);
+  const auto header = *(static_cast<ObjectHeader*>(p) - 1);
+  auto* raw = static_cast<std::byte*>(p) - ObjectOffset(alignment);
   if (alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
     ::operator delete(raw, header.size, std::align_val_t{alignment});
   } else {
@@ -282,30 +282,30 @@ void CountedDelete(void* p, size_t alignment) noexcept {
 
 }  // namespace
 
-void* Counted::operator new(size_t size, TrackedAllocator<> alloc) {
-  return CountedNew(size, __STDCPP_DEFAULT_NEW_ALIGNMENT__, alloc);
+void* Tracked::operator new(size_t size, TrackedAllocator<> alloc) {
+  return AllocateObject(size, __STDCPP_DEFAULT_NEW_ALIGNMENT__, alloc);
 }
 
-void* Counted::operator new(size_t size, std::align_val_t alignment,
+void* Tracked::operator new(size_t size, std::align_val_t alignment,
                             TrackedAllocator<> alloc) {
-  return CountedNew(size, static_cast<size_t>(alignment), alloc);
+  return AllocateObject(size, static_cast<size_t>(alignment), alloc);
 }
 
-void Counted::operator delete(void* p) noexcept {
-  CountedDelete(p, __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+void Tracked::operator delete(void* p) noexcept {
+  FreeObject(p, __STDCPP_DEFAULT_NEW_ALIGNMENT__);
 }
 
-void Counted::operator delete(void* p, std::align_val_t alignment) noexcept {
-  CountedDelete(p, static_cast<size_t>(alignment));
+void Tracked::operator delete(void* p, std::align_val_t alignment) noexcept {
+  FreeObject(p, static_cast<size_t>(alignment));
 }
 
-void Counted::operator delete(void* p, TrackedAllocator<>) noexcept {
-  CountedDelete(p, __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+void Tracked::operator delete(void* p, TrackedAllocator<>) noexcept {
+  FreeObject(p, __STDCPP_DEFAULT_NEW_ALIGNMENT__);
 }
 
-void Counted::operator delete(void* p, std::align_val_t alignment,
+void Tracked::operator delete(void* p, std::align_val_t alignment,
                               TrackedAllocator<>) noexcept {
-  CountedDelete(p, static_cast<size_t>(alignment));
+  FreeObject(p, static_cast<size_t>(alignment));
 }
 
 }  // namespace irs

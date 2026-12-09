@@ -51,6 +51,8 @@ struct ArenaChunks {
   size_t largest = size_t{16} << 20;
 };
 
+inline constexpr size_t kMaxRetainedArenaBytes = size_t{64} << 10;
+
 class ArenaAllocator {
  public:
   explicit ArenaAllocator(TrackedAllocator<> account,

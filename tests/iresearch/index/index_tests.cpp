@@ -1257,7 +1257,8 @@ TEST_P(IndexTestCase, segment_column_user_system) {
   // Per-field norm column is exposed through SegmentView::Norms()
   // (point reads only -- no iterator). Make sure the segment
   // actually surfaces it before we move on to the cs read-back path.
-  ASSERT_NE(nullptr, segment.Norms(field->meta().norm, TestAlloc()));
+  irs::PlanMemory norms_memory{TestAlloc().Budget()};
+  ASSERT_NE(nullptr, segment.Norms(norms_memory, field->meta().norm));
 
   const auto* column = segment.Column(kNameColumnId);
   ASSERT_NE(nullptr, column);
@@ -2199,7 +2200,8 @@ TEST_P(IndexTestCase, ensure_no_empty_norms_written) {
     const auto norm = field_reader->meta().norm;
     ASSERT_TRUE(irs::field_limits::valid(norm));
 
-    auto norm_reader = segment.Norms(norm, TestAlloc());
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    auto norm_reader = segment.Norms(memory, norm);
     ASSERT_NE(nullptr, norm_reader);
     EXPECT_EQ(norm_reader->Get(1), 0);
     EXPECT_EQ(norm_reader->Get(2), 1);

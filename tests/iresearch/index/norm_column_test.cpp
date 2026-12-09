@@ -76,7 +76,8 @@ void AssertNormReads(const irs::NormColumnReader& col,
   const auto doc = [](uint64_t row) {
     return static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
   };
-  auto reader = irs::MakePersistedNormReader(col, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  auto reader = irs::MakePersistedNormReader(memory, col);
   ASSERT_NE(nullptr, reader);
   for (uint64_t i = 0; i < expected.size(); ++i) {
     ASSERT_EQ(reader->Get(doc(i)), expected[i]) << "i=" << i;
@@ -219,7 +220,8 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     EXPECT_EQ(col->RowCount(), kRowCount);
     EXPECT_EQ(col->Sum(), 0u);
     EXPECT_EQ(col->NonZeroCount(), 0u);
-    const auto reader = irs::MakePersistedNormReader(*col, TestAlloc());
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    const auto reader = irs::MakePersistedNormReader(memory, *col);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       EXPECT_EQ(
         reader->Get(static_cast<irs::doc_id_t>(i + irs::doc_limits::min())), 0u)
@@ -244,7 +246,8 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     EXPECT_EQ(col->RowCount(), kRowCount);
     EXPECT_EQ(col->Sum(), uint64_t{kRepeatedValue} * kRowCount);
     EXPECT_EQ(col->NonZeroCount(), kRowCount);
-    const auto reader = irs::MakePersistedNormReader(*col, TestAlloc());
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    const auto reader = irs::MakePersistedNormReader(memory, *col);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       EXPECT_EQ(
         reader->Get(static_cast<irs::doc_id_t>(i + irs::doc_limits::min())),
@@ -504,7 +507,8 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   }
   const auto file = tests::OpenBytes(bytes);
   const irs::NormColumnReader column{1, meta, file.get(), arena};
-  const auto reader = irs::MakePersistedNormReader(column, TestAlloc());
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  const auto reader = irs::MakePersistedNormReader(memory, column);
   EXPECT_EQ(reader->Get(irs::doc_limits::min() + 1), 2u);
   EXPECT_ANY_THROW(reader->Get(irs::doc_limits::min()));
   std::array<irs::doc_id_t, 2> docs{irs::doc_limits::min() + 1,

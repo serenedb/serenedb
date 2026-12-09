@@ -101,11 +101,7 @@ void CheckSize(const duckdb::InputFile& file, std::string_view name,
   }
 }
 
-class CountedFileWriter final : public duckdb::BufferedFileWriter,
-                                public Counted {
- public:
-  using BufferedFileWriter::BufferedFileWriter;
-};
+using TrackedFileWriter = TrackedOf<duckdb::BufferedFileWriter>;
 
 }  // namespace
 
@@ -188,7 +184,7 @@ std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(
   auto path = fs.JoinPath(root, name);
   auto writer = fs.OpenFileWriter(path);
   return std::unique_ptr<duckdb::BufferedFileWriter>{
-    new (alloc) CountedFileWriter(fs, std::move(path), std::move(writer))};
+    new (alloc) TrackedFileWriter(fs, std::move(path), std::move(writer))};
 }
 
 std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(

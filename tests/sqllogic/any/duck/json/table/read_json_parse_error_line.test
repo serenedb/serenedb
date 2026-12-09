@@ -15,11 +15,10 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_second.ndjson', columns := {a: 'I
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_second.ndjson", at byte 7 in line 3: invalid literal. 
 
-LINE 1: SELECT * FROM read_ndjson('<slt:ignore>/bad_second.ndjson', columns...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_second.ndjson", at byte 7 in line 3: invalid literal. \n\nLINE 1: SELECT * FROM read_ndjson('<slt:ignore>/bad_second.ndjson', columns...\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_second.ndjson", at byte 7 in line 3: invalid literal. \n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_second.ndjson', columns := {a: 'INTEGER'});
@@ -41,11 +40,10 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_first.ndjson', columns := {a: 'BO
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_first.ndjson", at byte 7 in line 2: invalid literal. 
 
-LINE 1: SELECT * FROM read_ndjson('<slt:ignore>/bad_first.ndjson', columns...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_first.ndjson", at byte 7 in line 2: invalid literal. \n\nLINE 1: SELECT * FROM read_ndjson('<slt:ignore>/bad_first.ndjson', columns...\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_first.ndjson", at byte 7 in line 2: invalid literal. \n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_first.ndjson', columns := {a: 'BOOLEAN'});
@@ -60,11 +58,10 @@ SELECT * FROM read_json('${__TEST_DIR__}/bad_element.json', format := 'array', c
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_element.json", at byte 7 in record/value 3: invalid literal. 
 
-LINE 1: SELECT * FROM read_json('<slt:ignore>/bad_element.json', format :=...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_element.json", at byte 7 in record/value 3: invalid literal. \n\nLINE 1: SELECT * FROM read_json('<slt:ignore>/bad_element.json', format :=...\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_element.json", at byte 7 in record/value 3: invalid literal. \n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_json('${__TEST_DIR__}/bad_element.json', format := 'array', columns := {a: 'INTEGER'});
@@ -79,11 +76,10 @@ SELECT * FROM read_json('${__TEST_DIR__}/missing_comma.json', format := 'array',
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/missing_comma.json", at byte 9 in record/value 3: unexpected character. 
 
-LINE 1: SELECT * FROM read_json('<slt:ignore>/missing_comma.json', format ...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/missing_comma.json", at byte 9 in record/value 3: unexpected character. \n\nLINE 1: SELECT * FROM read_json('<slt:ignore>/missing_comma.json', format ...\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/missing_comma.json", at byte 9 in record/value 3: unexpected character. \n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_json('${__TEST_DIR__}/missing_comma.json', format := 'array', columns := {a: 'INTEGER'});

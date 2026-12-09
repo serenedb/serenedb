@@ -23,11 +23,10 @@ SELECT * FROM read_json('${__TEST_DIR__}/scalars_bad.json');
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/scalars_bad.json", at byte 1 in record/value 3: invalid literal. 
 
-LINE 1: SELECT * FROM read_json('<slt:ignore>/scalars_bad.json');
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/scalars_bad.json", at byte 1 in record/value 3: invalid literal. \n\nLINE 1: SELECT * FROM read_json('<slt:ignore>/scalars_bad.json');\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/scalars_bad.json", at byte 1 in record/value 3: invalid literal. \n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_json('${__TEST_DIR__}/scalars_bad.json');

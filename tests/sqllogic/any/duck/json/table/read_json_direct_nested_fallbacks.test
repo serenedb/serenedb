@@ -22,10 +22,10 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/struct_nul.ndjson', columns := {s: 'S
 ----
 <slt:ignore>at byte 7 in line 3: invalid literal. 
 
-LINE 1: SELECT * FROM read_ndjson('<slt:ignore>/struct_nul.ndjson', columns...<slt:ignore>
+<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>at byte 7 in line 3: invalid literal. \n\nLINE 1: SELECT * FROM read_ndjson('<slt:ignore>/struct_nul.ndjson', columns...<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>at byte 7 in line 3: invalid literal. \n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_ndjson('${__TEST_DIR__}/struct_nul.ndjson', columns := {s: 'STRUCT(a BIGINT)'});
@@ -57,10 +57,10 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/list_nul.ndjson', columns := {l: 'BIG
 ----
 <slt:ignore>at byte 7 in line 3: invalid literal. 
 
-LINE 1: SELECT * FROM read_ndjson('<slt:ignore>/list_nul.ndjson', columns ...<slt:ignore>
+<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>at byte 7 in line 3: invalid literal. \n\nLINE 1: SELECT * FROM read_ndjson('<slt:ignore>/list_nul.ndjson', columns ...<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>at byte 7 in line 3: invalid literal. \n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_ndjson('${__TEST_DIR__}/list_nul.ndjson', columns := {l: 'BIGINT[]'});

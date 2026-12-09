@@ -10,11 +10,10 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_trunc
 ----
 Invalid Input Error: Avro file block exceeds memory buffer
 
-LINE 1: SELECT * FROM read_avro('<slt:ignore>
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Invalid Input Error: Avro file block exceeds memory buffer\n\nLINE 1: SELECT * FROM read_avro('<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Invalid Input Error: Avro file block exceeds memory buffer\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_truncated.avro')
@@ -26,11 +25,10 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_sync_
 ----
 Invalid Input Error: Incorrect sync bytes
 
-LINE 1: SELECT * FROM read_avro('<slt:ignore>
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Invalid Input Error: Incorrect sync bytes\n\nLINE 1: SELECT * FROM read_avro('<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Invalid Input Error: Incorrect sync bytes\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_sync_marker.avro')

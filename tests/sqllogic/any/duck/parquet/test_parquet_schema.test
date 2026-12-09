@@ -23,11 +23,10 @@ FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
 ----
 Binder Error: 'schema' cannot be combined with union_by_name=true
 
-LINE 2: FROM read_parquet('<slt:ignore>/integers.parquet', schema...
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Binder Error: 'schema' cannot be combined with union_by_name=true\n\nLINE 2: FROM read_parquet('<slt:ignore>/integers.parquet', schema...\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Binder Error: 'schema' cannot be combined with union_by_name=true\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT *

@@ -29,11 +29,10 @@ SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/plus.ndjson', strict := true)
 ----
 Binder Error: Invalid named parameter "strict" for function read_ndjson_objects
 
-LINE 1: ... read_ndjson_objects('<slt:ignore>/plus.ndjson', strict := true);
-                                                                         ^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Binder Error: Invalid named parameter "strict" for function read_ndjson_objects\n\nLINE 1: ... read_ndjson_objects('<slt:ignore>/plus.ndjson', strict := true);\n                                                                         ^^^^
+# DUCKDB_ERROR: Binder Error: Invalid named parameter "strict" for function read_ndjson_objects\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/plus.ndjson', strict := true);

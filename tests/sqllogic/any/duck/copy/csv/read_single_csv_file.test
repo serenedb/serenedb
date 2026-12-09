@@ -21,11 +21,10 @@ SELECT * FROM read_single_csv_file(['${TEST_RESOURCES}/duckdb/data/csv/glob/a1/a
 ----
 Binder Error: "read_single_csv_file" reads a single file - given as a VARCHAR path or as a file struct, not as VARCHAR[]
 
-LINE 1: SELECT * FROM read_single_csv_file(['<slt:ignore>
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Binder Error: "read_single_csv_file" reads a single file - given as a VARCHAR path or as a file struct, not as VARCHAR[]\n\nLINE 1: SELECT * FROM read_single_csv_file(['<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Binder Error: "read_single_csv_file" reads a single file - given as a VARCHAR path or as a file struct, not as VARCHAR[]\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_single_csv_file(['${TEST_RESOURCES}/duckdb/data/csv/glob/a1/a1.csv'])

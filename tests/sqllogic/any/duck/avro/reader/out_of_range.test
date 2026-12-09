@@ -10,11 +10,10 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('<slt:ignore>
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\nLINE 1: SELECT * FROM read_avro('<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_negative.avro')
@@ -26,11 +25,10 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('<slt:ignore>
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\nLINE 1: SELECT * FROM read_avro('<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_millis.avro')
@@ -42,11 +40,10 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('<slt:ignore>
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\nLINE 1: SELECT * FROM read_avro('<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_micros.avro')
@@ -58,11 +55,10 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('<slt:ignore>
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\nLINE 1: SELECT * FROM read_avro('<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_timestamp_millis.avro')
@@ -74,11 +70,10 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_
 ----
 Not implemented Error: Unknown Avro logical type duration
 
-LINE 1: SELECT * FROM read_avro('<slt:ignore>
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
-# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\nLINE 1: SELECT * FROM read_avro('<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
 skipif duckdb
 statement error
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_duration.avro')

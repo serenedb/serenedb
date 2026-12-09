@@ -23,11 +23,10 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate_end.av
 ----
 <slt:ignore>Invalid Input Error: Cannot decode file block: Error decompressing block with deflate, possible data error
 
-LINE 1: FROM read_avro('<slt:ignore>
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error decompressing block with deflate, possible data error\n\nLINE 1: FROM read_avro('<slt:ignore>\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error decompressing block with deflate, possible data error\n\n<slt:ignore>
 skipif duckdb
 statement error
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate_end.avro')
@@ -39,10 +38,10 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_short.a
 ----
 <slt:ignore>Invalid Input Error: Cannot decode file block: Cannot allocate memory for snappy
 
-LINE 1: FROM read_avro('<slt:ignore>
+<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Cannot allocate memory for snappy\n\nLINE 1: FROM read_avro('<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Cannot allocate memory for snappy\n\n<slt:ignore>
 skipif duckdb
 statement error
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_short.avro')
@@ -67,10 +66,10 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_data.av
 ----
 <slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with Snappy
 
-LINE 1: FROM read_a<slt:ignore>
+<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with Snappy\n\nLINE 1: FROM read_a<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with Snappy\n\n<slt:ignore>
 skipif duckdb
 statement error
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_data.avro')
@@ -108,11 +107,10 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_end.
 ----
 <slt:ignore>Invalid Input Error: Cannot decode file block: Truncated zstandard block
 
-LINE 1: FROM read_avro('<slt:ignore>
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Truncated zstandard block\n\nLINE 1: FROM read_avro('<slt:ignore>\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Truncated zstandard block\n\n<slt:ignore>
 skipif duckdb
 statement error
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_end.avro')

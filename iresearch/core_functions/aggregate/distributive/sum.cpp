@@ -66,6 +66,21 @@ struct ClusteredAddOp {
 	static void Execute(STATE &local, const INPUT_TYPE &input, idx_t count) {
 		ADD_OP::template AddConstant<STATE, INPUT_TYPE>(local, input, count);
 	}
+
+	template <class STATE, class INPUT_TYPE>
+	static void ExecuteRun(STATE &local, const INPUT_TYPE *input, idx_t count) {
+		if constexpr (std::is_same<ADD_OP, AddToHugeint>::value && std::is_integral<INPUT_TYPE>::value) {
+			HugeintHalves halves;
+			for (idx_t i = 0; i < count; i++) {
+				halves.Add(static_cast<int64_t>(input[i]));
+			}
+			local.value = Hugeint::Add(local.value, halves.Total());
+		} else {
+			for (idx_t i = 0; i < count; i++) {
+				ADD_OP::template AddNumber<STATE, INPUT_TYPE>(local, input[i]);
+			}
+		}
+	}
 };
 
 template <class BASE, class LOCAL_OP>
@@ -80,6 +95,11 @@ struct ClusteredSumOperation : public ClusteredSumStateCopy<BASE> {
 	template <class INPUT_TYPE, class STATE>
 	static void UpdateClusteredLocal(STATE &local, const INPUT_TYPE &input, idx_t count) {
 		LOCAL_OP::template Execute<STATE>(local, input, count);
+	}
+
+	template <class INPUT_TYPE, class STATE>
+	static void UpdateClusteredLocalRun(STATE &local, const INPUT_TYPE *input, idx_t count) {
+		LOCAL_OP::template ExecuteRun<STATE>(local, input, count);
 	}
 
 	template <class T, class STATE>
@@ -103,14 +123,9 @@ struct ClusteredSumOperation : public ClusteredSumStateCopy<BASE> {
 				continue;
 			}
 			state.is_set = true;
-			int64_t local64 = 0;
+			HugeintHalves halves;
 			auto add_row = [&](idx_t idx) {
-				const int64_t v = static_cast<int64_t>(vals[idx]);
-				if (DUCKDB_UNLIKELY(!I64VectorSumSafe(v))) {
-					state.value = Hugeint::Add(state.value, v);
-				} else {
-					local64 += v;
-				}
+				halves.Add(static_cast<int64_t>(vals[idx]));
 			};
 			if (cluster_iter) {
 				for (idx_t k = 0; k < run_count; k++) {
@@ -134,7 +149,7 @@ struct ClusteredSumOperation : public ClusteredSumStateCopy<BASE> {
 				}
 			}
 			pos += run_count;
-			state.value = Hugeint::Add(state.value, local64);
+			state.value = Hugeint::Add(state.value, halves.Total());
 		}
 	}
 
@@ -196,7 +211,8 @@ struct IntegerSumOperation
 };
 
 struct SumToHugeintOperation
-    : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, AddToHugeint>, ClusteredAddOp<AddToHugeint>> {
+    : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, AddToHugeint>, ClusteredAddOp<AddToHugeint>>,
+      public SmallHugeintInputs<SumSetOperation> {
 	template <class STATE, class OP>
 	static void RepeatedCombine(const STATE &source, STATE &target, AggregateInputData &input, idx_t count) {
 		RepeatedSumState::Combine(source, target, input, count);

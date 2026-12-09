@@ -15,6 +15,7 @@
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/function/aggregate_state_layout.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/types/vector.hpp"
 #include <type_traits>
 #include <utility>
 
@@ -161,14 +162,7 @@ struct AddToHugeint {
 		result.lower += value;
 		// now handle overflows
 		int overflow = result.lower < value;
-		// we consider two situations:
-		// (1) input[idx] is positive, and current value is lower than value: overflow
-		// (2) input[idx] is negative, and current value is higher than value: underflow
-		if (!(overflow ^ positive)) {
-			// in the case of an overflow or underflow we either increment or decrement the upper base
-			// positive: +1, negative: -1
-			result.upper += -1 + 2 * positive;
-		}
+		result.upper += overflow + positive - 1;
 	}
 
 	template <class STATE, class T>
@@ -204,6 +198,36 @@ struct AddToHugeint {
 				state.value += addition;
 			}
 		}
+	}
+};
+
+struct HugeintHalves {
+	int64_t upper = 0;
+	uint64_t lower = 0;
+
+	void Add(int64_t value) {
+		upper += value >> 32;
+		lower += static_cast<uint32_t>(value);
+	}
+
+	hugeint_t Total() const {
+		const uint64_t low = (static_cast<uint64_t>(upper) << 32) + lower;
+		return hugeint_t((upper >> 32) + (low < lower), low);
+	}
+};
+
+struct AddSmallToHugeint : public AddToHugeint {
+	static void AddValue(hugeint_t &result, uint64_t value, int positive) {
+		result.lower += value;
+		int overflow = result.lower < value;
+		if (!(overflow ^ positive)) {
+			result.upper += -1 + 2 * positive;
+		}
+	}
+
+	template <class STATE, class T>
+	static void AddNumber(STATE &state, T input) {
+		AddValue(state.value, uint64_t(input), input >= 0);
 	}
 };
 
@@ -266,6 +290,28 @@ struct BaseSumOperation {
 	}
 	static bool IgnoreNull() {
 		return true;
+	}
+};
+
+template <class STATEOP>
+struct SmallHugeintInputs {
+	using SmallInputOperation = BaseSumOperation<STATEOP, AddSmallToHugeint>;
+
+	template <class INPUT_TYPE>
+	static bool SmallInputs(Vector &input, idx_t count) {
+		if constexpr (sizeof(INPUT_TYPE) <= sizeof(int32_t)) {
+			return true;
+		} else {
+			constexpr idx_t SAMPLES = 8;
+			UnifiedVectorFormat format;
+			input.ToUnifiedFormat(format);
+			auto data = UnifiedVectorFormat::GetData<INPUT_TYPE>(format);
+			uint64_t bits = 0;
+			for (idx_t i = 0; i < count; i += count / SAMPLES + 1) {
+				bits |= static_cast<uint64_t>(data[format.sel->get_index(i)]) + (uint64_t(1) << 52);
+			}
+			return bits < (uint64_t(1) << 53);
+		}
 	}
 };
 

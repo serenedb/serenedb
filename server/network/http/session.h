@@ -104,7 +104,7 @@ struct HttpServerContext {
   // HAProxy PROXY-protocol preface policy (off / optional / require); never
   // set on an https listener (the header precedes the TLS handshake).
   ProxyMode proxy = ProxyMode::Off;
-  std::vector<pg::hba::AddrMatcher> proxy_from;
+  std::vector<pg::hba::Subnet> proxy_from;
 };
 
 // The v2 session model (the pg-wire shape): RecvLoop and SendWriter are
@@ -211,6 +211,7 @@ class HttpSession final
                         .backend_pid = static_cast<int32_t>(_cancel_key >> 32),
                         .cancel_registry = _cancel,
                         .client_backend = true});
+      absl::Cleanup release = [this] { ReleaseConnection(); };
       _conn->context->SetSchedulerAccount(_task->Account());
       _connection_ctx = &ConnectionContext::Get(*_conn->context);
       _cancel_token->role.store(role, std::memory_order_relaxed);
@@ -218,15 +219,14 @@ class HttpSession final
         absl::MutexLock lock{&_cancel_token->mu};
         _cancel_token->ctx = _conn->context.get();
       }
+      _connection_ctx->ProgressSource()->network = this->Network(_host.name);
       _progress =
         sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
-      if (auto error = sdb::pg::ConnectionLimitError(login, dbname)) {
-        ReleaseConnection();
-        THROW_SQL_ERROR_FROM_DATA(std::move(*error));
-      }
+      sdb::pg::CheckConnectionLimits(login, dbname);
       _conn->context->RunFunctionInTransaction(
         [&] { _connection_ctx->ApplyRoleSettings(); });
       _conn_user = _user;
+      std::move(release).Cancel();
     }
     return *_conn;
   }
@@ -411,7 +411,7 @@ class HttpSession final
   std::string_view _database;
   std::string_view _schema;
   ProxyMode _proxy = ProxyMode::Off;
-  std::span<const pg::hba::AddrMatcher> _proxy_from;
+  std::span<const pg::hba::Subnet> _proxy_from;
   H1Codec _codec;
 
   message::Buffer _dechunk{kReadBlock, kWireChunkMax};
@@ -422,6 +422,7 @@ class HttpSession final
   std::chrono::steady_clock::time_point _busy_at;
   size_t _written_seen = 0;
   pg::LoginPeer _peer;
+  pg::hba::HostLookup _host;
   // Lazily created on first handler use; lives (and dies) on the session
   // task like the pg session's connection.
   duckdb::unique_ptr<duckdb::Connection> _conn;
@@ -484,6 +485,12 @@ yaclib::Task<> HttpSession<Kind>::Run() {
   yaclib::Future<> cpu;
   if (co_await Negotiate()) {
     _peer = this->Peer();
+    if (const auto ruleset = pg::hba::GetHbaRuleset();
+        _login && _auth.Enabled() && !_peer.is_local &&
+        ruleset->resolves_host) {
+      co_await this->OffIo(
+        [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
+    }
     cpu = SessionMain();
     _handed_off = true;
     _task->Start();
@@ -765,7 +772,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
 
         auto auth =
           _login ? _auth.Authenticate(request.Header(HttpHeader::Authorization),
-                                      _peer, _database)
+                                      _peer, _database, _host)
                  : http::AuthResult{};
         if (auth.status != http::HttpStatus::None) {
           writer.Fixed(auth.status, http::kJsonContentType,

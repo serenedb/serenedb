@@ -85,8 +85,7 @@ struct LoginCheck {
 
 LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname);
 
-std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
-  const LoginCheck& login, std::string_view dbname);
+void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname);
 
 }  // namespace sdb::pg
 namespace sdb::network {

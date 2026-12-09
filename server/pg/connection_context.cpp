@@ -134,27 +134,25 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname) {
           .role_name = std::move(role.name)};
 }
 
-std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
-  const LoginCheck& login, std::string_view dbname) {
+void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname) {
   if (login.superuser) {
-    return std::nullopt;
+    return;
   }
   auto& registry = ProgressRegistry::Instance();
   if (login.role_conn_limit >= 0 &&
       registry.SessionsOf(login.role) >
         static_cast<size_t>(login.role_conn_limit)) {
-    return SQL_ERROR_DATA(
+    THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
       ERR_MSG("too many connections for role \"", login.role_name, "\""));
   }
   if (login.database_conn_limit >= 0 &&
       registry.SessionsIn(login.database) >
         static_cast<size_t>(login.database_conn_limit)) {
-    return SQL_ERROR_DATA(
+    THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
       ERR_MSG("too many connections for database \"", dbname, "\""));
   }
-  return std::nullopt;
 }
 
 }  // namespace sdb::pg

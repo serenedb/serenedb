@@ -220,6 +220,11 @@ void TakeTransactions(DatabaseStats& stats, ProgressSource& source) {
 
 }  // namespace
 
+void ProgressSource::SetApplicationName(std::string_view name) {
+  absl::MutexLock lock{&mu};
+  application_name = name;
+}
+
 void ProgressSource::Detach() {
   absl::MutexLock lock{&mu};
   ctx = nullptr;
@@ -342,9 +347,11 @@ std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
     s.pid = source->pid;
     s.datid = source->datid;
     s.role = source->role;
+    s.client_backend = source->client_backend;
     s.user = source->user;
     s.database = source->database;
     s.backend_start_us = source->backend_start_us;
+    s.network = source->network;
 
     const auto& m = source->metrics;
     s.command = m.command.load(std::memory_order_relaxed);
@@ -365,6 +372,7 @@ std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
 
     absl::MutexLock lock{&source->mu};
     s.query = source->query;
+    s.application_name = source->application_name;
     s.status = source->status.Read();
     if (source->ctx && s.status.state == BackendState::Active) {
       auto progress = source->ctx->GetQueryProgress();

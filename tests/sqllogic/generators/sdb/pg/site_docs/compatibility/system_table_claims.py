@@ -10,6 +10,7 @@ from pg_catalog import claims  # noqa: E402
 EXEMPT = {
     # A subscription lists its tables only once it has reached its publisher.
     "pg_subscription_rel",
+    "pg_ident_file_mappings",
 }
 
 FIXTURE = [

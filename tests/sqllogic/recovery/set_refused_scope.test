@@ -23,7 +23,7 @@ connection c_after_session user=srs_kuzya password=kuzya_pw
 statement error
 SELECT 1;
 ----
-db error: FATAL: no pg_hba.conf entry for host, user "srs_kuzya"<slt:ignore>
+db error: FATAL: pg_hba.conf rejects connection for host "127.0.0.1", user "srs_kuzya", database "<slt:ignore>", no encryption
 
 
 connection default
@@ -65,7 +65,7 @@ connection c_after_local user=srs_kuzya password=kuzya_pw
 statement error
 SELECT 1;
 ----
-db error: FATAL: no pg_hba.conf entry for host, user "srs_kuzya"<slt:ignore>
+db error: FATAL: pg_hba.conf rejects connection for host "127.0.0.1", user "srs_kuzya", database "<slt:ignore>", no encryption
 
 
 connection default

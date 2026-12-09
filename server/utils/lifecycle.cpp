@@ -46,6 +46,7 @@ enum class Stop : uint8_t {
 };
 
 std::atomic<Stop> gStop = Stop::kRunning;
+std::atomic_bool gReload = false;
 std::string gServerDirArg;
 
 // eventfd-backed wakeup channel. Created at static-init time so that
@@ -125,12 +126,23 @@ bool HandoverRequested() noexcept {
   return gStop.load(std::memory_order_acquire) == Stop::kHandover;
 }
 
-void WaitForShutdown() noexcept {
+void RequestReload() noexcept {
+  gReload.store(true, std::memory_order_release);
+  WakeShutdown();
+}
+
+void WaitForShutdown(absl::FunctionRef<void()> reload) {
   uint64_t v;
   while (true) {
     ssize_t r = ::read(gShutdownFd, &v, sizeof(v));
     if (r == sizeof(v)) {
-      return;
+      if (IsStopping()) {
+        return;
+      }
+      if (gReload.exchange(false, std::memory_order_acq_rel)) {
+        reload();
+      }
+      continue;
     }
     if (r < 0 && errno == EINTR) {
       continue;

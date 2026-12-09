@@ -78,7 +78,7 @@ int Serve() {
     Server network{runtime.IoPool(), std::move(server_config)};
     SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
     irs::CrashHandler::SetState("running");
-    WaitForShutdown();
+    WaitForShutdown([&] { network.Reload(); });
     irs::CrashHandler::SetState("stopping");
   }
   return storage.Close() ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -105,7 +105,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   auto rc = EXIT_FAILURE;
   try {
     irs::CrashHandler::installCrashHandler();
-    signals::InstallShutdownHandlers();
+    signals::InstallSignalHandlers();
     irs::CrashHandler::SetState("starting");
     rc = body();
   } catch (const std::exception& ex) {

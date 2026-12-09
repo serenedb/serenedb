@@ -26,13 +26,15 @@
 
 namespace sdb::signals {
 
-void InstallShutdownHandlers() {
+void InstallSignalHandlers() {
   struct sigaction action = {};
   action.sa_handler = +[](int) { lifecycle::BeginShutdown(); };
   sigemptyset(&action.sa_mask);
   ::sigaction(SIGTERM, &action, nullptr);
   ::sigaction(SIGINT, &action, nullptr);
   ::sigaction(SIGQUIT, &action, nullptr);
+  action.sa_handler = +[](int) { lifecycle::RequestReload(); };
+  ::sigaction(SIGHUP, &action, nullptr);
 }
 
 }  // namespace sdb::signals

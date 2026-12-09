@@ -23,6 +23,7 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
@@ -34,6 +35,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <utility>
@@ -166,8 +168,17 @@ void Server::SetupAuth() {
   _credentials = std::make_unique<CatalogCredentialProvider>();
   SDB_DEBUG(GENERAL, "network auth using per-role catalog passwords");
 
+  if (const auto errors = network::pg::ReloadAuthConfig(); !errors.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG(absl::StrJoin(errors, "; ")));
+  }
+}
+
+void Server::Reload() {
+  SDB_INFO(GENERAL,
+           "received SIGHUP, reloading the client authentication files");
   for (const auto& error : network::pg::ReloadAuthConfig()) {
-    SDB_ERROR(GENERAL, error, " -- keeping default");
+    SDB_WARN(GENERAL, error);
   }
 }
 

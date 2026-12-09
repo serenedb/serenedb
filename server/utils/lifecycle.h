@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <string>
 #include <string_view>
 
@@ -30,8 +32,9 @@ bool IsStopping() noexcept;
 void BeginShutdown() noexcept;
 void BeginHandover() noexcept;
 bool HandoverRequested() noexcept;
+void RequestReload() noexcept;
 
-void WaitForShutdown() noexcept;
+void WaitForShutdown(absl::FunctionRef<void()> reload);
 
 void SetServerDirArg(std::string_view arg);
 

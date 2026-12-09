@@ -122,8 +122,8 @@ void ParseOptions(int argc, char* argv[]) {
 #endif
 }
 
-void WaitForShutdown() {
-  lifecycle::WaitForShutdown();
+void WaitForShutdown(absl::FunctionRef<void()> reload) {
+  lifecycle::WaitForShutdown(reload);
   SDB_INFO(GENERAL, "received shutdown signal, beginning shut down sequence");
 #ifdef SDB_FAULT_INJECTION
   SDB_PARK_ONCE_ON_FAILURE("hold_shutdown");

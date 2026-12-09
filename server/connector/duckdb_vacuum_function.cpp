@@ -274,6 +274,7 @@ void CompactInvertedStorage(search::Store& inverted,
       break;
     }
   }
+  inverted.AwaitStorage();
 }
 
 struct InvertedStep {
@@ -462,9 +463,12 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     if (action == Action::Flush) {
       if (step.search_data) {
         step.search_data->Settle();
+        step.search_data->AwaitStorage();
       }
     } else if (action == Action::Pack) {
-      (step.storage ? step.storage : step.search_data)->Pack();
+      auto& store = *(step.storage ? step.storage : step.search_data);
+      store.Pack();
+      store.AwaitStorage();
     } else if (step.storage) {
       CompactInvertedStorage(*step.storage, *step.field_options, context,
                              progress);

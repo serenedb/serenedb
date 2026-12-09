@@ -1,0 +1,150 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY rp_words AS split_text(case := 'lower')
+
+
+statement ok
+CREATE TABLE rp_f(id INT PRIMARY KEY, cat VARCHAR NOT NULL, body VARCHAR)
+
+
+statement ok
+CREATE INDEX rp_f_idx ON rp_f USING inverted(cat, body rp_words)
+
+
+statement ok
+INSERT INTO rp_f VALUES (1, 'red', 'apple fig'), (2, 'blue', 'banana'), (3, 'green', 'cherry'), (4, 'red', 'date fig')
+
+
+query
+WITH c AS (SELECT cat, count(*) AS n FROM rp_f WHERE cat = 'red' GROUP BY cat)
+SELECT a.cat AS a, b.cat AS b FROM c a, c b WHERE a.cat <> 'x' AND b.cat <> 'y' ORDER BY a, b
+----
+a	b
+red	red
+
+
+query
+WITH c AS (SELECT cat, count(*) AS n FROM rp_f WHERE cat = 'red' GROUP BY cat)
+SELECT * FROM c WHERE cat = 'blue' UNION ALL SELECT * FROM c WHERE cat = 'red' ORDER BY cat
+----
+cat	n
+red	2
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT cat, count(*) AS n FROM rp_f WHERE cat = 'red' GROUP BY cat)
+SELECT * FROM c WHERE cat = 'blue' UNION ALL SELECT * FROM c WHERE cat = 'red'
+----
+QUERY PLAN
+CTE (est=2) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+      FILTER (est=1) Expression: ((sdb_inverted_index_term$cat = 'blue') OR (sdb_inverted_index_term$cat = 'red'))
+        FILTER (est=1) Expression: optional: ((sdb_inverted_index_term$cat = 'blue') OR (sdb_inverted_index_term$cat = 'red'))
+          IRESEARCH_SCAN (est=1) Table: rp_f; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
+            Index Filter:
+              Term {Field: cat(string); Value: red}
+  UNION
+    FILTER (est=1) Expression: (cat = 'blue')
+      CTE_SCAN (est=1) CTE Index: 0
+    FILTER (est=1) Expression: (cat = 'red')
+      CTE_SCAN (est=1) CTE Index: 0
+
+
+query
+WITH c AS MATERIALIZED (SELECT cat, count(*) AS n FROM rp_f GROUP BY cat HAVING cat = 'red')
+SELECT * FROM c WHERE cat <> 'green' ORDER BY cat
+----
+cat	n
+red	2
+
+
+query
+WITH c AS MATERIALIZED (SELECT cat, count(*) AS n FROM rp_f WHERE cat <> 'blue' GROUP BY cat)
+SELECT * FROM c WHERE cat <> 'green' ORDER BY cat
+----
+cat	n
+red	2
+
+
+query
+WITH c AS MATERIALIZED (SELECT unnest(ts_dict_agg(body)) AS t FROM rp_f_idx WHERE body >= 'c')
+SELECT t FROM c WHERE t <> 'fig' ORDER BY t
+----
+t
+cherry
+date
+
+
+statement ok
+CREATE TABLE rp_t(id INT PRIMARY KEY, opt VARCHAR)
+
+
+statement ok
+CREATE INDEX rp_t_idx ON rp_t USING inverted(opt)
+
+
+statement ok
+INSERT INTO rp_t VALUES (1, 'p'), (2, NULL), (3, 'q'), (4, NULL), (5, 'p')
+
+
+query
+SELECT opt, count(*) AS n FROM rp_t WHERE opt @@ 'p' GROUP BY opt ORDER BY opt
+----
+opt	n
+p	2
+
+
+query
+EXPLAIN (FORMAT compact) SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING opt @@ 'p'
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: opt, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    FILTER (est=1) Expression: (sdb_inverted_index_term$opt IS NOT NULL)
+      IRESEARCH_SCAN (est=1) Table: rp_t; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
+        Index Filter:
+          Term {Field: opt(string); Value: p}
+
+
+query
+SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING opt @@ 'p' ORDER BY opt
+----
+opt	n
+p	2
+
+
+query
+SELECT * FROM (SELECT opt, count(*) AS n FROM rp_t GROUP BY opt) s WHERE opt @@ 'p' ORDER BY opt
+----
+opt	n
+p	2
+
+
+query
+SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING phrase_matches(opt, 'p') ORDER BY opt
+----
+opt	n
+p	2
+
+
+query
+SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING has_any_tokens(opt, ['p', 'q']) ORDER BY opt
+----
+opt	n
+p	2
+q	1
+
+
+query
+SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING opt = 'q' OR opt = 'p' ORDER BY opt
+----
+opt	n
+p	2
+q	1
+
+
+query
+SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING NOT (opt @@ 'p') ORDER BY opt
+----
+opt	n
+q	1

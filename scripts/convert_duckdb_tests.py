@@ -190,7 +190,8 @@ PG_TEMPLATE_INFO = re.compile(r"'(?:postgres:)?[^']*\bdbname=(?:postgresscanner|
                               r"postgres(?:ql)?://postgres(?::postgres)?@(?:localhost|127\.0\.0\.1)(?::5432)?/"
                               r"(?:postgresscanner|postgres)\b")
 NAME_ARGUMENTS = re.compile(
-    r"(?<![\w$.])(?:glob|enable_logging|(?:set_|remove_)?iceberg_(?:column_stats|load_table_response|metadata|"
+    r"(?<![\w$.])(?:glob|enable_logging|postgres_query|postgres_execute|"
+    r"(?:set_|remove_)?iceberg_(?:column_stats|load_table_response|metadata|"
     r"partition_stats|rewrite_data_files|rollback_to_snapshot|scan|scan_plan|scan_tasks|schema_properties|snapshots|"
     r"table_properties|to_ducklake|view_metadata))\s*\(", re.I)
 NAME_PART = r'(?:"[^"]*"|(?:\$\{\w+\}|[A-Za-z_])(?:\$\{\w+\}|[\w$])*)'
@@ -258,7 +259,7 @@ VARIABLE_REF = re.compile(r"(?<!\$)\$\{[A-Za-z_]\w*(?::-[^}]*)?\}")
 STATEMENT_WORD = re.compile(r"[^\W\d][\w$]*")
 BLOB_BODY = r"(?:[^'\\]|''|\\x[0-9a-fA-F]{2})*"
 BLOB_LITERAL = re.compile(r"(?<![\w'])(?:\b(BLOB|BYTEA)\s+)?'(" + BLOB_BODY + r"\\x[0-9a-fA-F]{2}" + BLOB_BODY +
-                          r")'(\s*::\s*(?:BLOB|BYTEA|VARBINARY)\b)?", re.I)
+                          r")'(\s*::\s*(?:BLOB|BYTEA|VARBINARY|BINARY)\b)?", re.I)
 DUCKDB_SCAN_PLAN = re.compile(r"<REGEX>:.*(?:Index Scan|Sequential Scan|Row Groups Scanned)")
 PREPARED_NAME = re.compile(r"\b(PREPARE|EXECUTE|DEALLOCATE(?:\s+PREPARE)?)(\s+)(s\d+)\b", re.I)
 NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")

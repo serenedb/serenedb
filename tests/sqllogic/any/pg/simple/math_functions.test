@@ -430,7 +430,6 @@ a	b	c	d	e	f	g
 1e+06	999999	1.2345679e+08	1.2345675e+06	0.0001	9e-05	123456.5
 
 
-skipif pg-wire-extended
 query
 SELECT 1e15::float8 AS a, 0.0001::float8 AS b, 1234567890123456.7::float8 AS c, 1000000::float4 AS d,
        123456789::float4 AS e;

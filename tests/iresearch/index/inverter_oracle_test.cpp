@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <string>

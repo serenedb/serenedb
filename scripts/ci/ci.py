@@ -472,10 +472,12 @@ def cmd_select_suites(args):
                 out += ["--duckdb-suite", s]
         if "core" in suites:
             out += ["--suite", "sqlsmith"]
-    if args.postgres == "all":
-        out += ["--postgres", "all"]
-    elif args.postgres == "changed":
-        out += ["--postgres", "changed", "--changed", "origin/main"]
+    modes = [(suite, getattr(args, suite)) for suite in ("postgres", "duck")]
+    for suite, mode in modes:
+        if mode:
+            out += [f"--{suite}", mode]
+    if any(mode == "changed" for _, mode in modes):
+        out += ["--changed", "origin/main"]
     print(" ".join(out))
 
 
@@ -795,6 +797,9 @@ def main(argv):
                    help="leave out DuckDB's suites the diff opens (sqlsmith still follows core)")
     p.add_argument("--postgres", choices=("all", "changed"),
                    help="also validate the pg/ and any/pg/ tests against PostgreSQL: all of them, or "
+                        "those the diff against origin/main changes")
+    p.add_argument("--duck", choices=("all", "changed"),
+                   help="also validate the duck/ and any/duck/ tests against DuckDB: all of them, or "
                         "those the diff against origin/main changes")
     p.set_defaults(fn=cmd_select_suites)
     p = sub.add_parser("coverage-report", help="report the coverage of a change from a run's profiles")

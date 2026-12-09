@@ -1,0 +1,13 @@
+# name: test/sql/types/reconnect.test
+# description: New sessions without a restart
+# group: [types]
+
+statement ok
+CREATE TEMPORARY TABLE t(i INTEGER)
+
+reconnect
+
+statement error
+SELECT * FROM t
+----
+does not exist

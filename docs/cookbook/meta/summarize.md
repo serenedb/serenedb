@@ -4,7 +4,8 @@ redirect_from:
 - /docs/guides/meta/summarize
 - /docs/preview/guides/meta/summarize
 - /docs/stable/guides/meta/summarize
-title: Summarize
+title: Summarizing Tables and Queries
+sidebar_label: Summarize
 split: page
 ---
 

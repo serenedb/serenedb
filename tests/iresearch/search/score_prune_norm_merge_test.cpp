@@ -31,6 +31,7 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>

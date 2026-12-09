@@ -1,5 +1,6 @@
 ---
 title: Benchmarks
+description: SereneDB benchmark results, from the Search Benchmark Game against Lucene and Tantivy to SearchBench's 92 search and analytics queries over 100M and 1B OpenTelemetry logs.
 sidebar_position: 10
 split: page
 ---

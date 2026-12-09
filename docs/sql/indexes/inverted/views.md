@@ -1,5 +1,6 @@
 ---
-title: Indexing Views
+title: Inverted Index over Views
+sidebar_label: Indexing Views
 sidebar_position: 10
 split: headings
 ---

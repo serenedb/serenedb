@@ -140,6 +140,17 @@ Value Wide(const LogicalType& type, uint64_t g) {
   }
 }
 
+Value AcrossLowWord(const LogicalType& type, uint64_t g) {
+  const auto step = g % 64;
+  if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
+    return Value::HUGEINT(duckdb::hugeint_t{static_cast<int64_t>(step) - 32});
+  }
+  return Value::UHUGEINT(
+    step < 32
+      ? duckdb::uhugeint_t{0, std::numeric_limits<uint64_t>::max() - 31 + step}
+      : duckdb::uhugeint_t{1, step - 32});
+}
+
 class ColCodecPathsTest : public TestBase {
  protected:
   duckdb::DatabaseInstance& Db() { return *_db.instance; }
@@ -643,6 +654,10 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
     Check({name("wide"), type, COMPRESSION_BITPACKING, Periodic,
            [&](uint64_t g) { return Wide(type, g); }, /*stored=*/false});
     const auto size = duckdb::GetTypeIdSize(type.InternalType());
+    if (size == sizeof(duckdb::hugeint_t)) {
+      Check({name("offsets across the low word"), type, COMPRESSION_BITPACKING,
+             Periodic, [&](uint64_t g) { return AcrossLowWord(type, g); }});
+    }
     if (size <= sizeof(int64_t)) {
       Check({name("near the maximum"), type, COMPRESSION_BITPACKING, Periodic,
              [&](uint64_t g) { return NearMaximum(type, Mix(g) % 28); }});

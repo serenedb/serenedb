@@ -136,7 +136,7 @@ x,21.0
 
 <SqlLogicTest id="sql/statements/copy/index/value_error" />
 
-The context of this error is `COPY readings, line 2, column sensor: "x"`, which `psql` prints after `CONTEXT:`. A row with more or fewer values than the table has columns fails with `extra data after last expected column` or `missing data for column`, and its context quotes the whole line. In the `binary` format the context counts rows instead of lines, and names the column without the value. When the data has several bad rows, the error is reported for the first of them, also when several threads parse the data.
+The context of this error is `COPY readings, line 2, column sensor: "x"`, which `psql` prints after `CONTEXT:`. A row with more or fewer values than the table has columns fails with `extra data after last expected column` or `missing data for column`, and its context quotes the whole line. In the `binary` format the context counts rows instead of lines, and names the column without the value; a row that doesn't frame (a wrong field count, an invalid field size, a row cut short) is named without a column. When the data has several bad rows, the error is reported for the first of them, also when several threads parse the data.
 
 In the `text` and `csv` formats, `ON_ERROR ignore` skips each row that has a value that does not convert, and loads the other rows:
 

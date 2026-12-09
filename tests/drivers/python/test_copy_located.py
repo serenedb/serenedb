@@ -268,6 +268,64 @@ def test_binary_first_failure_in_file_order_wins(conn: psycopg.Connection,
         f"COPY {table}, line {batch_rows - 299}, column a")
 
 
+def _binary_row(i: int) -> bytes:
+    return (b"\x00\x02\x00\x00\x00\x04" + i.to_bytes(4, "big") +
+            b"\x00\x00\x00\x01x")
+
+
+@pytest.mark.parametrize("rows, message, line", [
+    pytest.param(
+        [_binary_row(i) for i in range(8)] +
+        [b"\x00\x03" + _binary_row(8)[2:], _binary_row(9)],
+        "row field count is 3, expected 2", 9, id="field_count"),
+    pytest.param(
+        [_binary_row(i) for i in range(8)] +
+        [b"\x00\x02\xff\xff\xff\xfe", _binary_row(9)],
+        "invalid field size", 9, id="field_size"),
+    pytest.param(
+        [_binary_row(i) for i in range(9)] + [_binary_row(9)[:-3]],
+        "unexpected EOF in COPY data", 10, id="truncated"),
+])
+def test_binary_framing_errors_name_the_line(
+        conn: psycopg.Connection, table: str, shared_path: Path,
+        rows: list[bytes], message: str, line: int) -> None:
+    _create(conn, table, "a INT, b TEXT")
+    header = b"PGCOPY\n\xff\r\n\x00" + b"\x00" * 8
+    trailer = b"" if message.startswith("unexpected EOF") else b"\xff\xff"
+    data = header + b"".join(rows) + trailer
+    path = shared_path / "framing.bin"
+    path.write_bytes(data)
+    error = _copy_error(conn,
+                        f'COPY public."{table}" FROM STDIN (FORMAT binary)',
+                        data)
+    assert error.diag.message_primary == message
+    assert error.diag.context == f"COPY {table}, line {line}"
+    with pytest.raises(psycopg.Error) as info, conn.cursor() as cur:
+        cur.execute(f"COPY public.\"{table}\" FROM '{path}' (FORMAT binary)")
+    assert info.value.diag.message_primary == message
+    assert info.value.diag.context == f"COPY {table}, line {line}"
+    with pytest.raises(psycopg.Error) as info, conn.cursor() as cur:
+        cur.execute(f"SELECT count(*) FROM read_binary('{path}', "
+                    "columns := {'a': 'INT', 'b': 'TEXT'})")
+    assert info.value.diag.message_primary == message
+    assert info.value.diag.context == f"read_binary '{path}', line {line}"
+
+
+def test_binary_framing_error_in_a_later_file_range(
+        conn: psycopg.Connection, table: str, shared_path: Path) -> None:
+    _create(conn, table, "a INT, b TEXT")
+    header = b"PGCOPY\n\xff\r\n\x00" + b"\x00" * 8
+    good = _binary_row(1)
+    rows = (20 << 20) // len(good)
+    path = shared_path / "late_framing.bin"
+    path.write_bytes(header + good * rows + b"\x00\x02\xff\xff\xff\xfe" +
+                     good + b"\xff\xff")
+    with pytest.raises(psycopg.Error) as info, conn.cursor() as cur:
+        cur.execute(f"COPY public.\"{table}\" FROM '{path}' (FORMAT binary)")
+    assert info.value.diag.message_primary == "invalid field size"
+    assert info.value.diag.context == f"COPY {table}, line {rows + 1}"
+
+
 def test_errors_in_a_later_file_range(conn: psycopg.Connection, table: str,
                                       shared_path: Path) -> None:
     _create(conn, table, "a INT, b TEXT")

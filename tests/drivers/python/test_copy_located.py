@@ -419,8 +419,15 @@ def test_header_match_names_line_one(conn: psycopg.Connection,
     assert error.diag.context == f'COPY {table}, line 1: "a,c"'
 
 
+@pytest.mark.parametrize("at, corrupt, message, column", [
+    pytest.param(18, b"\xff", "invalid byte sequence for encoding \"UTF8\": 0xff",
+                 ", column body", id="decode"),
+    pytest.param(14, b"\xff\xff\xff\xfe", "invalid field size", "",
+                 id="framing"),
+])
 def test_read_binary_index_lookup_names_the_byte_offset(
-        conn: psycopg.Connection, table: str, shared_path: Path) -> None:
+        conn: psycopg.Connection, table: str, shared_path: Path, at: int,
+        corrupt: bytes, message: str, column: str) -> None:
     header = b"PGCOPY\n\xff\r\n\x00" + b"\x00" * 8
     rows = [b"\x00\x02\x00\x00\x00\x08" + i.to_bytes(8, "big") +
             b"\x00\x00\x00\x0bpudge row %d" % i for i in range(10)]
@@ -439,16 +446,20 @@ def test_read_binary_index_lookup_names_the_byte_offset(
                         "{'id': 'BIGINT', 'body': 'TEXT'})")
             cur.execute(f'CREATE INDEX "{table}_idx" ON public."{table}" '
                         f'USING inverted (id, body "{table}_en")')
-            body = offset + 2 + 12 + 4
-            path.write_bytes(data[:body] + b"\xff" + data[body + 1:])
+            start = offset + at
+            path.write_bytes(data[:start] + corrupt +
+                             data[start + len(corrupt):])
             with pytest.raises(psycopg.Error) as scan:
                 cur.execute(f'SELECT max(body) FROM public."{table}"')
-            assert scan.value.diag.context == f"{source}, line 9, column body"
+            assert scan.value.diag.message_primary == message
+            if column:
+                assert scan.value.diag.context == f"{source}, line 9{column}"
             with pytest.raises(psycopg.Error) as lookup:
                 cur.execute(f'SELECT max(body) FROM public."{table}_idx" '
                             "WHERE body @@ ts_phrase('pudge') AND id >= 5")
+            assert lookup.value.diag.message_primary == message
             assert lookup.value.diag.context == (
-                f"{source}, byte offset {offset}, column body")
+                f"{source}, byte offset {offset}{column}")
         finally:
             cur.execute(f'DROP VIEW IF EXISTS public."{table}" CASCADE')
             cur.execute(f'DROP TEXT SEARCH DICTIONARY "{table}_en"')

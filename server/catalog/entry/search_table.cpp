@@ -69,7 +69,7 @@
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -562,7 +562,7 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
     const auto& sub = segments[segment];
     std::optional<irs::ReadContext> read;
     if (segment_info) {
-      read.emplace(sub.Base().Columns());
+      read.emplace(sub.Base().Reader());
     }
     for (const auto* column : sub.Columns()) {
       const auto column_id = locate(column->Id());
@@ -971,14 +971,19 @@ std::vector<duckdb::LogicalIndex> WithGeneratedDependents(
   return result;
 }
 
-bool ReferencesColumn(const duckdb::ParsedExpression& expression,
+bool ReferencesColumn(const duckdb::TableCatalogEntry& table,
+                      const duckdb::ParsedExpression& expression,
                       const duckdb::Identifier& column,
                       const duckdb::IdentifierEquality& same_name) {
   bool references = false;
   duckdb::ParsedExpressionIterator::VisitExpression<
     duckdb::ColumnRefExpression>(
     expression, [&](const duckdb::ColumnRefExpression& reference) {
-      references = references || same_name(reference.GetColumnName(), column);
+      references =
+        references ||
+        same_name(
+          reference.ColumnNames()[catalog::ColumnPart(table, reference)],
+          column);
     });
   return references;
 }
@@ -990,7 +995,7 @@ void ForEachIndexOn(
   const duckdb::IdentifierEquality same_name{
     table.GetColumns().IsCaseSensitive()};
   const auto uses_column = [&](const auto& expression) {
-    return ReferencesColumn(*expression, column.Name(), same_name);
+    return ReferencesColumn(table, *expression, column.Name(), same_name);
   };
   table.ParentSchema(context).Scan(
     context, duckdb::CatalogType::INDEX_ENTRY,
@@ -1792,7 +1797,7 @@ void SearchTableEntry::VerifyExistingRows(
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);
-  rows.Version().OpenColumns();
+  rows.Version().Open();
   for (const auto& segment : rows.Version().Segments()) {
     connector::ScanLiveRows(
       context, segment, 0, segment.Docs(), projections, filter_states,

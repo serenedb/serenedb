@@ -67,35 +67,7 @@ struct TokenStage {
 
 template<typename Impl>
 struct TypedTokenStage : TokenStage {
-  bool ProcessTokens(TokenBatch& batch, BatchCtx& ctx) final {
-    auto& impl = static_cast<Impl&>(*this);
-    uint64_t* const valid = ctx.valid;
-    duckdb::ArenaAllocator& arena = ctx.arena;
-    SDB_ASSERT(valid);
-    return DispatchFill(
-      impl, TokenLayout::Terms, ctx.traits,
-      [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
-        bool all_kept = true;
-        for (uint32_t base = 0, n = batch.count; base < n; base += 64) {
-          const auto end = std::min<uint32_t>(n, base + 64);
-          uint64_t word = valid[base >> 6];
-          uint64_t marks = 0;
-          for (uint32_t i = base; i < end; ++i) {
-            if (((word >> (i & 63)) & 1) == 0) {
-              continue;
-            }
-            StageSink sink{&batch.terms[i], &arena};
-            impl.template DoFill<layout_tag(), tags()...>(batch.terms[i], sink);
-            marks |= static_cast<uint64_t>(!sink.Emitted()) << (i & 63);
-          }
-          if (marks != 0) {
-            valid[base >> 6] = word & ~marks;
-            all_kept = false;
-          }
-        }
-        return all_kept;
-      });
-  }
+  bool ProcessTokens(TokenBatch& batch, BatchCtx& ctx) final;
 
  private:
   class StageSink final {

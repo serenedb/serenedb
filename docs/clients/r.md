@@ -1,10 +1,11 @@
 ---
-title: R
+title: R with RPostgres
+sidebar_label: R
 sidebar_position: 7
 split: page
 ---
 
-# R
+# R with RPostgres
 
 SereneDB works with [RPostgres](https://rpostgres.r-dbi.org/), an R interface to PostgreSQL using the DBI specification.
 

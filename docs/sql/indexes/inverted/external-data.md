@@ -1,5 +1,6 @@
 ---
-title: Indexing External Data
+title: Inverted Index over External Data
+sidebar_label: Indexing External Data
 sidebar_position: 11
 split: headings
 ---

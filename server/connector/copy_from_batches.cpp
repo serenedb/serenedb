@@ -351,7 +351,7 @@ class BinaryRanges {
     const auto begin = intake.claim.begin;
     const auto& bytes = *window.bytes;
     const std::string_view view{bytes.data, window.read_to - bytes.offset};
-    auto at = begin - bytes.offset;
+    size_t at = begin - bytes.offset;
     const auto stop = pg::WalkBinaryRows(view, at, view.size());
     if (const auto end = bytes.offset + at; end > begin) {
       intake.Cut(end);
@@ -417,7 +417,7 @@ class BinaryRanges {
 
   void Ensure(duckdb::RowWindow& window, size_t keep, size_t to) {
     const auto size = _ranges->Size();
-    while (window.read_to < std::min(to, size)) {
+    while (window.read_to < std::min<duckdb::idx_t>(to, size)) {
       const auto before = window.read_to;
       window.Read(keep, std::max<duckdb::idx_t>(duckdb::RowWindow::PIECE,
                                                 to - window.read_to));
@@ -442,7 +442,7 @@ class BinaryRanges {
     }
     const auto limit = _ranges->RangeEnd(range);
     Ensure(window, window.bytes ? window.bytes->offset : from.offset,
-           std::max(from.offset, limit) + kProbeBytes);
+           std::max<duckdb::idx_t>(from.offset, limit) + kProbeBytes);
     bool stopped = false;
     stop = Walk(window, from.offset, limit, &error, &stopped);
     return {from.offset, stopped ? kNoPos : stop, true};
@@ -463,7 +463,7 @@ class BinaryRanges {
     while (pos < limit) {
       const auto& bytes = *window.bytes;
       const std::string_view view{bytes.data, window.read_to - bytes.offset};
-      auto at = pos - bytes.offset;
+      size_t at = pos - bytes.offset;
       const auto stop = pg::WalkBinaryRows(view, at, limit - bytes.offset);
       pos = bytes.offset + at;
       if (pos >= limit) {

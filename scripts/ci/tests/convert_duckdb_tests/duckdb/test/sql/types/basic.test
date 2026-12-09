@@ -1,0 +1,99 @@
+# name: test/sql/types/basic.test
+# description: Values, errors and the records with a direct equivalent
+# group: [types]
+
+require parquet
+
+require vector_size 512
+
+require noforcestorage
+
+set seed 0.5
+
+statement ok
+PRAGMA enable_verification
+
+statement ok
+SET threads=4
+
+statement ok
+CREATE TEMPORARY TABLE t AS SELECT * FROM (VALUES (1, 'a'), (2, NULL), (3, '')) v(i, s)
+
+query IT
+SELECT i, s FROM t ORDER BY i
+----
+1	a
+2	NULL
+3	(empty)
+
+query II rowsort
+SELECT i, i * 2 FROM t
+----
+1
+2
+2
+4
+3
+6
+
+query I
+INSERT INTO t VALUES (4, 'd')
+----
+1
+
+statement error
+SELECT * FROM nonexistent
+----
+Catalog Error: Table with name nonexistent does not exist
+
+statement error
+SELECT 1 +
+----
+<REGEX>:Parser Error.*syntax error.*
+
+statement error
+SELECT 'a' + 1
+----
+Binder Error
+
+statement error
+SELECT error('a (b) [c]')
+----
+a (b) [c]
+
+query I
+SELECT count(*) FROM duckdb_tables() WHERE table_name = 't'
+----
+1
+
+query T
+SELECT [1, 2, NULL]::INTEGER[]
+----
+[1, 2, NULL]
+
+query T
+SELECT {'a': 1, 'b': 'x y'}
+----
+{'a': 1, 'b': x y}
+
+query T
+SELECT 'a\b'
+----
+a\b
+
+query I
+SELECT * FROM range(10)
+----
+10 values hashing to 0123456789abcdef0123456789abcdef
+
+skipif duckdb
+query I
+SELECT 'not run by DuckDB'
+----
+1
+
+onlyif duckdb
+query I
+SELECT 1
+----
+1

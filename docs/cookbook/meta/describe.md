@@ -4,7 +4,8 @@ redirect_from:
     - /docs/guides/meta/describe
     - /docs/preview/guides/meta/describe
     - /docs/stable/guides/meta/describe
-title: Describe
+title: Describing Tables and Queries
+sidebar_label: Describe
 split: page
 ---
 

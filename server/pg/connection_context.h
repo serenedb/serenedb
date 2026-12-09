@@ -85,8 +85,7 @@ struct LoginCheck {
 
 LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname);
 
-std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
-  const LoginCheck& login, std::string_view dbname);
+void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname);
 
 }  // namespace sdb::pg
 namespace sdb::network {
@@ -246,7 +245,7 @@ class ConnectionContext final : public duckdb::ClientContext {
     return _progress;
   }
   void ReportIdle();
-  absl::Mutex& SettingWritesMutex() noexcept { return _setting_writes; }
+  void ReportRefusedQuery(std::string_view query);
 
   std::atomic<int> copy_stdin_open_count = 0;
 
@@ -320,7 +319,6 @@ class ConnectionContext final : public duckdb::ClientContext {
   irs::containers::NodeHashMap<std::string, TxnVariable> _variables;
   catalog::SessionSlot& _slot;
   absl::Mutex _transaction_mutex;
-  absl::Mutex _setting_writes;
   std::shared_ptr<catalog::SessionTransaction> _transaction;
   duckdb::transaction_t _transaction_owner = duckdb::MAX_TRANSACTION_ID;
   utils::DrainGate::Pass _commit_pass;

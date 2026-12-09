@@ -41,7 +41,7 @@ declare -A SUITE_OF_DIR=(
 	[openssl-cmake]="httpfs azure iceberg postgres_scanner"
 )
 
-iresearch=false other_tp=false re2=false croaring=false pg=false everything=false
+iresearch=false other_tp=false re2=false croaring=false pg=false duck="" everything=false
 declare -A suite_hit=()
 
 while IFS= read -r f; do
@@ -69,12 +69,21 @@ while IFS= read -r f; do
 		;;
 	esac
 	case "$f" in
+	third_party/sqllogictest-rs | third_party/sqllogictest-rs/*)
+		duck=all
+		;;
+	esac
+	case "$f" in
 	iresearch/* | tests/iresearch/* | resources/tests/iresearch/*)
 		iresearch=true
 		continue
 		;;
 	tests/sqllogic/pg/* | tests/sqllogic/any/pg/*)
 		pg=true
+		continue
+		;;
+	tests/sqllogic/duck/* | tests/sqllogic/any/duck/*)
+		[[ "$duck" == all ]] || duck=changed
 		continue
 		;;
 	tests/duckdb/interop/*)
@@ -131,7 +140,7 @@ if [[ "$other_tp" == true ]]; then
 	iresearch=true
 fi
 if [[ "$everything" == true ]]; then
-	iresearch=true re2=true croaring=true pg=true
+	iresearch=true re2=true croaring=true pg=true duck=all
 	for s in $ALL_SUITES; do suite_hit[$s]=1; done
 fi
 
@@ -151,4 +160,5 @@ emit duckdb_suites "$duckdb_suites"
 emit re2 "$re2"
 emit croaring "$croaring"
 emit pg "$pg"
+emit duck "$duck"
 emit everything "$everything"

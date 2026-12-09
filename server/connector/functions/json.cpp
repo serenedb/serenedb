@@ -27,6 +27,7 @@
 #include <array>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/json_document.hpp>
+#include <duckdb/common/json_parser_buffers.hpp>
 #include <duckdb/common/json_raw_reader.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -69,12 +70,16 @@ namespace ondemand = simdjson::ondemand;
 using duckdb::JSONPathOutput;
 
 simdjson::error_code TokenOf(ondemand::value& value, std::string_view& token) {
-  token = value.raw_json_token();
+  token = duckdb::TrimJSONToken(value.raw_json_token());
   return simdjson::SUCCESS;
 }
 
 simdjson::error_code TokenOf(ondemand::document& doc, std::string_view& token) {
-  return doc.raw_json_token().get(token);
+  if (const auto error = doc.raw_json_token().get(token)) {
+    return error;
+  }
+  token = duckdb::TrimJSONToken(token);
+  return simdjson::SUCCESS;
 }
 
 template<typename T>

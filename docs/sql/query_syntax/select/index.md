@@ -1,5 +1,6 @@
 ---
-title: SELECT
+title: SELECT Clause
+sidebar_label: SELECT
 sidebar_position: 1
 split: headings
 ---

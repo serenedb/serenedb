@@ -1,0 +1,225 @@
+# VACUUM (FLUSH_TABLE), (PACK_TABLE) and (COMPACT_INDEX) return only once
+# their changes are visible: a statement after them reads the new segments even
+# while an older commit of another session has not been published yet.
+
+control substitution on
+
+statement ok
+CREATE TABLE vfv (pk INTEGER PRIMARY KEY, emb FLOAT[3]) WITH (compaction_interval = 0)
+
+statement ok
+CREATE INDEX vfv_sq8 ON vfv USING inverted(pk, emb ivf (metric = 'l2', quant = 'sq8'))
+
+statement ok
+INSERT INTO vfv VALUES
+  (1, [3, 4, 0]::FLOAT[3]),
+  (2, [6, 8, 0]::FLOAT[3]),
+  (3, [0, 0, 12]::FLOAT[3]),
+  (4, [9, 12, 0]::FLOAT[3])
+
+# Rows in memory are read with their exact distances: pk 3 lies on the radius.
+query
+SELECT count(*) AS n FROM vfv_sq8 WHERE emb <-> [0, 0, 0]::FLOAT[3] <= 12
+----
+n
+3
+
+statement ok
+CREATE TABLE vfv_other (a INTEGER)
+
+statement ok
+SET sdb_faults = 'pause_commit_before_publish'
+
+connection writer
+statement async ok
+INSERT INTO vfv_other VALUES (1)
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_before_publish:parked'
+
+connection flusher
+statement async ok
+VACUUM (FLUSH_TABLE) vfv
+
+# The write-out is committed after the parked INSERT, so it cannot be visible
+# before that INSERT is: VACUUM is still running a second later.
+sleep 1s
+
+connection default
+query retry 40 backoff 250ms
+SELECT state FROM pg_stat_activity WHERE query LIKE 'VACUUM (FLUSH_TABLE) vfv%'
+----
+state
+active
+
+connection default
+statement ok
+SET sdb_faults = 'pause_commit_before_publish:release'
+
+wait
+
+# In the flushed segment the quantized distance of pk 3 rounds above the radius.
+connection flusher
+query
+SELECT count(*) AS n FROM vfv_sq8 WHERE emb <-> [0, 0, 0]::FLOAT[3] <= 12
+----
+n
+2
+
+query
+SELECT count(*) AS n FROM vfv_other
+----
+n
+1
+
+statement ok
+RESET sdb_faults
+
+# A segment of a temporary table written when memory was short stays in cache
+# blocks until VACUUM (PACK_TABLE) lays it out.
+connection packer
+statement ok
+SET sdb_faults = 'Segment::CompactOutOfMemory'
+
+connection packer
+statement ok
+CREATE TEMPORARY TABLE vfv_packed (pk INTEGER PRIMARY KEY, note TEXT) WITH (compaction_interval = 0)
+
+connection packer
+statement ok
+INSERT INTO vfv_packed SELECT i, 'note ' || i FROM range(10) t(i)
+
+connection packer
+statement ok
+VACUUM (FLUSH_TABLE) vfv_packed
+
+connection packer
+statement ok
+RESET sdb_faults
+
+connection default
+statement ok
+SET sdb_faults = 'pause_commit_before_publish'
+
+connection writer
+statement async ok
+INSERT INTO vfv_other VALUES (2)
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_before_publish:parked'
+
+connection packer
+statement async ok
+VACUUM (PACK_TABLE) vfv_packed
+
+sleep 1s
+
+connection default
+query retry 40 backoff 250ms
+SELECT state FROM pg_stat_activity WHERE query LIKE 'VACUUM (PACK_TABLE) vfv_packed%'
+----
+state
+active
+
+connection default
+statement ok
+SET sdb_faults = 'pause_commit_before_publish:release'
+
+wait
+
+connection packer
+query
+SELECT count(*) AS n, sum(pk) AS pks FROM vfv_packed
+----
+n	pks
+10	45
+
+connection default
+statement ok
+RESET sdb_faults
+
+# An index on a view keeps segments of its own: one from its build and one
+# from a delta reindex, which VACUUM (COMPACT_INDEX) merges.
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(0, 10) t(i)) TO '${__TEST_DIR__}/vfv_1.parquet' (FORMAT parquet)
+
+statement ok
+CREATE VIEW vfv_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vfv_*.parquet')
+
+statement ok
+CREATE INDEX vfv_idx ON vfv_v USING inverted(id, body) WITH (reindex_interval = 0, compaction_interval = 0)
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(10, 20) t(i)) TO '${__TEST_DIR__}/vfv_2.parquet' (FORMAT parquet)
+
+query
+SELECT action FROM sdb_reindex('vfv_idx')
+----
+action
+delta
+
+query
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'vfv_idx')
+  AND metric = 'num_segments'
+----
+segments
+2
+
+statement ok
+SET sdb_faults = 'pause_commit_before_publish'
+
+connection writer
+statement async ok
+INSERT INTO vfv_other VALUES (3)
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_before_publish:parked'
+
+connection compactor
+statement async ok
+VACUUM (COMPACT_INDEX) vfv_idx
+
+sleep 1s
+
+connection default
+query retry 40 backoff 250ms
+SELECT state FROM pg_stat_activity WHERE query LIKE 'VACUUM (COMPACT_INDEX) vfv_idx%'
+----
+state
+active
+
+connection default
+statement ok
+SET sdb_faults = 'pause_commit_before_publish:release'
+
+wait
+
+connection compactor
+query
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'vfv_idx')
+  AND metric = 'num_segments'
+----
+segments
+1
+
+connection compactor
+query
+SELECT count(*) AS n, sum(id) AS ids FROM vfv_idx
+----
+n	ids
+20	190
+
+connection default
+query
+SELECT count(*) AS n FROM vfv_other
+----
+n
+3
+
+statement ok
+RESET sdb_faults

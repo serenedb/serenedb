@@ -96,7 +96,8 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
         row.table, *row.As<duckdb::CheckConstraint>().expression));
     }),
     Col<"conbin">([](const ConstraintRow& row) {
-      return ExpressionText(*row.As<duckdb::CheckConstraint>().expression);
+      return ExpressionText(row.table,
+                            *row.As<duckdb::CheckConstraint>().expression);
     }));
 
   static constexpr auto kNotNull = Shape<kSql, const ConstraintRow>(

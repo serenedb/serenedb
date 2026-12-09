@@ -44,7 +44,7 @@
 #include "catalog/cluster.h"
 #include "network/credentials.h"
 #include "network/listen_protocol.h"
-#include "network/pg/hba.h"
+#include "network/pg/login.h"
 #include "network/tls_context.h"
 
 ABSL_FLAG(
@@ -166,9 +166,8 @@ void Server::SetupAuth() {
   _credentials = std::make_unique<CatalogCredentialProvider>();
   SDB_DEBUG(GENERAL, "network auth using per-role catalog passwords");
 
-  if (auto text = network::pg::hba::LoadPersistedHba(); !text.empty()) {
-    duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance())
-      .SetOptionByName("hba", duckdb::Value{std::move(text)});
+  for (const auto& error : network::pg::ReloadAuthConfig()) {
+    SDB_ERROR(GENERAL, error, " -- keeping default");
   }
 }
 

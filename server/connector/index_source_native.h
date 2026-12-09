@@ -77,7 +77,7 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                  duckdb::TableCatalogEntry& table,
                  std::span<const duckdb::idx_t> projected_columns,
                  std::span<const duckdb::LogicalType> projected_types,
-                 std::span<const ColumnId> bind_column_ids, bool by_id);
+                 std::span<const ColumnId> bind_column_ids);
   void BindFiles(duckdb::ClientContext& context,
                  const search::FileManifest* file_manifest,
                  std::span<const duckdb::idx_t> projected_columns,

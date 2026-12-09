@@ -581,25 +581,6 @@ struct CatalogErrorMaxSchemasSetting {
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
-struct CheckpointOnDetachSetting {
-	using RETURN_TYPE = CheckpointOnDetach;
-	static constexpr const char *Name = "checkpoint_on_detach";
-	static constexpr const char *Description =
-	    "Override checkpoint behavior when detaching a database. ENABLED requests a checkpoint, but the checkpoint "
-	    "does not occur if another connection still references the database. DISABLED never checkpoints, DEFAULT "
-	    "defers to the global checkpoint_on_shutdown setting.";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "DEFAULT";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::LOCAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
 struct CheckpointThresholdSetting {
 	using RETURN_TYPE = string;
 	static constexpr const char *Name = "checkpoint_threshold";
@@ -688,22 +669,6 @@ struct CustomUserAgentSetting {
 	                                           "own traffic in the requests the database makes.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static void SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &parameter);
-	static void ResetGlobal(DatabaseInstance *db, DBConfig &config);
-	static Value GetSetting(const ClientContext &context);
-};
-
-struct DebugAbortOnWalFailureSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "debug_abort_on_wal_failure";
-	static constexpr const char *Description =
-	    "Whether or not to abort if a serialization exception is thrown during WAL playback.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = true;
 	static constexpr bool IsDeprecated = false;
 	static constexpr bool NoResetAll = false;
 	static constexpr bool Rebind = false;
@@ -1243,8 +1208,7 @@ struct DebugWindowModeSetting {
 struct DefaultBlockSizeSetting {
 	using RETURN_TYPE = idx_t;
 	static constexpr const char *Name = "default_block_size";
-	static constexpr const char *Description = "The default block size for new duckdb database files. New means that "
-	                                           "the file is being created and does not yet exist.";
+	static constexpr const char *Description = "The block size of new tables in databases created without BLOCK_SIZE.";
 	static constexpr const char *InputType = "UBIGINT";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -3110,22 +3074,6 @@ struct TempDirectorySetting {
 	static Value GetSetting(const ClientContext &context);
 };
 
-struct TempFileEncryptionSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "temp_file_encryption";
-	static constexpr const char *Description = "Encrypt all temporary files, if the database is encrypted.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
 struct ThreadsSetting {
 	using RETURN_TYPE = int64_t;
 	static constexpr const char *Name = "threads";
@@ -3227,22 +3175,6 @@ struct VariantMinimumShreddingSizeSetting {
 	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
 	static constexpr const char *DefaultValue = "30000";
 	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct WalAutocheckpointEntriesSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "wal_autocheckpoint_entries";
-	static constexpr const char *Description =
-	    "Trigger automatic checkpoint when WAL entry count reaches or exceeds N (0 = disabled).";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "0";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 

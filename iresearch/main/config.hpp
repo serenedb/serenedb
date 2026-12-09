@@ -65,7 +65,6 @@ class CompressionInfo;
 class EncryptionUtil;
 class HTTPTransportManager;
 class HTTPUtil;
-class DatabaseFilePathManager;
 class ExtensionCallbackManager;
 class TypeManager;
 class AttachedDatabase;
@@ -103,8 +102,6 @@ struct DBConfigOptions {
 	string database_type;
 	//! Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE)
 	AccessMode access_mode = AccessMode::AUTOMATIC;
-	//! ATTACH-style options applied to the main database, e.g. IO_MODE. Same keys ATTACH accepts
-	unordered_map<string, Value> main_database_options;
 	//! Checkpoint when WAL reaches this size (default: 16MiB)
 	idx_t checkpoint_wal_size = 1 << 24;
 	//! Whether extensions should be loaded on start-up
@@ -129,13 +126,8 @@ struct DBConfigOptions {
 	bool use_temporary_directory = true;
 	//! Directory to store temporary structures that do not fit in memory
 	string temporary_directory;
-	//! Whether or not to invoke filesystem trim on free blocks after checkpoint. This will reclaim
-	//! space for sparse files, on platforms that support it.
-	bool trim_free_blocks = false;
-	//! Force checkpoint when CHECKPOINT is called or on shutdown, even if no changes have been made
+	//! Force checkpoint when CHECKPOINT is called, even if no changes have been made
 	bool force_checkpoint = false;
-	//! Run a checkpoint on successful shutdown and delete the WAL, to leave only a single database file behind
-	bool checkpoint_on_shutdown = true;
 	//! Serialize the metadata on checkpoint with compatibility for a given DuckDB version.
 	StorageCompatibility storage_compatibility = StorageCompatibility::DuckDBDefault();
 	//! Initialize the database with the standard set of DuckDB functions
@@ -174,10 +166,6 @@ struct DBConfigOptions {
 	string custom_user_agent;
 	//! HTTP proxy host (defaults to the HTTP_PROXY environment variable when unset)
 	string http_proxy;
-	//! The default block header size for new duckdb database files.
-	idx_t default_block_header_size = DEFAULT_BLOCK_HEADER_STORAGE_SIZE;
-	//!  Whether or not to abort if a serialization exception is thrown during WAL playback (when reading truncated WAL)
-	bool abort_on_wal_failure = false;
 	//! Paths that are explicitly allowed, even if enable_external_access is false
 	unordered_set<string> allowed_paths;
 	//! Directories that are explicitly allowed, even if enable_external_access is false
@@ -234,8 +222,6 @@ public:
 	shared_ptr<EncryptionUtil> encryption_util;
 	//! Reference to the database cache entry (if any)
 	shared_ptr<DatabaseCacheEntry> db_cache_entry;
-	//! Reference to the database file path manager
-	shared_ptr<DatabaseFilePathManager> path_manager;
 	create_internal_catalog_t create_internal_catalog;
 	create_client_context_t create_client_context = nullptr;
 	create_secret_storage_t create_secret_storage = nullptr;

@@ -6,7 +6,7 @@ DETACH IF EXISTS aort_${__DATABASE__};
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/aort_kept.db' AS aort_${__DATABASE__};
+ATTACH ':memory:' AS aort_${__DATABASE__};
 
 
 statement ok
@@ -18,7 +18,7 @@ BEGIN;
 
 
 statement ok
-ATTACH OR REPLACE '${__TEST_DIR__}/aort_new.db' AS aort_${__DATABASE__};
+ATTACH OR REPLACE '' AS aort_${__DATABASE__};
 
 
 query
@@ -44,7 +44,7 @@ BEGIN;
 
 
 statement ok
-ATTACH OR REPLACE '${__TEST_DIR__}/aort_new.db' AS aort_${__DATABASE__};
+ATTACH OR REPLACE '' AS aort_${__DATABASE__};
 
 
 statement ok
@@ -59,26 +59,11 @@ kept
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/aort_kept.db' AS aort_kept_${__DATABASE__};
-
-
-query
-SELECT a FROM aort_kept_${__DATABASE__}.main.kept;
-----
-a
-1
-
-
-statement ok
-DETACH aort_kept_${__DATABASE__};
-
-
-statement ok
 DETACH aort_${__DATABASE__};
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/aort_held_kept.db' AS aort_held_${__DATABASE__};
+ATTACH ':memory:' AS aort_held_${__DATABASE__};
 
 
 connection a
@@ -88,7 +73,7 @@ BEGIN;
 
 connection a
 statement ok
-ATTACH OR REPLACE '${__TEST_DIR__}/aort_held_new.db' AS aort_held_${__DATABASE__};
+ATTACH OR REPLACE '' AS aort_held_${__DATABASE__};
 
 
 connection b
@@ -111,7 +96,7 @@ ROLLBACK;
 
 connection a
 statement ok
-ATTACH OR REPLACE '${__TEST_DIR__}/aort_held_new.db' AS aort_held_${__DATABASE__};
+ATTACH OR REPLACE '' AS aort_held_${__DATABASE__};
 
 
 connection b

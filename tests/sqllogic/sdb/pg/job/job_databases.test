@@ -20,10 +20,6 @@ statement ok
 DROP ROLE IF EXISTS jt_arelav;
 
 
-system ok
-rm -f $__TEST_DIR__/jt_ext.duckdb*
-
-
 statement ok
 CREATE ROLE jt_arelav;
 
@@ -49,7 +45,7 @@ DROP JOB jt_deadinside;
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/jt_ext.duckdb' AS jt_ext;
+ATTACH ':memory:' AS jt_ext;
 
 
 statement error

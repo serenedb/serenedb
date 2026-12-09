@@ -136,9 +136,6 @@ public:
 
 protected:
 	//! The optional client context in which we use the partial block manager.
-	//! The SingleFileCheckpointWriter contains a partial block manager, and the destructor of
-	//! AttachedDatabase invokes CreateCheckpoint with that checkpoint writer.
-	//! Thus, we're using the optional client context instead of a reference.
 	optional_ptr<ClientContext> context;
 	BlockManager &block_manager;
 	PartialBlockType partial_block_type;

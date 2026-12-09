@@ -202,14 +202,6 @@ string DuckCatalog::GetDBPath() {
 	return db.GetStorageManager().GetDBPath();
 }
 
-bool DuckCatalog::IsEncrypted() const {
-	return IsSystemCatalog() ? false : db.GetStorageManager().IsEncrypted();
-}
-
-string DuckCatalog::GetEncryptionCipher() const {
-	return IsSystemCatalog() ? string() : EncryptionTypes::CipherToString(db.GetStorageManager().GetCipher());
-}
-
 void DuckCatalog::Verify() {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
@@ -223,25 +215,6 @@ optional_idx DuckCatalog::GetCatalogVersion(ClientContext &context) {
 	auto transaction = GetCatalogTransaction(context);
 	D_ASSERT(transaction.transaction);
 	return transaction_manager.GetCatalogVersion(*transaction.transaction);
-}
-
-//===--------------------------------------------------------------------===//
-// Encryption
-//===--------------------------------------------------------------------===//
-void DuckCatalog::SetEncryptionKeyId(const string &key_id) {
-	encryption_key_id = key_id;
-}
-
-string &DuckCatalog::GetEncryptionKeyId() {
-	return encryption_key_id;
-}
-
-void DuckCatalog::SetIsEncrypted() {
-	is_encrypted = true;
-}
-
-bool DuckCatalog::GetIsEncrypted() {
-	return is_encrypted;
 }
 
 } // namespace duckdb

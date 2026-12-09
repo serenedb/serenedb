@@ -60,7 +60,6 @@ ch_pool_max_lifetime_millis	0	Maximum number of milliseconds a connection can be
 ch_pool_wait_timeout_millis	30000	Maximum number of milliseconds to wait when acquiring a connection from a pool where all available connections are already taken
 ch_statement_timeout_millis	NULL	Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)
 check_function_bodies	on	Not used. Added for PostgreSQL compatibility only.
-checkpoint_on_detach	DEFAULT	Override checkpoint behavior when detaching a database. ENABLED requests a checkpoint, but the checkpoint does not occur if another connection still references the database. DISABLED never checkpoints, DEFAULT defers to the global checkpoint_on_shutdown setting.
 checkpoint_threshold	16.0 MiB	The WAL size threshold at which to automatically trigger a checkpoint, e.g. 1GB.
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
@@ -78,7 +77,7 @@ custom_user_agent	(empty)	HTTP request metadata that can be set by callers/wrapp
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
 debug_checkpoint_scan_sleep_ms	0	DEBUG SETTING: time to sleep after a checkpoint has written a table's row groups, before it installs them
-default_block_size	262144	The default block size for new duckdb database files. New means that the file is being created and does not yet exist.
+default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
@@ -330,7 +329,6 @@ streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query res
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
 table_function_identifier_conversion	DISABLE_IMPLICIT_STRING	Configures the use of deprecated implicit conversion of unbound identifiers to strings in table function arguments.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
-temp_file_encryption	off	Encrypt all temporary files, if the database is encrypted.
 threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
 TimeZone	Etc/UTC	Sets the time zone for displaying and interpreting time stamps.
 tracked_metrics	[*]	A list of metric glob patterns to enable for collection, e.g. ['query.*', 'optimizer.*'].
@@ -341,7 +339,6 @@ unsafe_enable_version_guessing	off	Enable globbing the filesystem (if possible) 
 validate_external_file_cache	VALIDATE_ALL	The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only validates remote cache entries. NO_VALIDATION disables cache validation.
 variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.
 wal_autocheckpoint	16.0 MiB	The WAL size threshold at which to automatically trigger a checkpoint, e.g. 1GB.
-wal_autocheckpoint_entries	0	Trigger automatic checkpoint when WAL entry count reaches or exceeds N (0 = disabled).
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
@@ -419,7 +416,6 @@ ch_pool_max_lifetime_millis	0	Maximum number of milliseconds a connection can be
 ch_pool_wait_timeout_millis	30000	Maximum number of milliseconds to wait when acquiring a connection from a pool where all available connections are already taken
 ch_statement_timeout_millis	NULL	Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)
 check_function_bodies	on	Not used. Added for PostgreSQL compatibility only.
-checkpoint_on_detach	DEFAULT	Override checkpoint behavior when detaching a database. ENABLED requests a checkpoint, but the checkpoint does not occur if another connection still references the database. DISABLED never checkpoints, DEFAULT defers to the global checkpoint_on_shutdown setting.
 checkpoint_threshold	16.0 MiB	The WAL size threshold at which to automatically trigger a checkpoint, e.g. 1GB.
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
@@ -437,7 +433,7 @@ custom_user_agent	(empty)	HTTP request metadata that can be set by callers/wrapp
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
 debug_checkpoint_scan_sleep_ms	0	DEBUG SETTING: time to sleep after a checkpoint has written a table's row groups, before it installs them
-default_block_size	262144	The default block size for new duckdb database files. New means that the file is being created and does not yet exist.
+default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
@@ -689,7 +685,6 @@ streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query res
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
 table_function_identifier_conversion	DISABLE_IMPLICIT_STRING	Configures the use of deprecated implicit conversion of unbound identifiers to strings in table function arguments.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
-temp_file_encryption	off	Encrypt all temporary files, if the database is encrypted.
 threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
 TimeZone	Etc/UTC	Sets the time zone for displaying and interpreting time stamps.
 tracked_metrics	[*]	A list of metric glob patterns to enable for collection, e.g. ['query.*', 'optimizer.*'].
@@ -700,7 +695,6 @@ unsafe_enable_version_guessing	off	Enable globbing the filesystem (if possible) 
 validate_external_file_cache	VALIDATE_ALL	The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only validates remote cache entries. NO_VALIDATION disables cache validation.
 variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.
 wal_autocheckpoint	16.0 MiB	The WAL size threshold at which to automatically trigger a checkpoint, e.g. 1GB.
-wal_autocheckpoint_entries	0	Trigger automatic checkpoint when WAL entry count reaches or exceeds N (0 = disabled).
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.

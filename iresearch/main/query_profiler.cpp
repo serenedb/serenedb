@@ -288,12 +288,6 @@ void QueryProfiler::TrackTotalMemoryAllocated(const idx_t amount) {
 	query_metrics.UpdateTotalMemoryAllocated(amount);
 }
 
-void QueryProfiler::AddToMetricCounter(std::string_view key, const idx_t amount) {
-	if (IsEnabled()) {
-		query_metrics.UpdateMetricCounter(key, amount);
-	}
-}
-
 void QueryProfiler::SetMetric(std::string_view key, Value new_value) {
 	if (!IsEnabled()) {
 		return;

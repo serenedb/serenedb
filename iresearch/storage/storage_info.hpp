@@ -19,8 +19,6 @@
 
 namespace duckdb {
 
-struct FileHandle;
-class MemoryMappedFile;
 class QueryContext;
 
 //! The standard row group size
@@ -34,17 +32,11 @@ class QueryContext;
 #define DEFAULT_BLOCK_ALLOC_SIZE 262144ULL
 //! The default block header size.
 #define DEFAULT_BLOCK_HEADER_STORAGE_SIZE 8ULL
-//! The default block header size for encrypted blocks.
-#define DEFAULT_ENCRYPTION_BLOCK_HEADER_SIZE 40ULL
 //! The configurable block allocation size.
 
 // Configurable block allocation size
 #ifndef DUCKDB_BLOCK_HEADER_STORAGE_SIZE
 #define DUCKDB_BLOCK_HEADER_STORAGE_SIZE DEFAULT_BLOCK_HEADER_STORAGE_SIZE
-#endif
-
-#ifndef DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE
-#define DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE 32ULL
 #endif
 
 using block_id_t = int64_t;
@@ -146,136 +138,21 @@ idx_t GetSerializationVersionDeprecated(const char *version_string);
 StorageVersion GetStorageVersion(const char *version_string);
 vector<string> GetStorageCandidates();
 
-//! The MainHeader is the first header in the storage file.
-//! It is written only once for a database file.
+//! The MainHeader is the first header of a DuckDB database file.
 class MainHeader {
 public:
-	static constexpr idx_t MAX_VERSION_SIZE = 32;
 	static constexpr idx_t MAGIC_BYTE_SIZE = 4;
 	static constexpr idx_t MAGIC_BYTE_OFFSET = Storage::DEFAULT_BLOCK_HEADER_SIZE;
-	static constexpr idx_t FLAG_COUNT = 4;
-
-	//! Indicates whether database is encrypted or not.
-	static constexpr uint64_t ENCRYPTED_DATABASE_FLAG = 1;
-	//! The encryption key length.
-	static constexpr uint64_t DEFAULT_ENCRYPTION_KEY_LENGTH = 32;
 	//! The magic bytes in front of the file should be "DUCK".
-	static const char MAGIC_BYTES[];
-	//! The canary should be "DUCKKEY".
-	static const char CANARY[];
+	static constexpr char MAGIC_BYTES[] = "DUCK";
 
-	//! The main header storage version is now deprecated
-	static constexpr StorageVersion DEPRECATED_VERSION_NUMBER = StorageVersion::DEPRECATED;
-
-	StorageVersion version_number;
-	//! The set of flags used by the database.
-	uint64_t flags[FLAG_COUNT];
-	//! Encryption version
-	uint8_t encryption_version;
-
-	//! The length of the unique database identifier.
-	static constexpr idx_t DB_IDENTIFIER_LEN = 16;
-	//! Optional metadata for encryption, if encryption flag is set.
-	static constexpr idx_t ENCRYPTION_METADATA_LEN = 8;
 	//! The canary is a known plaintext for detecting wrong keys early.
 	static constexpr idx_t CANARY_BYTE_SIZE = 8;
 	//! Nonce, IV (nonce + counter) and tag length
 	static constexpr uint64_t AES_NONCE_LEN = 12;
-	static constexpr uint64_t AES_COUNTER_BYTES = 4;
 	static constexpr uint64_t AES_NONCE_LEN_DEPRECATED = 16;
 	static constexpr uint64_t AES_IV_LEN = 16;
 	static constexpr uint64_t AES_TAG_LEN = 16;
-
-	static void CheckMagicBytes(QueryContext context, FileHandle &handle);
-	static void CheckMagicBytes(MemoryMappedFile &handle);
-
-	string LibraryGitDesc() {
-		return string(char_ptr_cast(library_git_desc), MAX_VERSION_SIZE);
-	}
-	string LibraryGitHash() {
-		return string(char_ptr_cast(library_git_hash), MAX_VERSION_SIZE);
-	}
-
-	bool IsEncrypted() const {
-		return flags[0] & MainHeader::ENCRYPTED_DATABASE_FLAG;
-	}
-	void SetEncrypted() {
-		flags[0] |= MainHeader::ENCRYPTED_DATABASE_FLAG;
-	}
-	void SetEncryptionVersion(uint8_t version) {
-		encryption_version = version;
-	}
-
-	void SetEncryptionMetadata(data_ptr_t source) {
-		memset(encryption_metadata, 0, ENCRYPTION_METADATA_LEN);
-		memcpy(encryption_metadata, source, ENCRYPTION_METADATA_LEN);
-	}
-
-	uint8_t GetEncryptionCipher() const {
-		return encryption_metadata[2];
-	}
-
-	uint8_t GetEncryptionVersion() const {
-		return encryption_metadata[3];
-	}
-
-	void SetDBIdentifier(data_ptr_t source) {
-		memset(db_identifier, 0, DB_IDENTIFIER_LEN);
-		memcpy(db_identifier, source, DB_IDENTIFIER_LEN);
-	}
-
-	void SetEncryptedCanary(data_ptr_t source) {
-		memset(encrypted_canary, 0, CANARY_BYTE_SIZE);
-		memcpy(encrypted_canary, source, CANARY_BYTE_SIZE);
-	}
-
-	void SetCanaryIV(data_ptr_t source) {
-		memset(canary_iv, 0, AES_NONCE_LEN);
-		memcpy(canary_iv, source, AES_NONCE_LEN);
-	}
-
-	void SetCanaryTag(data_ptr_t source) {
-		memset(canary_tag, 0, AES_TAG_LEN);
-		memcpy(canary_tag, source, AES_TAG_LEN);
-	}
-
-	data_ptr_t GetDBIdentifier() {
-		return db_identifier;
-	}
-
-	data_ptr_t GetIV() {
-		return canary_iv;
-	}
-
-	data_ptr_t GetTag() {
-		return canary_tag;
-	}
-
-	static bool CompareDBIdentifiers(const data_ptr_t db_identifier_1, const data_ptr_t db_identifier_2) {
-		for (idx_t i = 0; i < DB_IDENTIFIER_LEN; i++) {
-			if (db_identifier_1[i] != db_identifier_2[i]) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	data_ptr_t GetEncryptedCanary() {
-		return encrypted_canary;
-	}
-
-	void Write(WriteStream &ser);
-	static MainHeader Read(ReadStream &source);
-
-private:
-	data_t library_git_desc[MAX_VERSION_SIZE] = {};
-	data_t library_git_hash[MAX_VERSION_SIZE] = {};
-	data_t encryption_metadata[ENCRYPTION_METADATA_LEN] = {};
-	//! The unique database identifier and optional encryption salt.
-	data_t db_identifier[DB_IDENTIFIER_LEN] = {};
-	data_t encrypted_canary[CANARY_BYTE_SIZE] = {};
-	data_t canary_iv[AES_NONCE_LEN] = {};
-	data_t canary_tag[AES_TAG_LEN] = {};
 };
 
 //! The DatabaseHeader contains information about the current state of the database. Every storage file has two
@@ -298,11 +175,6 @@ struct DatabaseHeader {
 	idx_t vector_size = 0;
 	//! The storage compatibility version
 	StorageVersion storage_compatibility = StorageVersion::INVALID;
-
-	void Write(WriteStream &ser);
-	static DatabaseHeader Read(const MainHeader &header, ReadStream &source);
-	static void SetStorageVersionInDatabaseHeader(DatabaseHeader &header, StorageVersion main_version,
-	                                              idx_t read_version);
 };
 
 //! Detect mismatching constant values when compiling

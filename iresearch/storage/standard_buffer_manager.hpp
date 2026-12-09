@@ -123,7 +123,6 @@ public:
 	DUCKDB_API void ReserveMemory(idx_t size) final;
 	DUCKDB_API void FreeReservedMemory(idx_t size) final;
 	bool HasTemporaryDirectory() const final;
-	bool HasFilesInTemporaryDirectory() const final;
 
 protected:
 	//! Helper
@@ -193,8 +192,6 @@ protected:
 	//! Synchronously executes every run in the plan through BatchRead
 	void ExecutePrefetch(QueryContext context, vector<PrefetchRun> &plan);
 	void BatchRead(QueryContext context, PrefetchRun &run);
-
-	bool EncryptTemporaryFiles();
 
 protected:
 	// These are stored here because temp_directory creation is lazy

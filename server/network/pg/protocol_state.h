@@ -167,10 +167,8 @@ class Statement {
   }
 
   // Drop the plan a re-plan is about to replace, unless a portal is still
-  // driving it. A plan can pin process-wide resources that its replacement
-  // re-acquires -- a view over read_duckdb keeps its source file attached for
-  // the life of the plan -- and duckdb's attach path waits on the first
-  // attachment rather than sharing it.
+  // driving it: a plan can pin process-wide resources that its replacement
+  // re-acquires.
   void ReleaseUnusedPlan() {
     DropResolution();
     if (_prepared.use_count() == 1) {

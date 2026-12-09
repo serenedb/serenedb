@@ -123,15 +123,14 @@ void ForeignServerCatalogEntry::Attach(
     if (type == "iceberg") {
       auto warehouse = info.options.extract("warehouse");
       info.path = warehouse ? warehouse.mapped().ToString() : "";
-    } else if (type == "duckdb" || type == "serenedb") {
+    } else if (type == "serenedb") {
       auto path = info.options.extract("path");
       if (!path) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
                         ERR_MSG("option \"path\" is required for ", _fdw_name));
       }
       info.path = path.mapped().ToString();
-      access_mode = type == "serenedb" ? duckdb::AccessMode::READ_ONLY
-                                       : duckdb::AccessMode::AUTOMATIC;
+      access_mode = duckdb::AccessMode::READ_ONLY;
     }
     if (restricted) {
       for (const auto& [key, value] : storage->user_forced_options) {

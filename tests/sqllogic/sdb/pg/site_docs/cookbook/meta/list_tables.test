@@ -74,7 +74,7 @@ statement ok
 CREATE TABLE db61.s1.schema_tbl (v VARCHAR);
 
 # DOCS_TEST_RAW
-#| ATTACH 'db.duckdb';
+#| ATTACH ':memory:' AS db;
 #|
 #| CREATE TABLE db.main_tbl (u VARCHAR);
 #|

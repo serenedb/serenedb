@@ -110,5 +110,3 @@ The same holds between concurrent transactions: when one transaction drops an ob
 `DROP TABLE`, `DROP INDEX` and `DROP DATABASE` remove the files of the dropped objects once the dropping transaction commits and no running query reads them; while a [backup](../../../operations/backup.md) runs, the files it uses stay until `pg_backup_stop`. `PRAGMA database_size` reports, for each database, the size of its tables and indexes in `database_size`:
 
 <SqlLogicTest id="sql/statements/drop/index/example_013" />
-
-In an attached DuckDB database file, `DROP TABLE` marks the table's blocks as free without shrinking the file, and `PRAGMA database_size` counts them in `free_blocks`. To reclaim that space, use the `CHECKPOINT` statement or create a fresh copy with the [`COPY FROM DATABASE` statement](../copy/index.md#copy-from-database--to).

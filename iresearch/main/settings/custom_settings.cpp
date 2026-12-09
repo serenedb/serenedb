@@ -1191,32 +1191,9 @@ void HomeDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 
 void ForceMbedtlsUnsafeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	config.options.force_mbedtls = input.GetValue<bool>();
-
-	// db is null when the option is set on a DBConfig before the database is opened (e.g. duckdb_set_config),
-	// in which case nothing is attached yet
-	if (!config.options.force_mbedtls && db) {
-		// check if there are attached databases encrypted that are not read only
-		bool encrypted_db_attached = false;
-		for (auto &database : db->GetDatabaseManager().GetDatabases()) {
-			if (database->HasStorageManager() && database->GetStorageManager().IsEncrypted() &&
-			    !database->IsReadOnly()) {
-				encrypted_db_attached = true;
-				break;
-			};
-		};
-
-		if (encrypted_db_attached) {
-			// autoload httpfs if any attached db uses encryption
-			if (!ExtensionHelper::TryAutoLoadExtension(*db, "httpfs")) {
-				throw InvalidConfigurationException("Failed to autoload HTTPFS. Cannot disable MbedTLS, HTTPFS "
-				                                    "extension is required to write encrypted databases.");
-			};
-		}
-	}
 }
 
 void ForceMbedtlsUnsafeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	// If encryption is initialized, httpfs will be attempted to autoload again
 	SetGlobal(db, config, false);
 }
 
@@ -1749,20 +1726,6 @@ void TempDirectorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 Value TempDirectorySetting::GetSetting(const ClientContext &context) {
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
 	return Value(buffer_manager.GetTemporaryDirectory());
-}
-
-//===----------------------------------------------------------------------===//
-// Temporary File Encryption
-//===----------------------------------------------------------------------===//
-void TempFileEncryptionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (!info.db) {
-		return;
-	}
-	auto &buffer_manager = BufferManager::GetBufferManager(*info.db);
-	if (buffer_manager.HasFilesInTemporaryDirectory()) {
-		throw PermissionException("Existing temporary files found: Modifying the temp_file_encryption setting "
-		                          "while there are existing temporary files is disabled.");
-	}
 }
 
 //===----------------------------------------------------------------------===//

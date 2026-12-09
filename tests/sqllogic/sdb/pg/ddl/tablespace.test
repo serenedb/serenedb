@@ -140,7 +140,7 @@ db error: ERROR: an index on a table is stored with the table and cannot be plac
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/duck.duckdb' AS duck_${__DATABASE__};
+ATTACH ':memory:' AS duck_${__DATABASE__};
 
 
 statement error

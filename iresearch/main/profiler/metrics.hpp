@@ -161,20 +161,6 @@ struct MetricIOTotalWriteTime {
 };
 
 // Storage metrics
-struct MetricStorageAttachLoadStorageLatency {
-	using METRIC_TYPE = double;
-	static constexpr const char *Name = "storage.attach_load_storage_latency";
-	static constexpr const char *Description = "Time spent loading from storage";
-	static constexpr const char *Unit = "seconds";
-	static constexpr const char *TypeStr = "double";
-};
-struct MetricStorageAttachReplayWALLatency {
-	using METRIC_TYPE = double;
-	static constexpr const char *Name = "storage.attach_replay_wal_latency";
-	static constexpr const char *Description = "Time spent replaying the WAL file";
-	static constexpr const char *Unit = "seconds";
-	static constexpr const char *TypeStr = "double";
-};
 struct MetricStorageCheckpointLatency {
 	using METRIC_TYPE = double;
 	static constexpr const char *Name = "storage.checkpoint_latency";
@@ -195,20 +181,6 @@ struct MetricStorageTotalVacuumTime {
 	static constexpr const char *Description = "Total time spent running vacuum tasks during checkpointing";
 	static constexpr const char *Unit = "seconds";
 	static constexpr const char *TypeStr = "double";
-};
-struct MetricStorageWaitingToAttachLatency {
-	using METRIC_TYPE = double;
-	static constexpr const char *Name = "storage.waiting_to_attach_latency";
-	static constexpr const char *Description = "Time spent waiting to ATTACH a file";
-	static constexpr const char *Unit = "seconds";
-	static constexpr const char *TypeStr = "double";
-};
-struct MetricStorageWALReplayEntryCount {
-	using METRIC_TYPE = uint64_t;
-	static constexpr const char *Name = "storage.wal_replay_entry_count";
-	static constexpr const char *Description = "The total number of entries to replay in the WAL";
-	static constexpr const char *Unit = "rows";
-	static constexpr const char *TypeStr = "uint64";
 };
 struct MetricStorageWriteToWALLatency {
 	using METRIC_TYPE = double;

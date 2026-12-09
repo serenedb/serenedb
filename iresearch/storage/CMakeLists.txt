@@ -18,7 +18,6 @@ add_library_unity(
   block_allocator.cpp
   block_copy_store.cpp
   shared_object_cache.cpp
-  database_handle.cpp
   data_pointer.cpp
   data_table.cpp
   index_entry.cpp
@@ -33,11 +32,9 @@ add_library_unity(
   open_file_storage_extension.cpp
   optimistic_data_writer.cpp
   partial_block_manager.cpp
-  single_file_block_manager.cpp
   storage_index.cpp
   storage_info.cpp
-  storage_lock.cpp
-  wal_replay.cpp)
+  storage_lock.cpp)
 target_compile_options(duckdb_storage PRIVATE -Wno-thread-safety-analysis)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_storage>

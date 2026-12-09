@@ -6,7 +6,7 @@ control substitution on
 # DOES survive restart.
 
 statement ok
-ATTACH '${__TEST_DIR__}/db121.duckdb' AS db121;
+ATTACH ':memory:' AS db121;
 
 
 query

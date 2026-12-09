@@ -74,6 +74,7 @@ def fixture_image_tag(name):
 def services_for_test(path):
     name = os.path.basename(path)
     stem, ext = os.path.splitext(name)
+    stem = re.sub(r"(\.\d+)?\.gen$", "", stem)
     found = []
     for suffix, services in SUFFIX_SERVICES.items():
         if stem.endswith(suffix):

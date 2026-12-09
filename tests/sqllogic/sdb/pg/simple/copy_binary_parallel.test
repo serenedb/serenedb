@@ -495,7 +495,7 @@ COPY (SELECT * FROM cbp_src ORDER BY id) TO '${__TEST_DIR__}/cbp_sorted.bin' (FO
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/cbp_ordered.duckdb' AS cbp_ordered_db;
+ATTACH ':memory:' AS cbp_ordered_db;
 
 
 statement ok

@@ -12,12 +12,9 @@
 #include "iresearch/common/checksum.hpp"
 #include "iresearch/common/thread.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/encryption_functions.hpp"
-#include "iresearch/common/encryption_key_manager.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/storage/single_file_block_manager.hpp"
 #include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/storage/table/column_data.hpp"
 #include "iresearch/storage/table/data_table_info.hpp"
@@ -28,14 +25,12 @@
 namespace duckdb {
 
 constexpr uint64_t WAL_VERSION_NUMBER = 2;
-constexpr uint64_t WAL_ENCRYPTED_VERSION_NUMBER = 3;
 
 WriteAheadLog::WriteAheadLog(StorageManager &storage_manager, const string &wal_path, idx_t wal_size,
                              WALInitState init_state, optional_idx checkpoint_iteration)
     : storage_manager(storage_manager), wal_path(wal_path), init_state(init_state),
       checkpoint_iteration(checkpoint_iteration) {
 	storage_manager.SetWALSize(wal_size);
-	storage_manager.ResetWALEntriesCount();
 }
 
 WriteAheadLog::~WriteAheadLog() {
@@ -112,15 +107,6 @@ public:
 			stream = wal.Initialize();
 		}
 
-		// if the config.encrypt WAL is true
-		// and if the attached database is encrypted
-		// then encrypt WAL before flushing
-		auto &catalog = wal.GetDatabase().GetCatalog().Cast<DuckCatalog>();
-
-		if (catalog.GetIsEncrypted()) {
-			return FlushEncrypted();
-		}
-
 		auto data = memory_stream.GetData();
 		auto size = memory_stream.GetPosition();
 		// compute the checksum over the entry
@@ -130,62 +116,6 @@ public:
 		stream->Write<uint64_t>(checksum);
 		// write data to the underlying stream
 		stream->WriteData(memory_stream.GetData(), memory_stream.GetPosition());
-		// rewind the buffer
-		memory_stream.Rewind();
-	}
-
-	void FlushEncrypted() {
-		auto &catalog = wal.GetDatabase().GetCatalog().Cast<DuckCatalog>();
-		auto encryption_key_id = catalog.GetEncryptionKeyId();
-
-		auto data = memory_stream.GetData();
-		auto size = memory_stream.GetPosition();
-
-		// compute the checksum over the entry
-		auto checksum = Checksum(data, size);
-
-		auto &db = wal.GetDatabase();
-		auto &keys = EncryptionKeyManager::Get(db.GetDatabase());
-		auto metadata = make_uniq<EncryptionStateMetadata>(db.GetStorageManager().GetCipher(),
-		                                                   MainHeader::DEFAULT_ENCRYPTION_KEY_LENGTH,
-		                                                   EncryptionTypes::EncryptionVersion::V0_1);
-		auto encryption_state =
-		    db.GetDatabase().GetEncryptionUtil(db.IsReadOnly())->CreateEncryptionState(std::move(metadata));
-
-		// temp buffer
-		const idx_t ciphertext_size = size + sizeof(uint64_t);
-		std::unique_ptr<uint8_t[]> temp_buf(new uint8_t[ciphertext_size]);
-
-		EncryptionNonce nonce(db.GetStorageManager().GetCipher(), db.GetStorageManager().GetEncryptionVersion());
-		EncryptionTag tag;
-
-		// generate nonce
-		encryption_state->GenerateRandomData(nonce.data(), nonce.size());
-
-		stream->Write<uint64_t>(size);
-		stream->WriteData(nonce.data(), nonce.size());
-
-		//! store the checksum in the temp buffer
-		memcpy(temp_buf.get(), &checksum, sizeof(checksum));
-		//! checksum + entry in the temp buf
-		memcpy(temp_buf.get() + sizeof(checksum), memory_stream.GetData(), memory_stream.GetPosition());
-
-		//! encrypt the temp buf
-		encryption_state->InitializeEncryption(nonce, keys.GetKey(encryption_key_id));
-		encryption_state->Process(temp_buf.get(), ciphertext_size, temp_buf.get(), ciphertext_size);
-
-		//! calculate the tag (for GCM)
-		encryption_state->Finalize(temp_buf.get(), ciphertext_size, tag.data(), tag.size());
-
-		// write data to the underlying stream
-		stream->WriteData(temp_buf.get(), ciphertext_size);
-
-		// Write the tag to the stream
-		if (encryption_state->GetCipher() == EncryptionTypes::CipherType::GCM) {
-			D_ASSERT(!tag.IsAllZeros());
-			stream->WriteData(tag.data(), tag.size());
-		}
-
 		// rewind the buffer
 		memory_stream.Rewind();
 	}
@@ -216,7 +146,6 @@ public:
 	void End() {
 		serializer.End();
 		checksum_writer.Flush();
-		checksum_writer.GetWAL().IncrementWALEntriesCount();
 	}
 
 	template <class T>
@@ -251,38 +180,13 @@ void WriteAheadLog::WriteHeader() {
 		return;
 	}
 
-	// Write the header containing
-	// - the version marker,
-	// - the header_id of the matching database file, and
-	// - the checkpoint iteration of the matching database file.
+	// Write the header containing the version marker.
 	// Note that we explicitly do not checksum the header, as it contains the version entry.
 
 	BinarySerializer serializer(*writer);
 	serializer.Begin();
 	serializer.WriteProperty(100, "wal_type", WALType::WAL_VERSION);
-
-	auto &database = GetDatabase();
-	auto &catalog = database.GetCatalog().Cast<DuckCatalog>();
-	auto encryption_version_number =
-	    catalog.GetIsEncrypted() ? idx_t(WAL_ENCRYPTED_VERSION_NUMBER) : idx_t(WAL_VERSION_NUMBER);
-	serializer.WriteProperty(101, "version", encryption_version_number);
-
-	auto &single_file_block_manager = database.GetStorageManager().GetBlockManager().Cast<SingleFileBlockManager>();
-	auto file_version_number = single_file_block_manager.GetVersionNumber();
-	// double check
-	if (StorageManager::TargetAtLeastVersion(StorageVersion::V1_3_0, file_version_number)) {
-		auto db_identifier = single_file_block_manager.GetDBIdentifier();
-		serializer.WriteList(102, "db_identifier", MainHeader::DB_IDENTIFIER_LEN,
-		                     [&](Serializer::List &list, idx_t i) { list.WriteElement(db_identifier[i]); });
-		idx_t current_checkpoint_iteration;
-		if (checkpoint_iteration.IsValid()) {
-			current_checkpoint_iteration = checkpoint_iteration.GetIndex();
-		} else {
-			current_checkpoint_iteration = single_file_block_manager.GetCheckpointIteration();
-		}
-		serializer.WriteProperty(103, "checkpoint_iteration", current_checkpoint_iteration);
-	}
-
+	serializer.WriteProperty(101, "version", idx_t(WAL_VERSION_NUMBER));
 	serializer.End();
 }
 
@@ -641,10 +545,6 @@ void WriteAheadLog::SyncUpTo(idx_t offset) {
 			error.Throw();
 		}
 	}
-}
-
-void WriteAheadLog::IncrementWALEntriesCount() {
-	storage_manager.IncrementWALEntriesCount();
 }
 
 } // namespace duckdb

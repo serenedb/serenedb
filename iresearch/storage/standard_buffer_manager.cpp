@@ -14,7 +14,6 @@
 #include "iresearch/storage/in_memory_block_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
 #include "iresearch/storage/block_allocator.hpp"
-#include "iresearch/common/encryption_functions.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
 #include "iresearch/storage/metadata/metadata_manager.hpp"
@@ -207,8 +206,7 @@ shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(idx_t bloc
 	                                           destroy_buffer_upon, GetAllocSize(block_size));
 	auto &memory = result->GetMemory();
 	memory.SetOwner(result);
-	// a copy outlives its block only unencrypted: the key of temporary files is the database's own
-	if (memory.KeepsCopy() && !EncryptTemporaryFiles() && CopiesAllowed()) {
+	if (memory.KeepsCopy() && CopiesAllowed()) {
 		if (copy_name.IsSet()) {
 			memory.SetCopyName(copy_name);
 			auto copies = FindCopies();
@@ -654,10 +652,6 @@ void StandardBufferManager::RequireTemporaryDirectory() {
 	}
 }
 
-bool StandardBufferManager::EncryptTemporaryFiles() {
-	return Settings::Get<TempFileEncryptionSetting>(db);
-}
-
 void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id,
                                                  FileBuffer &buffer) {
 	// WriteTemporaryBuffer assumes that we never write a buffer below DEFAULT_BLOCK_ALLOC_SIZE.
@@ -679,9 +673,6 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	auto path = GetTemporaryPath(block_id);
 
 	idx_t header_size = sizeof(idx_t) * 2;
-	if (EncryptTemporaryFiles()) {
-		header_size += DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE;
-	}
 
 	// Create the file and write the size followed by the buffer contents.
 	auto &fs = FileSystem::GetFileSystem(db);
@@ -695,18 +686,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 		auto user_size = buffer.Size();
 		handle->Write(context, &user_size, sizeof(idx_t), 0);
 		handle->Write(context, &block_header_size, sizeof(idx_t), sizeof(idx_t));
-
-		idx_t offset = sizeof(idx_t) * 2;
-
-		if (EncryptTemporaryFiles()) {
-			uint8_t encryption_metadata[DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE];
-			EncryptionEngine::EncryptTemporaryBuffer(db, buffer.InternalBuffer(), buffer.AllocSize(),
-			                                         encryption_metadata);
-			handle->Write(context, encryption_metadata, DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE, offset);
-			offset += DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE;
-		}
-
-		buffer.Write(context, *handle, offset);
+		buffer.Write(context, *handle, header_size);
 	} catch (...) {
 		// roll back the accounting and remove the partially written file
 		if (size_on_disk_increased) {
@@ -735,8 +715,7 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 	const auto copy_limit = CopyLimit();
 	const auto unnamed = copy_bytes.load(std::memory_order_relaxed);
 	if (copy_name.IsSet()) {
-		if (EncryptTemporaryFiles() ||
-		    !copies.TryWrite(context, copy_name, buffer, copy_limit - MinValue(copy_limit, unnamed))) {
+		if (!copies.TryWrite(context, copy_name, buffer, copy_limit - MinValue(copy_limit, unnamed))) {
 			return false;
 		}
 		temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
@@ -799,13 +778,10 @@ unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryContext c
 	handle->Read(context, &block_header_size, sizeof(idx_t), sizeof(idx_t));
 
 	idx_t offset = sizeof(idx_t) * 2;
-	if (EncryptTemporaryFiles()) {
-		offset += DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE;
-	}
 
 	// block_size and block_header_size are read off disk: validate them against the physical file before
 	// using them to size an allocation or to offset into the buffer. WriteTemporaryBuffer lays out the file
-	// as [size][header_size][optional nonce/tag][payload], where the payload is GetAllocSize(header + size).
+	// as [size][header_size][payload], where the payload is GetAllocSize(header + size).
 	auto file_size = handle->GetFileSize();
 	if (block_header_size > file_size || block_size > file_size) {
 		throw IOException(
@@ -820,21 +796,7 @@ unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryContext c
 	// Allocate a buffer of the file's size and read the data into that buffer.
 	auto buffer = ConstructManagedBuffer(block_size, block_header_size, std::move(reusable_buffer),
 	                                     block.GetMemory().GetBufferType());
-
-	if (EncryptTemporaryFiles()) {
-		// encrypted: the nonce/tag sit between the two size words and the payload (which starts at offset)
-		//! Read nonce and tag from file.
-		uint8_t encryption_metadata[DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE];
-		handle->Read(context, encryption_metadata, DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE, sizeof(idx_t) * 2);
-
-		//! Read and decrypt the buffer.
-		buffer->Read(context, *handle, offset);
-		EncryptionEngine::DecryptTemporaryBuffer(GetDatabase(), buffer->InternalBuffer(), buffer->AllocSize(),
-		                                         encryption_metadata);
-	} else {
-		// unencrypted: read the data directly
-		buffer->Read(context, *handle, offset);
-	}
+	buffer->Read(context, *handle, offset);
 
 	handle.reset();
 	temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
@@ -892,24 +854,6 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 
 bool StandardBufferManager::HasTemporaryDirectory() const {
 	return !temporary_directory.path.empty();
-}
-
-bool StandardBufferManager::HasFilesInTemporaryDirectory() const {
-	if (temporary_directory.path.empty()) {
-		return false;
-	}
-
-	auto &fs = FileSystem::GetFileSystem(db);
-	bool found = false;
-	fs.ListFiles(temporary_directory.path, [&](const string &name, bool is_dir) {
-		if (is_dir) {
-			return;
-		}
-		if (StringUtil::EndsWith(name, ".block") || StringUtil::EndsWith(name, ".tmp")) {
-			found = true;
-		}
-	});
-	return found;
 }
 
 BlockManager &StandardBufferManager::GetTemporaryBlockManager() {

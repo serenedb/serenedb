@@ -1,6 +1,5 @@
 #include "iresearch/main/db_instance_cache.hpp"
 #include "iresearch/main/extension_helper.hpp"
-#include "iresearch/main/database_file_path_manager.hpp"
 
 namespace duckdb {
 
@@ -48,7 +47,6 @@ static string GetCacheKey(const string &database_p, const DBConfig &config) {
 }
 
 DBInstanceCache::DBInstanceCache() {
-	path_manager = make_shared_ptr<DatabaseFilePathManager>();
 }
 
 DBInstanceCache::~DBInstanceCache() {
@@ -122,7 +120,6 @@ shared_ptr<DuckDB> DBInstanceCache::CreateInstanceInternal(const string &databas
 		instance_path = IN_MEMORY_PATH;
 	}
 	shared_ptr<DuckDB> db_instance;
-	config.path_manager = path_manager;
 	if (cache_instance) {
 		string cache_key = GetCacheKey(database, config);
 		D_ASSERT(db_instances.find(cache_key) == db_instances.end());
@@ -150,7 +147,6 @@ shared_ptr<DuckDB> DBInstanceCache::CreateInstance(const string &database, DBCon
 }
 
 shared_ptr<DuckDB> DBInstanceCache::CreateEmptyInstance(DBConfig &config) {
-	config.path_manager = path_manager;
 	return DuckDB::CreateEmpty(&config);
 }
 

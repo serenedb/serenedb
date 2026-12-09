@@ -491,15 +491,7 @@ bool Catalog::SupportsPushdown(const SQLStatement &statement) {
 }
 
 string Catalog::GetConnectDisplay() {
-	auto &attached = GetAttached();
-	// Ephemeral catalogs (from `CONNECT '<uri>'`) carry a generated internal name; show the URI instead.
-	if (attached.IsEphemeral()) {
-		auto path = attached.StoredPath();
-		if (!path.empty()) {
-			return path;
-		}
-	}
-	return attached.GetName().GetIdentifierName();
+	return GetAttached().GetName().GetIdentifierName();
 }
 
 //===--------------------------------------------------------------------===//

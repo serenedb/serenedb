@@ -954,32 +954,6 @@ def test_mode_tabs(shell):
     result = test.run()
     result.check_stdout('fourty-two')
 
-def test_open(shell, tmp_path):
-    file_one = tmp_path / "file_one"
-    file_two = tmp_path / "file_two"
-    test = (
-        ShellTest(shell)
-        .statement(f".open {file_one.as_posix()}")
-        .statement("CREATE TABLE t1 (i INTEGER);")
-        .statement("INSERT INTO t1 VALUES (42);")
-        .statement(f".open {file_two.as_posix()}")
-        .statement("CREATE TABLE t2 (i INTEGER);")
-        .statement("INSERT INTO t2 VALUES (43);")
-        .statement(f".open {file_one.as_posix()}")
-        .statement("SELECT * FROM t1;")
-    )
-    result = test.run()
-    result.check_stdout('42')
-
-@pytest.mark.parametrize('generated_file', ["blablabla"], indirect=True)
-def test_open_non_database(shell, generated_file):
-    test = (
-        ShellTest(shell)
-        .add_argument(generated_file.as_posix())
-    )
-    result = test.run()
-    result.check_stderr('not a valid DuckDB database file')
-
 def test_enable_profiling(shell):
     test = (
         ShellTest(shell)
@@ -1342,15 +1316,6 @@ def test_prepared_statement(shell):
     result = test.run()
     result.check_stderr("Prepared statement parameters cannot be used directly")
 
-@pytest.mark.skip(reason='serenedb shell opens its argument as a serened database; DuckDB 2.0.1 attaches a CSV file as a database of its own')
-def test_shell_csv_file(shell):
-    test = (
-        ShellTest(shell, [f'{TEST_RESOURCES}/duckdb/data/csv/dates.csv'])
-        .statement('SELECT * FROM dates')
-    )
-    result = test.run()
-    result.check_stdout("2008-08-10")
-
 def test_tables_invalid_pattern_handling(shell):
     test = (
         ShellTest(shell)
@@ -1366,96 +1331,6 @@ def test_help_prints_to_stdout(shell):
     test = ShellTest(shell, ["--help"])
     result = test.run()
     result.check_stdout("OPTIONS")
-
-def test_open_with_sql(shell, random_filepath):
-    test = (
-        ShellTest(shell)
-        .env_var("MY_DB", str(random_filepath))
-        .statement(".open -sql \"select getenv('MY_DB');\"")
-        .statement("show databases;")
-    )
-    result = test.run()
-    result.check_stdout("random_import_file")
-    result.check_stderr(None)
-
-def test_open_with_multiple_sql_flags(shell, random_filepath):
-    test = (
-        ShellTest(shell)
-        .env_var("MY_DB", str(random_filepath))
-        .statement(".open -sql \"select getenv('MY_DB');\" -sql \"select 42;\"")
-    )
-    result = test.run()
-    result.check_stderr("Error: --sql provided multiple times")
-
-def test_open_with_sql_and_no_query(shell, random_filepath):
-    test = (
-        ShellTest(shell)
-        .env_var("MY_DB", str(random_filepath))
-        .statement(".open -sql")
-    )
-    result = test.run()
-    result.check_stderr("Error: missing SQL query after --sql")
-
-def test_open_with_sql_and_file(shell, random_filepath):
-    test = (
-        ShellTest(shell)
-        .env_var("MY_DB", str(random_filepath))
-        .statement(".open -sql \"select getenv('MY_DB');\" \"test.db\"")
-    )
-    result = test.run()
-    result.check_stderr("Error: cannot use both --sql and a FILE argument")
-
-def test_open_with_sql_and_multiple_columns(shell, random_filepath):
-    test = (
-        ShellTest(shell)
-        .env_var("MY_DB", str(random_filepath))
-        .statement(".open -sql \"select getenv('MY_DB'), 42;\"")
-    )
-    result = test.run()
-    result.check_stderr("Error: --sql query returned multiple columns, expected single value")
-
-def test_open_with_sql_and_multiple_rows(shell):
-    test = (
-        ShellTest(shell)
-        .statement(".open -sql \"select unnest(generate_series(1,2));\"")
-    )
-    result = test.run()
-    result.check_stderr("Error: --sql query returned multiple rows, expected single value")
-
-def test_open_with_sql_w_db_error(shell):
-    test = (
-        ShellTest(shell)
-        .statement(".open -sql \"select 'test'::int;\"")
-    )
-    result = test.run()
-    result.check_stderr("Error: failed to evaluate --sql query")
-
-def test_open_with_sql_and_no_return(shell):
-    test = (
-        ShellTest(shell)
-        .statement("create table a (i integer);")
-        .statement(".open -sql \"from a where 1=0;\"")
-    )
-    result = test.run()
-    result.check_stderr("Error")
-
-def test_open_with_sql_and_dml(shell):
-    test = (
-        ShellTest(shell)
-        .statement("create table test(i integer);")
-        .statement(".open -sql \"insert into test values (1);\"")
-    )
-    result = test.run()
-    result.check_stderr("Error")
-
-def test_open_with_sql_and_null_return(shell):
-    test = (
-        ShellTest(shell)
-        .statement(".open -sql \"select NULL;\"")
-    )
-    result = test.run()
-    result.check_stderr("Error: --sql query returned a null value")
-
 
 @pytest.mark.skip(reason="the version text is SereneDB's own")
 def test_about(shell):

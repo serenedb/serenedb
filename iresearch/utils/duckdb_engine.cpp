@@ -151,7 +151,7 @@ void DuckDBEngine::CloseUserDatabases() {
   for (const auto& db :
        duckdb::DatabaseManager::Get(*_instance).GetDatabases()) {
     if (!db->IsSystem()) {
-      db->Close(duckdb::DatabaseCloseAction::TRY_CHECKPOINT);
+      db->Close();
     }
   }
 }

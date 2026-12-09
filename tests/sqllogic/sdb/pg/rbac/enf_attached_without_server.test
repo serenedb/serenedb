@@ -9,7 +9,7 @@ CREATE ROLE eaw_reader LOGIN PASSWORD 'eaw_pw';
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/eaw_side.duckdb' AS eaw_side_${__DATABASE__};
+ATTACH ':memory:' AS eaw_side_${__DATABASE__};
 
 
 statement ok

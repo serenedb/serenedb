@@ -2,7 +2,6 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -27,12 +26,6 @@ DatabaseManager::DatabaseManager(DatabaseInstance &db)
       next_oid(FIRST_OID), next_system_oid(FIRST_SYSTEM_OID), current_query_number(1), current_transaction_id(0),
       remote_catalog_count(0) {
 	system = make_shared_ptr<AttachedDatabase>(db);
-	auto &config = DBConfig::GetConfig(db);
-	path_manager = config.path_manager;
-	if (!path_manager) {
-		// no shared path manager
-		path_manager = make_shared_ptr<DatabaseFilePathManager>();
-	}
 }
 
 DatabaseManager::~DatabaseManager() {
@@ -98,71 +91,12 @@ shared_ptr<AttachedDatabase> DatabaseManager::GetDatabaseInternal(const lock_gua
 	return entry->second;
 }
 
-bool RequiresTrackingAttaches(const string &path, const string &db_type) {
-	// we need to track attaches for file-based duckdb databases
-	if (!db_type.empty() && !StringUtil::CIEquals(db_type, "duckdb")) {
-		// not duckdb - don't track
-		return false;
-	}
-	if (path.empty() || path == IN_MEMORY_PATH) {
-		// in-memory - don't track
-		return false;
-	}
-	// file-based duckdb - track
-	return true;
-}
-
 bool DatabaseManager::IsReservedName(const Identifier &name) const {
 	if (system->GetCatalog().IsDuckCatalog()) {
 		return AttachedDatabase::NameIsReserved(name);
 	}
 	return name == TEMP_CATALOG;
 }
-
-// a re-attach hands back the database that already has the file open, so it has to keep the options it
-// was opened with
-static void VerifyReattachOptions(AttachedDatabase &database, const AttachInfo &info, const AttachOptions &options) {
-	if (DatabaseManager::Get(database).IsReservedName(info.name)) {
-		throw BinderException("Attached database name \"%s\" cannot be used because it is a reserved name",
-		                      info.name.GetIdentifierName());
-	}
-	if (options.vacuum_rebuild_indexes_threshold.IsValid()) {
-		auto previous_setting = database.GetVacuumRebuildIndexThreshold();
-		auto new_setting = options.vacuum_rebuild_indexes_threshold.GetIndex();
-		if (previous_setting != new_setting) {
-			throw BinderException("Cannot re-attach with a different vacuum_rebuild_indexes setting "
-			                      "(previous: %d, new: %d)",
-			                      previous_setting, new_setting);
-		}
-	}
-	if (database.GetCatalog().HasConflictingAttachOptions(info.path, options)) {
-		throw BinderException("Cannot attach %s - the database file \"%s\" is already attached with "
-		                      "different options",
-		                      info.name, info.path);
-	}
-}
-
-// InsertDatabasePath claims the path entry before we know whether the re-attach goes through
-struct ReuseClaim {
-	ReuseClaim(DatabaseFilePathManager &path_manager, DatabaseManager &manager, const string &path)
-	    : path_manager(path_manager), manager(manager), path(path) {
-	}
-	~ReuseClaim() {
-		if (!committed) {
-			path_manager.ReleaseReuse(path);
-		}
-	}
-
-	void Commit(const Identifier &name) {
-		path_manager.CommitReuse(manager, path, name);
-		committed = true;
-	}
-
-	DatabaseFilePathManager &path_manager;
-	DatabaseManager &manager;
-	const string &path;
-	bool committed = false;
-};
 
 shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &context, AttachInfo &info,
                                                              AttachOptions &options) {
@@ -177,12 +111,6 @@ shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &cont
 			// and having this raised later is not super helpful
 			options.access_mode = AccessMode::READ_ONLY;
 		}
-	}
-	bool requires_tracking_attaches = RequiresTrackingAttaches(info.path, options.db_type);
-	if (requires_tracking_attaches) {
-		// canonicalize the path to the database
-		auto &fs = FileSystem::GetFileSystem(context);
-		info.path = fs.CanonicalizePath(info.path);
 	}
 
 	// for IGNORE / REPLACE ON CONFLICT - first look for an existing entry
@@ -223,64 +151,9 @@ shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &cont
 		}
 	}
 
-	if (requires_tracking_attaches) {
-		// Start timing the ATTACH-delay step.
-		auto timer = context.client_data->profiler->StartTimer<MetricStorageWaitingToAttachLatency>();
-		// Start trying to attach.
-		InsertDatabasePathResult insert_result;
-		for (;;) {
-			insert_result = InsertDatabasePath(info, options);
-			if (insert_result == InsertDatabasePathResult::REUSE_EXISTING) {
-				if (auto reattached = ReattachDatabase(context, info, options)) {
-					timer.EndTimer();
-					return reattached;
-				}
-				path_manager->WaitForRelease(info.path, context);
-				continue;
-			}
-			if (insert_result == InsertDatabasePathResult::CLOSING) {
-				path_manager->WaitForRelease(info.path, context);
-				continue;
-			}
-			if (insert_result != InsertDatabasePathResult::ALREADY_EXISTS) {
-				break;
-			}
-			// database with this name and path already exists
-			// first check if it exists within this transaction
-			auto &meta_transaction = MetaTransaction::Get(context);
-			if (auto existing_db = meta_transaction.GetReferencedDatabaseOwning(info.name)) {
-				// it does! return it
-				return existing_db;
-			}
-
-			// ... but it might not be done attaching yet!
-			// verify the database has actually finished attaching prior to returning
-			lock_guard<mutex> guard(databases_lock);
-			auto entry = databases.find(info.name);
-			if (entry != databases.end()) {
-				// The database ACTUALLY exists, so we return it.
-				return entry->second;
-			}
-			context.InterruptCheck();
-		}
-		// Returning in the loop above will also end the timer, otherwise, do it explicitly here.
-		timer.EndTimer();
-	}
 	auto &config = DBConfig::GetConfig(context);
 	if (!options.create_catalog) {
 		GetDatabaseType(context, info, config, options);
-	}
-	if (!options.db_type.empty()) {
-		// we only need to prevent duplicate opening of DuckDB files
-		// if this is not a DuckDB file but e.g. a CSV or Parquet file, we don't need to do this duplicate protection
-		options.stored_database_path.reset();
-	} else if (auto entry = options.options.find("storage_version"); entry != options.options.end()) {
-		auto version = StorageCompatibility::FromString(entry->second.ToString()).storage_version;
-		if (IsSereneDBStorageVersion(version)) {
-			throw InvalidInputException("Cannot attach \"%s\" at storage version %s: a SereneDB storage version is for "
-			                            "SereneDB databases, a DuckDB database takes a DuckDB storage version",
-			                            info.path, entry->second.ToString());
-		}
 	}
 	if (IsReservedName(info.name)) {
 		throw BinderException("Attached database name %s cannot be used because it is a reserved name", info.name);
@@ -307,47 +180,9 @@ shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &cont
 		}
 		attached_db->FinalizeLoad(context);
 	}
-	// record the owner of the path, so a re-attach while its detach cleanup is pending finds it
-	path_manager->SetDatabase(info.path, attached_db);
 
 	auto name = attached_db->GetName();
 	return FinalizeAttach(context, info, std::move(attached_db), name);
-}
-
-shared_ptr<AttachedDatabase> DatabaseManager::ReattachDatabase(ClientContext &context, AttachInfo &info,
-                                                               AttachOptions &options) {
-	auto database = std::move(options.reused_database);
-	ReuseClaim claim(*path_manager, *this, info.path);
-	if (!database->TryReuse()) {
-		// the database finished closing while we were attaching - its path entry is about to go
-		return nullptr;
-	}
-	if (options.borrow_open_database) {
-		return database;
-	}
-	if (database->GetName() != info.name ||
-	    (database->OpenedReadOnly() && options.access_mode != AccessMode::READ_ONLY)) {
-		if (MetaTransaction::Get(context).ReferencesDatabase(*database)) {
-			throw ResourceInUseException("Unique file handle conflict: Cannot attach %s - the database file \"%s\" is "
-			                             "in the process of being detached",
-			                             info.name, info.path);
-		}
-		return nullptr;
-	}
-	VerifyReattachOptions(*database, info, options);
-	database->SetAccessMode(options.access_mode);
-	database->SetForeignServer(options.foreign_server);
-	auto attached_db = FinalizeAttach(context, info, database, info.name);
-	if (attached_db != database) {
-		// IF NOT EXISTS, and another attach claimed the name while we got here: it wins, and the file
-		// stays with the database that already had it open
-		return attached_db;
-	}
-	claim.Commit(info.name);
-	if (!options.default_table.Name().empty()) {
-		database->GetCatalog().SetDefaultTable(options.default_table.Schema(), options.default_table.Name());
-	}
-	return attached_db;
 }
 
 shared_ptr<AttachedDatabase> DatabaseManager::FinalizeAttach(ClientContext &context, AttachInfo &info,
@@ -582,11 +417,8 @@ void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, Attach
 }
 
 idx_t DatabaseManager::ApproxDatabaseCount() {
-	return path_manager->ApproxDatabaseCount();
-}
-
-InsertDatabasePathResult DatabaseManager::InsertDatabasePath(const AttachInfo &info, AttachOptions &options) {
-	return path_manager->InsertDatabasePath(*this, info.path, info.name, info.on_conflict, options);
+	lock_guard<mutex> guard(databases_lock);
+	return databases.size();
 }
 
 vector<string> DatabaseManager::GetAttachedDatabasePaths() {
@@ -618,8 +450,7 @@ void DatabaseManager::GetDatabaseType(ClientContext &context, AttachInfo &info, 
 	// Try to extract the database type from the path.
 	if (options.db_type.empty()) {
 		auto &fs = FileSystem::GetFileSystem(context);
-		// Prefetch the header for a DuckDB file, reused when opening it (see AttachOptions::prefetched).
-		DBPathAndType::CheckMagicBytes(context, fs, info.path, options.db_type, &options.prefetched);
+		DBPathAndType::CheckMagicBytes(context, fs, info.path, options.db_type);
 	}
 
 	if (options.db_type.empty()) {
@@ -743,7 +574,7 @@ vector<shared_ptr<AttachedDatabase>> DatabaseManager::GetDatabases() {
 void DatabaseManager::ResetDatabases() {
 	auto shared_db_pointers = GetDatabases();
 	for (auto &entry : shared_db_pointers) {
-		entry->Close(DatabaseCloseAction::TRY_CHECKPOINT);
+		entry->Close();
 		entry.reset();
 	}
 }

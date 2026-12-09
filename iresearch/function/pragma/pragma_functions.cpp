@@ -12,7 +12,6 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/encryption_functions.hpp"
 
 #include <cctype>
 
@@ -64,14 +63,6 @@ static void PragmaDisableForceParallelism(ClientContext &context, const Function
 	ClientConfig::GetConfig(context).verify_parallelism = false;
 }
 
-static void PragmaEnableCheckpointOnShutdown(ClientContext &context, const FunctionParameters &parameters) {
-	DBConfig::GetConfig(context).options.checkpoint_on_shutdown = true;
-}
-
-static void PragmaDisableCheckpointOnShutdown(ClientContext &context, const FunctionParameters &parameters) {
-	DBConfig::GetConfig(context).options.checkpoint_on_shutdown = false;
-}
-
 static void PragmaEnableOptimizer(ClientContext &context, const FunctionParameters &parameters) {
 	Settings::Set<EnableOptimizerSetting>(context, SetScope::SESSION, Value::BOOLEAN(true));
 }
@@ -105,15 +96,6 @@ void PragmaFunctions::RegisterFunction(BuiltinFunctions &set) {
 
 	set.AddFunction(PragmaFunction::PragmaStatement("enable_print_progress_bar", PragmaEnablePrintProgressBar));
 	set.AddFunction(PragmaFunction::PragmaStatement("disable_print_progress_bar", PragmaDisablePrintProgressBar));
-
-	auto enable_checkpoint_on_shutdown =
-	    PragmaFunction::PragmaStatement("enable_checkpoint_on_shutdown", PragmaEnableCheckpointOnShutdown);
-	enable_checkpoint_on_shutdown.required_capability = RoleCapability::Superuser;
-	set.AddFunction(enable_checkpoint_on_shutdown);
-	auto disable_checkpoint_on_shutdown =
-	    PragmaFunction::PragmaStatement("disable_checkpoint_on_shutdown", PragmaDisableCheckpointOnShutdown);
-	disable_checkpoint_on_shutdown.required_capability = RoleCapability::Superuser;
-	set.AddFunction(disable_checkpoint_on_shutdown);
 }
 
 } // namespace duckdb

@@ -1401,26 +1401,19 @@ static void RegisterShellLogger(duckdb::DuckDB &db, duckdb::shared_ptr<duckdb::L
 	log_manager.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
 }
 
-void ShellState::OpenDB(ShellOpenFlags flags) {
+void ShellState::OpenDB() {
 	// log storage to stdout
 	auto std_out_log_storage = duckdb::make_shared_ptr<ShellLogStorage>(*this);
 	duckdb::shared_ptr<duckdb::LogStorage> storage_ptr = std_out_log_storage;
 
 	if (!db) {
 		try {
-			db = make_uniq<duckdb::DuckDB>(
-			    *engine.open(zDbFilename, config.options.access_mode == duckdb::AccessMode::READ_ONLY));
+			db = make_uniq<duckdb::DuckDB>(*engine.open());
 			RegisterShellLogger(*db, storage_ptr);
 			conn = make_uniq<duckdb::Connection>(*db);
 		} catch (std::exception &ex) {
 			PrintDatabaseError(duckdb::ErrorData(ex));
-			if (flags == ShellOpenFlags::KEEP_ALIVE_ON_FAILURE) {
-				db = make_uniq<duckdb::DuckDB>(*engine.open(IN_MEMORY_PATH, false));
-				RegisterShellLogger(*db, storage_ptr);
-				conn = make_uniq<duckdb::Connection>(*db);
-			} else {
-				ShellState::Exit(1);
-			}
+			ShellState::Exit(1);
 		}
 		auto &client_config = duckdb::ClientConfig::GetConfig(*conn->context);
 		if (stdout_is_console) {
@@ -2109,103 +2102,6 @@ ExecuteSQLSingleValueResult ShellState::ExecuteSQLSingleValue(duckdb::Connection
 	return ExecuteSQLSingleValueResult::SUCCESS;
 }
 
-ExecuteSQLSingleValueResult ShellState::ExecuteSQLSingleValue(const string &sql, string &result_value) {
-	return ExecuteSQLSingleValue(*conn, sql, result_value);
-}
-
-bool ShellState::OpenDatabase(const vector<string> &args) {
-	if (safe_mode) {
-		PrintF(PrintOutput::STDERR, ".open cannot be used in -safe mode\n");
-		return false;
-	}
-	string zNewFilename;  /* Name of the database file to open */
-	idx_t iName = 1;      /* Index in azArg[] of the filename */
-	bool newFlag = false; /* True to delete file before opening */
-	bool has_sql = false; /* True to use a query to derive the file path or connection string */
-	zDbFilename = string();
-	szMax = 0;
-	/* Check for command-line arguments */
-	config.options.access_mode = duckdb::AccessMode::READ_WRITE;
-	for (iName = 1; iName < args.size() && args[iName][0] == '-'; iName++) {
-		const char *z = args[iName].c_str();
-		if (optionMatch(z, "new")) {
-			newFlag = true;
-		} else if (optionMatch(z, "readonly")) {
-			config.options.access_mode = duckdb::AccessMode::READ_ONLY;
-		} else if (optionMatch(z, "nofollow")) {
-		} else if (optionMatch(z, "sql")) {
-			if (has_sql) {
-				Print(PrintOutput::STDERR, "Error: --sql provided multiple times\n");
-				return false;
-			}
-			if (iName + 1 >= args.size()) {
-				Print(PrintOutput::STDERR, "Error: missing SQL query after --sql\n");
-				return false;
-			}
-			auto &query = args[++iName];
-
-			string val;
-			auto exec_result = ExecuteSQLSingleValue(query, val);
-			switch (exec_result) {
-			case ExecuteSQLSingleValueResult::EXECUTION_ERROR:
-				PrintF(PrintOutput::STDERR, "Error: failed to evaluate --sql query '%s': %s\n", query, val);
-				return false;
-			case ExecuteSQLSingleValueResult::EMPTY_RESULT:
-				Print(PrintOutput::STDERR, "Error: --sql query returned no rows, expected single value\n");
-				return false;
-			case ExecuteSQLSingleValueResult::MULTIPLE_ROWS:
-				Print(PrintOutput::STDERR, "Error: --sql query returned multiple rows, expected single value\n");
-				return false;
-			case ExecuteSQLSingleValueResult::MULTIPLE_COLUMNS:
-				Print(PrintOutput::STDERR, "Error: --sql query returned multiple columns, expected single value\n");
-				return false;
-			case ExecuteSQLSingleValueResult::NULL_RESULT:
-				Print(PrintOutput::STDERR, "Error: --sql query returned a null value\n");
-				return false;
-			default:
-				break;
-			}
-			zNewFilename = val;
-			has_sql = true;
-		} else if (z[0] == '-') {
-			PrintF(PrintOutput::STDERR, "unknown option: %s\n", z);
-			return false;
-		}
-	}
-
-	if (has_sql && args.size() > iName) {
-		Print(PrintOutput::STDERR, "Error: cannot use both --sql and a FILE argument\n");
-		return false;
-	}
-
-	/* If a filename is specified, try to open it first */
-	if (!has_sql && args.size() > iName) {
-		zNewFilename = args[iName];
-	}
-
-	/* Close the existing database */
-	db.reset();
-	conn.reset();
-
-	if (!zNewFilename.empty()) {
-		if (newFlag) {
-			shellDeleteFile(zNewFilename.c_str());
-		}
-		zDbFilename = zNewFilename;
-		OpenDB(ShellOpenFlags::KEEP_ALIVE_ON_FAILURE);
-		if (!db) {
-			PrintF(PrintOutput::STDERR, "Error: cannot open '%s'\n", zNewFilename.c_str());
-		}
-	}
-
-	if (!db) {
-		/* As a fall-back open a TEMP database */
-		zDbFilename = string();
-		OpenDB();
-	}
-	return true;
-}
-
 MetadataResult ShellState::SetSeparator(ShellState &state, const vector<string> &args) {
 	if (args.size() < 2 || args.size() > 3) {
 		return MetadataResult::PRINT_USAGE;
@@ -2437,7 +2333,6 @@ void ShellState::ShowConfiguration() {
 		PrintF("%d ", w);
 	}
 	PrintF("\n");
-	PrintF("%12.12s: %s\n", "filename", zDbFilename.c_str());
 	PrintF("%12.12s: %s\n", "agent", agent_mode_active ? (agent_name.empty() ? "on" : agent_name.c_str()) : "off");
 }
 
@@ -4259,11 +4154,10 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 #endif
 
 	/* Do an initial pass through the command-line argument to locate
-	** the name of the database file, the name of the initialization file,
-	** the size of the alternative malloc heap,
-	** and the first command to execute.
+	** the name of the initialization file and the first command to execute.
 	*/
 	int psql_positional_count = 0;
+	bool memory_database = false;
 	vector<CommandLineCall> command_line_calls;
 	for (int i = 1; i < argc; i++) {
 		auto z = argv[i];
@@ -4289,8 +4183,14 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 					continue;
 				}
 			}
-			if (data.zDbFilename.empty()) {
-				data.zDbFilename = z;
+			if (!memory_database) {
+				if (!StringUtil::Equals(z, IN_MEMORY_PATH)) {
+					data.PrintDatabaseError(StringUtil::Format(
+					    "Invalid Input Error: cannot open \"%s\": the shell works in memory and opens no database files",
+					    z));
+					return 1;
+				}
+				memory_database = true;
 			} else {
 				/* Excess arguments are interpreted as SQL (or dot-commands) and
 				** mean that nothing is read from stdin */
@@ -4384,21 +4284,15 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		command_line_calls.emplace_back(option, std::move(arguments));
 	}
 
-	if (data.started_as_client && !data.zDbFilename.empty()) {
-		// checked before OpenDB, so that a database that does not exist yet is not created either
-		data.PrintDatabaseError(
-		    StringUtil::Format("Invalid Input Error: cannot open a database (%s) together with -connect\n"
-		                       "-connect uses the database of the server it connects to",
-		                       data.zDbFilename));
+	if (data.started_as_client && memory_database) {
+		data.PrintDatabaseError(StringUtil::Format("Invalid Input Error: cannot open a database (%s) together with "
+		                                           "-connect\n-connect uses the database of the server it connects to",
+		                                           IN_MEMORY_PATH));
 		return 1;
-	}
-	if (data.zDbFilename.empty()) {
-		data.zDbFilename = ":memory:";
 	}
 	data.out = stdout;
 	data.DetectAgentMode();
 
-	// Open the database file
 	data.OpenDB();
 
 	/* Process the initialization file if there is one.  If no -init option

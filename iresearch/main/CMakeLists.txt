@@ -26,7 +26,6 @@ add_library_unity(
   parse_iterator.cpp
   parser_context.cpp
   statement_iterator.cpp
-  database_file_path_manager.cpp
   database_path_and_type.cpp
   database_manager.cpp
   db_instance_cache.cpp

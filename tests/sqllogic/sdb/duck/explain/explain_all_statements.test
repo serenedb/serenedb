@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Test explain on various statements
 
 statement ok
-explain PRAGMA enable_checkpoint_on_shutdown
+explain PRAGMA enable_profiling
 
 statement ok
 explain CREATE TABLE integers(i INTEGER);

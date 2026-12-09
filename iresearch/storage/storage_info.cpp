@@ -10,7 +10,6 @@ constexpr idx_t Storage::MAX_ROW_GROUP_SIZE;
 constexpr idx_t Storage::MAX_BLOCK_ALLOC_SIZE;
 constexpr idx_t Storage::MIN_BLOCK_ALLOC_SIZE;
 constexpr idx_t Storage::DEFAULT_BLOCK_HEADER_SIZE;
-constexpr uint64_t MainHeader::DEFAULT_ENCRYPTION_KEY_LENGTH;
 
 inline constexpr idx_t DUCKDB_VERSION_NUMBER_DEFAULT =
     DuckDBVersionNumber(StorageVersionInfo::GetStorageVersionDefault());

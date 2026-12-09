@@ -267,7 +267,7 @@ DROP DATABASE eios_dst_${__DATABASE__};
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/eios_duck_src.duckdb' AS eios_duck_src_${__DATABASE__};
+ATTACH ':memory:' AS eios_duck_src_${__DATABASE__};
 
 
 statement ok
@@ -377,7 +377,7 @@ DROP DATABASE eios_sdb_dst_${__DATABASE__};
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/eios_duck_dst.duckdb' AS eios_duck_dst_${__DATABASE__};
+ATTACH ':memory:' AS eios_duck_dst_${__DATABASE__};
 
 
 statement ok

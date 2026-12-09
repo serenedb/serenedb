@@ -457,7 +457,7 @@ def _build(rng, st, what):
     if what == "cross_db_read":
         return ops.cross_db_read(rng.choice(st.databases))
     if what == "attach_duckdb":
-        return ops.attach_duckdb(n, st.env["attach_root"])
+        return ops.attach_duckdb(n)
     if what == "detach_duckdb":
         return ops.detach_duckdb(rng.choice(st.attachments))
     if what == "attachment_write":

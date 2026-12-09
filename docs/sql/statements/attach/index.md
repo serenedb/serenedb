@@ -13,9 +13,8 @@ SereneDB can attach and detach whole databases at runtime. Attaching adds a data
 Each kind of database has its own dedicated page:
 
 - [PostgreSQL](./postgres.md) — attach an external PostgreSQL database over a connection string.
-- [DuckDB](./duckdb.md) — attach a DuckDB database file, including remote files over HTTP and S3.
 
-An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment of a PostgreSQL or ClickHouse instance, a DuckDB file or a SereneDB database directory — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead.
+An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment of a PostgreSQL or ClickHouse instance or a SereneDB database directory — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead.
 
 ## `ATTACH`
 
@@ -27,7 +26,6 @@ The `ATTACH` statement adds a database to the catalog that can be read from and 
 
 The type of an attached database is either given explicitly with the `TYPE` option or deduced from the path:
 
-- A **file path** attaches a [DuckDB database file](./duckdb.md).
 - A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](./postgres.md) with `TYPE postgres`.
 - A **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
 
@@ -48,12 +46,6 @@ The `DETACH` statement closes a previously attached database and releases any lo
 It is not possible to detach the default database. To do so, first issue the [`USE` statement](../use/index.md) to change the default database to another one. For example, if you are connected to a persistent database, you may switch to an in-memory database:
 
 <SqlLogicTest id="sql/statements/attach/index/example_021" />
-
-A database file stays open after `DETACH` while another transaction still uses it, including a transaction that only listed the catalogs, and closes when the last one ends. Attaching the same file again right away still works:
-
-- Under the same alias, `ATTACH` takes over the open database at once, in either access mode if the file was opened for reading and writing, and read-only if it was opened `READ_ONLY`.
-- Under a different alias, or for reading and writing when the file was opened `READ_ONLY`, `ATTACH` waits until those transactions end and then opens the file anew.
-- If the waiting transaction itself still holds the detached database, for example because it attached the file earlier in the same transaction, `ATTACH` fails with `Unique file handle conflict` instead of waiting on itself.
 
 ## Name Qualification
 

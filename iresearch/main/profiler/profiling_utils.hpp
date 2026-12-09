@@ -48,10 +48,6 @@ public:
 		string_timings[key] += addition;
 	}
 
-	void UpdateMetricCounter(std::string_view key, idx_t addition) {
-		string_counters[key] += addition;
-	}
-
 	void UpdateBytesRead(idx_t n, idx_t elapsed_us) {
 		bytes_read += n;
 		read_operations++;
@@ -78,14 +74,6 @@ public:
 			return 0.0;
 		}
 		return static_cast<double>(it->second) / 1e9;
-	}
-
-	idx_t GetStringCounter(std::string_view key) const {
-		auto it = string_counters.find(key);
-		if (it == string_counters.end()) {
-			return 0;
-		}
-		return it->second;
 	}
 
 	idx_t GetBytesRead() const {
@@ -124,14 +112,9 @@ public:
 		return string_timings;
 	}
 
-	const unordered_map<string, idx_t> &GetMetricCounters() const {
-		return string_counters;
-	}
-
 	void Reset() {
 		latency_timer.reset();
 		string_timings.clear();
-		string_counters.clear();
 		bytes_read = 0;
 		read_operations = 0;
 		read_time_us = 0;
@@ -155,9 +138,6 @@ public:
 		for (const auto &entry : other.string_timings) {
 			string_timings[entry.first] += entry.second;
 		}
-		for (const auto &entry : other.string_counters) {
-			string_counters[entry.first] += entry.second;
-		}
 		bytes_read += other.bytes_read.load();
 		read_operations += other.read_operations.load();
 		read_time_us += other.read_time_us.load();
@@ -171,8 +151,6 @@ public:
 private:
 	// String-keyed timings for optimizer, storage and phase timing metrics
 	unordered_map<string, idx_t> string_timings;
-	// String-keyed counters for storage counter metrics (e.g. "storage.wal_replay_entry_count")
-	unordered_map<string, idx_t> string_counters;
 
 public:
 	// Declared after string_timings so it is destroyed first; its destructor writes to string_timings.

@@ -32,7 +32,6 @@ add_library_unity(
   constants.cpp
   checksum.cpp
   encryption_functions.cpp
-  encryption_key_manager.cpp
   encryption_state.cpp
   encryption_types.cpp
   exception.cpp

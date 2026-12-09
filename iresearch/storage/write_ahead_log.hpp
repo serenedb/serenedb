@@ -50,10 +50,6 @@ public:
 	virtual ~WriteAheadLog();
 
 public:
-	//! Replay and initialize the WAL, QueryContext is passed for metric collection purposes only!!
-	static unique_ptr<WriteAheadLog> Replay(QueryContext context, StorageManager &storage_manager,
-	                                        const string &wal_path);
-
 	AttachedDatabase &GetDatabase();
 	StorageManager &GetStorageManager();
 
@@ -127,8 +123,6 @@ public:
 	idx_t FlushMarker();
 	//! Block until the WAL is durable up to the given offset
 	void SyncUpTo(idx_t offset);
-	//! Increment the WAL entry count, which is used for the auto-checkpoint threshold.
-	void IncrementWALEntriesCount();
 	void WriteCheckpoint(MetaBlockPointer meta_block);
 
 protected:

@@ -10,7 +10,6 @@
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/encryption_functions.hpp"
 #include "zstd.h"
 
 namespace duckdb {
@@ -70,15 +69,6 @@ TemporaryFileIdentifier::TemporaryFileIdentifier(TemporaryBufferSize size_p, idx
     : size(size_p), file_index(file_index_p) {
 }
 
-TemporaryFileIdentifier::TemporaryFileIdentifier(DatabaseInstance &db, TemporaryBufferSize size_p, idx_t file_index_p,
-                                                 bool encrypted_p)
-    : size(size_p), file_index(file_index_p), encrypted(encrypted_p) {
-	if (encrypted) {
-		// generate a random encryption key ID and corresponding key
-		EncryptionEngine::AddTempKeyToCache(db);
-	}
-}
-
 bool TemporaryFileIdentifier::IsValid() const {
 	return size != TemporaryBufferSize::INVALID && file_index.IsValid();
 }
@@ -99,18 +89,15 @@ bool TemporaryFileIndex::IsValid() const {
 //===--------------------------------------------------------------------===//
 // BlockIndexManager
 //===--------------------------------------------------------------------===//
-BlockIndexManager::BlockIndexManager() : max_index(0), manager(nullptr), encrypted(false) {
+BlockIndexManager::BlockIndexManager() : max_index(0), manager(nullptr) {
 }
 
-BlockIndexManager::BlockIndexManager(TemporaryFileManager &manager, bool encrypted)
-    : max_index(0), manager(&manager), encrypted(encrypted) {
+BlockIndexManager::BlockIndexManager(TemporaryFileManager &manager) : max_index(0), manager(&manager) {
 }
 
-//! Physical stride of one block on disk: payload + (per-block encryption header, if encrypted).
-static idx_t PhysicalBlockSize(const TemporaryBufferSize size, const bool encrypted) {
-	const auto base = size == TemporaryBufferSize::DEFAULT ? DEFAULT_BLOCK_ALLOC_SIZE : TemporaryBufferSizeToSize(size);
-	const auto header_size = encrypted ? DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE : 0;
-	return base + header_size;
+//! Physical stride of one block on disk.
+static idx_t PhysicalBlockSize(const TemporaryBufferSize size) {
+	return size == TemporaryBufferSize::DEFAULT ? DEFAULT_BLOCK_ALLOC_SIZE : TemporaryBufferSizeToSize(size);
 }
 
 idx_t BlockIndexManager::GetNewBlockIndex(const TemporaryBufferSize size) {
@@ -173,7 +160,7 @@ idx_t BlockIndexManager::GetNewBlockIndexInternal(const TemporaryBufferSize size
 }
 
 void BlockIndexManager::SetMaxIndex(const idx_t new_index, const TemporaryBufferSize size) {
-	const auto temp_file_block_size = PhysicalBlockSize(size, encrypted);
+	const auto temp_file_block_size = PhysicalBlockSize(size);
 	if (!manager) {
 		max_index = new_index;
 	} else {
@@ -199,7 +186,7 @@ void BlockIndexManager::SetMaxIndex(const idx_t new_index, const TemporaryBuffer
 TemporaryFileHandle::TemporaryFileHandle(TemporaryFileManager &manager, TemporaryFileIdentifier identifier_p,
                                          idx_t temp_file_count)
     : db(manager.db), identifier(identifier_p), max_allowed_index((1 << temp_file_count) * MAX_ALLOWED_INDEX_BASE),
-      path(manager.CreateTemporaryFileName(identifier)), index_manager(manager, identifier.encrypted) {
+      path(manager.CreateTemporaryFileName(identifier)), index_manager(manager) {
 }
 
 TemporaryFileHandle::~TemporaryFileHandle() {
@@ -243,18 +230,7 @@ unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContext con
 		read_size = compressed_buffer.GetSize();
 	}
 
-	idx_t read_position = GetPositionInFile(block_index);
-	if (IsEncrypted()) {
-		uint8_t encryption_metadata[DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE];
-		//! Read nonce and tag.
-		handle->Read(context, encryption_metadata, DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE, read_position);
-		//! Read the encrypted compressed buffer.
-		handle->Read(context, read_buffer, read_size, read_position + DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE);
-		//! Decrypt the compressed buffer.
-		EncryptionEngine::DecryptTemporaryBuffer(db, read_buffer, read_size, encryption_metadata);
-	} else {
-		handle->Read(context, read_buffer, read_size, read_position);
-	}
+	handle->Read(context, read_buffer, read_size, GetPositionInFile(block_index));
 
 	if (is_uncompressed) {
 		return buffer;
@@ -296,17 +272,7 @@ void TemporaryFileHandle::WriteTemporaryBuffer(QueryContext context, FileBuffer 
 		write_buffer = compressed_buffer.get();
 		write_size = TemporaryBufferSizeToSize(identifier.size);
 	}
-	idx_t write_position = GetPositionInFile(block_index);
-	if (IsEncrypted()) {
-		uint8_t encryption_metadata[DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE];
-		EncryptionEngine::EncryptTemporaryBuffer(db, write_buffer, write_size, encryption_metadata);
-
-		handle->Write(context, encryption_metadata, DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE, write_position);
-		handle->Write(context, write_buffer, write_size, write_position + DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE);
-	} else {
-		// write file directly
-		handle->Write(context, write_buffer, write_size, write_position);
-	}
+	handle->Write(context, write_buffer, write_size, GetPositionInFile(block_index));
 }
 
 void TemporaryFileHandle::EraseBlockIndex(block_id_t block_index) {
@@ -327,10 +293,6 @@ bool TemporaryFileHandle::DeleteIfEmpty() {
 	auto &fs = FileSystem::GetFileSystem(db);
 	fs.RemoveFile(path);
 	return true;
-}
-
-bool TemporaryFileHandle::IsEncrypted() const {
-	return identifier.encrypted;
 }
 
 TemporaryFileInformation TemporaryFileHandle::GetTemporaryFile() {
@@ -364,12 +326,7 @@ void TemporaryFileHandle::RemoveTempBlockIndex(TemporaryFileLock &, idx_t index)
 }
 
 idx_t TemporaryFileHandle::GetPositionInFile(const idx_t index) const {
-	idx_t metadata_size = 0;
-	if (IsEncrypted()) {
-		// if the file is encrypted, we need to account for the header size
-		metadata_size = DEFAULT_ENCRYPTED_BUFFER_HEADER_SIZE;
-	}
-	return index * (static_cast<idx_t>(identifier.size) + metadata_size);
+	return index * static_cast<idx_t>(identifier.size);
 }
 
 //===--------------------------------------------------------------------===//
@@ -541,8 +498,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 		if (!handle) {
 			// no existing handle to write to; we need to create & open a new file
 			auto &size = compression_result.size;
-			const TemporaryFileIdentifier identifier(db, size, index_managers[size].GetNewBlockIndex(size),
-			                                         IsEncrypted());
+			const TemporaryFileIdentifier identifier(size, index_managers[size].GetNewBlockIndex(size));
 			auto &new_file = files.CreateFile(identifier);
 			index = new_file.TryGetBlockIndex(header_size, buffer_type, buffer.AllocSize());
 			handle = &new_file;
@@ -563,7 +519,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 	}
 
 	compression_adaptivity.Update(compression_result.level, time_before);
-	return PhysicalBlockSize(compression_result.size, handle->IsEncrypted());
+	return PhysicalBlockSize(compression_result.size);
 }
 
 TemporaryFileManager::CompressionResult
@@ -676,10 +632,6 @@ void TemporaryFileManager::SetCopies(optional_ptr<BlockCopyStore> copies_p) {
 	copies = copies_p;
 }
 
-bool TemporaryFileManager::IsEncrypted() const {
-	return Settings::Get<TempFileEncryptionSetting>(db);
-}
-
 unique_ptr<FileBuffer> TemporaryFileManager::ReadTemporaryBuffer(QueryContext context, block_id_t id,
                                                                  unique_ptr<FileBuffer> reusable_buffer,
                                                                  idx_t *eviction_size, bool keep) {
@@ -693,7 +645,7 @@ unique_ptr<FileBuffer> TemporaryFileManager::ReadTemporaryBuffer(QueryContext co
 
 	// If eviction size requested, set it to the size of the block (compressed size if applicable).
 	if (eviction_size) {
-		*eviction_size = PhysicalBlockSize(index.identifier.size, index.identifier.encrypted);
+		*eviction_size = PhysicalBlockSize(index.identifier.size);
 	}
 
 	auto &buffer_manager = BufferManager::GetBufferManager(db);
@@ -714,7 +666,7 @@ idx_t TemporaryFileManager::DeleteTemporaryBuffer(block_id_t id) {
 	auto index = GetTempBlockIndex(lock, id);
 	auto handle = GetFileHandle(lock, index.identifier);
 	EraseUsedBlock(lock, id, *handle, index);
-	return PhysicalBlockSize(index.identifier.size, index.identifier.encrypted);
+	return PhysicalBlockSize(index.identifier.size);
 }
 
 vector<TemporaryFileInformation> TemporaryFileManager::GetTemporaryFiles() {

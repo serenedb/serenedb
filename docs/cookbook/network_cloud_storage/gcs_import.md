@@ -10,7 +10,6 @@ split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
-import DocCallout from "@site/src/components/DocCallout";
 
 SereneDB can read and write Google Cloud Storage (GCS) over HTTP(S) directly.
 
@@ -25,15 +24,3 @@ You need to create [HMAC keys](https://console.cloud.google.com/storage/settings
 After setting up the GCS credentials, you can query the GCS data using:
 
 <SqlLogicTest id="cookbook/network_cloud_storage/gcs_import/example_002" />
-
-## Attaching to a Database
-
-You can attach to a database file in read-only mode:
-
-<SqlLogicTest id="cookbook/network_cloud_storage/gcs_import/example_003" />
-
-<DocCallout type="note">
-
-Databases in Google Cloud Storage can only be attached in read-only mode.
-
-</DocCallout>

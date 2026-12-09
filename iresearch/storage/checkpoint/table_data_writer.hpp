@@ -14,7 +14,6 @@
 namespace duckdb {
 class DuckTableEntry;
 class TableStatistics;
-class SingleFileCheckpointWriter;
 class RowGroupCollection;
 struct RowGroupPointer;
 
@@ -42,7 +41,7 @@ public:
 	virtual CheckpointOptions GetCheckpointOptions() const = 0;
 	virtual void FlushPartialBlocks() = 0;
 	virtual MetadataManager &GetMetadataManager() = 0;
-	//! Whether this is a SingleFileTableDataWriter
+	//! Whether this writer writes a database file
 	virtual bool IsSingleFileWriter() const {
 		return false;
 	}
@@ -87,35 +86,6 @@ protected:
 	bool require_legacy_start_row = false;
 	bool can_persist_rowid_gaps = false;
 	atomic<bool> row_ids_changed {false};
-};
-
-class SingleFileTableDataWriter : public TableDataWriter {
-public:
-	SingleFileTableDataWriter(SingleFileCheckpointWriter &checkpoint_manager, TableCatalogEntry &table,
-	                          MetadataWriter &table_data_writer);
-
-public:
-	void WriteUnchangedTable(MetaBlockPointer pointer, const vector<MetaBlockPointer> &metadata_pointers,
-	                         idx_t total_rows, idx_t next_row_id) override;
-	void FinalizeTable(const TableStatistics &global_stats, DataTableInfo &info, RowGroupCollection &collection,
-	                   Serializer &serializer) override;
-	unique_ptr<RowGroupWriter> GetRowGroupWriter(RowGroup &row_group) override;
-	CheckpointOptions GetCheckpointOptions() const override;
-	void FlushPartialBlocks() override;
-	MetadataManager &GetMetadataManager() override;
-	bool IsSingleFileWriter() const override {
-		return true;
-	}
-
-private:
-	SingleFileCheckpointWriter &checkpoint_manager;
-	//! Writes the actual table data
-	MetadataWriter &table_data_writer;
-	//! The root pointer, if we are re-using metadata of the table
-	MetaBlockPointer existing_pointer;
-	optional_idx existing_rows;
-	optional_idx existing_next_row_id;
-	vector<MetaBlockPointer> existing_pointers;
 };
 
 } // namespace duckdb

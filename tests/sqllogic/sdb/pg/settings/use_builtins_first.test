@@ -16,7 +16,7 @@ A
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/ubf.duckdb' AS ubf_ddb;
+ATTACH ':memory:' AS ubf_ddb;
 
 
 statement ok

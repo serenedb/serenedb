@@ -8,9 +8,6 @@ void QueryMetrics::FinalizeMetrics(GatheredMetrics &info) {
 	for (const auto &[key, ns] : string_timings) {
 		info.SetMetric(key, static_cast<double>(ns) / 1e9);
 	}
-	for (const auto &[key, count] : string_counters) {
-		info.SetMetric(key, count);
-	}
 	info.SetMetric<MetricIOTotalBytesRead>(GetBytesRead());
 	info.SetMetric<MetricIOTotalReadOperations>(GetReadOperations());
 	info.SetMetric<MetricIOTotalReadTime>(GetReadTime());

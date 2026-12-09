@@ -1,0 +1,123 @@
+show-column-names false
+
+control substitution on
+
+# description: Rows after runs of empty lines that cross range starts report the positions and the text of one range, from files and from compressed streams
+
+statement ok
+COPY (SELECT i || ',' || CASE WHEN i % 5 = 0 THEN 'bad' ELSE '1' END || repeat(chr(10), i % 4) AS line FROM range(3000) t(i) ORDER BY i) TO '${__TEST_DIR__}/blank_runs.csv' (FORMAT csv, HEADER false, QUOTE '', DELIMITER '|');
+
+statement ok
+COPY (SELECT i || ',' || CASE WHEN i % 5 = 0 THEN 'bad' ELSE '1' END || repeat(chr(10), i % 4) AS line FROM range(3000) t(i) ORDER BY i) TO '${__TEST_DIR__}/blank_runs.gz' (FORMAT csv, HEADER false, QUOTE '', DELIMITER '|', COMPRESSION gzip);
+
+statement ok
+COPY (SELECT CASE WHEN i = 0 THEN repeat(chr(10), 40) ELSE '' END || i || ',' || CASE WHEN i % 5 = 0 THEN 'bad' ELSE '1' END || repeat(chr(10), CASE WHEN i % 97 = 0 THEN 40 ELSE i % 4 END) AS line FROM range(3000) t(i) ORDER BY i) TO '${__TEST_DIR__}/blank_long.csv' (FORMAT csv, HEADER false, QUOTE '', DELIMITER '|');
+
+statement ok
+COPY (SELECT CASE WHEN i = 0 THEN repeat(chr(10), 40) ELSE '' END || i || ',' || CASE WHEN i % 5 = 0 THEN 'bad' ELSE '1' END || repeat(chr(10), CASE WHEN i % 97 = 0 THEN 40 ELSE i % 4 END) AS line FROM range(3000) t(i) ORDER BY i) TO '${__TEST_DIR__}/blank_long.gz' (FORMAT csv, HEADER false, QUOTE '', DELIMITER '|', COMPRESSION gzip);
+
+statement ok
+SELECT * FROM read_csv('${__TEST_DIR__}/blank_runs.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', store_rejects = true, rejects_table = 'reference', rejects_scan = 'reference_scans', parallel = false);
+
+query
+SELECT count(*), count(*) FILTER (WHERE csv_line LIKE '%,bad'), count(*) FILTER (WHERE csv_line LIKE chr(10) || '%') FROM reference
+----
+600	600	449
+
+foreach name blank_runs blank_long
+
+foreach buffer_size 16 64
+
+statement ok
+SELECT * FROM read_csv('${__TEST_DIR__}/${name}.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', store_rejects = true, rejects_table = 'reference_${name}_${buffer_size}', rejects_scan = 'reference_scans_${name}_${buffer_size}', max_line_size = ${buffer_size}, parallel = false);
+
+foreach parallel true false
+
+statement ok
+SELECT * FROM read_csv('${__TEST_DIR__}/${name}.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', store_rejects = true, rejects_table = 'file_${name}_${buffer_size}_${parallel}', rejects_scan = 'file_scans_${name}_${buffer_size}_${parallel}', buffer_size = ${buffer_size}, parallel = ${parallel});
+
+query
+SELECT count(*) FROM (
+	(SELECT * EXCLUDE (scan_id) FROM file_${name}_${buffer_size}_${parallel} EXCEPT ALL SELECT * EXCLUDE (scan_id) FROM reference_${name}_${buffer_size})
+	UNION ALL
+	(SELECT * EXCLUDE (scan_id) FROM reference_${name}_${buffer_size} EXCEPT ALL SELECT * EXCLUDE (scan_id) FROM file_${name}_${buffer_size}_${parallel})
+)
+----
+0
+
+statement ok
+SELECT * FROM read_csv('${__TEST_DIR__}/${name}.gz', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', store_rejects = true, rejects_table = 'stream_${name}_${buffer_size}_${parallel}', rejects_scan = 'stream_scans_${name}_${buffer_size}_${parallel}', buffer_size = ${buffer_size}, parallel = ${parallel});
+
+query
+SELECT count(*) FROM (
+	(SELECT * EXCLUDE (scan_id, csv_line, error_message) FROM stream_${name}_${buffer_size}_${parallel} EXCEPT ALL SELECT * EXCLUDE (scan_id, csv_line, error_message) FROM reference_${name}_${buffer_size})
+	UNION ALL
+	(SELECT * EXCLUDE (scan_id, csv_line, error_message) FROM reference_${name}_${buffer_size} EXCEPT ALL SELECT * EXCLUDE (scan_id, csv_line, error_message) FROM stream_${name}_${buffer_size}_${parallel})
+)
+----
+0
+
+endloop
+
+query
+SELECT (SELECT [count(*), sum(a)] FROM read_csv('${__TEST_DIR__}/${name}.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', ignore_errors = true, buffer_size = ${buffer_size})) = (SELECT [count(*), sum(a)] FROM read_csv('${__TEST_DIR__}/${name}.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', ignore_errors = true, max_line_size = ${buffer_size}, parallel = false))
+----
+t
+
+endloop
+
+endloop
+
+query
+SELECT count(*), sum(a) FROM read_csv('${__TEST_DIR__}/blank_runs.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', ignore_errors = true, buffer_size = 16)
+----
+3000	4498500
+
+foreach scan blank_runs_16 blank_runs_64 blank_long_64
+
+foreach parallel true false
+
+query
+SELECT count(*) FROM (
+	(SELECT * EXCLUDE (scan_id) FROM stream_${scan}_${parallel} EXCEPT ALL SELECT * EXCLUDE (scan_id) FROM reference_${scan})
+	UNION ALL
+	(SELECT * EXCLUDE (scan_id) FROM reference_${scan} EXCEPT ALL SELECT * EXCLUDE (scan_id) FROM stream_${scan}_${parallel})
+)
+----
+0
+
+endloop
+
+endloop
+
+query
+SELECT count(*) FROM (
+	(SELECT * EXCLUDE (scan_id) FROM stream_blank_long_16_false EXCEPT ALL SELECT * EXCLUDE (scan_id) FROM reference_blank_long_16)
+	UNION ALL
+	(SELECT * EXCLUDE (scan_id) FROM reference_blank_long_16 EXCEPT ALL SELECT * EXCLUDE (scan_id) FROM stream_blank_long_16_false)
+)
+----
+0
+
+statement ok
+COPY (SELECT i || ',' || CASE WHEN i % 5 = 0 THEN 'bad' ELSE '1' END || repeat(chr(13) || chr(10), i % 3) || chr(13) AS line FROM range(600) t(i) ORDER BY i) TO '${__TEST_DIR__}/blank_crlf.gz' (FORMAT csv, HEADER false, QUOTE '', DELIMITER '|', COMPRESSION gzip);
+
+statement ok
+SELECT * FROM read_csv('${__TEST_DIR__}/blank_crlf.gz', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', new_line = '\r\n', store_rejects = true, rejects_table = 'crlf_reference', rejects_scan = 'crlf_reference_scans', parallel = false);
+
+statement ok
+SELECT * FROM read_csv('${__TEST_DIR__}/blank_crlf.gz', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = false, auto_detect = false, delim = ',', new_line = '\r\n', store_rejects = true, rejects_table = 'crlf_stream', rejects_scan = 'crlf_stream_scans', buffer_size = 16);
+
+query
+SELECT count(*) FROM (
+	(SELECT * EXCLUDE (scan_id) FROM crlf_stream EXCEPT ALL SELECT * EXCLUDE (scan_id) FROM crlf_reference)
+	UNION ALL
+	(SELECT * EXCLUDE (scan_id) FROM crlf_reference EXCEPT ALL SELECT * EXCLUDE (scan_id) FROM crlf_stream)
+)
+----
+0
+
+query
+SELECT count(*), count(*) FILTER (WHERE csv_line LIKE chr(10) || '%,bad') FROM crlf_reference
+----
+120	119

@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test DETACH with keywords
+
+statement ok
+CREATE DATABASE varchar;
+
+statement ok
+DROP DATABASE varchar;

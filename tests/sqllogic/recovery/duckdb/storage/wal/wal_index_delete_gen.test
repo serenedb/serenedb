@@ -1,0 +1,57 @@
+show-column-names false
+
+control substitution on
+
+# description: Test index delete replays with generated columns.
+
+# load the DB from disk
+statement ok
+CREATE TABLE tbl(a BIGINT, b INT AS (2*a), c VARCHAR, d DOUBLE, e as (d + 2), f TIMESTAMP);
+
+statement ok
+CREATE INDEX idx_cd ON tbl(c,d);
+
+statement ok
+CREATE INDEX idx_df ON tbl(d, f)
+
+statement ok
+INSERT INTO tbl VALUES (1, 'foo', 10.5, '2023-01-01 10:00:00'), (2, 'bar', 20.5, '2023-02-01 11:00:00'), (3, 'baz', 30.5, '2023-03-01 12:00:00');
+
+query
+SELECT a, b, c, d, e, f FROM tbl ORDER BY a;
+----
+1	2	foo	10.5	12.5	2023-01-01 10:00:00
+2	4	bar	20.5	22.5	2023-02-01 11:00:00
+3	6	baz	30.5	32.5 	2023-03-01 12:00:00
+
+statement ok
+DELETE FROM tbl WHERE a in (2);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (1, 'foo', 10.5, '2023-01-01 10:00:00')
+
+query
+SELECT b, e FROM tbl WHERE (c,d) = ('baz', 30.5)
+----
+6	32.5
+
+query
+SELECT a, b, c, d, e, f FROM tbl ORDER BY a;
+----
+1	2	foo	10.5	12.5	2023-01-01 10:00:00
+1	2	foo	10.5	12.5	2023-01-01 10:00:00
+3	6	baz	30.5	32.5 	2023-03-01 12:00:00
+
+query
+SELECT COUNT(*) FROM tbl;
+----
+3

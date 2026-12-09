@@ -1,0 +1,21 @@
+show-column-names false
+
+control substitution on
+
+# description: An error found while lexing a row is reported once, not again for the rows of later batches
+
+statement ok
+COPY (SELECT i::VARCHAR || CASE WHEN i = 10 THEN ',"x"y' ELSE ',"x"' END FROM range(1, 5001) r(i) ORDER BY i) TO '${__TEST_DIR__}/event_batches.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+
+query
+SELECT count(*), sum(a) FROM read_csv('${__TEST_DIR__}/event_batches.csv', columns = {'a': 'INTEGER', 'b': 'VARCHAR'}, header = false, auto_detect = false, delim = ',', quote = '"', escape = '"', strict_mode = true, store_rejects = true);
+----
+4999	12502490
+
+query
+SELECT count(*), min(line), max(line) FROM reject_errors;
+----
+1	10	10
+
+statement error Line: 10
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/event_batches.csv', columns = {'a': 'INTEGER', 'b': 'VARCHAR'}, header = false, auto_detect = false, delim = ',', quote = '"', escape = '"', strict_mode = true);

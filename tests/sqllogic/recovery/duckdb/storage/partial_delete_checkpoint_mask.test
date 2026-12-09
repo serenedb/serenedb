@@ -1,0 +1,43 @@
+show-column-names false
+
+control substitution on
+
+# description: Partial-delete bitmasks survive a restart without re-materializing per-row arrays
+
+# the BASE_TABLE byte thresholds below are calibrated for the default 256KB block size
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(1228800) t(i)
+
+statement ok
+CHECKPOINT
+
+statement count 614400
+DELETE FROM tbl WHERE i % 2 = 0
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+614400	1	1228799
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# after reopening, deleted vectors must load straight into bitmasks - memory must not rebound to arrays
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+614400	1	1228799
+
+query
+SELECT COUNT(*) FILTER (WHERE i % 2 = 0) FROM tbl
+----
+0

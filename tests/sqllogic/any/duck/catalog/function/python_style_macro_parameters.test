@@ -1,0 +1,143 @@
+show-column-names false
+
+# description: Test Python-style macro parameters
+
+statement ok
+create or replace macro m(a := 'a', b := 'b') as a || b
+
+query
+select m()
+----
+ab
+
+# we can supply arguments in any order as long as they are named
+query
+select m(b := 'a', a := 'b')
+----
+ba
+
+query
+select m(a := 'b', b := 'a')
+----
+ba
+
+query
+select m('c')
+----
+cb
+
+query
+select m('c', 'd')
+----
+cd
+
+query
+select m('c', b := 'd')
+----
+cd
+
+# 'a' is already supplied as positional, so cannot be used as named
+statement error does not support the supplied arguments
+select m('c', a:= 'd')
+
+statement error does not support the supplied arguments
+select m('c', 'd', b := 'e')
+
+# now without default arguments
+statement ok
+create or replace macro m(a, b) as a || b
+
+statement error does not support the supplied arguments
+select m()
+
+query
+select m(b := 'a', a := 'b')
+----
+ba
+
+query
+select m(a := 'b', b := 'a')
+----
+ba
+
+statement error does not support the supplied arguments
+select m('c')
+
+query
+select m('c', 'd')
+----
+cd
+
+query
+select m('c', b := 'd')
+----
+cd
+
+# replicate tests above but with a table macro
+statement ok
+create or replace macro m(a := 'a', b := 'b') as table (select a || b)
+
+query
+select * from m()
+----
+ab
+
+query
+select * from m(b := 'a', a := 'b')
+----
+ba
+
+query
+select * from m(a := 'b', b := 'a')
+----
+ba
+
+query
+select * from m('c')
+----
+cb
+
+query
+select * from m('c', 'd')
+----
+cd
+
+query
+select * from m('c', b := 'd')
+----
+cd
+
+statement error does not support the supplied arguments
+select * from m('c', a:= 'd')
+
+statement error does not support the supplied arguments
+select * from m('c', 'd', b := 'e')
+
+statement ok
+create or replace macro m(a, b) as table (select a || b)
+
+statement error does not support the supplied arguments
+select * from m()
+
+query
+select * from m(b := 'a', a := 'b')
+----
+ba
+
+query
+select * from m(a := 'b', b := 'a')
+----
+ba
+
+statement error does not support the supplied arguments
+select * from m('c')
+
+query
+select * from m('c', 'd')
+----
+cd
+
+query
+select * from m('c', b := 'd')
+----
+cd

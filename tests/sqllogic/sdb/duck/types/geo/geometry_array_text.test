@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: A PostgreSQL array of geometries separates them by colons, as PostGIS does; a DuckDB list by commas
+
+query
+SELECT '{POINT(1 2):NULL:LINESTRING(0 0,1 1)}'::GEOMETRY[], '{"POINT(1 2)":"POINT(3 4)"}'::GEOMETRY[], '[POINT(1 2), NULL, POINT(3 4)]'::GEOMETRY[];
+----
+{"POINT (1 2)",NULL,"LINESTRING (0 0, 1 1)"}	{"POINT (1 2)","POINT (3 4)"}	{"POINT (1 2)",NULL,"POINT (3 4)"}
+
+query
+SELECT '{{POINT(1 2):POINT(3 4)}:{POINT(5 6):NULL}}'::GEOMETRY[][];
+----
+{"{\\"POINT (1 2)\\",\\"POINT (3 4)\\"}","{\\"POINT (5 6)\\",NULL}"}
+
+query
+SELECT '{POINT(1 2):POINT(3 4)}'::GEOMETRY('OGC:CRS84')[];
+----
+{"POINT (1 2)","POINT (3 4)"}
+
+statement error
+SELECT '{POINT(1 2),POINT(3 4)}'::GEOMETRY[];
+----
+<slt:ignore>Could not convert string 'POINT(1 2),POINT(3 4)' to GEOMETRY<slt:ignore>
+
+
+query
+SELECT '{}'::GEOMETRY[];
+----
+{}
+
+query
+SELECT '{1,2}'::INTEGER[];
+----
+{1,2}

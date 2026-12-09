@@ -1,0 +1,63 @@
+show-column-names false
+
+control substitution on
+
+# description: Test ALTER with lazy metadata
+
+# load the DB from disk
+statement ok
+create table t as select i, i // 2 as j, i // 4 as k from range(1_000_000) t(i);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+alter table t add column l integer;
+
+query
+select count(*) from t;
+----
+1000000
+
+query
+select min(j), max(j) from t
+----
+0	499999
+
+query
+select min(i), max(i) from t
+----
+0	999999
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+alter table t drop column j;
+
+query
+select min(k), max(k) from t
+----
+0	249999
+
+query
+select min(i), max(i) from t
+----
+0	999999
+
+query
+select min(l), max(l) from t
+----
+NULL	NULL

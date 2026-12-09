@@ -1,0 +1,258 @@
+show-column-names false
+
+control substitution on
+
+# description: COPY TO Arrow IPC describes DuckDB logical types via TYPE_METADATA_NAMESPACE
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# <namespace>:type holds the type name without parameters and <namespace>:type_details
+# the full type as DESCRIBE spells it, on every field including nested list, struct and
+# map children. Decimals also carry <namespace>:type_precision and
+# <namespace>:type_scale. The map entries struct is not a DuckDB type and gets no keys.
+statement ok
+COPY (SELECT 42::HUGEINT AS h, 1.23::DECIMAL(10,2) AS d, [1, 2, 3]::INTEGER[] AS arr, {'a': 1, 'b': 'x'} AS s, MAP(['k'], [10]) AS m) TO '${__TEST_DIR__}/ns.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns.arrow') ORDER BY field_path NULLS FIRST, key
+----
+{arr}	\\x56454e444f523a74797065	\\x4c495354
+{arr}	\\x56454e444f523a747970655f64657461696c73	\\x494e54454745525b5d
+{arr,l}	\\x56454e444f523a74797065	\\x494e5445474552
+{arr,l}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+{d}	\\x56454e444f523a74797065	\\x444543494d414c
+{d}	\\x56454e444f523a747970655f64657461696c73	\\x444543494d414c2831302c3229
+{d}	\\x56454e444f523a747970655f707265636973696f6e	\\x3130
+{d}	\\x56454e444f523a747970655f7363616c65	\\x32
+{h}	\\x56454e444f523a74797065	\\x48554745494e54
+{h}	\\x56454e444f523a747970655f64657461696c73	\\x48554745494e54
+{m}	\\x56454e444f523a74797065	\\x4d4150
+{m}	\\x56454e444f523a747970655f64657461696c73	\\x4d415028564152434841522c20494e544547455229
+{m,entries,key}	\\x56454e444f523a74797065	\\x56415243484152
+{m,entries,key}	\\x56454e444f523a747970655f64657461696c73	\\x56415243484152
+{m,entries,value}	\\x56454e444f523a74797065	\\x494e5445474552
+{m,entries,value}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+{s}	\\x56454e444f523a74797065	\\x535452554354
+{s}	\\x56454e444f523a747970655f64657461696c73	\\x535452554354286120494e54454745522c2062205641524348415229
+{s,a}	\\x56454e444f523a74797065	\\x494e5445474552
+{s,a}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+{s,b}	\\x56454e444f523a74797065	\\x56415243484152
+{s,b}	\\x56454e444f523a747970655f64657461696c73	\\x56415243484152
+
+# A fixed-size array is an ARRAY, and its length is in the details. Its element is
+# exported without a name.
+statement ok
+COPY (SELECT [1, 2, 3]::INTEGER[3] AS fixed) TO '${__TEST_DIR__}/ns_fixed.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_fixed.arrow') ORDER BY field_path, key
+----
+{fixed}	\\x56454e444f523a74797065	\\x4152524159
+{fixed}	\\x56454e444f523a747970655f64657461696c73	\\x494e54454745525b335d
+{fixed,""}	\\x56454e444f523a74797065	\\x494e5445474552
+{fixed,""}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+
+# Union members, unnamed struct fields and NULL columns are described as well
+statement ok
+COPY (SELECT union_value(num := 1)::UNION(num INTEGER, s VARCHAR) AS u, (1, 'x') AS t, NULL AS n) TO '${__TEST_DIR__}/ns_other_types.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_other_types.arrow') ORDER BY field_path, key
+----
+{n}	VENDOR:type	NULL
+{n}	VENDOR:type_details	\\x22NULL\\x22
+{t}	VENDOR:type	TUPLE
+{t}	VENDOR:type_details	TUPLE(INTEGER, VARCHAR)
+{t,element1}	VENDOR:type	INTEGER
+{t,element1}	VENDOR:type_details	INTEGER
+{t,element2}	VENDOR:type	VARCHAR
+{t,element2}	VENDOR:type_details	VARCHAR
+{u}	VENDOR:type	UNION
+{u}	VENDOR:type_details	UNION(num INTEGER, s VARCHAR)
+{u,num}	VENDOR:type	INTEGER
+{u,num}	VENDOR:type_details	INTEGER
+{u,s}	VENDOR:type	VARCHAR
+{u,s}	VENDOR:type_details	VARCHAR
+
+# A type without parameters is named as DESCRIBE spells it, spaces included
+statement ok
+COPY (SELECT '101'::BIT AS bt, '01:02:03+00'::TIMETZ AS tz) TO '${__TEST_DIR__}/ns_names.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_names.arrow') ORDER BY field_path, key
+----
+{bt}	\\x56454e444f523a74797065	\\x424954
+{bt}	\\x56454e444f523a747970655f64657461696c73	\\x424954
+{tz}	\\x56454e444f523a74797065	\\x54494d4520574954482054494d45205a4f4e45
+{tz}	\\x56454e444f523a747970655f64657461696c73	\\x54494d4520574954482054494d45205a4f4e45
+
+# A struct of a list of maps whose values are structs holding a list of decimals.
+# Every level is described, the map entries struct gets no keys, and only the
+# decimal at the bottom carries a precision and scale.
+statement ok
+COPY (SELECT {'orders': [MAP {'sku': {'qty': 2, 'prices': [1.5::DECIMAL(10,2)]}}]} AS c) TO '${__TEST_DIR__}/ns_orders.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_orders.arrow') ORDER BY field_path, key
+----
+{c}	\\x56454e444f523a74797065	\\x535452554354
+{c}	\\x56454e444f523a747970655f64657461696c73	\\x535452554354286f7264657273204d415028564152434841522c205354525543542871747920494e54454745522c2070726963657320444543494d414c2831302c32295b5d29295b5d29
+{c,orders}	\\x56454e444f523a74797065	\\x4c495354
+{c,orders}	\\x56454e444f523a747970655f64657461696c73	\\x4d415028564152434841522c205354525543542871747920494e54454745522c2070726963657320444543494d414c2831302c32295b5d29295b5d
+{c,orders,l}	\\x56454e444f523a74797065	\\x4d4150
+{c,orders,l}	\\x56454e444f523a747970655f64657461696c73	\\x4d415028564152434841522c205354525543542871747920494e54454745522c2070726963657320444543494d414c2831302c32295b5d2929
+{c,orders,l,entries,key}	\\x56454e444f523a74797065	\\x56415243484152
+{c,orders,l,entries,key}	\\x56454e444f523a747970655f64657461696c73	\\x56415243484152
+{c,orders,l,entries,value}	\\x56454e444f523a74797065	\\x535452554354
+{c,orders,l,entries,value}	\\x56454e444f523a747970655f64657461696c73	\\x5354525543542871747920494e54454745522c2070726963657320444543494d414c2831302c32295b5d29
+{c,orders,l,entries,value,prices}	\\x56454e444f523a74797065	\\x4c495354
+{c,orders,l,entries,value,prices}	\\x56454e444f523a747970655f64657461696c73	\\x444543494d414c2831302c32295b5d
+{c,orders,l,entries,value,prices,l}	\\x56454e444f523a74797065	\\x444543494d414c
+{c,orders,l,entries,value,prices,l}	\\x56454e444f523a747970655f64657461696c73	\\x444543494d414c2831302c3229
+{c,orders,l,entries,value,prices,l}	\\x56454e444f523a747970655f707265636973696f6e	\\x3130
+{c,orders,l,entries,value,prices,l}	\\x56454e444f523a747970655f7363616c65	\\x32
+{c,orders,l,entries,value,qty}	\\x56454e444f523a74797065	\\x494e5445474552
+{c,orders,l,entries,value,qty}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+
+# A map with a struct key and a list of fixed-size arrays as its value
+statement ok
+COPY (SELECT MAP([{'id': 1}], [[[1, 2]::INTEGER[2]]]) AS c) TO '${__TEST_DIR__}/ns_map_keys.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_map_keys.arrow') ORDER BY field_path, key
+----
+{c}	\\x56454e444f523a74797065	\\x4d4150
+{c}	\\x56454e444f523a747970655f64657461696c73	\\x4d41502853545255435428696420494e5445474552292c20494e54454745525b325d5b5d29
+{c,entries,key}	\\x56454e444f523a74797065	\\x535452554354
+{c,entries,key}	\\x56454e444f523a747970655f64657461696c73	\\x53545255435428696420494e544547455229
+{c,entries,key,id}	\\x56454e444f523a74797065	\\x494e5445474552
+{c,entries,key,id}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+{c,entries,value}	\\x56454e444f523a74797065	\\x4c495354
+{c,entries,value}	\\x56454e444f523a747970655f64657461696c73	\\x494e54454745525b325d5b5d
+{c,entries,value,l}	\\x56454e444f523a74797065	\\x4152524159
+{c,entries,value,l}	\\x56454e444f523a747970655f64657461696c73	\\x494e54454745525b325d
+{c,entries,value,l,""}	\\x56454e444f523a74797065	\\x494e5445474552
+{c,entries,value,l,""}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+
+# A union whose members are nested types. The tag is not an Arrow child and gets
+# no keys.
+statement ok
+COPY (SELECT union_value(a := {'x': 1.5::DECIMAL(4,1)})::UNION(a STRUCT(x DECIMAL(4,1)), b TIMESTAMPTZ[]) AS c) TO '${__TEST_DIR__}/ns_union.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_union.arrow') ORDER BY field_path, key
+----
+{c}	\\x56454e444f523a74797065	\\x554e494f4e
+{c}	\\x56454e444f523a747970655f64657461696c73	\\x554e494f4e286120535452554354287820444543494d414c28342c3129292c20622054494d455354414d5020574954482054494d45205a4f4e455b5d29
+{c,a}	\\x56454e444f523a74797065	\\x535452554354
+{c,a}	\\x56454e444f523a747970655f64657461696c73	\\x535452554354287820444543494d414c28342c312929
+{c,a,x}	\\x56454e444f523a74797065	\\x444543494d414c
+{c,a,x}	\\x56454e444f523a747970655f64657461696c73	\\x444543494d414c28342c3129
+{c,a,x}	\\x56454e444f523a747970655f707265636973696f6e	\\x34
+{c,a,x}	\\x56454e444f523a747970655f7363616c65	\\x31
+{c,b}	\\x56454e444f523a74797065	\\x4c495354
+{c,b}	\\x56454e444f523a747970655f64657461696c73	\\x54494d455354414d5020574954482054494d45205a4f4e455b5d
+{c,b,l}	\\x56454e444f523a74797065	\\x54494d455354414d5020574954482054494d45205a4f4e45
+{c,b,l}	\\x56454e444f523a747970655f64657461696c73	\\x54494d455354414d5020574954482054494d45205a4f4e45
+
+# Struct field names that need quoting, a space or a keyword, stay quoted in the
+# details, and a nested tuple is a TUPLE
+statement ok
+COPY (SELECT {'My Col': {'when': TIMESTAMPTZ '2020-01-01 00:00:00+00', 'pair': (1, 'x')}} AS c) TO '${__TEST_DIR__}/ns_quoted.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_quoted.arrow') ORDER BY field_path, key
+----
+{c}	\\x56454e444f523a74797065	\\x535452554354
+{c}	\\x56454e444f523a747970655f64657461696c73	\\x53545255435428224d7920436f6c222053545255435428227768656e222054494d455354414d5020574954482054494d45205a4f4e452c2070616972205455504c4528494e54454745522c2056415243484152292929
+{c,"My Col"}	\\x56454e444f523a74797065	\\x535452554354
+{c,"My Col"}	\\x56454e444f523a747970655f64657461696c73	\\x53545255435428227768656e222054494d455354414d5020574954482054494d45205a4f4e452c2070616972205455504c4528494e54454745522c20564152434841522929
+{c,"My Col",pair}	\\x56454e444f523a74797065	\\x5455504c45
+{c,"My Col",pair}	\\x56454e444f523a747970655f64657461696c73	\\x5455504c4528494e54454745522c205641524348415229
+{c,"My Col",pair,element1}	\\x56454e444f523a74797065	\\x494e5445474552
+{c,"My Col",pair,element1}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+{c,"My Col",pair,element2}	\\x56454e444f523a74797065	\\x56415243484152
+{c,"My Col",pair,element2}	\\x56454e444f523a747970655f64657461696c73	\\x56415243484152
+{c,"My Col",when}	\\x56454e444f523a74797065	\\x54494d455354414d5020574954482054494d45205a4f4e45
+{c,"My Col",when}	\\x56454e444f523a747970655f64657461696c73	\\x54494d455354414d5020574954482054494d45205a4f4e45
+
+# The namespace is caller supplied, so the key is spelled however it is passed
+statement ok
+COPY (SELECT 42::HUGEINT AS h) TO '${__TEST_DIR__}/ns_other.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'DUCKDB')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_other.arrow') ORDER BY field_path, key
+----
+{h}	\\x4455434b44423a74797065	\\x48554745494e54
+{h}	\\x4455434b44423a747970655f64657461696c73	\\x48554745494e54
+
+# Without the option no type metadata is written
+statement ok
+COPY (SELECT 42::HUGEINT AS h) TO '${__TEST_DIR__}/ns_none.arrow' (FORMAT ARROW)
+
+query
+SELECT count(*) FROM arrow_kv_metadata('${__TEST_DIR__}/ns_none.arrow')
+----
+0
+
+# The added keys are merged with, not clobbering, the metadata DuckDB already
+# attaches to a field such as its extension type
+statement ok
+SET arrow_lossless_conversion = true
+
+statement ok
+COPY (SELECT gen_random_uuid() AS uid) TO '${__TEST_DIR__}/ns_ext.arrows' (FORMAT ARROWS, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_ext.arrows') WHERE key IN ('ARROW:extension:name', 'VENDOR:type', 'VENDOR:type_details') ORDER BY field_path, key
+----
+{uid}	\\x4152524f573a657874656e73696f6e3a6e616d65	\\x6172726f772e75756964
+{uid}	\\x56454e444f523a74797065	\\x55554944
+{uid}	\\x56454e444f523a747970655f64657461696c73	\\x55554944
+
+# FIELD_METADATA keys outside the namespace are merged with the type keys
+statement ok
+COPY (SELECT 42 AS h) TO '${__TEST_DIR__}/ns_field_metadata.arrow' (FORMAT ARROW, FIELD_METADATA {'h': {'unit': 'count', 'OTHER:type': 'mine'}}, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_field_metadata.arrow') ORDER BY field_path, key
+----
+{h}	\\x4f544845523a74797065	\\x6d696e65
+{h}	\\x56454e444f523a74797065	\\x494e5445474552
+{h}	\\x56454e444f523a747970655f64657461696c73	\\x494e5445474552
+{h}	\\x756e6974	\\x636f756e74
+
+# Every key the namespace could write is reserved, in either option order
+statement error FIELD_METADATA key "VENDOR:type" is reserved by TYPE_METADATA_NAMESPACE
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, FIELD_METADATA {'i': {'VENDOR:type': 'mine'}}, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+statement error FIELD_METADATA key "VENDOR:type_scale" is reserved by TYPE_METADATA_NAMESPACE
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR', FIELD_METADATA {'i': {'VENDOR:type_scale': '2'}})
+
+statement error TYPE_METADATA_NAMESPACE must not be NULL
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE NULL)
+
+statement error TYPE_METADATA_NAMESPACE must not be empty
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE '')
+
+# The Arrow format reserves the ARROW namespace, nested namespaces under it included
+statement error TYPE_METADATA_NAMESPACE "ARROW" is in the ARROW namespace, which the Arrow format reserves
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'ARROW')
+
+statement error TYPE_METADATA_NAMESPACE "ARROW:duckdb" is in the ARROW namespace, which the Arrow format reserves
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'ARROW:duckdb')
+
+# Keys are case-sensitive, so only the exact ARROW namespace is reserved
+statement ok
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/ns_lower_arrow.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'arrow')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_lower_arrow.arrow') ORDER BY field_path, key
+----
+{i}	\\x6172726f773a74797065	\\x494e5445474552
+{i}	\\x6172726f773a747970655f64657461696c73	\\x494e5445474552
+
+statement error TYPE_METADATA_NAMESPACE requires exactly one argument
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE ('A', 'B'))

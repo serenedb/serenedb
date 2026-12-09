@@ -1,0 +1,104 @@
+show-column-names false
+
+# description: Test struct remapping
+
+# Remapping operations:
+# - rename 'list.i' -> 'list.v1'
+# - rename 'list.j' -> 'list.v2'
+# - add column 'list.v2.y'
+# - add column 'list.v3'
+
+# remap nested types
+query
+SELECT remap_struct(
+	[
+		{
+			'i': 1,
+			'j': {
+				'x': 42,
+				'z': 100
+			}
+		}
+	], -- data
+	NULL::STRUCT(
+		v1 INT,
+		v2 STRUCT(
+			x INT,
+			y INT,
+			z INT
+		),
+		v3 VARCHAR
+	)[], -- target type
+	{
+		'list': ROW(
+			'list', {
+				'v1': 'i',
+				'v2': ROW(
+					'j', {
+						'x': 'x',
+						'z': 'z'
+					}
+				)
+			}
+		)
+	}, -- remapping data -> target_type
+	{
+		'list': {
+			'v2': {
+				'y': NULL::INT
+			},
+			'v3': NULL::VARCHAR
+		}
+	}
+); -- defaults
+----
+{"(1,\\"(42,,100)\\",)"}
+
+# remap large list
+statement ok
+CREATE TABLE large_list(s STRUCT(i INTEGER)[]);
+
+statement ok
+INSERT INTO large_list (SELECT LIST(CASE WHEN i%2=0 THEN {'i': i} ELSE NULL END) FROM range(5000) t(i));
+
+query
+SELECT COUNT(*), COUNT(j), SUM(j)
+FROM (
+	SELECT UNNEST(remap_struct(s, NULL::ROW(j INTEGER)[], {'list': ROW('list', {'j': 'i'})}, NULL), recursive := True) FROM large_list
+)
+----
+5000	2500	6247500
+
+# NULL-typed list elements can become nested types without changing the list length.
+query
+SELECT typeof(mapped) = typeof(NULL::STRUCT(a INTEGER)[]), mapped
+FROM (SELECT remap_struct(
+    [NULL::"NULL", NULL::"NULL"],
+    NULL::STRUCT(a INTEGER)[],
+    {'list': 'list'},
+    NULL
+) AS mapped);
+----
+t	{NULL,NULL}
+
+query
+SELECT typeof(mapped) = typeof(NULL::INTEGER[][]), mapped
+FROM (SELECT remap_struct(
+    [NULL::"NULL", NULL::"NULL"],
+    NULL::INTEGER[][],
+    {'list': 'list'},
+    NULL
+) AS mapped);
+----
+t	{NULL,NULL}
+
+query
+SELECT typeof(mapped) = typeof(NULL::MAP(VARCHAR, INTEGER)[]), mapped
+FROM (SELECT remap_struct(
+    [NULL::"NULL", NULL::"NULL"],
+    NULL::MAP(VARCHAR, INTEGER)[],
+    {'list': 'list'},
+    NULL
+) AS mapped);
+----
+t	{NULL,NULL}

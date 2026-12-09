@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+# description: The sniffer detects TIMESTAMPTZ from offsets and zone names, and rejects text and unknown zones
+
+statement ok
+SET Calendar = 'gregorian';
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES
+        ('2021-05-25 04:55:03+02', '2021-05-25 04:55:03 Europe/Berlin', '2021-05-25 04:55:03 Nowhere/Zone', 'abc', '2021-05-25 04:55:03+02:30'),
+        ('2021-05-26 04:55:03-05', '2021-05-26 04:55:03 America/New_York', '2021-05-26 04:55:03 Nowhere/Zone', 'def', '2021-05-26 04:55:03 UTC')
+    ) t(offsets, zones, unknown, text, mixed)
+) TO '${__TEST_DIR__}/sniff_timestamptz_candidate.csv' (HEADER);
+
+query
+SELECT typeof(offsets), typeof(zones), typeof(unknown), typeof(text), typeof(mixed)
+FROM read_csv('${__TEST_DIR__}/sniff_timestamptz_candidate.csv') LIMIT 1
+----
+TIMESTAMP WITH TIME ZONE	TIMESTAMP WITH TIME ZONE	VARCHAR	VARCHAR	TIMESTAMP WITH TIME ZONE
+
+query rowsort
+FROM read_csv('${__TEST_DIR__}/sniff_timestamptz_candidate.csv')
+----
+2021-05-25 02:55:03+00	2021-05-25 02:55:03+00	2021-05-25 04:55:03 Nowhere/Zone	abc	2021-05-25 02:25:03+00
+2021-05-26 09:55:03+00	2021-05-26 08:55:03+00	2021-05-26 04:55:03 Nowhere/Zone	def	2021-05-26 04:55:03+00
+
+statement ok
+COPY (SELECT 'ghi' AS offsets, '2021-05-27 04:55:03 Asia/Tokyo' AS zones, 'x' AS unknown, 'jkl' AS text, '2021-05-27 04:55:03+01' AS mixed)
+TO '${__TEST_DIR__}/sniff_timestamptz_candidate_2.csv' (HEADER);
+
+query
+SELECT typeof(offsets), typeof(zones), typeof(unknown), typeof(text), typeof(mixed)
+FROM read_csv('${__TEST_DIR__}/sniff_timestamptz_candidate_2.csv') LIMIT 1
+----
+VARCHAR	TIMESTAMP WITH TIME ZONE	VARCHAR	VARCHAR	TIMESTAMP WITH TIME ZONE

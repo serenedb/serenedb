@@ -1,0 +1,120 @@
+show-column-names false
+
+# description: Test UPDATE on the PK column with different connections and VARCHAR payload.
+
+statement ok
+CREATE TABLE tbl (id INT PRIMARY KEY, payload VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES (1, 'first payload');
+
+# Keep one connection open to ensure we still have the old value in the ART.
+
+connection old
+statement ok
+BEGIN;
+
+connection old
+statement ok
+INSERT INTO tbl VALUES (5, 'old payload');
+
+# con1 open.
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+UPDATE tbl SET id = 3 WHERE id = 1;
+
+connection con1
+statement ok
+INSERT INTO tbl VALUES (1, 'new payload');
+
+# Ensure that we can still see the old value.
+
+query
+SELECT id, payload, rowid FROM tbl WHERE id = 1;
+----
+1	first payload	0
+
+# Locally update the payload.
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE tbl SET payload = 'second payload' WHERE id = 1;
+
+# Transaction-local state.
+
+query
+SELECT id, payload FROM tbl WHERE id = 1;
+----
+1	second payload
+
+# Transaction-local state.
+
+connection con1
+query
+SELECT id, payload FROM tbl WHERE id = 3;
+----
+3	first payload
+
+connection con1
+query
+SELECT id, payload FROM tbl WHERE id = 1;
+----
+1	new payload
+
+connection con1
+statement ok
+COMMIT;
+
+# We only see the local changes.
+
+query
+SELECT id, payload, rowid FROM tbl WHERE id = 1;
+----
+1	second payload	0
+
+query
+SELECT id, payload, rowid FROM tbl WHERE id = 3;
+----
+
+# This runs into a write-write conflict on commit and rolls back.
+
+statement ok
+COMMIT;
+
+# The result are the committed changes of con1.
+
+query
+SELECT id, payload, rowid FROM tbl WHERE id = 3;
+----
+3	first payload	1
+
+query
+SELECT id, payload, rowid FROM tbl WHERE id = 1;
+----
+1	new payload	2
+
+# Ensure that the old transaction can still see the old storage.
+
+connection old
+query
+SELECT id, payload, rowid FROM tbl WHERE id = 1;
+----
+1	first payload	0
+
+connection old
+statement ok
+COMMIT;
+
+query
+SELECT id, payload, rowid FROM tbl ORDER BY ALL;
+----
+1	new payload	2
+3	first payload	1
+5	old payload	3

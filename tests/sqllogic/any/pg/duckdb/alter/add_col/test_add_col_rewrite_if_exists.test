@@ -1,0 +1,18 @@
+# description: IF EXISTS skips every step of an ADD COLUMN that runs as several statements when the table is missing
+
+statement ok
+ALTER TABLE IF EXISTS missing ADD COLUMN r DOUBLE DEFAULT random()
+
+statement ok
+ALTER TABLE IF EXISTS missing ADD COLUMN n INTEGER NOT NULL DEFAULT 1
+
+statement ok
+ALTER TABLE IF EXISTS missing ADD COLUMN u INTEGER UNIQUE
+
+statement ok
+ALTER TABLE IF EXISTS missing ADD COLUMN p INTEGER PRIMARY KEY
+
+statement error
+ALTER TABLE missing ADD COLUMN r DOUBLE DEFAULT random()
+----
+db error: ERROR: relation "missing" does not exist

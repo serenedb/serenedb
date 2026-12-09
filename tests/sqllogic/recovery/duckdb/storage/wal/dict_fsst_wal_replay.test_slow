@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: Test WAL replay of updates on dict fsst
+
+# load the DB from disk
+statement ok
+CREATE TABLE tbl(id INT, v VARCHAR);
+
+statement ok
+INSERT INTO tbl SELECT i, CASE WHEN i%8=0 THEN NULL ELSE concat('thisisalongstring' || i//2) END FROM range(500_000) t(i)
+
+statement ok
+CHECKPOINT
+
+statement ok
+UPDATE tbl SET v=NULL WHERE id%7=0
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;

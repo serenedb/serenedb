@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test duckdb_types function
+
+connection nosort
+statement ok
+SELECT * FROM sdb_types();
+
+connection nosort
+statement ok
+SELECT * FROM sdb_types;

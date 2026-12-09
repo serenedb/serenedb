@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test failing a CHECKPOINT on DETACH.
+
+# Alternative verification disables checkpointing on shutdown.
+statement ok
+CREATE DATABASE fail_detach;
+
+statement ok
+CREATE TABLE fail_detach.integers AS SELECT * FROM range(100) tbl(i);
+
+statement error
+DROP DATABASE fail_detach;
+----
+<slt:ignore>Checkpoint failed for database "fail_detach". The database has been invalidated.<slt:ignore>

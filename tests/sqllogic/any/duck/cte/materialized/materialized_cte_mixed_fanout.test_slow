@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Stress mixed direct and buffered materialized CTE fanout
+
+# The buffered LIMIT may unregister while the direct aggregate still consumes input.
+loop iteration 0 100
+
+query
+WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i))
+SELECT (SELECT sum(i) FROM d), (SELECT i FROM d LIMIT 1)
+----
+499999500000	0
+
+endloop
+
+# A buffered consumer failure cancels the producer and wakes every exchange waiter.
+statement error
+WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i))
+SELECT (SELECT sum(i) FROM d), (SELECT error('consumer failure') FROM d LIMIT 1)
+----
+<REGEX>:.*consumer failure.*
+
+
+query
+SELECT 42
+----
+42
+
+# A producer failure wakes a buffered consumer waiting for more input.
+statement error
+WITH d AS MATERIALIZED (
+  SELECT CASE WHEN i = 100000 THEN error('producer failure') ELSE i END AS i
+  FROM range(1000000) r(i)
+)
+SELECT * FROM d
+----
+<REGEX>:.*producer failure.*
+
+
+query
+SELECT 84
+----
+84

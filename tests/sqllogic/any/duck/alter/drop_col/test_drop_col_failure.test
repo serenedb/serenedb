@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Test ALTER TABLE DROP COLUMN: Incorrect DROP COLUMN usage
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# cannot drop column which does not exist
+statement error Table "test" does not have a column with name "blabla"
+ALTER TABLE test DROP COLUMN blabla
+
+# unless IF EXISTS is specified
+statement ok
+ALTER TABLE test DROP COLUMN IF EXISTS blabla
+
+#  cannot drop ALL columns of a table
+statement ok
+ALTER TABLE test DROP COLUMN i
+
+statement error Cannot drop column: table only has one column remaining
+ALTER TABLE test DROP COLUMN j
+
+# cannot drop column that is part of a multi-column unique constraint
+statement ok
+CREATE TABLE test2 (id INT PRIMARY KEY, name TEXT, surname TEXT, age INT, UNIQUE(surname, age))
+
+statement error
+ALTER TABLE test2 DROP COLUMN surname
+----
+<slt:ignore>Cannot drop column "surname" because it is referenced in unique constraint UNIQUE(surname, age)<slt:ignore>
+
+
+statement error
+ALTER TABLE test2 DROP COLUMN age
+----
+<slt:ignore>Cannot drop column "age" because it is referenced in unique constraint UNIQUE(surname, age)<slt:ignore>
+
+
+# dropping a single-column PRIMARY KEY reports the PRIMARY KEY constraint
+statement error Cannot drop column "id" because there is a PRIMARY KEY constraint that depends on it
+ALTER TABLE test2 DROP COLUMN id
+
+# dropping a column of a multi-column PRIMARY KEY reports the PRIMARY KEY constraint
+statement ok
+CREATE TABLE test3 (a INT, b INT, c INT, PRIMARY KEY(a, b))
+
+statement error
+ALTER TABLE test3 DROP COLUMN a
+----
+<slt:ignore>Cannot drop column "a" because it is referenced in primary key constraint PRIMARY KEY(a, b)<slt:ignore>

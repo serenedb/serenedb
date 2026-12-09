@@ -1,0 +1,293 @@
+show-column-names false
+
+control substitution on
+
+# description: Test join on is not distinct from query
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET default_null_order='nulls_first';
+
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double decimal(4,1) decimal(8,1) decimal(12,1) decimal(18,1)
+
+statement ok
+create table tbl_1 (a ${type}, b ${type})
+
+statement ok
+insert into tbl_1 values (1,NULL),(2,3),(NULL,NULL)
+
+statement ok
+create table tbl_2 (b ${type})
+
+statement ok
+insert into tbl_2 values (1),(2),(NULL)
+
+query rowsort
+SELECT a from tbl_1 WHERE a IS DISTINCT FROM b
+----
+1
+2
+
+query
+SELECT a from tbl_1 WHERE a IS NOT DISTINCT FROM b
+----
+NULL
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select a,tbl_2.b from tbl_1 inner join tbl_2 on (a IS NOT DISTINCT FROM tbl_2.b)
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+query
+select a,tbl_2.b from tbl_1 inner join tbl_2 on (a IS NOT DISTINCT FROM tbl_2.b) ORDER BY 1
+----
+NULL	NULL
+1	1
+2	2
+
+query
+select a,tbl_2.b from tbl_1 inner join tbl_2 on (a IS NOT DISTINCT FROM tbl_2.b AND a <> tbl_2.b) ORDER BY 1
+----
+
+query
+explain select a,tbl_2.b from tbl_1 inner join tbl_2 on (a IS DISTINCT FROM tbl_2.b)
+----
+physical_plan	<REGEX>:.*NESTED_LOOP_JOIN.*
+
+query rowsort
+select a,tbl_2.b from tbl_1 inner join tbl_2 on (a IS DISTINCT FROM tbl_2.b)
+----
+1	2
+1	NULL
+2	1
+2	NULL
+NULL	1
+NULL	2
+
+query
+select a,tbl_2.b from tbl_1 inner join tbl_2 on (a IS DISTINCT FROM tbl_2.b AND a <> tbl_2.b) order by a,tbl_2.b
+----
+1	2
+2	1
+
+query
+select a,tbl_2.b from tbl_1 inner join tbl_2 on (a <> tbl_2.b AND a IS DISTINCT FROM tbl_2.b) order by a,tbl_2.b
+----
+1	2
+2	1
+
+query
+select a,tbl_2.b from tbl_1 inner join tbl_2 on (tbl_2.b > a AND a IS DISTINCT FROM tbl_2.b) order by a,tbl_2.b
+----
+1	2
+
+statement ok
+DROP TABLE tbl_1;
+
+statement ok
+DROP TABLE tbl_2;
+
+endloop
+
+#Vector with vector
+query
+select a.a, b.b, a.a IS NOT DISTINCT FROM b.b AS "Is Not Distinct From" FROM (VALUES (1), (2), (NULL)) AS a (a), (VALUES (1), (2), (NULL)) AS b (b) ORDER BY 1, 2;
+----
+NULL	NULL	t
+NULL	1	f
+NULL	2	f
+1	NULL	f
+1	1	t
+1	2	f
+2	NULL	f
+2	1	f
+2	2	t
+
+query
+select a.a, b.b, a.a IS DISTINCT FROM b.b AS "Is Distinct From" FROM (VALUES (1), (2), (NULL)) AS a (a), (VALUES (1), (2), (NULL)) AS b (b) ORDER BY 1, 2;
+----
+NULL	NULL	f
+NULL	1	t
+NULL	2	t
+1	NULL	t
+1	1	f
+1	2	t
+2	NULL	t
+2	1	t
+2	2	f
+
+#constant with constant
+query
+select null is not distinct from null;
+----
+t
+
+query
+select null is distinct from null;
+----
+f
+
+# Vector with constant
+query rowsort
+select a.a, a.a IS NOT DISTINCT FROM 1 AS "Is Not Distinct From" FROM (VALUES (1), (2), (NULL)) AS a (a);
+----
+1	t
+2	f
+NULL	f
+
+query rowsort
+select a.a, a.a IS DISTINCT FROM 1 AS "Is Not Distinct From" FROM (VALUES (1), (2), (NULL)) AS a (a);
+----
+1	f
+2	t
+NULL	t
+
+query rowsort
+select a.a, a.a IS NOT DISTINCT FROM NULL AS "Is Not Distinct From" FROM (VALUES (1), (2), (NULL)) AS a (a);
+----
+1	f
+2	f
+NULL	t
+
+query rowsort
+select a.a, a.a IS DISTINCT FROM NULL AS "Is Not Distinct From" FROM (VALUES (1), (2), (NULL)) AS a (a);
+----
+1	t
+2	t
+NULL	f
+
+# More types (all numeric types, strings, dates, times, timestamps, interval)
+statement ok
+CREATE TABLE test_types(a tinyint, b smallint, c integer, d bigint, e double, f real, g varchar);
+
+statement ok
+INSERT INTO test_types values (NULL,NULL,NULL,NULL,NULL,NULL,NULL),(1,1,1,1,1,1,'1'),(10,10,10,10,10,10,'10')
+
+query
+select count(*) FROM test_types where a IS DISTINCT FROM NULL
+----
+2
+
+query
+select count(*) FROM test_types where b IS DISTINCT FROM NULL
+----
+2
+
+query
+select count(*) FROM test_types where c IS DISTINCT FROM NULL
+----
+2
+
+query
+select count(*) FROM test_types where d IS DISTINCT FROM NULL
+----
+2
+
+query
+select count(*) FROM test_types where e IS DISTINCT FROM NULL
+----
+2
+
+query
+select count(*) FROM test_types where f IS DISTINCT FROM NULL
+----
+2
+
+query
+select count(*) FROM test_types where g IS DISTINCT FROM NULL
+----
+2
+
+query
+select count(*) FROM test_types where a IS NOT DISTINCT FROM NULL
+----
+1
+
+query
+select count(*) FROM test_types where b IS NOT DISTINCT FROM NULL
+----
+1
+
+query
+select count(*) FROM test_types where c IS NOT DISTINCT FROM NULL
+----
+1
+
+query
+select count(*) FROM test_types where d IS NOT DISTINCT FROM NULL
+----
+1
+
+query
+select count(*) FROM test_types where e IS NOT DISTINCT FROM NULL
+----
+1
+
+query
+select count(*) FROM test_types where f IS NOT DISTINCT FROM NULL
+----
+1
+
+query
+select count(*) FROM test_types where g IS NOT DISTINCT FROM NULL
+----
+1
+
+query
+SELECT INTERVAL '30' DAY is distinct from NULL
+----
+t
+
+query
+SELECT INTERVAL '30' DAY is not distinct from NULL
+----
+f
+
+# Use on a bigger table (~10K elements)
+statement ok
+create table tbl_1 (a integer, b integer)
+
+statement ok
+insert into tbl_1 values (1,NULL),(2,3),(NULL,NULL)
+
+statement ok
+create table tbl_2 (b integer)
+
+statement ok
+insert into tbl_2 values (1),(2),(NULL)
+
+statement ok
+CREATE table big as select range a from range(10000);
+
+statement ok
+insert into big values (NULL)
+
+query
+select count(*) from big  inner join tbl_2 on (a IS NOT DISTINCT FROM tbl_2.b)
+----
+3
+
+# Use with filter (e.g. SELECT x IS NOT DISTINCT FROM y FROM tbl WHERE z%2=0, where the expression filters like 50% of the rows)
+query
+select count(*) from big  inner join tbl_2 on (a IS NOT DISTINCT FROM tbl_2.b) where a >1  and a < 5000
+----
+1
+
+# Use with rowid column (non-flat and non-constant vector)
+query
+select count(*) from big inner join tbl_2 on (big.rowid IS NOT DISTINCT FROM tbl_2.b)
+----
+2
+
+# Use in subqueries with correlated expressions
+query
+SELECT a, (select count(*) from tbl_1 where tbl_1.a is distinct from t.b) from tbl_1 as t ORDER BY 1
+----
+NULL	2
+1	2
+2	3

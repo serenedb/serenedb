@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+# description: Test persistence of the JSON type
+
+# load the DB from disk
+statement ok
+create table test (j json)
+
+statement ok
+insert into test values ('{"duck": 42}'), (NULL), ('{"goose": 43}')
+
+query rowsort
+select typeof(j), j from test
+----
+JSON	{"duck": 42}
+JSON	NULL
+JSON	{"goose": 43}
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+select typeof(j), j from test
+----
+JSON	{"duck": 42}
+JSON	NULL
+JSON	{"goose": 43}

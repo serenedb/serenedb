@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: Test on Thijs' unquoted file
+
+statement error
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/thijs_unquoted.csv', quote='"', sep='|', escape='"', columns={'a':'varchar', 'b': 'varchar', 'c': 'integer'}, auto_detect=false);
+----
+<slt:ignore>* Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.<slt:ignore>
+
+
+query rowsort
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/thijs_unquoted.csv', quote='"', sep='|', escape='"', columns={'a':'varchar', 'b': 'varchar', 'c': 'integer'}, auto_detect=false, strict_mode = False);
+----
+ANTON SONNENSCHUTZSYSTEME GESELLSCHAFT MIT BESCHRÄNKTER HAFTUN	 	2012
+ENERGYS MAINTENANCE S	 	2015
+HYDRONIC GESELLSCHAFT FÜR WASSERTECHNIK MBH	 	2011
+SYSTEMAT BELGIUM  S	 	2013
+
+query
+SELECT DELIMITER, QUOTE FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/rabo-anon.csv.gz', strict_mode=FALSE)
+----
+,	"

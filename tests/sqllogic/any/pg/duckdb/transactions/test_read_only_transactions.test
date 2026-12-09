@@ -1,0 +1,27 @@
+# description: Test read only transactions
+
+statement ok
+CREATE TABLE a(i INTEGER)
+
+statement ok
+INSERT INTO a VALUES (42)
+
+statement ok
+BEGIN TRANSACTION READ ONLY
+
+# we can read from the database
+query
+SELECT * FROM a
+----
+i
+42
+
+# we cannot modify the database in a read-only transaction
+statement error
+INSERT INTO a VALUES (48)
+----
+db error: ERROR: cannot execute INSERT in a read-only transaction
+
+
+statement ok
+COMMIT

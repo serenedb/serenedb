@@ -1,0 +1,128 @@
+show-column-names false
+
+# description: Inserts and deletes into an indexed table while an in-memory checkpoint writes it
+
+# only the explicit checkpoints below checkpoint (some test configurations checkpoint at every commit otherwise)
+statement ok
+CREATE TABLE test (i INTEGER PRIMARY KEY, s VARCHAR);
+
+statement ok
+INSERT INTO test SELECT i, 'str' || i FROM range(50000) t(i);
+
+statement ok
+CHECKPOINT
+
+# the timing table lives in a database the checkpoint does not write
+statement ok
+CREATE DATABASE mem;
+
+statement ok
+CREATE TABLE mem.timing (who VARCHAR, t TIMESTAMP, checkpoint_ended BOOLEAN);
+
+concurrentloop threadid 0 5
+
+# thread 4 is a reader that needs the state from before the insert below, so that this is a concurrent checkpoint
+onlyif threadid=4
+statement ok
+BEGIN TRANSACTION
+
+onlyif threadid=4
+query
+SELECT COUNT(*) FROM test
+----
+50000
+
+sleep 1000ms
+
+onlyif threadid=0
+statement ok
+INSERT INTO test VALUES (-1, 'pre')
+
+onlyif threadid=0
+statement ok
+INSERT INTO mem.timing (who, t) VALUES ('checkpoint start', now())
+
+onlyif threadid=0
+statement ok
+CHECKPOINT
+
+onlyif threadid=0
+statement ok
+INSERT INTO mem.timing (who, t) VALUES ('checkpoint end', now())
+
+sleep 2000ms
+
+onlyif threadid=4
+statement ok
+ROLLBACK
+
+# during the pause: new keys, a duplicate key, and deletes
+onlyif threadid=1
+statement ok
+INSERT INTO test SELECT i, 'inserted' FROM range(100000, 101000) t(i)
+
+onlyif threadid=2
+statement error
+INSERT INTO test VALUES (5, 'duplicate')
+
+onlyif threadid=3
+statement ok
+DELETE FROM test WHERE i >= 10000 AND i < 11000
+
+onlyif threadid>0&&threadid<4
+statement ok
+INSERT INTO mem.timing SELECT 'writer', now(), EXISTS (SELECT 1 FROM mem.timing WHERE who = 'checkpoint end')
+
+endloop
+
+# the writers ran after the checkpoint started and finished before it did: each records whether the checkpoint had
+# ended when it finished
+query
+SELECT COUNT(*) FROM mem.timing w, mem.timing s WHERE w.who = 'writer' AND s.who = 'checkpoint start' AND w.t > s.t AND NOT w.checkpoint_ended
+----
+3
+
+# the index sees the rows added and removed during the checkpoint (index entries added during a checkpoint live in a
+# delta index until the checkpoint merges them, which is not observable from SQL: lookups consult the delta as well)
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'inserted') FROM test
+----
+50001	1000
+
+query
+SELECT s FROM test WHERE i = 100500
+----
+inserted
+
+query
+SELECT COUNT(*) FROM test WHERE i = 10500
+----
+0
+
+statement error
+INSERT INTO test VALUES (100500, 'duplicate')
+
+statement ok
+INSERT INTO test VALUES (10500, 'reinserted')
+
+# and so does the index after the next checkpoint merged the changes into it
+statement ok
+CHECKPOINT
+
+query
+SELECT s FROM test WHERE i = 100500
+----
+inserted
+
+query
+SELECT s FROM test WHERE i = 10500
+----
+reinserted
+
+statement error
+INSERT INTO test VALUES (100999, 'duplicate')
+
+query
+SELECT COUNT(*) FROM test
+----
+50002

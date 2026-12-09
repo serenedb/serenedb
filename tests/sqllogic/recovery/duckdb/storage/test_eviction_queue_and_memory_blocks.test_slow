@@ -1,0 +1,28 @@
+show-column-names false
+
+control substitution on
+
+# description: Test a scenario where the eviction queue becomes the last owner/reference holder of the block memory.
+
+statement ok
+PRAGMA memory_limit = '1GB';
+
+concurrentloop x 0 10
+
+loop name 0 100
+
+statement ok
+CREATE DATABASE n_${name}_${x};
+
+statement ok
+CREATE TABLE n_${name}_${x}.tbl AS SELECT range::VARCHAR AS i FROM range(10_000);
+
+statement ok
+SELECT i FROM n_${name}_${x}.tbl;
+
+statement ok
+DROP DATABASE n_${name}_${x};
+
+endloop
+
+endloop

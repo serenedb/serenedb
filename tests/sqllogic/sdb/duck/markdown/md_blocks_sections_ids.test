@@ -1,0 +1,47 @@
+show-column-names false
+
+# description: md_blocks_to_sections derives a missing section id with the same rule as the heading ids of parse_markdown_to_md_blocks and md_extract_sections
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+query
+SELECT [s.section_id FOR s IN md_blocks_to_sections([
+    {kind: 'block', element_type: 'heading', content: 'Hello, World!', level: 1, encoding: 'text', attributes: MAP{}, element_order: 0},
+    {kind: 'block', element_type: 'paragraph', content: 'Body', level: NULL, encoding: 'text', attributes: MAP{}, element_order: 1},
+    {kind: 'block', element_type: 'heading', content: '  Spaced   Out  ', level: 2, encoding: 'text', attributes: MAP{}, element_order: 2},
+    {kind: 'block', element_type: 'heading', content: 'Café & Crème', level: 2, encoding: 'text', attributes: MAP{}, element_order: 3},
+    {kind: 'block', element_type: 'heading', content: 'Kept', level: 2, encoding: 'text', attributes: MAP{'id': 'given'}, element_order: 4}
+])];
+----
+{hello-world,spaced-out,caf-cr-me,given}
+
+query
+SELECT md_blocks_to_sections([{kind: 'block', element_type: 'heading', content: 'Hello, World!', level: 1, encoding: 'text', attributes: MAP{}, element_order: 0}])[1].section_id
+     = [map_extract_value(b.attributes, 'id') FOR b IN parse_markdown_to_md_blocks('# Hello, World!') IF b.element_type = 'heading'][1];
+----
+t
+
+query
+SELECT [s.section_id FOR s IN md_blocks_to_sections([
+    {kind: 'block', element_type: 'heading', content: 'A', level: 1, encoding: 'text', attributes: MAP{'id': 'a'}, element_order: 0},
+    {kind: 'block', element_type: 'heading', content: 'A', level: 1, encoding: 'text', attributes: MAP{}, element_order: 1},
+    {kind: 'block', element_type: 'heading', content: 'A', level: 1, encoding: 'text', attributes: MAP{}, element_order: 2}
+])];
+----
+{a,a-1,a-2}
+
+query
+SELECT [s.section_id FOR s IN md_blocks_to_sections(parse_markdown_to_md_blocks(E'# A\n\nx\n\n# A\n\ny\n'))]
+     = [s.section_id FOR s IN md_extract_sections(E'# A\n\nx\n\n# A\n\ny\n')];
+----
+t
+
+query
+SELECT [s.section_id = 'frontmatter' FOR s IN md_blocks_to_sections([
+    {kind: 'block', element_type: 'metadata', content: 'title: x', level: 1, encoding: 'yaml', attributes: MAP{}, element_order: 0},
+    {kind: 'block', element_type: 'paragraph', content: 'preamble', level: 1, encoding: 'text', attributes: MAP{}, element_order: 1}
+])];
+----
+{t,f}

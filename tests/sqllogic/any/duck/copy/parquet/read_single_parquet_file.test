@@ -1,0 +1,28 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read_single_parquet_file, the single-file reader read_parquet is built on
+
+# read_single_parquet_file reads exactly one file
+query
+SELECT count(*) FROM read_single_parquet_file('${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet')
+----
+10000
+
+# it does not accept a glob or a list of files
+statement error
+SELECT * FROM read_single_parquet_file(['${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet'])
+----
+Binder Error: "read_single_parquet_file" reads a single file - given as a VARCHAR path or as a file struct, not as VARCHAR[]
+
+LINE 1: SELECT * FROM read_single_parquet_file(['/home/mbkkt/interim/move-tests...
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+# projection pushdown - the columns come out in the order they are requested
+query rowsort
+SELECT l_partkey, l_orderkey FROM read_single_parquet_file('${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet') LIMIT 2
+----
+155190	1
+67310	1

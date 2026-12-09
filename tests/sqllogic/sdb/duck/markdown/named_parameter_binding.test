@@ -1,0 +1,90 @@
+show-column-names false
+
+control substitution on
+
+# description: Every declared named parameter still binds on every reader that declares it
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# ---- read_markdown_sections: 16 declared ----
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', extract_metadata := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', include_stats := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', normalize_content := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md');
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', extract_extensions := 'tags');
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', include_content := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', min_level := 1);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', max_level := 6);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', include_empty_sections := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', include_filepath := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', content_as_varchar := true);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', content_mode := 'minimal');
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', max_depth := 6);
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', max_content_length := 1000000);
+----
+t
+
+query
+SELECT section_id, title FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', section_filter := 'features');
+----
+features	Features

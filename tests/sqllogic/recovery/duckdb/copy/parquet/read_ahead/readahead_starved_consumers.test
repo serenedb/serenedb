@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: Consumers starved by a small read-ahead depth park and wake without losing or duplicating jobs
+
+statement ok
+SET read_ahead_depth=1
+
+statement ok
+COPY (SELECT range AS i FROM range(200000)) TO '${__TEST_DIR__}/starved.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048)
+
+loop x 0 5
+
+query
+SELECT count(*), sum(i) FROM '${__TEST_DIR__}/starved.parquet'
+----
+200000	19999900000
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/starved.parquet' WHERE i % 10 = 3
+----
+20000
+
+endloop

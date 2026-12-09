@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Mod test
+
+statement ok
+CREATE TABLE modme(a DOUBLE, b INTEGER)
+
+statement ok
+INSERT INTO modme VALUES (42.123456, 3)
+
+query
+select mod(a, 40) from modme
+----
+2.1234559999999973
+
+# mod 0 is an error
+statement error
+select mod(42, 0)
+----
+<REGEX>:.*Division by zero.*
+
+
+# unless error_on_division_by_zero is disabled
+statement ok
+SET error_on_division_by_zero=false;
+
+query
+select mod(42, 0)
+----
+NULL
+
+statement ok
+SET error_on_division_by_zero=true;
+
+query
+select mod(a, 2) from modme
+----
+0.12345599999999735
+
+query
+select mod(b, 2.1) from modme
+----
+0.9

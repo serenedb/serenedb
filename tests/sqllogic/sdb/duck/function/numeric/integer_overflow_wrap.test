@@ -1,0 +1,162 @@
+show-column-names false
+
+# description: integer_overflow = 'wrap' makes integer +, -, * and unary minus wrap around
+
+statement error Overflow in addition
+SELECT 9223372036854775807::BIGINT + 1
+
+statement ok
+SET integer_overflow = 'wrap'
+
+query
+SELECT 9223372036854775807::BIGINT + 1, '-9223372036854775808'::BIGINT - 1, 4294967296::BIGINT * 4294967296, 127::TINYINT + 1::TINYINT, 255::UTINYINT + 1::UTINYINT, 0::UBIGINT - 1::UBIGINT
+----
+-9223372036854775808	9223372036854775807	0	-128	0	18446744073709551615
+
+query
+SELECT 170141183460469231731687303715884105727::HUGEINT + 1, 340282366920938463463374607431768211455::UHUGEINT * 2::UHUGEINT
+----
+-170141183460469231731687303715884105728	340282366920938463463374607431768211454
+
+query rowsort
+SELECT -x FROM (VALUES ('-9223372036854775808'::BIGINT), (5::BIGINT), (NULL)) t(x)
+----
+-9223372036854775808
+-5
+NULL
+
+query
+SELECT -x FROM (VALUES (1::UINTEGER)) t(x)
+----
+4294967295
+
+query
+SELECT -a, -b, -c, -d, -e, -f, -g FROM (VALUES ('-128'::TINYINT, '-32768'::SMALLINT, 5::HUGEINT, 1::UTINYINT, 1::USMALLINT, 1::UBIGINT, 1::UHUGEINT)) t(a, b, c, d, e, f, g)
+----
+-128	-32768	-5	255	65535	18446744073709551615	340282366920938463463374607431768211455
+
+query
+SELECT min(i * 9223372036854775807), max(i * 9223372036854775807), sum(i * 9223372036854775807) FROM range(3) t(i)
+----
+-2	9223372036854775807	9223372036854775805
+
+query
+SELECT sum((i * 6364136223846793005 + 1442695040888963407) % 2147483648) FROM range(100000) t(i)
+----
+825339984
+
+statement ok
+RESET integer_overflow
+
+statement error Overflow in negation
+SELECT -x FROM (VALUES ('-9223372036854775808'::BIGINT)) t(x)
+
+statement error Overflow in multiplication
+SELECT i * 9223372036854775807 FROM range(3) t(i)
+
+statement ok
+CREATE TABLE wrap_i (x INTEGER)
+
+statement ok
+INSERT INTO wrap_i VALUES (-2147483648), (-2147483643), (5), (2147483647)
+
+statement ok
+CREATE TABLE wrap_u (x UINTEGER)
+
+statement ok
+INSERT INTO wrap_u VALUES (0), (5), (4294967294)
+
+statement ok
+PREPARE wrap_add AS SELECT x + 1 FROM wrap_i ORDER BY x
+
+statement error Overflow in addition
+EXECUTE wrap_add
+
+statement ok
+SET integer_overflow = 'wrap'
+
+query rowsort
+EXECUTE wrap_add
+----
+-2147483647
+-2147483642
+6
+-2147483648
+
+query
+SELECT x, x + 1, x + 1 < 0, -x FROM wrap_i ORDER BY x
+----
+-2147483648	-2147483647	t	-2147483648
+-2147483643	-2147483642	t	2147483643
+5	6	f	-5
+2147483647	-2147483648	f	-2147483647
+
+query
+SELECT x FROM wrap_i WHERE x * 2 = 10 ORDER BY x
+----
+5
+
+query
+SELECT x FROM wrap_i WHERE x - 1 > 0 ORDER BY x
+----
+5
+2147483647
+
+query
+SELECT x FROM wrap_i WHERE -x > 0 ORDER BY x
+----
+-2147483648
+-2147483643
+
+query
+SELECT x FROM wrap_i WHERE -x = -2147483648 ORDER BY x
+----
+
+query
+SELECT sum(x + 1) FROM wrap_i
+----
+-2147483635
+
+query
+SELECT x + 1 AS g, count(*) FROM wrap_i GROUP BY g ORDER BY g
+----
+-2147483648	1
+-2147483647	1
+-2147483642	1
+6	1
+
+query
+SELECT -x AS g, count(*) FROM wrap_i GROUP BY g ORDER BY g
+----
+-2147483648	1
+-2147483647	1
+-5	1
+2147483643	1
+
+query
+SELECT x, -x FROM wrap_u ORDER BY x
+----
+0	0
+5	4294967291
+4294967294	2
+
+query
+SELECT x FROM wrap_u WHERE x + 5 = 3
+----
+
+statement ok
+PREPARE wrap_constant AS SELECT 9223372036854775807::BIGINT + 1
+
+query
+EXECUTE wrap_constant
+----
+-9223372036854775808
+
+statement ok
+RESET integer_overflow
+
+statement error Overflow in addition
+EXECUTE wrap_constant
+
+statement error Overflow in addition
+EXECUTE wrap_add

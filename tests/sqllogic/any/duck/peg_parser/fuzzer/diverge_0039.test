@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: LIMIT ALL should produce all rows (NULL constant), not fail with STAR expression error
+
+statement ok
+create table t(i bigint);
+
+statement ok
+insert into t values (1), (2), (3);
+
+query rowsort
+( TABLE t ) LIMIT ALL
+----
+1
+2
+3

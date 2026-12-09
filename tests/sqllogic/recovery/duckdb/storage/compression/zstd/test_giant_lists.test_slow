@@ -1,0 +1,25 @@
+show-column-names false
+
+# With the vector metadata size taking between 24-32 bytes (because of padding), this equates to around 584 vectors per segment
+# which is 1_196_032 values
+statement ok
+SET default_block_size = '16384';
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+USE db2;
+
+statement ok
+set zstd_min_string_length=1;
+
+# With 1.2m values per segment, this roughly creates 25 segments
+statement ok
+create table tbl as
+select repeat('a', 30_000_000).split(NULL) lst;
+
+query
+select len(lst), lst[1], lst[-1] from tbl;
+----
+30_000_000	a	a

@@ -1,0 +1,59 @@
+show-column-names false
+
+# description: SQL export preserves scalar and grouped MARK results
+
+query rowsort
+SELECT 1 = ANY(SELECT 1);
+----
+t
+
+query rowsort
+SELECT 1 = ANY(SELECT 2);
+----
+f
+
+query rowsort
+SELECT 'ABC' COLLATE nocase IN (SELECT 'aBc');
+----
+t
+
+query rowsort
+SELECT NULL::INTERVAL IN (SELECT INTERVAL 1 DAY);
+----
+NULL
+
+query rowsort
+SELECT 1 = ANY(SELECT 1 WHERE false);
+----
+f
+
+query rowsort
+SELECT 1 = ANY(SELECT NULL::INTEGER);
+----
+NULL
+
+query rowsort
+SELECT 1 NOT IN (VALUES (2),(NULL));
+----
+NULL
+
+query rowsort
+SELECT 1 WHERE (1,2) IN (SELECT 1,2);
+----
+1
+
+query rowsort
+SELECT 1 WHERE (1,2) IN (VALUES (1,2),(1,2),(NULL,2));
+----
+1
+
+statement error
+EXPLAIN (SQL) SELECT __mark_join_marker FROM (VALUES (NULL::INTEGER)) l(a) JOIN BY (TYPE MARK) (VALUES (2)) r(b) ON a IS DISTINCT FROM 2;
+----
+<REGEX>:.*EXPLAIN \(SQL\) cannot render this query: .*MARK.*semantics.*
+
+
+statement error
+EXPLAIN (SQL) SELECT __mark_join_marker FROM (VALUES (NULL::INTEGER)) l(a) JOIN BY (TYPE MARK) (VALUES (2)) r(b) ON a IS DISTINCT FROM NULL::INTEGER;
+----
+<REGEX>:.*EXPLAIN \(SQL\) cannot render this query: .*MARK.*semantics.*

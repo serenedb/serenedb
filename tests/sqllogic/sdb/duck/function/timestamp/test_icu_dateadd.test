@@ -1,0 +1,76 @@
+show-column-names false
+
+# description: Test ICU date + interval functionality
+
+# Normalise the testing locale
+statement ok
+SET Calendar = 'gregorian';
+
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+# Various intervals
+statement ok
+CREATE TABLE intervals AS SELECT iv FROM (VALUES
+	(INTERVAL 1 year),
+	(INTERVAL (-1) year),
+	(INTERVAL 1 month),
+	(INTERVAL (-1) month),
+	(INTERVAL 13 month),
+	(INTERVAL (-15) month),
+	(INTERVAL 1 day),
+	(INTERVAL (-1) day),
+	(INTERVAL 32 day),
+	(INTERVAL (-40) day),
+	(INTERVAL 1 hour),
+	(INTERVAL (-1) hour),
+	(INTERVAL 11 hour),
+	(INTERVAL (-14) hour),
+	(INTERVAL 1 minute),
+	(INTERVAL (-1) minute),
+	(INTERVAL 6 minute),
+	(INTERVAL (-72) minute),
+	(INTERVAL 1 second),
+	(INTERVAL (-1) second),
+	(INTERVAL 23 second),
+	(INTERVAL (-118) second),
+	(INTERVAL 1 millisecond),
+	(INTERVAL (-1) millisecond),
+	(INTERVAL 910 millisecond),
+	(INTERVAL (-150) millisecond),
+	(INTERVAL 1 microsecond),
+	(INTERVAL (-1) microsecond),
+	(INTERVAL 612 microsecond),
+	(INTERVAL (-485) microsecond)
+) tbl(iv);
+
+#
+# Limits testing
+#
+statement ok
+CREATE TABLE limits AS SELECT ts, label FROM (VALUES
+	('290309-12-22 (BC) 00:00:00Z'::TIMESTAMPTZ, 'tsmin'),
+	('294247-01-10 04:00:54.775806Z'::TIMESTAMPTZ, 'tsmax')
+) tbl(ts, label);
+
+# Forward from the minimum
+query rowsort
+SELECT iv, ts + iv FROM limits, intervals
+WHERE label = 'tsmin'
+  AND iv >= INTERVAL 0 SECONDS;
+----
+1 year	290308-12-21 (BC) 16:07:02-07:52
+1 mon	290308-01-21 (BC) 16:07:02-07:52
+1 year 1 mon	290307-01-21 (BC) 16:07:02-07:52
+1 day	290309-12-22 (BC) 16:07:02-07:52
+32 days	290308-01-22 (BC) 16:07:02-07:52
+01:00:00	290309-12-21 (BC) 17:07:02-07:52
+11:00:00	290309-12-22 (BC) 03:07:02-07:52
+00:01:00	290309-12-21 (BC) 16:08:02-07:52
+00:06:00	290309-12-21 (BC) 16:13:02-07:52
+00:00:01	290309-12-21 (BC) 16:07:03-07:52
+00:00:23	290309-12-21 (BC) 16:07:25-07:52
+00:00:00.001	290309-12-21 (BC) 16:07:02.001-07:52
+00:00:00.91	290309-12-21 (BC) 16:07:02.91-07:52
+00:00:00.000001	290309-12-21 (BC) 16:07:02.000001-07:52
+00:00:00.000612	290309-12-21 (BC) 16:07:02.000612-07:52

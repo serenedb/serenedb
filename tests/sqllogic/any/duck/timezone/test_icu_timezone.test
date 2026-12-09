@@ -1,0 +1,216 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the ICU TimeZone interface
+
+statement ok
+SET Calendar = 'gregorian';
+
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+# Infinities
+foreach datatype TIMESTAMP TIMESTAMPTZ
+
+query
+SELECT 'infinity'::${datatype} AT TIME ZONE 'America/Denver';
+----
+infinity
+
+query
+SELECT '-infinity'::${datatype} AT TIME ZONE 'America/Denver';
+----
+-infinity
+
+statement error Unknown TimeZone
+SELECT 'infinity'::${datatype} AT TIME ZONE 'Europe/Duck';
+
+statement error Unknown TimeZone
+SELECT '-infinity'::${datatype} AT TIME ZONE 'Europe/Duck';
+
+endloop
+
+# Table
+statement ok
+CREATE TABLE attimezone (ts TIMESTAMP, tstz TIMESTAMPTZ, ttz TIMETZ, tz VARCHAR);
+
+statement ok
+INSERT INTO attimezone (VALUES
+	('2001-02-16 20:38:40', '2001-02-16 19:38:40-08', '19:38:40-08', 'America/Phoenix'),
+	('2001-02-16 18:38:40', '2001-02-16 20:38:40-05', '20:38:40-05', 'America/Phoenix'),
+	('infinity', 'infinity', '19:38:40-08', 'America/Phoenix'),
+	('-infinity', '-infinity', '20:38:40-05', 'America/Phoenix'),
+	(NULL, NULL, NULL, 'America/Phoenix'),
+	('2001-02-16 20:38:40', '2001-02-16 19:38:40-08', '19:38:40+08', 'UTC'),
+	('2001-02-16 18:38:40', '2001-02-16 20:38:40-05', '20:38:40+15:59', 'UTC'),
+	('infinity', 'infinity', '12:15:37.123456-08', 'UTC'),
+	('-infinity', '-infinity', '20:38:40-15:59', 'UTC'),
+	(NULL, NULL, NULL, 'UTC'),
+	('2001-02-16 20:38:40', '2001-02-16 19:38:40-08', '19:38:40-08', NULL),
+	('2001-02-16 18:38:40', '2001-02-16 20:38:40-05', '20:38:40-05', NULL),
+	('infinity', 'infinity', '12:15:37.123456-08', NULL),
+	('-infinity', '-infinity', '20:38:40-15:59', NULL),
+);
+
+#
+# NS implementations
+#
+query
+SELECT  '2019-01-01 00:00:00.123456789+00'::TIMESTAMPTZ_NS AT TIME ZONE 'UTC';
+----
+2019-01-01 00:00:00.123456789
+
+query
+SELECT '2019-01-01 00:00:00.123456789'::TIMESTAMP_NS AT TIME ZONE 'UTC' t;
+----
+2018-12-31 16:00:00.123456789-08
+
+#
+# Verify UTC±NNNN translation
+# Note sign inversion (see https://en.wikipedia.org/wiki/Tz_database#Area)
+#
+foreach utc UTC-0800 UTC-08 UTC-8 UTC-08:00
+
+statement ok
+set TimeZone = '${utc}';
+
+endloop
+
+foreach utc UTC+0500 UTC+05 UTC+5 UTC+05:00
+
+statement ok
+set TimeZone = '${utc}';
+
+endloop
+
+foreach utc UTC+1400 UTC+14 UTC+14:00
+
+statement ok
+set TimeZone = '${utc}';
+
+endloop
+
+foreach utc UTC+1000 UTC+10 UTC+10:00
+
+statement ok
+set TimeZone = '${utc}';
+
+endloop
+
+foreach utc UTC-0 UTC-00 UTC-000 UTC-0000 UTC+0 UTC+00 UTC+000 UTC+0000
+
+statement ok
+set TimeZone = '${utc}';
+
+endloop
+
+#
+# Verify local time functions are implemented.
+#
+statement ok
+select localtimestamp;
+
+statement ok
+select localtime;
+
+statement ok
+select current_localtimestamp();
+
+statement ok
+select current_localtime();
+
+#
+# Time Zone Rule updates
+#
+# These are conventionally named YYYYx, where x is a lower case letter.
+#
+
+# 2022e
+# Jordan and Syria are abandoning the DST regime and are changing to
+# permanent +03, so they will not fall back from +03 to +02 on
+# 2022-10-28.  
+statement ok
+SET TimeZone = 'Asia/Amman';
+
+# 2022f
+# Chihuahua moves to year-round -06 on 2022-10-30.  
+statement ok
+SET TimeZone = 'America/Chihuahua';
+
+# 2022g
+# The northern edge of Chihuahua changes to US timekeeping (DST).
+statement ok
+SET TimeZone = 'America/Ciudad_Juarez';
+
+# 2023a
+# Egypt now uses DST again, from April through October
+statement ok
+SET TimeZone = 'Egypt';
+
+# 2023b
+# This year Lebanon springs forward April 20/21 not March 25/26.
+# 2023c
+# This release's code and data are identical to 2023a.  
+# In other words, this release reverts all changes made in 2023b other than commentary, 
+# as that appears to be the best of a bad set of short-notice choices for modeling 
+# this week's daylight saving chaos in Lebanon.
+
+statement ok
+SET TimeZone = 'Asia/Beirut';
+
+# Greenland 2023 time zone change
+statement ok
+SET TimeZone = 'America/Nuuk';
+
+# 2023d
+# Ittoqqortoormiit, Greenland changes time zones on 2024-03-31
+# from -01/+00 to -02/-01 at the same moment as the spring-forward transition.
+statement ok
+SET TimeZone = 'America/Scoresbysund';
+
+# 2024a
+# Kazakhstan unifies on UTC+5 beginning 2024-03-01.
+statement ok
+SET TimeZone = 'Asia/Almaty';
+
+# 2024b
+# In particular, the Azores and Madeira did not observe DST from 1977 to 1981.
+statement ok
+SET TimeZone = 'Atlantic/Azores';
+
+# 2025a
+# Paraguay will stop changing its clocks after the spring-forward
+# transition on 2024-10-06, so it is now permanently at -03.
+statement ok
+set timezone='America/Asuncion';
+
+# 2025b
+#  Chile's Aysén Region moves from -04/-03 to -03 year-round, joining
+#  Magallanes Region.  The region will not change its clocks on
+#  2025-04-05 at 24:00, diverging from America/Santiago and creating a
+#  new zone America/Coyhaique
+statement ok
+set timezone='America/Coyhaique';
+
+# 2025c
+# Baja California agreed with California’s DST rules in 1953 and in
+# 1961 through 1975, instead of observing standard time all year.
+statement ok
+set timezone='Mexico/BajaNorte';
+
+# 2026a
+# Since 2022 Moldova has observed EU transition times, that is, it
+# has sprung forward at 03:00, not 02:00, and has fallen back at
+# 04:00, not 03:00.  (Thanks to Heitor David Pinto.)
+statement ok
+set timezone='Europe/Chisinau';
+
+query
+select 
+	'2022-03-27 02:00:00+02'::timestamptz,
+	'2022-03-27 03:00:00+02'::timestamptz,
+	'2022-10-30 03:00:00+03'::timestamptz,
+	'2022-10-30 04:00:00+03'::timestamptz,
+----
+2022-03-27 02:00:00+02	2022-03-27 04:00:00+03	2022-10-30 03:00:00+03	2022-10-30 03:00:00+02

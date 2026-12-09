@@ -1,0 +1,58 @@
+show-column-names false
+
+control substitution on
+
+# description: the arrow extension
+
+# Require statement will ensure this test is run with this extension loaded
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+CREATE TABLE test AS SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/test.arrows');
+
+statement ok
+COPY test TO '${__TEST_DIR__}/test.arrows' (FORMAT ARROWS, BATCH_SIZE 100)
+
+statement ok
+CREATE OR REPLACE TABLE written AS SELECT * FROM read_arrow('${__TEST_DIR__}/test.arrows');
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/test.arrows');
+----
+15487
+
+query
+SELECT sum((test.time = written.time)::INTEGER) FROM test INNER JOIN written ON test.commit = written.commit;
+----
+15487
+
+# Dictionaries, nested ones too, are rejected until DictionaryBatch messages get written
+statement ok
+CREATE TYPE mood AS ENUM ('happy', 'sad');
+
+statement error Arrow IPC output does not support ENUM values
+COPY (SELECT 'happy'::mood AS m) TO '${__TEST_DIR__}/enum.arrows' (FORMAT ARROWS, COMPRESSION ZSTD);
+
+statement error Arrow IPC output does not support ENUM values
+FROM to_arrow_ipc((SELECT {'m': 'happy'::mood}), compression := 'lz4');
+
+# String views cannot be written yet, the error must not be an internal one
+statement ok
+SET arrow_output_version = '1.5';
+
+statement ok
+SET produce_arrow_string_view = true;
+
+statement error
+COPY (SELECT 'abc' AS s) TO '${__TEST_DIR__}/string_view.arrows' (FORMAT ARROWS);
+
+statement error
+SELECT count(*) FROM to_arrow_ipc((SELECT 'abc' AS s));
+
+statement ok
+SET produce_arrow_string_view = false;
+
+statement ok
+RESET arrow_output_version;

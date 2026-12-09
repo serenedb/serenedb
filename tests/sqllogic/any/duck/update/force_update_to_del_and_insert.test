@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Test the force_update_to_del_and_insert setting
+
+# default value is off
+query
+SELECT current_setting('force_update_to_del_and_insert')
+----
+f
+
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER, k INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1, 10, 100), (2, 20, 200), (3, 30, 300);
+
+statement ok
+SET force_update_to_del_and_insert=true;
+
+query
+SELECT current_setting('force_update_to_del_and_insert')
+----
+t
+
+# the update still produces correct results when forced to del + insert
+statement ok
+UPDATE t SET j=j+1 WHERE i>1;
+
+query
+SELECT * FROM t ORDER BY i
+----
+1	10	100
+2	21	200
+3	31	300
+
+# resetting the setting brings back in-place updates
+statement ok
+RESET force_update_to_del_and_insert;
+
+query
+SELECT current_setting('force_update_to_del_and_insert')
+----
+f
+
+statement ok
+UPDATE t SET k=k+1;
+
+query
+SELECT * FROM t ORDER BY i
+----
+1	10	101
+2	21	201
+3	31	301

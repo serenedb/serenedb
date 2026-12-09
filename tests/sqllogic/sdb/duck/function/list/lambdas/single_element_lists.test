@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: Lambdas over one-element lists and lambdas that capture dictionary vectors
+
+statement ok
+SET lambda_syntax='DISABLE_SINGLE_ARROW'
+
+# reading index 1 of a lambda over a one-element list binds the lambda parameter to that element
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT list_transform([i], lambda x: x * 3)[1] FROM range(3) t(i)
+----
+physical_plan	<REGEX>:.*Projections: i \* 3.*
+
+query
+EXPLAIN SELECT list_transform([i], lambda x: x * 3)[1] FROM range(3) t(i)
+----
+physical_plan	<!REGEX>:.*(invoke|list_transform|list_extract).*
+
+query
+SELECT list_transform([NULL::INTEGER], lambda x: coalesce(x, 7))[1], list_filter([i], lambda x: x > 0)[1], list_transform([i], lambda x: x + 1)[2], list_transform([i, 5], lambda x: x + 1)[1] FROM range(2) t(i) ORDER BY i
+----
+7	NULL	NULL	1
+7	1	NULL	2

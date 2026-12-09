@@ -1,0 +1,67 @@
+show-column-names false
+
+control substitution on
+
+# description: Test out of core ASOF join
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CALL dbgen(sf=1);
+
+query
+SELECT bit_xor(hash(*COLUMNS(*)))
+FROM lineitem;
+----
+340647416945014523
+
+foreach mem 300MiB 600MiB
+
+foreach threads 1 2 8
+
+statement ok
+SET memory_limit='${mem}';
+
+query
+WITH cte AS (
+    WITH l1 AS (
+        SELECT COLUMNS(*) AS "l1_\0", (l_orderkey * 1000 + l_linenumber) AS rowkey
+        FROM lineitem
+    ), l2 AS (
+        SELECT COLUMNS(*) AS "l2_\0", (l_orderkey * 1000 + l_linenumber) AS rowkey
+        FROM lineitem
+    )
+    SELECT *
+    FROM l1
+    ASOF JOIN l2
+    ON l1.rowkey >= l2.rowkey
+)
+SELECT bit_xor(hash(*COLUMNS('^l1_.*'))), bit_xor(hash(*COLUMNS('^l2_.*')))
+FROM cte;
+----
+340647416945014523	340647416945014523
+
+endloop
+
+endloop
+
+# the asof join should not be optimized away, of course!
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN
+WITH l1 AS (
+    SELECT COLUMNS(*) AS "l1_\0", (l_orderkey * 1000 + l_linenumber) AS rowkey
+    FROM lineitem
+), l2 AS (
+    SELECT COLUMNS(*) AS "l2_\0", (l_orderkey * 1000 + l_linenumber) AS rowkey
+    FROM lineitem
+)
+SELECT *
+FROM l1
+ASOF JOIN l2
+ON l1.rowkey >= l2.rowkey;
+----
+physical_plan	<REGEX>:.*ASOF_JOIN.*

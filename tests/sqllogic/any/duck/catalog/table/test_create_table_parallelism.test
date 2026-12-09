@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test parallel table creation
+
+statement ok
+CREATE TABLE test AS (SELECT string_agg(range::VARCHAR, '🦆 ') AS s, mod(range, 10000) xx FROM range(50000) GROUP BY xx)
+
+statement ok
+CREATE TABLE test2 AS (SELECT unnest(string_split(s, ' ')) FROM test)
+
+query
+SELECT count(*) FROM test2
+----
+50000
+
+statement ok
+CREATE TABLE test3 AS (SELECT * FROM test ORDER BY xx)
+
+query
+SELECT count(*) FROM test3
+----
+10000

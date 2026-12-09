@@ -1,0 +1,52 @@
+show-column-names false
+
+control substitution on
+
+# description: test reading avro files with timestamp-millis logical type
+
+statement ok
+SET TimeZone = 'CET';
+
+query
+SELECT column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/timestamp_millis.avro')) WHERE column_name = 'ts';
+----
+TIMESTAMP
+
+query
+SELECT ts FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/timestamp_millis.avro') order by ts NULLS FIRST;
+----
+NULL
+0001-01-01 00:00:00
+2000-01-01 00:00:00
+2024-01-01 00:00:00
+2024-06-15 12:30:45.123
+9999-12-31 23:59:59
+
+query
+SELECT ts from read_avro('${TEST_RESOURCES}/duckdb/data/avro/timestamptz_millis.avro') order by ts NULLS FIRST;
+----
+NULL
+0001-01-01 00:17:30+00:17:30
+2019-12-31 20:00:00+01
+2021-06-15 04:30:45.123+02
+2022-01-01 06:00:00+01
+2023-01-01 11:00:00+01
+10000-01-01 00:59:59+01
+
+query
+SELECT ts from read_avro('${TEST_RESOURCES}/duckdb/data/avro/time_millis.avro') order by ts NULLS FIRST;
+----
+NULL
+00:00:00
+00:09:10
+24:00:00
+
+query
+select ts from read_avro('${TEST_RESOURCES}/duckdb/data/avro/localtimestamp-millis.avro') order by ts NULLS FIRST;
+----
+NULL
+0001-12-31 (BC) 22:00:00
+2000-01-01 12:00:00
+2023-12-31 12:00:00
+2024-06-15 12:30:45.123
+10000-01-01 04:59:59

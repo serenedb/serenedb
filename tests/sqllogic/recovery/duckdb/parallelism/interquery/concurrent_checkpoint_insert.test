@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+loop j 0 100
+
+statement ok
+CREATE DATABASE db${j};
+
+statement ok
+CREATE TABLE db${j}.tbl (key INTEGER PRIMARY KEY);
+
+concurrentloop i 0 20
+
+statement ok
+INSERT INTO db${j}.tbl VALUES (${i})
+
+query
+SELECT COUNT(*) FROM db${j}.tbl where key = ${i}
+----
+1
+
+endloop
+
+endloop

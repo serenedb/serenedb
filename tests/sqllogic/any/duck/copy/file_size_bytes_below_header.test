@@ -1,0 +1,50 @@
+show-column-names false
+
+control substitution on
+
+# description: FILE_SIZE_BYTES below the size of a file's header rotates after every batch, never before the first one
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+CREATE OR REPLACE TABLE file_stats AS WITH s AS (COPY (SELECT i AS a FROM range(10000) t(i)) TO '${__TEST_DIR__}/below_header_parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, FILE_SIZE_BYTES 1, RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT count(*) > 1, sum(count), bool_and(extra_info['row_group_count']::UBIGINT = 1) FROM file_stats
+----
+t	10000	t
+
+query
+SELECT count(*) = (SELECT count(*) FROM file_stats), count(*) FILTER (f.count = 0 OR f.file_size_bytes <> b.size) FROM file_stats f JOIN read_blob('${__TEST_DIR__}/below_header_parquet/*.parquet') b ON b.filename = f.filename
+----
+t	0
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/below_header_parquet/*.parquet')
+----
+10000
+
+statement ok
+CREATE OR REPLACE TABLE file_stats AS WITH s AS (COPY (SELECT i AS a FROM range(10000) t(i)) TO '${__TEST_DIR__}/below_header_arrow' (FORMAT ARROW, CHUNK_SIZE 2048, FILE_SIZE_BYTES 1, RETURN_STATS)) SELECT * FROM s
+
+query
+SELECT count(*) > 1, sum(count), bool_and(extra_info['record_batch_count']::UBIGINT = 1) FROM file_stats
+----
+t	10000	t
+
+query
+SELECT count(*) = (SELECT count(*) FROM file_stats), count(*) FILTER (f.count = 0 OR f.file_size_bytes <> b.size) FROM file_stats f JOIN read_blob('${__TEST_DIR__}/below_header_arrow/*.arrow') b ON b.filename = f.filename
+----
+t	0
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/below_header_arrow/*.arrow')
+----
+10000
+
+statement error
+COPY (SELECT i AS a FROM range(10000) t(i)) TO '${__TEST_DIR__}/zero_row_groups_per_file' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 0)
+----
+Binder Error: BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be a positive number

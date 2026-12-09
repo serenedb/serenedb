@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: A constant argument a macro uses twice keeps its aliased type
+
+statement ok
+CREATE MACRO type_twice(a) AS typeof(a) || ' ' || typeof(a);
+
+query
+SELECT type_twice('10.0.0.1/24'::INET);
+----
+INET INET
+
+query
+SELECT type_twice(['10.0.0.1'::INET, '::1'::INET]);
+----
+INET[] INET[]
+
+query
+SELECT array_to_string(['10.0.0.1/24'::INET, '::1'::INET], ',');
+----
+10.0.0.1/24,::1

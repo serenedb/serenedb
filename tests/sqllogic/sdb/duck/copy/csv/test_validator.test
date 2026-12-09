@@ -1,0 +1,63 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that the validator throws on parallel files that do not properly fit
+
+# We need to do some precise byte math here
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding.csv', buffer_size=20, quote = '"')
+----
+mark;nl
+diego;"
+pedro;nl;"
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding.csv', buffer_size=20)
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', header = 0)
+----
+123
+123
+123
+one
+123
+123
+123
+123
+123
+123
+
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', header = 0, columns = {'a': 'integer'}, auto_detect = false)
+----
+<slt:ignore>Error when converting column "a". Could not convert string 'one' to INTEGER<slt:ignore>
+
+
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', header = 0, columns = {'a': 'integer'}, auto_detect = false, buffer_size = 11)
+----
+<slt:ignore>Error when converting column "a". Could not convert string 'one' to INTEGER<slt:ignore>
+
+
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', header = 0, columns = {'a': 'integer'}, auto_detect = false, buffer_size = 11, parallel = false)
+----
+<slt:ignore>Error when converting column "a". Could not convert string 'one' to INTEGER<slt:ignore>
+
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/quoted_new_value.csv')
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/quoted_new_value.csv', columns = {'band': 'varchar', 'album': 'varchar', 'release': 'varchar'}, quote = '''', delim = ';', header = 0)
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/quoted_new_value.csv', columns = {'band': 'varchar', 'album': 'varchar', 'release': 'varchar'}, quote = '''', delim = ';', header = 0, buffer_size = 48)
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column_quoted_newline.csv', columns = {'Raffaella Carrà': 'varchar'}, quote = '"',  buffer_size = 24)
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column_notquoted_newline.csv', columns = {'Raffaella Carrà': 'varchar'}, quote = '"',  buffer_size = 22)

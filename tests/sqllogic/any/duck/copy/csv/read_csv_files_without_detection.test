@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: every file of a read_csv without auto-detection is read with the options and the columns the scan was bound with
+
+statement ok
+COPY (SELECT i AS a, 'x' || i AS b FROM range(3) t(i)) TO '${__TEST_DIR__}/no_detect_1.csv' (HEADER true);
+
+statement ok
+COPY (SELECT i AS a, NULL AS b FROM range(3, 5) t(i)) TO '${__TEST_DIR__}/no_detect_2.csv' (HEADER true);
+
+statement ok
+COPY (SELECT i AS a, 'z' AS b FROM range(5, 9) t(i)) TO '${__TEST_DIR__}/no_detect_3.csv' (HEADER true);
+
+query
+SELECT count(*), sum(a), count(b), max(b) FROM read_csv('${__TEST_DIR__}/no_detect_*.csv', auto_detect = false, header = true, delim = ',', columns = {'a': 'INTEGER', 'b': 'VARCHAR'})
+----
+9	36	7	z
+
+query
+SELECT count(*), sum(a) FROM read_csv('${__TEST_DIR__}/no_detect_*.csv', auto_detect = false, header = true, delim = ',', force_not_null = ['b'], columns = {'a': 'INTEGER', 'b': 'VARCHAR'}) WHERE b = ''
+----
+2	7

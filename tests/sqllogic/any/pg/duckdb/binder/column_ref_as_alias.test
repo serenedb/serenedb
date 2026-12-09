@@ -1,0 +1,51 @@
+# description: Test alias.name resolution in HAVING clause
+
+statement ok
+create table ss_items as select 1 item_id, 10 ss_item_rev;
+
+statement ok
+create table cs_items as select 1 item_id, 100 cs_item_rev;
+
+query
+select ss_items.item_id
+from ss_items,cs_items
+where ss_items.item_id = cs_items.item_id
+order by item_id;
+----
+item_id
+1
+
+statement error
+select ss_items.item_id, cs_items.item_id
+from ss_items,cs_items
+where ss_items.item_id = cs_items.item_id
+order by item_id;
+----
+<slt:ignore>s ambiguous<slt:ignore>
+
+
+statement error
+select ss_items.item_id
+from ss_items,cs_items
+where ss_items.item_id = cs_items.item_id
+group by item_id;
+----
+<slt:ignore>s ambiguous<slt:ignore>
+
+
+# check that error location is reported
+statement error
+select item_id
+from ss_items,cs_items
+where ss_items.item_id = cs_items.item_id;
+----
+<slt:ignore>db error: ERROR: column reference "item_id" is ambiguous<slt:ignore>
+
+
+statement error
+select ss_items.item_id, cs_items.item_id
+from ss_items,cs_items
+where ss_items.item_id = cs_items.item_id
+order by item_id
+----
+<slt:ignore>db error: ERROR: ORDER BY "item_id" is ambiguous<slt:ignore>

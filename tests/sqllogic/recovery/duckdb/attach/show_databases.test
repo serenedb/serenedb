@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Test SHOW DATABASES and USE
+
+statement ok
+CREATE DATABASE new_database;
+
+query rowsort
+SHOW DATABASES
+----
+memory
+new_database
+
+query
+SELECT name FROM pragma_database_list ORDER BY name
+----
+memory
+new_database
+
+# check changing the default database
+statement ok
+USE new_database
+
+statement ok
+CREATE TABLE tbl AS SELECT 42 i
+
+query
+SELECT * FROM new_database.tbl
+----
+42
+
+statement error
+USE blablabla
+----
+<slt:ignore>No catalog + schema named "blablabla" found<slt:ignore>

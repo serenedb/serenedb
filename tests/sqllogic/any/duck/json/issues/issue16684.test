@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: Test issue 16684 - When using read_json to read data, it always converts the md5 string to uuid format.
+
+statement ok
+copy (select '00000000000000000000000000000000' md5) to '${__TEST_DIR__}/issue16684.json'
+
+# should be varchar, not uuid (no hyphens)
+query
+select md5, typeof(md5) from '${__TEST_DIR__}/issue16684.json'
+----
+00000000000000000000000000000000	VARCHAR
+
+statement ok
+copy (select '00000000-0000-0000-0000-000000000000' id) to '${__TEST_DIR__}/issue16684.json'
+
+# if we add hyphens we get a uuid
+query
+select id, typeof(id) from '${__TEST_DIR__}/issue16684.json'
+----
+00000000-0000-0000-0000-000000000000	UUID

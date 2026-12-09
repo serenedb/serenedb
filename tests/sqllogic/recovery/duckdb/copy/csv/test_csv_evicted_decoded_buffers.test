@@ -1,0 +1,22 @@
+show-column-names false
+
+control substitution on
+
+# description: A decoded CSV whose sniffed buffers leave memory under a small memory_limit gives the same rows as one read with room to spare: its buffers are decoded bytes, so they come back from the temporary files and never from a seek into the encoded file
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/evicted_decoded_buffers';
+
+statement ok
+SET VARIABLE expected = (SELECT sum(hash(column0)) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/all_utf32le.csv', encoding = 'utf-32le', header = false, quote = '', delim = '', buffer_size = 16384));
+
+statement ok
+SET memory_limit = '3MB';
+
+query
+SELECT count(*), sum(hash(column0)) = getvariable('expected') FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/all_utf32le.csv', encoding = 'utf-32le', header = false, quote = '', delim = '', buffer_size = 16384);
+----
+63489	t
+
+statement ok
+RESET memory_limit;

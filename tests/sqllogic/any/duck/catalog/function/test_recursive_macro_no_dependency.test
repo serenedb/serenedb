@@ -1,0 +1,55 @@
+show-column-names false
+
+# description: Test recursive macros
+
+statement ok
+CREATE MACRO "sum"(x) AS (CASE WHEN sum(x) IS NULL THEN 0 ELSE sum(x) END);
+
+statement error
+SELECT sum(1);
+----
+Binder Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.
+
+
+statement error
+SELECT sum(1) WHERE 42=0
+----
+Binder Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.
+
+
+statement ok
+DROP MACRO sum
+
+# recursive macro with explicit qualification
+statement ok
+CREATE MACRO "sum"(x) AS (CASE WHEN system.main.sum(x) IS NULL THEN 0 ELSE system.main.sum(x) END);
+
+query
+SELECT sum(1);
+----
+1
+
+query
+SELECT sum(1) WHERE 42=0
+----
+0
+
+# evil test case by Mark
+statement ok
+create macro m1(a) as a+1;
+
+statement ok
+create macro m2(a) as m1(a)+1;
+
+statement ok
+create or replace macro m1(a) as m2(a)+1;
+
+# also table macros
+statement ok
+create macro m3(a) as a+1;
+
+statement ok
+create macro m4(a) as table select m3(a);
+
+statement ok
+create or replace macro m3(a) as (from m4(42));

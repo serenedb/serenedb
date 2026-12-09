@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: Test that system sampling with row counts gets pushed down correctly
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE pushdown_test AS SELECT i FROM range(1000000) tbl(i);
+
+# Verify that STREAMING_SAMPLE actually samples
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT COUNT(*) FROM (SELECT i FROM range(10000) tbl(i)) USING SAMPLE 100 ROWS (system)
+----
+physical_plan	<REGEX>:.*STREAMING_SAMPLE.*100 rows.*
+
+query
+EXPLAIN SELECT COUNT(*) FROM (SELECT i FROM pushdown_test) USING SAMPLE 100 ROWS (system)
+----
+physical_plan	<REGEX>:.*STREAMING_SAMPLE.*100 rows.*
+
+# Non-pushdown path (sample above a subquery): plan_sample wraps SYSTEM row sampling with a
+# single LIMIT/STREAMING_LIMIT. There must not be two stacked limits for the same N.
+query
+EXPLAIN SELECT COUNT(*) FROM (SELECT i FROM pushdown_test) USING SAMPLE 100 ROWS (system)
+----
+physical_plan	<!REGEX>:.*Limit:.*Limit:.*

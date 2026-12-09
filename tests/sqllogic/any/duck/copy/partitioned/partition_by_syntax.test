@@ -1,0 +1,48 @@
+show-column-names false
+
+control substitution on
+
+# description: Test spaced COPY partition and ordering option syntax
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS payload) TO '${__TEST_DIR__}/single_partition' PARTITION BY a, HEADER;
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b, 3 AS c) TO '${__TEST_DIR__}/multiple_partitions' PARTITION BY (a, b), HEADER;
+
+statement error syntax error at or near "b"
+COPY (SELECT 1 AS a, 2 AS b, 3 AS c) TO '${__TEST_DIR__}/unparenthesized_partitions' PARTITION BY a, b, HEADER;
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/partitioned_by' PARTITIONED BY a, HEADER;
+
+statement ok
+COPY (SELECT 1 AS a, 'hello' AS payload) TO '${__TEST_DIR__}/parenthesized_partition_by' (FORMAT CSV, PARTITION BY a, HEADER, OVERWRITE);
+
+query
+SELECT payload FROM read_csv('${__TEST_DIR__}/parenthesized_partition_by/a=1/*.csv', HEADER = true)
+----
+hello
+
+statement error ORDER BY modifiers are only supported in the ORDER BY option
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/partitioned_by_order_modifier' (FORMAT CSV, PARTITIONED BY (a DESC));
+
+statement ok
+COPY (SELECT * FROM VALUES (1, 1), (1, 3), (1, 2) t(a, b)) TO '${__TEST_DIR__}/spaced_options' (FORMAT CSV, PARTITIONED BY (a), ORDER BY (b DESC), HEADER);
+
+query rowsort
+SELECT b FROM read_csv('${__TEST_DIR__}/spaced_options/a=1/*.csv', HEADER = true)
+----
+1
+2
+3
+
+# PARTITIONED_BY remains supported as an alias for backwards compatibility.
+statement ok
+COPY (SELECT * FROM VALUES (1, 1), (1, 2) t(a, payload)) TO '${__TEST_DIR__}/partitioned_by_compatibility' (FORMAT CSV, PARTITIONED_BY (a), ORDER_BY (payload DESC), HEADER);
+
+query rowsort
+SELECT payload FROM read_csv('${__TEST_DIR__}/partitioned_by_compatibility/a=1/*.csv', HEADER = true)
+----
+1
+2

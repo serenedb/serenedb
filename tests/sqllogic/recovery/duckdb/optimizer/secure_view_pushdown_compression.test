@@ -1,0 +1,69 @@
+show-column-names false
+
+control substitution on
+
+# description: The __internal_barrier() barrier is not evaluated on the compressed values of rows the view hides
+
+# the poison value only occurs in the rows that the secure view filters out, but it is part of the dictionary of
+# the segment - a filter that is evaluated on the dictionary rather than on the selected rows would expose it
+statement ok
+CREATE TABLE dict_secrets AS
+    SELECT (i % 5)::INTEGER AS id, CASE WHEN i % 5 = 0 THEN 'top_secret' ELSE ((i % 5) * 10)::VARCHAR END AS s
+    FROM range(100000) t(i)
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE SECURE VIEW dict_secure_view AS SELECT * FROM dict_secrets WHERE id <> 0
+
+query
+SELECT count(*) FROM dict_secure_view WHERE s::INT = 10
+----
+20000
+
+# the same holds for an explicit barrier on the base table
+query
+SELECT count(*) FROM dict_secrets WHERE id <> 0 AND __internal_barrier(s::INT = 10)
+----
+20000
+
+# ... and for run-length encoded columns, where the filter would otherwise be evaluated on every run
+statement ok
+CREATE TABLE rle_secrets AS
+    SELECT (i // 20000)::INTEGER AS grp, CASE WHEN i < 20000 THEN 100000 ELSE 5 END::INTEGER AS val
+    FROM range(100000) t(i)
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE SECURE VIEW rle_secure_view AS SELECT * FROM rle_secrets WHERE grp <> 0
+
+query
+SELECT count(*) FROM rle_secure_view WHERE val::TINYINT = 5
+----
+80000
+
+query
+SELECT count(*) FROM rle_secrets WHERE grp <> 0 AND __internal_barrier(val::TINYINT = 5)
+----
+80000

@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: EXCEPT should keep its logical operator even when the RHS is empty
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+pragma explain_output='OPTIMIZED_ONLY'
+
+query
+SELECT * FROM (SELECT 1) lhs
+EXCEPT
+SELECT * FROM (SELECT 1 WHERE 1=0) rhs
+----
+1
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM (SELECT 1) lhs
+EXCEPT
+SELECT * FROM (SELECT 1 WHERE 1=0) rhs
+----
+logical_opt	<REGEX>:.*EXCEPT.*
+
+query
+SELECT * FROM (SELECT 42 EXCEPT SELECT 43) tbl(i) WHERE i = 42
+----
+42

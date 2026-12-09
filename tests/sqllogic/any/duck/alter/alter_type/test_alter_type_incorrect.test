@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Incorrect ALTER TYPE usage
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# cannot alter columns that don't exist
+statement error Table "test" does not have a column with name "blabla"
+ALTER TABLE test ALTER blabla SET TYPE VARCHAR
+
+# expression error
+statement error Table does not contain column "blabla" referenced
+ALTER TABLE test ALTER i SET TYPE VARCHAR USING blabla
+
+# cannot use aggregates/window functions
+statement error aggregate functions are not allowed in alter statement
+ALTER TABLE test ALTER i SET TYPE VARCHAR USING SUM(i)
+
+statement error window functions are not allowed in alter statement
+ALTER TABLE test ALTER i SET TYPE VARCHAR USING row_id() OVER ()
+
+statement error
+ALTER TABLE test ALTER i SET TYPE VARCHAR USING othertable.j
+----
+Binder Error: Table does not contain column "othertable" referenced in alter statement!

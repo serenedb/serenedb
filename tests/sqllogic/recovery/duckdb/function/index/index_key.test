@@ -1,0 +1,440 @@
+show-column-names false
+
+# description: Test the index_key scalar function for generating ART index keys
+
+########################################################################################################################
+#                                                                                                                      #
+#   table setup                                                                                          #
+#                                                                                                                      #
+########################################################################################################################
+
+# PRIMARY_tbl1_0
+# UNIQUE_tbl1_1
+statement ok
+CREATE TABLE tbl1(
+    id INTEGER PRIMARY KEY,
+    uid BIGINT UNIQUE,
+    d DATE AS (DATE '2000-01-01'),
+    txt VARCHAR
+);
+
+statement ok
+CREATE UNIQUE INDEX tbl1_idx_composite ON tbl1(id, txt);
+
+statement ok
+CREATE UNIQUE INDEX tbl1_idx_txt ON tbl1(txt);
+
+statement ok
+INSERT INTO tbl1 (id, uid, txt) VALUES (1, 10, 'alpha'), (2, 20, 'beta'), (3, 30, 'gamma');
+
+# PRIMARY_tbl2_0
+# FOREIGN_tbl2_1
+statement ok
+CREATE TABLE tbl2(
+    ref_id INTEGER PRIMARY KEY,
+    ref_txt VARCHAR,
+    tbl1_id INTEGER,
+    FOREIGN KEY (tbl1_id) REFERENCES tbl1(id)
+);
+
+statement ok
+CREATE TABLE tbl3(
+    key1 INTEGER,
+    key2 VARCHAR,
+    key3 BIGINT,
+    extra_data VARCHAR
+);
+
+statement ok
+CREATE UNIQUE INDEX tbl3_idx ON tbl3(key1, key2, key3);
+
+statement ok
+INSERT INTO tbl3(key1, key2, key3, extra_data)
+SELECT
+    i,
+    'row' || i::VARCHAR,
+    CASE WHEN i <= 62 THEN 1::BIGINT << i ELSE i::BIGINT END,
+    'extra_' || i::VARCHAR
+FROM generate_series(1, 100) AS t(i);
+
+########################################################################################################################
+#                                                                                                                      #
+#   table path variations                                                                                              #
+#                                                                                                                      #
+########################################################################################################################
+
+# Omitting catalog and schema uses defaults
+query
+SELECT index_key({'table': 'tbl1'}, 'tbl1_idx_composite', 1, 'alpha');
+----
+\\x80000001616c70686100
+
+# Explicit schema, omit catalog
+query
+SELECT index_key({'schema': 'main', 'table': 'tbl1'}, 'tbl1_idx_composite', 1, 'alpha');
+----
+\\x80000001616c70686100
+
+# Explicit catalog, omit schema
+query
+SELECT index_key({'catalog': current_catalog(), 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+----
+\\x80000001
+
+# Explicit catalog and schema
+query
+SELECT index_key({'catalog': current_catalog(), 'schema': 'main', 'table': 'tbl1'}, 'tbl1_idx_composite', 1, 'alpha');
+----
+\\x80000001616c70686100
+
+# Empty catalog is an error
+statement error index_key: path field "catalog" cannot be empty
+SELECT index_key({'catalog': '', 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+
+# NULL catalog is an error
+statement error index_key: path field "catalog" cannot be NULL
+SELECT index_key({'catalog': NULL::VARCHAR, 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+
+# NULL schema is an error
+statement error index_key: path field "schema" cannot be NULL
+SELECT index_key({'schema': NULL::VARCHAR, 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+
+########################################################################################################################
+#                                                                                                                      #
+#   Index types: primary key, unique, foreign key                                                                      #
+#                                                                                                                      #
+########################################################################################################################
+
+query
+SELECT index_key({'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+----
+\\x80000001
+
+query
+SELECT index_key({'table': 'tbl1'}, 'UNIQUE_tbl1_1', 20::BIGINT);
+----
+\\x8000000000000014
+
+query
+SELECT index_key({'table': 'tbl2'}, 'FOREIGN_tbl2_1', 1);
+----
+\\x80000001
+
+########################################################################################################################
+#                                                                                                                      #
+#   Type handling on key columns                                                                                       #
+#                                                                                                                      #
+########################################################################################################################
+
+statement error Type INT64 with value 143243243242432 can't be cast because the value is out of range for the destination type INT32
+SELECT index_key({'table': 'tbl1'}, 'PRIMARY_tbl1_0', 143243243242432::BIGINT);
+
+# Type mismatch - passing columns in wrong order (tbl3_idx expects INTEGER, VARCHAR, BIGINT)
+statement ok
+CREATE TABLE tbl3_wrong_type(c1 VARCHAR, c2 INTEGER, c3 BIGINT);
+
+statement ok
+INSERT INTO tbl3_wrong_type VALUES ('test', 1, 100);
+
+statement error Could not convert string 'test' to INT32
+SELECT index_key({'table': 'tbl3'}, 'tbl3_idx', c1, c2, c3) FROM tbl3_wrong_type;
+
+# Implicit cast from SMALLINT to BIGINT - result should be 8 bytes (BIGINT size)
+query
+SELECT index_key({'table': 'tbl1'}, 'UNIQUE_tbl1_1', 42::SMALLINT);
+----
+\\x800000000000002a
+
+########################################################################################################################
+#                                                                                                                      #
+#   Multi-row operations                                                                                               #
+#                                                                                                                      #
+########################################################################################################################
+
+query
+SELECT index_key({'table': 'tbl1'}, 'tbl1_idx_composite', id, txt)
+FROM tbl1
+WHERE id IN (1, 2, 3)
+ORDER BY txt DESC;
+----
+\\x8000000367616d6d6100
+\\x800000026265746100
+\\x80000001616c70686100
+
+query rowsort
+SELECT index_key({'table': 'tbl1'}, 'PRIMARY_tbl1_0', v.id)
+FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS v(id);
+----
+\\x80000001
+\\x80000002
+\\x80000003
+\\x80000004
+\\x80000005
+\\x80000006
+\\x80000007
+\\x80000008
+\\x80000009
+\\x8000000a
+\\x8000000b
+\\x8000000c
+
+query rowsort
+SELECT
+    index_key({'table': 'tbl1'}, 'tbl1_idx_composite', v.id, v.txt) AS composite_key,
+    index_key({'table': 'tbl1'}, 'PRIMARY_tbl1_0', v.id) AS pkey_key
+FROM (VALUES (1, 'alpha'), (2, 'beta')) AS v(id, txt);
+----
+\\x80000001616c70686100	\\x80000001
+\\x800000026265746100	\\x80000002
+
+########################################################################################################################
+#                                                                                                                      #
+#   Multi-column composite index (tbl3)                                                                                #
+#                                                                                                                      #
+########################################################################################################################
+
+# Note: the reason 5 is skipped for key1 is because the byte renders as a space char, and for some reason the space at
+# the end of the blob gets cut when the test is run.
+query
+SELECT index_key({'table': 'tbl3'}, 'tbl3_idx', key1, key2, key3)
+FROM tbl3
+WHERE key1 BETWEEN 1 AND 4 OR key1 BETWEEN 6 AND 16
+ORDER BY key1;
+----
+\\x80000001726f7731008000000000000002
+\\x80000002726f7732008000000000000004
+\\x80000003726f7733008000000000000008
+\\x80000004726f7734008000000000000010
+\\x80000006726f7736008000000000000040
+\\x80000007726f7737008000000000000080
+\\x80000008726f7738008000000000000100
+\\x80000009726f7739008000000000000200
+\\x8000000a726f773130008000000000000400
+\\x8000000b726f773131008000000000000800
+\\x8000000c726f773132008000000000001000
+\\x8000000d726f773133008000000000002000
+\\x8000000e726f773134008000000000004000
+\\x8000000f726f773135008000000000008000
+\\x80000010726f773136008000000000010000
+
+query
+SELECT index_key({'schema': 'main', 'table': 'tbl3'}, 'tbl3_idx', key1, key2, key3)
+FROM tbl3
+WHERE key1 BETWEEN 1 AND 4
+ORDER BY key1;
+----
+\\x80000001726f7731008000000000000002
+\\x80000002726f7732008000000000000004
+\\x80000003726f7733008000000000000008
+\\x80000004726f7734008000000000000010
+
+query
+SELECT index_key({'catalog': current_catalog(), 'schema': 'main', 'table': 'tbl3'}, 'tbl3_idx', key1, key2, key3)
+FROM tbl3
+WHERE key1 BETWEEN 1 AND 3
+ORDER BY key1;
+----
+\\x80000001726f7731008000000000000002
+\\x80000002726f7732008000000000000004
+\\x80000003726f7733008000000000000008
+
+query
+SELECT COUNT(*)
+FROM (SELECT index_key({'table': 'tbl3'}, 'tbl3_idx', key1, key2, key3) as key_blob
+      FROM tbl3);
+----
+100
+
+########################################################################################################################
+#                                                                                                                      #
+#   Catalog access                                                                                                     #
+#                                                                                                                      #
+########################################################################################################################
+
+statement ok
+CREATE DATABASE other;
+
+statement ok
+CREATE TABLE other.tbl1(id INTEGER PRIMARY KEY);
+
+# Access index in attached catalog
+query
+SELECT index_key({'catalog': 'other', 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 42);
+----
+\\x8000002a
+
+########################################################################################################################
+#                                                                                                                      #
+#   Schema Access                                                                                                      #
+#                                                                                                                      #
+########################################################################################################################
+
+statement ok
+CREATE SCHEMA test_schema;
+
+statement ok
+CREATE TABLE test_schema.tbl4(id INTEGER PRIMARY KEY, value VARCHAR);
+
+statement ok
+INSERT INTO test_schema.tbl4 VALUES (1, 'test1'), (2, 'test2');
+
+query
+SELECT index_key({'schema': 'test_schema', 'table': 'tbl4'}, 'PRIMARY_tbl4_0', id)
+FROM test_schema.tbl4
+ORDER BY id;
+----
+\\x80000001
+\\x80000002
+
+########################################################################################################################
+#                                                                                                                      #
+#   Constant expression handling (for table path)                                                                      #
+#                                                                                                                      #
+########################################################################################################################
+
+query
+SELECT index_key({'table': 'tbl' || '1'}, 'PRIMARY_tbl1_0', 1);
+----
+\\x80000001
+
+query
+SELECT index_key({'table': 'tbl1'}, 'PRIMARY_' || 'tbl1_0', 1);
+----
+\\x80000001
+
+statement error must be a constant expression
+SELECT index_key({'table': 'tbl1'}, txt, 1) FROM tbl1;
+
+statement error Values were not provided for the following parameters: 1
+SELECT index_key($1, 'PRIMARY_tbl1_0', 1);
+
+########################################################################################################################
+#                                                                                                                      #
+#   Error handling: path validation                                                                                    #
+#                                                                                                                      #
+########################################################################################################################
+
+statement error index_key: path must contain a 'table' field
+SELECT index_key({'schema': 'main'}, 'PRIMARY_tbl1_0', 1);
+
+statement error index_key: path field "table" cannot be NULL
+SELECT index_key({'table': NULL::VARCHAR}, 'PRIMARY_tbl1_0', 1);
+
+statement error index_key: path field "table" must be VARCHAR
+SELECT index_key({'table': 123}, 'PRIMARY_tbl1_0', 1);
+
+statement error index_key: path field "table" cannot be empty
+SELECT index_key({'table': ''}, 'PRIMARY_tbl1_0', 1);
+
+statement error index_key: unknown field "foo" in path
+SELECT index_key({'foo': 'bar', 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+
+statement error No function matches the given name and argument types
+SELECT index_key('tbl1', 'PRIMARY_tbl1_0', 1);
+
+statement error Duplicate
+SELECT index_key({'schema': 'main', 'schema': 'main', 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+
+########################################################################################################################
+#                                                                                                                      #
+#   NULL values                                                                                                        #
+#                                                                                                                      #
+########################################################################################################################
+
+query
+SELECT index_key({'table': 'tbl1'}, NULL, 1);
+----
+NULL
+
+query
+SELECT index_key({'table': 'tbl1'}, 'tbl1_idx_composite', NULL::INTEGER, NULL::VARCHAR);
+----
+NULL
+
+query
+SELECT index_key(NULL::STRUCT(t VARCHAR), 'PRIMARY_tbl1_0', 1);
+----
+NULL
+
+# Multi-row with mixed NULL and non-NULL key values
+query rowsort
+SELECT index_key({'table': 'tbl1'}, 'PRIMARY_tbl1_0', v.id)
+FROM (VALUES (1), (NULL), (2), (NULL), (3)) AS v(id);
+----
+\\x80\\x00\\x00\\x01
+NULL
+\\x80\\x00\\x00\\x02
+NULL
+\\x80\\x00\\x00\\x03
+
+# Multi-column composite with mixed NULLs
+query rowsort
+SELECT index_key({'table': 'tbl1'}, 'tbl1_idx_composite', v.id, v.txt)
+FROM (VALUES (1, 'a'), (NULL, 'b'), (2, NULL), (NULL, NULL), (3, 'c')) AS v(id, txt);
+----
+\\x80\\x00\\x00\\x01a\\x00
+NULL
+NULL
+NULL
+\\x80\\x00\\x00\\x03c\\x00
+
+########################################################################################################################
+#                                                                                                                      #
+#   Error handling: argument count                                                                                     #
+#                                                                                                                      #
+########################################################################################################################
+
+statement error No function matches the given name and argument types
+SELECT index_key({'table': 'tbl1'});
+
+statement error
+SELECT index_key({'table': 'tbl1'}, 'tbl1_idx_composite', 1);
+----
+<slt:ignore>index_key: index 'tbl1_idx_composite' expects 2 key column(s), but 1 argument(s) provided<slt:ignore>
+
+
+########################################################################################################################
+#                                                                                                                      #
+#   Error handling: catalog lookups                                                                                    #
+#                                                                                                                      #
+########################################################################################################################
+
+statement error Table with name nonexistent_table does not exist!
+SELECT index_key({'table': 'nonexistent_table'}, 'PRIMARY_tbl1_0', 1);
+
+statement error
+SELECT index_key({'table': 'tbl1'}, 'nonexistent_index', 1);
+----
+<slt:ignore>index_key: index "nonexistent_index" was not found on table tbl1. Available indexes: PRIMARY_tbl1_0, UNIQUE_tbl1_1, tbl1_idx_composite, tbl1_idx_txt<slt:ignore>
+
+
+statement error
+SELECT index_key({'table': 'tbl2'}, 'FOREIGN_tbl2_2', 1);
+----
+<slt:ignore>index_key: index "FOREIGN_tbl2_2" was not found on table tbl2. Available indexes: PRIMARY_tbl2_0, FOREIGN_tbl2_1<slt:ignore>
+
+
+statement ok
+CREATE TABLE no_index_tbl(id INTEGER, value VARCHAR);
+
+statement error
+SELECT index_key({'table': 'no_index_tbl'}, 'some_index', 1);
+----
+<slt:ignore>index_key: index "some_index" was not found on table no_index_tbl. No indexes found on this table.<slt:ignore>
+
+
+statement error
+SELECT index_key({'schema': 'nonexistent_schema', 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+----
+<slt:ignore>Table with name "nonexistent_schema.tbl1" does not exist because schema "nonexistent_schema" does not exist.<slt:ignore>
+
+
+statement error Catalog "nonexistent_catalog" does not exist!
+SELECT index_key({'catalog': 'nonexistent_catalog', 'table': 'tbl1'}, 'PRIMARY_tbl1_0', 1);
+
+# issue #24445: a VIEW name resolving through the table lookup must error, not crash
+statement ok
+CREATE VIEW tbl1_view AS SELECT * FROM tbl1;
+
+statement error tbl1_view is not an table
+SELECT index_key({'table': 'tbl1_view'}, 'PRIMARY_tbl1_0', 1);

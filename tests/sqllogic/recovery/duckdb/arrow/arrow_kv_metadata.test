@@ -1,0 +1,52 @@
+show-column-names false
+
+control substitution on
+
+# description: Read the key value metadata of Arrow IPC schemas and fields
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/kv_1.arrows' (FORMAT ARROWS, KV_METADATA {'file_owner': 'test_suite'}, FIELD_METADATA {'id': {'measurement_unit': 'row_count'}})
+
+statement ok
+COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/kv_2.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'measurement_unit': 'row_count'}})
+
+query
+SELECT count(DISTINCT file_name), count(*) FROM arrow_kv_metadata('${__TEST_DIR__}/kv_*.arrows')
+----
+2	3
+
+statement ok
+SET arrow_lossless_conversion = true
+
+statement ok
+COPY (SELECT gen_random_uuid() AS uid, {'h': 1::HUGEINT} AS s) TO '${__TEST_DIR__}/types.arrows' (FORMAT ARROWS, FIELD_METADATA {'uid': {'role': 'key'}})
+
+# The metadata DuckDB attaches to fields, nested ones included, is reported next to the added keys
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/types.arrows') WHERE key IN ('ARROW:extension:name', 'role') ORDER BY field_path, key
+----
+{s,h}	\\x4152524f573a657874656e73696f6e3a6e616d65	\\x6172726f772e6f7061717565
+{uid}	\\x4152524f573a657874656e73696f6e3a6e616d65	\\x6172726f772e75756964
+{uid}	\\x726f6c65	\\x6b6579
+
+# Dictionary value children keep the field path in the fixture made by scripts/generate_metadata_test_data.py
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${TEST_RESOURCES}/duckdb/data/arrow/metadata_dictionary.arrows') WHERE field_path IS NOT NULL ORDER BY field_path, key
+----
+{encoded}	\\x726f6c65	\\x636f6465
+{encoded,child}	\\x756e6974	\\x636f756e74
+{items,item}	\\x756e6974	\\x636f756e74
+{nested,encoded}	\\x726f6c65	\\x636f6465
+{nested,encoded,child}	\\x756e6974	\\x636f756e74
+
+# Keys and values come back as raw bytes with invalid utf8 and repeated keys intact
+query
+SELECT hex(key), hex(value) FROM arrow_kv_metadata('${TEST_RESOURCES}/duckdb/data/arrow/metadata_dictionary.arrows') WHERE field_path IS NULL ORDER BY key, value
+----
+726570656174	6F6E65
+726570656174	74776F
+FF	FE

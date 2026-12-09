@@ -1,0 +1,76 @@
+# description: Test repeated update of string in same segment
+
+# create a table
+connection con1
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+connection con1
+statement ok
+INSERT INTO test VALUES ('hello'), ('world')
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+# scan the table
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+hello
+world
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+hello
+world
+
+# test a number of repeated updates
+connection con1
+statement ok
+UPDATE test SET a='test' WHERE a='hello';
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+test
+world
+
+connection con1
+statement ok
+UPDATE test SET a='test2' WHERE a='world';
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+test
+test2
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+test
+test2
+
+connection con2
+statement ok
+COMMIT;
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+test
+test2

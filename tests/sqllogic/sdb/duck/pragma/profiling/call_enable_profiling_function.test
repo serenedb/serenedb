@@ -1,0 +1,296 @@
+show-column-names false
+
+control substitution on
+
+# description: Test enable_profiling() function.
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/test.txt'
+
+#########################################################################################################################
+#            disable_profiling()
+#########################################################################################################################
+
+statement ok
+CALL disable_profiling();
+
+query
+SELECT CURRENT_SETTING('enable_profiling');
+----
+NULL
+
+#########################################################################################################################
+#            enable_profiling()	without args
+#########################################################################################################################
+
+statement ok
+CALL enable_profiling();
+
+query
+SELECT CURRENT_SETTING('enable_profiling');
+----
+query_tree
+
+#########################################################################################################################
+#            test setting format
+#########################################################################################################################
+
+statement ok
+CALL enable_profiling(format='json')
+
+query
+SELECT CURRENT_SETTING('enable_profiling');
+----
+json
+
+statement error "i dont exist hehe" is not a valid FORMAT argument
+CALL enable_profiling(format='i dont exist hehe')
+
+#########################################################################################################################
+#            test setting coverage
+#########################################################################################################################
+
+query
+SELECT CURRENT_SETTING('profiling_coverage');
+----
+SELECT
+
+statement ok
+CALL enable_profiling(coverage='all')
+
+query
+SELECT CURRENT_SETTING('profiling_coverage');
+----
+ALL
+
+statement error
+CALL enable_profiling(coverage='i dont exist hehe')
+
+#########################################################################################################################
+#            test setting save location
+#########################################################################################################################
+
+query
+SELECT CURRENT_SETTING('profiling_output');
+----
+<slt:ignore>/test.txt
+
+statement ok
+CALL enable_profiling(save_location='${__TEST_DIR__}/other_file.txt')
+
+query
+SELECT CURRENT_SETTING('profiling_output');
+----
+<slt:ignore>/other_file.txt
+
+# doesn't work on a wrong file type
+statement error Invalid output file type: db
+CALL enable_profiling(save_location='${__TEST_DIR__}/other_file.db')
+
+#########################################################################################################################
+#            test setting mode
+#########################################################################################################################
+
+query
+SELECT CURRENT_SETTING('profiling_mode');
+----
+standard
+
+statement ok
+CALL enable_profiling(mode='detailed')
+
+query
+SELECT CURRENT_SETTING('profiling_mode');
+----
+standard
+
+statement error
+CALL enable_profiling(mode='i dont exist hehe')
+
+statement error
+CALL enable_profiling(mode='true')
+
+#########################################################################################################################
+#            test setting metrics
+#########################################################################################################################
+
+# Invalid type for metrics: neither overload takes it, and the candidate list says what they do take
+statement error
+CALL enable_profiling(metrics = 42);
+----
+<REGEX>:.*No function matches.*metrics VARCHAR.*
+
+
+# Set metrics from LIST
+statement ok
+CALL enable_profiling(metrics = ['operator.intermediate_rows', 'operator.rows_scanned', 'query.total_intermediate_rows', 'query.total_rows_scanned'])
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+operator.intermediate_rows
+operator.rows_scanned
+query.total_intermediate_rows
+query.total_rows_scanned
+
+# Set metrics from LIST (subset, some disabled)
+statement ok
+CALL enable_profiling(metrics = ['query.sql', 'operator.extra_info'])
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+operator.extra_info
+query.sql
+
+# Set metrics from LIST
+statement ok
+CALL enable_profiling(metrics = ['query.total_time', 'operator.intermediate_size_bytes']);
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+operator.intermediate_size_bytes
+query.total_time
+
+# Set metrics from glob pattern string
+statement ok
+CALL enable_profiling(metrics = 'query.*');
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+query.*
+
+# Set metrics from wildcard
+statement ok
+CALL enable_profiling(metrics = '*');
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+*
+
+# Can't mix types though - the list comes out BOOLEAN[], which neither overload accepts
+statement error
+CALL enable_profiling(metrics = ['LATENCY', 'RESULT_SET_SIZE' = true]);
+----
+<REGEX>:.*No function matches.*
+
+
+statement error
+CALL enable_profiling(metrics = 'QUERY_NAME': true, 'EXTRA_INFO': true, 'OPERATOR_ROWS_SCANNED': false, "CUMULATIVE_CARDINALITY": "true");
+
+statement ok
+RESET tracked_metrics;
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+*
+
+# Set metrics straight into function
+statement ok
+CALL enable_profiling(['query.total_time', 'operator.intermediate_size_bytes']);
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+operator.intermediate_size_bytes
+query.total_time
+
+# Set metrics straight into function with other settings too
+statement ok
+CALL enable_profiling(['io.total_bytes_read', 'io.total_bytes_written'], mode = 'detailed');
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+io.total_bytes_read
+io.total_bytes_written
+
+query
+SELECT CURRENT_SETTING('profiling_mode');
+----
+standard
+
+# Other way around doesn't work
+statement error Unnamed parameters cannot come after named parameters
+CALL enable_profiling(mode = 'detailed', ['LATENCY', 'RESULT_SET_SIZE']);
+
+#########################################################################################################################
+#            test setting format AND save location
+#########################################################################################################################
+
+# Set profiling format and save location to json file
+statement ok
+CALL enable_profiling(format='json', save_location='${__TEST_DIR__}/test.json')
+
+query
+SELECT CURRENT_SETTING('enable_profiling');
+----
+json
+
+query
+SELECT CURRENT_SETTING('profiling_output');
+----
+<slt:ignore>/test.json
+
+# format and save location file type don't match
+statement error
+CALL enable_profiling(format='query_tree', save_location='${__TEST_DIR__}/test.json')
+----
+<slt:ignore>EnableProfiling: the save_location must be a .txt file or match the specified format.<slt:ignore>
+
+
+#########################################################################################################################
+#            test all
+#########################################################################################################################
+
+statement ok
+CALL enable_profiling(format='query_tree', save_location='${__TEST_DIR__}/test.txt', coverage='select', mode='standard', metrics=['query.sql', 'query.total_time'])
+
+query
+SELECT CURRENT_SETTING('enable_profiling');
+----
+query_tree
+
+query
+SELECT CURRENT_SETTING('profiling_output');
+----
+<slt:ignore>/test.txt
+
+query
+SELECT CURRENT_SETTING('profiling_coverage');
+----
+SELECT
+
+query
+SELECT CURRENT_SETTING('profiling_mode');
+----
+standard
+
+query
+SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+query.sql
+query.total_time
+
+#########################################################################################################################
+#            Invalid input
+#########################################################################################################################
+
+# Invalid parameter
+statement error Invalid named parameter "this_does_not_exist" for function enable_profiling
+CALL enable_profiling(this_does_not_exist = 'hello');
+
+# a bare identifier is converted to the string 'format' and accepted as a metric name,
+# the same as any other unvalidated metric name
+statement ok
+CALL enable_profiling(format);
+
+# there is one metrics parameter, so a second positional argument matches no overload
+statement error
+CALL enable_profiling('hello', 'goodbye');
+----
+<REGEX>:.*No function matches.*

@@ -1,0 +1,32 @@
+show-column-names false
+
+##TEST: If the table is dropped, then the sequence is also droppped
+statement ok
+CREATE SEQUENCE sequence1;
+
+statement ok
+CREATE SEQUENCE sequence2;
+
+statement ok
+CREATE TABLE tbl1 (
+    colname integer
+);
+
+statement ok
+CREATE TABLE tbl2 (
+	colname integer
+);
+
+statement ok
+ALTER SEQUENCE sequence1 OWNED BY tbl1;
+
+statement ok
+create sequence sequence3;
+
+statement ok
+DROP TABLE tbl1;
+
+statement error
+SELECT nextval('sequence1');
+----
+<REGEX>:.*does not exist.*

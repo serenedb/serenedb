@@ -1,0 +1,83 @@
+show-column-names false
+
+control substitution on
+
+# description: A transform error inside a list, a fixed-size array or a map names the line of the row that holds it, and the first failing row wins
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "l": [1, 2]}'), ('{"id": 2, "l": 5}')) t(line)) TO '${__TEST_DIR__}/list_shape.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/list_shape.ndjson', columns := {id: 'BIGINT', l: 'BIGINT[]'});
+----
+Invalid Input Error: JSON transform error in file "<slt:ignore>/list_shape.ndjson", in line 1: Expected ARRAY, but got UBIGINT: 5
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "l": [1, 2]}'), ('{"id": 2, "l": [3, "x"]}')) t(line)) TO '${__TEST_DIR__}/list_element.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/list_element.ndjson', columns := {id: 'BIGINT', l: 'BIGINT[]'});
+----
+Invalid Input Error: JSON transform error in file "<slt:ignore>/list_element.ndjson", in line 4: Failed to cast value to numerical: "x"
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "l": 5}'), ('{"id": 2, "l": [3, "x"]}')) t(line)) TO '${__TEST_DIR__}/list_shape_first.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/list_shape_first.ndjson', columns := {id: 'BIGINT', l: 'BIGINT[]'});
+----
+Invalid Input Error: JSON transform error in file "<slt:ignore>/list_shape_first.ndjson", in line 2: Failed to cast value to numerical: "x"
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "l": [3, "x"]}'), ('{"id": 2, "l": 5}')) t(line)) TO '${__TEST_DIR__}/list_element_first.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/list_element_first.ndjson', columns := {id: 'BIGINT', l: 'BIGINT[]'});
+----
+Invalid Input Error: JSON transform error in file "<slt:ignore>/list_element_first.ndjson", in line 2: Failed to cast value to numerical: "x"
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "a": [1, 2]}'), ('{"id": 2, "a": [3, "x"]}'), ('{"id": 3, "a": [4]}')) t(line)) TO '${__TEST_DIR__}/array_element.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/array_element.ndjson', columns := {id: 'BIGINT', a: 'BIGINT[2]'});
+----
+Invalid Input Error: JSON transform error in file "<slt:ignore>/array_element.ndjson", in line 4: Failed to cast value to numerical: "x"
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "a": [1, 2]}'), ('{"id": 2, "a": [3]}')) t(line)) TO '${__TEST_DIR__}/array_size.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/array_size.ndjson', columns := {id: 'BIGINT', a: 'BIGINT[2]'});
+----
+<slt:ignore>in line 1: Expected array of size 2, but got '[3]' with size 1<slt:ignore>
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "m": {"a": 1, "b": 2}}'), ('{"id": 2, "m": {"c": "x"}}')) t(line)) TO '${__TEST_DIR__}/map_value.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/map_value.ndjson', columns := {id: 'BIGINT', m: 'MAP(VARCHAR, BIGINT)'});
+----
+Invalid Input Error: JSON transform error in file "<slt:ignore>/map_value.ndjson", in line 3: Failed to cast value to numerical: "x"
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('{"id": 1, "m": 5}'), ('{"id": 2, "m": {"c": "x"}}')) t(line)) TO '${__TEST_DIR__}/map_shape_first.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/map_shape_first.ndjson', columns := {id: 'BIGINT', m: 'MAP(VARCHAR, BIGINT)'});
+----
+Invalid Input Error: JSON transform error in file "<slt:ignore>/map_shape_first.ndjson", in line 1: Failed to cast value to numerical: "x"
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.

@@ -1,0 +1,33 @@
+show-column-names false
+
+control substitution on
+
+# description: Test unpivot in a view
+
+statement ok
+CREATE TABLE t (
+    id INTEGER,
+    a INTEGER,
+    b INTEGER
+);
+
+statement ok
+INSERT INTO t VALUES (1, 10, 20);
+
+statement ok
+CREATE VIEW v AS
+SELECT *
+FROM t
+UNPIVOT (val FOR key IN (a, b));
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+FROM v;

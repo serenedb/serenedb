@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that constant compression keeps the sign of zero for FLOAT/DOUBLE columns
+
+# -0.0 and 0.0 compare equal, so a mix of them must not be stored as a constant segment
+statement ok
+CREATE TABLE mixed_zero(id INTEGER, v DOUBLE, vf FLOAT);
+
+statement ok
+INSERT INTO mixed_zero VALUES (1, '-0.0', '-0.0'), (2, '0.0', '0.0');
+
+# all -0.0 or all 0.0 can still use constant compression
+statement ok
+CREATE TABLE neg_zero AS SELECT '-0.0'::DOUBLE AS v, '-0.0'::FLOAT AS vf FROM range(3);
+
+statement ok
+CREATE TABLE pos_zero AS SELECT '0.0'::DOUBLE AS v, '0.0'::FLOAT AS vf FROM range(3);
+
+statement ok
+checkpoint;
+
+loop i 0 2
+
+query
+SELECT id, signbit(v), signbit(vf) FROM mixed_zero ORDER BY id;
+----
+1	t	t
+2	f	f
+
+query
+SELECT DISTINCT signbit(v), signbit(vf) FROM neg_zero;
+----
+t	t
+
+query
+SELECT DISTINCT signbit(v), signbit(vf) FROM pos_zero;
+----
+f	f
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+endloop

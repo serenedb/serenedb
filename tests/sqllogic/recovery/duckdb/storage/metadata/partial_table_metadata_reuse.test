@@ -1,0 +1,38 @@
+show-column-names false
+
+control substitution on
+
+# description: Test partial table metadata reuse
+
+statement ok
+BEGIN
+
+statement ok
+CREATE TABLE bigtbl(i INT);
+
+statement ok
+INSERT INTO bigtbl FROM range(1000000)
+
+statement ok
+COMMIT
+
+loop i 1 10
+
+statement ok
+INSERT INTO bigtbl VALUES (NULL)
+
+query
+SELECT COUNT(*) - ${i}, SUM(i) FROM bigtbl
+----
+1000000	499999500000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+endloop

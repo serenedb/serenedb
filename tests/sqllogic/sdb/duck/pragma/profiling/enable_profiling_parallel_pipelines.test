@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: enable_profiling() and disable_profiling() run beside the other pipelines of their query
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/enable_profiling_parallel_pipelines.txt'
+
+statement ok
+SET threads = 4
+
+query
+SELECT count(*) FROM (SELECT * FROM enable_profiling() UNION ALL SELECT true FROM range(1000000) UNION ALL SELECT true FROM range(1000000))
+----
+2000000
+
+query
+SELECT current_setting('enable_profiling')
+----
+query_tree
+
+query
+SELECT count(*) FROM (SELECT * FROM disable_profiling() UNION ALL SELECT true FROM range(1000000) UNION ALL SELECT true FROM range(1000000))
+----
+2000000
+
+query
+SELECT current_setting('enable_profiling')
+----
+NULL

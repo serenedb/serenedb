@@ -1,0 +1,40 @@
+show-column-names false
+
+control substitution on
+
+# description: Test NullPadding in parallel
+
+# These will work, because we will only fail if the quoted new value happens between buffers or thread boundaries
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding.csv', delim = ';', quote = '"', null_padding = True, header = 0)
+----
+3
+
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding_2.csv', delim = ';', quote = '"', null_padding = True, header = 0)
+----
+3
+
+query rowsort
+select column0, replace(column1, chr(10), '\n'), column2, column3 from read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding.csv', delim = ';', quote = '"', null_padding = True, header = 0, buffer_size = 30)
+----
+pedro	br	nl	1.72
+mark	nl	NULL	NULL
+diego	\\npedro;nl;	NULL	NULL
+
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding.csv', delim = ';', quote = '"', null_padding = True, header = 0, buffer_size = 27)
+----
+3
+
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding.csv', delim = ';', quote = '"', null_padding = True, header = 0, buffer_size = 30)
+----
+3
+
+query rowsort
+select column0, replace(column1, chr(10), '\n'), column2, column3 from read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding_2.csv', delim = ';', quote = '"', null_padding = True, header = 0, buffer_size = 26)
+----
+pedro	br	nl	1.72
+mark	nl	NULL	NULL
+diego	\\npedro;nl	NULL	NULL

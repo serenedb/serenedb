@@ -1,0 +1,49 @@
+show-column-names false
+
+control substitution on
+
+# description: every writer of typed columns (CSV, Markdown, JSON, casts) prints the same text for each type
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+CREATE TABLE v AS SELECT * FROM (VALUES
+	(0::DECIMAL(4,2), (-0.05)::DECIMAL(4,2), 12.5::DECIMAL(18,3), (-999999999999999.999)::DECIMAL(18,3), 0.000000000000000001::DECIMAL(18,18), (-1)::DECIMAL(18,0), 7::DECIMAL(9,0), DATE '2020-02-29', DATE '0044-03-15 (BC)', DATE '12345-06-07', 'infinity'::DATE, TIMESTAMP '2020-01-01 00:00:00.5', TIMESTAMP '1500-01-01 00:00:00', 1.5::DOUBLE, 'nan'::DOUBLE, '-inf'::DOUBLE, (-0.0)::DOUBLE, 0.1::FLOAT, true, 18446744073709551615::UBIGINT, (-9223372036854775808)::BIGINT, (-170141183460469231731687303715884105728)::HUGEINT, '8f1e0c5a-1234-4cde-9abc-0123456789ab'::UUID, INTERVAL '1 year 2 days 03:04:05.5', TIME '01:02:03.25', (-128)::TINYINT, NULL::INTEGER),
+	(0.01::DECIMAL(4,2), (-99.99)::DECIMAL(4,2), (-0.001)::DECIMAL(18,3), 1::DECIMAL(18,3), (-0.5)::DECIMAL(18,18), 0::DECIMAL(18,0), (-7)::DECIMAL(9,0), DATE '1970-01-01', DATE '9999-12-31', DATE '0001-01-01', '-infinity'::DATE, TIMESTAMP '9999-12-31 23:59:59.999999', TIMESTAMP '2020-06-01 12:00:00.000001', 123456789.125::DOUBLE, 1e-7::DOUBLE, 1e21::DOUBLE, 5e-324::DOUBLE, 3.4e38::FLOAT, NULL::BOOLEAN, 0::UBIGINT, 9223372036854775807::BIGINT, 0::HUGEINT, NULL::UUID, INTERVAL '-3 months', TIME '23:59:59.999999', 127::TINYINT, 5::INTEGER)
+) t(d1, d2, d3, d4, d5, d6, d7, dt1, dt2, dt3, dt4, ts1, ts2, f1, f2, f3, f4, f5, b, u, i, h, uu, iv, tm, ti, n)
+
+query rowsort
+SELECT d1::VARCHAR, d2::VARCHAR, d3::VARCHAR, d4::VARCHAR, d5::VARCHAR, d6::VARCHAR, d7::VARCHAR FROM v
+----
+0.00	-0.05	12.500	-999999999999999.999	.000000000000000001	-1	7
+0.01	-99.99	-0.001	1.000	-.500000000000000000	0	-7
+
+query rowsort
+SELECT dt1::VARCHAR, dt2::VARCHAR, dt3::VARCHAR, dt4::VARCHAR FROM v
+----
+1970-01-01	9999-12-31	0001-01-01	-infinity
+2020-02-29	0044-03-15 (BC)	12345-06-07	infinity
+
+statement ok
+COPY v TO '${__TEST_DIR__}/value_text.csv' (HEADER false)
+
+query
+SELECT content = (SELECT string_agg(concat_ws(',', *COLUMNS(*)), chr(10) ORDER BY ti) || chr(10) FROM (SELECT coalesce(COLUMNS(*)::VARCHAR, '') FROM v)) FROM read_text('${__TEST_DIR__}/value_text.csv')
+----
+t
+
+statement ok
+COPY v TO '${__TEST_DIR__}/value_text.md' (FORMAT markdown)
+
+query
+SELECT string_split(trim(content, chr(10)), chr(10))[3:] = (SELECT list('| ' || concat_ws(' | ', *COLUMNS(*)) || ' |' ORDER BY ti) FROM (SELECT coalesce(COLUMNS(*)::VARCHAR, '') FROM v)) FROM read_text('${__TEST_DIR__}/value_text.md')
+----
+t
+
+query
+SELECT to_json(v)::VARCHAR FROM v ORDER BY ti
+----
+{"d1":0.0,"d2":-0.05,"d3":12.500,"d4":-999999999999999.999,"d5":0.000000000000000001,"d6":-1,"d7":7.0,"dt1":"2020-02-29","dt2":"0044-03-15 (BC)","dt3":"12345-06-07","dt4":"infinity","ts1":"2020-01-01 00:00:00.5","ts2":"1500-01-01 00:00:00","f1":1.5,"f2":NaN,"f3":-Infinity,"f4":0.0,"f5":0.10000000149011612,"b":true,"u":18446744073709551615,"i":-9223372036854775808,"h":-170141183460469231731687303715884105728,"uu":"8f1e0c5a-1234-4cde-9abc-0123456789ab","iv":"1 year 2 days 03:04:05.5","tm":"01:02:03.25","ti":-128,"n":null}
+{"d1":0.01,"d2":-99.99,"d3":-0.001,"d4":1.000,"d5":-0.500000000000000000,"d6":0,"d7":-7.0,"dt1":"1970-01-01","dt2":"9999-12-31","dt3":"0001-01-01","dt4":"-infinity","ts1":"9999-12-31 23:59:59.999999","ts2":"2020-06-01 12:00:00.000001","f1":123456789.125,"f2":1e-7,"f3":1e21,"f4":5e-324,"f5":3.3999999521443642e38,"b":null,"u":0,"i":9223372036854775807,"h":0,"uu":null,"iv":"-3 months","tm":"23:59:59.999999","ti":127,"n":5}

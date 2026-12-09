@@ -1,0 +1,293 @@
+show-column-names false
+
+control substitution on
+
+# description: Test list_concat function
+
+# basic functionality
+query
+SELECT list_concat([1, 2], [3, 4])
+----
+{1,2,3,4}
+
+query
+SELECT array_cat([1, 2], [3, 4])
+----
+{1,2,3,4}
+
+query
+SELECT list_concat(NULL, [3, 4])
+----
+{3,4}
+
+query
+SELECT list_concat([1, 2], NULL)
+----
+{1,2}
+
+query
+SELECT list_concat([], [])
+----
+{}
+
+query
+SELECT list_concat([], [3, 4])
+----
+{3,4}
+
+query
+SELECT list_concat([1, 2], [])
+----
+{1,2}
+
+query
+SELECT list_concat([1, 2], [3, 4], [5, 6])
+----
+{1,2,3,4,5,6}
+
+query
+SELECT list_concat([1, 2], [3, 4], [])
+----
+{1,2,3,4}
+
+query
+SELECT list_concat([1, 2], [], [5, 6])
+----
+{1,2,5,6}
+
+query
+SELECT list_concat([], [3, 4], [5, 6])
+----
+{3,4,5,6}
+
+query
+SELECT list_concat([], [], [5, 6])
+----
+{5,6}
+
+query
+SELECT list_concat([1, 2], [3, 4], [5, 6], [7, 8])
+----
+{1,2,3,4,5,6,7,8}
+
+statement error
+SELECT list_concat([1, 2], 3)
+
+# operators
+query
+SELECT [1, 2] || [3, 4]
+----
+{1,2,3,4}
+
+query
+SELECT [1, 2] + [3, 4]
+----
+{1,2,3,4}
+
+# type casting
+foreach type_a tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint
+
+foreach type_b tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint
+
+query
+SELECT list_concat([1, 2]::${type_a}[], [3, 4]::${type_b}[])::INTEGER[]
+----
+{1,2,3,4}
+
+endloop
+
+endloop
+
+query
+SELECT list_concat([1.000000, 2.000000]::float[], [3.000000, 4.000000]::double[])
+----
+{1,2,3,4}
+
+query
+SELECT list_concat([1.000000, 2.000000]::double[], [3.000000, 4.000000]::float[])
+----
+{1,2,3,4}
+
+# nulls
+query
+SELECT list_concat([NULL], [NULL])
+----
+{NULL,NULL}
+
+query
+SELECT list_concat([1, 2], [NULL])
+----
+{1,2,NULL}
+
+query
+SELECT list_concat([NULL], [3, 4])
+----
+{NULL,3,4}
+
+query
+SELECT list_concat([1, 2], [3, 4], [NULL])
+----
+{1,2,3,4,NULL}
+
+query
+SELECT list_concat([1, 2], [3, 4], NULL)
+----
+{1,2,3,4}
+
+query
+SELECT list_concat(NULL, [3, 4], [5, 6])
+----
+{3,4,5,6}
+
+# nested types
+query
+SELECT list_concat([[1, 2]], [[3, 4]])
+----
+{{1,2},{3,4}}
+
+query
+SELECT list_concat([[1, 2]], [[3, 4]], [[5, 6]])
+----
+{{1,2},{3,4},{5,6}}
+
+query
+SELECT list_concat([{a: 1}, {a: 2}], [{a: 3}, {a: 4}])
+----
+{(1),(2),(3),(4)}
+
+query
+SELECT list_concat([{a: 1}, {a: 2}], [{a: 3}, {a: 4}], [{a: 5}, {a: 6}])
+----
+{(1),(2),(3),(4),(5),(6)}
+
+query
+SELECT list_concat([[[1], [2]], [[3], [4]]], [[[5], [6]], [[7], [8]]])
+----
+{{{1},{2}},{{3},{4}},{{5},{6}},{{7},{8}}}
+
+query
+SELECT list_concat([[[1], [2]], [[3], [4]]], [[[5], [6]], [[7], [8]]], [[[9], [10]], [[11], [12]]])
+----
+{{{1},{2}},{{3},{4}},{{5},{6}},{{7},{8}},{{9},{10}},{{11},{12}}}
+
+statement ok
+CREATE TABLE test AS SELECT range % 4 i, range j, range k FROM range(16)
+
+statement ok
+CREATE TABLE lists AS SELECT i, list(j) j, list(k) k FROM test GROUP BY i
+
+query rowsort
+SELECT i, list_concat(j, k) FROM lists
+----
+0	{0,4,8,12,0,4,8,12}
+1	{1,5,9,13,1,5,9,13}
+2	{2,6,10,14,2,6,10,14}
+3	{3,7,11,15,3,7,11,15}
+
+query rowsort
+SELECT i, list_concat(j, k, j, k, j, k) FROM lists
+----
+0	{0,4,8,12,0,4,8,12,0,4,8,12,0,4,8,12,0,4,8,12,0,4,8,12}
+1	{1,5,9,13,1,5,9,13,1,5,9,13,1,5,9,13,1,5,9,13,1,5,9,13}
+2	{2,6,10,14,2,6,10,14,2,6,10,14,2,6,10,14,2,6,10,14,2,6,10,14}
+3	{3,7,11,15,3,7,11,15,3,7,11,15,3,7,11,15,3,7,11,15,3,7,11,15}
+
+statement error
+SELECT i, list_concat(j, cast(k AS VARCHAR)) FROM lists
+
+# list_append(l, e) is an alias for list_concat(l, list_value(e))
+query
+SELECT list_append([1, 2], 3)
+----
+{1,2,3}
+
+query
+SELECT list_append([1, 2], NULL)
+----
+{1,2,NULL}
+
+query
+SELECT list_append(NULL, 3)
+----
+{3}
+
+query rowsort
+SELECT i, list_append(list_concat(j, k), i) FROM lists ORDER BY i;
+----
+0	{0,4,8,12,0,4,8,12,0}
+1	{1,5,9,13,1,5,9,13,1}
+2	{2,6,10,14,2,6,10,14,2}
+3	{3,7,11,15,3,7,11,15,3}
+
+# prepend macro
+query
+SELECT list_prepend(1, [2, 3])
+----
+{1,2,3}
+
+query
+SELECT array_prepend(1, [2, 3])
+----
+{1,2,3}
+
+# push back
+query
+SELECT array_push_back([1, 2], 3);
+----
+{1,2,3}
+
+query
+SELECT array_push_back(NULL, 3);
+----
+{3}
+
+# push front
+query
+SELECT array_push_front([2, 3], 1);
+----
+{1,2,3}
+
+query
+SELECT array_push_front(NULL, 1);
+----
+{1}
+
+# concat operator
+query
+SELECT [1, 2] || NULL
+----
+NULL
+
+query
+SELECT [1, 2] || b FROM (VALUES (NULL::INT[])) t(b)
+----
+NULL
+
+query
+SELECT a || b FROM (VALUES ([1,2,3], NULL::INT[])) t(a,b)
+----
+NULL
+
+# type mismatch
+statement error an explicit cast is required
+SELECT concat([42], [84], 'str')
+
+statement ok
+CREATE TABLE concat_rows AS
+SELECT i, CASE WHEN i % 7 = 0 THEN NULL ELSE range(i % 3) END AS a, [repeat('x', i % 20) || i::VARCHAR, NULL] AS b,
+	[INTERVAL (i) DAY] AS c
+FROM range(3000) t(i)
+
+query
+SELECT count(list_concat(a, a)), sum(len(list_concat(a, a))), count(a || a), sum(len(a || a)),
+	max(list_concat(b, b))[3], sum(len(list_concat(c, c, c))), max(list_concat(c, NULL, c))[2]
+FROM concat_rows
+----
+3000	5142	2571	5142	xxxxxxxxxxxxxxxxxxx999	9000	2999 days
+
+query
+SELECT list_concat(a, NULL, a), b || b FROM concat_rows WHERE i IN (5, 7, 13) ORDER BY i
+----
+{0,1,0,1}	{xxxxx5,NULL,xxxxx5,NULL}
+{}	{xxxxxxx7,NULL,xxxxxxx7,NULL}
+{0,0}	{xxxxxxxxxxxxx13,NULL,xxxxxxxxxxxxx13,NULL}

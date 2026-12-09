@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Prune row groups for string slices with a shared removed prefix
+
+# 500k rows -> 5 row groups. Every row has the same one-character prefix and the suffix increases with the row id.
+statement ok
+CREATE TABLE substring_pruning AS
+SELECT i::INTEGER AS i, 'p' || lpad(i::VARCHAR, 6, '0') AS s
+FROM range(500000) r(i);
+
+# An end before the start produces an empty string.
+query
+SELECT count(*) FROM substring_pruning WHERE s[5:2] = '';
+----
+500000

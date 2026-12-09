@@ -1,0 +1,141 @@
+show-column-names false
+
+# description: Test nested unnests
+
+# recursive unnest
+query rowsort
+SELECT UNNEST([[1, 2, 3]], recursive := true)
+----
+1
+2
+3
+
+query rowsort
+SELECT UNNEST([[[[[1, 2], [3, 4]], [[5]]], [[[]]]]], recursive := true)
+----
+1
+2
+3
+4
+5
+
+query rowsort
+SELECT UNNEST([[[[[1, 2], [3, 4]], [[5]]], [[[]]]]], RECURSIVE := true)
+----
+1
+2
+3
+4
+5
+
+query
+SELECT UNNEST([[[[[1, 2], [3, 4]], [[5]]], [[[]]]]], max_depth := 1)
+----
+{{{{1,2},{3,4}},{{5}}},{{{}}}}
+
+query rowsort
+SELECT UNNEST([[[[[1, 2], [3, 4]], [[5]]], [[[]]]]], max_depth := 2)
+----
+{{{1,2},{3,4}},{{5}}}
+{{{}}}
+
+query rowsort
+SELECT UNNEST([[[[[1, 2], [3, 4]], [[5]]], [[[]]]]], max_depth := 3)
+----
+{{1,2},{3,4}}
+{{5}}
+{{}}
+
+query rowsort
+SELECT UNNEST([[[[[1, 2], [3, 4]], [[5]]], [[[]]]]], max_depth := 4)
+----
+{1,2}
+{3,4}
+{5}
+{}
+
+query rowsort
+SELECT UNNEST([[[[[1, 2], [3, 4]], [[5]]], [[[]]]]], max_depth := 5)
+----
+1
+2
+3
+4
+5
+
+# mix of unnests of different levels
+query rowsort
+SELECT UNNEST([[1, 2, 3], [4, 5]]) AS a, UNNEST([1, 2, 3]) AS b
+----
+NULL	3
+{1,2,3}	1
+{4,5}	2
+
+query
+SELECT UNNEST([[1, 2, 3], [4, 5]], recursive := true) AS a, UNNEST([1, 2, 3]) AS b ORDER BY a NULLS LAST
+----
+1	1
+2	2
+3	3
+4	1
+5	2
+NULL	3
+
+query
+SELECT UNNEST([[1, 2, 3], [4, 5]], recursive := true) AS a, UNNEST([1, 2, 3]) AS b ORDER BY a NULLS LAST
+----
+1	1
+2	2
+3	3
+4	1
+5	2
+NULL	3
+
+query rowsort
+SELECT UNNEST(a), b FROM (SELECT UNNEST([[1, 2, 3], [4, 5]]) AS a, UNNEST([1, 2, 3]) AS b)
+----
+1	1
+2	1
+3	1
+4	2
+5	2
+
+statement error Nested UNNEST calls are not supported
+SELECT UNNEST(UNNEST([[1, 2, 3]]))
+
+statement error requires at least one argument
+SELECT UNNEST();
+
+# the second argument is a second unnest target (PostgreSQL), not DuckDB's `recursive` flag, so it is
+# rejected for not being a list -- PostgreSQL rejects it too, as unnest(integer[], unknown)
+statement error
+SELECT UNNEST([1, 2, 3], 'hello');
+----
+<slt:ignore>UNNEST([1, 2, 3], 'hello');
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+
+
+statement error Could not convert string
+SELECT UNNEST([1, 2, 3], recursive := 'hello');
+
+statement error Unsupported parameter "rec"
+SELECT UNNEST([1, 2, 3], rec := true);
+
+# cannot mix parameters
+query rowsort
+SELECT UNNEST([1, 2, 3], recursive := true, recursive := true);
+----
+1
+2
+3
+
+query rowsort
+SELECT UNNEST([1, 2, 3], max_depth := 9999, recursive := true);
+----
+1
+2
+3
+
+# max-depth of 0 is not supported
+statement error cannot have a max depth of 0
+SELECT UNNEST([1, 2, 3], max_depth := 0);

@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test cross-catalog dependencies in macros
+
+statement ok
+CREATE MACRO my_first_macro() AS (84)
+
+statement ok
+CREATE TEMPORARY MACRO my_second_macro() AS my_first_macro() + 42;
+
+query
+SELECT my_second_macro()
+----
+126

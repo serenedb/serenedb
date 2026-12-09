@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: REVERSE test
+
+# test reverse on scalars
+query
+select REVERSE(''), REVERSE('Hello'), REVERSE('MotörHead'), REVERSE(NULL)
+----
+(empty)	olleH	daeHrötoM	NULL
+
+# test reverse on tables
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('Hello', 'World'), ('HuLlD', NULL), ('MotörHead','RÄcks'), ('', NULL)
+
+query rowsort
+select REVERSE(a) FROM strings
+----
+(empty)
+DlLuH
+daeHrötoM
+olleH
+
+query rowsort
+select REVERSE(b) FROM strings
+----
+NULL
+NULL
+dlroW
+skcÄR
+
+query rowsort
+select REVERSE(a) FROM strings WHERE b IS NOT NULL
+----
+daeHrötoM
+olleH
+
+# test incorrect usage of reverse
+statement error
+select REVERSE()
+----
+<REGEX>:^Binder Error: No function matches.*
+
+
+statement error
+select REVERSE(1, 2)
+----
+<REGEX>:^Binder Error: No function matches.*
+
+
+statement error
+select REVERSE('hello', 'world')
+----
+<REGEX>:^Binder Error: No function matches.*

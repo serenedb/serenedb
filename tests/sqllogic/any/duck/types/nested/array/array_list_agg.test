@@ -1,0 +1,29 @@
+show-column-names false
+
+statement ok
+CREATE TABLE arrays (a INTEGER[3]);
+
+statement ok
+INSERT INTO arrays VALUES ([1, 2, 3]), ([1, 2, 4]), ([7, 8, 9]), ([-1, -2, -3]), (NULL), ([4, NULL, 2])
+
+query
+SELECT list(a) FROM arrays;
+----
+{{1,2,3},{1,2,4},{7,8,9},{-1,-2,-3},NULL,{4,NULL,2}}
+
+query
+SELECT list(a ORDER BY a[3] ASC) FROM arrays;
+----
+{{-1,-2,-3},{4,NULL,2},{1,2,3},{1,2,4},{7,8,9},NULL}
+
+query
+SELECT list(a ORDER BY a[3] DESC) FROM arrays;
+----
+{{7,8,9},{1,2,4},{1,2,3},{4,NULL,2},{-1,-2,-3},NULL}
+
+# TODO: this does not work with verification, bug is reproducible on main (with list_value), issue has been filed.
+
+query
+SELECT list(array_value({'foo': [10]}));
+----
+{{"({10})"}}

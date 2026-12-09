@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE DATABASE zstd_giant_string;
+
+statement ok
+CREATE TABLE zstd_giant_string.foo (bar VARCHAR USING COMPRESSION zstd);
+
+statement ok
+INSERT INTO zstd_giant_string.foo SELECT repeat('a', 10000000) FROM range(0, 500);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select max(length(bar)) from zstd_giant_string.foo;
+----
+10000000

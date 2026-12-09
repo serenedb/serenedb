@@ -1,0 +1,52 @@
+# description: Test "SHOW name" resolution and the show_behavior setting
+
+statement ok
+CREATE TABLE my_table(i INTEGER, j INTEGER);
+
+# A name that is neither a table nor a setting is a table-not-found error (auto is table-first)
+statement error
+SHOW this_does_not_exist
+----
+db error: ERROR: unrecognized configuration parameter "this_does_not_exist"
+
+
+# A qualified name can never be a setting; a missing one is a table error
+statement error
+SHOW main.threads
+----
+db error: ERROR: unrecognized configuration parameter "main.threads"
+
+
+# A table name is not resolved - it errors as a missing setting
+statement error
+SHOW my_table
+----
+<REGEX>:.*unrecognized configuration parameter "my_table".*
+
+
+statement error
+SHOW this_does_not_exist
+----
+<REGEX>:.*unrecognized configuration parameter "this_does_not_exist".*
+
+
+statement error
+SHOW main.my_table
+----
+<REGEX>:.*unrecognized configuration parameter "main.my_table".*
+
+
+# A setting name is not resolved - it errors as a missing table
+statement error
+SHOW threads
+----
+db error: ERROR: unrecognized configuration parameter "threads"
+
+
+# ==============================================================================
+# When a name is both a table and a setting, 'auto' prefers the table (table-first), while 'setting' still
+# resolves the setting. "threads" is a setting; create a table with the same name to force the collision.
+# ==============================================================================
+
+statement ok
+CREATE TABLE threads(x INTEGER)

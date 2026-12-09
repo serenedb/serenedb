@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+# description: Test out of core aggregation
+
+statement ok
+CALL dbgen(sf=1);
+
+query
+SELECT bit_xor(hash(*COLUMNS(*)))
+FROM lineitem;
+----
+340647416945014523
+
+foreach mem 300MiB 600MiB
+
+foreach threads 1 2 8
+
+statement ok
+SET memory_limit='${mem}';
+
+query
+WITH cte AS (
+    FROM lineitem
+    GROUP BY ALL
+)
+SELECT bit_xor(hash(*COLUMNS(*)))
+FROM cte;
+----
+340647416945014523
+
+endloop
+
+endloop

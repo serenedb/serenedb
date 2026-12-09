@@ -1,0 +1,43 @@
+show-column-names false
+
+control substitution on
+
+# description: Create a table with basic generated column usage and restart
+
+# load the DB from disk
+statement ok
+CREATE TABLE tbl (
+	price INTEGER,
+	gcol AS (price)
+);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (5);
+
+query
+SELECT gcol FROM tbl;
+----
+5
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT gcol FROM tbl;
+----
+5

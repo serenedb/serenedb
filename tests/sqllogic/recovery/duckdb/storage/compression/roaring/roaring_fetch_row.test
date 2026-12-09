@@ -1,0 +1,96 @@
+show-column-names false
+
+control substitution on
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (
+	a INT
+);
+
+# Array Container
+statement ok
+INSERT INTO test SELECT case when i%25=0 then 1337 else null end FROM range(0,10000) tbl(i);
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select count(*) from test WHERE a IS NOT NULL;
+----
+400
+
+query
+select sum(a), min(a), max(a) from test;
+----
+534800	1337	1337
+
+statement ok
+delete from test;
+
+# Run Container
+statement ok
+INSERT INTO test SELECT case when i = 0 or (i % 512 != 0 and (i % 512) < 350 or (i % 512) > 450) then null else 1337 end FROM range(0,10000) tbl(i);
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select count(*) from test WHERE a IS NOT NULL;
+----
+1938
+
+query
+select sum(a), min(a), max(a) from test;
+----
+2591106	1337	1337
+
+statement ok
+delete from test;
+
+# Bitset Container
+statement ok
+INSERT INTO test SELECT case when i%3=0 then 1337 else null end FROM range(0,10000) tbl(i);
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select count(*) from test WHERE a IS NOT NULL;
+----
+3334
+
+query
+select sum(a), min(a), max(a) from test;
+----
+4457558	1337	1337
+
+statement ok
+delete from test;

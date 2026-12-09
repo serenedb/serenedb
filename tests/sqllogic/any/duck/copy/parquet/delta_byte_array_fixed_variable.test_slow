@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test reading a delta byte array encoded columns with fixed length
+
+statement ok
+FROM 'http://blobs.duckdb.org/data/owi-remote-index-nl-metadata.parquet' limit 10;
+
+query
+SELECT url FROM 'http://blobs.duckdb.org/data/owi-remote-index-nl-metadata.parquet' WHERE docid = 126899;
+----
+https://profs.library.uu.nl/hoogleraar/poll-l/
+
+# test if the whole table can be copied correctly
+statement ok
+CREATE TABLE copy_tbl AS SELECT * FROM 'http://blobs.duckdb.org/data/owi-remote-index-nl-metadata.parquet';

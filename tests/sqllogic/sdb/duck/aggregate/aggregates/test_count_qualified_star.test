@@ -1,0 +1,119 @@
+show-column-names false
+
+# description: Test COUNT over a qualified star (COUNT(tbl.*))
+
+statement ok
+CREATE TABLE a(id int4);
+
+statement ok
+CREATE TABLE b(id int4);
+
+statement ok
+INSERT INTO a (id) VALUES (1), (2), (3);
+
+statement ok
+INSERT INTO b (id) VALUES (2), (3), (3);
+
+# multi-column relations - count over the row versus over individual columns
+statement ok
+DROP TABLE a;
+
+statement ok
+DROP TABLE b;
+
+statement ok
+CREATE TABLE a (id INT, uniq INT);
+
+statement ok
+CREATE TABLE b (id INT, uniq INT);
+
+statement ok
+INSERT INTO a VALUES (1, 100), (1, 101), (2, 102), (2, 103), (3, 104), (3, 105);
+
+statement ok
+INSERT INTO b VALUES (2, 500), (3, 502), (3, 503), (3, 504), (3, 505);
+
+# a partially NULL row still counts as a row, but does not count towards the NULL column
+statement ok
+INSERT INTO b VALUES (3, NULL);
+
+# a row in which all columns are NULL is still a row
+statement ok
+INSERT INTO b VALUES (NULL, NULL);
+
+# all-NULL rows that match each other are real rows on both sides
+statement ok
+CREATE TABLE nx(v INT);
+
+statement ok
+CREATE TABLE ny(v INT);
+
+statement ok
+INSERT INTO nx VALUES (NULL), (1);
+
+statement ok
+INSERT INTO ny VALUES (NULL), (2);
+
+# a regular column that hides the row id
+statement ok
+CREATE TABLE shadow(rowid INT, v INT);
+
+statement ok
+INSERT INTO shadow VALUES (NULL, 1), (NULL, NULL);
+
+# ---- COUNT(tbl.*) in every clause that allows aggregates ----
+
+statement ok
+CREATE TABLE l(id INT);
+
+statement ok
+CREATE TABLE r(id INT, y VARCHAR);
+
+statement ok
+CREATE TABLE s(id INT, z INT);
+
+statement ok
+INSERT INTO l VALUES (1), (2), (3);
+
+statement ok
+INSERT INTO r VALUES (2, NULL), (3, 'x');
+
+statement ok
+INSERT INTO s VALUES (1, 10), (2, NULL);
+
+# ---- statements that re-bind the expression ----
+
+statement ok
+CREATE VIEW v AS SELECT l.id AS id, count(r.*) AS r_star FROM l LEFT JOIN r ON l.id = r.id GROUP BY l.id;
+
+statement ok
+CREATE TABLE ctas AS SELECT l.id AS id, count(r.*) AS r_star FROM l LEFT JOIN r ON l.id = r.id GROUP BY l.id;
+
+statement ok
+PREPARE p AS SELECT count(r.*) FROM l LEFT JOIN r ON l.id = r.id WHERE l.id > ?;
+
+# macro
+statement ok
+CREATE MACRO count_rows() AS count(t.*);
+
+statement ok
+CREATE MACRO count_rows_over() AS count(t.*) OVER ();
+
+# PIVOT - the aggregate is rewritten, the pivot group keys are unaffected
+statement ok
+CREATE TABLE piv(g INT, y VARCHAR);
+
+statement ok
+INSERT INTO piv VALUES (1, 'x'), (1, 'z'), (2, 'x'), (NULL, NULL);
+
+# an unqualified star is still bound to count_star
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM l LEFT JOIN r ON l.id = r.id;
+----
+logical_opt	<REGEX>:.*count_star.*

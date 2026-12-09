@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: Test error message when COPY FROM finds a type mismatch
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+COPY (SELECT DATE '1992-01-01' d) TO '${__TEST_DIR__}/single_date.parquet' (FORMAT parquet);
+
+statement error the column "d" has type DATE, but we are trying to load it into column "i" with type INTEGER
+COPY integers FROM '${__TEST_DIR__}/single_date.parquet'
+
+statement ok
+COPY (SELECT DATE '1992-01-01' d, 42 k) TO '${__TEST_DIR__}/too_many_columns.parquet' (FORMAT parquet);
+
+statement error Table schema: i INTEGER
+COPY integers FROM '${__TEST_DIR__}/too_many_columns.parquet'
+
+# multiple files with different schema
+statement ok
+COPY (SELECT 42 i) TO '${__TEST_DIR__}/f2.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT date '1992-01-01' d, 84 i) TO '${__TEST_DIR__}/f1.parquet' (FORMAT parquet);
+
+# result here depends on globbing order
+statement maybe column count mismatch: expected 1 columns but found 2
+COPY integers FROM '${__TEST_DIR__}/f*.parquet' (FORMAT parquet);

@@ -1,0 +1,111 @@
+show-column-names false
+
+control substitution on
+
+# description: Test serialization of CHECK constraint
+
+# load the DB from disk
+statement ok
+begin
+
+statement ok
+create table bla as select 42;
+
+statement ok
+drop table bla;
+
+statement ok
+create table bla as select 84;
+
+statement ok
+commit;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM bla
+----
+84
+
+statement ok
+drop table bla
+
+statement ok
+begin
+
+statement ok
+create table bla as select 42;
+
+statement ok
+drop table bla;
+
+statement ok
+commit;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+begin
+
+statement ok
+create table bla as select 84;
+
+statement ok
+alter table bla rename to bla2
+
+statement ok
+commit
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+from bla2
+----
+84
+
+statement ok
+begin
+
+statement ok
+create or replace table bla as select 84;
+
+statement ok
+create or replace table bla as select 42;
+
+statement ok
+commit
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+from bla
+----
+42

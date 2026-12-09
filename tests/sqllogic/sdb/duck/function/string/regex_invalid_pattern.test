@@ -1,0 +1,101 @@
+show-column-names false
+
+# description: A pattern that fails to compile raises invalid regular expression, constant or per row
+
+statement ok
+CREATE TABLE patterns AS SELECT 'abc' AS s, '(' AS p;
+
+statement error
+SELECT regexp_matches('abc', '(')
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_matches(s, p) FROM patterns
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_full_match('abc', '(')
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_full_match(s, p) FROM patterns
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_replace('abc', '(', 'x')
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_replace(s, p, 'x') FROM patterns
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_extract('abc', '(')
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_extract(s, p) FROM patterns
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_extract('abc', '(', ['g1'])
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_extract_all('abc', '(')
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT regexp_extract_all(s, p) FROM patterns
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT string_split_regex('abc', '(')
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT string_split_regex(s, p) FROM patterns
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT substring('abc', '(')
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT substring(s, p) FROM patterns
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>
+
+
+statement error
+SELECT COLUMNS('(') FROM patterns
+----
+<slt:ignore>invalid regular expression: missing ): (<slt:ignore>

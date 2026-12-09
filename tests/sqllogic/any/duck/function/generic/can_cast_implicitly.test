@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Test the can cast implicitly function
+
+statement ok
+CREATE TABLE tbl AS SELECT * FROM range(10) tbl(i)
+
+# can cast bigint -> bigint implicitly
+query
+SELECT can_cast_implicitly(i, NULL::BIGINT) FROM tbl LIMIT 1
+----
+t
+
+query
+SELECT can_cast_implicitly(i, NULL::HUGEINT) FROM tbl LIMIT 1
+----
+t
+
+# cannot cast bigint -> int implicitly
+query
+SELECT can_cast_implicitly(i, NULL::INTEGER) FROM tbl LIMIT 1
+----
+f
+
+query
+SELECT can_cast_implicitly(i, NULL::VARCHAR) FROM tbl LIMIT 1
+----
+f
+
+# Unknown parameter types defer binding until execution
+statement ok
+PREPARE implicit_cast_parameter AS SELECT can_cast_implicitly(?, NULL::BIGINT)
+
+query
+EXECUTE implicit_cast_parameter(1)
+----
+t
+
+query
+EXECUTE implicit_cast_parameter('one')
+----
+f

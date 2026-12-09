@@ -2,9 +2,15 @@
  "explain/explain_select.test": {
   "area": "explain/*",
   "blob": "eb35cc40068cf9380c53a594ef8400daba63d6ff",
-  "changes": [],
+  "changes": [
+   [
+    5,
+    "serened's EXPLAIN returns DuckDB's two columns, plan key and plan"
+   ]
+  ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": true,
   "features": [
@@ -17,7 +23,7 @@
   "rule": "sdb"
  },
  "storage/catalog/restart_loop.test": {
-  "area": "storage/catalog/*",
+  "area": "storage/*",
   "blob": "90fd196d8e2ec984866205ec8bb7baf156be298d",
   "changes": [
    [
@@ -35,6 +41,7 @@
   ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [
@@ -43,11 +50,11 @@
   ],
   "isolated": false,
   "persistent": true,
-  "reason": "persistence of catalog entries",
-  "rule": "persist"
+  "reason": "our tables' storage: what a restart replays from our log, what a checkpoint writes",
+  "rule": "pg duck"
  },
  "storage/catalog/restart_table.test": {
-  "area": "storage/catalog/*",
+  "area": "storage/*",
   "blob": "d5a13f10884770ea776521ab9fac5f8fc54c7896",
   "changes": [
    [
@@ -61,55 +68,74 @@
   ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [],
   "isolated": false,
   "persistent": true,
-  "reason": "persistence of catalog entries",
-  "rule": "persist"
+  "reason": "our tables' storage: what a restart replays from our log, what a checkpoint writes",
+  "rule": "pg duck"
  },
  "storage/compression/rle.test": {
-  "area": "storage/*/*",
-  "blob": "8ba1dd7b29163dc2ed9e8703474786a1899df3a2",
+  "area": "storage/*",
+  "blob": "3738f6fb387120767f98434f00a59df82a133dcc",
   "changes": [
    [
-    0,
-    "file dropped: DuckDB's storage internals"
+    5,
+    "`force_compression`: a DuckDB test configuration, dropped"
    ]
   ],
   "custom": null,
   "data": [],
-  "drop": "DuckDB's storage internals",
+  "databases": false,
+  "drop": null,
   "explain": false,
   "features": [],
   "isolated": false,
   "persistent": false,
-  "reason": "DuckDB's storage internals",
-  "rule": "drop"
+  "reason": "our tables' storage: what a restart replays from our log, what a checkpoint writes",
+  "rule": "pg duck"
  },
  "storage/wal_size.test": {
   "area": "storage/*",
-  "blob": "7233eeaddeb95cbd46b5cb6cca318310f1e2e8dd",
+  "blob": "df50b4fded3d4d3267f4748c32f38a94da6665a1",
   "changes": [
    [
     5,
     "`load`: serened keeps the test's database itself, dropped"
-   ],
-   [
-    0,
-    "file dropped: never restarts: it tests only DuckDB's storage"
    ]
   ],
   "custom": null,
   "data": [],
-  "drop": "never restarts: it tests only DuckDB's storage",
+  "databases": false,
+  "drop": null,
   "explain": false,
   "features": [],
   "isolated": false,
   "persistent": false,
-  "reason": "DuckDB's storage",
-  "rule": "persist"
+  "reason": "our tables' storage: what a restart replays from our log, what a checkpoint writes",
+  "rule": "pg duck"
+ },
+ "storage_version/bump.test": {
+  "area": "storage_version/*",
+  "blob": "bead79717c7371c12ab12de7d2603a3ef8552104",
+  "changes": [
+   [
+    0,
+    "file dropped: DuckDB's storage versions, the format of its database files"
+   ]
+  ],
+  "custom": null,
+  "data": [],
+  "databases": false,
+  "drop": "DuckDB's storage versions, the format of its database files",
+  "explain": false,
+  "features": [],
+  "isolated": false,
+  "persistent": false,
+  "reason": "DuckDB's storage versions, the format of its database files",
+  "rule": "drop"
  },
  "types/basic.test": {
   "area": "*",
@@ -170,6 +196,7 @@
   ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [
@@ -182,23 +209,32 @@
  },
  "types/duckdb_files.test": {
   "area": "*",
-  "blob": "d2f3038f378ada9ef86d3d6ca8fd2905a8069594",
+  "blob": "1dd190a4862a18627fb2982670cf6b02111e4c42",
   "changes": [
    [
     9,
-    "3 records that use another DuckDB database (ATTACH, read_duckdb), from source lines 9-15, are left out"
+    "ATTACH creates our database"
    ],
    [
-    25,
+    9,
+    "creates databases, which are server-wide: the file runs on a server of its own"
+   ],
+   [
+    21,
+    "2 records that read DuckDB database files (ATTACH, read_duckdb), from source lines 21-24, are left out"
+   ],
+   [
+    34,
     "inspects DuckDB's storage, left out"
    ]
   ],
   "custom": null,
   "data": [],
+  "databases": true,
   "drop": null,
   "explain": false,
   "features": [],
-  "isolated": false,
+  "isolated": true,
   "persistent": false,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
   "rule": "pg duck"
@@ -210,6 +246,14 @@
    [
     13,
     "a labelled query's rows, which DuckDB never checks, are left out"
+   ],
+   [
+    13,
+    "rows without ORDER BY compare sorted: serened keeps no insertion order"
+   ],
+   [
+    18,
+    "rows without ORDER BY compare sorted: serened keeps no insertion order"
    ],
    [
     34,
@@ -226,6 +270,7 @@
    "data/csv/sample.csv",
    "data/csv/sample.csv.gz"
   ],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [
@@ -254,6 +299,7 @@
   ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [
@@ -287,6 +333,7 @@
   ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [
@@ -312,6 +359,7 @@
   ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": "`require-env S3_TEST_SERVER_AVAILABLE 1`: needs a service of DuckDB's CI",
   "explain": false,
   "features": [],
@@ -331,6 +379,7 @@
   ],
   "custom": "`reconnect`: new sessions without a restart, which the runner has no record for",
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [],
@@ -386,6 +435,7 @@
   ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [
@@ -409,6 +459,7 @@
   ],
   "custom": null,
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [],
@@ -428,6 +479,7 @@
   ],
   "custom": "`foreach` over the SQL variable <variable:files>",
   "data": [],
+  "databases": false,
   "drop": null,
   "explain": false,
   "features": [

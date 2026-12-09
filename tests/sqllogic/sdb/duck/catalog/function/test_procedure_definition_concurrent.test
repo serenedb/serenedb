@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: Rendering a procedure's definition from several connections leaves its body intact
+
+statement ok
+CREATE TABLE log (s VARCHAR, n INTEGER);
+
+statement ok
+CREATE PROCEDURE p(x INTEGER) AS $$ INSERT INTO log VALUES ('a:' || x, x) $$ LANGUAGE sql;
+
+concurrentloop threadid 0 8
+
+loop i 0 200
+
+query
+SELECT macro_definition FROM sdb_functions() WHERE function_name = 'p';
+----
+INSERT INTO log (VALUES (('a:' || x), x))
+
+endloop
+
+endloop
+
+statement ok
+CALL p(1);
+
+query
+SELECT s, n FROM log;
+----
+a:1	1

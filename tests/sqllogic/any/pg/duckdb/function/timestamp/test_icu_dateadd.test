@@ -1,0 +1,141 @@
+# description: Test ICU date + interval functionality
+
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+# the instant is representable, and this is what the same arithmetic on a TIMESTAMP gives
+query
+select 'epoch'::timestamptz + '9223372036854775000 microseconds'::interval
+----
+?column?
+294247-01-09 20:00:54.775-08
+
+query
+select 'epoch'::timestamptz + '9223372036854774999 microseconds'::interval
+----
+?column?
+294247-01-09 20:00:54.774999-08
+
+statement error
+select 'epoch'::timestamptz + '-9223372022400001001 microseconds'::interval
+----
+db error: ERROR: timestamp out of range
+
+
+# one microsecond below the smallest representable instant, which a TIMESTAMP rejects too
+statement error
+select 'epoch'::timestamptz + '-9223372022400001000 microseconds'::interval
+----
+db error: ERROR: timestamp out of range
+
+
+# the instant is representable, and this is what the same arithmetic on a TIMESTAMP gives
+query
+select '9223372036854775000 microseconds'::interval + 'epoch'::timestamptz
+----
+?column?
+294247-01-09 20:00:54.775-08
+
+query
+select '9223372036854774999 microseconds'::interval + 'epoch'::timestamptz
+----
+?column?
+294247-01-09 20:00:54.774999-08
+
+statement error
+select '-9223372022400001001 microseconds'::interval + 'epoch'::timestamptz
+----
+db error: ERROR: timestamp out of range
+
+
+# one microsecond below the smallest representable instant, which a TIMESTAMP rejects too
+statement error
+select  '-9223372022400001000 microseconds'::interval + 'epoch'::timestamptz
+----
+db error: ERROR: timestamp out of range
+
+
+# infinity
+query
+select 'infinity'::timestamptz + '1 microsecond'::interval
+----
+?column?
+infinity
+
+query
+select '1 microsecond'::interval + 'infinity'::timestamptz
+----
+?column?
+infinity
+
+query
+select '-infinity'::timestamptz + '1 microsecond'::interval
+----
+?column?
+-infinity
+
+query
+select '1 microsecond'::interval + '-infinity'::timestamptz
+----
+?column?
+-infinity
+
+# one microsecond past the smallest representable instant, which a TIMESTAMP rejects too
+statement error
+select 'epoch'::timestamptz - '9223372022400001000 microseconds'::interval
+----
+db error: ERROR: timestamp out of range
+
+
+# infinity
+query
+select 'infinity'::timestamptz - '1 day'::interval
+----
+?column?
+infinity
+
+query
+select '-infinity'::timestamptz - '1 day'::interval
+----
+?column?
+-infinity
+
+# DST arithmetic
+statement ok
+set timezone = 'Europe/London';
+
+statement ok
+CREATE TABLE london AS (
+	SELECT *
+	FROM (VALUES
+		('2000-10-29 03:00:00+00'::TIMESTAMPTZ, '2000-03-26 03:00:00+01'::TIMESTAMPTZ, '2000-01-03 00:00:00+00'::TIMESTAMPTZ)
+		) tbl(dst2, dst1, origin)
+	);
+
+query
+SELECT origin + (dst1 - origin) FROM london;
+----
+?column?
+2000-03-26 03:00:00+01
+
+query
+SELECT origin + (dst2 - origin) FROM london;
+----
+?column?
+2000-10-29 02:00:00+00
+
+# Months before days
+statement ok
+set timezone = 'Asia/Kolkata';
+
+query
+select ('1920-12-12 01:02:02+05:30'::timestamptz + interval '-1 month 400 day')::timestamptz as r;
+----
+r
+1921-12-17 01:02:02+05:30
+
+query
+select ('1920-12-12 01:02:02+05:30'::timestamptz + interval '1 month -400 day')::timestamptz as r;
+----
+r
+1919-12-09 01:02:02+05:30

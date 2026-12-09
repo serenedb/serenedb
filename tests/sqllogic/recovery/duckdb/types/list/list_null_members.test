@@ -1,0 +1,150 @@
+show-column-names false
+
+# description: LIST comparison semantics with NULLs
+
+statement ok
+SET default_null_order='nulls_first';
+
+# Integer lists with NULLs in various positions
+statement ok
+CREATE VIEW list_int AS
+SELECT * FROM (VALUES
+	([1]),
+	([1, 2]),
+	([1, NULL]),
+	([NULL, 2]),
+	([NULL, NULL]),
+	([NULL]),
+	(NULL)
+) tbl(i);
+
+query
+SELECT lhs.i, rhs.i,
+	lhs.i < rhs.i, lhs.i <= rhs.i,
+	lhs.i = rhs.i, lhs.i <> rhs.i,
+	lhs.i > rhs.i, lhs.i >= rhs.i,
+	lhs.i IS NOT DISTINCT FROM rhs.i, lhs.i IS DISTINCT FROM rhs.i
+FROM list_int lhs, list_int rhs
+ORDER BY 1, 2
+----
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	t	f
+NULL	{1}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{1,2}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{1,NULL}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{NULL}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{NULL,2}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{NULL,NULL}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{1}	{1}	f	t	t	f	f	t	t	f
+{1}	{1,2}	t	t	f	t	f	f	f	t
+{1}	{1,NULL}	t	t	f	t	f	f	f	t
+{1}	{NULL}	t	t	f	t	f	f	f	t
+{1}	{NULL,2}	t	t	f	t	f	f	f	t
+{1}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{1,2}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{1,2}	{1}	f	f	f	t	t	t	f	t
+{1,2}	{1,2}	f	t	t	f	f	t	t	f
+{1,2}	{1,NULL}	t	t	f	t	f	f	f	t
+{1,2}	{NULL}	t	t	f	t	f	f	f	t
+{1,2}	{NULL,2}	t	t	f	t	f	f	f	t
+{1,2}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{1,NULL}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{1,NULL}	{1}	f	f	f	t	t	t	f	t
+{1,NULL}	{1,2}	f	f	f	t	t	t	f	t
+{1,NULL}	{1,NULL}	f	t	t	f	f	t	t	f
+{1,NULL}	{NULL}	t	t	f	t	f	f	f	t
+{1,NULL}	{NULL,2}	t	t	f	t	f	f	f	t
+{1,NULL}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{NULL}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{NULL}	{1}	f	f	f	t	t	t	f	t
+{NULL}	{1,2}	f	f	f	t	t	t	f	t
+{NULL}	{1,NULL}	f	f	f	t	t	t	f	t
+{NULL}	{NULL}	f	t	t	f	f	t	t	f
+{NULL}	{NULL,2}	t	t	f	t	f	f	f	t
+{NULL}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{NULL,2}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{NULL,2}	{1}	f	f	f	t	t	t	f	t
+{NULL,2}	{1,2}	f	f	f	t	t	t	f	t
+{NULL,2}	{1,NULL}	f	f	f	t	t	t	f	t
+{NULL,2}	{NULL}	f	f	f	t	t	t	f	t
+{NULL,2}	{NULL,2}	f	t	t	f	f	t	t	f
+{NULL,2}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{NULL,NULL}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{NULL,NULL}	{1}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{1,2}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{1,NULL}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{NULL}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{NULL,2}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{NULL,NULL}	f	t	t	f	f	t	t	f
+
+# String lists with NULLs in various positions
+statement ok
+CREATE VIEW list_str AS
+SELECT * FROM (VALUES
+	(['duck']),
+	(['duck', 'goose']),
+	(['duck', NULL]),
+	([NULL, 'goose']),
+	([NULL, NULL]),
+	([NULL]),
+	(NULL)
+) tbl(i);
+
+query
+SELECT lhs.i, rhs.i,
+	lhs.i < rhs.i, lhs.i <= rhs.i,
+	lhs.i = rhs.i, lhs.i <> rhs.i,
+	lhs.i > rhs.i, lhs.i >= rhs.i,
+	lhs.i IS NOT DISTINCT FROM rhs.i, lhs.i IS DISTINCT FROM rhs.i
+FROM list_str lhs, list_str rhs
+ORDER BY 1, 2
+----
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	t	f
+NULL	{duck}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{duck,goose}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{duck,NULL}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{NULL}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{NULL,goose}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	{NULL,NULL}	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{duck}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{duck}	{duck}	f	t	t	f	f	t	t	f
+{duck}	{duck,goose}	t	t	f	t	f	f	f	t
+{duck}	{duck,NULL}	t	t	f	t	f	f	f	t
+{duck}	{NULL}	t	t	f	t	f	f	f	t
+{duck}	{NULL,goose}	t	t	f	t	f	f	f	t
+{duck}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{duck,goose}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{duck,goose}	{duck}	f	f	f	t	t	t	f	t
+{duck,goose}	{duck,goose}	f	t	t	f	f	t	t	f
+{duck,goose}	{duck,NULL}	t	t	f	t	f	f	f	t
+{duck,goose}	{NULL}	t	t	f	t	f	f	f	t
+{duck,goose}	{NULL,goose}	t	t	f	t	f	f	f	t
+{duck,goose}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{duck,NULL}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{duck,NULL}	{duck}	f	f	f	t	t	t	f	t
+{duck,NULL}	{duck,goose}	f	f	f	t	t	t	f	t
+{duck,NULL}	{duck,NULL}	f	t	t	f	f	t	t	f
+{duck,NULL}	{NULL}	t	t	f	t	f	f	f	t
+{duck,NULL}	{NULL,goose}	t	t	f	t	f	f	f	t
+{duck,NULL}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{NULL}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{NULL}	{duck}	f	f	f	t	t	t	f	t
+{NULL}	{duck,goose}	f	f	f	t	t	t	f	t
+{NULL}	{duck,NULL}	f	f	f	t	t	t	f	t
+{NULL}	{NULL}	f	t	t	f	f	t	t	f
+{NULL}	{NULL,goose}	t	t	f	t	f	f	f	t
+{NULL}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{NULL,goose}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{NULL,goose}	{duck}	f	f	f	t	t	t	f	t
+{NULL,goose}	{duck,goose}	f	f	f	t	t	t	f	t
+{NULL,goose}	{duck,NULL}	f	f	f	t	t	t	f	t
+{NULL,goose}	{NULL}	f	f	f	t	t	t	f	t
+{NULL,goose}	{NULL,goose}	f	t	t	f	f	t	t	f
+{NULL,goose}	{NULL,NULL}	t	t	f	t	f	f	f	t
+{NULL,NULL}	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+{NULL,NULL}	{duck}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{duck,goose}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{duck,NULL}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{NULL}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{NULL,goose}	f	f	f	t	t	t	f	t
+{NULL,NULL}	{NULL,NULL}	f	t	t	f	f	t	t	f

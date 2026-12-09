@@ -1,0 +1,20 @@
+show-column-names false
+
+control substitution on
+
+statement error Could not convert string 'hello' to INT32
+copy (select 'hello'::INT) to '${__TEST_DIR__}/borked.parquet';
+
+statement error
+from read_parquet('${__TEST_DIR__}/borked.parquet');
+----
+<slt:ignore>No files found that match the pattern "<slt:ignore>/borked.parquet"<slt:ignore>
+
+
+statement ok
+copy (select 123::INT) to '${__TEST_DIR__}/myfile.parquet';
+
+query
+from read_parquet('${__TEST_DIR__}/myfile.parquet');
+----
+123

@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: Test ALTER TABLE ALTER TYPE with expression
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+ALTER TABLE test ALTER i TYPE BIGINT USING i+100
+
+statement ok
+CREATE TABLE lists(i INTEGER, l INTEGER[])
+
+statement ok
+INSERT INTO lists VALUES (100, [1, 2]), (200, [3])
+
+statement ok
+ALTER TABLE lists ALTER l TYPE BIGINT[] USING list_transform(l, lambda x: x + i)
+
+query
+SELECT i, l FROM lists ORDER BY i
+----
+100	{101,102}
+200	{203}

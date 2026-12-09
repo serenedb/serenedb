@@ -1,0 +1,216 @@
+show-column-names false
+
+# description: Test deletions
+
+connection con1
+statement ok
+CREATE TABLE a(i INTEGER);
+
+# insert the values [0, 1, 2, .. 1022, 1023] repeatedly
+# however, make sure the order that we insert them is 
+loop i 0 20
+
+connection con1
+statement ok
+INSERT INTO a SELECT * FROM range(0, 1024, 1);
+
+endloop
+
+# verify the count
+
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20480
+
+# we test the values 0, 1, 1022 and 1023
+# for every tested value, delete it and then rollback
+
+# value = 0
+connection con1
+statement ok
+BEGIN TRANSACTION;
+DELETE FROM a WHERE i=0;
+
+# verify the deleted count
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20460
+
+connection con1
+statement ok
+ROLLBACK
+
+# verify the initial count
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20480
+
+# value = 1
+connection con1
+statement ok
+BEGIN TRANSACTION;
+DELETE FROM a WHERE i=1;
+
+# verify the deleted count
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20460
+
+connection con1
+statement ok
+ROLLBACK
+
+# verify the initial count
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20480
+
+# value = 1022
+connection con1
+statement ok
+BEGIN TRANSACTION;
+DELETE FROM a WHERE i=1022;
+
+# verify the deleted count
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20460
+
+connection con1
+statement ok
+ROLLBACK
+
+# verify the initial count
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20480
+
+# value = 1023
+connection con1
+statement ok
+BEGIN TRANSACTION;
+DELETE FROM a WHERE i=1023;
+
+# verify the deleted count
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20460
+
+connection con1
+statement ok
+ROLLBACK
+
+# verify the initial count
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+20480
+
+# now, for every tested value, delete it in a separate connection and verify the count
+# con2 -> 0
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+connection con2
+statement ok
+DELETE FROM a WHERE i=0;
+
+connection con2
+query
+SELECT COUNT(*) FROM a;
+----
+20460
+
+# con3 -> 1
+connection con3
+statement ok
+BEGIN TRANSACTION;
+
+connection con3
+statement ok
+DELETE FROM a WHERE i=1;
+
+connection con3
+query
+SELECT COUNT(*) FROM a;
+----
+20460
+
+# con4 -> 1022
+connection con4
+statement ok
+BEGIN TRANSACTION;
+
+connection con4
+statement ok
+DELETE FROM a WHERE i=1022;
+
+connection con4
+query
+SELECT COUNT(*) FROM a;
+----
+20460
+
+# con5 -> 1023
+connection con5
+statement ok
+BEGIN TRANSACTION;
+
+connection con5
+statement ok
+DELETE FROM a WHERE i=1023;
+
+connection con5
+query
+SELECT COUNT(*) FROM a;
+----
+20460
+
+# con1 still has the original count
+connection con1
+query
+SELECT COUNT(*) FROM a;
+----
+20480
+
+# until we update the other transactions
+connection con2
+statement ok
+COMMIT
+
+connection con3
+statement ok
+COMMIT
+
+connection con4
+statement ok
+COMMIT
+
+connection con5
+statement ok
+COMMIT
+
+# now the count is updated
+connection con1
+query
+SELECT COUNT(*) FROM a;
+----
+20400

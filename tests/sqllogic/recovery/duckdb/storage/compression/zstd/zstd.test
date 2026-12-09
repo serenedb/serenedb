@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Test zstd storage
+
+statement ok
+SET default_block_size = '16384';
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('11'), ('11'), ('12'), (NULL);
+
+statement ok
+checkpoint;
+
+query rowsort
+SELECT * FROM test;
+----
+11
+11
+12
+NULL

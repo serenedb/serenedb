@@ -1,0 +1,44 @@
+show-column-names false
+
+control substitution on
+
+# description: Test UHUGEINT with persistent storage with WAL
+
+# load the DB from disk
+# create a table with uhugeints
+statement ok
+CREATE TABLE uhugeints (h UHUGEINT);
+
+statement ok
+INSERT INTO uhugeints VALUES (1043178439874412422424), (42), (NULL), (47289478944894789472897441242);
+
+# reload the database from disk a few times, and check that the data is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM uhugeints
+----
+1043178439874412422424
+42
+NULL
+47289478944894789472897441242
+
+query
+SELECT * FROM uhugeints WHERE h = 42
+----
+42
+
+query
+SELECT h FROM uhugeints WHERE h < 10 ORDER BY 1;
+----
+
+endloop

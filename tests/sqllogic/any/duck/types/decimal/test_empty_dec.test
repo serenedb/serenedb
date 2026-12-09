@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Test empty decimals with DEC
+
+statement ok
+CREATE TABLE decs(i DEC(), j DEC)
+
+statement ok
+INSERT INTO decs VALUES (0176030871715840, 2.2)
+
+query
+SELECT * FROM decs
+----
+176030871715840.000	2.200
+
+# Test cast
+query
+SELECT 1.25::FLOAT::DEC, 1.25::FLOAT::DEC()
+----
+1.250	1.250

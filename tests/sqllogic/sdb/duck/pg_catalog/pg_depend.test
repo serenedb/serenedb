@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test pg_depend function
+
+query nosort pg_depend
+SELECT * FROM pg_depend ORDER BY ALL
+----
+
+query nosort pg_depend
+SELECT * FROM pg_catalog.pg_depend ORDER BY ALL
+----

@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: BLOB with invalid UTF-8
+
+statement ok
+CREATE TABLE b(b blob);
+
+statement ok
+INSERT INTO b VALUES (NULL);
+
+statement ok
+UPDATE b SET b=blob'\x80abcdefghjijklmnopqrstuvwxyz';

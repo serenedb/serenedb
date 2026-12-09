@@ -1,0 +1,95 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Top N Optimization for Parquet
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET late_materialization_lookup_max_rows = 0;
+
+statement ok
+COPY (SELECT i, i + 1 AS j, i + 2 AS k, -i AS l FROM range(10) t(i)) TO '${__TEST_DIR__}/late_materialization.parquet';
+
+statement ok
+CREATE VIEW test AS FROM '${__TEST_DIR__}/late_materialization.parquet';
+
+statement ok
+SET explain_output='optimized_only'
+
+# Top N optimization
+# this gets turned into a row-id join
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain SELECT * FROM test ORDER BY j DESC LIMIT 2;
+----
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*
+
+query
+SELECT * FROM test ORDER BY j DESC LIMIT 2;
+----
+9	10	11	-9
+8	9	10	-8
+
+query
+explain SELECT * FROM test ORDER BY j, i LIMIT 2;
+----
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*
+
+query
+SELECT * FROM test ORDER BY j, i LIMIT 2;
+----
+0	1	2	0
+1	2	3	-1
+
+# this does not, we cannot remove any columns by turning it into a row-id join
+query
+explain SELECT i FROM test ORDER BY i LIMIT 2;
+----
+logical_opt	<!REGEX>:.*COMPARISON_JOIN.*
+
+# projection columns are all already required by the pushed-down filter
+query
+explain SELECT j FROM test WHERE j > 3 ORDER BY i LIMIT 2;
+----
+logical_opt	<!REGEX>:.*COMPARISON_JOIN.*
+
+query
+SELECT j FROM test WHERE j > 3 ORDER BY i LIMIT 2;
+----
+4
+5
+
+# we cannot do this with volatile expressions
+query
+explain SELECT * FROM (SELECT i + random() AS i, j, k, l FROM test) ORDER BY i LIMIT 2;
+----
+logical_opt	<!REGEX>:.*COMPARISON_JOIN.*
+
+# limit + offset
+query
+explain SELECT * FROM test LIMIT 2 OFFSET 2;
+----
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*
+
+query rowsort
+SELECT * FROM test LIMIT 2 OFFSET 2;
+----
+2	3	4	-2
+3	4	5	-3
+
+# sample
+query
+explain SELECT * FROM test USING SAMPLE 2 ROWS
+----
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*
+
+# we can only use joins when we are sampling rows
+query
+explain SELECT * FROM test USING SAMPLE 10%
+----
+logical_opt	<!REGEX>:.*COMPARISON_JOIN.*

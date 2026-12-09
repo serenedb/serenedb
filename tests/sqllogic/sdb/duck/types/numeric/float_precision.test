@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test FLOAT precision type mapping
+
+# The same mapping applies to column definitions
+statement ok
+CREATE TABLE float_precision(f1 FLOAT(1), f24 FLOAT(24), f25 FLOAT(25), f53 FLOAT(53));
+
+query
+SELECT data_type
+FROM sdb_columns()
+WHERE table_name = 'float_precision'
+ORDER BY column_index;
+----
+FLOAT
+FLOAT
+DOUBLE
+DOUBLE

@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: A listed file that is not Markdown is refused, or skipped with a warning under ignore_errors
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+COPY (SELECT E'# Title\n\ntext\n' AS md) TO '${__TEST_DIR__}/listed.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement ok
+COPY (SELECT 'plain' AS t) TO '${__TEST_DIR__}/listed.txt' (FORMAT csv, HEADER false);
+
+statement error File is not a markdown file
+SELECT count(*) FROM read_markdown(['${__TEST_DIR__}/listed.md', '${__TEST_DIR__}/listed.txt']);
+
+query
+SELECT count(*) FROM read_markdown(['${__TEST_DIR__}/listed.md', '${__TEST_DIR__}/listed.txt'], ignore_errors = true);
+----
+1

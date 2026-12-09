@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: statistics propagation for casts to VARIANT
+
+# ------------------------------ Cast from a primitive (INTEGER) ------------------------------
+
+statement ok
+CREATE TABLE t AS SELECT range n FROM range(10);
+
+# ------------------------------ Cast from VARCHAR ------------------------------
+
+statement ok
+CREATE TABLE s AS SELECT 'val_' || range AS v FROM range(10);
+
+# ------------------------------ NULLs are propagated ------------------------------
+
+statement ok
+CREATE TABLE nn AS SELECT CASE WHEN range % 2 = 0 THEN range END AS c FROM range(10);
+
+# ------------------------------ Nested sources shred recursively ------------------------------
+
+statement ok
+CREATE TABLE obj AS SELECT {'a': range, 'b': 'x' || range} AS o, [range, range + 100] AS l FROM range(50);
+
+# ------------------------------ The derived bounds are correct (pruning) ------------------------------
+
+statement ok
+CREATE TABLE big AS SELECT range m FROM range(100);
+
+# values inside the range still match
+query
+SELECT count(*) FROM big WHERE m::VARIANT = 50::BIGINT::VARIANT;
+----
+1
+
+# a value outside the bucket range matches nothing
+query
+SELECT count(*) FROM big WHERE m::VARIANT = 5000::BIGINT::VARIANT;
+----
+0
+
+query
+SELECT count(*) FROM big WHERE m::VARIANT > 90::BIGINT::VARIANT;
+----
+9
+
+# pruning through a nested field extract - the filter is provably empty
+query
+SELECT count(*) FROM obj WHERE (o::VARIANT).a::BIGINT = 9999;
+----
+0
+
+query
+SELECT count(*) FROM obj WHERE (o::VARIANT).a::BIGINT = 25;
+----
+1

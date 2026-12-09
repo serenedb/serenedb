@@ -1,0 +1,96 @@
+show-column-names false
+
+control substitution on
+
+# description: utf8_validation fails, replaces or drops invalid UTF-8 the same way in every reader
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement error Invalid unicode
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='strict')
+
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='replace')
+----
+1	x?
+2	y
+3	z
+
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='ignore')
+----
+1	x
+2	y
+3	z
+
+query
+SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='replace')
+----
+3
+
+statement error utf8_validation option "lossy" not recognized, must be one of 'strict', 'replace', 'ignore'
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_second_column.csv', utf8_validation='lossy')
+
+statement error invalid utf-8 encoding in string
+SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/invalid_utf8.ndjson')
+
+query rowsort
+SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/invalid_utf8.ndjson', utf8_validation='replace')
+----
+1	x?y
+2	ok
+3	?z
+
+query rowsort
+SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/invalid_utf8.ndjson', utf8_validation='ignore')
+----
+1	xy
+2	ok
+3	z
+
+statement error not valid UTF-8
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/invalid_utf8.avro')
+
+query rowsort
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/invalid_utf8.avro', utf8_validation='replace')
+----
+1	x?y	{"(k,1)"}
+2	ok	{"(k?,2)"}
+3	?z	()
+
+query rowsort
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/invalid_utf8.avro', utf8_validation='ignore')
+----
+1	xy	{"(k,1)"}
+2	ok	{"(k,2)"}
+3	z	()
+
+query
+SELECT b FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/invalid_utf8.avro', utf8_validation='replace') WHERE a = 3
+----
+?z
+
+statement error is not valid UTF8
+SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/invalid_utf8.arrow')
+
+query rowsort
+SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/invalid_utf8.arrow', utf8_validation='replace')
+----
+1	x?y	x?y	x?y
+2	ok	ok	ok
+3	?z	?z	?z
+
+query rowsort
+SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/invalid_utf8.arrow', utf8_validation='ignore')
+----
+1	xy	xy	xy
+2	ok	ok	ok
+3	z	z	z
+
+query
+SELECT d FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/invalid_utf8.arrow', utf8_validation='replace') WHERE a >= 2 ORDER BY a
+----
+ok
+?z

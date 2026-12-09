@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: Test blob base64 functions
+
+# ASCII whitespace (spaces and newlines) is ignored -- WHATWG forgiving-base64
+query
+SELECT from_base64('YQ==    ');
+----
+a
+
+query
+SELECT from_base64('QQ ==');
+----
+A
+
+query
+SELECT from_base64('YWJj' || chr(10) || 'ZGVm');
+----
+abcdef

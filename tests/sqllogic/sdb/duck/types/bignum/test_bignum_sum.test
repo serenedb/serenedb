@@ -1,0 +1,283 @@
+show-column-names false
+
+# description: Test that bignums don't try to cast to values they should now
+
+statement ok
+CREATE TABLE numbers ( x bignum );
+
+query
+select sum(x) from (values ('1'::bignum), ('-2'::bignum)) t(x), range(100000) t(y);
+----
+-100000
+
+statement ok
+INSERT INTO numbers (x) VALUES (9223372036854775808::BIGNUM), (1::BIGNUM);
+
+query
+select (-1)::BIGNUM +  9223372036854775807::BIGNUM
+----
+9223372036854775806
+
+query
+select 9223372036854775808::BIGNUM + 1::BIGNUM
+----
+9223372036854775809
+
+query
+select (-10)::BIGNUM + (-1)::BIGNUM
+----
+-11
+
+query
+select (-999999999)::BIGNUM + (-1)::BIGNUM
+----
+-1000000000
+
+query
+select 9223372036854775808::BIGNUM + (-1)::BIGNUM
+----
+9223372036854775807
+
+query
+select (-1000)::BIGNUM +  (-1000)::BIGNUM
+----
+-2000
+
+query
+SELECT sum(x)::bignum FROM numbers;
+----
+9223372036854775809
+
+statement ok
+DROP TABLE numbers;
+
+statement ok
+CREATE TABLE numbers ( x bignum );
+
+statement ok
+INSERT INTO numbers (x) VALUES (255::BIGNUM), (255::BIGNUM);
+
+query
+SELECT sum(x)::bignum FROM numbers;
+----
+510
+
+statement ok
+DROP TABLE numbers;
+
+statement ok
+CREATE TABLE numbers ( x bignum );
+
+statement ok
+INSERT INTO numbers (x) VALUES (1::BIGNUM), (99999999::BIGNUM);
+
+query
+SELECT sum(x)::bignum FROM numbers;
+----
+100000000
+
+# Test edge cases for bignum addition and aggregation
+# ================================================
+# NULL handling
+statement ok
+CREATE TABLE bignum_nulls (a BIGNUM, b BIGNUM);
+
+statement ok
+INSERT INTO bignum_nulls VALUES (NULL, 1::BIGNUM), (2::BIGNUM, NULL), (NULL, NULL);
+
+query rowsort
+SELECT a + b FROM bignum_nulls;
+----
+NULL
+NULL
+NULL
+
+query
+SELECT sum(a)::BIGNUM FROM bignum_nulls;
+----
+2
+
+query
+SELECT sum(b)::BIGNUM FROM bignum_nulls;
+----
+1
+
+statement ok
+DROP TABLE bignum_nulls;
+
+# Zero handling
+
+statement ok
+CREATE TABLE bignum_zero (x BIGNUM);
+
+statement ok
+INSERT INTO bignum_zero VALUES (0::BIGNUM), (0::BIGNUM), ((-0)::BIGNUM);
+
+query
+SELECT sum(x)::BIGNUM FROM bignum_zero;
+----
+0
+
+query
+SELECT 0::BIGNUM + 0::BIGNUM;
+----
+0
+
+query
+SELECT (-0)::BIGNUM + 0::BIGNUM;
+----
+0
+
+statement ok
+DROP TABLE bignum_zero;
+
+# Large positive + small negative
+query
+SELECT 10000000000000000000::BIGNUM + (-5)::BIGNUM;
+----
+9999999999999999995
+
+query
+SELECT (-5)::BIGNUM + 10000000000000000000::BIGNUM;
+----
+9999999999999999995
+
+# Large negative + small positive
+query
+SELECT (-10000000000000000000)::BIGNUM + 5::BIGNUM;
+----
+-9999999999999999995
+
+# Positive overflow-ish range
+query
+SELECT 18446744073709551615::BIGNUM + 1::BIGNUM;
+----
+18446744073709551616
+
+# Negative underflow-ish range
+query
+SELECT (-18446744073709551615)::BIGNUM + (-1)::BIGNUM;
+----
+-18446744073709551616
+
+# Mixed range aggregation
+statement ok
+CREATE TABLE mixed_values(x BIGNUM);
+
+statement ok
+INSERT INTO mixed_values VALUES
+    (0::BIGNUM),
+    (1::BIGNUM),
+    ((-1)::BIGNUM);
+
+query
+SELECT sum(x)::BIGNUM FROM mixed_values;
+----
+0
+
+statement ok
+INSERT INTO mixed_values VALUES (9223372036854775808::BIGNUM)
+
+query
+SELECT sum(x)::BIGNUM FROM mixed_values;
+----
+9223372036854775808
+
+statement ok
+INSERT INTO mixed_values VALUES ((-9223372036854775808)::BIGNUM)
+
+query
+SELECT sum(x)::BIGNUM FROM mixed_values;
+----
+0
+
+statement ok
+INSERT INTO mixed_values VALUES ((100)::BIGNUM)
+
+query
+SELECT sum(x)::BIGNUM FROM mixed_values;
+----
+100
+
+statement ok
+INSERT INTO mixed_values VALUES ((-100)::BIGNUM)
+
+query
+SELECT sum(x)::BIGNUM FROM mixed_values;
+----
+0
+
+statement ok
+INSERT INTO mixed_values VALUES (NULL)
+
+query
+SELECT sum(x)::BIGNUM FROM mixed_values;
+----
+0
+
+statement ok
+DROP TABLE mixed_values;
+
+# Chained operations
+query
+select (-500)::BIGNUM + 1000::BIGNUM
+----
+500
+
+query
+SELECT ((-500)::BIGNUM + 1000::BIGNUM) + ((-250)::BIGNUM);
+----
+250
+
+query
+SELECT (-500)::BIGNUM + (1000::BIGNUM + ((-250)::BIGNUM));
+----
+250
+
+query
+select (-1)::BIGNUM +  9223372036854775807::BIGNUM
+----
+9223372036854775806
+
+# Big bignum addition over INT128 range
+query
+SELECT 170141183460469231731687303715884105728::BIGNUM + 1::BIGNUM;
+----
+170141183460469231731687303715884105729
+
+query
+select (170141183460469231731687::BIGNUM - 170141183460469231731686::BIGNUM) + 1::BIGNUM
+----
+2
+
+# Even bigger bignum addition
+query
+SELECT 340282366920938463463374607431768211456::BIGNUM + 340282366920938463463374607431768211456::BIGNUM;
+----
+680564733841876926926749214863536422912
+
+query
+select '-21474836460000000000958214748364600000000009582147483646000000000095821474836460000000000958'::bignum + '1000'::bignum;
+----
+-21474836460000000000958214748364600000000009582147483646000000000095821474836459999999999958
+
+query
+select '-21474836460000000000958214748364600000000009582147483646000000000095821474836459999999999958'::bignum + '-1000'::bignum;
+----
+-21474836460000000000958214748364600000000009582147483646000000000095821474836460000000000958
+
+query
+select '1'::bignum + '-2'::bignum
+----
+-1
+
+statement error
+select bignum + '-1'::bignum from test_all_types(use_large_bignum = true) limit 1
+----
+<slt:ignore>Underflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.<slt:ignore>
+
+
+statement error
+select bignum + '1'::bignum from test_all_types(use_large_bignum = true) limit 1 offset 1
+----
+<slt:ignore>Overflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.<slt:ignore>

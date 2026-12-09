@@ -1,0 +1,191 @@
+# description: regex replace test
+
+# standard replace
+query
+SELECT regexp_replace('foobarbaz', 'b..', 'X')
+----
+regexp_replace
+fooXbaz
+
+# global replace
+query
+SELECT regexp_replace('ana ana', 'ana', 'banana', 'g')
+----
+regexp_replace
+banana banana
+
+query
+SELECT regexp_replace('ANA ana', 'ana', 'banana', 'gi')
+----
+regexp_replace
+banana banana
+
+# case sensitivity
+query
+SELECT regexp_replace('ana', 'ana', 'banana', 'c')
+----
+regexp_replace
+banana
+
+query
+SELECT regexp_replace('ANA', 'ana', 'banana', 'i')
+----
+regexp_replace
+banana
+
+# dot matches newline
+query
+SELECT regexp_replace('hello
+world', '.*', 'x', 'sg')
+----
+regexp_replace
+xx
+
+# the result here is a single row with a newline ('x\nx')
+# this is a bit complicated to check in sqllogictest, so we use a JOIN with a count
+# to verify the correct result
+query
+SELECT COUNT(*) FROM (SELECT 'x
+x') t1(a) JOIN (SELECT regexp_replace('hello
+world', '.*', 'x', 'ng')) t2(a) USING (a)
+----
+count
+0
+
+# this also works with tables
+statement ok
+CREATE TABLE test(v VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('hello'), ('HELLO');
+
+query
+SELECT regexp_replace(v, 'h.*', 'world', 'i') FROM test ORDER BY v
+----
+regexp_replace
+world
+world
+
+query
+SELECT regexp_replace(v, 'h.*', 'world', 'c') FROM test ORDER BY v
+----
+regexp_replace
+world
+HELLO
+
+# we cannot use non-constant options (currently)
+statement error
+SELECT regexp_replace(v, 'h.*', 'world', v) FROM test ORDER BY v
+
+# this used to fail as it should but lets make sure it still fails
+statement error
+select regexp_matches('abc', '*');
+----
+<slt:ignore>nvalid regular expression: quantifier operand invalid<slt:ignore>
+
+
+# this used to silently swallow the error from the invalid regex
+statement error
+select regexp_replace('abc', '*', 'X');
+----
+<slt:ignore>nvalid regular expression: quantifier operand invalid<slt:ignore>
+
+
+# Anchored whole-input patterns with a single backreference replacement.
+# The optimizer rewrites these into regexp_extract with no_match_returns_input set.
+
+# Path-segment extraction. Match and no-match rows must behave identically to the un-rewritten form.
+query rowsort
+SELECT regexp_replace(s, '^/([^/]+)/.*$', '\1') FROM (VALUES
+    ('/usr/local/bin/duckdb'),
+    ('/etc/hosts'),
+    ('/var/'),
+    ('relative/path/no/leading/slash')) t(s);
+----
+regexp_replace
+etc
+relative/path/no/leading/slash
+usr
+var
+
+# Multiple capture groups: rewrite must still resolve `\1` to group 1.
+query
+SELECT regexp_replace('aXYbZW', '^(a)(XY)(b)(ZW).*$', '\1');
+----
+regexp_replace
+a
+
+# Non-`\1` backreferences work, and the pattern does not need to end in `.*$`.
+query
+SELECT regexp_replace('left-right', '^([^-]+)-([^-]+)$', '\2');
+----
+regexp_replace
+right
+
+# Embedded newline in the remainder under default options: `.*$` cannot match `\n`,
+# so the result is the input unchanged. Result contains a newline so we check by JOIN.
+query
+SELECT COUNT(*) FROM (SELECT E'https://www.example.com/path\nsecond-line') t1(a)
+  JOIN (SELECT regexp_replace(E'https://www.example.com/path\nsecond-line',
+                              '^https?://(?:www\.)?([^/]+)/.*$', '\1')) t2(a) USING (a);
+----
+count
+0
+
+# DOTALL (`s` flag) lets `.*$` cross newlines, so the same input is replaced rather than left intact.
+query
+SELECT regexp_replace(E'https://www.example.com/path\nsecond-line',
+                      '^https?://(?:www\.)?([^/]+)/.*$', '\1', 's');
+----
+regexp_replace
+example.com
+
+# A top-level alternation can pass a byte-level `^...*$` check without every branch being anchored.
+query rowsort
+SELECT regexp_replace(s, '^a(.*)$|b(.*).*$', '\1') FROM (VALUES ('xxbzz'), ('azz')) v(s);
+----
+regexp_replace
+xx
+zz
+
+# Pattern whose trailing `.*$` is preceded by an escape (`\.*$` = literal-dot star, end-of-text).
+# Non-constant input bypasses constant folding so the optimizer rewrite path runs.
+query rowsort
+SELECT regexp_replace(s, '^a(b)\.*$', '\1') FROM (VALUES ('ab'), ('ab.'), ('cd')) v(s);
+----
+regexp_replace
+b
+b
+cd
+
+# UTF-8 input: capture group must be returned on byte-aligned UTF-8 character boundaries.
+query
+SELECT regexp_replace('héllo-café/rest', '^([^/]+)/.*$', '\1');
+----
+regexp_replace
+héllo-café
+
+# Non-constant pattern path: out-of-range backreference should also raise an error
+statement ok
+CREATE TABLE t_repl_invalid(s VARCHAR, pat VARCHAR, repl VARCHAR);
+
+statement ok
+INSERT INTO t_repl_invalid VALUES ('abcabc', '(b)', '\3Y');
+
+# Successful non-constant pattern path, with single and global replacement
+query
+SELECT
+	regexp_replace(s, pattern, replacement),
+	regexp_replace(s, pattern, replacement, 'g')
+FROM (VALUES ('abcabc', 'b', 'X')) t(s, pattern, replacement);
+----
+regexp_replace	regexp_replace
+aXcabc	aXcaXc
+
+# Duplicate regex expressions compare equal, including their bind data
+query
+SELECT regexp_replace(s, 'b', 'X') || regexp_replace(s, 'b', 'X')
+FROM (VALUES ('abc')) t(s);
+----
+?column?
+aXcaXc

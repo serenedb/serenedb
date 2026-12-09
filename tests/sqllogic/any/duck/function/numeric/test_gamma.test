@@ -1,0 +1,130 @@
+show-column-names false
+
+# description: Test gamma function
+
+statement ok
+SET ieee_floating_point_ops = false;
+
+query
+SELECT gamma(NULL)
+----
+NULL
+
+statement error
+SELECT gamma(0)
+----
+<REGEX>:.*cannot take gamma.*
+
+
+query
+SELECT gamma(-1)
+----
+NaN
+
+query
+SELECT gamma(1)
+----
+1
+
+query
+SELECT gamma(-0.1)
+----
+-10.686287021193195
+
+query
+SELECT gamma(2)
+----
+1
+
+query
+SELECT gamma(10)
+----
+362880
+
+query
+SELECT gamma(2::tinyint)
+----
+1
+
+query
+SELECT gamma(2::hugeint)
+----
+1
+
+statement error
+SELECT gamma('asdf')
+----
+<REGEX>:.*Could not convert string.*
+
+
+query
+SELECT lgamma(NULL)
+----
+NULL
+
+statement error
+SELECT lgamma(0)
+----
+<REGEX>:.*cannot take.*
+
+
+query
+SELECT lgamma(-1)
+----
+Infinity
+
+query
+SELECT lgamma(-100)
+----
+Infinity
+
+query
+SELECT lgamma(1)
+----
+0
+
+query
+SELECT lgamma(2)
+----
+0
+
+query
+SELECT lgamma(3)
+----
+0.6931471805599453
+
+query
+SELECT lgamma(10)
+----
+12.80182748008147
+
+query
+SELECT lgamma(2::tinyint)
+----
+0
+
+query
+SELECT lgamma(2::hugeint)
+----
+0
+
+statement error
+SELECT lgamma('asdf')
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement ok
+RESET ieee_floating_point_ops;
+
+# IEEE behavior returns NAN/INF instead of errors when enabled
+statement ok
+SET ieee_floating_point_ops = true;
+
+query
+SELECT gamma(0::DOUBLE), gamma(-1::DOUBLE), lgamma(0::DOUBLE), lgamma(-1::DOUBLE);
+----
+Infinity	NaN	Infinity	Infinity
+
+statement ok
+RESET ieee_floating_point_ops;

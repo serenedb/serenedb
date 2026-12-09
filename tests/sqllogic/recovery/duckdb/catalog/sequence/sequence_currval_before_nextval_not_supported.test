@@ -1,0 +1,44 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE SEQUENCE IF NOT EXISTS scenario_id START 1 INCREMENT BY 1;
+
+statement error currval: sequence is not yet defined in this session
+SELECT currval('scenario_id');
+
+query
+SELECT nextval('scenario_id');
+----
+1
+
+query
+SELECT nextval('scenario_id');
+----
+2
+
+statement ok
+checkpoint;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error currval: sequence is not yet defined in this session
+SELECT currval('scenario_id');
+
+query
+SELECT nextval('scenario_id');
+----
+3
+
+query
+SELECT currval('scenario_id');
+----
+3

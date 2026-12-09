@@ -1,0 +1,102 @@
+show-column-names false
+
+# description: Test RENAME TABLE two parallel transactions
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+connection con1
+statement ok
+CREATE TABLE tbl(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO tbl VALUES (999), (100)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+ALTER TABLE tbl RENAME TO tbl2
+
+connection con1
+query rowsort
+SELECT * FROM tbl2
+----
+999
+100
+
+connection con1
+statement error Table with name tbl does not exist
+SELECT * FROM tbl
+
+connection con2
+query rowsort
+SELECT * FROM tbl
+----
+999
+100
+
+connection con2
+statement error Table with name tbl2 does not exist
+SELECT * FROM tbl2
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement ok
+COMMIT
+
+connection con1
+statement error Table with name tbl does not exist
+SELECT * FROM tbl
+
+connection con2
+statement error Table with name tbl does not exist
+SELECT * FROM tbl
+
+connection con1
+query rowsort
+SELECT * FROM tbl2
+----
+999
+100
+
+connection con2
+query rowsort
+SELECT * FROM tbl2
+----
+999
+100
+
+# we can create "tbl" again
+connection con1
+statement ok
+CREATE TABLE tbl(i INTEGER);
+
+# tbl2 is still occupied though
+connection con1
+statement error Table with name "tbl2" already exists
+CREATE TABLE tbl2(i INTEGER);
+
+# we can drop and re-create the table
+connection con1
+statement ok
+DROP TABLE tbl2;
+
+connection con1
+statement ok
+CREATE TABLE tbl2(i INTEGER);
+
+# a rename fails now
+connection con1
+statement error Could not rename "tbl" to "tbl2"
+ALTER TABLE tbl RENAME TO tbl2

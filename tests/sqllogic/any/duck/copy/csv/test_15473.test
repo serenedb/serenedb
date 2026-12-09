@@ -1,0 +1,45 @@
+show-column-names false
+
+control substitution on
+
+# description: Test for issue 15473
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/15473.csv');
+----
+{"(name,VARCHAR)","(Date,VARCHAR)","(height,BIGINT)"}
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/15473_time.csv');
+----
+{"(a,VARCHAR)"}
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/15473_timestamp.csv');
+----
+{"(a,VARCHAR)"}
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/15473_date_timestamp.csv');
+----
+{"(a,VARCHAR)"}
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/15473_time_timestamp.csv');
+----
+{"(a,VARCHAR)"}
+
+# Test over 10000 rows
+statement ok
+CREATE TABLE t1 AS select '2024/12/12' as a, '01:02:03' as b, '2020/01/01 01:02:03' as c from range(0,10000) ;
+
+statement ok
+insert into t1  values ('1','1','1');
+
+statement ok
+COPY t1 TO '${__TEST_DIR__}/date_int.csv' (FORMAT CSV);
+
+query
+select columns from sniff_csv('${__TEST_DIR__}/date_int.csv');
+----
+{"(a,VARCHAR)","(b,VARCHAR)","(c,VARCHAR)"}

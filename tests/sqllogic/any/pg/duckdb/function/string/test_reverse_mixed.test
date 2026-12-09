@@ -1,0 +1,63 @@
+# description: reverse keeps grapheme clusters, CR LF pairs and combining marks around non-ASCII runs inside long ASCII text
+
+query
+SELECT reverse('https://example.com/path/to/page?q=1&r=2');
+----
+reverse
+2=r&1=q?egap/ot/htap/moc.elpmaxe//:sptth
+
+query
+SELECT reverse('abcdefgh/привет/ijklmnop');
+----
+reverse
+ponmlkji/тевирп/hgfedcba
+
+query
+SELECT reverse('xxxxxxxxxxe' || chr(769) || 'yyyyyyyyyy') = 'yyyyyyyyyye' || chr(769) || 'xxxxxxxxxx';
+----
+?column?
+f
+
+query
+SELECT reverse('ab' || chr(13) || chr(10) || 'cdefghijk' || 'é' || 'lm' || chr(13) || chr(10) || 'n') = 'n' || chr(13) || chr(10) || 'ml' || 'é' || 'kjihgfedc' || chr(13) || chr(10) || 'ba';
+----
+?column?
+f
+
+query
+SELECT reverse('a' || chr(13) || chr(10) || 'b') = 'b' || chr(10) || chr(13) || 'a';
+----
+?column?
+t
+
+query
+SELECT reverse('abcdefghij' || chr(1536) || 'klmnopqrst');
+----
+reverse
+tsrqponmlk؀jihgfedcba
+
+query
+WITH tok(k, t) AS (VALUES (0, 'a'), (1, chr(13)), (2, chr(10)), (3, chr(233)), (4, chr(769)), (5, chr(127465) || chr(127466)), (6, chr(127465)), (7, chr(8205)), (8, chr(128104)), (9, '#' || chr(65039) || chr(8419)), (10, chr(4352)), (11, chr(4449)), (12, chr(1536)), (13, 'Ж'), (14, ' '), (15, 'xyz'))
+SELECT md5(string_agg(reverse(a.t || b.t || c.t || d.t), '|' ORDER BY a.k, b.k, c.k, d.k)), md5(string_agg(reverse(a.t || b.t || 'abcdefghijk' || c.t || d.t || 'lmnopqrstuvw' || a.t), '|' ORDER BY a.k, b.k, c.k, d.k)), md5(string_agg(reverse(repeat('ab' || chr(13) || chr(10), 3) || a.t || repeat(b.t || 'xyzxyzxyz', 2) || c.t || d.t || chr(13)), '|' ORDER BY a.k, b.k, c.k, d.k)) FROM tok a, tok b, tok c, tok d;
+----
+md5	md5	md5
+ff5694ba895c8ca81e7381fb2018bc2b	9b7c6ee20ec397b141f488f32bd401a6	d766a5600ae147a0710ab5055501b310
+
+query
+WITH tok(k, t) AS (VALUES (0, 'a'), (1, chr(13)), (2, chr(10)), (3, chr(233)), (4, chr(769)), (5, chr(127465) || chr(127466)), (6, chr(127465)), (7, chr(8205)), (8, chr(128104)), (9, '#' || chr(65039) || chr(8419)), (10, chr(4352)), (11, chr(4449)), (12, chr(1536)), (13, 'Ж'), (14, 'привет'), (15, chr(1155)), (16, chr(169)), (17, chr(173)), (18, chr(133)), (19, 'Ωλ'), (20, chr(768)), (21, chr(1327)))
+SELECT md5(string_agg(reverse(a.t || b.t || c.t || d.t), '|' ORDER BY a.k, b.k, c.k, d.k)), md5(string_agg(reverse(a.t || b.t || 'абвгдеёжзий' || c.t || d.t || 'lmnopqrstuvw' || a.t), '|' ORDER BY a.k, b.k, c.k, d.k)), md5(string_agg(reverse(repeat('я' || chr(13) || chr(10), 3) || a.t || repeat(b.t || 'xyzабв', 2) || c.t || d.t || chr(13)), '|' ORDER BY a.k, b.k, c.k, d.k)) FROM tok a, tok b, tok c, tok d;
+----
+md5	md5	md5
+f9d0868af7a86b13602613b1c7e8aed0	9fc954db945209c57d2b04829c90db12	e2141ff124807e9163e8d3fc4352b0d4
+
+query
+SELECT reverse('Привет, мир! Ωλ é');
+----
+reverse
+é λΩ !рим ,тевирП
+
+query
+SELECT reverse('мир' || chr(1155) || 'да') = 'ад' || 'р' || chr(1155) || 'им';
+----
+?column?
+f

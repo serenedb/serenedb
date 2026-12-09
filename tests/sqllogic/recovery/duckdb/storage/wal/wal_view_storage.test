@@ -1,0 +1,98 @@
+show-column-names false
+
+control substitution on
+
+# description: Create and drop a view over different runs
+
+# load the DB from disk
+statement ok
+set enable_view_dependencies=true
+
+# Make sure the WAL doesn't get flushed by a checkpoint
+# Create a schema containing a table and a view
+statement ok
+CREATE SCHEMA test;
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+CREATE VIEW test.v AS SELECT * FROM test.t;
+
+# read the info from the view
+query rowsort
+PRAGMA table_info('test.v')
+----
+0	a	INTEGER	f	NULL	f
+1	b	INTEGER	f	NULL	f
+
+# Try to drop the table
+statement error
+drop table test.t;
+----
+<slt:ignore>view "v" depends on table "t".<slt:ignore>
+
+
+# Now with CASCADE
+statement ok
+drop table test.t cascade;
+
+statement error Table with name v does not exist!
+PRAGMA table_info('test.v')
+
+statement ok
+CREATE VIEW test.v2 AS SELECT 42
+
+statement ok
+DROP VIEW test.v2
+
+loop i 0 2
+
+# restart the system, causing the database to restore from the WAL
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# the view no longer exists
+statement error Table with name v does not exist!
+PRAGMA table_info('test.v')
+
+statement error
+SELECT * FROM test.v
+
+# after recreating the table, we can query the view again
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+statement ok
+SELECT * FROM test.t
+
+# We created the table, but the view still doesn't exist
+statement error Table with name v does not exist!
+SELECT * FROM test.v
+
+statement ok
+CREATE VIEW test.v AS SELECT * FROM test.t;
+
+query rowsort
+PRAGMA table_info('test.v')
+----
+0	a	INTEGER	f	NULL	f
+1	b	INTEGER	f	NULL	f
+
+# Try to drop the table
+statement error
+drop table test.t;
+----
+<slt:ignore>view "v" depends on table "t".<slt:ignore>
+
+
+# Now with CASCADE
+statement ok
+drop table test.t cascade;
+
+statement error
+SELECT * FROM test.v2
+
+endloop

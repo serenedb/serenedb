@@ -1,0 +1,70 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage of default values
+
+# load the DB from disk
+# create a table with a default value
+statement ok
+CREATE TABLE test (a INTEGER DEFAULT 1, b INTEGER);
+
+statement ok
+INSERT INTO test (b) VALUES (11)
+
+query
+SELECT * FROM test ORDER BY b
+----
+1	11
+
+# reload the database
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# verify that the table contains the correct contents
+query
+SELECT * FROM test ORDER BY b
+----
+1	11
+
+# append more entries
+statement ok
+INSERT INTO test (b) VALUES (12), (13)
+
+# check that the default value was used in the INSERT
+query
+SELECT * FROM test ORDER BY b
+----
+1	11
+1	12
+1	13
+
+# reload and append one more time
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# append more entries
+statement ok
+INSERT INTO test (b) VALUES (14), (15)
+
+# check that the default value was used in the INSERT
+query
+SELECT * FROM test ORDER BY b
+----
+1	11
+1	12
+1	13
+1	14
+1	15

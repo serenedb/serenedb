@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Arrow Compatibility for Parquet Encryption
+
+# parquet keys are not persisted across restarts
+statement ok
+PRAGMA add_parquet_key('arrow_key', '0123456789012345')
+
+statement ok
+PRAGMA add_parquet_key('arrow_key_generated_files', '0123456789abcdef')
+
+# from apache/parquet-testing repo
+query
+SELECT flba_field FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/encryption/arrow_uniform_encryption.parquet', encryption_config={footer_key: 'arrow_key'}) LIMIT 1;
+----
+\\x00000000000000000000
+
+# generated encrypted parquet file
+query rowsort
+SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/encryption/arrow_uniform_encryption_gist.parquet', encryption_config={footer_key: 'arrow_key_generated_files'});
+----
+10	t
+20	f
+30	t
+
+# generated encrypted parquet files with arrow, 10 row groups
+query rowsort
+SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/encryption/arrow_uniform_encryption_ten_row_groups.parquet', encryption_config={footer_key: 'arrow_key_generated_files'});
+----
+1	t
+10	f
+11	t
+12	f
+13	t
+14	f
+15	t
+16	f
+17	t
+18	f
+19	t
+2	f
+20	f
+3	t
+4	f
+5	t
+6	f
+7	t
+8	f
+9	t

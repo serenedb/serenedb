@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Test structs with aggregations
+
+query
+select min(struct_pack(i :=  i, j := i + 2)), max(struct_pack(i :=  i, j := i + 2)), first(struct_pack(i :=  i, j := i + 2)) from range(10) tbl(i);
+----
+(0,2)	(9,11)	(0,2)
+
+# Integer comparison, not string comparison
+query
+select min(struct_pack(i := -i, j := -i - 2)), max(struct_pack(i := i + 2, j := i + 4)), first(struct_pack(i :=  i, j := i + 2)) from range(10) tbl(i);
+----
+(-9,-11)	(11,13)	(0,2)
+
+query
+select string_agg(struct_pack(i :=  i, j := i + 2)::VARCHAR, ',') from range(10) tbl(i);
+----
+{'i': 0, 'j': 2},{'i': 1, 'j': 3},{'i': 2, 'j': 4},{'i': 3, 'j': 5},{'i': 4, 'j': 6},{'i': 5, 'j': 7},{'i': 6, 'j': 8},{'i': 7, 'j': 9},{'i': 8, 'j': 10},{'i': 9, 'j': 11}
+
+# Integer STRUCTs with NULLs in various positions
+statement ok
+CREATE VIEW struct_int AS
+SELECT * FROM (VALUES
+	({'x': 1, 'y': 0}),
+	({'x': 1, 'y': 2}),
+	({'x': 1, 'y': NULL}),
+	({'x': NULL, 'y': 2}),
+	({'x': NULL, 'y': NULL}),
+	({'x': NULL, 'y': 0}),
+	(NULL)
+) tbl(i);
+
+query
+select min(i), max(i), from struct_int;
+----
+(1,0)	(,)
+
+# single thread for vsize=2
+query
+select min(i), max(i), first(i) from struct_int;
+----
+(1,0)	(,)	(1,0)

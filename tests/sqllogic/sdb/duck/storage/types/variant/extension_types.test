@@ -1,0 +1,19 @@
+show-column-names false
+
+statement ok
+CREATE TABLE tbl (col VARIANT)
+
+statement ok
+INSERT into tbl select '127.0.0.1'::INET
+
+# FIXME: this works because INET is just a STRUCT under the hood,
+# perhaps we want to throw in the cast if there's an extension type on it?
+query
+select * from tbl
+----
+(2130706433,1,32)
+
+query
+select COLUMNS(*)::INET from tbl
+----
+127.0.0.1

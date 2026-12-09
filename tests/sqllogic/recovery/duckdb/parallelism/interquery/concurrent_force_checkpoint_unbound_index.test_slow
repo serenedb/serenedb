@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: Test FORCE CHECKPOINT while a running CHECKPOINT binds an unbound index
+
+statement ok
+CREATE TABLE t AS SELECT range AS i FROM range(1000)
+
+statement ok
+CREATE INDEX idx ON t(i)
+
+statement ok
+CHECKPOINT
+
+# after the restart the index is loaded lazily and stays unbound until the checkpoint binds it
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# put something in the WAL so that the checkpoint has work to do, without touching the index
+statement ok
+CREATE TABLE u AS SELECT 42 AS j
+
+concurrentloop i 0 2
+
+onlyif i=1
+statement ok
+SET max_execution_time=15000
+
+# thread 0 takes the checkpoint lock and sleeps inside the checkpoint before binding the index.
+# If thread 1 got there first, this fails harmlessly instead of exercising the race.
+onlyif i=0
+statement maybe there are other write transactions active
+CHECKPOINT
+
+# thread 1 arrives while the first checkpoint is still sleeping
+onlyif i=1
+sleep 1000ms
+
+endloop
+
+query
+SELECT COUNT(*) FROM t WHERE i = 500
+----
+1

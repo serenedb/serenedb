@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: Test string casts
+
+# Casting decimal strings to integral types should round to be consistent.
+foreach inttype TINYINT SMALLINT INTEGER BIGINT HUGEINT
+
+endloop
+
+# Casting hex strings to integral types should round to be consistent.
+foreach inttype TINYINT SMALLINT INTEGER BIGINT
+
+endloop
+
+# Varied case casting should be consistent
+foreach hex 0xfade 0Xfade 0xFADE 0XFADE 0xFaDe 0xFaDE 0XFaDe 0xfAdE
+
+endloop
+
+# Casting zeros
+foreach inttype TINYINT SMALLINT INTEGER BIGINT HUGEINT DECIMAL
+
+query
+SELECT '0'::${inttype};
+----
+0
+
+endloop

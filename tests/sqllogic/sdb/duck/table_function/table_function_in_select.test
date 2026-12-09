@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: A table function in a select list returns its first column, and its rows when expanded or read by field; a table macro its rows
+
+statement ok
+CREATE TABLE t(a INTEGER, b VARCHAR)
+
+query
+SELECT pragma_table_info('t') ORDER BY 1
+----
+0
+1
+
+query
+SELECT (pragma_table_info('t')).name, (pragma_table_info('t')).type ORDER BY 1
+----
+a	INTEGER
+b	VARCHAR
+
+query
+SELECT (pragma_table_info('t')).* ORDER BY 1
+----
+0	a	INTEGER	f	NULL	f
+1	b	VARCHAR	f	NULL	f
+
+statement ok
+CREATE MACRO pairs(n) AS TABLE SELECT i, i * 10 AS j FROM range(n) t(i)
+
+query rowsort
+SELECT (pairs(2)).i, (pairs(2)).j
+----
+0	0
+1	10

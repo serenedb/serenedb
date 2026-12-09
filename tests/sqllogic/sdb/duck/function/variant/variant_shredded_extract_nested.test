@@ -1,0 +1,42 @@
+show-column-names false
+
+statement ok
+create table list_variant as select
+	{
+		'id': l_orderkey,
+		'my_list': [
+			l_orderkey,
+			l_orderkey + 1,
+			l_orderkey + 2
+		],
+		'my_struct': {
+			'a': l_orderkey,
+			'b': l_orderkey + 30
+		}
+	}::variant as list_variant
+from
+	range(5) t(l_orderkey)
+
+statement ok
+checkpoint
+
+# Extract of a LIST without a CAST
+query
+select
+	list_variant.my_list
+from
+	list_variant
+limit
+	1;
+----
+{0,1,2}
+
+# Extract of a STRUCT without a CAST
+query
+select
+	list_variant.my_struct
+from
+	list_variant
+limit 1;
+----
+(0,30)

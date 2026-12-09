@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Query plans are serened's own
 
+statement ok
+SET explain_output_format = 'CLI'
+
 query
 EXPLAIN SELECT 1
 ----

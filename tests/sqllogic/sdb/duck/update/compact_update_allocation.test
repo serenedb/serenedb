@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Compact UpdateInfo allocation - memory footprint and correctness
+
+# disable auto-checkpoint so updates stay in-memory
+# --- Memory footprint test ---
+# Create a table with multiple row groups (each ~122K rows with vectors of 2048)
+statement ok
+CREATE TABLE mem_test (a INTEGER, b INTEGER, c INTEGER, d VARCHAR)
+
+statement ok
+INSERT INTO mem_test SELECT i, i%500, i%200, 'val_' || (i%100)::VARCHAR FROM range(500000) t(i)
+
+# Perform sparse updates: 1 row per vector across many vectors
+# This is the worst case for old allocation (12KB per vector, regardless of update count)
+statement ok
+UPDATE mem_test SET a = a + 1 WHERE a % 2048 = 0
+
+query
+SELECT CASE WHEN (a.memory_usage_bytes - b.memory_usage_bytes) < 1500000
+            THEN 'ok'
+            ELSE error(concat('expected < 1.5MB increase, got ',
+                             (a.memory_usage_bytes - b.memory_usage_bytes), ' bytes'))
+       END
+FROM mem_after a, mem_before b
+----
+ok
+
+statement ok
+DROP TABLE mem_before
+
+statement ok
+DROP TABLE mem_after

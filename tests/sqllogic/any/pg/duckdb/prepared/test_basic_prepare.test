@@ -1,0 +1,37 @@
+# description: Basic prepared statements
+
+# not enough params
+statement error
+EXECUTE s1(43)
+
+# too many
+statement error
+EXECUTE s1(43, 'asdf', 42)
+
+# deallocating a non-existing statement is an error
+statement error prepared statement "s2" does not exist
+DEALLOCATE s2
+
+# now its gone
+statement error
+EXECUTE s1(42, 'dpfkg')
+
+# prepare a statement that cannot be prepared
+statement error syntax error at or near "SELECT"
+PREPARE EXPLAIN SELECT 42
+
+statement error syntax error at or near "CREATE"
+PREPARE CREATE TABLE a(i INTEGER)
+
+statement error
+SELECT * FROM a;
+
+# these types default to varchar
+statement ok
+PREPARE s1 AS SELECT $1
+
+statement ok
+PREPARE s2 AS SELECT (SELECT $1)
+
+statement ok
+PREPARE s3 AS SELECT $1=$2

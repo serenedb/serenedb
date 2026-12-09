@@ -1,0 +1,86 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that version info compressed during a checkpoint is correctly serialized and restored
+
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(122880) t(i);
+
+statement ok
+CHECKPOINT
+
+# fully delete the first 30 vectors (61440 rows) across two transactions
+# the per-vector delete ids differ between the two transactions, so the deletes cannot be compressed on commit
+statement count 30720
+DELETE FROM tbl WHERE i < 61440 AND i % 2 = 0
+
+statement count 30720
+DELETE FROM tbl WHERE i < 61440 AND i % 2 = 1
+
+# the checkpoint compresses the version info before serializing it
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+61440	61440	122879
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+61440	61440	122879
+
+# an old snapshot must still block the compression: deletes that are not yet visible to all
+# transactions are not compressed
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement count 38560
+DELETE FROM tbl WHERE i < 100000
+
+connection con2
+statement ok
+CHECKPOINT
+
+# con1 started before the delete committed - it must still see the rows
+connection con1
+query
+SELECT COUNT(*) FROM tbl
+----
+61440
+
+connection con1
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+22880	100000	122879
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+22880	100000	122879

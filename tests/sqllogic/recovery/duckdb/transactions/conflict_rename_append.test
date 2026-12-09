@@ -1,0 +1,71 @@
+show-column-names false
+
+control substitution on
+
+# description: Conflict: rename, then drop a table, then append to it from another transaction
+
+statement ok
+create or replace table original_table as from range(10) select 1 as col
+
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+connection con1
+statement ok
+create table new_incremental as
+  from range(10000)
+  select 42 as col
+
+connection con1
+statement ok
+insert into original_table
+  from new_incremental
+
+connection con1
+statement ok
+drop table new_incremental
+
+connection con1
+statement ok
+create table new_incremental as
+  from range(10000)
+  select 42 as col
+
+connection con2
+statement ok
+alter table original_table rename to backup_table
+
+connection con2
+statement ok
+create table temp_table as
+  from range(100) select 2 as col
+
+connection con2
+statement ok
+alter table temp_table rename to original_table
+
+connection con2
+statement ok
+drop table backup_table
+
+connection con2
+statement ok
+COMMIT
+
+connection con1
+statement error dropped
+COMMIT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;

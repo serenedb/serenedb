@@ -1,0 +1,53 @@
+show-column-names false
+
+control substitution on
+
+# description: Mix of optimistic writes with regular writes with the WAL
+
+statement ok
+CREATE OR REPLACE TABLE test (a INTEGER, big_payload VARCHAR DEFAULT concat('longprefix_', uuid()::VARCHAR));
+
+# a bunch of (smaller) regular writes
+statement ok
+INSERT INTO test (a) SELECT * FROM range(5000)
+
+statement ok
+INSERT INTO test (a) SELECT * FROM range(5000, 10000)
+
+statement ok
+INSERT INTO test (a) SELECT * FROM range(10000, 15000)
+
+statement ok
+INSERT INTO test (a) SELECT * FROM range(15000, 20000)
+
+# a big write
+statement ok
+INSERT INTO test (a) SELECT * FROM range(20000, 1000000)
+
+query
+SELECT SUM(a), SUM(STRLEN(big_payload)) FROM test
+----
+499999500000	47000000
+
+# restart
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a), SUM(STRLEN(big_payload)) FROM test
+----
+499999500000	47000000
+
+statement ok
+INSERT INTO test (a) SELECT * FROM range(1000000)
+
+query
+SELECT SUM(a), SUM(STRLEN(big_payload)) FROM test
+----
+999999000000	94000000

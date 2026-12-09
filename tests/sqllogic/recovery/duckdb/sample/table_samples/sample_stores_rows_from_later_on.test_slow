@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+# description: Test sampling of larger relations
+
+mode skip flaky
+# required when testing table samples. See basic_sample_test.test
+statement ok
+create table t1 as select 1 a from range(200000);
+
+loop i 1 4805
+
+statement ok
+INSERT INTO t1 VALUES(${i} + 1);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+endloop
+
+query
+select count(*) from sdb_table_sample('t1');
+----
+2048
+
+query
+select count(*) from sdb_table_sample('t1') where a > 1;
+----
+48
+
+query
+select count(*) from (select (floor(range/200000))::INT a from range(204800) using sample reservoir (1%)) t1 where a >= 1;
+----
+48

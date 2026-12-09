@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Test MACRO binding with unknown parameter types.
+
+statement ok
+CREATE TEMP MACRO m1(x, y) AS (
+    SELECT list_has_all(x, y) AND list_has_all(y, x)
+);
+
+query
+SELECT m1([1, 2], [1, 2]);
+----
+t

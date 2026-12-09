@@ -1,0 +1,53 @@
+show-column-names false
+
+control substitution on
+
+# description: Persisting nested schemas (checkpoint + WAL) on storage v2.0.0
+
+statement ok
+CREATE SCHEMA parent;
+
+statement ok
+CREATE SCHEMA parent.child;
+
+statement ok
+CREATE SCHEMA parent.child.grandchild;
+
+# force a checkpoint so the schemas go through storage serialization (not just the WAL)
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT schema_name, parent_schema FROM sdb_schemas() WHERE schema_name IN ('parent','child','grandchild') ORDER BY schema_name;
+----
+child	parent
+grandchild	child
+parent	NULL
+
+# create another nested schema and DO NOT checkpoint - exercise the WAL replay path
+statement ok
+CREATE SCHEMA parent.child.walschema;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT schema_name, parent_schema FROM sdb_schemas() WHERE schema_name IN ('walschema','grandchild') ORDER BY schema_name;
+----
+grandchild	child
+walschema	child

@@ -1,0 +1,25 @@
+# description: Negative tests for alias.name resolution
+
+# forward reference should error
+statement error
+SELECT alias.x + 1 AS y, 1 AS x
+----
+db error: ERROR: missing FROM-clause entry for table "alias"
+
+
+# unknown alias should error
+statement error
+SELECT alias.nope;
+
+# alias to a subquery inside an aggregate should error
+statement error
+SELECT (SELECT 1) AS x, sum(alias.x)
+----
+<slt:ignore>d<slt:ignore>
+
+
+# alias ref with non-string argument should error already in the parsing phase
+statement error
+SELECT 5 as x, alias.123;
+----
+<slt:ignore>syntax error at or near ".123"<slt:ignore>

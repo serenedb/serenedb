@@ -1,0 +1,36 @@
+show-column-names false
+
+control substitution on
+
+# description: The sniffer counts rows that cross the buffers of plain and compressed files, and finds a line too long across them
+
+statement ok
+COPY (SELECT i AS a, repeat('x', (i * 7) % 50) AS b, i * 3 AS c FROM range(2000) t(i)) TO '${__TEST_DIR__}/sniff_across.csv' (HEADER true);
+
+statement ok
+COPY (SELECT i AS a, repeat('x', (i * 7) % 50) AS b, i * 3 AS c FROM range(2000) t(i)) TO '${__TEST_DIR__}/sniff_across.csv.gz' (HEADER true);
+
+foreach file sniff_across.csv sniff_across.csv.gz
+
+query
+SELECT typeof(a), typeof(b), typeof(c) FROM read_csv('${__TEST_DIR__}/${file}', buffer_size=100) LIMIT 1;
+----
+BIGINT	VARCHAR	BIGINT
+
+query
+SELECT count(*), sum(a), sum(length(b)), sum(c) FROM read_csv('${__TEST_DIR__}/${file}', buffer_size=100);
+----
+2000	1999000	49000	5997000
+
+query
+SELECT count(*), sum(a), sum(c) FROM read_csv('${__TEST_DIR__}/${file}', buffer_size=4096);
+----
+2000	1999000	5997000
+
+endloop
+
+statement ok
+COPY (SELECT repeat('y', CASE WHEN i = 3 THEN 90 ELSE 20 END) AS v FROM range(10) t(i)) TO '${__TEST_DIR__}/sniff_long.csv' (HEADER false);
+
+statement error Maximum line size of 60 bytes exceeded
+SELECT * FROM read_csv('${__TEST_DIR__}/sniff_long.csv', buffer_size=100, max_line_size=60);

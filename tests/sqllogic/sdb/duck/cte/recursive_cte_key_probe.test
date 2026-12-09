@@ -1,0 +1,260 @@
+show-column-names false
+
+# description: Complete-key probes over frozen USING KEY recursive state
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output='physical_only';
+
+# A canonical complete-key inner join uses the physical state probe.
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN WITH RECURSIVE t(k, v) USING KEY (k) AS (
+	SELECT i, 0 FROM range(100) r(i)
+	UNION ALL
+	SELECT n.k, r.v + 1
+	FROM t n JOIN recurring.t r USING (k)
+	WHERE n.v < 3
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*RECURSIVE_KEY_JOIN.*
+
+# Preserve the original logical output order when the state scan is on the left.
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side';
+
+statement ok
+RESET disabled_optimizers;
+
+# Null-safe equality uses the complete-key probe and matches NULL keys.
+query
+EXPLAIN WITH RECURSIVE t(k, v) USING KEY (k) AS (
+	VALUES (NULL::INTEGER, 0), (1, 0)
+	UNION ALL
+	SELECT n.k, r.v + 1
+	FROM t n JOIN recurring.t r ON r.k IS NOT DISTINCT FROM n.k
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*RECURSIVE_KEY_JOIN.*
+
+query rowsort
+WITH RECURSIVE t(k, v) USING KEY (k) AS (
+	VALUES (NULL::INTEGER, 0), (1, 0)
+	UNION ALL
+	SELECT n.k, r.v + 1
+	FROM t n JOIN recurring.t r ON r.k IS NOT DISTINCT FROM n.k
+	WHERE n.v < 1
+)
+SELECT k, v FROM t;
+----
+1	1
+NULL	1
+
+# Reordered composite predicates retain their individual NULL semantics.
+query
+EXPLAIN WITH RECURSIVE t(k1, k2, v) USING KEY (k1, k2) AS (
+	VALUES (1, NULL::INTEGER, 0), (NULL, 2, 0)
+	UNION ALL
+	SELECT n.k1, n.k2, r.v + 1
+	FROM t n
+	JOIN recurring.t r ON r.k2 IS NOT DISTINCT FROM n.k2 AND r.k1 = n.k1
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*RECURSIVE_KEY_JOIN.*
+
+query rowsort
+WITH RECURSIVE t(k1, k2, v) USING KEY (k1, k2) AS (
+	VALUES (1, NULL::INTEGER, 0), (1, 2, 0), (NULL, 2, 0), (NULL, NULL, 0)
+	UNION ALL
+	SELECT n.k1, n.k2, r.v + 1
+	FROM t n
+	JOIN recurring.t r ON r.k2 IS NOT DISTINCT FROM n.k2 AND r.k1 = n.k1
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+1	2	1
+1	NULL	1
+NULL	2	0
+NULL	NULL	0
+
+# Executor-state reuse is not required for lookup correctness.
+statement ok
+SET enable_caching_operators=false;
+
+statement ok
+RESET enable_caching_operators;
+
+# A proper subset of a composite key uses the epoch-stable partial-key index.
+query
+EXPLAIN WITH RECURSIVE t(k1, k2, v) USING KEY (k1, k2) AS (
+	VALUES (1, 1, 0)
+	UNION ALL
+	SELECT n.k1, n.k2, r.v + 1
+	FROM t n JOIN recurring.t r ON r.k1 = n.k1
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*RECURSIVE_PARTIAL_KEY_JOIN.*
+
+# Null-safe equality uses the partial-key index and matches NULL subsets.
+query
+EXPLAIN WITH RECURSIVE t(k1, k2, v) USING KEY (k1, k2) AS (
+	VALUES (NULL::INTEGER, 1, 0), (1, 1, 0)
+	UNION ALL
+	SELECT n.k1, n.k2, r.v + 1
+	FROM t n JOIN recurring.t r ON r.k1 IS NOT DISTINCT FROM n.k1
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*RECURSIVE_PARTIAL_KEY_JOIN.*
+
+query rowsort
+WITH RECURSIVE t(k1, k2, v) USING KEY (k1, k2) AS (
+	VALUES (NULL::INTEGER, 10, 0), (NULL, 20, 0), (1, 10, 0), (1, 20, 0), (2, 10, 0)
+	UNION ALL
+	SELECT n.k1, n.k2, r.v + 1
+	FROM t n JOIN recurring.t r ON r.k1 IS NOT DISTINCT FROM n.k1
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+1	10	1
+1	20	1
+2	10	1
+NULL	10	1
+NULL	20	1
+
+# Partial probes preserve output mappings when the state is on the left.
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side';
+
+statement ok
+RESET disabled_optimizers;
+
+# Caching-operator reuse is not required by the partial probe state.
+statement ok
+SET enable_caching_operators=false;
+
+statement ok
+RESET enable_caching_operators;
+
+# A key join's hidden recurring-state reference prevents its containing build from being retained across epochs.
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side';
+
+statement ok
+RESET disabled_optimizers;
+
+# Nested keys retain the fallback until read-only lookup supports their equality semantics.
+query
+EXPLAIN WITH RECURSIVE t(k, v) USING KEY (k) AS (
+	VALUES ({'x': 1}, 0)
+	UNION ALL
+	SELECT n.k, r.v + 1
+	FROM t n JOIN recurring.t r USING (k)
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+# Casted partial keys retain the fallback because the index requires direct bound references.
+query
+EXPLAIN WITH RECURSIVE t(k1, k2, v) USING KEY (k1, k2) AS (
+	VALUES (1, 1, 0)
+	UNION ALL
+	SELECT n.k1, n.k2, r.v + 1
+	FROM t n JOIN recurring.t r ON r.k1::BIGINT = n.k1::BIGINT
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+# Residual predicates retain the fallback.
+query
+EXPLAIN WITH RECURSIVE t(k, v) USING KEY (k) AS (
+	VALUES (1, 0)
+	UNION ALL
+	SELECT n.k, r.v + 1
+	FROM t n JOIN recurring.t r ON r.k = n.k AND r.v = n.v
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+# Non-inner joins retain the fallback.
+query
+EXPLAIN WITH RECURSIVE t(k, v) USING KEY (k) AS (
+	VALUES (1, 0)
+	UNION ALL
+	SELECT n.k, coalesce(r.v, 0) + 1
+	FROM t n LEFT JOIN recurring.t r USING (k)
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+# Candidate generation stays below the recurring-state ANTI join.
+query
+EXPLAIN WITH RECURSIVE
+edges(src, dst) AS (
+	VALUES (0, 1), (1, 2), (2, 3)
+),
+bfs(node) USING KEY (node) AS (
+	VALUES (0)
+	UNION ALL
+	SELECT edge.dst
+	FROM bfs frontier
+	JOIN edges edge ON frontier.node = edge.src
+	LEFT JOIN recurring.bfs state ON edge.dst = state.node
+	WHERE state.node IS NULL
+)
+SELECT * FROM bfs;
+----
+physical_plan	<REGEX>:.*HASH_JOIN[\s\S]*ANTI[\s\S]*HASH_JOIN[\s\S]*REC_REC_CTE_SCAN[\s\S]*INNER.*
+
+# Candidate generation also stays below an explicit recurring-state SEMI join.
+query
+EXPLAIN WITH RECURSIVE
+edges(src, dst) AS (
+	VALUES (0, 1), (1, 2), (2, 3)
+),
+bfs(node) USING KEY (node) AS (
+	VALUES (0)
+	UNION ALL
+	SELECT edge.dst
+	FROM bfs frontier
+	JOIN edges edge ON frontier.node = edge.src
+	SEMI JOIN recurring.bfs state ON edge.dst = state.node
+)
+SELECT * FROM bfs;
+----
+physical_plan	<REGEX>:.*HASH_JOIN[\s\S]*SEMI[\s\S]*HASH_JOIN[\s\S]*REC_REC_CTE_SCAN[\s\S]*INNER.*
+
+# Filters on the recurring state scan retain the fallback.
+query
+EXPLAIN WITH RECURSIVE t(k, v) USING KEY (k) AS (
+	VALUES (1, 0)
+	UNION ALL
+	SELECT n.k, r.v + 1
+	FROM t n JOIN (SELECT * FROM recurring.t WHERE v >= 0) r USING (k)
+	WHERE n.v < 1
+)
+SELECT * FROM t;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*

@@ -1,0 +1,212 @@
+show-column-names false
+
+# description: SET NOT NULL and ADD CHECK verify the rows the transaction itself updated
+
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO t SELECT i, NULL FROM range(3000) tbl(i)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE t SET j = i
+
+statement ok
+ALTER TABLE t ALTER COLUMN j SET NOT NULL
+
+statement ok
+COMMIT
+
+statement error NOT NULL constraint failed
+INSERT INTO t VALUES (1, NULL)
+
+statement ok
+CREATE TABLE u(i INTEGER, j INTEGER, s VARCHAR)
+
+statement ok
+INSERT INTO u SELECT i, i, 'short' FROM range(3000) tbl(i)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE u SET j = NULL WHERE i = 2500
+
+statement error NOT NULL constraint failed
+ALTER TABLE u ALTER COLUMN j SET NOT NULL
+
+statement ok
+ROLLBACK
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE u SET j = NULL WHERE i = 0
+
+statement error NOT NULL constraint failed
+ALTER TABLE u ALTER COLUMN j SET NOT NULL
+
+statement ok
+ROLLBACK
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE u SET j = NULL WHERE i = 1000
+
+statement ok
+UPDATE u SET j = 1000 WHERE i = 1000
+
+statement ok
+ALTER TABLE u ALTER COLUMN j SET NOT NULL
+
+statement ok
+ROLLBACK
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE u SET j = NULL WHERE i = 2000
+
+statement ok
+DELETE FROM u WHERE i = 2000
+
+statement ok
+ALTER TABLE u ALTER COLUMN j SET NOT NULL
+
+statement ok
+ROLLBACK
+
+query
+SELECT count(*) FROM u
+----
+3000
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE u SET j = -1 WHERE i = 2500
+
+statement error CHECK constraint failed
+ALTER TABLE u ADD CHECK (j >= 0)
+
+statement ok
+ROLLBACK
+
+statement ok
+UPDATE u SET j = -1 WHERE i = 2500
+
+statement error CHECK constraint failed
+ALTER TABLE u ADD CHECK (j >= 0)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE u SET j = 2500 WHERE i = 2500
+
+statement ok
+ALTER TABLE u ADD CHECK (j >= 0)
+
+statement ok
+COMMIT
+
+statement error CHECK constraint failed
+INSERT INTO u VALUES (5000, -1, 'short')
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE u SET s = repeat('x', 30)
+
+statement ok
+UPDATE u SET s = repeat('y', 29) WHERE i = 2999
+
+statement error CHECK constraint failed
+ALTER TABLE u ADD CHECK (length(s) = 30)
+
+statement ok
+ROLLBACK
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+UPDATE u SET s = repeat('x', 30)
+
+statement ok
+ALTER TABLE u ADD CHECK (length(s) = 30)
+
+statement ok
+COMMIT
+
+query
+SELECT count(*) FROM u WHERE length(s) = 30
+----
+3000
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE u SET j = j + 1 WHERE i = 10
+
+connection con2
+statement error outstanding updates of another transaction
+ALTER TABLE u ALTER COLUMN j SET NOT NULL
+
+connection con2
+statement error outstanding updates of another transaction
+ALTER TABLE u ADD CHECK (j < 100000)
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE u SET j = j + 1 WHERE i = 10
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+UPDATE u SET j = j + 1 WHERE i = 10
+
+connection con2
+statement ok
+ALTER TABLE u ALTER COLUMN j SET NOT NULL
+
+connection con2
+statement ok
+COMMIT
+
+query
+SELECT j FROM u WHERE i = 10
+----
+12
+
+query
+SELECT count(*) FROM u WHERE j IS NULL
+----
+0

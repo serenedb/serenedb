@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: signbit test
+
+statement ok
+SET default_null_order='nulls_first';
+
+foreach type FLOAT DOUBLE
+
+query
+SELECT signbit(3::${type}), signbit(-3::${type}), signbit(NULL::${type})
+----
+f	t	NULL
+
+statement ok
+CREATE TABLE floats(f ${type})
+
+statement ok
+INSERT INTO floats VALUES (3), (1.0::float), (-0.0::float), ('inf'), ('-inf'), (NULL)
+
+query
+SELECT f, signbit(f), isinf(f), isfinite(f) FROM floats ORDER BY f
+----
+NULL	NULL	NULL	NULL
+-Infinity	t	t	f
+-0	t	f	t
+1	f	f	t
+3	f	f	t
+Infinity	f	t	f
+
+statement ok
+CREATE TABLE negative_zero AS SELECT -0.0::${type} AS x FROM range(2);
+
+query rowsort
+SELECT signbit(abs(x)) FROM negative_zero;
+----
+f
+f
+
+statement ok
+DROP TABLE negative_zero;
+
+statement ok
+SELECT signbit(1.0 / 0.0);
+
+statement ok
+DROP TABLE floats
+
+endloop

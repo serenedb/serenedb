@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+# description: Test concurrent lazy load
+
+# load the DB from disk
+statement ok
+CREATE TABLE vals(i INTEGER, v VARCHAR)
+
+statement ok
+INSERT INTO vals SELECT i, i::VARCHAR FROM generate_series(1000000) t(i)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+concurrentloop threadid 0 10
+
+query
+SELECT MIN(i) FROM vals
+----
+0
+
+query
+SELECT MIN(v) FROM vals
+----
+0
+
+endloop

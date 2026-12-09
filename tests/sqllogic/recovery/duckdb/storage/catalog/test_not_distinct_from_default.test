@@ -1,0 +1,40 @@
+show-column-names false
+
+control substitution on
+
+# description: Test using NOT DISTINCT FROM in a default expression
+
+# Use in DEFAULT expression of a table
+statement ok
+CREATE SEQUENCE seq;
+
+statement ok
+CREATE TABLE test_default (a BOOL DEFAULT nextval('seq') is not distinct from nextval('seq'), b INTEGER);
+
+statement ok
+INSERT INTO test_default (b) VALUES (2), (4), (6);
+
+query rowsort
+select * from test_default;
+----
+f	2
+f	4
+f	6
+
+# Use in DEFAULT expression of a table and store that table on disk (storage test)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+select * from test_default;
+----
+f	2
+f	4
+f	6

@@ -1,0 +1,26 @@
+# description: Test ALTER TABLE RENAME COLUMN on a table with constraints: NOT NULL constraint
+
+statement ok
+CREATE TABLE test(i INTEGER NOT NULL, j INTEGER)
+
+statement ok
+INSERT INTO test (i, j) VALUES (1, 2), (2, 3)
+
+statement error
+INSERT INTO test (i, j) VALUES (NULL, 2)
+----
+<slt:ignore>db error: ERROR: null value in column "i" of relation "test" violates not-null constraint
+DETAIL: Failing row contai<slt:ignore>
+
+
+statement ok
+ALTER TABLE test RENAME COLUMN i TO k
+
+# the not null constraint should still work after altering the table
+statement ok
+INSERT INTO test (k, j) VALUES (1, 2), (2, 3)
+
+statement error
+INSERT INTO test (k, j) VALUES (NULL, 2)
+----
+<slt:ignore>db error: ERROR: null value in column "k<slt:ignore>

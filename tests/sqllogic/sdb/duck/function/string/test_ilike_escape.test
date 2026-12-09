@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test ILIKE statement with ESCAPE
+
+# non-scalar ilike
+statement ok
+CREATE TABLE tbl(str VARCHAR, pat VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES ('a%c', 'a$%C');
+
+# Exercise the non-constant ternary path as well as case folding around a NUL escape.
+statement ok
+CREATE TABLE nul_escapes(str VARCHAR, pat VARCHAR, esc VARCHAR);
+
+statement ok
+INSERT INTO nul_escapes VALUES
+	('A%', 'a' || chr(0) || '%', chr(0)),
+	('A%', 'a' || chr(0) || '%', '');
+
+# Constant pattern/escape over a vector takes the specialised fast path.
+query
+SELECT str ILIKE ('a' || chr(0) || '%') ESCAPE chr(0),
+       str ILIKE ('a' || chr(0) || '%') ESCAPE ''
+FROM (VALUES ('A%'), ('🦆')) t(str)
+ORDER BY str
+----
+t	f
+f	f
+
+statement error
+SELECT 'ab' ILIKE ('a' || chr(0)) ESCAPE chr(0)
+----
+<REGEX>:.*LIKE pattern must not end with escape character.*

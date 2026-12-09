@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Test support for deferred binding of views
+
+statement ok
+CREATE VIEW v1 WITH (DEFER_BINDING) AS SELECT * FROM tbl;
+
+statement error does not exist
+FROM v1
+
+statement ok
+CREATE TABLE tbl(i INTEGER)
+
+statement ok
+INSERT INTO tbl VALUES (42);
+
+query
+FROM v1
+----
+42

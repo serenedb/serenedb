@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: Test all types function
+
+# load the DB from disk
+statement ok
+CREATE TABLE all_types AS SELECT * FROM test_all_types();
+
+query rowsort r1
+SELECT * FROM test_all_types();
+----
+
+query rowsort r1
+SELECT * FROM all_types;
+----
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort r1
+SELECT * FROM all_types;
+----

@@ -1,0 +1,96 @@
+show-column-names false
+
+control substitution on
+
+# description: Testing inserts and deletes work for wal index operation replays.
+
+statement ok
+CREATE TABLE tbl(i INTEGER);
+
+statement ok
+CREATE UNIQUE INDEX idx_tbl_i ON tbl(i);
+
+# Batch 1: [0, 500]
+statement ok
+INSERT INTO tbl SELECT r FROM range(0, 501) t(r);
+
+statement ok
+DELETE FROM tbl WHERE i BETWEEN 0 AND 500 AND i % 2 = 0;
+
+# Batch 2: [500, 4500]
+statement ok
+INSERT INTO tbl SELECT r FROM range(500, 4501) t(r);
+
+statement ok
+DELETE FROM tbl WHERE i BETWEEN 500 AND 4500 AND i % 2 = 0;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# sample some ranges to test for validity
+
+loop i 0 200
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM tbl WHERE i = (${i} * 2);
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+query
+SELECT EXISTS (SELECT 1 FROM tbl WHERE i = (${i} * 2));
+----
+f
+
+query
+SELECT EXISTS (SELECT 1 FROM tbl WHERE i = ((${i} * 2)+1));
+----
+t
+
+endloop
+
+loop i 1789 2203
+
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM tbl WHERE i = (${i} * 2);
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+query
+SELECT EXISTS (SELECT 1 FROM tbl WHERE i = (${i} * 2));
+----
+f
+
+query
+SELECT EXISTS (SELECT 1 FROM tbl WHERE i = ((${i} * 2)+1));
+----
+t
+
+endloop
+
+loop i 2200 2250
+
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM tbl WHERE i = (${i} * 2);
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+query
+SELECT EXISTS (SELECT 1 FROM tbl WHERE i = (${i} * 2));
+----
+f
+
+query
+SELECT EXISTS (SELECT 1 FROM tbl WHERE i = ((${i} * 2)+1));
+----
+t
+
+endloop

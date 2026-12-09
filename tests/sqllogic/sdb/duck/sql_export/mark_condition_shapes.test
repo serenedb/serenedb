@@ -1,0 +1,34 @@
+show-column-names false
+
+control substitution on
+
+# description: SQL export retains supported MARK comparison shapes
+
+# Reject forms whose native MARK NULL handling cannot be reconstructed safely.
+statement ok
+CREATE TABLE mark_boundary_l(i INTEGER,t TUPLE(INTEGER,INTEGER));
+
+statement ok
+CREATE TABLE mark_boundary_r(i INTEGER,t TUPLE(INTEGER,INTEGER));
+
+statement ok
+INSERT INTO mark_boundary_l VALUES (NULL,(1,NULL)),(1,(2,3));
+
+statement ok
+INSERT INTO mark_boundary_r VALUES (NULL,(1,2)),(2,(3,4));
+
+statement error
+EXPLAIN (SQL) SELECT __mark_join_marker FROM mark_boundary_l l JOIN BY (TYPE MARK) mark_boundary_r r ON l.i IS DISTINCT FROM r.i;
+----
+<REGEX>:.*MARK DISTINCT FROM comparisons cannot preserve NULL semantics.*
+
+
+foreach comparison < > <= >=
+
+statement error
+EXPLAIN (SQL) SELECT __mark_join_marker FROM mark_boundary_l l JOIN BY (TYPE MARK) mark_boundary_r r ON l.t${comparison}r.t;
+----
+<REGEX>:.*MARK ordering comparisons on nested types cannot preserve NULL semantics.*
+
+
+endloop

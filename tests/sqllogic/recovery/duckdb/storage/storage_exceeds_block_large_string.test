@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storing big strings
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a VARCHAR, j BIGINT);
+
+statement ok
+INSERT INTO test VALUES (repeat('a', 64), 1)
+
+loop i 2 6
+
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a, ${i} FROM test
+
+statement ok
+DELETE FROM test WHERE j=${i} - 1
+
+endloop
+
+query
+SELECT LENGTH(a) FROM test
+----
+640000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT LENGTH(a) FROM test
+----
+640000
+
+query
+SELECT LENGTH(a) FROM test
+----
+640000
+
+query
+SELECT LENGTH(a) FROM test
+----
+640000

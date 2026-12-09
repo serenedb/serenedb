@@ -1,0 +1,12 @@
+show-column-names false
+
+control substitution on
+
+hash-threshold 1
+
+# description: Test Parquet files created by some internal AWS process
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/aws1.snappy.parquet') limit 100
+----
+11000 values hashing to 7be4f84203e4c0bac84d7054f641feec

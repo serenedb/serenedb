@@ -1,0 +1,33 @@
+show-column-names false
+
+control substitution on
+
+# description: Test usage of metadata cache in COUNT(*)
+
+statement ok
+SET parquet_metadata_cache=true;
+
+# first read reads the parquet files
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*')
+----
+physical_plan	<REGEX>:.*PARQUET_SCAN.*
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*')
+----
+2
+
+# second read uses the metadata cache
+query
+EXPLAIN select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*')
+----
+physical_plan	<!REGEX>:.*PARQUET_SCAN.*
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*')
+----
+2

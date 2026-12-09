@@ -1,0 +1,92 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+create or replace table test_structs(
+    id int,
+    s VARIANT
+);
+
+statement ok
+insert into test_structs
+values
+	(1, {
+		'name': {
+			'v': 'row 1',
+			'id': 1
+		},
+		'nested_struct': {
+			'a': 42,
+			'b': true
+		}
+	}),
+	(2, null),
+	(3, {
+		'name': {
+			'v': 'row 3',
+			'id': 3
+		},
+		'nested_struct': {
+			'a': 84,
+			'b': null
+		}
+	}),
+	(4, {
+		'name': null,
+		'nested_struct': {
+			'A': null,
+			'b': false
+		}
+	});
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+checkpoint;
+
+# A differently cased field is not the field named by a forced shredding schema
+# and must remain in the untyped overlay.
+
+statement ok
+drop table test_structs;
+
+statement ok
+create table forced_case(v variant);
+
+statement ok
+insert into forced_case values ({'foo': 2}::variant);
+
+statement ok
+checkpoint;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select v::varchar,
+       variant_extract(v, 'foo')::varchar,
+       variant_extract(v, 'Foo')::varchar
+from forced_case;
+----
+{'foo': 2}	2	NULL
+
+# The same field must be reachable through an isolated pushdown (exercises
+# FindShreddedColumnInternal's exact field-name match).
+query
+select count(*) from forced_case where v.foo = 2
+----
+1

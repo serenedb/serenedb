@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: Row-group pruning through the sign function
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db;
+
+statement ok
+CREATE TABLE integers AS
+    SELECT range::INTEGER AS i
+    FROM range(6144);
+
+query
+SELECT sum(i) FROM integers WHERE sign(i) = 0;
+----
+0
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT sum(i) FROM integers WHERE sign(i) = 0;
+----
+analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 3.*

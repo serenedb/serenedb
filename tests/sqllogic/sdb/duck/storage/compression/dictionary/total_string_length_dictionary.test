@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test that total_string_length counts repeated strings when checkpointing with dictionary compression
+
+statement ok
+CREATE TABLE t (s VARCHAR);
+
+statement ok
+INSERT INTO t SELECT 'hello' FROM range(10000);
+
+statement ok
+CHECKPOINT
+
+# total_string_length must count every row, not just the unique dictionary entries
+query
+select s.total_string_length from (select stats(s) s from t limit 1)
+----
+50000

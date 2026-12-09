@@ -1,0 +1,240 @@
+show-column-names false
+
+# description: Test basic interval usage
+
+# FIXME: or this format
+statement error
+SELECT INTERVAL 'P00-02-00T01:00:01';
+----
+<REGEX>:.*Could not convert string.*
+
+
+query
+SELECT INTERVAL '90' DAY;
+----
+90 days
+
+query
+SELECT INTERVAL '90' YEAR;
+----
+90 years
+
+query
+SELECT INTERVAL '90' QUARTER;
+----
+22 years 6 mons
+
+query
+SELECT INTERVAL '90' MONTH;
+----
+7 years 6 mons
+
+query
+SELECT INTERVAL '90' SECOND;
+----
+00:01:30
+
+query
+SELECT INTERVAL '90' MINUTE;
+----
+01:30:00
+
+query
+SELECT INTERVAL '90' HOUR;
+----
+90:00:00
+
+# but not multiply
+statement error
+SELECT INTERVAL '2 month' * INTERVAL '1 month 3 days';
+----
+<REGEX>:.*No function matches.*
+
+
+# division cannot!
+statement error
+SELECT 2 / INTERVAL '1 year 2 days 2 seconds';
+----
+<REGEX>:.*No function matches.*
+
+
+# division by zero
+statement error
+SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
+----
+<REGEX>:.*Division by zero.*
+
+
+statement ok
+SET error_on_division_by_zero=false;
+
+query
+SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
+----
+NULL
+
+statement ok
+SET error_on_division_by_zero=true;
+
+# overflow in months
+statement error
+SELECT INTERVAL '100000000000000000months';
+----
+Invalid Input Error: Type INT64 with value 100000000000000000 can't be cast because the value is out of range for the destination type INT32
+
+
+statement error
+SELECT INTERVAL '4294967296months';
+----
+Invalid Input Error: Type INT64 with value 4294967296 can't be cast because the value is out of range for the destination type INT32
+
+
+query
+SELECT INTERVAL '1294967296months';
+----
+107913941 years 4 mons
+
+statement error
+SELECT INTERVAL '1294967296months 1294967296months';
+----
+Out of Range Error: interval value is out of range
+
+
+query
+SELECT INTERVAL '1294967296months -1294967296months';
+----
+00:00:00
+
+statement error
+SELECT INTERVAL '-1294967296months -1294967296months';
+----
+Out of Range Error: interval value is out of range
+
+
+# overflow in micro seconds
+statement error
+SELECT INTERVAL '100000000000000000000msecs';
+----
+Invalid Input Error: Could not convert string '100000000000000000000' to INT64
+
+
+statement error
+SELECT INTERVAL '100000000000000000hours';
+----
+Out of Range Error: interval value is out of range
+
+
+query
+SELECT INTERVAL '2562047788 hours';
+----
+2562047788:00:00
+
+statement error
+SELECT INTERVAL '2562047788 hours 2562047788 hours';
+----
+Out of Range Error: interval value is out of range
+
+
+query
+SELECT INTERVAL '-9223372036854775msecs';
+----
+-2562047788:00:54.775
+
+query
+SELECT INTERVAL '9223372036854775msecs';
+----
+2562047788:00:54.775
+
+query
+SELECT INTERVAL '1 week';
+----
+7 days
+
+query
+SELECT INTERVAL '1 millennium 2 centuries 1 decade 3 quarter';
+----
+1210 years 9 mons
+
+query
+SELECT INTERVAL '1 millenniums 2 century 1 dec 3 quarter';
+----
+1210 years 9 mons
+
+query
+SELECT INTERVAL '1 mil 2 cent 1 decs 3 quarter';
+----
+1210 years 9 mons
+
+query
+SELECT INTERVAL '1 mils 2 c 1 decades 3 quarter';
+----
+1210 years 9 mons
+
+query
+SELECT INTERVAL '-2147483647 months -2147483647 days -9223372036854775msecs';
+----
+-178956970 years -7 mons -2147483647 days -2562047788:00:54.775
+
+query
+SELECT INTERVAL '2147483647 months 2147483647 days 9223372036854775msecs';
+----
+178956970 years 7 mons 2147483647 days 2562047788:00:54.775
+
+statement error
+SELECT INTERVAL '9223372036854775810msecs';
+----
+Invalid Input Error: Could not convert string '9223372036854775810' to INT64
+
+
+statement error
+SELECT INTERVAL '-9223372036854775810msecs';
+----
+Invalid Input Error: Could not convert string '9223372036854775810' to INT64
+
+
+# need a number here
+statement error
+SELECT INTERVAL 'aa' DAY;
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT INTERVAL '100 months' DAY;
+----
+<REGEX>:.*Could not convert string.*
+
+
+query
+SELECT '100'::INTERVAL;
+----
+00:01:40
+
+statement error
+SELECT '100 unknowns'::INTERVAL;
+----
+<REGEX>:.*not recognized.*
+
+
+statement error
+SELECT '100 months a'::INTERVAL;
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '100 months axo'::INTERVAL;
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '100 months agb'::INTERVAL;
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '100 months agob'::INTERVAL;
+----
+<REGEX>:.*Could not convert string.*

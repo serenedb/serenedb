@@ -1,0 +1,60 @@
+show-column-names false
+
+# description: TOML (+++) frontmatter is recognised, preserved verbatim, and re-fenced as TOML
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# `+++` is Hugo's default. Until 2026-09-01 it was unrecognised, and the failure
+# was not a missing feature -- the fence fell through to cmark as ordinary prose,
+# where softbreak-renders-as-space is correct, so a round-trip flattened the
+# whole block onto one line. TOML is line-oriented, so the fields were not merely
+# misfiled, they were unrecoverable.
+
+# The block is metadata, verbatim, with the encoding the fence implies
+query
+SELECT e.element_type, e.encoding, e.attributes['role'], replace(e.content, chr(10), '|')
+FROM (SELECT unnest(parse_markdown_to_md_blocks(e'+++\ntitle = "Hugo"\ntags = ["a"]\n+++\n\nBody.\n')) AS e)
+WHERE e.element_type = 'metadata';
+----
+metadata	toml	frontmatter	title = "Hugo"|tags = ["a"]
+
+# REGRESSION: the body is its own block, and the fence is not in it
+query
+SELECT e.element_type, e.content
+FROM (SELECT unnest(parse_markdown_to_md_blocks(e'+++\ntitle = "Hugo"\n+++\n\nBody.\n')) AS e)
+WHERE e.element_type = 'paragraph';
+----
+paragraph	Body.
+
+# REGRESSION: the flattened form must never appear again
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'+++\ntitle = "Hugo"\ntags = ["a"]\n+++\n\nBody.\n'))
+       NOT LIKE '%+++ title%';
+----
+t
+
+# The fence follows the ENCODING. Writing `---` around a TOML body would be worse
+# than not recognising it: the bytes would parse cleanly as the wrong format.
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'+++\ntitle = "Hugo"\n+++\n\nBody.\n'))
+     = e'+++\ntitle = "Hugo"\n+++\n\nBody.\n\n';
+----
+t
+
+# YAML is unaffected -- still `---`, still yaml
+query
+SELECT e.encoding, md_blocks_to_md(parse_markdown_to_md_blocks(e'---\ntitle: Y\n---\n\nBody.\n'))
+     = e'---\ntitle: Y\n---\n\nBody.\n\n'
+FROM (SELECT unnest(parse_markdown_to_md_blocks(e'---\ntitle: Y\n---\n\nBody.\n')) AS e)
+WHERE e.element_type = 'metadata';
+----
+yaml	t
+
+# A writer given encoding='toml' emits the TOML fence
+query
+SELECT replace(md_block_to_md({kind: 'block', element_type: 'metadata', content: 'a = 1', level: 1,
+                         encoding: 'toml', attributes: MAP{'role': 'frontmatter'}, element_order: 0}), chr(10), '|');
+----
++++|a = 1|+++||

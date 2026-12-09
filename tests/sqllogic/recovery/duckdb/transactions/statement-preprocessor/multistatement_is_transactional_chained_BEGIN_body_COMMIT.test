@@ -1,0 +1,33 @@
+show-column-names false
+
+statement ok
+CREATE DATABASE wal_replay;
+
+statement ok
+USE wal_replay;
+
+statement ok
+CREATE OR REPLACE TABLE t AS SELECT range::INT AS id FROM range(10);
+
+statement error non_existent_function
+BEGIN TRANSACTION; ALTER TABLE t ADD COLUMN d TIMESTAMP WITH TIME ZONE DEFAULT non_existent_function(); COMMIT;
+
+statement error current transaction is aborted, commands ignored until end of transaction block
+from t;
+
+statement ok
+ROLLBACK;
+
+query rowsort
+from t;
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9

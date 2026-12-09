@@ -1,0 +1,90 @@
+show-column-names false
+
+control substitution on
+
+# description: Test deletes with storage
+
+# load the DB from disk
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (12, 21), (13, 22), (12, 21)
+
+statement ok
+DELETE FROM test WHERE a=12
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	22
+13	22
+
+statement ok
+COMMIT
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	22
+13	22
+
+statement ok
+DELETE FROM test WHERE a=11
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+13	22
+
+statement ok
+INSERT INTO test VALUES (11, 24), (12, 25)
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	24
+12	25
+13	22
+
+statement ok
+DELETE FROM test WHERE a=12
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	24
+13	22
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	24
+13	22

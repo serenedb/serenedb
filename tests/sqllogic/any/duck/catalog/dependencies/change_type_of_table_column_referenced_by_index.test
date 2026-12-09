@@ -1,0 +1,10 @@
+show-column-names false
+
+statement ok
+create table tbl(a varchar, b integer);
+
+statement ok
+create index idx on tbl(a);
+
+statement error Cannot change the type of this column: an index depends on it!
+alter table tbl alter a set type integer;

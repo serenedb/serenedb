@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test basic logging functionality
+
+statement ok
+CALL enable_logging('HTTP')
+
+statement ok
+SET http_retries=2
+
+statement error
+FROM "http://localhost:2338/test.csv"

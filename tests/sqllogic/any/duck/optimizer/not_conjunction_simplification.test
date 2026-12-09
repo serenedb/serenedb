@@ -1,0 +1,69 @@
+show-column-names false
+
+# description: Test simplification of NOT-wrapped conjunctions
+
+statement ok
+PRAGMA explain_output = 'OPTIMIZED_ONLY';
+
+statement ok
+CREATE TABLE t AS SELECT range AS i FROM range(1000000);
+
+statement ok
+CHECKPOINT;
+
+# Preserve three-valued logic
+query
+SELECT NOT (a AND b), (NOT a) OR (NOT b)
+FROM (VALUES (1, NULL::BOOLEAN, TRUE),
+             (2, NULL::BOOLEAN, FALSE),
+             (3, TRUE, NULL::BOOLEAN),
+             (4, FALSE, NULL::BOOLEAN)) v(id, a, b)
+ORDER BY id;
+----
+NULL	NULL
+t	t
+NULL	NULL
+t	t
+
+query
+SELECT NOT (a OR b), (NOT a) AND (NOT b)
+FROM (VALUES (1, NULL::BOOLEAN, TRUE),
+             (2, NULL::BOOLEAN, FALSE),
+             (3, TRUE, NULL::BOOLEAN),
+             (4, FALSE, NULL::BOOLEAN)) v(id, a, b)
+ORDER BY id;
+----
+f	f
+NULL	NULL
+f	f
+NULL	NULL
+
+# Do not change the number of volatile function evaluations
+statement ok
+CREATE SEQUENCE s;
+
+statement ok
+CREATE TABLE volatile_t(a BOOLEAN);
+
+statement ok
+INSERT INTO volatile_t VALUES (false), (true);
+
+query
+SELECT count(*) FROM volatile_t WHERE NOT (a AND nextval('s') > 0);
+----
+1
+
+query
+SELECT currval('s');
+----
+2
+
+# Do not suppress errors by changing short-circuit behavior
+statement ok
+CREATE TABLE throwing_t(a BOOLEAN);
+
+statement ok
+INSERT INTO throwing_t VALUES (false);
+
+statement error expected
+SELECT count(*) FROM throwing_t WHERE NOT (a AND error('expected'));

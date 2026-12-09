@@ -1,0 +1,66 @@
+show-column-names false
+
+control substitution on
+
+# description: Test optimistic write with add column in transaction-local storage
+
+foreach skip_checkpoint true false
+
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+statement ok
+ALTER TABLE test ADD COLUMN b INTEGER
+
+statement ok
+UPDATE test SET b=a+1
+
+statement ok
+COMMIT
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+499999500000	500000500000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+499999500000	500000500000
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT i, i FROM range(1000000) t(i)
+
+statement ok
+ALTER TABLE test ADD COLUMN c INTEGER
+
+statement ok
+UPDATE test SET c=a+1
+
+statement ok
+ROLLBACK
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+499999500000	500000500000
+
+endloop

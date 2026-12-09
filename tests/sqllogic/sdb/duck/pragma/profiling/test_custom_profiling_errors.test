@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Test that custom_profiling_settings and its aliases have been removed in favor of tracked_metrics.
+
+statement error
+PRAGMA custom_profiling_settings='}}}}}}';
+----
+<REGEX>:.*custom_profiling_settings.*
+
+
+statement error
+PRAGMA configure_profiling='{"INVALID_SETTING": "true"}';
+----
+<REGEX>:.*configure_profiling.*
+
+
+statement error
+SET configure_metrics = 'hello';
+----
+<REGEX>:.*configure_metrics.*
+
+
+# tracked_metrics is the replacement
+statement ok
+SET tracked_metrics = ['*'];
+
+query
+SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]);
+----
+*
+
+statement ok
+RESET tracked_metrics;

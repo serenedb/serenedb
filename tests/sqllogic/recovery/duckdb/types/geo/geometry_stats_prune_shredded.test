@@ -1,0 +1,57 @@
+show-column-names false
+
+control substitution on
+
+# Originall reported in issue duckdb-spatial/#817
+# This is the same as geometry_stats_prune.test, except that it sets geometry_minimum_shredding_size to 0,
+# which means that the geometry row groups are always shredded.
+
+statement ok
+set geometry_minimum_shredding_size=0;
+
+statement ok
+CREATE DATABASE geoms WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE geoms;
+
+statement ok
+CREATE TABLE geoms AS
+SELECT
+printf('POLYGON((%f %f, %f %f, %f %f, %f %f, %f %f))',
+	x, 			y,
+	x, 			y + 0.005,
+	x + 0.005, 	y + 0.005,
+	x + 0.005, 	y,
+	x, 			y
+)::GEOMETRY AS geom
+FROM (
+    SELECT
+        ((i % 10)::DOUBLE * 0.01) AS x,
+        (floor(i / 10)::DOUBLE * 0.01) AS y
+    FROM range(2048) AS t(i)
+);
+
+# Correct before detach: count = 16.
+query rowsort results
+SELECT count(*) AS count FROM geoms WHERE geom && 'POLYGON ((0.02 0.02, 0.02 0.05, 0.05 0.05, 0.05 0.02, 0.02 0.02))'::GEOMETRY;
+----
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+USE geoms;
+
+query rowsort results
+SELECT count(*) AS count FROM geoms WHERE geom && 'POLYGON ((0.02 0.02, 0.02 0.05, 0.05 0.05, 0.05 0.02, 0.02 0.02))'::GEOMETRY;
+----

@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Test Macro with subquery
+
+statement ok
+CREATE TABLE integers (a INT)
+
+statement ok
+INSERT INTO integers VALUES (1)
+
+statement ok
+CREATE MACRO subquery(a) AS (SELECT a)
+
+statement ok
+CREATE MACRO a0(a) AS (SELECT a + a FROM integers)
+
+query
+SELECT a0(3)
+----
+2
+
+statement ok
+CREATE MACRO a1(b) AS (SELECT a + a FROM integers)
+
+statement ok
+CREATE MACRO a3(a) AS (SELECT i.a + a FROM integers i)
+
+query
+SELECT a3(3)
+----
+2

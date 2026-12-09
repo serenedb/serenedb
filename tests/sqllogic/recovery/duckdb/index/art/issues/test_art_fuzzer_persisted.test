@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: Test ART fuzzer issue with persisted database
+
+# issue 5984, number 41
+
+# load the DB from disk
+statement ok
+CREATE TABLE t1 AS (SELECT 1 c1, 'a' c2);
+
+statement ok
+CREATE INDEX i1 ON t1 (c1);
+
+statement ok
+PRAGMA MEMORY_LIMIT='4MB';
+
+statement ok
+CHECKPOINT;
+
+statement ok
+INSERT INTO t1(c2) (SELECT DISTINCT 'b');

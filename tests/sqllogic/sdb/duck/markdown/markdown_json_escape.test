@@ -1,0 +1,158 @@
+show-column-names false
+
+# description: JSON string escaping/unescaping symmetry for encoding='json' blocks (#21)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# ESCAPE side (#21, fixed in v1.5.0 by the shared EscapeJSONString).
+#
+# The table-cell path used to escape only " \ \n while the list path also
+# escaped \r and \t, so a literal tab or CR in a table cell emitted a raw
+# control byte inside a JSON string -- invalid JSON out of an encoding='json'
+# field. These assertions pin the emitted text exactly, so they hold whichever
+# parser produces the cells and without needing the json extension loaded.
+#
+# Newlines/tabs are built with chr() -- sqllogictest forbids literal newlines
+# inside a SQL string literal.
+# =============================================================================
+
+# Tab in a table cell -> \t, never a raw 0x09 byte.
+query
+SELECT b.content
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x' || chr(9) || 'y | z |')) b)
+WHERE b.element_type = 'table';
+----
+{"headers":["a","b"],"rows":[["x\\ty","z"]]}
+
+# NOTE: a literal CR cannot reach a cell from Markdown source -- cmark
+# normalises CR and CRLF to LF before parsing, so `| x<CR>y | z |` is two
+# lines, not a cell containing a CR:
+query
+SELECT b.content
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x' || chr(13) || 'y | z |')) b)
+WHERE b.element_type = 'table';
+----
+{"headers":["a","b"],"rows":[["x",""],["y","z"]]}
+
+# A CR in a hand-built table cell is written as COPY writes cells: it cannot stay in the line
+query
+SELECT md_block_to_md({'kind': 'block', 'element_type': 'table', 'content':
+        '{"headers": ["a"], "rows": [["x' || chr(92) || 'ry"]]}', 'level': 1,
+        'encoding': 'json', 'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
+        'element_order': 1}) LIKE '%| x<br>y |%';
+----
+t
+
+# CRLF in a hand-built table cell is one line break
+query
+SELECT md_block_to_md({'kind': 'block', 'element_type': 'table', 'content':
+        '{"headers": ["a"], "rows": [["x' || chr(92) || 'r' || chr(92) || 'ny"]]}', 'level': 1,
+        'encoding': 'json', 'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
+        'element_order': 1}) LIKE '%| x<br>y |%';
+----
+t
+
+# Control character (0x01) in a table cell -> \u0001, not a raw byte.
+query
+SELECT b.content
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x' || chr(1) || 'y | z |')) b)
+WHERE b.element_type = 'table';
+----
+{"headers":["a","b"],"rows":[["x\\u0001y","z"]]}
+
+# Quote and backslash in a table cell.
+query
+SELECT b.content
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| he said "hi" | c:' || chr(92) || chr(92) || 'tmp |')) b)
+WHERE b.element_type = 'table';
+----
+{"headers":["a","b"],"rows":[["he said \\"hi\\"","c:\\\\tmp"]]}
+
+# The list path is no longer a JSON path. Items are list_item children with
+# their text in paragraph content, so control characters need no escaping and
+# are carried VERBATIM -- a tab stays a tab rather than becoming a two-character
+# escape that only a JSON reader can undo. `table` is now the only JSON producer
+# here, which is why the escaping above is pinned on it alone.
+#
+# Rendered visible below only because sqllogictest splits result columns on tab.
+# The CARRIER changed with #60, the property did not. cmark renders this as
+# <li>x	y</li><li>zw</li> -- tight, no <p> -- so 6.0's content rule folds each
+# run onto its list_item and there is no paragraph left to filter on. What is
+# being pinned here is that the control characters survive VERBATIM, and they do,
+# one level up.
+query rowsort
+SELECT b.element_type, replace(replace(b.content, chr(9), '<TAB>'), chr(1), '<SOH>')
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+        '- x' || chr(9) || 'y' || chr(10) || '- z' || chr(1) || 'w')) b)
+WHERE b.content IS NOT NULL AND b.element_type <> 'list';
+----
+list_item	x<TAB>y
+list_item	z<SOH>w
+
+# =============================================================================
+# UNESCAPE side: the mirror-image gap. md_blocks_to_md has to read those
+# JSON strings back. ParseJsonListItems handles \n \t \r; ParseJsonTable did
+# not decode anything -- it dropped the backslash and kept the letter, so a
+# tab in a cell round-tripped as a literal 't'. Same class of bug as #21, on
+# the decode side, and only reachable through the table path.
+# =============================================================================
+
+# Tab survives a blocks -> markdown round trip through the table path.
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x' || chr(9) || 'y | z |')) LIKE '%x' || chr(9) || 'y%';
+----
+t
+
+# ... and is not mangled into a literal 't'.
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x' || chr(9) || 'y | z |')) LIKE '%xty%';
+----
+f
+
+# Backslash and quote survive the table round trip.
+query
+SELECT contains(md_blocks_to_md(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| he said "hi" | c:' || chr(92) || chr(92) || 'tmp |')), 'c:' || chr(92) || 'tmp');
+----
+t
+
+# A control character round trips through \u0001 rather than being dropped or
+# turned into the letter 'u'.
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x' || chr(1) || 'y | z |')) LIKE '%x' || chr(1) || 'y%';
+----
+t
+
+# The list path round trips too (regression guard for the shared decoder).
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(
+        '- x' || chr(9) || 'y')) LIKE '%x' || chr(9) || 'y%';
+----
+t
+
+# \u escapes above the BMP-ASCII range decode to UTF-8, not to bytes.
+query
+SELECT md_block_to_md({'kind': 'block', 'element_type': 'table', 'content':
+        '{"headers": ["a"], "rows": [["caf\u00e9"]]}', 'level': 1,
+        'encoding': 'json', 'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
+        'element_order': 1}) LIKE '%café%';
+----
+t

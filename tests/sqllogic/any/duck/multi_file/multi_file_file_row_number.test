@@ -1,0 +1,64 @@
+show-column-names false
+
+control substitution on
+
+# description: The file_row_number option is handled by the multi-file reader, on top of the row number virtual column
+
+statement ok
+COPY (SELECT i * 10 AS v FROM range(3) t(i)) TO '${__TEST_DIR__}/frn_1.parquet'
+
+statement ok
+COPY (SELECT i * 100 AS v FROM range(2) t(i)) TO '${__TEST_DIR__}/frn_2.parquet'
+
+# the row numbers restart for every file, and the column comes before the filename column
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/frn_*.parquet', file_row_number=true, filename=true) ORDER BY filename, v
+----
+0	0	<slt:ignore>/frn_1.parquet
+10	1	<slt:ignore>/frn_1.parquet
+20	2	<slt:ignore>/frn_1.parquet
+0	0	<slt:ignore>/frn_2.parquet
+100	1	<slt:ignore>/frn_2.parquet
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_parquet('${__TEST_DIR__}/frn_*.parquet', file_row_number=true))
+----
+file_row_number	BIGINT
+v	BIGINT
+
+# filters on the column
+query
+SELECT v FROM read_parquet('${__TEST_DIR__}/frn_*.parquet', file_row_number=true) WHERE file_row_number = 2
+----
+20
+
+# union_by_name
+query
+SELECT v, file_row_number FROM read_parquet('${__TEST_DIR__}/frn_*.parquet', file_row_number=true, union_by_name=true)
+ORDER BY v
+----
+0	0
+0	0
+10	1
+20	2
+100	1
+
+# the column comes before hive partitioning columns too
+statement ok
+COPY (SELECT i AS v, i % 2 AS part FROM range(4) t(i)) TO '${__TEST_DIR__}/frn_hive' (FORMAT parquet, PARTITION_BY part)
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/frn_hive/*/*.parquet', file_row_number=true, hive_partitioning=true)
+ORDER BY v
+----
+0	0	0
+1	0	1
+2	1	0
+3	1	1
+
+# the column cannot clash with a column of the file
+statement ok
+COPY (SELECT 1 AS file_row_number) TO '${__TEST_DIR__}/frn_clash.parquet'
+
+statement error Option file_row_number adds column "file_row_number"
+SELECT * FROM read_parquet('${__TEST_DIR__}/frn_clash.parquet', file_row_number=true)

@@ -1,0 +1,99 @@
+show-column-names false
+
+control substitution on
+
+# description: Test reloading unchanged deletes
+
+# load the DB from disk
+statement ok
+CREATE TABLE integers AS SELECT * FROM generate_series(0,599999) t(i);
+
+statement count 300000
+DELETE FROM integers WHERE i%2=0
+
+query
+SELECT COUNT(*) FROM integers
+----
+300000
+
+statement ok
+INSERT INTO integers VALUES (42);
+
+query
+SELECT COUNT(*) FROM integers
+----
+300001
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM integers
+----
+300001
+
+statement count 100001
+DELETE FROM integers WHERE i%3=0
+
+query
+SELECT COUNT(*) FROM integers
+----
+200000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM integers
+----
+200000
+
+loop i 0 5
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO integers VALUES (84)
+
+statement ok
+checkpoint
+
+query
+SELECT COUNT(*) - ${i} FROM integers
+----
+200001
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) - ${i} FROM integers
+----
+200001
+
+endloop

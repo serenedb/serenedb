@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: Test duckdb_schemas function
+
+query
+SELECT COUNT(*) FROM sdb_schemas;
+----
+0
+
+statement ok
+CREATE SCHEMA scheme;
+
+query
+SELECT COUNT(*) FROM sdb_schemas() WHERE schema_name='scheme';
+----
+1
+
+query
+SELECT COUNT(*) FROM sdb_schemas WHERE schema_name='scheme';
+----
+1

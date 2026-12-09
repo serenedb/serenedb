@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage with Dictionary compression
+
+statement ok
+CREATE TABLE test (a INTEGER, b VARCHAR);
+
+statement ok
+INSERT INTO test (a, b)
+SELECT
+	x AS a,
+	CASE x % 5
+		WHEN 0 THEN 'aaaa'
+		WHEN 1 THEN 'bbbb'
+		WHEN 2 THEN 'cccc'
+		WHEN 3 THEN 'this is not an inlined string'
+		WHEN 4 THEN NULL
+	END AS b
+FROM range(80) t(x);
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT b FROM test ORDER BY a % 5;
+----
+aaaa
+bbbb
+cccc
+this is not an inlined string
+NULL
+
+query
+SELECT DISTINCT b FROM test ORDER BY a % 5;
+----
+aaaa
+bbbb
+cccc
+this is not an inlined string
+NULL

@@ -1,0 +1,108 @@
+show-column-names false
+
+# description: Test floored division and modulus
+
+statement ok
+SET ieee_floating_point_ops=false;
+
+statement ok
+CREATE TABLE rs(x DOUBLE, y INTEGER)
+
+statement ok
+INSERT INTO rs VALUES (10, 3),(10,-3),(-10,3),(-10,-3),(0,1),(1,1),(NULL,10),(10,NULL),(NULL,NULL)
+
+query rowsort
+SELECT fmod(x, y) FROM rs
+----
+-1
+-2
+0
+0
+1
+2
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT fdiv(x, y) FROM rs
+----
+-4
+-4
+0
+1
+3
+3
+NULL
+NULL
+NULL
+
+# division by zero is an error when IEEE behavior is disabled
+statement error
+SELECT fmod(42, 0)
+----
+<REGEX>:.*Division by zero.*
+
+
+statement error
+SELECT fdiv(42, 0)
+----
+<REGEX>:.*Division by zero.*
+
+
+# unless error_on_division_by_zero is disabled
+statement ok
+SET error_on_division_by_zero=false;
+
+# fmod by 0 results in NULL: should be NaN (if supported)
+query
+SELECT fmod(42, 0)
+----
+NULL
+
+# fmod 0 by 0 results in NULL: should be NaN (if supported)
+query
+SELECT fmod(0, 0)
+----
+NULL
+
+# fdiv by 0 results in NULL: should be Inf (if supported)
+query
+SELECT fdiv(42, 0)
+----
+NULL
+
+# fdiv by 0 results in NULL: should be -Inf (if supported)
+query
+SELECT fdiv(-42, 0)
+----
+NULL
+
+# fdiv 0 by 0 results in NULL: should be NaN (if supported)
+query
+SELECT fdiv(0, 0)
+----
+NULL
+
+statement ok
+SET error_on_division_by_zero=true;
+
+query
+SELECT fmod(12.3456789, 5)
+----
+2.3456788999999993
+
+query
+SELECT fdiv(12.3456789, 5)
+----
+2
+
+query
+SELECT fmod(3, 2.1)
+----
+0.8999999999999999
+
+query
+SELECT fdiv(3, 2.1)
+----
+1

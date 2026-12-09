@@ -1,0 +1,37 @@
+show-column-names false
+
+control substitution on
+
+# description: COPY ... TO (FORMAT AVRO) writes rows larger than a block, each in a block of its own
+
+statement ok
+CREATE TABLE src AS SELECT
+	i,
+	CASE WHEN i % 50 = 7 THEN repeat('x', 300000 + i) ELSE 'small_' || i END AS s,
+	CASE WHEN i = 30 THEN range(100000) ELSE [i] END AS l
+FROM range(100) t(i);
+
+foreach codec null deflate snappy zstandard
+
+statement ok
+COPY src TO '${__TEST_DIR__}/large_row_${codec}.avro' (FORMAT AVRO, CODEC '${codec}');
+
+query
+SELECT count(*), sum(length(s)), sum(len(l)) FROM read_avro('${__TEST_DIR__}/large_row_${codec}.avro');
+----
+100	600839	100099
+
+query
+SELECT count(*) FROM (SELECT * FROM src EXCEPT SELECT * FROM read_avro('${__TEST_DIR__}/large_row_${codec}.avro'));
+----
+0
+
+endloop
+
+statement ok
+COPY (SELECT repeat('y', 1000000) AS s) TO '${__TEST_DIR__}/single_large_row.avro' (FORMAT AVRO);
+
+query
+SELECT length(s), s = repeat('y', 1000000) FROM read_avro('${__TEST_DIR__}/single_large_row.avro');
+----
+1000000	t

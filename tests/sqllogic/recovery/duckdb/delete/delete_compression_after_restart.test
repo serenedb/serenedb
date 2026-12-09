@@ -1,0 +1,61 @@
+show-column-names false
+
+control substitution on
+
+# description: Deserialized version info is settled; deletes after a restart still compress
+
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(122880) t(i);
+
+statement ok
+CHECKPOINT
+
+# partial piecemeal deletes leaving one row per vector - the vectors cannot compress
+# (live rows block the collapse) and serialize as per-vector deletion masks
+statement count 61380
+DELETE FROM tbl WHERE i % 2048 <> 0 AND i % 2 = 0
+
+statement count 61440
+DELETE FROM tbl WHERE i % 2 = 1
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# the deserialized version info has nothing to compress - the pass finds nothing to do
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+60	0	120832
+
+# deleting the survivors after the restart makes the deserialized vectors compressible again
+statement count 60
+DELETE FROM tbl WHERE i % 2048 = 0
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM tbl
+----
+0

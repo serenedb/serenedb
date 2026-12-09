@@ -1,0 +1,70 @@
+show-column-names false
+
+# description: A reverted DROP TABLE must leave the PK index intact so that concurrent index scans keep returning correct rows.
+
+statement ok
+CREATE TABLE t1 (id INTEGER PRIMARY KEY, val INTEGER)
+
+statement ok
+INSERT INTO t1 SELECT i, i * 10 FROM range(1000) tbl(i)
+
+statement ok
+CREATE TABLE t2 (id INTEGER PRIMARY KEY, val INTEGER)
+
+statement ok
+INSERT INTO t2 SELECT i, i * 10 FROM range(1000) tbl(i)
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+DELETE FROM t1 WHERE id < 500
+
+connection con1
+statement ok
+DROP TABLE t1
+
+connection con1
+statement ok
+CREATE TABLE t1 (id INTEGER PRIMARY KEY, val INTEGER)
+
+connection con1
+statement ok
+DELETE FROM t2 WHERE id < 500
+
+connection con2
+statement ok
+DROP TABLE t2
+
+connection con2
+statement ok
+CREATE TABLE t2 (id INTEGER PRIMARY KEY, val INTEGER)
+
+connection con1
+statement error another transaction has dropped this table
+COMMIT
+
+query
+SELECT COUNT(*) FROM t1
+----
+1000
+
+query
+SELECT id, val FROM t1 WHERE id = 42
+----
+42	420
+
+statement error Duplicate key
+INSERT INTO t1 VALUES (42, 999)
+
+query
+SELECT id, val FROM t1 WHERE val = 7000
+----
+700	7000
+
+query
+SELECT id, val FROM t1 WHERE id = 700
+----
+700	7000

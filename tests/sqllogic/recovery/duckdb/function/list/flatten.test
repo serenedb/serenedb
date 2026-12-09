@@ -1,0 +1,201 @@
+show-column-names false
+
+# description: Test flatten function
+
+# basic functionality
+query
+SELECT flatten([[1, 2, 3, 4]])
+----
+{1,2,3,4}
+
+query
+SELECT flatten([[1, 2], [3, 4]])
+----
+{1,2,3,4}
+
+statement error
+SELECT flatten(1)
+
+# empty nested list
+query
+SELECT flatten([[], []])
+----
+{}
+
+# empty child list
+query
+SELECT flatten([[1, 2], [], [3, 4]])
+----
+{1,2,3,4}
+
+query
+SELECT flatten([[1, 2], []])
+----
+{1,2}
+
+query
+SELECT flatten([[], [1, 2]])
+----
+{1,2}
+
+# NULL
+query
+SELECT flatten(NULL)
+----
+NULL
+
+query
+SELECT flatten([NULL])
+----
+{}
+
+query
+SELECT flatten([[NULL]])
+----
+{NULL}
+
+query
+SELECT flatten([NULL, [1], [2, 3], NULL, [4, NULL], [NULL, NULL]])
+----
+{1,2,3,4,NULL,NULL,NULL}
+
+# multiple-layered nested list
+query
+SELECT flatten([[[1, 2], [3, 4]], [[5,6], [7, 8]]])
+----
+{{1,2},{3,4},{5,6},{7,8}}
+
+query
+SELECT flatten(flatten(flatten([[[[1], [2]], [[3], [4]]], [[[5], [6]], [[7], [8]]]])))
+----
+{1,2,3,4,5,6,7,8}
+
+query
+SELECT flatten([[[1, 2], [3, 4]], [], [[5, 6], [7, 8]]]);
+----
+{{1,2},{3,4},{5,6},{7,8}}
+
+query
+SELECT flatten([[[1, 2], [3, 4]], [[]], [[5, 6], [7, 8]]]);
+----
+{{1,2},{3,4},{},{5,6},{7,8}}
+
+query
+SELECT flatten([[[]], [[]]])
+----
+{{},{}}
+
+query
+SELECT flatten(flatten([[[]], [[]]]))
+----
+{}
+
+# flat vector
+statement ok
+CREATE TABLE nums AS SELECT range % 8 i, range j FROM range(16)
+
+statement ok
+CREATE TABLE lists AS SELECT i % 4 i, list(j ORDER BY rowid) j FROM nums GROUP BY i
+
+statement ok
+CREATE TABLE nested_lists AS SELECT i, list_sort(list(j ORDER BY rowid)) j FROM lists GROUP BY i ORDER BY i
+
+query rowsort
+FROM nested_lists
+----
+0	{{0,8},{4,12}}
+1	{{1,9},{5,13}}
+2	{{2,10},{6,14}}
+3	{{3,11},{7,15}}
+
+query rowsort
+SELECT i, flatten(j) FROM nested_lists
+----
+0	{0,8,4,12}
+1	{1,9,5,13}
+2	{2,10,6,14}
+3	{3,11,7,15}
+
+query rowsort
+SELECT i, flatten(j) FROM nested_lists WHERE i % 2 != 0
+----
+1	{1,9,5,13}
+3	{3,11,7,15}
+
+query rowsort
+SELECT i, flatten([[1, 2], [3, 4]]) FROM nested_lists
+----
+0	{1,2,3,4}
+1	{1,2,3,4}
+2	{1,2,3,4}
+3	{1,2,3,4}
+
+# Issue #6856 - flatten() segfaults when called on bad input
+statement error No function matches the given name and argument types
+select flatten(42);
+
+statement error No function matches the given name and argument types
+select flatten([1, 2]);
+
+query
+select flatten(NULL);
+----
+NULL
+
+query rowsort
+with v_data (col, list) as ( select * FROM (VALUES ('a', [1,2,3]), ('b', [4,5]), ('a', [2,6])) ),
+        v_list_of_lists ( col, list, list_of_lists ) as ( select v.*, array_agg(v.list) over (partition by v.col order by v.list) from v_data v )
+select v.*, flatten(v.list_of_lists) from v_list_of_lists v;
+----
+a	{1,2,3}	{{1,2,3}}	{1,2,3}
+a	{2,6}	{{1,2,3},{2,6}}	{1,2,3,2,6}
+b	{4,5}	{{4,5}}	{4,5}
+
+# Output validity follows the outer list, not its inner lists.
+statement ok
+CREATE DATABASE flatten_db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+CREATE TABLE flatten_db.inputs AS
+SELECT CASE
+           WHEN i < 2048 THEN NULL::INTEGER[][]
+           WHEN i < 4096 THEN [NULL::INTEGER[]]
+           ELSE [[i::INTEGER]]
+       END AS nested
+FROM range(6144) tbl(i)
+
+query
+SELECT count(*) FROM flatten_db.inputs WHERE flatten(nested) IS NOT NULL;
+----
+4096
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE
+SELECT sum(array_length(flatten(nested)))
+FROM flatten_db.inputs
+WHERE flatten(nested) IS NOT NULL;
+----
+analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 3.*
+
+query
+SELECT sum(len(flatten(ll))), max(flatten(ll)), count(flatten(ll))
+FROM (SELECT [range(i % 3), NULL, range(i % 4)] AS ll FROM range(3000) t(i))
+----
+7500	{0,1,2}	3000
+
+query
+SELECT flatten([l, l]) FROM (SELECT i, range(i % 4) AS l FROM range(5) t(i)) ORDER BY i
+----
+{}
+{0,0}
+{0,1,0,1}
+{0,1,2,0,1,2}
+{}
+
+query
+SELECT sum(len(flatten([l, l]))) FROM (SELECT range(i % 5) AS l FROM range(3000) t(i))
+----
+12000

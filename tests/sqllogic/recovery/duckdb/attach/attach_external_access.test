@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Test ATTACH with enable external access set to false
+
+statement ok
+SET enable_external_access=false
+
+# we can attach in-memory databases
+statement ok
+CREATE DATABASE db1;
+
+statement error
+CREATE DATABASE db2;

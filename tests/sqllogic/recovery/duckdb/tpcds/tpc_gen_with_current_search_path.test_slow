@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: Test that TPCH and TPCDS generation respects the current search path.
+
+# Both in the same catalog + schema: expect conflict.
+
+statement ok
+CALL dbgen(sf = 0.000001);
+
+statement error already exists
+CALL dsdgen(sf = 0.000001);
+
+# Same catalog but different schemas: success.
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+USE s1;
+
+statement ok
+CALL dbgen(sf = 0.000001);
+
+statement ok
+CREATE SCHEMA s2;
+
+statement ok
+USE s2;
+
+statement ok
+CALL dsdgen(sf = 0.000001);
+
+# Different catalogs but same schema: success.
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+USE db1;
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+USE s1;
+
+statement ok
+CALL dsdgen(sf = 0.000001);

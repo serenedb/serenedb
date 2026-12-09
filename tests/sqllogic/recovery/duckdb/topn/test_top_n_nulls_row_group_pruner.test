@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: Test row group pruning with NULLS LAST and offset across mixed row groups
+
+statement ok
+CREATE TABLE integers AS
+SELECT NULL::BIGINT AS i FROM range(122881)
+UNION ALL
+SELECT range::BIGINT AS i FROM range(122880)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT i FROM integers ORDER BY i NULLS LAST LIMIT 1 OFFSET 122880;
+----
+NULL

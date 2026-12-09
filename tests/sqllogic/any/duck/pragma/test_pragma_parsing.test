@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: Test PRAGMA parsing
+
+# Almost pragma but not quite
+# Result depends on either PostgreSQL parser or PEG Parser used. 
+statement error
+PRAG
+----
+<REGEX>:(.*Parser Error.*syntax error at or near "PRAG".*|.*Catalog Error: Table with name PRAG does not exist!.*)
+
+
+# Pragma without a keyword
+statement error
+PRAGMA 
+----
+Parser Error: syntax error at or near "PRAGMA"
+
+LINE 1: PRAGMA 
+        ^^^^^^
+
+
+# Unknown pragma error
+statement error
+PRAGMA random_unknown_pragma
+
+# Call pragma in wrong way
+statement error
+PRAGMA table_info = 3
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+# Now it should work
+statement ok
+PRAGMA table_info('integers');
+
+# Parsing also works with extra spaces
+statement ok
+  PRAGMA    table_info  ('integers');

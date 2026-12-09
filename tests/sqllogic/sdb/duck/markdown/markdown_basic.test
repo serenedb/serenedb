@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Basic Markdown extension functionality tests
+
+# Require statement will ensure this test is run with this extension loaded
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# Parsing many documents in ONE query exercises the parallel path.
+#
+# cmark-gfm's core-extension registration allocates node-flag bits from a global
+# counter and is not thread-safe. It was called on every parse, unguarded, from
+# three sites -- so a query DuckDB parallelised across rows raced and failed
+# with "flag initialization error in cmark_register_node_flag". Measured at 4
+# failures in 12 runs of a nine-row query, which is why every single-document
+# test passed for the life of the extension.
+#
+# WHAT THIS ASSERTION CAN AND CANNOT DO: it exercises the path, it does not
+# deterministically catch the race -- a scheduling-dependent failure that
+# reproduced a third of the time will pass here most runs even unfixed. The
+# fix's real verification was 40 consecutive runs of the reproducer plus 400
+# documents in one query, ten times, both clean. This is a guard against the
+# path disappearing from coverage, not proof the race is gone.
+# =============================================================================
+query
+SELECT count(*) FROM (SELECT parse_markdown_to_md_blocks('# H' || i) AS b FROM range(200) t(i)), unnest(b);
+----
+200
+
+query
+SELECT count(*) > 0 FROM (SELECT parse_markdown_to_md_blocks('# H' || i || E'\n\ntext **b**\n') AS b FROM range(100) t(i)), unnest(b);
+----
+t

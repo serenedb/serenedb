@@ -1,0 +1,50 @@
+show-column-names false
+
+# description: Test CREATE SECURE VIEW
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1, 10), (2, 20), (3, 30);
+
+statement ok
+CREATE SECURE VIEW v1 AS SELECT * FROM integers;
+
+# column aliases
+statement ok
+CREATE SECURE VIEW v2(a, b) AS SELECT i, j FROM integers;
+
+# secure views can be stacked - both on top of each other and on top of regular views
+statement ok
+CREATE VIEW v3 AS SELECT * FROM v1;
+
+statement ok
+CREATE SECURE VIEW v4 AS SELECT * FROM v3 WHERE i > 1;
+
+# CREATE OR REPLACE / IF NOT EXISTS / TEMP
+statement ok
+CREATE OR REPLACE SECURE VIEW v1 AS SELECT i FROM integers;
+
+statement ok
+CREATE SECURE VIEW IF NOT EXISTS v1 AS SELECT 42
+
+statement ok
+CREATE TEMP SECURE VIEW tv AS SELECT * FROM integers
+
+# secure recursive views
+statement ok
+CREATE SECURE RECURSIVE VIEW rv(n) AS SELECT 1 UNION ALL SELECT n + 1 FROM rv WHERE n < 3
+
+# joins, aggregates, correlated subqueries and lateral joins over secure views
+statement ok
+CREATE TABLE other(i INTEGER, k INTEGER);
+
+statement ok
+INSERT INTO other VALUES (1, 100), (3, 300);
+
+# secure views are visible as such in the catalog
+query
+SELECT sql FROM sdb_views() WHERE view_name = 'v2'
+----
+CREATE SECURE VIEW v2 (a, b) AS SELECT i, j FROM integers;

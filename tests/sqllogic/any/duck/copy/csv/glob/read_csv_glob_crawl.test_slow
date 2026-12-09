@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test glob **
+
+# tests without previous directories
+query
+select count(*) > 0 from glob('**');
+----
+t
+
+query
+select count(*) from glob('**/samename/*');
+----
+0

@@ -1,0 +1,25 @@
+show-column-names false
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CALL dbgen(sf=0.01);
+
+query rowsort top5_result
+SELECT * FROM lineitem ORDER BY l_orderkey DESC LIMIT 5;
+----
+
+# Rewritten using rowid pushdown
+query rowsort top5_result
+SELECT * FROM lineitem WHERE rowid IN (SELECT rowid FROM lineitem ORDER BY l_orderkey DESC LIMIT 5);
+----
+
+query rowsort filter_result
+SELECT * FROM lineitem WHERE l_orderkey % 20000 == 0;
+----
+
+# Rewritten using rowid pushdown
+query rowsort filter_result
+SELECT * FROM lineitem WHERE rowid IN (SELECT rowid FROM lineitem WHERE l_orderkey % 20000 == 0);
+----

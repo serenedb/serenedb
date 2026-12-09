@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Test struct case insensitivity
+
+statement ok
+CREATE TABLE tbl AS SELECT ({'HELLO': 3}) col;
+
+query
+SELECT col['HELLO'] FROM tbl
+----
+3
+
+query
+SELECT col['hello'] FROM tbl
+----
+3
+
+query
+SELECT col.hello FROM tbl
+----
+3
+
+query
+SELECT "COL"."HELLO" FROM tbl
+----
+3
+
+statement error
+SELECT ({'hello': 3, 'hello': 4}) col;
+
+statement error
+SELECT ({'HELLO': 3, 'HELLO': 4}) col;
+
+statement error
+SELECT ({'HELLO': 3, 'hello': 4}) col;
+
+statement error
+SELECT col['HELL'] FROM tbl

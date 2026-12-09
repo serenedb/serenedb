@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Store default values that rely on extension functions
+
+# load the DB from disk
+statement ok
+CREATE TABLE t1(v VARCHAR DEFAULT CURRENT_SCHEMA())
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO t1 VALUES (DEFAULT)
+
+query
+SELECT * FROM t1;
+----
+main

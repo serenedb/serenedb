@@ -1,0 +1,66 @@
+show-column-names false
+
+control substitution on
+
+# description: Concurrent inserts of the same primary keys never duplicate and replay
+
+# WAL-only, so reopening replays the primary-key index
+# widen the publish-to-durable window
+statement ok
+SET debug_wal_fsync_sleep_ms=2
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.t(id INTEGER PRIMARY KEY, who INTEGER)
+
+# 8 threads race to insert the same 200 keys; exactly one wins each
+concurrentloop threadid 0 8
+
+loop k 0 200
+
+statement maybe .*
+INSERT INTO db.t VALUES (${k}, ${threadid})
+
+endloop
+
+endloop
+
+# every key exactly once
+query
+SELECT COUNT(*), COUNT(DISTINCT id), MAX(id) FROM db.t
+----
+200	200	199
+
+query
+SELECT COUNT(*) FROM db.t WHERE id < 0 OR id >= 200
+----
+0
+
+# the primary key is still enforced
+statement error
+INSERT INTO db.t VALUES (0, 99)
+----
+<REGEX>:.*violates primary key.*
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(DISTINCT id) FROM db.t
+----
+200	200
+
+# still enforced after replay
+statement error
+INSERT INTO db.t VALUES (100, 99)
+----
+<REGEX>:.*violates primary key.*

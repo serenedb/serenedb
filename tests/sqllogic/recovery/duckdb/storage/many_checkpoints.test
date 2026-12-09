@@ -1,0 +1,78 @@
+show-column-names false
+
+control substitution on
+
+# description: Test many checkpoints
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER PRIMARY KEY, b INTEGER, c VARCHAR);
+
+statement ok
+CHECKPOINT
+
+statement ok
+DROP TABLE test;
+
+statement ok
+CHECKPOINT
+
+statement ok
+CREATE TABLE test (a INTEGER PRIMARY KEY, b INTEGER, c VARCHAR);
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM test
+----
+0
+
+statement ok
+INSERT INTO test VALUES (11, 22, 'hello'), (13, 22, 'world'), (12, 21, 'test'), (10, NULL, NULL);
+
+query
+SELECT COUNT(*) FROM test
+----
+4
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM test
+----
+4
+
+statement error
+INSERT INTO test VALUES (11, 22, 'hello');
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM test
+----
+4
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM test
+----
+4
+
+query
+SELECT * FROM test ORDER BY 1, 2, 3
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world

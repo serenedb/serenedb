@@ -1,0 +1,62 @@
+show-column-names false
+
+control substitution on
+
+# description: BIT tests
+
+statement ok
+CREATE TABLE bits (b bit);
+
+# test creating a bitstring of determined size
+
+foreach cast VARCHAR BIT
+
+query
+SELECT bitstring('0101011'::${cast}, 15);
+----
+000000000101011
+
+query
+SELECT bitstring('1'::${cast}, 6);
+----
+000001
+
+query
+SELECT bitstring('1'::${cast}, 1);
+----
+1
+
+query
+SELECT bitstring('0101011'::${cast}, 203);
+----
+00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000101011
+
+query
+SELECT bitstring('111100001111000010101010'::${cast}, 36);
+----
+000000000000111100001111000010101010
+
+statement error
+SELECT bitstring('0101011'::${cast}, 3);
+----
+<REGEX>:.*Length must be equal or larger than input string.*
+
+
+# cast
+endloop
+
+query
+SELECT bitstring('', 0), bitstring('', 3);
+----
+(empty)	000
+
+statement error
+SELECT bitstring('5', 10);
+----
+<REGEX>:.*Invalid character encountered.*
+
+
+statement error
+SELECT bitstring('0101011');
+----
+<REGEX>:.*No function matches.*

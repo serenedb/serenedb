@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: Test casting from and to BitString
+
+statement ok
+CREATE TABLE bits (b bit);
+
+statement ok
+INSERT INTO bits VALUES('00001111');
+
+#             casting from BLOB type
+# ---------------------------------------------------
+query
+SELECT 'AAAA'::BLOB::BIT;
+----
+01000001010000010100000101000001
+
+query
+SELECT ''::BLOB::BIT, ''::BIT::BLOB;
+----
+(empty)	(empty)

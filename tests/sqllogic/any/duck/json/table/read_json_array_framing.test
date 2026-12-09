@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+# description: records of JSON arrays and unstructured files are framed past strings that hold brackets, quotes and backslash runs, wherever they fall in a 64-byte block
+
+statement ok
+CREATE TABLE framing AS SELECT i, repeat(chr(92), i % 7) || '"' || repeat('}', i % 3) || '{[' || repeat('x', i % 64) || ']' || repeat(chr(92), i % 5) AS s, {'a': [i, i % 3], 'b': {'c': repeat('[', i % 4)}} AS n FROM range(3000) t(i);
+
+statement ok
+COPY (FROM framing ORDER BY i) TO '${__TEST_DIR__}/framing_lines.json' (FORMAT json, ARRAY true);
+
+statement ok
+COPY (SELECT '[' || string_agg(to_json(framing)::VARCHAR, ',' ORDER BY i) || ']' FROM framing) TO '${__TEST_DIR__}/framing_one_line.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement ok
+COPY (SELECT string_agg(to_json(framing)::VARCHAR, ' ' ORDER BY i) FROM framing) TO '${__TEST_DIR__}/framing_values.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+foreach file,format framing_lines,array framing_one_line,array framing_values,unstructured
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/${file}.json', format = '${format}', columns = {i: 'BIGINT', s: 'VARCHAR', n: 'STRUCT(a BIGINT[], b STRUCT(c VARCHAR))'});
+----
+3000
+
+query
+SELECT count(*) FROM (
+	(FROM read_json('${__TEST_DIR__}/${file}.json', format = '${format}', columns = {i: 'BIGINT', s: 'VARCHAR', n: 'STRUCT(a BIGINT[], b STRUCT(c VARCHAR))'}) EXCEPT ALL FROM framing)
+	UNION ALL
+	(FROM framing EXCEPT ALL FROM read_json('${__TEST_DIR__}/${file}.json', format = '${format}', columns = {i: 'BIGINT', s: 'VARCHAR', n: 'STRUCT(a BIGINT[], b STRUCT(c VARCHAR))'}))
+);
+----
+0
+
+endloop

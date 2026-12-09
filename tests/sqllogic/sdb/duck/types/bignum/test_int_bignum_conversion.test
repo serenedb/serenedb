@@ -1,0 +1,134 @@
+show-column-names false
+
+control substitution on
+
+# description: Test basics of bignum type
+
+foreach int_type tinyint utinyint smallint usmallint integer uinteger bigint ubigint hugeint uhugeint double float
+
+query
+select distinct i::${int_type}::bignum = i::bignum from range(0, 100) t(i);
+----
+t
+
+endloop
+
+foreach int_type tinyint smallint integer bigint double float hugeint
+
+query
+select distinct i::${int_type}::bignum = i::bignum from range(-100, 0) t(i);
+----
+t
+
+endloop
+
+query
+select (-1)::bignum
+----
+-1
+
+query
+select 0::bignum
+----
+0
+
+query
+select 1::bignum
+----
+1
+
+statement ok
+CREATE TABLE integers(a bignum);
+
+statement ok
+insert into integers values (0), (1), (-1);
+
+query rowsort
+SELECT * FROM integers;
+----
+0
+1
+-1
+
+query rowsort
+select * from integers where a >= 0::BIGNUM
+----
+0
+1
+
+query
+select * from integers where a < 0::BIGNUM
+----
+-1
+
+statement ok
+insert into integers values (300), (-300), (-10);
+
+query
+select (300)::BIGNUM
+----
+300
+
+query
+select (-300)::BIGNUM
+----
+-300
+
+query rowsort
+SELECT * FROM integers;
+----
+0
+1
+-1
+300
+-300
+-10
+
+query rowsort
+select * from integers where a >= 0::BIGNUM
+----
+0
+1
+300
+
+query rowsort
+select * from integers where a < 0::BIGNUM
+----
+-1
+-300
+-10
+
+query rowsort
+select * from integers where a >= (-10)::BIGNUM
+----
+0
+1
+-1
+300
+-10
+
+query
+select * from integers where a = 1::BIGNUM
+----
+1
+
+query
+select count(*) from integers where a = 0::BIGNUM
+----
+1
+
+query
+select count(*) from integers where a < 0::BIGNUM
+----
+3
+
+# Check Border values
+query
+select 2147483647::bignum
+----
+2147483647
+
+query
+select (-2147483647)::bignum
+----
+-2147483647

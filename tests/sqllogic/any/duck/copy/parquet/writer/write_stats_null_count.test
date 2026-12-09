@@ -1,0 +1,55 @@
+show-column-names false
+
+control substitution on
+
+# description: Write null_count stats to Parquet files
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# null count
+statement ok
+COPY (SELECT 42 i) TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+query
+SELECT stats_null_count FROM parquet_metadata('${__TEST_DIR__}/stats.parquet')
+----
+0
+
+statement ok
+COPY (SELECT NULL i) TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT * FROM VALUES (42), (NULL) tbl(i)) TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+# list null count
+statement ok
+COPY (SELECT [42, NULL, 43] i) TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+query
+SELECT stats_null_count FROM parquet_metadata('${__TEST_DIR__}/stats.parquet')
+----
+1
+
+statement ok
+COPY (SELECT {'a': NULL, 'b': 42} i) TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+query rowsort
+SELECT stats_null_count FROM parquet_metadata('${__TEST_DIR__}/stats.parquet')
+----
+0
+1
+
+# struct null count is propagated to the children
+# i.e. if a struct itself is null, this counts as NULL for the children
+statement ok
+CREATE TABLE structs AS SELECT {'a': NULL, 'b': 'hello'} i UNION ALL SELECT NULL UNION ALL SELECT {'a': 84, 'b': 'world'};
+
+statement ok
+COPY structs TO '${__TEST_DIR__}/stats.parquet' (FORMAT PARQUET);
+
+query rowsort
+SELECT stats_null_count FROM parquet_metadata('${__TEST_DIR__}/stats.parquet')
+----
+1
+2

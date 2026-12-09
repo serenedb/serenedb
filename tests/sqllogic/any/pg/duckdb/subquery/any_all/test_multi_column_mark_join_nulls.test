@@ -1,0 +1,87 @@
+# description: NULL handling in uncorrelated multi-column MARK joins
+
+# A non-matching NULL row only makes the result unknown when no column is decisively unequal.
+query rowsort
+SELECT a, b,
+       row(a, b) IN (SELECT * FROM (VALUES (2, 6), (3, 7), (3, NULL::INT), (4, 8)) rhs(x, y)),
+       row(a, b) NOT IN (SELECT * FROM (VALUES (2, 6), (3, 7), (3, NULL::INT), (4, 8)) rhs(x, y))
+FROM (VALUES (1, 5), (2, 6), (3, 9), (9, 8), (3, NULL::INT),
+             (NULL::INT, 8), (NULL::INT, NULL::INT)) lhs(a, b)
+----
+a	b	?column?	?column?
+1	5	f	t
+2	6	t	f
+3	9	NULL	NULL
+3	NULL	NULL	NULL
+9	8	f	t
+NULL	8	NULL	NULL
+NULL	NULL	NULL	NULL
+
+# Cover NULLs in every build column and a build row containing only NULLs.
+query rowsort
+SELECT a, b,
+       row(a, b) IN (SELECT * FROM (VALUES (2, 6), (NULL::INT, 7), (4, NULL::INT),
+                                           (NULL::INT, NULL::INT)) rhs(x, y)),
+       row(a, b) NOT IN (SELECT * FROM (VALUES (2, 6), (NULL::INT, 7), (4, NULL::INT),
+                                               (NULL::INT, NULL::INT)) rhs(x, y))
+FROM (VALUES (1, 5), (2, 6), (3, 7), (4, 8)) lhs(a, b)
+----
+a	b	?column?	?column?
+1	5	NULL	NULL
+2	6	t	f
+3	7	NULL	NULL
+4	8	NULL	NULL
+
+# Probe NULLs can still produce a decisive result when every build row differs in another column.
+query
+SELECT row(NULL::INT, 8) IN (SELECT * FROM (VALUES (2, 6), (3, 7)) rhs(x, y)),
+       row(NULL::INT, 8) NOT IN (SELECT * FROM (VALUES (2, 6), (3, 7)) rhs(x, y))
+----
+?column?	?column?
+f	t
+
+# Exercise more than two equality conditions.
+query rowsort
+SELECT k,
+       row(a, b, c, d, e, f) IN (
+           SELECT * FROM (VALUES (1, 1, 1, 1, 1, 1),
+                                 (0, NULL::INT, NULL::INT, 0, NULL::INT, 0)) rhs(a, b, c, d, e, f)),
+       row(a, b, c, d, e, f) NOT IN (
+           SELECT * FROM (VALUES (1, 1, 1, 1, 1, 1),
+                                 (0, NULL::INT, NULL::INT, 0, NULL::INT, 0)) rhs(a, b, c, d, e, f))
+FROM (VALUES ('k1', 1, 1, 1, 1, 1, 1),
+             ('k2', 0, 0, 0, 0, 0, 0),
+             ('k4', 1, 0, 0, 0, 0, 0),
+             ('k8', 0, 1, 1, 0, 1, 0)) lhs(k, a, b, c, d, e, f)
+----
+k	?column?	?column?
+k1	t	f
+k2	NULL	NULL
+k4	f	t
+k8	NULL	NULL
+
+# Empty and all-NULL build sides take different three-valued-logic paths.
+query
+SELECT row(1, 2) IN (SELECT * FROM (VALUES (1, 2)) rhs(x, y) WHERE false),
+       row(1, 2) NOT IN (SELECT * FROM (VALUES (1, 2)) rhs(x, y) WHERE false)
+----
+?column?	?column?
+f	t
+
+query
+SELECT row(1, 2) IN (SELECT * FROM (VALUES (NULL::INT, NULL::INT)) rhs(x, y)),
+       row(1, 2) NOT IN (SELECT * FROM (VALUES (NULL::INT, NULL::INT)) rhs(x, y))
+----
+?column?	?column?
+NULL	NULL
+
+# A single tuple-valued condition is still a correlated multi-column comparison.
+statement error
+SELECT row(a, b) = ANY (
+	SELECT s
+	FROM (VALUES (1, row(1, NULL::INT))) rhs(k, s)
+	WHERE k = lhs.a
+)
+FROM (VALUES (1, 1)) lhs(a, b)
+----
+db error: ERROR: subquery has too few columns

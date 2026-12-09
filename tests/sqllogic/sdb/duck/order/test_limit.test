@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: Test LIMIT keyword
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (12, 21), (13, 22)
+
+# LIMIT is redundant when the maximum cardinality is smaller than the limit
+query rowsort
+SELECT * FROM range(10) LIMIT 20
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM range(10) LIMIT 20
+----
+physical_plan	<!REGEX>:.*STREAMING_LIMIT.*

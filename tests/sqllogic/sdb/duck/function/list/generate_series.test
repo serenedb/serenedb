@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test generate_series/range function
+
+# Check that explain cardinalities are correct
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN FROM range(0);
+----
+physical_plan	<REGEX>:.*~0 rows.*
+
+query
+EXPLAIN FROM range(-1);
+----
+physical_plan	<REGEX>:.*~0 rows.*
+
+query
+EXPLAIN FROM range(-5, -20, -1);
+----
+physical_plan	<REGEX>:.*~15 rows.*
+
+query
+EXPLAIN FROM range(1, 4, 2);
+----
+physical_plan	<REGEX>:.*~2 rows.*
+
+query
+EXPLAIN FROM range(1, 5, 2);
+----
+physical_plan	<REGEX>:.*~2 rows.*
+
+query
+EXPLAIN FROM generate_series(0);
+----
+physical_plan	<REGEX>:.*~1 row.*
+
+query
+EXPLAIN FROM generate_series(1);
+----
+physical_plan	<REGEX>:.*~2 rows.*
+
+query
+EXPLAIN FROM generate_series(1, 4, 2);
+----
+physical_plan	<REGEX>:.*~2 rows.*
+
+query
+EXPLAIN FROM generate_series(1, 5, 2);
+----
+physical_plan	<REGEX>:.*~3 rows.*

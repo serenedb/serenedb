@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: A reverted DROP TABLE must not leave row-group blocks marked, so a retried DROP TABLE does not hit a double-mark assertion.
+
+statement ok
+CREATE TABLE t1 (id INTEGER)
+
+statement ok
+INSERT INTO t1 SELECT i FROM range(10) tbl(i)
+
+statement ok
+CREATE TABLE t2 (id INTEGER)
+
+statement ok
+INSERT INTO t2 SELECT i FROM range(10) tbl(i)
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+DROP TABLE t1
+
+connection con1
+statement ok
+DELETE FROM t2 WHERE id < 5
+
+statement ok
+DROP TABLE t2
+
+connection con1
+statement error another transaction has dropped this table
+COMMIT
+
+statement ok
+DROP TABLE t1

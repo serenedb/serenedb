@@ -1,0 +1,97 @@
+show-column-names false
+
+# description: backslash escapes survive a round trip; the document keeps its meaning
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# cmark DECODES escapes -- `\#` reaches the reader as a text node holding `#` --
+# so a writer emitting text verbatim lost the escape and the document CHANGED
+# MEANING on the next parse. Not formatting loss; semantic corruption:
+#
+#   \# not a heading   pass 1: paragraph      pass 2: HEADING
+#   a \*x\* b          pass 1: 0 italics      pass 2: 1 italic
+#
+# The escape cannot be restored in a block's `content`, because after absorption
+# that field holds RENDERED MARKDOWN -- the writer assembles child output into it,
+# so escaping there would destroy the writer's own markup. So the READER chooses:
+# a run carrying a special goes to an inline child, where the writer escapes it.
+
+# STRUCTURE is preserved, which is the property that was broken
+query
+SELECT
+  (SELECT string_agg(e.element_type, ',' ORDER BY e.element_order)
+   FROM (SELECT unnest(parse_markdown_to_md_blocks(e'\\# not a heading\n')) AS e) WHERE e.kind = 'block'),
+  (SELECT string_agg(e.element_type, ',' ORDER BY e.element_order)
+   FROM (SELECT unnest(parse_markdown_to_md_blocks(
+           md_blocks_to_md(parse_markdown_to_md_blocks(e'\\# not a heading\n')))) AS e) WHERE e.kind = 'block');
+----
+paragraph	paragraph
+
+# An escaped emphasis marker does not become emphasis
+query
+SELECT
+  (SELECT count(*) FROM (SELECT unnest(parse_markdown_to_md_blocks(e'a \\*x\\* b\n')) AS e) WHERE e.element_type = 'italic'),
+  (SELECT count(*) FROM (SELECT unnest(parse_markdown_to_md_blocks(
+     md_blocks_to_md(parse_markdown_to_md_blocks(e'a \\*x\\* b\n')))) AS e) WHERE e.element_type = 'italic');
+----
+0	0
+
+# Escapes survive in every position they can appear
+query rowsort
+SELECT c, md_blocks_to_md(parse_markdown_to_md_blocks(md)) = expected
+FROM (VALUES
+  ('hash',        e'\\# not a heading\n',   E'\\# not a heading\n\n'),
+  ('gt',          e'\\> not a quote\n',     E'\\> not a quote\n\n'),
+  ('emphasis',    e'a \\*x\\* b\n',          E'a \\*x\\* b\n\n'),
+  ('code span',   e'a \\`x\\` b\n',          E'a \\`x\\` b\n\n'),
+  ('brackets',    e'a \\[x\\](y) b\n',       E'a \\[x\\](y) b\n\n'),
+  ('inside bold', e'**a \\*x\\* b**\n',      E'**a \\*x\\* b**\n\n'),
+  ('in heading',  e'# a \\*x\\* b\n',        E'# a \\*x\\* b\n\n')
+) v(c, md, expected);
+----
+hash	t
+gt	t
+emphasis	t
+code span	t
+brackets	t
+inside bold	t
+in heading	t
+
+# REAL markup is untouched -- the escaper must not eat the document's own syntax
+query rowsort
+SELECT c, md_blocks_to_md(parse_markdown_to_md_blocks(md)) = expected
+FROM (VALUES
+  ('italic',      e'a *x* b\n',        E'a *x* b\n\n'),
+  ('bold',        e'a **x** b\n',      E'a **x** b\n\n'),
+  ('code',        e'a `x` b\n',        E'a `x` b\n\n'),
+  ('link',        e'a [x](y) b\n',     E'a [x](y) b\n\n'),
+  ('heading',     e'# real heading\n', E'# real heading\n\n'),
+  ('quote',       e'> real quote\n',   E'> real quote\n\n'),
+  ('inline html', e'a <span>b</span> c\n', E'a <span>b</span> c\n\n')
+) v(c, md, expected);
+----
+italic	t
+bold	t
+code	t
+link	t
+heading	t
+quote	t
+inline html	t
+
+# Intraword underscores do not open emphasis in CommonMark, so an identifier
+# keeps its bytes rather than growing backslashes
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'a snake_case_id b\n')) = E'a snake_case_id b\n\n';
+----
+t
+
+# Everything above is STABLE, not merely correct once
+query
+SELECT bool_and(md_blocks_to_md(parse_markdown_to_md_blocks(md_blocks_to_md(parse_markdown_to_md_blocks(md))))
+              = md_blocks_to_md(parse_markdown_to_md_blocks(md)))
+FROM (VALUES (e'\\# h\n'), (e'a \\*x\\* b\n'), (e'**a \\*x\\* b**\n'), (e'a *x* b\n'),
+             (e'# real\n'), (e'a snake_case_id b\n'), (e'a <span>b</span> c\n')) v(md);
+----
+t

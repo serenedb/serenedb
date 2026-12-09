@@ -1,0 +1,101 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet writer ROW_GROUP_SIZE_BYTES tests
+
+# different vector sizes result in different numbers of rows
+statement ok
+SET preserve_insertion_order=false
+
+statement error
+copy (select 42) to '${__TEST_DIR__}/tbl.parquet' (ROW_GROUP_SIZE_BYTES)
+
+# we can use human-readable memory limits
+statement ok
+copy (
+    select range c0,
+           range c1,
+           range c2,
+           range c3,
+           range c4,
+           range c5,
+           range c6,
+           range c7,
+    from range_st(50000)
+) to '${__TEST_DIR__}/tbl.parquet' (ROW_GROUP_SIZE_BYTES '1mb')
+
+query
+select max(row_group_num_rows) from parquet_metadata('${__TEST_DIR__}/tbl.parquet')
+----
+16384
+
+# also test that we set this thing
+query
+select min(row_group_bytes) != 0 from parquet_metadata('${__TEST_DIR__}/tbl.parquet')
+----
+1
+
+# and also just integer values
+# we set the memory limit to be half as big, and we get a max row group size of half what we had before
+statement ok
+copy (
+    select range c0,
+           range c1,
+           range c2,
+           range c3,
+           range c4,
+           range c5,
+           range c6,
+           range c7,
+    from range_st(50000)
+) to '${__TEST_DIR__}/tbl.parquet' (ROW_GROUP_SIZE_BYTES 500000)
+
+query
+select max(row_group_num_rows) from parquet_metadata('${__TEST_DIR__}/tbl.parquet')
+----
+8192
+
+# either limit is checked, so we should get row groups of 10240 even though we set a 1GB limit
+statement ok
+copy (
+    select range c0,
+           range c1,
+           range c2,
+           range c3,
+           range c4,
+           range c5,
+           range c6,
+           range c7,
+    from range_st(50000)
+) to '${__TEST_DIR__}/tbl.parquet' (ROW_GROUP_SIZE 10000, ROW_GROUP_SIZE_BYTES '1GB')
+
+query
+select max(row_group_num_rows) from parquet_metadata('${__TEST_DIR__}/tbl.parquet')
+----
+10240
+
+# these strings take around 16 + 50 = 66 bytes per string, so the limit of 200000 is crossed
+# part-way through the second chunk, and that is where the row group ends
+statement ok
+copy (
+    select range || repeat('0', 50) c0
+    from range_st(50000)
+) to '${__TEST_DIR__}/tbl.parquet' (ROW_GROUP_SIZE_BYTES 200000)
+
+query
+select max(row_group_num_rows) between 2600 and 4096 from parquet_metadata('${__TEST_DIR__}/tbl.parquet')
+----
+t
+
+# if we set it to 650000 we should get 10240 row groups
+statement ok
+copy (
+    select range || repeat('0', 50) c0
+    from range_st(50000)
+) to '${__TEST_DIR__}/tbl.parquet' (ROW_GROUP_SIZE_BYTES 650000)
+
+query
+select max(row_group_num_rows) from parquet_metadata('${__TEST_DIR__}/tbl.parquet')
+----
+10240

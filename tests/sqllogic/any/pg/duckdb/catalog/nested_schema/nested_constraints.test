@@ -1,0 +1,10 @@
+# description: Test constraints (PRIMARY KEY / UNIQUE / FOREIGN KEY) on tables in nested schemas
+
+statement ok
+CREATE SCHEMA s1;
+
+# the referenced table cannot be dropped while the foreign key exists
+statement error
+DROP TABLE s1.s2.pk;
+----
+db error: ERROR: cross-database references are not implemented: "s1.s2.pk"

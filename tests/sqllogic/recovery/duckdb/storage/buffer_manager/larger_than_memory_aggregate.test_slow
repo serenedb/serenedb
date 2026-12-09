@@ -1,0 +1,54 @@
+show-column-names false
+
+control substitution on
+
+# description: Test scanning a table and computing an aggregate over a table that exceeds buffer manager size
+
+# load the DB from disk
+statement ok
+SET memory_limit='10000000b'
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22), (12, 21), (NULL, NULL)
+
+# insert until 16777216 rows
+loop i 0 22
+
+statement ok
+INSERT INTO test SELECT * FROM test
+
+endloop
+
+query
+SELECT COUNT(*) FROM test
+----
+16777216
+
+query
+SELECT SUM(a) + SUM(b) FROM test
+----
+423624704
+
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET memory_limit='10000000b'
+
+query
+SELECT SUM(a) + SUM(b) FROM test
+----
+423624704
+
+endloop

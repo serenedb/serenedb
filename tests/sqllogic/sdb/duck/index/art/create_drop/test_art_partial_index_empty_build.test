@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: A partial index whose predicate no row satisfies builds and is published.
+
+statement ok
+CREATE TABLE t (a INTEGER);
+
+statement ok
+CREATE UNIQUE INDEX empty_table ON t (a) WHERE a > 5;
+
+statement ok
+INSERT INTO t VALUES (1), (2);
+
+statement ok
+CREATE UNIQUE INDEX below_range ON t (a) WHERE a > 5;
+
+statement ok
+CREATE INDEX constant_false ON t (a) WHERE false;
+
+statement ok
+CREATE INDEX constant_null ON t (a) WHERE NULL;
+
+query
+SELECT index_name FROM sdb_indexes() WHERE table_name = 't' ORDER BY index_name;
+----
+below_range
+constant_false
+constant_null
+empty_table
+
+statement error PRIMARY KEY or UNIQUE constraint violation
+INSERT INTO t VALUES (10), (10);

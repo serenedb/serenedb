@@ -1,0 +1,49 @@
+# description: Test table/view aliasing
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CREATE VIEW s1.v AS SELECT 42 c;
+
+statement ok
+CREATE TABLE s1.t AS SELECT 42 c
+
+query
+SELECT s1.v.c, v.c, c FROM s1.v
+----
+c	c	c
+42	42	42
+
+query
+SELECT s1.t.c, t.c, c FROM s1.t
+----
+c	c	c
+42	42	42
+
+# explicitly aliasing the table, even if it is to the same name, should make the schema reference no longer work
+statement error
+SELECT s1.t.c, t.c, c FROM s1.t AS t
+----
+<slt:ignore>RROR: invalid reference to FROM-clause entry for table "t"
+DETAIL: There is an entry for table "t", but it cannot be referenced<slt:ignore>
+
+
+statement error
+SELECT s1.x.c FROM s1.v AS x
+----
+<slt:ignore>RROR: invalid reference to FROM-clause entry for table "x"
+DETAIL: There is an entry for table "x", but it cannot be referenced<slt:ignore>
+
+
+statement error
+SELECT s1.v.c FROM s1.v AS x
+----
+<slt:ignore>RROR: invalid<slt:ignore>
+
+
+statement error
+SELECT s1.v.c FROM s1.v AS v
+----
+<slt:ignore>RROR: invalid reference to FROM-clause entry for table "v"
+DETAIL: There is an entry for table "v", but it cannot be referenced<slt:ignore>

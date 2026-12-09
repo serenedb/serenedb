@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: A DuckDB catalog keeps no tablespaces
+
+statement error CREATE TABLESPACE is not supported by a duckdb catalog
+CREATE TABLESPACE ts LOCATION '${__TEST_DIR__}/ts';
+
+statement error DROP TABLESPACE is not supported by a duckdb catalog
+DROP TABLESPACE ts;

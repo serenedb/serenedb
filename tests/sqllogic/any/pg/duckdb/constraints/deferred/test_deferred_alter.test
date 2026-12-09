@@ -1,0 +1,12 @@
+# description: Adding deferred constraints to tables with committed and local rows
+
+statement ok
+CREATE TABLE with_duplicates(i INTEGER);
+
+statement ok
+INSERT INTO with_duplicates VALUES (1), (1);
+
+statement error
+ALTER TABLE with_duplicates ADD UNIQUE(i) DEFERRED;
+----
+<slt:ignore>DEFERRED"<slt:ignore>

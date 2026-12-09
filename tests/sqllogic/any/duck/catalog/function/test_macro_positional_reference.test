@@ -1,0 +1,81 @@
+show-column-names false
+
+# description: Test positional references in macros
+
+statement ok
+CREATE MACRO subtract_args(x, y) AS x - y;
+
+# column names match the parameters in reverse order
+query
+SELECT subtract_args(#1, #2), #1 - #2
+FROM (VALUES (10, 3)) AS t(y, x);
+----
+7	7
+
+query
+SELECT subtract_args(#1, #2) FROM (VALUES (10, 3)) AS t(a, b);
+----
+7
+
+# named and positional arguments
+query
+SELECT subtract_args(x := #1, y := #2),
+       subtract_args(y := #1, x := #2),
+       subtract_args(#1, y := #2)
+FROM (VALUES (10, 3)) AS t(y, x);
+----
+7	-7	7
+
+query
+SELECT subtract_args(#1, #2) FROM (VALUES (NULL::INTEGER, 3)) AS t(y, x);
+----
+NULL
+
+statement ok
+CREATE MACRO add_count_below(x) AS x + (SELECT count(*) FROM range(3) r(v) WHERE v < x);
+
+query
+SELECT add_count_below(#1), add_count_below(x := #1 + 0) FROM range(3) t(i) ORDER BY 1;
+----
+0	0
+1	1
+2	2
+
+# default parameter
+statement ok
+CREATE MACRO join_args(x, y := 'default') AS coalesce(x, 'null') || ':' || y;
+
+query
+SELECT join_args(#1, #2) FROM (VALUES ('left', 'right')) AS t(y, x);
+----
+left:right
+
+query
+SELECT join_args(#1, #2) FROM (VALUES (NULL::VARCHAR, 'right')) AS t(y, x);
+----
+null:right
+
+query
+SELECT join_args(#1) FROM (VALUES ('left')) AS t(y);
+----
+left:default
+
+# issue #19516
+query
+SELECT pg_typeof(#1) FROM (SELECT 1);
+----
+integer
+
+# column aliases outside a function
+query
+SELECT a FROM (SELECT #1 FROM (VALUES (42)) AS t(a));
+----
+42
+
+query
+SELECT renamed FROM (SELECT #1 AS renamed FROM (VALUES (42)) AS t(a));
+----
+42
+
+statement error Positional reference 3 out of range
+SELECT subtract_args(#3, #1) FROM (VALUES (10, 3)) AS t(y, x);

@@ -1,0 +1,835 @@
+show-column-names false
+
+# description: Streaming window functions
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+statement ok
+create table integers (i int, j int)
+
+statement ok
+insert into integers values (2, 2), (2, 1), (1, 2), (1, NULL)
+
+# Unsupported aggregates
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN
+SELECT i, COUNT(*) OVER() FROM integers;
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT i, SUM(i) OVER() FROM integers;
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT j, COUNT(j) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT j, COUNT(*) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT j, SUM(j) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+# Test each of the streaming window functions
+# row_number() over() is rewritten by the window_rewriter optimizer to use a virtual column
+query
+explain select row_number() over (), i, j from integers
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+select row_number() over (), i, j from integers
+----
+1	2	2
+2	2	1
+3	1	2
+4	1	NULL
+
+# streaming window is still used when there are filters
+query
+explain select row_number() over (), i, j from integers where i>1
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+select row_number() over (), i, j from integers where i>1
+----
+1	2	2
+2	2	1
+
+query
+explain select rank() over (), i, j from integers
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+select rank() over (), i, j from integers
+----
+1	2	2
+1	2	1
+1	1	2
+1	1	NULL
+
+query
+explain select dense_rank() over (), i, j from integers
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+select dense_rank() over (), i, j from integers
+----
+1	2	2
+1	2	1
+1	1	2
+1	1	NULL
+
+query
+explain select percent_rank() over (), i, j from integers
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+select percent_rank() over (), i, j from integers
+----
+0.0	2	2
+0.0	2	1
+0.0	1	2
+0.0	1	NULL
+
+query
+EXPLAIN
+SELECT i, LAG(i, 1) OVER() AS i1
+FROM range(10) tbl(i);
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, LAG(i, 1) OVER() AS i1
+FROM range(10) tbl(i);
+----
+0	NULL
+1	0
+2	1
+3	2
+4	3
+5	4
+6	5
+7	6
+8	7
+9	8
+
+query
+EXPLAIN
+SELECT i, LAG(i, -1) OVER() AS i1
+FROM range(10) tbl(i);
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, LAG(i, -1) OVER() AS i1
+FROM range(10) tbl(i);
+----
+0	1
+1	2
+2	3
+3	4
+4	5
+5	6
+6	7
+7	8
+8	9
+9	NULL
+
+query
+EXPLAIN
+SELECT i, LEAD(i, -1) OVER() AS i1
+FROM range(10) tbl(i);
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, LEAD(i, -1) OVER() AS i1
+FROM range(10) tbl(i);
+----
+0	NULL
+1	0
+2	1
+3	2
+4	3
+5	4
+6	5
+7	6
+8	7
+9	8
+
+query
+EXPLAIN
+SELECT i, LEAD(i, 1) OVER() AS i1
+FROM range(10) tbl(i);
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, LEAD(i, 1) OVER() AS i1
+FROM range(10) tbl(i);
+----
+0	1
+1	2
+2	3
+3	4
+4	5
+5	6
+6	7
+7	8
+8	9
+9	NULL
+
+# Test running aggregates
+query
+EXPLAIN
+SELECT i, COUNT(*) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, COUNT(*) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+2	1
+2	2
+1	3
+1	4
+
+query
+EXPLAIN
+SELECT i, COUNT(*) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, COUNT(*) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+2	1
+2	2
+1	2
+1	2
+
+query
+EXPLAIN
+SELECT j, COUNT(j) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT j, COUNT(j) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+2	1
+1	2
+2	3
+NULL	3
+
+query
+EXPLAIN
+SELECT i, SUM(i) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT i, SUM(i) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, SUM(i) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+2	2
+2	4
+1	5
+1	6
+
+query
+EXPLAIN
+SELECT SUM(s) FROM (
+	SELECT SUM(i) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) s
+	FROM range(5000) tbl(i)
+);
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+SELECT SUM(s) FROM (
+	SELECT SUM(i) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) s
+	FROM range(5000) tbl(i)
+);
+----
+20833332500
+
+# Some combinations of compatible window functions
+query
+explain select i, j, first_value(i) over (), first_value(j) over () from integers
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT first_value(i) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+select i, j, first_value(i) over (), first_value(j) over () from integers
+----
+2	2	2	2
+2	1	2	2
+1	2	2	2
+1	NULL	2	2
+
+query rowsort
+select row_number() over (), first_value(i) over (), first_value(j) over () from integers
+----
+1	2	2
+2	2	2
+3	2	2
+4	2	2
+
+# FIRST_VALUE can only stream when the first row of the frame does not move
+query
+EXPLAIN
+SELECT first_value(i) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW)
+FROM range(4) t(i);
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i,
+	first_value(i) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW),
+	first_value(i) OVER (ROWS BETWEEN 1 PRECEDING AND CURRENT ROW),
+	first_value(i) OVER (ROWS BETWEEN 1 FOLLOWING AND 1 FOLLOWING),
+	first_value(i) OVER (ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
+FROM range(4) t(i);
+----
+0	0	0	1	0
+1	1	0	2	1
+2	2	1	3	2
+3	3	2	NULL	3
+
+# FIRST_VALUE can stream GROUPS and UNBOUNDED FOLLOWING frames fixed at the partition start
+query
+EXPLAIN
+SELECT first_value(i) OVER (GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT first_value(i) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, j,
+	first_value(i) OVER (GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
+	first_value(j) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+FROM integers;
+----
+2	2	2	2
+2	1	2	2
+1	2	2	2
+1	NULL	2	2
+
+# RANGE frames fixed at the partition start can also stream
+query
+EXPLAIN
+SELECT first_value(i) OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT first_value(i) OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i,
+	first_value(i) OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
+	first_value(i) OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+FROM integers;
+----
+2	2	2
+2	2	2
+1	2	2
+1	2	2
+
+# RANGE frames with a moving frame start or an ORDER BY cannot stream
+query
+EXPLAIN
+SELECT first_value(i) OVER (RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
+FROM integers;
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query
+EXPLAIN
+SELECT first_value(i) OVER (ORDER BY i RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM integers;
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, first_value(i) OVER (RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
+FROM integers;
+----
+2	2
+2	2
+1	2
+1	2
+
+query
+SELECT i, first_value(i) OVER (ORDER BY i RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM integers;
+----
+1	1
+1	1
+2	1
+2	1
+
+query rowsort
+select row_number() over (), row_number() over () from integers
+----
+1	1
+2	2
+3	3
+4	4
+
+# Ignore nulls is not supported for streaming windows except for running totals
+query
+explain select first_value(i IGNORE NULLS) over () from integers
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query
+explain select first_value(i IGNORE NULLS) over (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) 
+from integers
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+explain select last_value(i IGNORE NULLS) over () from integers
+----
+physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+
+query
+explain select last_value(i IGNORE NULLS) over (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) 
+from integers
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+#
+query
+explain select first_value(i) over (), last_value(i) over () from integers
+----
+physical_plan	<REGEX>:.* WINDOW .*STREAMING_WINDOW.*
+
+query
+explain select last_value(i) over (), first_value(i) over () from integers
+----
+physical_plan	<REGEX>:.* WINDOW .*STREAMING_WINDOW.*
+
+query
+explain select first_value(i) over (), last_value(i) over (order by j) from integers
+----
+physical_plan	<REGEX>:.* WINDOW .*STREAMING_WINDOW.*
+
+query
+explain select last_value(i) over (order by j), first_value(i) over () from integers
+----
+physical_plan	<REGEX>:.* WINDOW .*STREAMING_WINDOW.*
+
+#
+# Global state tests from #3275
+#
+
+# Original UNION ALL bug
+statement ok
+CREATE TABLE v1(id bigint);
+
+statement ok
+CREATE TABLE v2(id bigint);
+
+statement ok
+INSERT INTO v1 VALUES (11),  (12),  (13);
+
+statement ok
+INSERT INTO v2 VALUES (21),  (22);
+
+statement ok
+CREATE VIEW vertices_view AS
+  SELECT * FROM v1
+  UNION ALL
+  SELECT * FROM v2;
+
+# In a prepared statement that is executed multiple times
+statement ok
+PREPARE sw1 AS
+	SELECT i, row_number() OVER() AS row_no
+	FROM range(10, 20) tbl(i)
+	QUALIFY row_no <= ?::BIGINT
+;
+
+# Struct Slicing
+query rowsort
+from (values ({'key': 'A'}), ({'key': 'B'}), ({'key': 'C'}))
+select
+   list(column1) over (rows between unbounded preceding and current row) as result
+----
+{(A)}
+{(A),(B)}
+{(A),(B),(C)}
+
+# Reset argument test (fails in debug)
+statement ok
+CREATE TABLE issue17621(i INT, j INT, k INT);
+
+statement ok
+INSERT INTO issue17621 VALUES (1,1,1),
+	(1,4,1),
+	(1,2,1),
+	(1,4,1),
+	(1,4,1),
+	(1,1,2),
+	(1,4,2),
+	(1,2,2),
+	(1,4,2),
+	(1,1,3),
+	(1,4,3),
+	(1,2,3),
+	(1,4,3),
+	(1,1,4),
+	(1,4,4),
+	(1,2,4),
+	(1,4,4);
+
+# Reset the argument between chunks when the first non-NULL is in a later chunk
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, FIRST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, FIRST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+2051	0
+
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+2051	0
+
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i = 2048 THEN i END, 1 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i = 2048 THEN i END, 1 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+2051	0
+
+# The same shape where the chunk after the first one is exactly one vector long
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, FIRST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(4096) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, FIRST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(4096) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+4096	0
+
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(4096) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(4096) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+4096	0
+
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i = 2048 THEN i END, 1 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(4096) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i = 2048 THEN i END, 1 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(4096) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+4096	0
+
+# The same shape with a third chunk after the one holding the first non-NULL
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, FIRST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(6144) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, FIRST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(6144) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+6144	0
+
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(6144) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i = 2048 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(6144) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+6144	0
+
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i = 2048 THEN i END, 1 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(6144) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i = 2048 THEN i END, 1 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(6144) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+6144	0
+
+# A chunk with no NULLs in it following a chunk of nothing but NULLs
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, FIRST_VALUE(CASE WHEN i < 2048 THEN NULL WHEN i % 2 = 0 THEN i ELSE -i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, FIRST_VALUE(CASE WHEN i < 2048 THEN NULL WHEN i % 2 = 0 THEN i ELSE -i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+2051	0
+
+# A first chunk holding a single repeated non-NULL value, with no NULLs anywhere
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i < 2048 THEN 42 WHEN i % 2 = 0 THEN i ELSE -i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i < 2048 THEN 42 WHEN i % 2 = 0 THEN i ELSE -i END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i < 2048 THEN 42 WHEN i % 2 = 0 THEN i ELSE -i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i < 2048 THEN 42 WHEN i % 2 = 0 THEN i ELSE -i END) FROM w;
+----
+2051	0
+
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i < 2048 THEN 42 WHEN i % 2 = 0 THEN i ELSE -i END, 2049 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i < 2048 THEN 42 WHEN i % 2 = 0 THEN i ELSE -i END, 2049 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 2048 THEN 2048 END) FROM w;
+----
+2051	0
+
+# A non-NULL value carried across a chunk boundary into a chunk whose first row is NULL
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i = 100 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 100 THEN 100 END) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, LAST_VALUE(CASE WHEN i = 100 THEN i END IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS DISTINCT FROM CASE WHEN i >= 100 THEN 100 END) FROM w;
+----
+2051	0
+
+# An N larger than the whole input
+query
+EXPLAIN
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i = 2048 THEN i END, 99999 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS NOT NULL) FROM w;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+WITH w AS (
+	SELECT i, NTH_VALUE(CASE WHEN i = 2048 THEN i END, 99999 IGNORE NULLS) OVER (
+		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS x
+	FROM range(2051) AS r(i)
+)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE x IS NOT NULL) FROM w;
+----
+2051	0

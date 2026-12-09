@@ -1,0 +1,28 @@
+show-column-names false
+
+control substitution on
+
+# description: The readers take a path given as a VARIANT, as DuckDB's multi-file readers do
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md'::VARIANT);
+----
+1
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md'::VARIANT) ORDER BY start_line;
+----
+simple-document
+features
+
+query
+SELECT count(*) > 0 FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md'::VARIANT);
+----
+t
+
+statement error reader can only take a list of strings, structs or variants as a parameter
+SELECT * FROM read_markdown_sections(42::VARIANT);

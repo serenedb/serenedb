@@ -1,0 +1,22 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro rejects logical type values DuckDB types cannot hold - times outside a day, timestamp-millis overflowing microseconds, durations above INT32_MAX months
+
+# the boundary values themselves are valid: a time of exactly one day is 24:00:00
+query
+SELECT id, t_ms, t_us, ts_ms, dur FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_negative.avro') WHERE id = 0
+----
+0	24:00:00	24:00:00	1970-01-01 00:00:00	00:00:00
+
+# a column that is not read is not checked
+query
+SELECT count(*) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_duration.avro')
+----
+2
+
+query
+SELECT max(id) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_timestamp_millis.avro')
+----
+1

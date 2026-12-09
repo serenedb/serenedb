@@ -1,0 +1,98 @@
+show-column-names false
+
+control substitution on
+
+# the disk is finicky on windows so checkpoint_latency sometimes == 0 when it should be > 0
+# Setup.
+
+statement ok
+SET threads = 1;
+
+statement ok
+PRAGMA disable_checkpoint_on_shutdown;
+
+# Finished setup.
+
+# CHECKPOINT_LATENCY.
+
+statement ok
+CREATE DATABASE profile_fs;
+
+statement ok
+CREATE TABLE profile_fs.tbl AS SELECT range AS id FROM range(100_000);
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profile_fs.json';
+
+statement ok
+SET tracked_metrics = ['storage.waiting_to_attach_latency', 'storage.attach_load_storage_latency', 'storage.attach_replay_wal_latency', 'storage.checkpoint_latency'];
+
+statement ok
+SET profiling_coverage='ALL';
+
+statement ok
+CHECKPOINT profile_fs;
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profile_fs.json';
+
+query
+SELECT
+	CASE WHEN storage.checkpoint_latency >= 0 THEN 'true'
+	ELSE 'false' END
+FROM metrics_output;
+----
+t
+
+# WAITING_TO_ATTACH_LATENCY, ATTACH_LOAD_STORAGE_LATENCY and ATTACH_REPLAY_WAL_LATENCY.
+
+statement ok
+CREATE TABLE profile_fs.other_tbl AS SELECT range AS id FROM range(100_000);
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profile_fs.json';
+
+query
+SELECT
+	CASE WHEN storage.waiting_to_attach_latency >= 0 THEN 'true'
+	ELSE 'false' END
+FROM metrics_output;
+----
+t
+
+query
+SELECT
+	CASE WHEN storage.attach_load_storage_latency >= 0 THEN 'true'
+	ELSE 'false' END
+FROM metrics_output;
+----
+t
+
+query
+SELECT
+	CASE WHEN storage.attach_replay_wal_latency >= 0 THEN 'true'
+	ELSE 'false' END
+FROM metrics_output;
+----
+t

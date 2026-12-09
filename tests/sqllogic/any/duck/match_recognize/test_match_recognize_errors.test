@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: MATCH_RECOGNIZE error handling and unimplemented features
+
+statement ok
+create table q(i integer, j integer);
+
+statement ok
+insert into q values (1,1),(2,2);
+
+# unresolvable columns inside DEFINE are reported by the binder
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A) DEFINE A as nosuchcol > 0)
+----
+<REGEX>:.*nosuchcol.*
+
+
+# it remains usable as a column alias, like other reserved keywords
+statement ok
+SELECT 1 AS match_recognize
+
+# MEASURES is not reserved and remains usable as an identifier
+statement ok
+CREATE TABLE measures(measures INTEGER)
+
+statement ok
+SELECT measures FROM measures
+
+# and what a navigation reads still has to resolve, which it reports rather than navigating nothing
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A) DEFINE A as FIRST(nosuchcol) > 0)
+----
+<REGEX>:.*nosuchcol.*

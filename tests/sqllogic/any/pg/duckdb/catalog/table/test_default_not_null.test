@@ -1,0 +1,70 @@
+# description: Test DEFAULT value combined with NOT NULL constraint on the same column
+
+# DEFAULT + NOT NULL unparenthesized function call
+statement ok
+CREATE TABLE uuids(u UUID DEFAULT gen_random_uuid() NOT NULL, a INTEGER);
+
+statement ok
+INSERT INTO uuids (a) VALUES (42);
+
+query
+SELECT a FROM uuids;
+----
+a
+42
+
+query
+SELECT u IS NOT NULL FROM uuids;
+----
+?column?
+t
+
+# Parenthesized DEFAULT + NOT NULL
+statement ok
+CREATE TABLE uuids2(u UUID DEFAULT (gen_random_uuid()) NOT NULL, a INTEGER);
+
+statement ok
+INSERT INTO uuids2 (a) VALUES (1);
+
+query
+SELECT u IS NOT NULL FROM uuids2;
+----
+?column?
+t
+
+# DEFAULT literal + NOT NULL
+statement ok
+CREATE TABLE t(v INTEGER DEFAULT 42 NOT NULL, a INTEGER);
+
+statement ok
+INSERT INTO t (a) VALUES (1);
+
+query
+SELECT v, a FROM t;
+----
+v	a
+42	1
+
+# NOT NULL constraint is enforced - explicit NULL insert should fail
+statement ok
+CREATE TABLE t3(v INTEGER DEFAULT 42 NOT NULL, a INTEGER);
+
+statement error
+INSERT INTO t3 VALUES (NULL, 1);
+----
+db error: ERROR: null value in column "v" of relation "t3" violates not-null constraint
+DETAIL: Failing row contains (null, 1).
+
+
+# DEFAULT IS NOT NULL still works when parenthesized
+statement ok
+CREATE TABLE t2(v BOOLEAN DEFAULT (42 IS NOT NULL), a INTEGER);
+
+statement ok
+INSERT INTO t2 (a) VALUES (1);
+
+query
+SELECT v, a FROM t2;
+----
+v	a
+t	1

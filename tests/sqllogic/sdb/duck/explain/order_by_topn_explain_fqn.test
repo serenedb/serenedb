@@ -1,0 +1,73 @@
+show-column-names false
+
+# description: Test EXPLAIN output for ORDER BY and TOP N not having fully qualified names
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE date_table (d DATE);
+
+statement ok
+INSERT INTO date_table (d)
+SELECT
+    DATE '2025-01-01' + CAST(RANDOM() * 364 AS INT)
+FROM generate_series(1, 2500);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * from date_table ORDER BY d;
+----
+physical_plan	<REGEX>:.*Order By: d ASC.*
+
+query
+EXPLAIN SELECT * from date_table ORDER BY d LIMIT 10;
+----
+physical_plan	<REGEX>:.*Order By: d ASC.*
+
+query
+EXPLAIN SELECT * from date_table dt ORDER BY d;
+----
+physical_plan	<REGEX>:.*Order By: d ASC.*
+
+query
+EXPLAIN SELECT * from date_table dt ORDER BY d LIMIT 10;
+----
+physical_plan	<REGEX>:.*Order By: d ASC.*
+
+query
+EXPLAIN SELECT * from date_table dt ORDER BY dt.d;
+----
+physical_plan	<REGEX>:.*Order By: d ASC.*
+
+query
+EXPLAIN SELECT * from date_table ORDER BY date_table.d;
+----
+physical_plan	<REGEX>:.*Order By: d ASC.*
+
+query
+EXPLAIN SELECT d dc from date_table dt ORDER BY dc;
+----
+physical_plan	<REGEX>:.*Order By: dc ASC.*
+
+query
+EXPLAIN  SELECT dayofweek(d) dw from date_table ORDER BY dw;
+----
+physical_plan	<REGEX>:.*Order By: dw ASC.*
+
+query
+EXPLAIN SELECT d from date_table ORDER BY dayofweek(d);
+----
+physical_plan	<!REGEX>:.*Order By:[^╰]*memory\.main.*
+
+query
+EXPLAIN SELECT d from date_table dt ORDER BY dayofweek(dt.d) LIMIT 10;
+----
+physical_plan	<!REGEX>:.*Order By:[^╰]*memory\.main.*
+
+query
+EXPLAIN SELECT DISTINCT ON (dayofweek(d)) d from date_table ORDER BY dayofweek(d);
+----
+physical_plan	<!REGEX>:.*Order By:[^╰]*memory\.main.*

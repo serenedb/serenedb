@@ -1,0 +1,18 @@
+# description: Hex to BIT tests
+
+statement ok
+CREATE TABLE valid (v VARCHAR);
+
+statement ok
+INSERT INTO valid VALUES ('x0'), ('x04'), ('x0F0'), ('xFFFF'), ('xABCDE'), ('xabcdef');
+
+query rowsort
+SELECT v::BIT FROM valid;
+----
+v
+0
+0
+0
+1
+1
+1

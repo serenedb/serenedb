@@ -1,0 +1,6 @@
+# description: Test overflow in ORDER BY
+
+statement error
+SELECT 42 ORDER BY -9223372036854775808;
+----
+db error: ERROR: non-integer constant in ORDER BY

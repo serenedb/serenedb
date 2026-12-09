@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Test block_allocator_memory setting
+
+# defaults to 0, resetting to 0 is ok
+statement ok
+RESET block_allocator_memory;
+
+statement ok
+SET block_allocator_memory='100MiB';
+
+# can also be set as a percentage of the memory limit
+statement ok
+SET memory_limit='200MiB';
+
+statement error Unable to parse valid percentage
+SET block_allocator_memory='-3%';
+
+statement error Unable to parse valid percentage
+SET block_allocator_memory='150%';
+
+statement ok
+SET block_allocator_memory='75%';
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'block_allocator_memory';
+----
+150.0 MiB
+
+# cannot be reduced
+statement error cannot be reduced
+RESET block_allocator_memory;
+
+statement error cannot be reduced
+SET block_allocator_memory='50MiB';
+
+# can be increased
+statement ok
+SET block_allocator_memory='200MiB';
+
+# cannot be greater than VM size
+statement error cannot be greater than the virtual memory size
+SET block_allocator_memory='200TiB';

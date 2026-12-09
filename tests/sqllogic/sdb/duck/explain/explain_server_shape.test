@@ -1,0 +1,65 @@
+show-column-names false
+
+# description: The SERVER shape of EXPLAIN returns a text plan one row per line and a document one row per plan
+
+statement ok
+SET explain_output_format = 'SERVER';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (FORMAT json) SELECT 1
+----
+<REGEX>:\[\s*\{\s*"name": "PROJECTION".*"name": "DUMMY_SCAN".*\}\s*\]
+
+query
+EXPLAIN (FORMAT compact) SELECT 1
+----
+<REGEX>:PROJECTION .*
+<REGEX>:\s+DUMMY_SCAN.*
+
+query
+EXPLAIN ANALYZE (FORMAT json) SELECT 1
+----
+<REGEX>:\{.*"children".*\}
+
+query
+EXPLAIN (SQL) SELECT 42 AS answer
+----
+SELECT CAST(42 AS INTEGER) AS answer
+
+statement ok
+SET explain_output = 'all';
+
+query
+EXPLAIN SELECT 1
+----
+logical_plan
+╭─ PROJECTION ───╮
+│ Expressions: 1 │
+╰────────┬───────╯
+╭─ DUMMY_SCAN ───╮
+╰────────────────╯
+logical_opt
+╭─ PROJECTION ───╮
+│ Expressions: 1 │
+│ ~1 row         │
+╰────────┬───────╯
+╭─ DUMMY_SCAN ───╮
+│ ~1 row         │
+╰────────────────╯
+physical_plan
+╭─ PROJECTION ───╮
+│ Projections: 1 │
+│ ~1 row         │
+╰────────┬───────╯
+╭─ DUMMY_SCAN ───╮
+╰────────────────╯
+
+query
+EXPLAIN (FORMAT yaml) SELECT 1
+----
+<REGEX>:- name: "PROJECTION".*
+<REGEX>:- name: "PROJECTION".*
+<REGEX>:- name: "PROJECTION".*

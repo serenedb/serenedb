@@ -1,0 +1,26 @@
+# description: MATCH_RECOGNIZE - SQL:2016 spellings checked against Oracle
+
+# These are the shapes JSqlParser's MATCH_RECOGNIZE fixtures cover, each of which was executed
+# against Oracle 23ai. The data is theirs too, so the answers can be compared with a real one.
+
+statement ok
+CREATE TABLE events(seq INTEGER, price INTEGER)
+
+statement ok
+INSERT INTO events VALUES (1, 10), (2, 20), (3, -5), (4, 15)
+
+# a column named like one of them is still a column
+query
+SELECT running FROM (SELECT 1 AS running)
+----
+running
+1
+
+# ONE ROW PER MATCH takes none of them
+statement error
+SELECT count(*) FROM events MATCH_RECOGNIZE (
+    ORDER BY seq MEASURES count(*) AS n ONE ROW PER MATCH OMIT EMPTY MATCHES
+    PATTERN (A*) DEFINE A AS price > 0
+)
+----
+<REGEX>:.*syntax error.*

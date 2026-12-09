@@ -1,0 +1,42 @@
+show-column-names false
+
+control substitution on
+
+# description: Use sequences with uncommited transaction
+
+statement ok
+CREATE SEQUENCE seq
+
+# start a transaction in con2
+connection con2
+statement ok
+BEGIN transaction
+
+# select the nextval
+connection con2
+query
+SELECT nextval('seq')
+----
+1
+
+# query the sequence in con as well
+query
+SELECT nextval('seq')
+----
+2
+
+# restart the database
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# the sequence is now at position 3
+query
+SELECT nextval('seq')
+----
+3

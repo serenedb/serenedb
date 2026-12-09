@@ -1,0 +1,75 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that column metadata is not loaded when making no changes to a table (v1.5.0 / serialization version 7)
+
+statement ok
+SET force_column_metadata_reuse=true
+
+# create a table with several columns
+statement ok
+CREATE TABLE tbl AS SELECT
+    i AS c0, i AS c1, i AS c2, i AS c3, i AS c4
+FROM range(200000) t(i);
+
+# first checkpoint
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# checkpoint again without any changes
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# verify data is correct
+query
+SELECT COUNT(*), SUM(c0) FROM tbl
+----
+200000	19999900000
+
+# --- modifications to another table should not load columns on the original table ---
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# create and modify a second table, triggering a checkpoint
+statement ok
+CREATE TABLE other_tbl AS SELECT i AS x FROM range(1000) t(i);
+
+statement ok
+CHECKPOINT
+
+# modify the other table and checkpoint again
+statement ok
+INSERT INTO other_tbl SELECT i FROM range(1000, 2000) t(i);
+
+statement ok
+CHECKPOINT
+
+# verify data on both tables is correct
+query
+SELECT COUNT(*), SUM(c0) FROM tbl
+----
+200000	19999900000
+
+query
+SELECT COUNT(*), SUM(x) FROM other_tbl
+----
+2000	1999000

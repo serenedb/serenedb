@@ -1,0 +1,132 @@
+show-column-names false
+
+control substitution on
+
+# description: md_block 6.4 -- accepting the widened shape with a trailing filename
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# The fleet ordering is acceptance everywhere BEFORE anything emits. markdown
+# emits the trailing `filename` (see markdown_blocks.test), so it must also
+# accept it wherever a md_block is taken.
+#
+# Acceptance is via two registered implicit casts, cost 10. The cast is DuckDB's
+# own name-based struct cast, which matches children by name and skips a source
+# child the target lacks -- so `filename` is DROPPED and consumers do not widen
+# to read it. The registration is md_block_utils'; markdown copies it rather
+# than approximating it.
+
+# ---------------------------------------------------------------------------
+# Positive: the widened shape binds wherever the canonical one does
+# ---------------------------------------------------------------------------
+
+# LIST(md_block) parameter, from the real reader
+query
+SELECT length(md_blocks_to_md(list(b))) > 0
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md', filename := true) b;
+----
+t
+
+query
+SELECT length(md_blocks_to_sections(list(b))) > 0
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md', filename := true) b;
+----
+t
+
+# A bare block parameter, not a list
+query
+SELECT rtrim(md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
+                              'level': NULL::INTEGER, 'encoding': 'text',
+                              'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
+                              'element_order': 0, 'filename': 'a.md'}), chr(10)) = 'hi';
+----
+t
+
+# The canonical 7-field shape is untouched by the widening
+query
+SELECT rtrim(md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
+                              'level': NULL::INTEGER, 'encoding': 'text',
+                              'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
+                              'element_order': 0}), chr(10)) = 'hi';
+----
+t
+
+query
+SELECT length(md_blocks_to_md(list(b))) > 0
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blocks_basic.md') b;
+----
+t
+
+# Emitters still emit the canonical 7-field shape; accepting the 8th does not
+# widen what markdown produces from a plain parse.
+query
+SELECT typeof(parse_markdown_to_md_blocks('# H')) LIKE '%element_order INTEGER)[]';
+----
+t
+
+# An untyped NULL stays unambiguous rather than becoming a doubly-matching call
+query
+SELECT md_blocks_to_md(NULL) IS NULL;
+----
+t
+
+# ---------------------------------------------------------------------------
+# Hand-written literals: the widened shape needs its MAP child typed
+#
+# Acceptance is keyed on an EXACT source type, so an untyped `MAP{}` -- which
+# infers MAP("NULL", "NULL"), not MAP(VARCHAR, VARCHAR) -- is not the registered
+# source type and no registered cast matches; the child-count rule then refuses.
+# The canonical 7-field shape does not go through a registered cast at all, so
+# DuckDB's ordinary implicit struct cast coerces the MAP child and it binds
+# either way. That asymmetry is invisible until you hand-write an 8-field
+# literal, and it looks exactly like the cast being broken.
+query
+SELECT rtrim(md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
+                               'level': NULL::INTEGER, 'encoding': 'text',
+                               'attributes': MAP{}, 'element_order': 0}), chr(10)) = 'hi';
+----
+t
+
+statement error No function matches
+SELECT md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
+                         'level': NULL::INTEGER, 'encoding': 'text',
+                         'attributes': MAP{}, 'element_order': 0, 'filename': 'a.md'});
+
+statement error No function matches
+SELECT md_blocks_to_md([{'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
+                           'level': NULL::INTEGER, 'encoding': 'text',
+                           'attributes': MAP{}, 'element_order': 0, 'filename': 'a.md'}]);
+
+# ---------------------------------------------------------------------------
+# Negative: acceptance is ONE exact shape. These prove the widening did not
+# turn into "any struct with the right first seven children".
+# ---------------------------------------------------------------------------
+
+# filename present but NOT trailing -- the whole point of the 6.4 change
+statement error No function matches
+SELECT md_block_to_md({'filename': 'a.md', 'kind': 'block', 'element_type': 'paragraph',
+                         'content': 'hi', 'level': NULL::INTEGER, 'encoding': 'text',
+                         'attributes': MAP{}::MAP(VARCHAR, VARCHAR), 'element_order': 0});
+
+# an eighth field under a different name
+statement error No function matches
+SELECT md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
+                         'level': NULL::INTEGER, 'encoding': 'text',
+                         'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
+                         'element_order': 0, 'src_path': 'a.md'});
+
+# a ninth field
+statement error No function matches
+SELECT md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
+                         'level': NULL::INTEGER, 'encoding': 'text',
+                         'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
+                         'element_order': 0, 'filename': 'a.md', 'extra': 1});
+
+# filename with a non-VARCHAR type
+statement error No function matches
+SELECT md_block_to_md({'kind': 'block', 'element_type': 'paragraph', 'content': 'hi',
+                         'level': NULL::INTEGER, 'encoding': 'text',
+                         'attributes': MAP{}::MAP(VARCHAR, VARCHAR),
+                         'element_order': 0, 'filename': 7});

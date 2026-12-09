@@ -1,0 +1,41 @@
+# description: Test adding the same PRIMARY KEY twice.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j)
+
+statement error
+ALTER TABLE test ADD PRIMARY KEY (i)
+----
+db error: ERROR: multiple primary keys for table "test" are not allowed
+
+
+statement ok
+COMMIT
+
+# Without a transaction.
+
+statement ok
+CREATE TABLE other (i INTEGER PRIMARY KEY, j INTEGER)
+
+statement error
+ALTER TABLE other ADD PRIMARY KEY (i, j)
+----
+db error: ERROR: multiple primary keys for table "other" are not allowed
+
+
+statement error
+ALTER TABLE other ADD PRIMARY KEY (i)
+----
+db error: ERROR: multiple primary keys for table "other" are not allowed
+
+
+statement error
+ALTER TABLE other ADD PRIMARY KEY (j)
+----
+db error: ERROR: multiple primary keys for table "other" are not allowed

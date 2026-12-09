@@ -1,0 +1,50 @@
+show-column-names false
+
+control substitution on
+
+# Test basic roundtrip
+statement ok
+COPY (SELECT 1, 'foo') TO  '${__TEST_DIR__}/kv_metadata_test.parquet' (FORMAT PARQUET, KV_METADATA {foo: 'bar', baz: 42, quz: '\xC3\xB6\xC3\xA4\xC3\xA5'::BLOB});
+
+query rowsort
+SELECT key::VARCHAR, value::VARCHAR FROM parquet_kv_metadata('${__TEST_DIR__}/kv_metadata_test.parquet');
+----
+baz	42
+foo	bar
+quz	\\xC3\\xB6\\xC3\\xA4\\xC3\\xA5
+
+query
+SELECT * FROM '${__TEST_DIR__}/kv_metadata_test.parquet'
+----
+1	foo
+
+# Test decoding blobs
+query
+SELECT key::VARCHAR, decode(value) FROM parquet_kv_metadata('${__TEST_DIR__}/kv_metadata_test.parquet') WHERE key = 'quz';
+----
+quz	öäå
+
+# Test invalid metadata
+statement error Expected kv_metadata argument to be a STRUCT
+COPY (SELECT 1, 'foo') TO  '${__TEST_DIR__}/kv_metadata_test_fail.parquet' (FORMAT PARQUET, KV_METADATA 'foobar');
+
+# Test no kv
+statement ok
+COPY (SELECT 3, 'baz') TO '${__TEST_DIR__}/kv_metadata_test3.parquet' (FORMAT PARQUET);
+
+query
+SELECT key::VARCHAR, value::VARCHAR FROM parquet_kv_metadata('${__TEST_DIR__}/kv_metadata_test3.parquet');
+----
+
+# Test globbing
+statement ok
+COPY (SELECT 2, 'bar') TO  '${__TEST_DIR__}/kv_metadata_test2.parquet' (FORMAT PARQUET, KV_METADATA {a: 'b', c: 'd'});
+
+query
+SELECT replace(replace(file_name, '\', '/'),replace('${__TEST_DIR__}/', '\', '/'), '') AS file_name, key::VARCHAR, value::VARCHAR FROM parquet_kv_metadata('${__TEST_DIR__}/kv_metadata_tes*') ORDER BY 1, 2;
+----
+kv_metadata_test.parquet	baz	42
+kv_metadata_test.parquet	foo	bar
+kv_metadata_test.parquet	quz	\\xC3\\xB6\\xC3\\xA4\\xC3\\xA5
+kv_metadata_test2.parquet	a	b
+kv_metadata_test2.parquet	c	d

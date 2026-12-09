@@ -1,0 +1,84 @@
+show-column-names false
+
+control substitution on
+
+# description: Test QUALIFY clause in a view over different runs
+
+# load the DB from disk
+statement ok
+set enable_view_dependencies=true
+
+# create a schema and view
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test.t VALUES (11, 22), (13, 22), (12, 21)
+
+statement ok
+CREATE VIEW test.v AS SELECT * FROM test.t QUALIFY row_number() OVER (PARTITION BY b) = 1;
+
+query
+SELECT b, SUM(a) 
+FROM test.v 
+GROUP BY b 
+QUALIFY row_number() OVER (PARTITION BY b) = 1
+ORDER BY ALL
+----
+21	12
+22	11
+
+# drop the table the view is based on
+statement error
+DROP TABLE test.t
+----
+<slt:ignore>view "v" depends on table "t".<slt:ignore>
+
+
+statement ok
+DROP TABLE test.t CASCADE;
+
+loop i 0 2
+
+# restart the system
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# we first need to recreate both the table and the view before we can query it again
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test.t VALUES (11, 22), (13, 22), (12, 21)
+
+statement ok
+CREATE VIEW test.v AS SELECT * FROM test.t QUALIFY row_number() OVER (PARTITION BY b) = 1;
+
+query
+SELECT b, SUM(a) 
+FROM test.v 
+GROUP BY b 
+QUALIFY row_number() OVER (PARTITION BY b) = 1
+ORDER BY ALL
+----
+21	12
+22	11
+
+# drop the table again
+statement ok
+DROP TABLE test.t CASCADE;
+
+# dropping the table also caused the view to be dropped
+statement error Table with name v does not exist!
+SELECT * FROM test.v
+
+endloop

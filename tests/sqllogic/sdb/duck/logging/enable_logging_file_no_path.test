@@ -1,0 +1,85 @@
+show-column-names false
+
+control substitution on
+
+# description: Selecting file log storage without a usable path must fail cleanly instead of poisoning the log storage
+
+# Normalize to in-memory storage
+statement ok
+CALL enable_logging(storage='memory')
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+memory
+
+# The failed call must not have switched the active storage...
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+memory
+
+# 2) ...and it must not have poisoned the storage: the same call WITH a path now succeeds.
+#    Before the fix this also failed with "path wasn't set", and DuckDB aborted on exit.
+statement ok
+CALL enable_logging('QueryLog', storage=file, storage_path='${__TEST_DIR__}/issue9144.csv')
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+file
+
+# A normal query, whose end-of-query log flush previously threw, must succeed
+statement ok
+SELECT 42
+
+# Re-enabling already-active file storage without repeating the path keeps working
+statement ok
+CALL enable_logging()
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+file
+
+statement ok
+CALL disable_logging()
+
+statement ok
+CALL enable_logging(storage='memory')
+
+# Inferred file storage via storage_config={path:...} with an empty path
+statement error Cannot enable 'file' log storage without a valid path
+CALL enable_logging(storage_config:={path:''});
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+memory
+
+statement ok
+SELECT 42
+
+# --- SET logging_storage='file' cannot supply a path: clean error, storage unchanged ---
+statement error Cannot select 'file' log storage
+SET logging_storage='file';
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+memory
+
+# Case-insensitive: an upper-cased value must be caught too (must not bypass the guard)
+statement error Cannot select 'file' log storage
+SET logging_storage='FILE';
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+memory
+
+statement ok
+SELECT 42
+
+statement ok
+CALL disable_logging()

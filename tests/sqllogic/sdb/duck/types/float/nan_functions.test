@@ -1,0 +1,154 @@
+show-column-names false
+
+control substitution on
+
+# description: Test functions on NaN values
+
+foreach type FLOAT DOUBLE
+
+# nextafter
+query
+SELECT nextafter(3, '-inf'::${type})
+----
+3.0
+
+query
+SELECT nextafter(3, 'inf'::${type})
+----
+3.0
+
+query
+SELECT nextafter('inf'::${type}, 'inf'::${type})
+----
+Infinity
+
+query
+SELECT nextafter('-inf'::${type}, '-inf'::${type})
+----
+-Infinity
+
+query
+SELECT nextafter('nan'::${type}, '-inf'::${type})
+----
+NaN
+
+query
+SELECT nextafter(0, 'nan'::${type})
+----
+NaN
+
+# sign
+query
+SELECT sign('-inf'::${type})
+----
+-1
+
+query
+SELECT sign('inf'::${type})
+----
+1
+
+query
+SELECT sign('nan'::${type})
+----
+0
+
+# nop unary functions
+foreach unary_func ceil floor round
+
+query
+SELECT ${unary_func}('-inf'::${type})
+----
+-Infinity
+
+query
+SELECT ${unary_func}('inf'::${type})
+----
+Infinity
+
+query
+SELECT ${unary_func}('nan'::${type})
+----
+NaN
+
+endloop
+
+statement ok
+create table floats(f ${type});
+
+statement ok
+insert into floats values ('inf'), ('-inf'), ('nan');
+
+# several numeric functions
+query rowsort
+select f, abs(f), exp(f), pow(f, 2), sqrt(case when f < 0 then NULL else f end), cbrt(f), ln(case when f < 0 then NULL else f end), degrees(f), radians(f), gamma(f), lgamma(f), atan(f), atan2(f, 0)
+from floats;
+----
+Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	1.570796	1.570796
+-Infinity	Infinity	0.000000	Infinity	NULL	-Infinity	NULL	-Infinity	-Infinity	NaN	Infinity	-1.570796	-1.570796
+NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN
+
+# trigonometric functions return IEEE values on infinity
+foreach unary_func sin sin cos tan cot
+
+query
+select ${unary_func}('inf'::${type})
+----
+NaN
+
+query
+select ${unary_func}('-inf'::${type})
+----
+NaN
+
+query
+select ${unary_func}('nan'::${type})
+----
+NaN
+
+endloop
+
+# inverse trigonometric functions return IEEE values on infinity
+foreach unary_func asin acos atanh
+
+query
+select ${unary_func}('inf'::${type})
+----
+NaN
+
+query
+select ${unary_func}('-inf'::${type})
+----
+NaN
+
+query
+select ${unary_func}('nan'::${type})
+----
+NaN
+
+endloop
+
+statement ok
+drop table floats
+
+endloop
+
+query
+SELECT nextafter('inf'::float, '-inf'::float)
+----
+3.4028235e+38
+
+query
+SELECT nextafter('-inf'::float, 'inf'::float)
+----
+-3.4028235e+38
+
+query
+SELECT nextafter('inf'::double, '-inf'::double)
+----
+1.7976931348623157e+308
+
+query
+SELECT nextafter('-inf'::double, 'inf'::double)
+----
+-1.7976931348623157e+308

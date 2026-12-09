@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test array_length function
+
+# PostgreSQL's multi-dimensional introspection: a dimension the array does not have is NULL, not an error
+query
+SELECT array_length(ARRAY[1, 2, 3], 2)
+----
+NULL
+
+query
+SELECT array_length(ARRAY[1, 2, 3], 0)
+----
+NULL
+
+query rowsort
+SELECT len([1]) FROM range(3)
+----
+1
+1
+1
+
+statement ok
+CREATE TABLE lists AS SELECT * FROM (VALUES ([1, 2]), ([NULL]), (NULL), ([]), ([3, 4, 5, 6, 7])) tbl(l)
+
+statement ok
+CREATE TABLE nested AS SELECT * FROM (VALUES (1, [[1, 2], [3]]), (2, [[4, 5, 6]]), (3, [[]]), (4, NULL)) tbl(k, l)
+
+query
+SELECT k, array_length(l, 2) FROM nested WHERE k > 1 ORDER BY k
+----
+2	3
+3	NULL
+4	NULL

@@ -1,0 +1,138 @@
+# description: MERGE raises a cardinality error when a WHEN MATCHED action would affect a target row twice
+
+statement ok
+CREATE TABLE target (k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO target VALUES (1, 10);
+
+statement ok
+CREATE TABLE source (k INTEGER, v INTEGER);
+
+# two source rows match the single target row
+statement ok
+INSERT INTO source VALUES (1, 100), (1, 200);
+
+# WHEN MATCHED UPDATE affecting the same target row twice -> cardinality error
+statement error
+MERGE INTO target USING source ON target.k = source.k
+WHEN MATCHED THEN UPDATE SET v = source.v;
+----
+db error: ERROR: MERGE command cannot affect row a second time
+HINT: Ensure that not more than one source row matches any one target row.
+
+
+# WHEN MATCHED DELETE with the same multi-match -> also an error
+statement error
+MERGE INTO target USING source ON target.k = source.k
+WHEN MATCHED THEN DELETE;
+----
+db error: ERROR: MERGE command cannot affect row a second time
+HINT: Ensure that not more than one source row matches any one target row.
+
+
+# target unchanged after the failed merges
+query
+SELECT k, v FROM target;
+----
+k	v
+1	10
+
+# single match succeeds
+statement ok
+DELETE FROM source WHERE v = 200;
+
+statement ok
+MERGE INTO target USING source ON target.k = source.k
+WHEN MATCHED THEN UPDATE SET v = source.v;
+
+query
+SELECT k, v FROM target;
+----
+k	v
+1	100
+
+# ── conditional WHEN MATCHED: the error tracks actions actually taken, not raw matches ──
+statement ok
+CREATE TABLE tc (k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO tc VALUES (1, 10);
+
+statement ok
+CREATE TABLE sc (k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO sc VALUES (1, 50), (1, 200);
+
+# two sources match k=1, but only one passes the action condition -> one action -> no error (matches PostgreSQL)
+statement ok
+MERGE INTO tc USING sc ON tc.k = sc.k
+WHEN MATCHED AND sc.v > 100 THEN UPDATE SET v = sc.v;
+
+query
+SELECT k, v FROM tc;
+----
+k	v
+1	200
+
+# now both sources pass the condition -> two actions on the same row -> error
+statement ok
+UPDATE sc SET v = 150 WHERE v = 50;
+
+statement error
+MERGE INTO tc USING sc ON tc.k = sc.k
+WHEN MATCHED AND sc.v > 100 THEN UPDATE SET v = sc.v;
+----
+db error: ERROR: MERGE command cannot affect row a second time
+HINT: Ensure that not more than one source row matches any one target row.
+
+
+# ── multiple matches but no matched-modifying action: no error ──────────────────
+statement ok
+CREATE TABLE t_ins (k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO t_ins VALUES (1, 10);
+
+statement ok
+CREATE TABLE s_ins (k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO s_ins VALUES (2, 1), (2, 2);
+
+# both source rows are NOT MATCHED (k=2 not in target); INSERT only -> no cardinality check
+statement ok
+MERGE INTO t_ins USING s_ins ON t_ins.k = s_ins.k
+WHEN NOT MATCHED THEN INSERT VALUES (s_ins.k, s_ins.v);
+
+query
+SELECT count(*) FROM t_ins;
+----
+count
+3
+
+# ── WHEN NOT MATCHED BY SOURCE modifies each target row at most once: no error ───
+statement ok
+CREATE TABLE t_src (k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO t_src VALUES (1, 10), (2, 20);
+
+statement ok
+CREATE TABLE s_src (k INTEGER, v INTEGER);
+
+# two source rows, neither matching the targets
+statement ok
+INSERT INTO s_src VALUES (9, 1), (9, 2);
+
+statement ok
+MERGE INTO t_src USING s_src ON t_src.k = s_src.k
+WHEN NOT MATCHED BY SOURCE THEN UPDATE SET v = 0;
+
+query rowsort
+SELECT k, v FROM t_src;
+----
+k	v
+1	0
+2	0

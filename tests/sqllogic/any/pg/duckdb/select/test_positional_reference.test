@@ -1,0 +1,8 @@
+# description: Positional reference
+
+# as do negative numbers
+statement error
+SELECT #-1 FROM range(1)
+----
+db error: ERROR: function range(integer) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.

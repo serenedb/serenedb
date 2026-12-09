@@ -1,0 +1,58 @@
+show-column-names false
+
+control substitution on
+
+# description: Test empty profiling settings.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = [];
+
+statement ok
+SELECT unnest(['Maia', 'Thijs', 'Mark', 'Hannes', 'Tom', 'Max', 'Carlo', 'Sam', 'Tania']) AS names ORDER BY random();
+
+statement ok
+PRAGMA disable_profiling;
+
+# Evaluate results.
+
+query
+SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]) ORDER BY ALL
+----
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+statement error
+SELECT cpu_time FROM metrics_output;
+----
+<REGEX>:.*Referenced column "cpu_time" not found in FROM clause!.*
+
+
+statement error
+SELECT extra_info FROM metrics_output;
+----
+<REGEX>:.*Referenced column "extra_info" not found in FROM clause!.*
+
+
+statement error
+SELECT operator_cardinality FROM metrics_output;
+----
+<REGEX>:.*Referenced column "operator_cardinality" not found in FROM clause!.*
+
+
+statement error
+SELECT operator_timing FROM metrics_output;
+----
+<REGEX>:.*Referenced column "operator_timing" not found in FROM clause!.*
+
+
+statement error
+SELECT cumulative_cardinality FROM metrics_output;
+----
+<REGEX>:.*Referenced column "cumulative_cardinality" not found in FROM clause!.*

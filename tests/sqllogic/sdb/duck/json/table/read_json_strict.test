@@ -1,0 +1,107 @@
+show-column-names false
+
+control substitution on
+
+# description: strict JSON refuses NaN, Infinity and trailing commas, which the readers accept by default
+
+statement ok
+COPY (SELECT '{"a": NaN, "b": [1, 2,], "c": -Infinity,}' AS line) TO '${__TEST_DIR__}/lenient.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT isnan(a), b, c FROM read_ndjson('${__TEST_DIR__}/lenient.ndjson', columns := {a: 'DOUBLE', b: 'INTEGER[]', c: 'DOUBLE'});
+----
+t	{1,2}	-Infinity
+
+query
+SELECT json::VARCHAR FROM read_ndjson_objects('${__TEST_DIR__}/lenient.ndjson');
+----
+{"a": NaN, "b": [1, 2,], "c": -Infinity,}
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/lenient.ndjson', columns := {a: 'DOUBLE', b: 'INTEGER[]', c: 'DOUBLE'}, strict := true);
+----
+<REGEX>:.*Malformed JSON.*
+
+
+statement error
+SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/lenient.ndjson', strict := true);
+----
+<REGEX>:.*Malformed JSON.*
+
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/lenient.ndjson', strict := true);
+----
+<REGEX>:.*Malformed JSON.*
+
+
+query
+SELECT count(*), count(json) FROM read_ndjson_objects('${__TEST_DIR__}/lenient.ndjson', strict := true, ignore_errors := true);
+----
+1	0
+
+statement ok
+COPY (SELECT '{"a": 1, "b": [1, 2], "c": 3}' AS line) TO '${__TEST_DIR__}/strict.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT a, b, c FROM read_ndjson('${__TEST_DIR__}/strict.ndjson', strict := true);
+----
+1	{1,2}	3
+
+statement ok
+CREATE TABLE t (a DOUBLE, b INTEGER[], c DOUBLE);
+
+statement ok
+COPY t FROM '${__TEST_DIR__}/lenient.ndjson' (FORMAT json);
+
+statement error
+COPY t FROM '${__TEST_DIR__}/lenient.ndjson' (FORMAT json, STRICT true);
+----
+<REGEX>:.*Malformed JSON.*
+
+
+statement ok
+COPY t FROM '${__TEST_DIR__}/strict.ndjson' (FORMAT json, STRICT true);
+
+query
+SELECT isnan(a), b, c FROM t ORDER BY c;
+----
+t	{1,2}	-Infinity
+f	{1,2}	3.0
+
+# commas before a closing bracket, NaN and Infinity inside strings are not lenient syntax
+statement ok
+COPY (SELECT '{"a": "NaN,]", "b": ["Infinity", "inf,}"], "c": null, "d": "nan"}' AS line) TO '${__TEST_DIR__}/strings.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT a, b, c, d FROM read_ndjson('${__TEST_DIR__}/strings.ndjson', strict := true);
+----
+NaN,]	{Infinity,"inf,}"}	NULL	NaN
+
+statement ok
+COPY (SELECT '{"a": inf}' AS line) TO '${__TEST_DIR__}/inf.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/inf.ndjson', strict := true);
+----
+<REGEX>:.*Malformed JSON.*
+
+
+query
+SELECT a FROM read_ndjson('${__TEST_DIR__}/inf.ndjson', columns := {a: 'DOUBLE'});
+----
+Infinity
+
+statement ok
+COPY (SELECT '[1, 2 ,	]' AS line) TO '${__TEST_DIR__}/comma_space.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/comma_space.ndjson', strict := true);
+----
+<REGEX>:.*Malformed JSON.*
+
+
+query
+SELECT count(json) FROM read_ndjson_objects('${__TEST_DIR__}/strings.ndjson', strict := true);
+----
+1

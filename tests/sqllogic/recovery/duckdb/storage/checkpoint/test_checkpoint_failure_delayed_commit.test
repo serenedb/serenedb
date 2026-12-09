@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: Test failing a delayed CHECKPOINT (after DETACH) on COMMIT.
+
+# Alternative verification disables checkpointing on shutdown.
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.integers AS SELECT * FROM range(100) tbl(i);
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+INSERT INTO db.integers VALUES (42);
+
+connection con2
+statement ok
+DROP DATABASE db;
+
+connection con1
+statement error Checkpoint aborted before header write because of PRAGMA checkpoint_abort flag
+COMMIT;

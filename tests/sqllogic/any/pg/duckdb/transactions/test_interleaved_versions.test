@@ -1,0 +1,184 @@
+# description: Test interleaved versions of tuples
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1)
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+INSERT INTO integers VALUES (2)
+
+# transaction local only
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+1
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+2
+
+connection con3
+query
+SELECT SUM(i) FROM integers
+----
+sum
+NULL
+
+# commit con1 only
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+1
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+3
+
+connection con3
+query
+SELECT SUM(i) FROM integers
+----
+sum
+1
+
+# commit con2 as well
+connection con2
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+3
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+3
+
+connection con3
+query
+SELECT SUM(i) FROM integers
+----
+sum
+3
+
+# now delete a tuple in both con1 and con2
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+DELETE FROM integers WHERE i=1
+
+connection con2
+statement ok
+DELETE FROM integers WHERE i=2
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+2
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+1
+
+connection con3
+query
+SELECT SUM(i) FROM integers
+----
+sum
+3
+
+# commit con1
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+2
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+NULL
+
+connection con3
+query
+SELECT SUM(i) FROM integers
+----
+sum
+2
+
+# commit con2
+connection con2
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+NULL
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+NULL
+
+connection con3
+query
+SELECT SUM(i) FROM integers
+----
+sum
+NULL

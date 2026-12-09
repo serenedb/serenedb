@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: enable_external_access with attached  databases
+
+# attach multiple different databases
+statement ok
+CREATE DATABASE a1;
+
+statement ok
+CREATE DATABASE a2;
+
+statement ok
+SET enable_external_access=false
+
+# we can modify any database that was attached prior to
+statement ok
+CREATE TABLE a1.test (a INTEGER PRIMARY KEY, b INTEGER);
+
+statement ok
+CHECKPOINT a1
+
+# however, we cannot attach new database files
+statement ok
+CREATE TABLE a2.test (a INTEGER PRIMARY KEY, b INTEGER);
+
+statement ok
+CHECKPOINT a2
+
+statement error
+CREATE DATABASE a2;

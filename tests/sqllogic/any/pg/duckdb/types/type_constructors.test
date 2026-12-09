@@ -1,0 +1,8 @@
+# description: Test overload resolution of type constructors
+
+# a NULL modifier is rejected before the constructor runs
+
+statement error
+SELECT NULL::DECIMAL(NULL);
+----
+db error: ERROR: type modifiers must be simple constants or identifiers

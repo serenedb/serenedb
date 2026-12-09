@@ -1,0 +1,42 @@
+show-column-names false
+
+control substitution on
+
+# description: Test usage of metadata cache in COUNT(*) for an explicit list of files
+
+# the version tags of files on Windows do not let a list of files use the cache
+statement ok
+SET parquet_metadata_cache=true;
+
+# fill the metadata cache
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*')
+----
+2
+
+# also when the files of the list are found through the file search path
+statement ok
+SET file_search_path = '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob';
+
+statement ok
+RESET file_search_path;
+
+# a file of a list rewritten after its metadata was cached
+statement ok
+COPY (SELECT i FROM range(3) t(i)) TO '${__TEST_DIR__}/glob_cache_list_1.parquet';
+
+statement ok
+COPY (SELECT i FROM range(5) t(i)) TO '${__TEST_DIR__}/glob_cache_list_2.parquet';
+
+query
+select count(*) from parquet_scan(['${__TEST_DIR__}/glob_cache_list_1.parquet', '${__TEST_DIR__}/glob_cache_list_2.parquet'])
+----
+8
+
+statement ok
+COPY (SELECT i FROM range(7) t(i)) TO '${__TEST_DIR__}/glob_cache_list_2.parquet';
+
+query
+select count(*) from parquet_scan(['${__TEST_DIR__}/glob_cache_list_1.parquet', '${__TEST_DIR__}/glob_cache_list_2.parquet'])
+----
+10

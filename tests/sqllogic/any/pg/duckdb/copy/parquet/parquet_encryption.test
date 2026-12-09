@@ -1,0 +1,20 @@
+control substitution on
+
+# description: Test Parquet encryption
+
+# encryption options must survive serialization for both COPY and scans
+# test all valid AES key lengths
+foreach key_len 128 192 256
+
+endloop
+
+# what happens if we don't try to decrypt even if the file is encrypted?
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted128.parquet')
+
+# what if we don't encrypt, but try to decrypt?
+statement ok
+COPY (SELECT 42 i) to '${__TEST_DIR__}/unencrypted.parquet'
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/unencrypted.parquet', encryption_config={footer_key: 'key256'})

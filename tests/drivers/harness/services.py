@@ -41,6 +41,15 @@ SUFFIX_SERVICES = {
     "_chscan": ("clickhouse",),
 }
 DEPENDS = {"iceberg": ("minio",)}
+DATA_SERVICES = {"${RESOURCES}/tests/iceberg": "iceberg-data", "${TEST_RESOURCES}": "resources"}
+TEST_RESOURCES = "tests/resources"
+
+
+def check_out(root, submodule):
+    subprocess.run(["git", "-C", str(root), "submodule", "update", "--init", "--checkout", "--depth=1",
+                    submodule], check=True)
+    subprocess.run(["git", "-C", str(Path(root) / submodule), "checkout-index", "--all", "--force", "--quiet"],
+                   check=True)
 
 
 def fixture_image_tag(name):
@@ -60,11 +69,10 @@ def services_for_test(path):
                 raise ValueError(f"{path}: a test that starts a service must be named *.test_slow")
             found = list(services)
     try:
-        if "${RESOURCES}/tests/iceberg" in Path(path).read_text(errors="replace"):
-            found.append("iceberg-data")
+        text = Path(path).read_text(errors="replace")
     except OSError:
-        pass
-    return found
+        return found
+    return found + [service for marker, service in DATA_SERVICES.items() if marker in text]
 
 
 def with_dependencies(names):
@@ -201,6 +209,9 @@ class ServiceSet:
 
     def _start_iceberg_data(self):
         subprocess.run([str(REPO / "scripts" / "ensure_iceberg_fixture.sh")], check=True)
+
+    def _start_resources(self):
+        check_out(REPO, TEST_RESOURCES)
 
     def _start_biglake(self):
         self.env.update(biglake_env())

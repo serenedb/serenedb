@@ -1,0 +1,543 @@
+show-column-names false
+
+control substitution on
+
+# description: cast strings into (nested) list structures
+
+#               Basic tests:
+# ---------------------------------------------------
+
+query
+SELECT '[12,13,14]'::INT[];
+----
+{12,13,14}
+
+query
+SELECT '["hello", "world", "!"]'::VARCHAR[];
+----
+{hello,world,!}
+
+query
+SELECT CAST('[Hello World!]' AS VARCHAR[]);
+----
+{"Hello World!"}
+
+query
+SELECT CAST('[[Hello World!], hello, universe]' AS VARCHAR[]);
+----
+{"[Hello World!]",hello,universe}
+
+query
+SELECT '[Cast like this]':: VARCHAR[];
+----
+{"Cast like this"}
+
+# Issue 8797
+query rowsort
+select UNNEST('[NULL, , NULL]'::varchar[]);
+----
+(empty)
+NULL
+NULL
+
+query rowsort
+select UNNEST('[NULL,, NULL]'::varchar[]);
+----
+(empty)
+NULL
+NULL
+
+query rowsort
+select UNNEST('[NULL,   , NULL]'::varchar[]);
+----
+(empty)
+NULL
+NULL
+
+query rowsort
+SELECT UNNEST('[NULL, NULL , ]'::varchar[]);
+----
+(empty)
+NULL
+NULL
+
+query rowsort
+SELECT UNNEST('[NULL, NULL ,]'::varchar[]);
+----
+(empty)
+NULL
+NULL
+
+query rowsort
+SELECT UNNEST('[NULL, NULL,]'::varchar[]);
+----
+(empty)
+NULL
+NULL
+
+#               Nested lists
+# ---------------------------------------------------
+query
+SELECT CAST('[ [12,13,14], [8, 9], [4], [2, 1, 0] ]' AS INT[][]) a, a::VARCHAR::INT[][] b, a == b;
+----
+{{12,13,14},{8,9},{4},{2,1,0}}	{{12,13,14},{8,9},{4},{2,1,0}}	t
+
+query
+SELECT CAST('[ [[12,13,14], [8, 9]], [[4]], [[2, 1, 0], [99]] ]' AS INT[][][]);
+----
+{{{12,13,14},{8,9}},{{4}},{{2,1,0},{99}}}
+
+query
+SELECT CAST('[ [12,13,14], [8, 9], [4], [2,  1,  0] ]' AS VARCHAR[]);
+----
+{"[12,13,14]","[8, 9]",[4],"[2,  1,  0]"}
+
+query
+SELECT CAST('[[ [🦆, 🦆, 🦆]], [[duck, db, 🦆], [🦆]], [[🦆, duck, db]]]' AS VARCHAR[][][]);
+----
+{{{🦆,🦆,🦆}},{{duck,db,🦆},{🦆}},{{🦆,duck,db}}}
+
+#               Cast from table
+# ---------------------------------------------------
+statement ok
+CREATE TABLE stringList (col1 VARCHAR)
+
+statement ok
+INSERT INTO stringList VALUES ('["hello","world","!"]'), ('["Amazing","text"]'), ('[Hello World!]');
+
+query rowsort
+SELECT col1::VARCHAR[] FROM stringList;
+----
+{"Hello World!"}
+{Amazing,text}
+{hello,world,!}
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE nestedStrings (col1 VARCHAR)
+
+statement ok
+INSERT INTO nestedStrings VALUES ('[["hello"], ["world"],["!"]]'), ('[["Amazing"],["text"]]'), ('[[Hello World!]]');
+
+query rowsort
+SELECT col1::VARCHAR[][] FROM nestedStrings;
+----
+{{"Hello World!"}}
+{{Amazing},{text}}
+{{hello},{world},{!}}
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE superNestedStrings (col1 VARCHAR)
+
+statement ok
+INSERT INTO superNestedStrings VALUES ('[[[[["hello"]]], [[["world"],["!"]]]]]'), ('[[[[["Amazing"]],[["text"]]]]]'), ('[[[[[Hello World!]]]]]');
+
+query rowsort
+SELECT col1::VARCHAR[][][][][] FROM superNestedStrings;
+----
+{{{{{"Hello World!"}}}}}
+{{{{{Amazing}},{{text}}}}}
+{{{{{hello}}},{{{world},{!}}}}}
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE tbl (col1 VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES ('[1,2,2]'), ('[345,67865,44,4]'), ('[5,6,7]');
+
+query rowsort
+SELECT col1::INT[] FROM tbl;
+----
+{1,2,2}
+{345,67865,44,4}
+{5,6,7}
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE doubleNested (col1 VARCHAR);
+
+statement ok
+INSERT INTO doubleNested VALUES ('[[1,2],[2]]'), ('[[345],[67865,44,4]]'), ('[[5],[6,7]]');
+
+query rowsort
+SELECT col1::INT[][] FROM doubleNested;
+----
+{{1,2},{2}}
+{{345},{67865,44,4}}
+{{5},{6,7}}
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE tripleNested (col1 VARCHAR)
+
+statement ok
+INSERT INTO tripleNested VALUES ('[[[1,2],[3]]]'), ('[[[4]]]');
+
+query rowsort
+SELECT col1::INT[][][] FROM tripleNested;
+----
+{{{1,2},{3}}}
+{{{4}}}
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE crazyNested (col1 VARCHAR)
+
+statement ok
+INSERT INTO crazyNested VALUES ('[[[[[[1]],[[3,4,9]]],[[[0,1]]]]]]'), ('[[[[[[4]]]]]]');
+
+query rowsort
+SELECT col1::INT[][][][][][] FROM crazyNested;
+----
+{{{{{{1}},{{3,4,9}}},{{{0,1}}}}}}
+{{{{{{4}}}}}}
+
+#               Quote handling
+# ---------------------------------------------------
+query
+SELECT CAST($$['hello','world', '!']$$ AS VARCHAR[]);
+----
+{hello,world,!}
+
+query
+SELECT CAST($$[\'hello\',\'world\', \'!\']$$ AS VARCHAR[]);
+----
+{'hello','world','!'}
+
+query
+SELECT CAST($$[[ ['🦆, 🦆, 🦆']], [[duck, db, '🦆'] ]]$$ AS VARCHAR[][][]);
+----
+{{{"🦆, 🦆, 🦆"}},{{duck,db,🦆}}}
+
+query
+SELECT CAST($$[can\'t, you\'re, i\'m]$$ AS VARCHAR[]);
+----
+{can't,you're,i'm}
+
+query
+SELECT CAST($$["]", "hello", "world"]$$ AS VARCHAR[]);
+----
+{],hello,world}
+
+query
+SELECT CAST($$[']', "hello", "world"]$$ AS VARCHAR[]);
+----
+{],hello,world}
+
+#               Test for whitespaces
+# ---------------------------------------------------
+query
+SELECT CAST('[ [12,     13,14], [8, 9         ], [ 4    ], [    2, 1,     0] ]  ' AS INT[][]);
+----
+{{12,13,14},{8,9},{4},{2,1,0}}
+
+query
+SELECT CAST('[          [ [12,     13,14], [8, 9         ]  ],[[ 4    ]   ],        [[    2, 1,     0 ]         ] ]  ' AS INT[][][]);
+----
+{{{12,13,14},{8,9}},{{4}},{{2,1,0}}}
+
+query
+SELECT CAST($$["   hello","          \"'  world", "!         "]$$ AS VARCHAR[]);
+----
+{"   hello","          \\"'  world","!         "}
+
+query
+SELECT CAST('[   hello     ,   world      , !         ]' AS VARCHAR[]);
+----
+{hello,world,!}
+
+query
+SELECT CAST($$[    [ "   hello"]  ,["            world"        ],[ "!        "           ]      ]$$ AS VARCHAR[][]);
+----
+{{"   hello"},{"            world"},{"!        "}}
+
+#               Empty list
+# ---------------------------------------------------
+
+query
+SELECT '[]'::VARCHAR[];
+----
+{}
+
+query
+SELECT '[]'::INT[];
+----
+{}
+
+query
+SELECT '[]'::INT[][][][];
+----
+{}
+
+query
+SELECT '[[1, 2, 3], [], [	], [  ]]'::INT[][];
+----
+{{1,2,3},{},{},{}}
+
+query
+SELECT '[[1, 2, 3], [], NULL, [NULL], [4, NULL]]'::INT[][];
+----
+{{1,2,3},{},NULL,{NULL},{4,NULL}}
+
+#               NULL values
+# ------------------------------67---------------------
+statement ok
+CREATE TABLE null_tbl(col1 VARCHAR);
+
+statement ok
+INSERT INTO null_tbl VALUES(NULL), (NULL), ('[NULL]');
+
+query rowsort
+SELECT col1::INT[] FROM null_tbl;
+----
+NULL
+NULL
+{NULL}
+
+query
+SELECT CAST(NULL AS INT[]);
+----
+NULL
+
+query
+SELECT CAST('[NULL]' AS INT[]);
+----
+{NULL}
+
+query
+SELECT CAST('[NULL]' AS INT[][]);
+----
+{NULL}
+
+query
+SELECT CAST('[[12,13,14], [8, 9], NULL, [2, 1]]' AS INT[][]);
+----
+{{12,13,14},{8,9},NULL,{2,1}}
+
+query
+SELECT CAST('[[12,13,14], [8, 9], [2, NULL, 1]]' AS INT[][]);
+----
+{{12,13,14},{8,9},{2,NULL,1}}
+
+query
+SELECT CAST('[ [[12,13,14], NULL], [[4]], NULL, [[2, NULL, 1, 0], [99]] ]' AS INT[][][]);
+----
+{{{12,13,14},NULL},{{4}},NULL,{{2,NULL,1,0},{99}}}
+
+#               Try Cast
+# ---------------------------------------------------
+query
+SELECT TRY_CAST('Hello World' AS INT[]);
+----
+NULL
+
+statement ok
+CREATE TABLE try_cast_tbl (col1 VARCHAR);
+
+statement ok
+INSERT INTO try_cast_tbl VALUES ('[1,2,X,2]'), ('[hello DuckDB]'), ('[345,oops,44,4.0]'), ('[12345678901]'), ('[5,6,7]'), ('[3 0, 1]');
+
+query rowsort
+SELECT TRY_CAST(col1 AS INT[]) FROM try_cast_tbl;
+----
+{1,2,NULL,2}
+{345,NULL,44,4}
+{5,6,7}
+{NULL,1}
+{NULL}
+{NULL}
+
+#               Syntax error checking
+# ---------------------------------------------------
+
+statement error
+SELECT CAST('{[3]}' AS INT[]);
+
+statement error
+SELECT CAST('Hello World' AS INT[]);
+
+statement error
+SELECT CAST('[3]]' AS INT[]);
+
+statement error
+SELECT CAST('[3],[[]' AS INT[][]);
+
+statement error
+SELECT CAST('[3], [[1]]' AS INT[][]);
+
+statement error
+SELECT CAST('[[3 1]]' AS INT[][]);
+
+statement error
+SELECT CAST('[[3,, 1]]' AS INT[][]);
+
+statement error
+SELECT CAST('[[3], [[5], [4]]' AS INT[][]);
+
+statement error
+SELECT CAST('][3]' AS INT[]);
+
+statement error
+SELECT CAST('[[[[[]][3][[]][][[[][]]]]]' AS INT[][][][]);
+
+#               Test WHERE clause
+# ---------------------------------------------------
+query
+SELECT * FROM tbl WHERE cast(col1 as int[]) = [1, 2, 2];
+----
+[1,2,2]
+
+query rowsort
+SELECT col1 FROM tbl WHERE LEN(cast(col1 as int[])) < 4;
+----
+[1,2,2]
+[5,6,7]
+
+query rowsort
+SELECT cast(col1 as int[]) FROM tbl WHERE LEN(cast(col1 as int[])) < 4;
+----
+{1,2,2}
+{5,6,7}
+
+#               Lists of structs:
+# ---------------------------------------------------
+
+statement ok
+CREATE TABLE struct_tbl1(col VARCHAR);
+
+statement ok
+INSERT INTO struct_tbl1 VALUES('[{a: "hii"}, {a: "hellooo"}]');
+
+query
+SELECT col::STRUCT(a VARCHAR)[] FROM struct_tbl1;
+----
+{(hii),(hellooo)}
+
+query
+SELECT CAST('[ [{a:[12,13,14], b:"🦆"}], [{a:[12,13,14], b:"🦆", c:100}] ]' AS STRUCT(a INT[], b VARCHAR, c FLOAT)[][]);
+----
+{{"(\\"{12,13,14}\\",🦆,)"},{"(\\"{12,13,14}\\",🦆,100)"}}
+
+query
+SELECT CAST('[{a:[12,13,14], b:"🦆", c:{a:[[a], [b, c]], b:[123]}}]' AS STRUCT(a INT[], b VARCHAR, c STRUCT(a VARCHAR[][], b INT[]))[]);
+----
+{"(\\"{12,13,14}\\",🦆,\\"(\\"\\"{{a},{b,c}}\\"\\",{123})\\")"}
+
+query
+SELECT '[{a: hii}, {a: "{" }]'::STRUCT(a VARCHAR)[] FROM struct_tbl1;
+----
+{(hii),"({)"}
+
+query
+SELECT '[{''name'':''a}b''}]'::STRUCT(name VARCHAR)[];
+----
+{"(a}b)"}
+
+query
+SELECT '[{"name":"a}b"}]'::STRUCT(name VARCHAR)[];
+----
+{"(a}b)"}
+
+query
+SELECT CAST(list_value(struct_pack(name := 'a}b')) AS VARCHAR)::STRUCT(name VARCHAR)[];
+----
+{"(a}b)"}
+
+# ---------------------------------------------------
+statement ok
+CREATE TABLE struct_tbl2(col VARCHAR);
+
+statement ok
+INSERT INTO struct_tbl2 VALUES('[{a: 7, b:"Duck"}, {a: 7000, b: "🦆🦆🦆🦆🦆🦆"}]');
+
+query
+SELECT col::STRUCT(a INT, b VARCHAR)[] FROM struct_tbl2;
+----
+{"(7,Duck)","(7000,🦆🦆🦆🦆🦆🦆)"}
+
+#               CSV reader
+# ---------------------------------------------------
+statement ok
+CREATE TABLE int_list(col INT[]);
+
+statement ok
+COPY (SELECT [1,2,3]) TO '${__TEST_DIR__}/int_list.csv';
+
+statement ok
+COPY int_list FROM '${__TEST_DIR__}/int_list.csv';
+
+query
+SELECT col FROM int_list;
+----
+{1,2,3}
+
+statement ok
+CREATE TABLE assorted_lists(col1 INT[], col2 VARCHAR[], col3 DATE[]);
+
+statement ok
+COPY (SELECT [8,7,6], $$[hello, Duck\\'DB]$$, '[2022-12-2, 1929-01-25]') TO '${__TEST_DIR__}/assorted_lists.csv' (Header 0);
+
+statement ok
+COPY assorted_lists FROM '${__TEST_DIR__}/assorted_lists.csv' (ESCAPE '\');
+
+query
+SELECT * FROM assorted_lists;
+----
+{8,7,6}	{hello,Duck'DB}	{2022-12-02,1929-01-25}
+
+# Issue 23373: a failed child cast should not inspect list entries for NULL parent rows
+statement ok
+COPY (
+	SELECT *
+	FROM (VALUES
+		(1, '[["a0974028-d682-4796-b142-b96580b1c103","2afb4b62-0eeb-4f1a-b351-1464a79d6db2"],["205ffd21-db5c-463d-9575-f7cbf6d73746","2b6705fd-2154-4815-a418-d86cb381efa9"]]'),
+		(2, NULL)
+	) tbl(id, v)
+) TO '${__TEST_DIR__}/issue_23373_uuid_list.csv' (HEADER true, NULLSTR '\N');
+
+statement error Could not convert string
+SELECT id, v FROM read_csv('${__TEST_DIR__}/issue_23373_uuid_list.csv', columns={'id':'BIGINT','v':'UUID[]'}, header=true, delim=',', quote='"', escape='"', nullstr='\N');
+
+#              Escape tests
+#---------------------------------------------------
+
+# regular escape
+# FIXME: this is weird behavior
+query
+select '[{"bar":"\""}]'::VARCHAR[];
+----
+{"{\\"bar\\":\\"\\\\\\"\\"}"}
+
+statement error
+select '[{"bar":"\\""}]'::VARCHAR[];
+
+# Unescaped doublequote ends the quote early, leaving an uneven amount of `"`, causing an error
+statement error
+select '[{"bar":"\\""}]'::STRUCT(bar VARCHAR)[];
+----
+<slt:ignore>can't be cast to the destination type STRUCT(bar VARCHAR)[]<slt:ignore>
+
+
+# uneven amount of escapes does escape the "
+query
+select '[{"bar":"\\\""}]'::STRUCT(bar VARCHAR)[];
+----
+{"(\\"\\\\\\\\\\"\\"\\")"}
+
+# all are escaped except for the last one
+query
+select '[{"bar":"\"\"\\\"\"\"\\"}]'::STRUCT(bar VARCHAR)[] a, CAST(a::VARCHAR AS STRUCT(bar VARCHAR)[]) b, a == b;
+----
+{"(\\"\\"\\"\\"\\"\\\\\\\\\\"\\"\\"\\"\\"\\"\\\\\\\\\\")"}	{"(\\"\\"\\"\\"\\"\\\\\\\\\\"\\"\\"\\"\\"\\"\\\\\\\\\\")"}	t
+
+query
+select $$[\  \\abc\\ \ , def, ghi]$$::VARCHAR[] a, a[1], len(a[1])
+----
+{"\\\\  \\\\\\\\abc\\\\\\\\ \\\\",def,ghi}	\\  \\\\abc\\\\ \\	12
+
+query
+select $$["\  \\abc\\ \ ", def, ghi]$$::VARCHAR[] a, a[1], len(a[1])
+----
+{"  \\\\abc\\\\  ",def,ghi}	  \\abc\\  	9

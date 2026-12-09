@@ -1,0 +1,80 @@
+show-column-names false
+
+control substitution on
+
+# description: read_arrow converts every time, timestamp and duration unit, month-day-nano intervals and run-end encoded columns, and refuses a time outside of a day and a duration past the INTERVAL range
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+query
+SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/units.arrow') ORDER BY id
+----
+0	00:00:00	00:00:00	00:00:00	1970-01-01 00:00:00	1970-01-01 00:00:00	1970-01-01 00:00:00	1970-01-01 00:00:00+00	1970-01-01 00:00:00+00	1970-01-01 00:00:00+00	00:00:00	00:00:00	00:00:00	00:00:00	00:00:00	run	1970-01-01 00:00:00+00	00:00:00
+1	01:01:01	01:01:01.001	01:01:01.000001	2023-11-14 22:13:20	2023-11-14 22:13:20.123	2023-11-14 22:13:20.123456789	2023-11-14 22:13:20+00	2023-11-14 22:13:20.123+00	2023-11-14 22:13:20.123456789+00	25:01:01	25:01:01.001	25:01:01.001002	25:01:01.001002	1 year 2 mons 2 days 00:00:00.000003	run	2023-11-14 22:13:20+00	01:01:01.000001
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	end	1970-01-01 00:00:01+00	NULL
+
+query
+SELECT * EXCLUDE (id) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/units.arrow') WHERE id = 1
+----
+01:01:01	01:01:01.001	01:01:01.000001	2023-11-14 22:13:20	2023-11-14 22:13:20.123	2023-11-14 22:13:20.123456789	2023-11-14 22:13:20+00	2023-11-14 22:13:20.123+00	2023-11-14 22:13:20.123456789+00	25:01:01	25:01:01.001	25:01:01.001002	25:01:01.001002	1 year 2 mons 2 days 00:00:00.000003	run	2023-11-14 22:13:20+00	01:01:01.000001
+
+foreach column t32s t32ms t64ns t64us
+
+query
+SELECT ${column} FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 0
+----
+00:00:00
+
+endloop
+
+statement error Arrow time 2147483647 is outside of a day
+SELECT t32s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
+
+statement error Arrow time -1 is outside of a day
+SELECT t32ms FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
+
+statement error Arrow time 86400000000001 is outside of a day
+SELECT t64ns FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
+
+statement error Arrow time 86400000001 is outside of a day
+SELECT t64us FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
+
+statement error Could not convert Interval to Microsecond
+SELECT dur_s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
+
+statement error Arrow time 2147483647 is outside of a day
+SELECT t32s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
+
+statement error Arrow time -1 is outside of a day
+SELECT t32ms FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
+
+statement error Arrow time 86400000000001 is outside of a day
+SELECT t64ns FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
+
+statement error Arrow time 86400000001 is outside of a day
+SELECT t64us FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
+
+statement error Could not convert Interval to Microsecond
+SELECT dur_s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
+
+query
+SELECT tstz_s, tstz_ms, tstz_ns FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/limits.arrow') ORDER BY id
+----
+Infinity	Infinity	Infinity
+-Infinity	-Infinity	-Infinity
+-Infinity	-Infinity	1677-09-21 00:12:43.145224192+00
+
+statement ok
+CREATE TABLE limits (id INTEGER, tstz_s TIMESTAMPTZ, tstz_ms TIMESTAMPTZ, tstz_ns TIMESTAMPTZ);
+
+statement ok
+COPY limits FROM '${TEST_RESOURCES}/duckdb/data/arrow/units/limits.arrow' (FORMAT arrow);
+
+query
+SELECT tstz_s, tstz_ms, tstz_ns FROM limits ORDER BY id
+----
+Infinity	Infinity	Infinity
+-Infinity	-Infinity	-Infinity
+-Infinity	-Infinity	1677-09-21 00:12:43.145224+00

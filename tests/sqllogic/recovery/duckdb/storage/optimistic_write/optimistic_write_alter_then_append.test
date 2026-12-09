@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Test optimistic write followed by ALTER TABLE then another append in the same transaction
+
+statement ok
+SET write_buffer_row_group_count = 1
+
+statement ok
+CREATE TABLE t(a INTEGER, b VARCHAR, c DOUBLE)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO t SELECT range, 'val_'||range, range*1.5 FROM range(130000)
+
+statement ok
+ALTER TABLE t ALTER COLUMN c TYPE BIGINT
+
+statement ok
+INSERT INTO t SELECT range+130000, 'new_'||(range+130000), range*2 FROM range(130000)
+
+statement ok
+COMMIT
+
+query
+SELECT count(*), sum(c) FROM t
+----
+260000	29574772500

@@ -1,0 +1,134 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE t (a INTEGER, b INTEGER, c VARCHAR)
+
+statement ok
+CREATE SEQUENCE seq
+
+statement ok
+CREATE SCHEMA sch
+
+statement ok
+CREATE INDEX i ON t (a)
+
+statement error Cannot write where_clause to a database file with DuckDB storage version
+CREATE INDEX partial ON t (a) WHERE a > 0
+
+statement error Cannot write column_opclasses to a database file with DuckDB storage version
+CREATE INDEX opclass ON t (c text_pattern_ops)
+
+statement error Cannot write GENERATED_STORED to a database file with DuckDB storage version
+CREATE TABLE stored (a INTEGER, b INTEGER GENERATED ALWAYS AS (a + 1) STORED)
+
+statement error Cannot write security_invoker to a database file with DuckDB storage version
+CREATE VIEW invoker WITH (security_invoker = true) AS SELECT 1 AS x
+
+statement error Cannot write ALTER_INDEX to a database file with DuckDB storage version
+ALTER INDEX i RENAME TO i2
+
+statement error Cannot write RENAME_SEQUENCE to a database file with DuckDB storage version
+ALTER SEQUENCE seq RENAME TO seq2
+
+statement error Altering schemas is not yet supported
+ALTER SCHEMA sch RENAME TO sch2
+
+statement ok
+CREATE TABLE trig (a INTEGER)
+
+statement ok
+CREATE TABLE trig_audit (a INTEGER)
+
+statement ok
+CREATE TRIGGER trig_log AFTER INSERT ON trig INSERT INTO trig_audit VALUES (0)
+
+statement error Cannot write SET_TRIGGER_FIRING to a database file with DuckDB storage version
+ALTER TABLE trig DISABLE TRIGGER trig_log
+
+statement ok
+CREATE TABLE u (a INTEGER)
+
+statement ok
+ALTER TABLE u ADD UNIQUE (a)
+
+statement error Jobs are not supported in schema "main"
+CREATE JOB j AFTER 1 HOUR AS SELECT 1
+
+statement ok
+CREATE TABLE sch.in_schema AS SELECT range AS a FROM range(3)
+
+statement ok
+CREATE TABLE renamed_from (a INTEGER)
+
+statement ok
+INSERT INTO renamed_from VALUES (7)
+
+statement ok
+ALTER TABLE renamed_from RENAME TO renamed_to
+
+statement ok
+CREATE VIEW view_from AS SELECT 42 AS x
+
+statement ok
+ALTER VIEW view_from RENAME TO view_to
+
+statement ok
+CREATE TABLE named_check (a INTEGER CONSTRAINT positive CHECK (a > 0))
+
+statement ok
+CREATE TABLE duplicate_names AS SELECT 1 AS x, 2 AS x
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT sum(a) FROM sch.in_schema
+----
+3
+
+query
+SELECT a FROM renamed_to
+----
+7
+
+query
+SELECT x FROM view_to
+----
+42
+
+query
+SELECT * FROM duplicate_names
+----
+1	2
+
+statement error CHECK constraint failed
+INSERT INTO named_check VALUES (-1)
+
+statement ok
+CREATE DATABASE mem;
+
+statement ok
+CREATE TABLE mem.stored (a INTEGER, b INTEGER GENERATED ALWAYS AS (a + 1) STORED)
+
+statement ok
+CREATE INDEX partial ON mem.stored (a) WHERE a > 0
+
+statement ok
+CREATE TABLE mem.u (a INTEGER)
+
+statement ok
+ALTER TABLE mem.u ADD UNIQUE (a)
+
+statement error a SereneDB storage version is for SereneDB databases, a DuckDB database takes a DuckDB storage version
+CREATE DATABASE sdb;
+
+statement error a SereneDB storage version is for SereneDB databases, a DuckDB database takes a DuckDB storage version
+CREATE DATABASE sdb;

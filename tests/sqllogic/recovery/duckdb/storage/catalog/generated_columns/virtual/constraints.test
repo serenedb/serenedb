@@ -1,0 +1,321 @@
+show-column-names false
+
+control substitution on
+
+# description: Constraints combined with generated columns
+
+# load the DB from disk
+# --- CHECK - indirect
+
+statement ok
+CREATE TABLE tbl (
+	gcol_x AS (x),
+	gcol_y AS (y),
+	y INTEGER,
+	x TEXT
+	CHECK (y > 5)
+);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+INSERT INTO tbl VALUES (5, 'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (6,'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (6,'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SELECT * FROM tbl;
+
+statement ok
+DROP TABLE tbl;
+
+# --- CHECK - direct
+
+statement ok
+CREATE TABLE tbl (
+	gcol_x AS (x),
+	gcol_y AS (y),
+	y INTEGER CHECK (y > 5),
+	x TEXT
+);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+INSERT INTO tbl VALUES (5, 'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (6,'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (6,'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SELECT * FROM tbl;
+
+statement ok
+DROP TABLE tbl;
+
+# --- UNIQUE | PRIMARY direct
+
+statement ok
+CREATE TABLE tbl (
+	gcol_x AS (x),
+	gcol_y AS (y),
+	y INTEGER UNIQUE,
+	x TEXT PRIMARY KEY
+);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (6,'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+INSERT INTO tbl VALUES (6,'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SELECT * FROM tbl;
+
+statement ok
+DROP TABLE tbl;
+
+# --- UNIQUE | PRIMARY indirect
+
+statement ok
+CREATE TABLE tbl (
+	gcol_x AS (x),
+	gcol_y AS (y),
+	y INTEGER,
+	x TEXT,
+	PRIMARY KEY (y),
+	UNIQUE (x)
+);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (6,'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+INSERT INTO tbl VALUES (6,'test');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SELECT * FROM tbl;
+
+statement ok
+DROP TABLE tbl;
+
+# --- FOREIGN KEY
+
+statement ok
+CREATE TABLE base (
+	price INTEGER PRIMARY KEY
+);
+
+statement ok
+CREATE TABLE tbl (
+	gcol_nest AS (gcol),
+	gcol AS (x),
+	x INTEGER,
+	FOREIGN KEY (x) REFERENCES base (price)
+);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO base VALUES (5);
+
+statement ok
+DROP TABLE tbl;
+
+statement ok
+DROP TABLE base;
+
+# --- DEFAULT value
+
+statement ok
+CREATE TABLE tbl (
+	gcol2 AS (gcol1),
+	price INTEGER DEFAULT (5),
+	gcol1 AS (price),
+);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES (DEFAULT);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM tbl;
+----
+5	5	5
+
+# gcol1 is a dependency of gcol2
+statement error
+ALTER TABLE tbl DROP COLUMN gcol1;
+
+# gcol2 is not a dependency of anything
+statement ok
+ALTER TABLE tbl DROP COLUMN gcol2;
+
+# gcol1 is no longer a dependency of anything
+statement ok
+ALTER TABLE tbl DROP COLUMN gcol1;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SELECT * FROM tbl;

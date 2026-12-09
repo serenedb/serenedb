@@ -1,0 +1,206 @@
+show-column-names false
+
+control substitution on
+
+# description: read_arrow numbers the rows of a file and fetches rows by their number for a LOOKUP_JOIN
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE src AS SELECT
+    i AS id,
+    i % 7 AS grp,
+    (i * 7919) % 1000 AS score,
+    md5(i::VARCHAR) AS name,
+    repeat(md5(i::VARCHAR), 4) AS payload,
+    CASE WHEN i % 10 = 0 THEN NULL ELSE (i * 0.01)::DECIMAL(18, 2) END AS price,
+    {'a': i, 'b': 'w' || i::VARCHAR} AS s,
+    [i, i + 1] AS l
+FROM range(40000) t(i);
+
+statement ok
+COPY src TO '${__TEST_DIR__}/lookup.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 5000);
+
+statement ok
+COPY (FROM src WHERE id < 10000) TO '${__TEST_DIR__}/lookup.arrows' (FORMAT ARROWS, ROW_GROUP_SIZE 5000);
+
+query
+SELECT count(*), min(file_row_number), max(file_row_number) FROM read_arrow('${__TEST_DIR__}/lookup.arrow')
+----
+40000	0	39999
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE file_row_number != id
+----
+0
+
+query
+SELECT count(*), sum(id) FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE file_row_number BETWEEN 4990 AND 5010
+----
+21	105000
+
+query
+SELECT count(*), sum(file_row_number) FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE grp = 3 AND id < 100
+----
+14	679
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/lookup.arrows') WHERE file_row_number != id
+----
+0
+
+query
+SELECT count(*), count(DISTINCT file_row_number) FROM read_arrow(['${__TEST_DIR__}/lookup.arrow', '${__TEST_DIR__}/lookup.arrows'])
+----
+50000	40000
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') ORDER BY id DESC LIMIT 3
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*file_row_number.*TOP_N.*
+
+query
+SELECT id, grp, name = md5(id::VARCHAR), s, l FROM read_arrow('${__TEST_DIR__}/lookup.arrow') ORDER BY id DESC LIMIT 3
+----
+39999	1	t	(39999,w39999)	{39999,40000}
+39998	0	t	(39998,w39998)	{39998,39999}
+39997	6	t	(39997,w39997)	{39997,39998}
+
+query
+EXPLAIN SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') ORDER BY score, id DESC LIMIT 2000
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*TOP_N.*
+
+query
+WITH plain AS MATERIALIZED (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow'))
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') ORDER BY score, id DESC LIMIT 2000) EXCEPT ALL SELECT * FROM (SELECT * FROM plain ORDER BY score, id DESC LIMIT 2000))
+	UNION ALL
+	(SELECT * FROM (SELECT * FROM plain ORDER BY score, id DESC LIMIT 2000) EXCEPT ALL SELECT * FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') ORDER BY score, id DESC LIMIT 2000))
+)
+----
+0
+
+query
+SELECT count(*), bool_and(payload = repeat(md5(id::VARCHAR), 4) AND s.a = id AND l[2] = id + 1 AND price IS NOT DISTINCT FROM (CASE WHEN id % 10 = 0 THEN NULL ELSE (id * 0.01)::DECIMAL(18, 2) END)) FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') ORDER BY score, id DESC LIMIT 2000)
+----
+2000	t
+
+query
+EXPLAIN SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE grp = 3 ORDER BY score, id LIMIT 100
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*TOP_N.*
+
+query
+WITH plain AS MATERIALIZED (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow'))
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE grp = 3 ORDER BY score, id LIMIT 100) EXCEPT ALL SELECT * FROM (SELECT * FROM plain WHERE grp = 3 ORDER BY score, id LIMIT 100))
+	UNION ALL
+	(SELECT * FROM (SELECT * FROM plain WHERE grp = 3 ORDER BY score, id LIMIT 100) EXCEPT ALL SELECT * FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE grp = 3 ORDER BY score, id LIMIT 100))
+)
+----
+0
+
+query
+WITH plain AS MATERIALIZED (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow'))
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE price IS NULL AND id > 20000 ORDER BY score DESC, id LIMIT 30) EXCEPT ALL SELECT * FROM (SELECT * FROM plain WHERE price IS NULL AND id > 20000 ORDER BY score DESC, id LIMIT 30))
+	UNION ALL
+	(SELECT * FROM (SELECT * FROM plain WHERE price IS NULL AND id > 20000 ORDER BY score DESC, id LIMIT 30) EXCEPT ALL SELECT * FROM (SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE price IS NULL AND id > 20000 ORDER BY score DESC, id LIMIT 30))
+)
+----
+0
+
+query
+EXPLAIN SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE grp = 3 LIMIT 5
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*
+
+query rowsort
+SELECT id, name = md5(id::VARCHAR), s.b FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE grp = 3 LIMIT 3
+----
+3	t	w3
+10	t	w10
+17	t	w17
+
+query
+EXPLAIN SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrows') ORDER BY id DESC LIMIT 3
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*TOP_N.*
+
+query
+SELECT id, s.b FROM read_arrow('${__TEST_DIR__}/lookup.arrows') ORDER BY id DESC LIMIT 2
+----
+9999	w9999
+9998	w9998
+
+query
+EXPLAIN SELECT * FROM read_arrow(['${__TEST_DIR__}/lookup.arrow', '${__TEST_DIR__}/lookup.arrows']) ORDER BY score, id LIMIT 50
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*TOP_N.*
+
+query
+WITH plain AS MATERIALIZED (SELECT * FROM read_arrow(['${__TEST_DIR__}/lookup.arrow', '${__TEST_DIR__}/lookup.arrows']))
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT * FROM read_arrow(['${__TEST_DIR__}/lookup.arrow', '${__TEST_DIR__}/lookup.arrows']) ORDER BY score, id LIMIT 50) EXCEPT ALL SELECT * FROM (SELECT * FROM plain ORDER BY score, id LIMIT 50))
+	UNION ALL
+	(SELECT * FROM (SELECT * FROM plain ORDER BY score, id LIMIT 50) EXCEPT ALL SELECT * FROM (SELECT * FROM read_arrow(['${__TEST_DIR__}/lookup.arrow', '${__TEST_DIR__}/lookup.arrows']) ORDER BY score, id LIMIT 50))
+)
+----
+0
+
+query
+EXPLAIN SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow') ORDER BY v DESC LIMIT 3
+----
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*TOP_N.*
+
+query
+WITH plain AS MATERIALIZED (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow'))
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow') ORDER BY v DESC LIMIT 3) EXCEPT ALL SELECT * FROM (SELECT * FROM plain ORDER BY v DESC LIMIT 3))
+	UNION ALL
+	(SELECT * FROM (SELECT * FROM plain ORDER BY v DESC LIMIT 3) EXCEPT ALL SELECT * FROM (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow') ORDER BY v DESC LIMIT 3))
+)
+----
+0
+
+query
+WITH plain AS MATERIALIZED (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow'))
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow') ORDER BY v % 997, v LIMIT 4 OFFSET 2) EXCEPT ALL SELECT * FROM (SELECT * FROM plain ORDER BY v % 997, v LIMIT 4 OFFSET 2))
+	UNION ALL
+	(SELECT * FROM (SELECT * FROM plain ORDER BY v % 997, v LIMIT 4 OFFSET 2) EXCEPT ALL SELECT * FROM (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow') ORDER BY v % 997, v LIMIT 4 OFFSET 2))
+)
+----
+0
+
+query
+WITH plain AS MATERIALIZED (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow'))
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow') ORDER BY v % 997, v LIMIT 1000) EXCEPT ALL SELECT * FROM (SELECT * FROM plain ORDER BY v % 997, v LIMIT 1000))
+	UNION ALL
+	(SELECT * FROM (SELECT * FROM plain ORDER BY v % 997, v LIMIT 1000) EXCEPT ALL SELECT * FROM (SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_file.arrow') ORDER BY v % 997, v LIMIT 1000))
+)
+----
+0
+
+# a stream that cannot be indexed (it has a dictionary) keeps its reader between lookups, and restarts it only for
+# rows before the batch it is on: lookups across many batches, against file order, with two filter columns, one of
+# them dictionary encoded, return the right rows
+query
+WITH plain AS MATERIALIZED (SELECT d, pad, file_row_number AS r FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_large.arrows'))
+SELECT count(*) FROM (
+	(SELECT * FROM (SELECT d, pad FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_large.arrows') WHERE d IN ('alpha', 'gamma') AND pad IS NOT NULL ORDER BY file_row_number DESC LIMIT 3000) EXCEPT ALL SELECT * FROM (SELECT d, pad FROM plain WHERE d IN ('alpha', 'gamma') AND pad IS NOT NULL ORDER BY r DESC LIMIT 3000))
+	UNION ALL
+	(SELECT * FROM (SELECT d, pad FROM plain WHERE d IN ('alpha', 'gamma') AND pad IS NOT NULL ORDER BY r DESC LIMIT 3000) EXCEPT ALL SELECT * FROM (SELECT d, pad FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_large.arrows') WHERE d IN ('alpha', 'gamma') AND pad IS NOT NULL ORDER BY file_row_number DESC LIMIT 3000))
+)
+----
+0

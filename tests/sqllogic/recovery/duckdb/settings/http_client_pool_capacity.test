@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: HTTP client pool capacity can be overridden and reset
+
+statement ok
+SET VARIABLE default_http_capacity = current_setting('http_client_pool_capacity')
+
+foreach capacity 2 8 1
+
+statement ok
+SET http_client_pool_capacity = ${capacity}
+
+query
+SELECT current_setting('http_client_pool_capacity') = ${capacity}
+----
+t
+
+endloop
+
+foreach capacity 0 -1 NULL
+
+statement error positive integer
+SET http_client_pool_capacity = ${capacity}
+
+endloop
+
+statement ok
+SET GLOBAL async_threads = 0
+
+query
+SELECT current_setting('http_client_pool_capacity')
+----
+1
+
+statement ok
+RESET http_client_pool_capacity
+
+query
+SELECT current_setting('http_client_pool_capacity')::BIGINT >= 1
+----
+t
+
+statement ok
+RESET GLOBAL async_threads
+
+query
+SELECT current_setting('http_client_pool_capacity') = getvariable('default_http_capacity')
+----
+t

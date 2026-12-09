@@ -1,0 +1,12 @@
+show-column-names false
+
+control substitution on
+
+# Invalid: Value contains a quote that isn't escaped
+statement error
+SELECT $${name: "John "Doe"}$$::STRUCT(name VARCHAR);
+----
+Parser Error: unterminated quoted identifier
+
+LINE 1: SELECT $ "John "Doe"$$::STRUCT(name VARCHAR);
+                           ^

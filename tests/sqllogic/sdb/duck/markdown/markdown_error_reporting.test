@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+# description: Readers fail on a file they cannot read unless ignore_errors skips it
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement error
+SELECT content FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/md/invalid_utf8.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md']);
+----
+<slt:ignore>Error reading Markdown file data/markdown/md/invalid_utf8.md<slt:ignore>
+
+
+query
+SELECT count(*) FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/md/invalid_utf8.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md'], ignore_errors := true);
+----
+1
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/does_not_exist_xyz.md', ignore_errors := true);
+----
+0
+
+query
+SELECT count(*) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/does_not_exist_xyz.md', ignore_errors := true);
+----
+0
+
+query
+SELECT count(*) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/does_not_exist_xyz.md', ignore_errors := true);
+----
+0

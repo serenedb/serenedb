@@ -1,0 +1,43 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage with string compression inside structs
+
+foreach compression fsst dictionary dict_fsst
+
+statement ok
+CREATE TABLE test (s ROW(a VARCHAR));
+
+statement ok
+INSERT INTO test SELECT {'a': concat('0000000000000000000', (i%250)::VARCHAR)} FROM range(0, 10000) tbl(i);
+INSERT INTO test SELECT {'a': concat('0000000000000000000', (i%250)::VARCHAR)} FROM range(22767, 32767) tbl(i);
+INSERT INTO test SELECT {'a': concat('0000000000000000000', (i%250)::VARCHAR)} FROM range(2147473647, 2147483647) tbl(i);
+INSERT INTO test SELECT {'a': concat('0000000000000000000', (i%250)::VARCHAR)} FROM range(2147473647, 2147483647) tbl(i);
+
+query
+SELECT SUM(s['a']::INT), MIN(s['a']::INT), MAX(s['a']::INT), COUNT(*) FROM test
+----
+4980000	0	249	40000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(s['a']::INT), MIN(s['a']::INT), MAX(s['a']::INT), COUNT(*) FROM test
+----
+4980000	0	249	40000
+
+statement ok
+CHECKPOINT
+
+statement ok
+DROP TABLE test;
+
+endloop

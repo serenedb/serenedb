@@ -1,0 +1,21 @@
+show-column-names false
+
+control substitution on
+
+# description: COPY JSON writes list members of scalars in place, with nulls, empty and NULL lists
+
+statement ok
+CREATE TABLE lists AS SELECT * FROM (VALUES
+    (1, [1, NULL, 3], ['a', 'b"c'], [1.5::DOUBLE], [DATE '2024-01-02'], [[1, 2], [3]]),
+    (2, [], [], NULL, [NULL::DATE], []),
+    (3, NULL, NULL, [], NULL, NULL)) t(id, ints, strs, dbls, dates, nested);
+
+statement ok
+COPY (FROM lists ORDER BY id) TO '${__TEST_DIR__}/lists.json';
+
+query rowsort
+SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) FROM read_text('${__TEST_DIR__}/lists.json');
+----
+{"id":1,"ints":[1,null,3],"strs":["a","b\\"c"],"dbls":[1.5],"dates":["2024-01-02"],"nested":[[1,2],[3]]}
+{"id":2,"ints":[],"strs":[],"dbls":null,"dates":[null],"nested":[]}
+{"id":3,"ints":null,"strs":null,"dbls":[],"dates":null,"nested":null}

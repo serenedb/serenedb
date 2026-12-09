@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: RESET LOCAL is implemented, and rejected outside a transaction block
+
+statement ok
+EXPLAIN RESET LOCAL result
+
+statement error RESET LOCAL can only be used in transaction blocks
+RESET LOCAL allowed_paths
+
+statement ok
+BEGIN
+
+statement ok
+RESET LOCAL search_path
+
+statement ok
+COMMIT

@@ -1,0 +1,15 @@
+show-column-names false
+
+statement ok
+create table tbl (a VARIANT)
+
+statement ok
+insert into tbl VALUES (42)
+
+statement ok
+update tbl SET a = 21
+
+query
+select * from tbl
+----
+21

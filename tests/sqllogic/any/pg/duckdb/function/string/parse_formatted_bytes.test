@@ -1,0 +1,33 @@
+# description: Test the parse_formatted_bytes function
+
+# Missing number cases
+statement error
+SELECT parse_formatted_bytes('null');
+----
+<slt:ignore>db error: ERROR: function parse_formatted_bytes(unknown)<slt:ignore>
+
+
+statement error
+SELECT parse_formatted_bytes('none');
+----
+<slt:ignore>db error: ERROR: function parse_formatted_bytes(unknown)<slt:ignore>
+
+
+# not a number
+statement error
+SELECT parse_formatted_bytes('1.5.3 GB');
+----
+<slt:ignore>INT: No function matches the given name and argument types. You might need to add explicit type casts.<slt:ignore>
+
+
+statement error
+SELECT parse_formatted_bytes('inf GiB');
+----
+<slt:ignore>db error: ERROR: function parse_formatted_bytes(unknown)<slt:ignore>
+
+
+# the memory_limit setting shares the same parser
+statement error
+SET memory_limit='17179869184GiB';
+----
+db error: ERROR: unrecognized configuration parameter "memory_limit"

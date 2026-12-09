@@ -1,0 +1,83 @@
+show-column-names false
+
+# description: Test using an index scan for IS NOT DISTINCT FROM filter pushdown.
+
+statement ok
+CREATE TABLE tbl AS SELECT range AS i FROM range(500000);
+
+statement ok
+CREATE INDEX idx_i ON tbl(i);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM tbl WHERE i IS NOT DISTINCT FROM 499995;
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+query
+SELECT count(*) FROM tbl WHERE i IS NOT DISTINCT FROM 499995;
+----
+1
+
+query
+SELECT i FROM tbl WHERE i IS NOT DISTINCT FROM 499995;
+----
+499995
+
+# IS NOT DISTINCT FROM NULL matches NULL values, which are not indexed by the ART.
+
+statement ok
+INSERT INTO tbl VALUES (NULL);
+
+query
+EXPLAIN ANALYZE SELECT i FROM tbl WHERE i IS NOT DISTINCT FROM NULL;
+----
+analyzed_plan	<REGEX>:.*Sequential Scan.*
+
+query
+SELECT count(*) FROM tbl WHERE i IS NOT DISTINCT FROM NULL;
+----
+1
+
+# A column containing NULL values. IS NOT DISTINCT FROM is only interchangeable with
+# equality where NULL and false are equivalent, i.e., at the root of the filter.
+
+statement ok
+CREATE TABLE nulls AS SELECT CASE WHEN range % 5 = 0 THEN NULL ELSE range END AS i FROM range(500000);
+
+statement ok
+CREATE INDEX idx_nulls ON nulls(i);
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM nulls WHERE i IS NOT DISTINCT FROM 499997;
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+query
+SELECT count(*) FROM nulls WHERE i IS NOT DISTINCT FROM 499997;
+----
+1
+
+# Negating the predicate must retain the NULL rows, so no index scan is used.
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM nulls WHERE NOT (i IS NOT DISTINCT FROM 499997);
+----
+analyzed_plan	<REGEX>:.*Sequential Scan.*
+
+query
+SELECT count(*) FROM nulls WHERE NOT (i IS NOT DISTINCT FROM 499997);
+----
+499999
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM nulls WHERE (i IS NOT DISTINCT FROM 499997) = false;
+----
+analyzed_plan	<REGEX>:.*Sequential Scan.*
+
+query
+SELECT count(*) FROM nulls WHERE (i IS NOT DISTINCT FROM 499997) = false;
+----
+499999

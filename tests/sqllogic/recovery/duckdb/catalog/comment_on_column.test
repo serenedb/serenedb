@@ -1,0 +1,145 @@
+show-column-names false
+
+control substitution on
+
+# description: Test COMMENT ON COLUMN
+
+statement ok
+CREATE TABLE test_table as SELECT 1 as test_table_column
+
+### Comment on column from table
+query
+select comment from sdb_columns() where column_name='test_table_column';
+----
+NULL
+
+statement ok
+COMMENT ON COLUMN test_table.test_table_column IS 'very gezellige column'
+
+query
+select comment from sdb_columns() where column_name='test_table_column';
+----
+very gezellige column
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select comment from sdb_columns() where column_name='test_table_column';
+----
+very gezellige column
+
+statement ok
+CREATE VIEW test_view AS SELECT test_table_column as test_view_column FROM test_table;
+
+### Comment on column from table
+query
+select comment from sdb_columns() where column_name='test_view_column';
+----
+NULL
+
+statement ok
+COMMENT ON COLUMN test_view.test_view_column IS 'very gezellige view column'
+
+query
+select comment from sdb_columns() where column_name='test_view_column';
+----
+very gezellige view column
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select comment from sdb_columns() where column_name='test_view_column';
+----
+very gezellige view column
+
+query rowsort
+SELECT database_name, table_name, column_name, comment FROM sdb_columns() where internal is false
+----
+comment_on_column	test_table	test_table_column	very gezellige column
+comment_on_column	test_view	test_view_column	very gezellige view column
+
+# check some erroneous inputs
+statement error
+COMMENT ON COLUMN bla.bloe.blie.blo IS NULL
+----
+<slt:ignore>Table with name "bla.bloe.blie" does not exist because schema "bla.bloe" does not exist.<slt:ignore>
+
+
+statement error Table with name blie does not exist!
+COMMENT ON COLUMN blie.blo IS NULL
+
+statement error View "test_view" does not have a column with name "test_table_column"
+COMMENT ON COLUMN test_view.test_table_column IS NULL
+
+statement error Table "test_table" does not have a column with name "test_view_column"
+COMMENT ON COLUMN test_table.test_view_column IS NULL
+
+# test that COMMENT ON COLUMN preserves temporary flag
+statement ok
+CREATE TEMPORARY TABLE temp_comment_test(x INTEGER)
+
+query
+SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_comment_test'
+----
+temp_comment_test	temp	t
+
+statement ok
+COMMENT ON COLUMN temp_comment_test.x IS 'test comment'
+
+query
+SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_comment_test'
+----
+temp_comment_test	temp	t
+
+# test that COMMENT ON COLUMN works with view column aliases
+statement ok
+CREATE VIEW aliased_view(c1, c2) AS SELECT 1, 2;
+
+statement ok
+COMMENT ON COLUMN aliased_view.c1 IS 'comment on aliased column'
+
+query
+SELECT column_name, comment FROM sdb_columns() WHERE table_name='aliased_view' AND column_name='c1';
+----
+c1	comment on aliased column
+
+# also works with multiple aliases
+statement ok
+COMMENT ON COLUMN aliased_view.c2 IS 'second aliased column comment'
+
+query
+SELECT column_name, comment FROM sdb_columns() WHERE table_name='aliased_view' ORDER BY column_index;
+----
+c1	comment on aliased column
+c2	second aliased column comment
+
+# error on non-existent column with aliases
+statement error View "aliased_view" does not have a column with name "nonexistent"
+COMMENT ON COLUMN aliased_view.nonexistent IS 'bad'
+
+# aliases that swap the query column names
+statement ok
+CREATE VIEW swapped_view(b, a) AS SELECT 1 AS a, 2 AS b;
+
+statement ok
+COMMENT ON COLUMN swapped_view.a IS 'visible a'
+
+query
+SELECT column_name, comment FROM sdb_columns() WHERE table_name='swapped_view' ORDER BY column_index;
+----
+b	NULL
+a	visible a

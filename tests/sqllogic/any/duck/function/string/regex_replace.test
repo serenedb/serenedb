@@ -1,0 +1,121 @@
+show-column-names false
+
+# description: regex replace test
+
+# literal match
+query
+SELECT regexp_replace('as^/$df', '^/$', '', 'l')
+----
+asdf
+
+query
+SELECT regexp_replace('as^/$df', '^/$', '')
+----
+as^/$df
+
+# this also works with tables
+statement ok
+CREATE TABLE test(v VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('hello'), ('HELLO');
+
+# throw on invalid options
+statement error
+SELECT regexp_replace('asdf', '.*SD.*', 'a', 'q')
+
+# make sure this also holds for non-constant case
+statement ok
+create table regex (s string, r string);
+
+statement ok
+insert into regex values ('abc', '*');
+
+statement error
+select regexp_matches(s, r) from regex;
+----
+<slt:ignore>no argument for repetition operator: *<slt:ignore>
+
+
+statement error
+select regexp_replace(s, r, 'X') from regex;
+----
+<slt:ignore>no argument for repetition operator: *<slt:ignore>
+
+
+# Options are retained when a non-constant input is rewritten to regexp_extract.
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = 'OPTIMIZED_ONLY';
+
+# Inline multiline mode makes the trailing `$` an end-of-line anchor. The match no longer spans the
+# whole input, so the optimizer must not rewrite this to regexp_extract and drop the unmatched tail.
+query
+SELECT COUNT(*) FROM (SELECT E'a\nb') t1(a)
+  JOIN (SELECT regexp_replace(s, '^(?m)(a).*$', '\1') FROM (VALUES (E'a\nb')) v(s)) t2(a) USING (a);
+----
+1
+
+# Invalid replacement strings should raise an error (issue #23370).
+# Previously these silently produced wrong output instead of erroring.
+
+# (A) out-of-range backreference, global: was returning input unchanged
+statement error Invalid replacement string for regexp_replace
+SELECT regexp_replace('abcabc', '(b)', '\3Y', 'g');
+
+# (B) invalid escape sequence in replacement, global: was returning partial output
+statement error Invalid replacement string for regexp_replace
+SELECT regexp_replace('abcabc', 'b', E'X\\xY', 'g');
+
+# (C) trailing backslash in replacement, global: was returning partial output
+statement error Invalid replacement string for regexp_replace
+SELECT regexp_replace('abcabc', 'b', E'X\\', 'g');
+
+# (D) out-of-range backreference, non-global: was returning input unchanged
+statement error Invalid replacement string for regexp_replace
+SELECT regexp_replace('abc', '(b)', '\3Y');
+
+# Non-constant pattern path: out-of-range backreference should also raise an error
+statement ok
+CREATE TABLE t_repl_invalid(s VARCHAR, pat VARCHAR, repl VARCHAR);
+
+statement ok
+INSERT INTO t_repl_invalid VALUES ('abcabc', '(b)', '\3Y');
+
+statement error Invalid replacement string for regexp_replace
+SELECT regexp_replace(s, pat, repl) FROM t_repl_invalid;
+
+# Non-constant pattern path: invalid escape should also raise an error
+statement ok
+DELETE FROM t_repl_invalid;
+
+statement ok
+INSERT INTO t_repl_invalid VALUES ('abcabc', 'b', E'X\\xY');
+
+statement error Invalid replacement string for regexp_replace
+SELECT regexp_replace(s, pat, repl) FROM t_repl_invalid;
+
+# Non-constant patterns cycling through more distinct values than the compiled pattern cache holds
+statement ok
+CREATE TABLE regex_patterns AS
+SELECT i, 'needle' || (i % 11)::VARCHAR AS pat, repeat('hay', 10) || 'needle' || (i % 13)::VARCHAR || repeat('stack', 5) AS s
+FROM range(3000) t(i)
+
+query
+SELECT count(*),
+	count(*) FILTER (WHERE regexp_replace(s, pat, 'X') <> replace(s, pat, 'X')),
+	count(*) FILTER (WHERE regexp_replace(s, pat, 'X', 'g') <> replace(s, pat, 'X')),
+	count(*) FILTER (WHERE regexp_matches(s, pat) <> contains(s, pat)),
+	count(*) FILTER (WHERE regexp_extract(s, pat) <> CASE WHEN contains(s, pat) THEN pat ELSE '' END),
+	count(*) FILTER (WHERE regexp_replace(s, pat, 'X') = s)
+FROM regex_patterns
+----
+3000	0	0	0	0	2706
+
+# Rows without a match return the input string unchanged
+query
+SELECT max(regexp_replace(s, 'zzz', 'Y')) = max(s), min(regexp_replace(s, 'zzz', 'Y', 'g')) = min(s) FROM regex_patterns
+----
+t	t

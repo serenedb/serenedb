@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #7377 - DuckDB significantly exceeds memory_limit when ingesting .csv.gz file with sample_size=-1
+
+# write lineitem to lineitem.csv.gz
+statement ok
+CALL dbgen(sf=1);
+
+statement ok
+COPY lineitem TO '${__TEST_DIR__}/lineitem.csv.gz' (HEADER)
+
+# now read the gzip compressed file with sample_size=-1
+statement ok
+SET memory_limit='750MB';
+
+statement ok
+CREATE OR REPLACE TABLE lineitem AS (SELECT * FROM read_csv_auto(['${__TEST_DIR__}/lineitem.csv.gz'], sample_size=-1));
+
+# run Q01 to verify the file was loaded correctly
+query
+PRAGMA tpch(1)
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q01.csv

@@ -1,0 +1,61 @@
+show-column-names false
+
+# description: Test anti ijoin results
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+create table t1 as select * from values (1, 2), (2, 4), (3, 8), (6, 25), (1, 25) t(a, b);
+
+statement ok
+create table t2 as select * from values (4), (5) t(b);
+
+query
+select * from t1 semi join t2 on t1.a < t2.b and t1.b > t2.b order by all;
+----
+1	25
+3	8
+
+query
+select * from t1 anti join t2 on t1.a < t2.b and t1.b < t2.b order by all;
+----
+1	25
+3	8
+6	25
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+Explain select * from t1 anti join t2 on t1.a < t2.b and t1.b < t2.b order by all;
+----
+physical_plan	<REGEX>:.*BLOCKWISE_NL_JOIN.*
+
+query
+select * from t1 anti join t2 on t1.a < t2.b and t1.b < t2.b order by all;
+----
+1	25
+3	8
+6	25
+
+query
+select * from t1 semi join t2 on t1.a < t2.b or t1.b < t2.b order by all;
+----
+1	2
+1	25
+2	4
+3	8
+
+query
+select * from t1 semi join t2 on (t1.a < t2.b and t1.b < t2.b) or (t1.a < t2.b and t1.b = 4) order by all;
+----
+1	2
+2	4
+
+query
+select * from t1 semi join t2 on (t1.a < t2.b or t1.b < t2.b) and (t1.a = 1 or t1.b = 4) order by all;
+----
+1	2
+1	25
+2	4

@@ -1,0 +1,46 @@
+show-column-names false
+
+control substitution on
+
+# description: Test deleting the final row groups of a table
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM range(0, 10000000) t(i);
+
+statement count 5000000
+DELETE FROM integers WHERE i>=5000000
+
+query
+SELECT COUNT(*), SUM(i) FROM integers
+----
+5000000	12499997500000
+
+statement ok
+ALTER TABLE integers ADD COLUMN j INTEGER
+
+query
+SELECT COUNT(*), SUM(i), SUM(j) FROM integers
+----
+5000000	12499997500000	NULL
+
+statement ok
+UPDATE integers SET j=i+1
+
+query
+SELECT COUNT(*), SUM(i), SUM(j) FROM integers
+----
+5000000	12499997500000	12500002500000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), SUM(i), SUM(j) FROM integers
+----
+5000000	12499997500000	12500002500000

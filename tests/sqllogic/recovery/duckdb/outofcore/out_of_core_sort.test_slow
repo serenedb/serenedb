@@ -1,0 +1,53 @@
+show-column-names false
+
+control substitution on
+
+# description: Test out of core sort
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CALL dbgen(sf=1);
+
+query
+SELECT bit_xor(hash(*COLUMNS(*)))
+FROM lineitem;
+----
+340647416945014523
+
+foreach mem 300MiB 600MiB
+
+foreach threads 1 2 8
+
+statement ok
+SET memory_limit='${mem}';
+
+query
+WITH cte AS (
+    FROM lineitem
+    ORDER BY ALL
+)
+SELECT bit_xor(hash(*COLUMNS(*)))
+FROM cte;
+----
+340647416945014523
+
+endloop
+
+endloop
+
+# the sort should not be optimized away, of course!
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN
+WITH cte AS (
+    FROM lineitem
+    ORDER BY ALL
+)
+SELECT bit_xor(hash(*COLUMNS(*)))
+FROM cte;
+----
+physical_plan	<REGEX>:.*ORDER_BY.*

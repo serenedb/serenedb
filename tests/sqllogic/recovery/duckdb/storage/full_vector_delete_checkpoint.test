@@ -1,0 +1,57 @@
+show-column-names false
+
+control substitution on
+
+# description: Verify that full-vector deletes survive checkpoints and restarts
+
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(8192) t(i);
+
+# delete some full vectors and a partial vector
+statement count 5000
+DELETE FROM tbl WHERE i < 5000
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+3192	5000	8191
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+3192	5000	8191
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
+----
+3192	5000	8191
+
+# delete the remainder and restart again
+statement count 3192
+DELETE FROM tbl
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM tbl
+----
+0

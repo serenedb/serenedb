@@ -1,0 +1,13 @@
+show-column-names false
+
+# Or by the default delta table name (`delta_table`)
+query
+from my_table
+----
+1337
+
+# Or by specifying the default schema
+query
+from main.my_table
+----
+1337

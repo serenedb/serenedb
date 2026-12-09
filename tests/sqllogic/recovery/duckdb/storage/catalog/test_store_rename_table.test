@@ -1,0 +1,87 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage of alter table rename table
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22), (12, 21)
+
+statement ok
+BEGIN TRANSACTION
+
+query
+SELECT a FROM test ORDER BY a
+----
+11
+12
+13
+
+statement ok
+ALTER TABLE test RENAME TO new_name
+
+query
+SELECT a FROM new_name ORDER BY 1
+----
+11
+12
+13
+
+statement ok
+ROLLBACK
+
+# restart the database
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+BEGIN TRANSACTION
+
+# verify that the table is still there in the original form
+query
+SELECT a FROM test ORDER BY a
+----
+11
+12
+13
+
+# now repeat the process, but this time commit
+statement ok
+ALTER TABLE test RENAME TO new_name
+
+query
+SELECT a FROM new_name ORDER BY 1
+----
+11
+12
+13
+
+statement ok
+COMMIT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# after a restart, the renamed table is still here
+query
+SELECT a FROM new_name ORDER BY 1
+----
+11
+12
+13

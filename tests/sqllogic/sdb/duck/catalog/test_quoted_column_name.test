@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test quoted column name
+
+statement ok
+CREATE TABLE integers("42" INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (33)
+
+# verify escaped quotes and dots
+statement ok
+CREATE TABLE "table ""." ( "col ""." TEXT)
+
+statement ok
+INSERT INTO "table ""." ("col "".") VALUES ('quote_escaped_quote_''')
+
+# a double-quoted name containing single quotes is one identifier, not a string literal,
+# so it has to stay reachable after being created
+statement ok
+CREATE TABLE "'QuotedName'"(i INTEGER)
+
+statement ok
+INSERT INTO "'QuotedName'" VALUES (7)
+
+query
+SELECT * FROM "'QuotedName'";
+----
+7
+
+query
+SELECT count(*) FROM sdb_tables WHERE table_name = '''QuotedName''';
+----
+1

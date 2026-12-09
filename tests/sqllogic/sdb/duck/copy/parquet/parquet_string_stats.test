@@ -1,0 +1,20 @@
+show-column-names false
+
+control substitution on
+
+# description: Test stats reading of large string stats in parquet reader
+
+query
+select s.min, s.max from (select stats(l_comment) s from '${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet') LIMIT 1
+----
+ Tiresias 	zle carefully sauternes. quickly
+
+query
+select s.min, s.max from (select stats(l_comment) s from (select l_comment, l_orderkey from '${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet' ORDER BY l_orderkey LIMIT 1))
+----
+ Tiresias 	zle carefully sauternes. quickly
+
+query
+select s.min, s.max from (select stats(l_comment) s from read_parquet(['${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet'], union_by_name = true) USING SAMPLE 1 ROWS)
+----
+ Tiresias 	zle carefully sauternes. quickly

@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: An ordered insert from a parallel range fills whole row groups
+
+statement ok
+CREATE TABLE t AS SELECT range AS v FROM range(300000)
+
+query
+SELECT count(*) FROM t WHERE rowid <> v
+----
+0
+
+statement ok
+CREATE TABLE g AS SELECT generate_series AS v FROM generate_series(0, 299999)

@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: ATTACH conflict handling options are mutually exclusive
+
+statement ok
+DROP DATABASE IF EXISTS conflicting_options;
+
+statement error Cannot specify both OR REPLACE and IF NOT EXISTS
+CREATE DATABASE IF NOT EXISTS conflicting_options;

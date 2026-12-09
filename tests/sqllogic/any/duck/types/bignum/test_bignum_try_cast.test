@@ -1,0 +1,51 @@
+show-column-names false
+
+# description: Test TRY_CAST to BIGNUM
+
+query
+SELECT TRY_CAST('hello' AS BIGNUM)
+----
+NULL
+
+query
+SELECT TRY_CAST('1e+24' AS BIGNUM)
+----
+NULL
+
+query
+SELECT TRY_CAST('123456789012345678901234567890' AS BIGNUM)::VARCHAR
+----
+123456789012345678901234567890
+
+query
+SELECT TRY_CAST('0.5' AS BIGNUM)::VARCHAR
+----
+1
+
+query
+SELECT TRY_CAST('-0.5' AS BIGNUM)::VARCHAR
+----
+-1
+
+query
+SELECT TRY_CAST('+0.5' AS BIGNUM)::VARCHAR
+----
+1
+
+query
+SELECT TRY_CAST('.5' AS BIGNUM)::VARCHAR
+----
+1
+
+query
+SELECT TRY_CAST('-.5' AS BIGNUM)::VARCHAR
+----
+-1
+
+query
+SELECT TRY_CAST('.' AS BIGNUM)
+----
+NULL
+
+statement error Could not convert
+SELECT CAST('hello' AS BIGNUM)

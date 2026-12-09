@@ -1,0 +1,108 @@
+# description: Test Time With Time Zone
+
+query
+select timetz '02:30:00';
+----
+timetz
+02:30:00+00
+
+# VARCHAR => TIMETZ
+query
+SELECT '02:30:00+04'::TIMETZ;
+----
+timetz
+02:30:00+04
+
+query
+SELECT '02:30:00+04:30'::TIMETZ;
+----
+timetz
+02:30:00+04:30
+
+query
+SELECT '02:30:00+04:30:45'::TIMETZ;
+----
+timetz
+02:30:00+04:30:45
+
+query
+SELECT '12:00:00-05:00:59'::TIMETZ;
+----
+timetz
+12:00:00-05:00:59
+
+query
+SELECT '2023-08-20 16:15:03.123456'::TIMETZ;
+----
+timetz
+16:15:03.123456+00
+
+query
+SELECT '02:30:00+1200'::TIMETZ;
+----
+timetz
+02:30:00+12
+
+query
+SELECT '02:30:00-1200'::TIMETZ;
+----
+timetz
+02:30:00-12
+
+# TIME => TIMETZ
+query
+SELECT '16:15:03.123456'::TIME::TIMETZ;
+----
+timetz
+16:15:03.123456+00
+
+statement ok
+CREATE TABLE timetzs (ttz TIMETZ);
+
+# Coverage
+statement error
+SELECT '02:30:00>04'::TIMETZ;
+----
+db error: ERROR: invalid input syntax for type time with time zone: "02:30:00>04"
+
+
+query
+SELECT '02:30:00+4'::TIMETZ, '02:30:00+430'::TIMETZ;
+----
+timetz	timetz
+02:30:00+04	02:30:00+04:30
+
+statement error
+SELECT '02:30:00+4xx'::TIMETZ;
+----
+db error: ERROR: invalid input syntax for type time with time zone: "02:30:00+4xx"
+
+
+statement error
+SELECT '02:30:00+04xx'::TIMETZ;
+----
+db error: ERROR: invalid input syntax for type time with time zone: "02:30:00+04xx"
+
+
+statement error
+SELECT '02:30:00+2000'::TIMETZ;
+----
+db error: ERROR: time zone displacement out of range: "02:30:00+2000"
+
+
+statement error
+SELECT '02:30:00+20:xx'::TIMETZ;
+----
+db error: ERROR: time zone displacement out of range: "02:30:00+20:xx"
+
+
+statement error
+SELECT '02:30:00+20:45:xx'::TIMETZ;
+----
+db error: ERROR: time zone displacement out of range: "02:30:00+20:45:xx"
+
+
+statement error
+SELECT 'infinity'::TIMETZ;
+----
+db error: ERROR: invalid input syntax for type time with time zone: "infinity"

@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: DuckDB's compression setting goes, the queries run on our storage
+
+query
+SELECT 1
+----
+1

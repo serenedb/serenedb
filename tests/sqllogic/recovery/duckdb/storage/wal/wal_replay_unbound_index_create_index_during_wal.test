@@ -1,0 +1,67 @@
+show-column-names false
+
+control substitution on
+
+# description: WAL replay where a CREATE INDEX inside the WAL changes the set of indexed columns
+
+statement ok
+CREATE TABLE t(a BIGINT, b VARCHAR)
+
+statement ok
+CREATE INDEX i1 ON t(b)
+
+statement ok
+CHECKPOINT
+
+statement ok
+INSERT INTO t VALUES (1, 'one')
+
+statement ok
+CREATE INDEX i2 ON t(a)
+
+statement ok
+INSERT INTO t VALUES (2, 'two')
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM t
+----
+2
+
+# bind the indexes and apply the buffered replays
+statement ok
+CHECKPOINT
+
+statement ok
+SET index_scan_percentage=1
+
+statement ok
+SET index_scan_max_count=999999999
+
+query
+SELECT count(*) FROM t WHERE b='one'
+----
+1
+
+query
+SELECT count(*) FROM t WHERE b='two'
+----
+1
+
+query
+SELECT count(*) FROM t WHERE a=1
+----
+1
+
+query
+SELECT count(*) FROM t WHERE a=2
+----
+1

@@ -1,0 +1,32 @@
+show-column-names false
+
+control substitution on
+
+# description: Records with trailing commas, NaN and Infinity decode to the same values whether they come first, late in a file or in every record, and strict reads refuse them
+
+statement ok
+COPY (SELECT CASE WHEN i >= 3000 AND i % 2 = 0 THEN '{"id": ' || i || ', "x": ' || CASE i % 3 WHEN 0 THEN 'NaN' WHEN 1 THEN '-Infinity' ELSE (i / 4)::VARCHAR END || ', "s": "a,}b' || i || '", "l": [1, 2,],}' ELSE '{"id": ' || i || ', "x": ' || (i / 4)::VARCHAR || ', "s": "a,}b' || i || '", "l": [1, 2]}' END AS line FROM range(10000) r(i)) TO '${__TEST_DIR__}/lenient_late.json' (FORMAT csv, HEADER false, QUOTE '');
+
+query
+SELECT count(*), count(*) FILTER (WHERE isnan(x)), count(*) FILTER (WHERE x = '-Infinity'::DOUBLE), sum(id), count(*) FILTER (WHERE s = 'a,}b' || id), sum(len(l)) FROM read_json('${__TEST_DIR__}/lenient_late.json', columns = {'id': 'BIGINT', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'})
+----
+10000	1167	1166	49995000	10000	20000
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/lenient_late.json', columns = {'id': 'BIGINT', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'}) WHERE id >= 3000 AND id % 2 = 0 AND id % 3 = 2 AND x = (id / 4)::DOUBLE
+----
+1167
+
+statement error
+SELECT count(*) FROM read_json('${__TEST_DIR__}/lenient_late.json', columns = {'id': 'BIGINT', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'}, strict = true)
+----
+Binder Error: Invalid named parameter "strict" for function read_json
+
+LINE 1: ...', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'}, strict = true)
+                                                                        ^^^^
+
+
+query
+SELECT count(*) FILTER (WHERE (line::JSON ->> 'id')::BIGINT = id), count(*) FROM (SELECT line, row_number() OVER () - 1 AS id FROM read_csv('${__TEST_DIR__}/lenient_late.json', header = false, delim = '\x01', quote = '', columns = {'line': 'VARCHAR'}))
+----
+10000	10000

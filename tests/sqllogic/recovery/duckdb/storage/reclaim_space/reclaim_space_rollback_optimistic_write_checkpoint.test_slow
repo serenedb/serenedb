@@ -1,0 +1,66 @@
+show-column-names false
+
+control substitution on
+
+# description: Test rolling back optimistic writes while checkpointing concurrently
+
+statement ok
+CREATE OR REPLACE TABLE tbl(i INTEGER, v VARCHAR);
+
+loop k 0 10
+
+foreach action rollback commit
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+INSERT INTO tbl SELECT i, concat('thisisalongstring', i) FROM range(1_000_000) t(i);
+
+connection con2
+statement ok
+INSERT INTO tbl VALUES (${k}, concat('str', ${k}))
+
+connection con2
+statement ok
+CHECKPOINT
+
+onlyif action=rollback
+connection con1
+statement ok
+ROLLBACK
+
+onlyif action=commit
+connection con1
+statement ok
+COMMIT
+
+statement ok
+SELECT MIN(i), MAX(i), MIN(strlen(v)), MAX(strlen(v)) FROM tbl
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SELECT MIN(i), MAX(i), MIN(strlen(v)), MAX(strlen(v)) FROM tbl
+
+endloop
+
+endloop
+
+statement ok
+SELECT MIN(i), MAX(i), MIN(strlen(v)), MAX(strlen(v)) FROM tbl
+
+statement ok
+DROP TABLE tbl
+
+statement ok
+CHECKPOINT

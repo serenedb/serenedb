@@ -1,0 +1,42 @@
+show-column-names false
+
+control substitution on
+
+# description: Printed qualified identifiers retain underscore-digit quoting
+
+statement ok
+CREATE SCHEMA "_3_schema";
+
+statement ok
+CREATE TABLE "_3_schema"."_4_table"("_0_a" INTEGER, "__2_c" INTEGER, _a3 INTEGER);
+
+statement ok
+INSERT INTO "_3_schema"."_4_table" VALUES (1,2,3),(1,2,3),(NULL,NULL,4);
+
+statement ok
+CREATE VIEW quoted_columns AS SELECT t."_0_a", t."__2_c", t._a3 FROM "_3_schema"."_4_table" t;
+
+statement ok
+CREATE VIEW printable_join AS SELECT count(*) n FROM "_3_schema"."_4_table" l JOIN "_3_schema"."_4_table" r ON l."_0_a"=r."_0_a";
+
+query
+SELECT n FROM printable_join;
+----
+4
+
+statement ok
+COPY (SELECT 'bad' AS a) TO '${__TEST_DIR__}/underscore_digit.csv' (HEADER false);
+
+query
+SELECT a FROM read_csv('${__TEST_DIR__}/underscore_digit.csv', columns={'a':'INTEGER'}, header=false, store_rejects=true, rejects_table='_0_errors', rejects_scan='_9e3');
+----
+
+query
+SELECT count(*) FROM temp.main."_0_errors";
+----
+1
+
+query
+SELECT count(*) FROM temp.main."_9e3";
+----
+1

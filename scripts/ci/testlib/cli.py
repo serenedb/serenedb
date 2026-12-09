@@ -435,6 +435,7 @@ def main(argv):
     jobs = args.jobs or cpu_count()
     base_env = dict(os.environ)
     base_env["RESOURCES"] = str(ROOT / "resources")
+    base_env["TEST_RESOURCES"] = str(ROOT / "tests" / "resources")
     if args.long_tests:
         base_env["SDB_LONG_TESTS"] = "1"
     base_env["WORKSPACE"] = str(ROOT)

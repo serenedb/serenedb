@@ -1,0 +1,210 @@
+show-column-names false
+
+# description: JSON documents: a malformed document is refused with what is wrong and where it is
+
+query
+SELECT json_valid('1 2'), json_valid('-1 2'), json_valid('true 1'), json_valid('false 1'), json_valid('null 1'),
+       json_valid('"a" 1'), json_valid('truex'), json_valid('[1 2]'), json_valid('{"a\q": 1}'),
+       json_valid('"a' || chr(1) || '"'), json_valid('+1'), json_valid(' {"a": [1, 2]} ');
+----
+f	f	f	f	f	f	f	f	f	f	f	t
+
+statement error Malformed JSON at byte 2 of input: unexpected content after document
+SELECT '1 2'::JSON;
+
+statement error Malformed JSON at byte 3 of input: unexpected content after document
+SELECT '-1 2'::JSON;
+
+statement error Malformed JSON at byte 5 of input: unexpected content after document
+SELECT 'true 1'::JSON;
+
+statement error Malformed JSON at byte 6 of input: unexpected content after document
+SELECT 'false 1'::JSON;
+
+statement error Malformed JSON at byte 5 of input: unexpected content after document
+SELECT 'null 1'::JSON;
+
+statement error Malformed JSON at byte 4 of input: unexpected content after document
+SELECT '"a" 1'::JSON;
+
+statement error Malformed JSON at byte 4 of input: unexpected content after document
+SELECT '[1] 2'::JSON;
+
+statement error
+SELECT 'truex'::JSON;
+----
+Conversion Error: Malformed JSON at byte 4 of input: unexpected content after document.  Input: "truex"
+
+LINE 1: SELECT 'truex'::JSON;
+                      ^^^^^^
+
+
+statement error
+SELECT 'trux'::JSON;
+----
+Conversion Error: Malformed JSON at byte 0 of input: invalid literal.  Input: "trux"
+
+LINE 1: SELECT 'trux'::JSON;
+                     ^^^^^^
+
+
+statement error
+SELECT ' falsey'::JSON;
+----
+Conversion Error: Malformed JSON at byte 6 of input: unexpected content after document.  Input: " falsey"
+
+LINE 1: SELECT ' falsey'::JSON;
+                        ^^^^^^
+
+
+statement error Malformed JSON at byte 3 of input: unexpected character
+SELECT '[1 2]'::JSON;
+
+statement error Malformed JSON at byte 8 of input: unexpected end of data
+SELECT '[1, 2, 3'::JSON;
+
+statement error Malformed JSON at byte 10 of input: unexpected end of data
+SELECT '{"a": "abc'::JSON;
+
+statement error Malformed JSON at byte 15 of input: unexpected end of data
+SELECT '  {"a": [1, 2  '::JSON;
+
+statement error Malformed JSON at byte 20 of input: unexpected end of data
+SELECT '[[[[[[[[[[1]]]]]]]]]'::JSON;
+
+statement error Malformed JSON at byte 47 of input: unexpected end of data
+SELECT '{"padding": "0123456789abcdef", "a": "unclosed}'::JSON;
+
+statement error Malformed JSON at byte 8 of input: invalid escaped sequence in string
+SELECT '["ok", "\u12"]'::JSON;
+
+statement error
+SELECT '["ok\n", "\uD800"]'::JSON;
+----
+Conversion Error: Malformed JSON at byte 16 of input: no low surrogate in string.  Input: "["ok\n", "\uD800"]"
+
+LINE 1: SELECT '["ok\n", "\uD800"]'::JSON;
+                                   ^^^^^^
+
+
+statement error
+SELECT ('["ok\n", "' || chr(92) || 'uD800' || chr(92) || 'u0041"]')::JSON;
+----
+Conversion Error: Malformed JSON at byte 16 of input: invalid low surrogate in string.  Input: "["ok\n", "\uD800\u0041"]"
+
+LINE 1: ... ('["ok\n", "' || chr(92) || 'uD800' || chr(92) || 'u0041"]')::JSON;
+                                                                        ^^^^^^
+
+
+statement error
+SELECT ('["ok\n", "' || chr(92) || 'uD800A"]')::JSON;
+----
+Conversion Error: Malformed JSON at byte 16 of input: no low surrogate in string.  Input: "["ok\n", "\uD800A"]"
+
+LINE 1: SELECT ('["ok\n", "' || chr(92) || 'uD800A"]')::JSON;
+                                                      ^^^^^^
+
+
+statement error Malformed JSON at byte 1 of input: invalid high surrogate in string
+SELECT '"\uDC00"'::JSON;
+
+statement error
+SELECT replace('["a~"b", "~b~f~r~t", "~u0041~uE000", "~x"]', '~', chr(92))::JSON;
+----
+Conversion Error: Malformed JSON at byte 39 of input: invalid escaped character in string.  Input: "["a\"b", "\b\f\r\t", "\u0041\uE000", "\x"]"
+
+LINE 1: ...('["a~"b", "~b~f~r~t", "~u0041~uE000", "~x"]', '~', chr(92))::JSON;
+                                                                       ^^^^^^
+
+
+statement error Malformed JSON at byte 2 of input: invalid escaped sequence in string
+SELECT replace('["~uZZZZ"]', '~', chr(92))::JSON;
+
+statement error
+SELECT replace('["~uD800~uE000"]', '~', chr(92))::JSON;
+----
+Conversion Error: Malformed JSON at byte 8 of input: invalid low surrogate in string.  Input: "["\uD800\uE000"]"
+
+LINE 1: SELECT replace('["~uD800~uE000"]', '~', chr(92))::JSON;
+                                                        ^^^^^^
+
+
+statement error
+SELECT replace('["~uDBFF~uDFFF", "~q"]', '~', chr(92))::JSON;
+----
+Conversion Error: Malformed JSON at byte 19 of input: invalid escaped character in string.  Input: "["\uDBFF\uDFFF", "\q"]"
+
+LINE 1: SELECT replace('["~uDBFF~uDFFF", "~q"]', '~', chr(92))::JSON;
+                                                              ^^^^^^
+
+
+statement error
+SELECT ('["\\", "\/", "' || chr(92) || 'uD83D' || chr(92) || 'uDE00", "\z"]')::JSON;
+----
+Conversion Error: Malformed JSON at byte 31 of input: invalid escaped character in string.  Input: "["\\", "\/", "\uD83D\uDE00", "\z"]"
+
+LINE 1: ..., "\/", "' || chr(92) || 'uD83D' || chr(92) || 'uDE00", "\z"]')::JSON;
+                                                                          ^^^^^^
+
+
+statement error Malformed JSON at byte 11 of input: unexpected control character in string
+SELECT ('{"key": "ab' || chr(10) || 'c"}')::JSON;
+
+statement error
+SELECT '{"a\q": 1}'::JSON;
+----
+Conversion Error: Malformed JSON at byte 4 of input: invalid escaped character in string.  Input: "{"a\q": 1}"
+
+LINE 1: SELECT '{"a\q": 1}'::JSON;
+                           ^^^^^^
+
+
+statement error Malformed JSON at byte 2 of input: unexpected control character in string
+SELECT ('"a' || chr(1) || '"')::JSON;
+
+statement error Malformed JSON at byte 0 of input: unexpected character
+SELECT '+1'::JSON;
+
+statement error
+SELECT 'tru'::JSON;
+----
+Conversion Error: Malformed JSON at byte 3 of input: unexpected end of data.  Input: "tru"
+
+LINE 1: SELECT 'tru'::JSON;
+                    ^^^^^^
+
+
+statement error Malformed JSON at byte 5 of input: unexpected content after document
+SELECT ' [1] 2'::JSON;
+
+statement error Malformed JSON at byte 5 of input: unexpected content after document
+SELECT (chr(9) || '[1] 2')::JSON;
+
+statement error Malformed JSON at byte 5 of input: unexpected content after document
+SELECT (chr(10) || '[1] 2')::JSON;
+
+statement error Malformed JSON at byte 5 of input: unexpected content after document
+SELECT (chr(13) || '[1] 2')::JSON;
+
+statement error Malformed JSON at byte 4 of input: unexpected content after document
+SELECT ('[1]' || chr(9) || '2')::JSON;
+
+statement error Malformed JSON at byte 4 of input: unexpected content after document
+SELECT ('[1]' || chr(10) || '2')::JSON;
+
+statement error Malformed JSON at byte 4 of input: unexpected content after document
+SELECT ('[1]' || chr(13) || '2')::JSON;
+
+statement error
+SELECT '{"a":1]'::JSON;
+----
+Conversion Error: Malformed JSON at byte 6 of input: unexpected character.  Input: "{"a":1]"
+
+LINE 1: SELECT '{"a":1]'::JSON;
+                        ^^^^^^
+
+
+statement error
+SELECT '{"a" 1} 2'::JSON;
+----
+<REGEX>:.*Malformed JSON at byte \d+ of input: unexpected character.*

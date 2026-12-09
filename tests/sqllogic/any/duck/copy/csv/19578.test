@@ -1,0 +1,15 @@
+show-column-names false
+
+control substitution on
+
+# description: Test for issue #19758
+
+query
+SELECT Delimiter, Quote, Escape FROM sniff_csv("${TEST_RESOURCES}/duckdb/data/19578.csv");
+----
+;	"	(empty)
+
+query
+SELECT Delimiter, Quote, Escape FROM sniff_csv("${TEST_RESOURCES}/duckdb/data/19578.csv",  strict_mode=false);
+----
+;	"	(empty)

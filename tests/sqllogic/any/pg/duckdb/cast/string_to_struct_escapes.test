@@ -1,0 +1,21 @@
+control substitution on
+
+# Invalid: Name contains a backslash
+statement error
+SELECT $${"backslash\name": value}$$::STRUCT("backslash\name" VARCHAR);
+----
+substitution failed: Missing variable name
+
+
+# Invalid: Name can contain escaped `:`, but only in quotes
+statement error
+SELECT $${name\:: test, value: 30}$$::STRUCT("name:" VARCHAR, value INT);
+----
+<slt:ignore>cted character: '\\', expected a closing brace ('}') or colon (':')<slt:ignore>
+
+
+# Invalid: Name contains unescaped quote
+statement error
+SELECT $${"quote"start": "value", age: 30}$$::STRUCT("quote""start" VARCHAR, age INT);
+----
+substitution failed: Missing variable name

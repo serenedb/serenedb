@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: Test accent insensitive collation
+
+statement ok
+CREATE TABLE collate_test(s VARCHAR, t VARCHAR)
+
+statement ok
+INSERT INTO collate_test VALUES ('mark', 'muhleisen')
+
+query
+SELECT COUNT(*) FROM collate_test WHERE 'mórritz' BETWEEN s AND t
+----
+0
+
+query
+SELECT COUNT(*) FROM collate_test WHERE 'mórritz' COLLATE NOACCENT BETWEEN s AND t
+----
+1
+
+query
+SELECT COUNT(*) FROM collate_test WHERE 'mórritz' BETWEEN (s COLLATE NOACCENT) AND t
+----
+1
+
+query
+SELECT COUNT(*) FROM collate_test WHERE 'mórritz' BETWEEN s AND (t COLLATE NOACCENT)
+----
+1
+
+statement ok
+PRAGMA default_collation='NOACCENT'
+
+query
+SELECT COUNT(*) FROM collate_test WHERE 'mórritz' BETWEEN s AND t
+----
+1

@@ -1,0 +1,104 @@
+show-column-names false
+
+# description: Simple table creation transaction tests
+
+# start transactions
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# create a table on connection one
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+# connection one should be able to query the table
+connection con1
+query
+SELECT * FROM integers
+----
+
+# connection two should not be able to
+connection con2
+statement error
+SELECT * FROM integers
+----
+<REGEX>:.*Table.*not exist.*
+
+
+# if we rollback, nobody should be able to query the table
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+statement error
+SELECT * FROM integers
+----
+<REGEX>:.*Table.*not exist.*
+
+
+connection con2
+statement error
+SELECT * FROM integers
+----
+<REGEX>:.*Table.*not exist.*
+
+
+# now if we commit the table
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+COMMIT
+
+# con two STILL should not see it because it was started before the
+# transaction committed
+connection con2
+statement error
+SELECT * FROM integers
+----
+<REGEX>:.*Table.*not exist.*
+
+
+# but if we rollback and start a new transaction it should see it
+connection con2
+statement ok
+ROLLBACK
+
+connection con2
+query
+SELECT * FROM integers
+----
+
+# serialize conflict
+# start transactions
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# create a table on connection one
+connection con1
+statement ok
+CREATE TABLE integers2(i INTEGER)
+
+# create a table on connection two with the same name
+connection con1
+statement error
+CREATE TABLE integers2(i INTEGER)
+----
+<REGEX>:.*Table.*already exists.*

@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: json_transform reports where a document is malformed when the direct decoding of a LIST, MAP or JSON value stops on it
+
+statement error Malformed JSON at byte 9 of input: unexpected character
+SELECT json_transform('{"l": [1 2]}', '{"l": ["INTEGER"]}')
+
+statement error Malformed JSON at byte 15 of input: unexpected character
+SELECT json_transform('{"m": {"a": 1, x}}', '{"m": "MAP(VARCHAR, INTEGER)"}')
+
+statement error
+SELECT json_transform('{"m": nul}', '{"m": "MAP(VARCHAR, INTEGER)"}')
+----
+Invalid Input Error: Malformed JSON at byte 6 of input: invalid literal.  Input: "{"m": nul}"
+
+
+statement error Malformed JSON at byte 6 of input: unexpected character
+SELECT json_transform('{"j": x}', '{"j": "JSON"}')

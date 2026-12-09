@@ -1,0 +1,151 @@
+show-column-names false
+
+control substitution on
+
+# description: Test TPC-DS SF0.001
+
+# answers are generated from postgres
+# hence check with NULLS LAST flag
+statement ok
+PRAGMA default_null_order='NULLS LAST'
+
+statement ok
+CALL dsdgen(sf=0.01, keys=true)
+
+query
+SELECT COUNT(*) FROM call_center
+----
+1
+
+query
+SELECT COUNT(*) FROM catalog_page
+----
+11718
+
+query
+SELECT COUNT(*) FROM catalog_returns
+----
+1377
+
+query
+SELECT COUNT(*) FROM catalog_sales
+----
+14313
+
+query
+SELECT COUNT(*) FROM customer
+----
+1000
+
+query
+SELECT COUNT(*) FROM customer_demographics
+----
+19208
+
+query
+SELECT COUNT(*) FROM customer_address
+----
+500
+
+query
+SELECT COUNT(*) FROM date_dim
+----
+73049
+
+query
+SELECT COUNT(*) FROM household_demographics
+----
+7200
+
+query
+SELECT COUNT(*) FROM inventory
+----
+23490
+
+query
+SELECT COUNT(*) FROM income_band
+----
+20
+
+query
+SELECT COUNT(*) FROM item
+----
+180
+
+query
+SELECT COUNT(*) FROM promotion
+----
+3
+
+query
+SELECT COUNT(*) FROM reason
+----
+1
+
+query
+SELECT COUNT(*) FROM ship_mode
+----
+20
+
+query
+SELECT COUNT(*) FROM store
+----
+1
+
+query
+SELECT COUNT(*) FROM store_returns
+----
+2829
+
+query
+SELECT COUNT(*) FROM store_sales
+----
+28810
+
+query
+SELECT COUNT(*) FROM time_dim
+----
+86400
+
+query
+SELECT COUNT(*) FROM warehouse
+----
+1
+
+query
+SELECT COUNT(*) FROM web_page
+----
+1
+
+query
+SELECT COUNT(*) FROM web_returns
+----
+685
+
+query
+SELECT COUNT(*) FROM web_sales
+----
+7212
+
+query
+SELECT COUNT(*) FROM web_site
+----
+1
+
+loop i 1 9
+
+query
+PRAGMA tpcds(${i}, sf=0.01)
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/0${i}.csv
+
+endloop
+
+loop i 10 100
+
+query
+PRAGMA tpcds(${i}, sf=0.01)
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
+
+endloop

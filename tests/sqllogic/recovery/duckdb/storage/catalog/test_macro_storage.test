@@ -1,0 +1,101 @@
+show-column-names false
+
+control substitution on
+
+# description: Create and drop a macro over different runs
+
+# load the DB from disk
+# create a macro
+statement ok
+CREATE MACRO plus1(a) AS a+1
+
+# use the macro
+query
+SELECT plus1(2)
+----
+3
+
+statement ok
+DROP MACRO plus1
+
+loop i 0 2
+
+# restart the system
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+SELECT plus1(2)
+
+# after recreating the macro we can use it again
+statement ok
+CREATE MACRO plus1(a) AS a+1
+
+query
+SELECT plus1(2)
+----
+3
+
+# drop the macro again
+statement ok
+DROP MACRO plus1
+
+endloop
+
+# create a macro without deleting it this time
+statement ok
+CREATE MACRO plus2(a, b := 2) AS a + b
+
+loop i 0 2
+
+query
+SELECT plus2(3)
+----
+5
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT plus2(4)
+----
+6
+
+endloop
+
+# macro overloads
+# create a macro
+statement ok
+CREATE MACRO addition(a) AS a, (a,b) AS a + b
+
+# use the macro
+query
+SELECT addition(2), addition(1, 2)
+----
+2	3
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT addition(2), addition(1, 2)
+----
+2	3

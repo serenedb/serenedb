@@ -1,0 +1,551 @@
+show-column-names false
+
+control substitution on
+
+# description: Test trigonometric function
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE numbers(n DOUBLE)
+
+statement ok
+INSERT INTO numbers VALUES (-42),(-1),(0), (1), (42), (NULL)
+
+query
+SELECT cast(SIN(n::tinyint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+917
+-841
+0
+841
+-917
+
+query
+SELECT cast(SIN(n::smallint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+917
+-841
+0
+841
+-917
+
+query
+SELECT cast(SIN(n::integer)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+917
+-841
+0
+841
+-917
+
+query
+SELECT cast(SIN(n::bigint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+917
+-841
+0
+841
+-917
+
+query
+SELECT cast(SIN(n::float)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+917
+-841
+0
+841
+-917
+
+query
+SELECT cast(SIN(n::double)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+917
+-841
+0
+841
+-917
+
+query
+SELECT cast(COS(n::tinyint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-400
+540
+1000
+540
+-400
+
+query
+SELECT cast(COS(n::smallint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-400
+540
+1000
+540
+-400
+
+query
+SELECT cast(COS(n::integer)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-400
+540
+1000
+540
+-400
+
+query
+SELECT cast(COS(n::bigint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-400
+540
+1000
+540
+-400
+
+query
+SELECT cast(COS(n::float)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-400
+540
+1000
+540
+-400
+
+query
+SELECT cast(COS(n::double)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-400
+540
+1000
+540
+-400
+
+query
+SELECT cast(TAN(n::tinyint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-2291
+-1557
+0
+1557
+2291
+
+query
+SELECT cast(TAN(n::smallint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-2291
+-1557
+0
+1557
+2291
+
+query
+SELECT cast(TAN(n::integer)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-2291
+-1557
+0
+1557
+2291
+
+query
+SELECT cast(TAN(n::bigint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-2291
+-1557
+0
+1557
+2291
+
+query
+SELECT cast(TAN(n::float)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-2291
+-1557
+0
+1557
+2291
+
+query
+SELECT cast(TAN(n::double)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-2291
+-1557
+0
+1557
+2291
+
+query
+SELECT cast(ATAN(n::tinyint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-1547
+-785
+0
+785
+1547
+
+query
+SELECT cast(ATAN(n::smallint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-1547
+-785
+0
+785
+1547
+
+query
+SELECT cast(ATAN(n::integer)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-1547
+-785
+0
+785
+1547
+
+query
+SELECT cast(ATAN(n::bigint)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-1547
+-785
+0
+785
+1547
+
+query
+SELECT cast(ATAN(n::float)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-1547
+-785
+0
+785
+1547
+
+query
+SELECT cast(ATAN(n::double)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-1547
+-785
+0
+785
+1547
+
+query
+SELECT cast(ASIN(n::tinyint)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+-1571
+0
+1571
+
+query
+SELECT cast(ASIN(n::smallint)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+-1571
+0
+1571
+
+query
+SELECT cast(ASIN(n::integer)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+-1571
+0
+1571
+
+query
+SELECT cast(ASIN(n::bigint)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+-1571
+0
+1571
+
+query
+SELECT cast(ASIN(n::float)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+-1571
+0
+1571
+
+query
+SELECT cast(ASIN(n::double)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+-1571
+0
+1571
+
+query
+SELECT cast(ACOS(n::tinyint)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+3142
+1571
+0
+
+query
+SELECT cast(ACOS(n::smallint)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+3142
+1571
+0
+
+query
+SELECT cast(ACOS(n::integer)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+3142
+1571
+0
+
+query
+SELECT cast(ACOS(n::bigint)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+3142
+1571
+0
+
+query
+SELECT cast(ACOS(n::float)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+3142
+1571
+0
+
+query
+SELECT cast(ACOS(n::double)*1000 as bigint) FROM numbers  WHERE n between -1 and 1 ORDER BY n
+----
+3142
+1571
+0
+
+statement error
+SELECT cast(ASIN(n)*1000 as bigint) FROM numbers ORDER BY n
+
+query
+SELECT cast(COT(n::tinyint)*1000 as bigint) FROM numbers  WHERE n > 0.1 OR N < -0.1 ORDER BY n
+----
+-436
+-642
+642
+436
+
+query
+SELECT cast(COT(n::smallint)*1000 as bigint) FROM numbers  WHERE n > 0.1 OR N < -0.1 ORDER BY n
+----
+-436
+-642
+642
+436
+
+query
+SELECT cast(COT(n::integer)*1000 as bigint) FROM numbers  WHERE n > 0.1 OR N < -0.1 ORDER BY n
+----
+-436
+-642
+642
+436
+
+query
+SELECT cast(COT(n::bigint)*1000 as bigint) FROM numbers  WHERE n > 0.1 OR N < -0.1 ORDER BY n
+----
+-436
+-642
+642
+436
+
+query
+SELECT cast(COT(n::float)*1000 as bigint) FROM numbers  WHERE n > 0.1 OR N < -0.1 ORDER BY n
+----
+-436
+-642
+642
+436
+
+query
+SELECT cast(COT(n::double)*1000 as bigint) FROM numbers  WHERE n > 0.1 OR N < -0.1 ORDER BY n
+----
+-436
+-642
+642
+436
+
+query
+SELECT cast(ATAN2(n::tinyint, 42)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-785
+-24
+0
+24
+785
+
+query
+SELECT cast(ATAN2(n::smallint, 42)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-785
+-24
+0
+24
+785
+
+query
+SELECT cast(ATAN2(n::integer, 42)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-785
+-24
+0
+24
+785
+
+query
+SELECT cast(ATAN2(n::bigint, 42)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-785
+-24
+0
+24
+785
+
+query
+SELECT cast(ATAN2(n::float, 42)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-785
+-24
+0
+24
+785
+
+query
+SELECT cast(ATAN2(n::double, 42)*1000 as bigint) FROM numbers ORDER BY n
+----
+NULL
+-785
+-24
+0
+24
+785
+
+statement ok
+SET ieee_floating_point_ops = false;
+
+statement error
+select asin(-2);
+----
+<slt:ignore>ASIN is undefined outside [-1,1]<slt:ignore>
+
+
+statement error
+select acos(-2);
+----
+<slt:ignore>ACOS is undefined outside [-1,1]<slt:ignore>
+
+
+foreach unary_func sin cos tan cot
+
+statement error input value inf is out of range for numeric function
+select ${unary_func}('inf'::DOUBLE);
+
+statement error input value -inf is out of range for numeric function
+select ${unary_func}('-inf'::DOUBLE);
+
+endloop
+
+statement error
+select cot(0::DOUBLE);
+----
+<slt:ignore>input value 0.000000 is out of range for numeric function cotangent<slt:ignore>
+
+
+# Hyperbolic trigo functions
+
+# ATANH
+foreach value 1.1 -1.1
+
+statement error
+select atanh(${value});
+----
+<slt:ignore>ATANH is undefined outside [-1,1]<slt:ignore>
+
+
+endloop
+
+query
+select atanh(1), atanh(-1);
+----
+Infinity	-Infinity
+
+statement ok
+SET ieee_floating_point_ops = true;
+
+query
+select asin(2), acos(2), atanh(2), atanh(1), atanh(-1);
+----
+NaN	NaN	NaN	Infinity	-Infinity
+
+query
+select sin('inf'::DOUBLE), cos('inf'::DOUBLE), tan('inf'::DOUBLE), cot('inf'::DOUBLE);
+----
+NaN	NaN	NaN	NaN
+
+query
+select cot(0::DOUBLE), cot(-0::DOUBLE);
+----
+Infinity	-Infinity
+
+query
+select atanh(-0.5), atanh(0), atanh(0.5);
+----
+-0.5493061443340548	0	0.5493061443340548
+
+# ACOSH
+query
+select acosh(-1), acosh(0), acosh(1), acosh(2);
+----
+NaN	NaN	0	1.3169578969248166
+
+# ASINH
+query
+select asinh(-1), asinh(0), asinh(2);
+----
+-0.881373587019543	0	1.4436354751788103
+
+# TANH
+query
+select tanh(-0.5), tanh(0), tanh(0.5), tanh(1000);
+----
+-0.46211715726000974	0	0.46211715726000974	1
+
+# COSH
+query
+select cosh(-1), cosh(0), cosh(1), cosh(1000);
+----
+1.5430806348152437	1	1.5430806348152437	Infinity
+
+# SINH
+query
+select sinh(-1), sinh(0), sinh(1), sinh(1000);
+----
+-1.1752011936438014	0	1.1752011936438014	Infinity

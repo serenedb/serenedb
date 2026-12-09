@@ -1,0 +1,175 @@
+show-column-names false
+
+control substitution on
+
+# description: Test struct storage with default values
+
+# load the DB from disk
+statement ok
+CREATE TABLE a(
+	i ROW(
+		a INT,
+		b INT
+	) DEFAULT (
+		{
+			'a': 7,
+			'b': 2
+		}
+	)
+)
+
+statement ok
+INSERT INTO a VALUES (DEFAULT)
+
+query
+SELECT * FROM a
+----
+(7,2)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO a VALUES (DEFAULT)
+
+query rowsort
+SELECT * FROM a
+----
+(7,2)
+(7,2)
+
+statement ok
+CREATE TABLE b(
+	i ROW(
+		a INT,
+		b INT
+	) DEFAULT (
+		{
+			'a': 7,
+			'b': 2
+		}
+	),
+	j INT DEFAULT 42
+)
+
+statement ok
+INSERT INTO b(i) VALUES (
+	{'a': 11}
+)
+
+statement ok
+INSERT INTO b(i) SELECT {'b': 12}
+
+statement ok
+INSERT INTO b(i) VALUES (NULL)
+
+query
+SELECT * FROM b ORDER BY j, i.a NULLS LAST
+----
+(11,)	42
+(,12)	42
+NULL	42
+
+statement ok
+CREATE TABLE c(
+	i ROW(
+		a INT,
+		n ROW(
+			x INT,
+			y INT
+		),
+		z INT
+	) DEFAULT (
+		{
+			'a': 1,
+			'n': {
+				'x': 2,
+				'y': 3
+			},
+			'z': 4
+		}
+	)
+)
+
+statement ok
+INSERT INTO c(i) VALUES ({'n': {'x': 10}})
+
+query
+SELECT * FROM c
+----
+(,"(10,)",)
+
+statement ok
+CREATE TABLE d(
+	i ROW(
+		a INT,
+		b INT
+	) DEFAULT (
+		{
+			'a': 7 + 1,
+			'b': 2 + 3
+		}
+	)
+)
+
+statement ok
+INSERT INTO d(i) VALUES ({'a': 11})
+
+query
+SELECT * FROM d
+----
+(11,)
+
+statement ok
+CREATE TABLE e(
+	i ROW(
+		a INT,
+		b INT,
+		c INT
+	) DEFAULT (
+		{
+			'a': 7
+		}
+	)
+)
+
+statement ok
+INSERT INTO e(i) VALUES ({'b': 12})
+
+query
+SELECT * FROM e
+----
+(,12,)
+
+statement ok
+CREATE TABLE f(
+	i ROW(
+		a INT,
+		n ROW(
+			x INT,
+			y INT,
+			z INT
+		),
+		b INT
+	) DEFAULT (
+		{
+			'n': {
+				'y': 3
+			}
+		}
+	)
+)
+
+statement ok
+INSERT INTO f(i) VALUES ({'n': {'x': 10}})
+
+query
+SELECT * FROM f
+----
+(,"(10,,)",)

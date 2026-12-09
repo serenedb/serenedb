@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: Read-ahead use-after-free when LIMIT frees TaskExecutor mid async I/O
+
+statement ok
+SET async_threads=1
+
+statement ok
+SET read_ahead_depth=400
+
+# many small row groups so read-ahead prefetches hundreds of jobs
+statement ok
+COPY (SELECT range AS i, repeat('y', 4000) AS s FROM range(2000000)) TO '${__TEST_DIR__}/ra.parquet' (FORMAT parquet, ROW_GROUP_SIZE 5000)
+
+loop x 0 40
+
+query
+SELECT i FROM '${__TEST_DIR__}/ra.parquet' LIMIT 1
+----
+0
+
+endloop

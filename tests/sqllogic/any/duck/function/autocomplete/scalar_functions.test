@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test sql_auto_complete
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('select gam') LIMIT 1;
+----
+gamma	7
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('select nexta') LIMIT 1;
+----
+nextafter	7
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('select bit_l') LIMIT 1;
+----
+bit_length	7

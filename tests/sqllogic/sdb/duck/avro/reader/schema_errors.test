@@ -1,0 +1,178 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro rejects a file whose schema is not JSON, misses a required attribute, names an unknown type or uses an unsupported logical type
+
+statement ok
+CREATE MACRO avro_long(n) AS from_hex(CASE
+	WHEN n < 64 THEN printf('%02x', 2 * n)
+	WHEN n < 8192 THEN printf('%02x%02x', 2 * n % 128 + 128, 2 * n // 128)
+	WHEN n < 1048576 THEN printf('%02x%02x%02x', 2 * n % 128 + 128, 2 * n // 128 % 128 + 128, 2 * n // 16384)
+	ELSE printf('%02x%02x%02x%02x', 2 * n % 128 + 128, 2 * n // 128 % 128 + 128, 2 * n // 16384 % 128 + 128, 2 * n // 2097152)
+END)
+
+statement ok
+CREATE MACRO avro_header(schema_text) AS 'Obj\x01\x02\x16avro.schema'::BLOB || avro_long(strlen(schema_text)) || encode(schema_text) || '\x00\x5D\x4E\x1A\xC0\xFF\xEE\x7A\x1B\x2C\x3D\x4E\x5F\x60\x71\x82\x93'::BLOB
+
+statement ok
+COPY (SELECT avro_header('{"type":')) TO '${__TEST_DIR__}/schema_not_json.avro' (FORMAT BLOB)
+
+statement error Avro schema is not valid JSON
+FROM read_avro('${__TEST_DIR__}/schema_not_json.avro')
+
+statement ok
+COPY (SELECT avro_header('5')) TO '${__TEST_DIR__}/schema_number.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: a type must be a string, an object or an array
+FROM read_avro('${__TEST_DIR__}/schema_number.avro')
+
+statement ok
+COPY (SELECT avro_header('{"name":"r"}')) TO '${__TEST_DIR__}/schema_without_type.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: "type" field must be a string
+FROM read_avro('${__TEST_DIR__}/schema_without_type.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":5}')) TO '${__TEST_DIR__}/schema_number_type.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: "type" field must be a string
+FROM read_avro('${__TEST_DIR__}/schema_number_type.avro')
+
+statement ok
+COPY (SELECT avro_header('"record"')) TO '${__TEST_DIR__}/schema_record_string.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: a record type must be an object
+FROM read_avro('${__TEST_DIR__}/schema_record_string.avro')
+
+statement ok
+COPY (SELECT avro_header('"array"')) TO '${__TEST_DIR__}/schema_array_string.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: an array type must be an object
+FROM read_avro('${__TEST_DIR__}/schema_array_string.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","fields":[]}')) TO '${__TEST_DIR__}/schema_record_without_name.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: record type must have a "name"
+FROM read_avro('${__TEST_DIR__}/schema_record_without_name.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":1,"fields":[]}')) TO '${__TEST_DIR__}/schema_record_number_name.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: record type must have a "name"
+FROM read_avro('${__TEST_DIR__}/schema_record_number_name.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":"r"}')) TO '${__TEST_DIR__}/schema_record_without_fields.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: record type must have "fields"
+FROM read_avro('${__TEST_DIR__}/schema_record_without_fields.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":"r","fields":{}}')) TO '${__TEST_DIR__}/schema_record_object_fields.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: record type must have "fields"
+FROM read_avro('${__TEST_DIR__}/schema_record_object_fields.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":"r","fields":[1]}')) TO '${__TEST_DIR__}/schema_number_field.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: field 0 of record r must be an object
+FROM read_avro('${__TEST_DIR__}/schema_number_field.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":"r","fields":[{"type":"int"}]}')) TO '${__TEST_DIR__}/schema_field_without_name.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: field 0 of record r must have a "name"
+FROM read_avro('${__TEST_DIR__}/schema_field_without_name.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":"r","fields":[{"name":"a","type":"int"},{"name":1,"type":"int"}]}')) TO '${__TEST_DIR__}/schema_field_number_name.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: field 1 of record r must have a "name"
+FROM read_avro('${__TEST_DIR__}/schema_field_number_name.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":"r","fields":[{"name":"a"}]}')) TO '${__TEST_DIR__}/schema_field_without_type.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: field 0 of record r must have a "type"
+FROM read_avro('${__TEST_DIR__}/schema_field_without_type.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":"r","fields":[{"name":"","type":"int"}]}')) TO '${__TEST_DIR__}/schema_field_empty_name.avro' (FORMAT BLOB)
+
+statement error Empty avro field name
+FROM read_avro('${__TEST_DIR__}/schema_field_empty_name.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"enum","name":"e"}')) TO '${__TEST_DIR__}/schema_enum_without_symbols.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: enum type must have a non-empty "symbols" array
+FROM read_avro('${__TEST_DIR__}/schema_enum_without_symbols.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"enum","name":"e","symbols":"A"}')) TO '${__TEST_DIR__}/schema_enum_string_symbols.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: enum type must have a non-empty "symbols" array
+FROM read_avro('${__TEST_DIR__}/schema_enum_string_symbols.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"enum","name":"e","symbols":[]}')) TO '${__TEST_DIR__}/schema_enum_no_symbols.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: enum type must have a non-empty "symbols" array
+FROM read_avro('${__TEST_DIR__}/schema_enum_no_symbols.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"enum","name":"e","symbols":["A",1]}')) TO '${__TEST_DIR__}/schema_enum_number_symbol.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: enum symbols must be strings
+FROM read_avro('${__TEST_DIR__}/schema_enum_number_symbol.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"fixed","name":"f"}')) TO '${__TEST_DIR__}/schema_fixed_without_size.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: fixed type must have a non-negative integer "size"
+FROM read_avro('${__TEST_DIR__}/schema_fixed_without_size.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"fixed","name":"f","size":-1}')) TO '${__TEST_DIR__}/schema_fixed_negative_size.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: fixed type must have a non-negative integer "size"
+FROM read_avro('${__TEST_DIR__}/schema_fixed_negative_size.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"array"}')) TO '${__TEST_DIR__}/schema_array_without_items.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: array type must have "items"
+FROM read_avro('${__TEST_DIR__}/schema_array_without_items.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"map"}')) TO '${__TEST_DIR__}/schema_map_without_values.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: map type must have "values"
+FROM read_avro('${__TEST_DIR__}/schema_map_without_values.avro')
+
+statement ok
+COPY (SELECT avro_header('[]')) TO '${__TEST_DIR__}/schema_empty_union.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: union type must have at least one branch
+FROM read_avro('${__TEST_DIR__}/schema_empty_union.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"record","name":"r","namespace":"ns","fields":[{"name":"a","type":"nope"}]}')) TO '${__TEST_DIR__}/schema_unknown_type.avro' (FORMAT BLOB)
+
+statement error Invalid Avro schema: unknown type "nope"
+FROM read_avro('${__TEST_DIR__}/schema_unknown_type.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"bytes","logicalType":"decimal","precision":39,"scale":2}')) TO '${__TEST_DIR__}/schema_wide_decimal.avro' (FORMAT BLOB)
+
+statement error Avro decimal precision 39 is larger than the supported maximum of 38
+FROM read_avro('${__TEST_DIR__}/schema_wide_decimal.avro')
+
+statement ok
+COPY (SELECT avro_header('{"type":"long","logicalType":"timestamp-nanos","adjust-to-utc":true}')) TO '${__TEST_DIR__}/schema_utc_nanos.avro' (FORMAT BLOB)
+
+statement error Avro timestamp-nanos with adjust_to_utc not supported
+FROM read_avro('${__TEST_DIR__}/schema_utc_nanos.avro')

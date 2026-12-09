@@ -1,0 +1,32 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that detaching the default database works correctly with different cases
+
+statement ok
+CREATE DATABASE MyDB;
+
+statement ok
+USE MyDB;
+
+query
+SELECT current_database()
+----
+MyDB
+
+# Detaching with different case should be blocked (it's the default database)
+statement error Cannot detach database
+DROP DATABASE MyDB;
+
+# Detaching with exact case should also be blocked
+statement error Cannot detach database
+DETACH MyDB;
+
+# Switch back to the original default
+statement ok
+USE ${__DATABASE__};
+
+# Now detaching with different case should work
+statement ok
+DETACH mydb;

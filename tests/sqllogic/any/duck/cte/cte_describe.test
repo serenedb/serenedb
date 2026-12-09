@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Test CTE describe
+
+query rowsort describe
+DESCRIBE select 42 AS a
+----
+
+query rowsort describe
+with cte as (select 42 AS a) FROM (DESCRIBE TABLE cte)
+----
+
+query rowsort describe
+with cte as (select 42 AS a) FROM (DESCRIBE TABLE cte)
+----
+
+query rowsort summarize
+SUMMARIZE select 42 AS a
+----
+
+query rowsort summarize
+with cte as (select 42 AS a) FROM (SUMMARIZE TABLE cte)
+----
+
+query rowsort summarize
+with cte as (select 42 AS a) FROM (SUMMARIZE TABLE cte)
+----
+
+statement error
+with cte as (select 42 AS a) (DESCRIBE TABLE cte)
+----
+<REGEX>:(.*Parser Error: exprLocation NOT IMPLEMENTED.*|.*Parser Error.*DESCRIBE with CTE not allowed - wrap the statement in a subquery instead.*)
+
+
+statement error
+(DESCRIBE TABLE cte) ORDER BY 1
+----
+<REGEX>:(.*Parser Error: exprLocation NOT IMPLEMENTED.*|.*Parser Error.*DESCRIBE with ORDER BY not allowed - wrap the statement in a subquery instead.*)

@@ -1,0 +1,24 @@
+show-column-names false
+
+# We directly compare to the number of bytes written in the last statement,
+# which is the block size.
+statement ok
+SET memory_limit='1000kb';
+
+statement ok
+SET enable_logging=true;
+
+statement ok
+SET logging_level='trace';
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.test AS SELECT 1;
+
+statement ok
+DROP DATABASE db;
+
+statement error
+SELECT * FROM sdb_logs;

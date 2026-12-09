@@ -1,0 +1,82 @@
+show-column-names false
+
+# description: Test storing structs in in-memory tables
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE a(b ROW(i INTEGER, j INTEGER));
+
+# insert standard struct
+statement ok
+INSERT INTO a VALUES (STRUCT_PACK(i := 1, j:= 2));
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+(1,2)
+
+statement ok
+INSERT INTO a VALUES (NULL);
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+NULL
+(1,2)
+
+# unnamed struct
+statement ok
+INSERT INTO a VALUES (ROW(2, 3));
+
+query
+SELECT * FROM a ORDER BY (b).i;
+----
+NULL
+(1,2)
+(2,3)
+
+# null values in children
+statement ok
+INSERT INTO a VALUES (ROW(3, NULL)), (ROW(NULL, 4));
+
+query
+SELECT * FROM a ORDER BY (b).i, (b).j;
+----
+NULL
+(,4)
+(1,2)
+(2,3)
+(3,)
+
+# incorrect number of struct entries
+statement error
+INSERT INTO a VALUES (ROW(1, 2, 3))
+----
+<REGEX>:.*Cannot cast STRUCTs of different size.*
+
+
+statement error
+INSERT INTO a VALUES (ROW(1))
+----
+<REGEX>:.*Cannot cast STRUCTs of different size.*
+
+
+# incorrect types
+statement error
+INSERT INTO a VALUES (ROW('hello', 1))
+----
+<REGEX>:.*Could not convert string.*to INT32.*
+
+
+statement error
+INSERT INTO a VALUES (ROW('hello', [1, 2]))
+----
+<REGEX>:.*Could not convert string.*to INT32.*
+
+
+statement error
+INSERT INTO a VALUES (ROW(1, ROW(1, 7)))
+----
+<REGEX>:.*Unimplemented type for cast.*

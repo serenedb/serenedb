@@ -1,0 +1,61 @@
+show-column-names false
+
+# description: Table extraction edge cases (#21) -- degenerate tables must not crash
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# ... and the two surfaces now agree on that cell.
+query
+SELECT b.content
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x ' || chr(92) || '| z | y |')) b)
+WHERE b.element_type = 'table';
+----
+{"headers":["a","b"],"rows":[["x | z","y"]]}
+
+# Inline markup in a cell is flattened to text, matching the md_blocks table
+# JSON exactly -- except for URL-bearing nodes, which are written back out in
+# markdown so the URL is not lost. See the dedicated section at the end of
+# this file.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| **bold** | [text](http://example.com) |')) t);
+----
+{{bold,[text](http://example.com)}}
+
+query
+SELECT b.content
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| **bold** | [text](http://example.com) |')) b)
+WHERE b.element_type = 'table';
+----
+{"headers":["a","b"],"rows":[["bold","[text](http://example.com)"]]}
+
+# ... and the md_blocks table JSON still agrees cell for cell, which is the
+# invariant the consolidation exists to establish.
+query
+SELECT b.content
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks(
+        '| a |' || chr(10) || '|---|' || chr(10) || '| [D](https://duckdb.org) |')) b)
+WHERE b.element_type = 'table';
+----
+{"headers":["a"],"rows":[["[D](https://duckdb.org)"]]}
+
+# A link in a list ITEM is no longer serialised at all. It used to be flattened
+# into the list's JSON string as the literal text "see [D](https://duckdb.org)",
+# which a consumer could not tell from prose that happened to contain brackets.
+# Structural lists give it back as a real inline carrying its href, the same as
+# a link anywhere else. Tables still flatten, because a cell has no child slot.
+query rowsort
+SELECT b.kind, b.element_type, coalesce(b.attributes['href'], b.content)
+FROM (SELECT UNNEST(parse_markdown_to_md_blocks('- see [D](https://duckdb.org)')) b)
+WHERE b.kind = 'inline';
+----
+inline	text	see 
+inline	link	https://duckdb.org

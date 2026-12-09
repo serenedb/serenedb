@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: Test SHOW ALL TABLES aliases on an attached database
+
+statement ok
+CREATE DATABASE new_database;
+
+statement ok
+CREATE SCHEMA new_database.s1;
+
+statement ok
+CREATE TABLE tbl(a INTEGER);
+
+statement ok
+CREATE TABLE new_database.tbl(b INTEGER);
+
+statement ok
+CREATE TABLE new_database.s1.tbl(c INTEGER);
+
+query rowsort
+SHOW ALL TABLES
+----
+memory	main	tbl	{a}	{INTEGER}	f
+new_database	main	tbl	{b}	{INTEGER}	f
+new_database	s1	tbl	{c}	{INTEGER}	f
+
+query rowsort
+DESCRIBE ALL TABLES
+----
+memory	main	tbl	{a}	{INTEGER}	f
+new_database	main	tbl	{b}	{INTEGER}	f
+new_database	s1	tbl	{c}	{INTEGER}	f

@@ -1,0 +1,75 @@
+show-column-names false
+
+control substitution on
+
+# description: The footer is the schema of record of an Arrow IPC file, wherever the file is read from
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# Arrow JS writes the schema only in the footer, so the stream section starts with a batch
+query rowsort
+SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/arrow_js.arrow');
+----
+1	1.5
+2	2.5
+3	3.5
+
+query rowsort
+SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/arrow_js_dictionary.arrow');
+----
+1	a
+2	b
+3	a
+4	c
+
+query
+SELECT count(*) FROM arrow_kv_metadata('${TEST_RESOURCES}/duckdb/data/arrow/arrow_js.arrow');
+----
+0
+
+# The schema message of this file names the columns the other way round
+query rowsort
+SELECT AAAA, BBBB FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_names_swapped.arrow');
+----
+1	100
+2	200
+
+# The schema message of this file has another name and no extension type
+query
+SELECT column_name, column_type FROM (DESCRIBE FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_type_uuid.arrow'));
+----
+QQQQQQQQ	UUID
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_type_uuid.arrow');
+----
+{QQQQQQQQ}	\\x4152524f573a657874656e73696f6e3a6e616d65	\\x6172726f772e75756964
+
+# A local file is told by its magic, not by its name
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/arrow/arrow_js.arrow')) TO '${__TEST_DIR__}/arrow_js.arrows' (FORMAT BLOB);
+
+query
+SELECT sum(id) FROM read_arrow('${__TEST_DIR__}/arrow_js.arrows');
+----
+6
+
+# A remote copy binds the same schema as the local file
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/arrow/arrow_js.arrow')) TO '${__TEST_DIR__}/arrow_js.arrow' (FORMAT BLOB);
+
+query
+SELECT sum(id) FROM read_arrow('${__TEST_DIR__}/arrow_js.arrow');
+----
+6
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_names_swapped.arrow')) TO '${__TEST_DIR__}/footer_names_swapped.arrow' (FORMAT BLOB);
+
+query rowsort
+SELECT AAAA, BBBB FROM read_arrow('${__TEST_DIR__}/footer_names_swapped.arrow');
+----
+1	100
+2	200

@@ -1,0 +1,59 @@
+show-column-names false
+
+control substitution on
+
+# description: Test WAL replay with large interleaved insert/delete batches on indexed column
+
+statement ok
+SET index_scan_percentage = 1.0;
+
+statement ok
+SET index_scan_max_count = 1;
+
+statement ok
+CREATE TABLE tbl(a INTEGER);
+
+statement ok
+CREATE INDEX idx_a ON tbl(a);
+
+loop i 0 3
+
+statement ok
+INSERT INTO tbl SELECT r FROM range(${i}*10000, ${i}*10000 + 5120) t(r);
+
+statement ok
+DELETE FROM tbl WHERE a >= ${i}*10000 AND a <= ${i}*10000 + 5000;
+
+endloop
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET index_scan_percentage = 1.0;
+
+statement ok
+SET index_scan_max_count = 1;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT * FROM tbl WHERE a = 25010;
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+query
+SELECT * FROM tbl WHERE a = 25010;
+----
+25010
+
+query
+SELECT * FROM tbl WHERE a = 24999;
+----

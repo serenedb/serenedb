@@ -1,0 +1,104 @@
+show-column-names false
+
+control substitution on
+
+# description: CREATE INDEX statement after shutdown
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22);
+
+statement ok
+CREATE INDEX i_index ON test(a)
+
+# perform some inserts and deletions
+
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+13	22
+
+statement ok
+INSERT INTO test VALUES (11, 24)
+
+query
+SELECT a, b FROM test WHERE a=11 ORDER BY b
+----
+11	22
+11	24
+
+query
+SELECT a, b FROM test WHERE a>11 ORDER BY b
+----
+13	22
+
+statement ok
+DELETE FROM test WHERE a=11 AND b=24
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+13	22
+
+endloop
+
+# now with updates
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+13	22
+
+statement ok
+INSERT INTO test VALUES (11, 24)
+
+query
+SELECT a, b FROM test WHERE a=11 ORDER BY b
+----
+11	22
+11	24
+
+query
+SELECT a, b FROM test WHERE a>11 ORDER BY b
+----
+13	22
+
+statement ok
+DELETE FROM test WHERE a=11 AND b=22
+
+statement ok
+UPDATE test SET b=22 WHERE a=11
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+13	22
+
+endloop

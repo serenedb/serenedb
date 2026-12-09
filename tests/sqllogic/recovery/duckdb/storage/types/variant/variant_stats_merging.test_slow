@@ -1,0 +1,160 @@
+show-column-names false
+
+control substitution on
+
+# Always shred
+# -------------------------- Shred 'tbl' on VARCHAR[] --------------------------
+
+statement ok
+create table tbl(col VARIANT);
+
+statement ok
+insert into tbl select NULL from range(122880)
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# only nulls, so no min/max
+query
+select s.has_no_null from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
+----
+f
+
+query
+select count(*) from tbl where col is null
+----
+122880
+
+# FIXME: this is wrong
+mode skip instable
+query
+select s.has_null from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
+----
+true
+
+mode unskip
+
+# -------------------------- Shred 'tbl' on INTEGER[] --------------------------
+
+statement ok
+insert into tbl select NULL from range(122880)
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Mixing VARCHAR[] + INTEGER[] results in inconsistent stats
+query
+select s.shredding_state from (select stats(col) s from tbl limit 1);
+----
+INCONSISTENT
+
+# -------------------------- Shred 'tbl2' on OBJECT(a INTEGER, b VARCHAR, c BOOLEAN) --------------------------
+
+statement ok
+create table tbl2 (col VARIANT)
+
+statement ok
+insert into tbl2 select NULL from range(122880)
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select s.fully_shredded.a.type, s.fully_shredded.b.type, s.fully_shredded.c.type from (select stats(col) s from tbl2 limit 1);
+----
+INTEGER	VARCHAR	BOOLEAN
+
+# -------------------------- Shred 'tbl2' on OBJECT(b VARCHAR, a INTEGER, c BOOLEAN) --------------------------
+
+statement ok
+insert into tbl2 select NULL from range(122880)
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Order of fields shouldn't matter
+query
+select s.fully_shredded.a.type, s.fully_shredded.b.type, s.fully_shredded.c.type from (select stats(col) s from tbl2 limit 1);
+----
+INTEGER	VARCHAR	BOOLEAN
+
+# -------------------------- Shred 'tbl2' on OBJECT(b VARCHAR, a INTEGER, c INTEGER) --------------------------
+
+statement ok
+insert into tbl2 select NULL from range(122880)
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# We lose field 'c' because its type is different
+query
+select s.fully_shredded.a.type, s.fully_shredded.b.type from (select stats(col) s from tbl2 limit 1);
+----
+INTEGER	VARCHAR
+
+# -------------------------- Shred 'tbl2' on OBJECT(b VARCHAR, c BOOLEAN) --------------------------
+
+statement ok
+insert into tbl2 select NULL from range(122880)
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select s.fully_shredded.b.type from (select stats(col) s from tbl2 limit 1);
+----
+VARCHAR

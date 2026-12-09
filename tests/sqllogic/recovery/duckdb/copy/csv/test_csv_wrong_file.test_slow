@@ -1,0 +1,21 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV read from wrong file format
+
+# load the DB from disk
+statement ok
+CALL dbgen(sf=1)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error It was not possible to automatically detect the CSV parsing dialect
+from read_csv('${__TEST_DIR__}/test_csv_tpch.db')

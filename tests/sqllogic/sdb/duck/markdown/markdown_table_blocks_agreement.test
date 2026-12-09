@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: A table's md_block JSON and md_extract_tables_json read every GFM table the same way
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+CREATE TABLE docs AS SELECT * FROM (VALUES
+    (1, E'| A | **B** |\n|---|:-:|\n| 1 |\n| x | y \\| z |\n'),
+    (2, E'H1 | H2\n--- | ---\na | b\n'),
+    (3, E'| only header |\n|---|\n')
+) t(id, md);
+
+query
+SELECT id,
+       json_extract([b.content FOR b IN parse_markdown_to_md_blocks(md) IF b.element_type = 'table'][1], '$.headers')::VARCHAR[]
+           = md_extract_tables_json(md)[1].headers
+       AND json_extract([b.content FOR b IN parse_markdown_to_md_blocks(md) IF b.element_type = 'table'][1], '$.rows')::VARCHAR[][]
+           = md_extract_tables_json(md)[1].table_data
+FROM docs ORDER BY id;
+----
+1	t
+2	t
+3	t
+
+query
+SELECT md_extract_tables_json(md)[1].headers, md_extract_tables_json(md)[1].table_data FROM docs WHERE id = 2;
+----
+{H1,H2}	{{a,b}}

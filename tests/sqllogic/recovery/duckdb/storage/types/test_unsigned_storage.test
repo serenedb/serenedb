@@ -1,0 +1,105 @@
+show-column-names false
+
+control substitution on
+
+# description: Test unsigned types with persistent storage
+
+# load the DB from disk
+# create a table with all unsigned types
+statement ok
+CREATE TABLE unsigned (a utinyint, b usmallint, c uinteger, d ubigint);
+
+statement ok
+INSERT INTO unsigned VALUES (1,1,1,1), (42,42,42,42), (NULL,NULL,NULL,NULL), (255,65535,4294967295,18446744073709551615);
+
+# reload the database from disk a few times, and check that the data is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM unsigned
+----
+1	1	1	1
+42	42	42	42
+NULL	NULL	NULL	NULL
+255	65535	4294967295	18446744073709551615
+
+query
+SELECT * FROM unsigned WHERE a = 42
+----
+42	42	42	42
+
+query
+SELECT a FROM unsigned WHERE a < 10 ORDER BY 1;
+----
+1
+
+query
+SELECT * FROM unsigned WHERE b = 42
+----
+42	42	42	42
+
+query
+SELECT b FROM unsigned WHERE b < 10 ORDER BY 1;
+----
+1
+
+query
+SELECT * FROM unsigned WHERE c = 42
+----
+42	42	42	42
+
+query
+SELECT c FROM unsigned WHERE c < 10 ORDER BY 1;
+----
+1
+
+query
+SELECT * FROM unsigned WHERE d = 42
+----
+42	42	42	42
+
+query
+SELECT d FROM unsigned WHERE d < 10 ORDER BY 1;
+----
+1
+
+endloop
+
+statement ok
+UPDATE unsigned
+SET a = 10, b = 9, c = 8, d = 7
+WHERE a = 1;
+
+query rowsort
+SELECT * FROM unsigned
+----
+10	9	8	7
+42	42	42	42
+NULL	NULL	NULL	NULL
+255	65535	4294967295	18446744073709551615
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM unsigned
+----
+10	9	8	7
+42	42	42	42
+NULL	NULL	NULL	NULL
+255	65535	4294967295	18446744073709551615

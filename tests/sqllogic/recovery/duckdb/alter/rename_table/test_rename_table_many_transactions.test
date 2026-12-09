@@ -1,0 +1,125 @@
+show-column-names false
+
+# description: Test RENAME TABLE four table rename and four parallel transactions
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+connection con1
+statement ok
+CREATE TABLE tbl1(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO tbl1 VALUES (999), (100)
+
+# rename chain
+# con2 starts a transaction now
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# rename in con1, con2 should still see "tbl1"
+connection con1
+statement ok
+ALTER TABLE tbl1 RENAME TO tbl2
+
+# con3 starts a transaction now
+connection con3
+statement ok
+BEGIN TRANSACTION
+
+# rename in con1, con3 should still see "tbl2"
+connection con1
+statement ok
+ALTER TABLE tbl2 RENAME TO tbl3
+
+# con4 starts a transaction now
+connection con4
+statement ok
+BEGIN TRANSACTION
+
+# rename in con1, con4 should still see "tbl3"
+connection con1
+statement ok
+ALTER TABLE tbl3 RENAME TO tbl4
+
+# con2 sees ONLY tbl1
+connection con2
+query rowsort
+SELECT * FROM tbl1
+----
+999
+100
+
+connection con2
+statement error
+SELECT * FROM tbl2
+
+connection con2
+statement error
+SELECT * FROM tbl3
+
+connection con2
+statement error
+SELECT * FROM tbl4
+
+# con3 sees ONLY tbl2
+connection con3
+statement error
+SELECT * FROM tbl1
+
+connection con3
+query rowsort
+SELECT * FROM tbl2
+----
+999
+100
+
+connection con3
+statement error
+SELECT * FROM tbl3
+
+connection con3
+statement error
+SELECT * FROM tbl4
+
+# con4 sees ONLY tbl3
+connection con4
+statement error
+SELECT * FROM tbl1
+
+connection con4
+statement error
+SELECT * FROM tbl2
+
+connection con4
+query rowsort
+SELECT * FROM tbl3
+----
+999
+100
+
+connection con4
+statement error
+SELECT * FROM tbl4
+
+# con1 sees ONLY tbl4
+connection con1
+statement error
+SELECT * FROM tbl1
+
+connection con1
+statement error
+SELECT * FROM tbl2
+
+connection con1
+statement error
+SELECT * FROM tbl3
+
+connection con1
+query rowsort
+SELECT * FROM tbl4
+----
+999
+100

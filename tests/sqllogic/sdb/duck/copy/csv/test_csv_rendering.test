@@ -1,0 +1,48 @@
+show-column-names false
+
+control substitution on
+
+# description: read_csv and read_json take the rendering of their values: DuckDB's by default, and PostgreSQL's only where the host provides its input functions
+
+statement ok
+COPY (SELECT * FROM (VALUES ('[1, 2]', 'true', '2024-01-02'), ('[3]', 'false', '2024-03-04')) t(l, b, d)) TO '${__TEST_DIR__}/rendering.csv' (HEADER false);
+
+query rowsort
+SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', columns = {'l': 'INTEGER[]', 'b': 'BOOLEAN', 'd': 'DATE'}, rendering = 'duckdb')
+----
+{1,2}	t	2024-01-02
+{3}	f	2024-03-04
+
+query rowsort
+SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', columns = {'l': 'INTEGER[]', 'b': 'BOOLEAN', 'd': 'DATE'}, rendering = 'DuckDB')
+----
+{1,2}	t	2024-01-02
+{3}	f	2024-03-04
+
+statement error The postgres rendering needs PostgreSQL's input functions, which this database does not provide
+SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', columns = {'l': 'INTEGER[]', 'b': 'BOOLEAN', 'd': 'DATE'}, rendering = 'postgres')
+
+statement error rendering must be 'duckdb' or 'postgres', got 'sql'
+SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', rendering = 'sql')
+
+statement ok
+COPY (SELECT '2024-01-02' AS d) TO '${__TEST_DIR__}/rendering.json' (FORMAT json);
+
+query
+SELECT d FROM read_json('${__TEST_DIR__}/rendering.json', columns = {'d': 'DATE'}, rendering = 'duckdb')
+----
+2024-01-02
+
+statement error The postgres rendering needs PostgreSQL's input functions, which this database does not provide
+SELECT d FROM read_json('${__TEST_DIR__}/rendering.json', columns = {'d': 'DATE'}, rendering = 'postgres')
+
+statement error rendering must be 'duckdb' or 'postgres', got 'sql'
+SELECT d FROM read_json('${__TEST_DIR__}/rendering.json', columns = {'d': 'DATE'}, rendering = 'sql')
+
+statement ok
+COPY (SELECT 'a' AS s, ['x', 'y'] AS l) TO '${__TEST_DIR__}/rendering_text.json' (FORMAT json);
+
+query
+SELECT s, l FROM read_json('${__TEST_DIR__}/rendering_text.json', columns = {'s': 'VARCHAR', 'l': 'VARCHAR[]'}, rendering = 'postgres')
+----
+a	{x,y}

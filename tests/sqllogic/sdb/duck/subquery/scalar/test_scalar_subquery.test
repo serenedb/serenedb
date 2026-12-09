@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Test subqueries
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# scalar subquery
+query
+SELECT (SELECT 42)
+----
+42
+
+statement ok
+PRAGMA explain_output='optimized_only'
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT (SELECT 42)
+----
+logical_opt	<!REGEX>:.*AGGREGATE.*
+
+query
+EXPLAIN SELECT (SELECT 42 LIMIT 1)
+----
+logical_opt	<!REGEX>:.*AGGREGATE.*
+
+query
+EXPLAIN SELECT (SELECT NULL)
+----
+logical_opt	<REGEX>:.*AGGREGATE.*
+
+query
+SELECT (SELECT 42 WHERE false LIMIT 1)
+----
+NULL
+
+query
+EXPLAIN SELECT (SELECT 42 WHERE false LIMIT 1)
+----
+logical_opt	<REGEX>:.*AGGREGATE.*

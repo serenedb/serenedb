@@ -1,0 +1,34 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet basic write
+
+statement ok
+COPY (SELECT 42) TO '${__TEST_DIR__}/scalar.parquet' (FORMAT 'parquet');
+
+query
+SELECT * FROM parquet_scan('${__TEST_DIR__}/scalar.parquet');
+----
+42
+
+# empty result set, single thread
+statement ok
+CREATE TABLE empty(i INTEGER)
+
+statement ok
+COPY (SELECT * FROM empty) TO '${__TEST_DIR__}/empty.parquet' (FORMAT 'parquet')
+
+query
+SELECT COUNT(*) FROM parquet_scan('${__TEST_DIR__}/empty.parquet')
+----
+0
+
+# empty result set, multi thread
+statement ok
+COPY (SELECT * FROM empty) TO '${__TEST_DIR__}/empty_multithread' (FORMAT 'parquet', PER_THREAD_OUTPUT True)
+
+query
+SELECT COUNT(*) FROM parquet_scan('${__TEST_DIR__}/empty_multithread/*.parquet')
+----
+0

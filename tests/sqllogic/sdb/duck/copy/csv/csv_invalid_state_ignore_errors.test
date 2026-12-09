@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: ignore_errors skips the rows it can read with errors, a row the parser can't read fails the read
+
+# without strict mode such a newline ends its row, and ignore_errors skips the rows it leaves short
+query
+SELECT a, replace(replace(b, chr(10), '<LF>'), chr(13), '<CR>') AS b, replace(replace(c, chr(10), '<LF>'), chr(13), '<CR>') AS c, d FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, strict_mode=false, ignore_errors=true) ORDER BY ALL
+----
+1	ann	x	7
+2	q<CR>q	x	8
+4	NULL	x	10
+5	c	x	11
+9	 	x	13
+11	q<LF>q	x	15
+12	p	x	16
+13	b	x	17
+14	b	x	18
+
+query
+SELECT a, b FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/bad_escape.tsv', delim := chr(9), quote := '', escape := '\', escape_sequences := true, header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'VARCHAR'}, ignore_errors := true)
+----
+2	ok
+
+statement error invalid byte sequence
+SELECT a, b FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/bad_escape.tsv', delim := chr(9), quote := '', escape := '\', escape_sequences := true, header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'VARCHAR'})

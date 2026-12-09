@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Usage of STORED generated column
+
+statement ok
+CREATE TABLE tbl (
+	price INTEGER,
+	gcol AS (price) STORED,
+);

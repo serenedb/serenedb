@@ -1,0 +1,66 @@
+show-column-names false
+
+statement ok
+CREATE TABlE t1 (foo INT)
+
+statement error
+CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = 2, is_cool);
+----
+<REGEX>:.*Unknown index type.*
+
+
+statement error
+CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = getenv('some_env_variable'), is_cool);
+----
+<REGEX>:.*Create index option must be a constant value.*
+
+
+# reserved keywords as option names
+statement ok
+CREATE INDEX i1 ON t1(foo) WITH (deferrable);
+
+statement ok
+CREATE INDEX i2 ON t1(foo) WITH (default);
+
+statement ok
+CREATE INDEX i3 ON t1(foo) WITH (where);
+
+# dotted option names, including ones that start with a reserved keyword
+statement ok
+CREATE INDEX i4 ON t1(foo) WITH ('default' = 5);
+
+statement ok
+CREATE INDEX i5 ON t1(foo) WITH (default.x = 1);
+
+statement ok
+CREATE INDEX i6 ON t1(foo) WITH ('default' = 5, deferrable, default.x = 1);
+
+# other statements sharing the option grammar treat keyword names like any other name
+statement error
+ALTER TABLE t1 SET (default = 1);
+----
+<REGEX>:.*SET \(<options>\) is not supported.*
+
+
+statement error
+ALTER TABLE t1 RESET (where);
+----
+<REGEX>:.*RESET \(<options>\) is not supported.*
+
+
+statement error
+CREATE SCHEMA s WITH (order = 1);
+----
+<REGEX>:.*WITH clause is not supported for schemas.*
+
+
+statement error
+CREATE TABLE t3 (a INT) WITH (default = 1);
+----
+<REGEX>:.*WITH clause is not supported for tables.*
+
+
+statement error
+CREATE VIEW v WITH (default) AS SELECT 1;
+----
+Parser Error: Only DEFER_BINDING is currently supported as option for CREATE VIEW

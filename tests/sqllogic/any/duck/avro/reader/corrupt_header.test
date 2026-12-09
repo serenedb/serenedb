@@ -1,0 +1,100 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro rejects a file whose header ends early, holds a number or a length it cannot read, or lacks a schema
+
+statement ok
+COPY (SELECT 'Obj'::BLOB) TO '${__TEST_DIR__}/header_three_bytes.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_three_bytes.avro')
+----
+Invalid Input Error: Cannot read 4 bytes from memory buffer
+
+LINE 1: FROM read_avro('<slt:ignore>/header_three_bytes.avro')
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+COPY (SELECT 'Obj\x01\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x00'::BLOB) TO '${__TEST_DIR__}/header_long_number.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_long_number.avro')
+----
+Invalid Input Error: Cannot read file header: Cannot read map block count: Varint too long
+
+LINE 1: FROM read_avro('<slt:ignore>/header_long_number.avro')
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+COPY (SELECT 'Obj\x01\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01'::BLOB) TO '${__TEST_DIR__}/header_min_count.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_min_count.avro')
+----
+Invalid Input Error: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: Varint too long
+
+LINE 1: FROM read_avro('<slt:ignore>/header_min_count.avro')
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+COPY (SELECT 'Obj\x01\x02\x01'::BLOB) TO '${__TEST_DIR__}/header_negative_length.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_negative_length.avro')
+----
+Invalid Input Error: Cannot read file header: Cannot read map key: Cannot allocate buffer for string value
+
+LINE 1: FROM read_avro('<slt:ignore>/header_negative_length.avro')
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+COPY (SELECT 'Obj\x01\x02\x14avro.codec\x08null\x00\x5D\x4E\x1A\xC0\xFF\xEE\x7A\x1B\x2C\x3D\x4E\x5F\x60\x71\x82\x93'::BLOB) TO '${__TEST_DIR__}/header_no_schema.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_no_schema.avro')
+----
+<slt:ignore>Invalid Input Error: File header doesn't contain a schema
+
+LINE 1: FROM read_avro('<slt:ignore>/header_no_schema.avro')
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+
+
+statement ok
+COPY (SELECT 'Obj\x01\x80'::BLOB) TO '${__TEST_DIR__}/header_cut_in_count.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_count.avro')
+----
+<slt:ignore>header<slt:ignore>
+
+
+statement ok
+COPY (SELECT 'Obj\x01\x01'::BLOB) TO '${__TEST_DIR__}/header_cut_in_byte_size.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_byte_size.avro')
+----
+<slt:ignore>header<slt:ignore>
+
+
+statement ok
+COPY (SELECT 'Obj\x01\x02\x80'::BLOB) TO '${__TEST_DIR__}/header_cut_in_key.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_key.avro')
+----
+<slt:ignore>header<slt:ignore>
+
+
+statement ok
+COPY (SELECT 'Obj\x01\x02\x16avro.schema\x0C"long"\x00\x5D\x4E\x1A\xC0'::BLOB) TO '${__TEST_DIR__}/header_cut_in_sync.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_sync.avro')
+----
+<slt:ignore>header<slt:ignore>

@@ -1,0 +1,88 @@
+show-column-names false
+
+# description: Test duckdb_columns function
+
+connection nosort
+statement ok
+SELECT * FROM sdb_columns();
+
+connection nosort
+statement ok
+SELECT * FROM sdb_columns;
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+CREATE TABLE test(i INTEGER NOT NULL, j DECIMAL(18, 3), k VARCHAR DEFAULT 'hello')
+
+query
+SELECT tables.table_name, column_name, data_type, column_default, is_nullable, numeric_precision, numeric_precision_radix, numeric_scale
+FROM sdb_columns cols JOIN sdb_tables tables USING (table_oid) ORDER BY 1, 2, 3;
+----
+integers	i	INTEGER	NULL	t	32	2	0
+test	i	INTEGER	NULL	f	32	2	0
+test	j	DECIMAL(18,3)	NULL	t	18	10	3
+test	k	VARCHAR	'hello'	t	NULL	NULL	NULL
+
+query
+SELECT DISTINCT(cols.database_name) = current_database()
+FROM sdb_columns cols JOIN sdb_tables tables USING (table_oid);
+----
+t
+
+statement ok
+create view v1 as select * from test
+
+query rowsort
+select table_name, column_name from sdb_columns where table_name = 'v1'
+----
+v1	i
+v1	j
+v1	k
+
+statement ok
+alter table test rename column j to renamed
+
+# Rename of the base table is not reflected in the view's info
+query rowsort
+select table_name, column_name from sdb_columns where table_name = 'v1'
+----
+v1	i
+v1	j
+v1	k
+
+statement ok
+alter table test rename column renamed to j
+
+statement ok
+create or replace view v1 (a, b) as select * from test;
+
+query rowsort
+select table_name, column_name from sdb_columns where table_name = 'v1'
+----
+v1	a
+v1	b
+v1	k
+
+statement ok
+alter table test rename column j to renamed
+
+# The rename of 'j' is not reflected in the view's info because it was aliased to 'b'
+query rowsort
+select table_name, column_name from sdb_columns where table_name = 'v1'
+----
+v1	a
+v1	b
+v1	k
+
+statement ok
+alter table test rename column k to not_k
+
+# The rename of 'k' is also not reflected in the view's info even though it was not aliased
+query rowsort
+select table_name, column_name from sdb_columns where table_name = 'v1'
+----
+v1	a
+v1	b
+v1	k

@@ -1,0 +1,59 @@
+show-column-names false
+
+control substitution on
+
+# description: A failed async file open must fail the query, never hang or quiet-finish it
+
+loop i 0 20
+
+statement ok
+COPY (SELECT range AS b FROM range(1000)) TO '${__TEST_DIR__}/oe_${i}.parquet' (FORMAT parquet)
+
+endloop
+
+# not-parquet bytes; the name sorts mid-list so binding still succeeds on the first file
+statement ok
+COPY (SELECT 'garbage' AS g) TO '${__TEST_DIR__}/oe_1x.parquet' (FORMAT csv)
+
+statement ok
+SET GLOBAL debug_local_file_system_delay_ms=1
+
+# default depth: the failing open runs detached on the async pool
+loop x 0 5
+
+statement error
+SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+# zero-column jobs never wait on job I/O: the produce-side error check is the only error surface
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+endloop
+
+# explicit depth: production is slot-serialized but opens still run detached
+statement ok
+SET read_ahead_depth=1
+
+loop x 0 5
+
+statement error
+SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+endloop
+
+# single consumer: the failing open lands while the only thread waits inside its claim on the front file
+loop x 0 5
+
+statement error
+SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+statement error
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
+
+endloop
+
+statement ok
+SET GLOBAL debug_local_file_system_delay_ms=0

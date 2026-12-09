@@ -1,0 +1,9 @@
+show-column-names false
+
+# Failed child casts invalidate a map when a key fails, but preserve NULL values
+query
+SELECT
+	TRY_CAST('{x=1}' AS MAP(INTEGER, INTEGER)),
+	TRY_CAST('{1=x}' AS MAP(INTEGER, INTEGER));
+----
+NULL	{"(1,)"}

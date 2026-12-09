@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Test ATTACH with a quoted database name
+
+statement ok
+CREATE DATABASE "my""db";
+
+statement ok
+CREATE TABLE "my""db".tbl(i int);
+
+statement ok
+INSERT INTO "my""db".tbl VALUES (42)
+
+# use with a table name in quotes
+statement ok
+USE "my""db";
+
+statement ok
+SET search_path=current_setting('search_path')
+
+query
+SELECT * FROM tbl
+----
+42
+
+statement ok
+CREATE DATABASE attach_quoated_base;
+
+statement ok
+USE attach_quoated_base
+
+statement ok
+CREATE SCHEMA "my""db"."my""schema"
+
+statement ok
+CREATE TABLE "my""db"."my""schema".tbl(i int);
+
+statement ok
+INSERT INTO "my""db"."my""schema".tbl VALUES (84)
+
+statement ok
+USE "my""db"."my""schema"
+
+query
+SELECT * FROM tbl
+----
+84
+
+statement ok
+CREATE SCHEMA """"
+
+statement ok
+USE """"

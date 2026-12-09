@@ -1,0 +1,53 @@
+show-column-names false
+
+control substitution on
+
+# description: Test disabled file systems
+
+query
+SELECT current_setting('disabled_filesystems')
+----
+(empty)
+
+# nop
+statement ok
+RESET disabled_filesystems;
+
+statement ok
+RESET disabled_filesystems;
+
+statement ok
+SET disabled_filesystems='';
+
+# we can read from the local file system
+statement ok
+SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/auto/skip_row.csv')
+
+statement ok
+SET disabled_filesystems='LocalFileSystem';
+
+statement error File system "LocalFileSystem" has been disabled previously
+RESET disabled_filesystems;
+
+statement error File system LocalFileSystem has been disabled by configuration
+SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/auto/skip_row.csv')
+
+statement error Duplicate disabled file system
+SET disabled_filesystems='LocalFileSystem,LocalFileSystem';
+
+statement error has been disabled previously
+SET disabled_filesystems='';
+
+# querying a non-existent catalog or schema should not trigger the disabled filesystem error
+statement error
+SELECT * FROM abc.main.t1;
+----
+<slt:ignore>schema "abc.main" does not exist<slt:ignore>
+
+
+statement error schema "abc" does not exist
+SELECT * FROM abc.t1;
+
+# but querying a known extension should still trigger the disabled filesystem error
+statement error File system LocalFileSystem has been disabled by configuration
+SELECT * FROM abc.csv;

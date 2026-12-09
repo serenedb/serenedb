@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Test the connection_count table function.
+
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+query
+SELECT count FROM sdb_connection_count();
+----
+3

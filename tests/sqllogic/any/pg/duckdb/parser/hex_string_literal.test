@@ -1,0 +1,25 @@
+# description: Test hex string literals being converted to blob
+
+query
+SELECT pg_typeof(X'FF');
+----
+pg_typeof
+bit
+
+query
+SELECT X'41'::VARCHAR;
+----
+varchar
+01000001
+
+query
+SELECT X'48656C6C6F'::VARCHAR;
+----
+varchar
+0100100001100101011011000110110001101111
+
+query
+SELECT octet_length(X'DEADBEEF');
+----
+octet_length
+4

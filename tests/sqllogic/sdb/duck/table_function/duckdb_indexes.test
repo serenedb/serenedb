@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test duckdb_indexes function
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER, k INTEGER)
+
+statement ok
+CREATE INDEX i_index ON integers((j + 1), k)
+
+connection nosort
+statement ok
+SELECT * FROM sdb_indexes();
+
+connection nosort
+statement ok
+SELECT * FROM sdb_indexes;
+
+query
+select expressions from sdb_indexes where table_name = 'integers';
+----
+{"((j + 1))",k}

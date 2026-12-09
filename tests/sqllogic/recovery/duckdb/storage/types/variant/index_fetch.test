@@ -1,0 +1,58 @@
+show-column-names false
+
+statement ok
+CREATE TABLE tbl(i INT PRIMARY KEY, v VARIANT);
+
+statement ok
+INSERT INTO tbl select i, {'a': i, 'b': i % 5} from range(100) t(i)
+
+query
+SELECT v FROM tbl WHERE i=42;
+----
+(42,2)
+
+query
+SELECT v['a']::INTEGER FROM tbl WHERE i=42;
+----
+42
+
+# Now test the same with a persistent DB. This row group stays unshredded because it is below the default threshold.
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+USE db2;
+
+statement ok
+CREATE TABLE tbl(i INT PRIMARY KEY, v VARIANT);
+
+statement ok
+INSERT INTO tbl select i, {'a': i, 'b': i % 5} from range(100) t(i)
+
+statement ok
+checkpoint;
+
+query
+SELECT v FROM tbl WHERE i=42;
+----
+(42,2)
+
+query
+SELECT v['a']::INTEGER FROM tbl WHERE i=42;
+----
+42
+
+query rowsort
+select v from tbl WHERE i < 10
+----
+(0,0)
+(1,1)
+(2,2)
+(3,3)
+(4,4)
+(5,0)
+(6,1)
+(7,2)
+(8,3)
+(9,4)

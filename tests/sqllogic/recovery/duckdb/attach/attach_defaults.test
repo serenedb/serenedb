@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test default behavior of ATTACH statement
+
+# attach a new database
+statement ok
+CREATE DATABASE new_database;
+
+# we cannot attach a database with the same name
+statement error already exists
+CREATE DATABASE new_database;

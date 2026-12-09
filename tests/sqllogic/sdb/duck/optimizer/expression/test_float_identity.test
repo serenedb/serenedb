@@ -1,0 +1,113 @@
+show-column-names false
+
+control substitution on
+
+# description: Floating division identities and lossless integer comparisons
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+foreach type FLOAT DOUBLE
+
+statement ok
+CREATE OR REPLACE TABLE floats(x ${type});
+
+statement ok
+INSERT INTO floats VALUES (NULL), ('NaN'), ('Infinity'), ('-Infinity'), ('-0.0'), (0), (2), (1e-30);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort identity_{type}
+EXPLAIN SELECT x FROM floats;
+----
+
+query nosort identity_{type}
+EXPLAIN SELECT x / 1 FROM floats;
+----
+
+foreach ieee true false
+
+statement ok
+SET ieee_floating_point_ops=${ieee};
+
+query
+SELECT bool_and((x / 1) IS NOT DISTINCT FROM x), bool_and(signbit(x / 1) = signbit(x)) FILTER (WHERE x = 0) FROM floats;
+----
+t	t
+
+# Other floating operations must not acquire the integer identity rules.
+query
+SELECT isnan(x * 0), isnan(0 / x) FROM floats WHERE isnan(x);
+----
+t	t
+
+query
+SELECT 1 / x FROM floats WHERE x = 2;
+----
+0.5
+
+endloop
+
+endloop
+
+statement ok
+RESET ieee_floating_point_ops;
+
+foreach type TINYINT UTINYINT SMALLINT USMALLINT INTEGER UINTEGER
+
+statement ok
+CREATE OR REPLACE TABLE integers(i ${type});
+
+statement ok
+INSERT INTO integers VALUES (NULL), (0), (1), (2);
+
+query nosort comparison_{type}
+EXPLAIN SELECT i FROM integers WHERE i = 1;
+----
+
+query nosort comparison_{type}
+EXPLAIN SELECT i FROM integers WHERE i / 1 = 1;
+----
+
+query nosort comparison_{type}
+EXPLAIN SELECT i FROM integers WHERE 1::DOUBLE = i::DOUBLE;
+----
+
+query
+SELECT i::DOUBLE = 1, i::DOUBLE < 1.5, i::DOUBLE IS DISTINCT FROM NULL, i::DOUBLE IS NOT DISTINCT FROM 1
+FROM integers
+ORDER BY i NULLS FIRST;
+----
+NULL	NULL	f	f
+f	t	t	f
+t	t	t	t
+f	f	t	f
+
+# Fractional, out-of-range, and non-finite constants must not be rounded into the integer domain.
+query
+SELECT
+	count(*) FILTER (WHERE i::DOUBLE = 1.5),
+	count(*) FILTER (WHERE i::DOUBLE = 1e30),
+	count(*) FILTER (WHERE i::DOUBLE = 'NaN'::DOUBLE),
+	count(*) FILTER (WHERE i::DOUBLE = 'Infinity'::DOUBLE)
+FROM integers;
+----
+0	0	0	0
+
+endloop
+
+foreach type TINYINT UTINYINT SMALLINT USMALLINT
+
+statement ok
+CREATE OR REPLACE TABLE small_integers(i ${type});
+
+query nosort float_comparison_{type}
+EXPLAIN SELECT i FROM small_integers WHERE i = 1;
+----
+
+query nosort float_comparison_{type}
+EXPLAIN SELECT i FROM small_integers WHERE i::FLOAT / 1 = 1::FLOAT;
+----
+
+endloop

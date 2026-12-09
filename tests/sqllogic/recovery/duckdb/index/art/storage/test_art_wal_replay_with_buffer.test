@@ -1,0 +1,44 @@
+show-column-names false
+
+control substitution on
+
+# description: Test replaying the WAL and buffering outstanding appends.
+
+statement ok
+CREATE TABLE tbl (u_2 UNION("string" VARCHAR, "bool" BOOLEAN))
+
+statement ok
+CREATE UNIQUE INDEX idx_u_2_1 ON tbl ((u_2.string));
+
+statement ok
+INSERT INTO tbl VALUES ('helloo');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES ('hellooo');
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM tbl ORDER BY ALL;
+----
+helloo
+hellooo

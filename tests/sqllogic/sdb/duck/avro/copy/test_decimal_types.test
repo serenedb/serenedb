@@ -1,0 +1,177 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+COPY (
+    from values (12.23232::DECIMAL(18,5)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT typeof(decimal_col) FROM read_avro('${__TEST_DIR__}/decimal_type.avro') LIMIT 1;
+----
+DECIMAL(18,5)
+
+query
+SELECT decimal_col FROM read_avro('${__TEST_DIR__}/decimal_type.avro') ORDER BY decimal_col NULLS LAST;
+----
+12.23232
+NULL
+
+statement ok
+COPY (
+    from values (-12.23232::DECIMAL(18,5)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT typeof(decimal_col) FROM read_avro('${__TEST_DIR__}/decimal_type.avro') LIMIT 1;
+----
+DECIMAL(18,5)
+
+query
+SELECT decimal_col FROM read_avro('${__TEST_DIR__}/decimal_type.avro') ORDER BY decimal_col NULLS LAST;
+----
+-12.23232
+NULL
+
+statement ok
+COPY (
+    from values (1000000000.3::DECIMAL(20,1)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT typeof(decimal_col) FROM read_avro('${__TEST_DIR__}/decimal_type.avro') LIMIT 1;
+----
+DECIMAL(20,1)
+
+query
+SELECT decimal_col FROM read_avro('${__TEST_DIR__}/decimal_type.avro') ORDER BY decimal_col NULLS LAST;
+----
+1000000000.3
+NULL
+
+# check sign extensions on decimal scales > 18
+statement ok
+COPY (
+    from values (-1000000000.3::DECIMAL(20,1)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT typeof(decimal_col) FROM read_avro('${__TEST_DIR__}/decimal_type.avro') LIMIT 1;
+----
+DECIMAL(20,1)
+
+query
+SELECT decimal_col FROM read_avro('${__TEST_DIR__}/decimal_type.avro') ORDER BY decimal_col NULLS LAST;
+----
+-1000000000.3
+NULL
+
+statement ok
+COPY (
+    from values (1000000000.3::DECIMAL(19,1)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT typeof(decimal_col) FROM read_avro('${__TEST_DIR__}/decimal_type.avro') LIMIT 1;
+----
+DECIMAL(19,1)
+
+query
+SELECT decimal_col FROM read_avro('${__TEST_DIR__}/decimal_type.avro') ORDER BY decimal_col NULLS LAST;
+----
+1000000000.3
+NULL
+
+# check sign extensions on decimal scales > 18
+statement ok
+COPY (
+    from values (-1000000000.3::DECIMAL(19,1)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT typeof(decimal_col) FROM read_avro('${__TEST_DIR__}/decimal_type.avro') LIMIT 1;
+----
+DECIMAL(19,1)
+
+# test different width types
+loop i 2 38
+
+statement ok
+COPY (
+    from values (1.3::DECIMAL(${i},1)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT decimal_col FROM read_avro('${__TEST_DIR__}/decimal_type.avro') ORDER BY decimal_col NULLS LAST;
+----
+1.3
+NULL
+
+# check sign extensions on decimal scales > 18
+statement ok
+COPY (
+    from values (-1.3::DECIMAL(${i},1)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT decimal_col FROM read_avro('${__TEST_DIR__}/decimal_type.avro') ORDER BY decimal_col NULLS LAST;
+----
+-1.3
+NULL
+
+endloop
+
+statement ok
+COPY (
+    select dec_9_4, dec_4_1, dec38_10, dec_18_6 from test_all_types()
+) TO '${__TEST_DIR__}/decimal_type.avro';
+
+query
+SELECT  dec_9_4, dec_4_1, dec38_10, dec_18_6 FROM read_avro('${__TEST_DIR__}/decimal_type.avro') ORDER BY dec38_10 NULLS LAST;
+----
+-99999.9999	-999.9	-9999999999999999999999999999.9999999999	-999999999999.999999
+99999.9999	999.9	9999999999999999999999999999.9999999999	999999999999.999999
+NULL	NULL	NULL	NULL
+
+# check error on extreme width values > 38
+statement error
+COPY (
+    from values (-1.3::DECIMAL(10000,1)), (NULL) t(decimal_col)
+) TO '${__TEST_DIR__}/decimal_type.avro';
+----
+<REGEX>:.*Type "DECIMAL" does not accept type parameters.*
+
+
+statement ok
+COPY(
+	Select {'a': 12.1234::DECIMAL(17,4), 'b': 12345.12345::DECIMAL(17,5)} struct_col
+) TO '${__TEST_DIR__}/test_decimal_struct.avro' (FORMAT AVRO);
+
+query
+select * from read_avro('${__TEST_DIR__}/test_decimal_struct.avro');
+----
+(12.1234,12345.12345)
+
+# the largest and smallest value of every precision round-trips: the fixed size holds the sign bit too, which takes
+# an extra byte at precisions 7, 12, 19, 24 and 36
+statement ok
+COPY (
+	SELECT 9999999::DECIMAL(7,0) AS p7, -9999999::DECIMAL(7,0) AS n7,
+	       99999.99::DECIMAL(7,2) AS s7,
+	       999999999999::DECIMAL(12,0) AS p12, -999999999999::DECIMAL(12,0) AS n12,
+	       9999999999999999999::DECIMAL(19,0) AS p19, -9999999999999999999::DECIMAL(19,0) AS n19,
+	       repeat('9', 24)::DECIMAL(24,0) AS p24, ('-' || repeat('9', 24))::DECIMAL(24,0) AS n24,
+	       repeat('9', 36)::DECIMAL(36,0) AS p36, ('-' || repeat('9', 36))::DECIMAL(36,0) AS n36
+) TO '${__TEST_DIR__}/decimal_widths.avro';
+
+query
+SELECT * FROM read_avro('${__TEST_DIR__}/decimal_widths.avro');
+----
+9999999	-9999999	99999.99	999999999999	-999999999999	9999999999999999999	-9999999999999999999	999999999999999999999999	-999999999999999999999999	999999999999999999999999999999999999	-999999999999999999999999999999999999
+
+query
+SELECT regexp_extract_all(decode(value), '"size":([0-9]+)', 1)[1:5], regexp_extract_all(decode(value), '"precision":([0-9]+)', 1)[1:5]
+FROM avro_metadata('${__TEST_DIR__}/decimal_widths.avro') WHERE key = 'avro.schema';
+----
+{4,4,4,6,6}	{7,7,7,12,12}

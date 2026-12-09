@@ -1,0 +1,25 @@
+# description: Test that MERGE INTO actions are expanded into the query plan
+
+statement ok
+CREATE TABLE stock(item_id INTEGER, balance INTEGER);
+
+statement ok
+INSERT INTO stock VALUES (10, 2200), (20, 1900);
+
+statement ok
+CREATE TABLE buy(item_id INTEGER, volume INTEGER);
+
+statement ok
+INSERT INTO buy VALUES (10, 1000), (30, 300);
+
+statement ok
+MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN DO NOTHING
+
+# merge into with only actions that emit no rows and RETURNING
+query
+MERGE INTO stock USING buy ON stock.item_id = buy.item_id
+WHEN MATCHED THEN DO NOTHING
+RETURNING *
+----
+item_id	volume	item_id	balance

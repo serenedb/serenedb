@@ -1,0 +1,63 @@
+show-column-names false
+
+# description: generate_series of integer arguments generates integers
+
+query
+SELECT typeof(generate_series), generate_series FROM generate_series(1, 3) ORDER BY 2
+----
+BIGINT	1
+BIGINT	2
+BIGINT	3
+
+query
+SELECT typeof(generate_series), generate_series FROM generate_series(10, 1, -4) ORDER BY 2
+----
+BIGINT	2
+BIGINT	6
+BIGINT	10
+
+query
+SELECT count(*) FROM generate_series(3, 1)
+----
+0
+
+query
+SELECT generate_series FROM generate_series(2147483645, 2147483647) ORDER BY 1
+----
+2147483645
+2147483646
+2147483647
+
+query
+SELECT generate_series FROM generate_series(2147483646, 2147483647, 5)
+----
+2147483646
+
+query
+SELECT generate_series FROM generate_series(-2147483646, -2147483648, -1) ORDER BY 1
+----
+-2147483648
+-2147483647
+-2147483646
+
+query
+SELECT DISTINCT typeof(generate_series) FROM generate_series(1, 3::BIGINT)
+----
+BIGINT
+
+query
+SELECT DISTINCT typeof(generate_series) FROM generate_series(1, 3000000000, 1000000000)
+----
+BIGINT
+
+query
+SELECT a, g, typeof(g) FROM (VALUES (1, 3), (5, 6)) v(a, b), generate_series(a, b) t(g) ORDER BY ALL
+----
+1	1	BIGINT
+1	2	BIGINT
+1	3	BIGINT
+5	5	BIGINT
+5	6	BIGINT
+
+statement error interval cannot be 0
+SELECT * FROM generate_series(1, 3, 0)

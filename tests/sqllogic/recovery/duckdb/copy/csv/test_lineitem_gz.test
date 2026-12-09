@@ -1,0 +1,33 @@
+show-column-names false
+
+control substitution on
+
+# description: Test small memory limit on gzipped csv files
+
+# No way CI can handle this
+mode skip instable
+statement ok
+CALL dbgen(sf=10);
+
+statement ok
+copy lineitem to '${__TEST_DIR__}/lineitem1.csv.gz'
+
+statement ok
+set memory_limit='32gb';
+
+# Run it over 50 TPCHs
+query
+select count(*) from read_csv([
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz',
+'${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz','${__TEST_DIR__}/lineitem1.csv.gz'
+]);
+----
+0

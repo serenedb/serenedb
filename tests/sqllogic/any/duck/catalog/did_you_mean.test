@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: The error messages suggest possible alternative
+
+statement ok
+CREATE TABLE hello(i INTEGER);
+
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.bye(i INTEGER);
+
+statement error Did you mean "hello"
+SELECT * FROM helloo;
+
+statement error
+SELECT * FROM bye;
+----
+<slt:ignore>Did you mean "test.bye<slt:ignore>
+
+
+statement ok
+CREATE SCHEMA a;
+CREATE TABLE a.foo(name text);
+
+statement error
+SELECT * FROM foo;
+----
+<slt:ignore>Did you mean "a.foo"?<slt:ignore>
+
+
+statement ok
+CREATE SCHEMA b;
+CREATE TABLE b.foo(name text);
+
+statement error
+SELECT * FROM foo;
+----
+<slt:ignore>Did you mean "a.foo or b.foo"?<slt:ignore>
+
+
+statement ok
+CREATE SCHEMA c;
+CREATE TABLE c.foo(name text);
+
+statement error
+SELECT * FROM foo;
+----
+<slt:ignore>Did you mean "a.foo, b.foo, or c.foo"?<slt:ignore>
+
+
+statement error
+SELECT * FROM a.fooo;
+----
+<slt:ignore>Did you mean "foo"?<slt:ignore>

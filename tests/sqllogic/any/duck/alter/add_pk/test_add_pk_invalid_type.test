@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Test adding a PRIMARY KEY with an invalid type.
+
+statement ok
+CREATE TABLE test (a INTEGER[], b INTEGER)
+
+statement error
+ALTER TABLE test ADD PRIMARY KEY (a)
+----
+<REGEX>:.*Invalid Type.*Invalid type for index key.*
+
+
+statement error
+ALTER TABLE test ADD PRIMARY KEY (a, b)
+----
+<REGEX>:.*Invalid Type.*Invalid type for index key.*

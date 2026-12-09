@@ -1,0 +1,29 @@
+# description: Verify foreign key constraints remain consistent also when dealing with multiple transactions
+
+statement ok
+CREATE TABLE primary_table (id INT PRIMARY KEY)
+
+statement ok
+CREATE TABLE secondary_table (primary_id INT, FOREIGN KEY (primary_id) REFERENCES primary_table(id))
+
+statement ok
+INSERT INTO primary_table VALUES (42)
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+SELECT id FROM primary_table LIMIT 1
+
+connection con2
+statement ok
+DELETE FROM primary_table WHERE id = 42
+
+connection con2
+statement error
+INSERT INTO secondary_table VALUES (42)
+----
+db error: ERROR: insert or update on table "secondary_table" violates foreign key constraint "secondary_table_primary_id_fkey"
+DETAIL: Key (primary_id)=(42) is not present in table "primary_table".

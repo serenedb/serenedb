@@ -1,0 +1,21 @@
+# description: Test failure cases in table creation/deletion
+
+# primary key constraint that references unknown column
+statement error
+CREATE TABLE integers(i INTEGER, PRIMARY KEY(j))
+
+# primary key that references the same key twice
+statement error
+CREATE TABLE integers(i INTEGER, PRIMARY KEY(i, i))
+
+# multiple primary keys
+statement error
+CREATE TABLE integers(i INTEGER, PRIMARY KEY(i), PRIMARY KEY(i))
+----
+db error: ERROR: multiple primary keys for table "integers" are not allowed
+
+
+statement error
+CREATE TABLE integers(i INTEGER PRIMARY KEY, PRIMARY KEY(i))
+----
+db error: ERROR: multiple primary keys for table "integers" are not allowed

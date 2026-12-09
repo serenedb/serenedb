@@ -1,0 +1,40 @@
+show-column-names false
+
+# Constant arguments
+
+query
+select variant_group_object('duck', 'goose'::VARIANT);
+----
+(goose)
+
+query
+select variant_group_object('duck', NULL::VARIANT);
+----
+()
+
+query
+select variant_group_object('duck', NULL);
+----
+()
+
+query
+select typeof(variant_group_object('duck', 42::VARIANT));
+----
+VARIANT
+
+# Filtered NULL key has no effect
+
+query
+select variant_group_object(k, v) filter (where include_row)
+from (values
+    (NULL, 0::VARIANT, false),
+    ('kept', 1::VARIANT, true)
+) t(k, v, include_row);
+----
+(1)
+
+query
+select variant_group_object(k, v) filter (where false)
+from (values ('filtered', 1::VARIANT)) t(k, v);
+----
+NULL

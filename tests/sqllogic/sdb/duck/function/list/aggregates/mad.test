@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+# description: Test list_mad (Moving Absolute Deviation) aggregate
+
+# constant list_mad is zero
+statement ok
+CREATE TABLE const AS SELECT LIST(1) AS i FROM range(2000) t1(i)
+
+# small numerics
+foreach type tinyint decimal(4,1)
+
+statement ok
+create table tinys as select list(r::${type}) as r from range(100) tbl(r);
+
+query
+SELECT list_mad(r) FROM tinys
+----
+25
+
+statement ok
+drop table tinys;
+
+endloop
+
+# large numerics
+foreach type smallint integer bigint hugeint float double decimal(8,1) decimal(12,1) decimal(18,1) decimal(24,1)
+
+statement ok
+create table numerics as select list(r::${type}) as r from range(10000) tbl(r);
+
+query
+SELECT list_mad(r) FROM numerics
+----
+2500
+
+statement ok
+drop table numerics
+
+endloop

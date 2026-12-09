@@ -1,0 +1,107 @@
+show-column-names false
+
+# description: Test DML statements with materialized Common Table Expressions (CTE)
+
+# Prepared plans reuse the physical CTE/exchange while rebuilding pipeline objects.
+statement ok
+PREPARE direct_fanout_cte AS
+WITH c AS MATERIALIZED (SELECT i FROM range(1000) t(i))
+SELECT count(*) FROM c;
+
+loop i 0 20
+
+query
+EXECUTE direct_fanout_cte
+----
+1000
+
+endloop
+
+# Prepared exchanges release their queue, shared spool, and pooled chunks after execution.
+statement ok
+SET memory_limit='128MB'
+
+statement ok
+PREPARE buffered_fanout_cte AS
+WITH c AS MATERIALIZED (
+  SELECT i, repeat('x', 512) AS payload
+  FROM range_st(150000) t(i)
+)
+SELECT (SELECT sum(length(payload)) FROM c),
+       (SELECT length(payload) FROM c LIMIT 1),
+       (SELECT length(payload) FROM c LIMIT 1 OFFSET 100000);
+
+query
+EXECUTE buffered_fanout_cte
+----
+76800000	512	512
+
+# Batch-aware direct consumers reset their external executors between prepared executions.
+statement ok
+CREATE TABLE prepared_batch_source AS SELECT i FROM range(100000) t(i);
+
+statement ok
+CREATE TABLE prepared_batch_target(i BIGINT);
+
+statement ok
+PREPARE direct_batch_cte AS
+INSERT INTO prepared_batch_target
+WITH c AS MATERIALIZED (SELECT i FROM prepared_batch_source)
+SELECT i FROM c;
+
+loop i 0 5
+
+query
+EXECUTE direct_batch_cte
+----
+100000
+
+endloop
+
+query
+SELECT count(*), min(i), max(i) FROM prepared_batch_target;
+----
+500000	0	99999
+
+statement ok
+create table a(i integer);
+
+statement ok
+insert into a values (1), (2), (3), (NULL), (42), (84);
+
+# prepare in materialized cte
+statement ok
+PREPARE v1 AS WITH t(x) AS MATERIALIZED (VALUES ($1))
+DELETE FROM a WHERE i IN (FROM t);
+
+query
+EXECUTE v1(42)
+----
+1
+
+query
+FROM a ORDER BY 1
+----
+1
+2
+3
+84
+NULL
+
+# prepare in both materialized cte and delete
+statement ok
+PREPARE v2 AS WITH t(x) AS MATERIALIZED (VALUES ($1))
+DELETE FROM a WHERE (i + $2) IN (FROM t);
+
+query
+EXECUTE v2(5, 2)
+----
+1
+
+query
+FROM a ORDER BY 1
+----
+1
+2
+84
+NULL

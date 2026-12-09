@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test skipping hash table lookups when nearly all groups are unique
+
+# Lookup adaptation starts after 1048576 rows and requires more than two threads.
+query
+SELECT count(*), sum(group_count)
+FROM (
+	SELECT CASE WHEN i < 1100000 THEN i ELSE i - 100000 END::HUGEINT AS group_key, count(*) AS group_count
+	FROM range(1200000) t(i)
+	GROUP BY group_key
+);
+----
+1100000	1200000

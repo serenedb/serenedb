@@ -1,0 +1,80 @@
+show-column-names false
+
+# description: Test stats function
+
+statement ok
+select 1=1
+
+# scalar stats
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT STATS(5) s);
+----
+5	5	f	t
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null, s.has_unicode, s.max_string_length FROM (SELECT STATS('hello') s);
+----
+hello	hello	f	t	f	5
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null, s.has_unicode, s.max_string_length FROM (SELECT STATS('1234567ü') s);
+----
+1234567\\xC3\\xBC	1234567\\xC3\\xBC	f	t	t	9
+
+# arithmetic
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT STATS(5 + 2) s);
+----
+7	7	f	t
+
+# non-scalar stats
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3);
+
+# read stats
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT STATS(i) s FROM integers LIMIT 1);
+----
+1	3	f	t
+
+# arithmetic
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT STATS(i + 2) s FROM integers LIMIT 1);
+----
+3	5	f	t
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT STATS(i - 5) s FROM integers LIMIT 1);
+----
+-4	-2	f	t
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT STATS(i * 2) s FROM integers LIMIT 1);
+----
+2	6	f	t
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT STATS(i * -1) s FROM integers LIMIT 1);
+----
+-3	-1	f	t
+
+# disabling statistics propagation means there will be no stats
+statement ok
+PRAGMA disable_optimizer
+
+query
+SELECT STATS(i+1) FROM integers LIMIT 1;
+----
+NULL
+
+# we can enable the optimizer again
+statement ok
+PRAGMA enable_optimizer
+
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT STATS(i * -1) s FROM integers LIMIT 1);
+----
+-3	-1	f	t

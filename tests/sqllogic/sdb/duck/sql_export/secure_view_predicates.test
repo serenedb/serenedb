@@ -1,0 +1,47 @@
+show-column-names false
+
+# description: Preserve caller predicates through secure-view pushdown and pruning
+
+statement ok
+CREATE TABLE private_rows(i INTEGER, p VARCHAR);
+
+statement ok
+INSERT INTO private_rows VALUES (1,'a'),(2,'b'),(NULL,'n'),(1,'a');
+
+statement ok
+CREATE SECURE VIEW public_rows AS SELECT * FROM private_rows;
+
+statement ok
+CREATE SECURE VIEW nested_rows AS SELECT * FROM public_rows;
+
+foreach view public_rows nested_rows
+
+endloop
+
+statement ok
+CREATE TABLE private_text(i INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO private_text VALUES (1,'7'),(2,'bad'),(1,'7'),(1,NULL);
+
+statement ok
+CREATE SECURE VIEW public_text AS SELECT s FROM private_text WHERE i=1;
+
+query
+SELECT s::INTEGER FROM public_text WHERE s::INTEGER=7 ORDER BY 1;
+----
+7
+7
+
+query
+SELECT count(*), count(s) FROM public_text;
+----
+3	2
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (SQL) SELECT p FROM public_rows WHERE i=1;
+----
+sql	<REGEX>:.*public_rows.*WHERE.*

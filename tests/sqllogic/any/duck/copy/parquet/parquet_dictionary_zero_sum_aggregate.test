@@ -1,0 +1,21 @@
+show-column-names false
+
+control substitution on
+
+# description: Test clustered sum aggregate over a dictionary Parquet zero payload
+
+statement ok
+COPY (
+    SELECT (i % 2)::INTEGER AS g, 0::BIGINT AS v
+    FROM range(4096) t(i)
+    ORDER BY g
+) TO '${__TEST_DIR__}/zero_sum_dict.parquet' (FORMAT PARQUET)
+
+query
+SELECT sum(v), count(*)
+FROM read_parquet('${__TEST_DIR__}/zero_sum_dict.parquet')
+GROUP BY g
+ORDER BY g
+----
+0	2048
+0	2048

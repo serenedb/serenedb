@@ -1,0 +1,55 @@
+show-column-names false
+
+control substitution on
+
+# Always shred
+statement ok
+CREATE TABLE variant_list(
+	col STRUCT(
+		f1 INTEGER,
+		f2 VARIANT,
+		f3 VARCHAR,
+		f4 BOOL
+	)
+);
+
+statement ok
+INSERT INTO variant_list SELECT {
+	'f1': i,
+	'f2': {'a': i::INTEGER, 'b': 'val' || i},
+	'f3': 'test',
+	'f4': i % 2 == 0
+} from range(1000) t(i)
+
+statement ok
+INSERT INTO variant_list VALUES(row(3000, 'test', 'hello world', 42));
+
+statement ok
+checkpoint;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select
+	col.f2.a::INTEGER,
+	col.f2.b::VARCHAR,
+	col.f4
+from variant_list order by col.f1 limit 10
+----
+0	val0	t
+1	val1	f
+2	val2	t
+3	val3	f
+4	val4	t
+5	val5	f
+6	val6	t
+7	val7	f
+8	val8	t
+9	val9	f

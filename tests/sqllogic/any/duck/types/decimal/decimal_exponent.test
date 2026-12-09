@@ -1,0 +1,242 @@
+show-column-names false
+
+# description: Test casting from varchar to decimal (exponents)
+
+# standard exponents
+query
+SELECT '1e3'::DECIMAL, '1e-1'::DECIMAL, '.1e3'::DECIMAL, '0.1e3'::DECIMAL
+----
+1000.000	0.100	100.000	100.000
+
+# negative numbers
+query
+SELECT '-1e3'::DECIMAL, '-0.1e3'::DECIMAL, '-.1e-1'::DECIMAL, '-0.1e-1'::DECIMAL
+----
+-1000.000	-100.000	-0.010	-0.010
+
+# zero
+query
+SELECT '0e1'::DECIMAL, '-0e1'::DECIMAL, '00000e1'::DECIMAL, '-00000e1'::DECIMAL
+----
+0.000	0.000	0.000	0.000
+
+# not enough precision: just truncated to 0
+query
+SELECT '1e-100'::DECIMAL
+----
+0.000
+
+# large negative exponent
+query
+SELECT '1e-9999'::DECIMAL
+----
+0.000
+
+# different decimal precisions
+query
+SELECT '1E3'::DECIMAL(4,0)
+----
+1000
+
+query
+SELECT '1e8'::DECIMAL(9,0)
+----
+100000000
+
+query
+SELECT '1e17'::DECIMAL(18,0)
+----
+100000000000000000
+
+query
+SELECT '1e37'::DECIMAL(38,0)
+----
+10000000000000000000000000000000000000
+
+statement error
+SELECT '1e4'::DECIMAL(4,0)
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '1e9'::DECIMAL(9,0)
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '1e18'::DECIMAL(18,0)
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '1e38'::DECIMAL(38,0)
+----
+<REGEX>:.*Could not convert string.*
+
+
+# overflow
+statement error
+SELECT '1e100'::DECIMAL
+----
+<REGEX>:.*Could not convert string.*
+
+
+# multiple exponents
+statement error
+SELECT '1e100e100'::DECIMAL
+----
+<REGEX>:.*Could not convert string.*
+
+
+# fractional exponent
+statement error
+SELECT '1e100.2'::DECIMAL
+----
+<REGEX>:.*Could not convert string.*
+
+
+# very large exponents
+statement error
+SELECT '1e9999999999'::DECIMAL
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '1e-9999999999'::DECIMAL
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '1e-99999999999999999999999999999999'::DECIMAL
+----
+<REGEX>:.*Could not convert string.*
+
+
+# not an exponent
+statement error
+SELECT '.1f3'::DECIMAL
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+SELECT '1f3'::DECIMAL
+----
+<REGEX>:.*Could not convert string.*
+
+
+# large negative exponent with mantissa >= 5 should truncate to 0, not round up (issue #23768)
+query
+SELECT '5.8207660913467407e-11'::DECIMAL(18,4)
+----
+0.0000
+
+query
+SELECT '5.5e-11'::DECIMAL(18,4)
+----
+0.0000
+
+query
+SELECT '4.9e-11'::DECIMAL(18,4)
+----
+0.0000
+
+query
+SELECT '9.9e-11'::DECIMAL(18,4)
+----
+0.0000
+
+query
+SELECT '5e-11'::DECIMAL(18,4)
+----
+0.0000
+
+query
+SELECT '1e-10'::DECIMAL(18,4)
+----
+0.0000
+
+# negative mantissa with large negative exponent
+query
+SELECT '-5.5e-11'::DECIMAL(18,4)
+----
+0.0000
+
+query
+SELECT '-9.9e-11'::DECIMAL(18,4)
+----
+0.0000
+
+query
+SELECT '-5e-11'::DECIMAL(18,4)
+----
+0.0000
+
+# large negative exponent with higher precision scale
+query
+SELECT '5.5e-11'::DECIMAL(18,10)
+----
+0.0000000001
+
+query
+SELECT '4.9e-11'::DECIMAL(18,10)
+----
+0.0000000000
+
+query
+SELECT '5.5e-12'::DECIMAL(18,10)
+----
+0.0000000000
+
+# rounding at the boundary: exponent close to scale should still round correctly
+query
+SELECT '5e-4'::DECIMAL(18,4)
+----
+0.0005
+
+query
+SELECT '5e-5'::DECIMAL(18,4)
+----
+0.0001
+
+query
+SELECT '4.9e-5'::DECIMAL(18,4)
+----
+0.0000
+
+query
+SELECT '5.5e-5'::DECIMAL(18,4)
+----
+0.0001
+
+# default DECIMAL precision (18,3) with large negative exponent
+query
+SELECT '5.5e-10'::DECIMAL
+----
+0.000
+
+query
+SELECT '9.9e-10'::DECIMAL
+----
+0.000
+
+# large negative exponent with varying DECIMAL scales
+query
+SELECT '5.5e-6'::DECIMAL(18,6)
+----
+0.000006
+
+query
+SELECT '5.5e-7'::DECIMAL(18,6)
+----
+0.000001
+
+query
+SELECT '5.5e-8'::DECIMAL(18,6)
+----
+0.000000

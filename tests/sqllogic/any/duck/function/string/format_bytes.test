@@ -1,0 +1,128 @@
+show-column-names false
+
+# description: Test the to_hex/from_hex function
+
+query
+SELECT format_bytes(0);
+----
+0 bytes
+
+query
+SELECT format_bytes(1);
+----
+1 byte
+
+query
+SELECT format_bytes(1023);
+----
+1023 bytes
+
+query
+SELECT format_bytes(1024);
+----
+1.0 KiB
+
+query
+SELECT pg_size_pretty(1024);
+----
+1.0 KiB
+
+query
+SELECT format_bytes(1024*1024-1);
+----
+1023.9 KiB
+
+query
+SELECT format_bytes(1024*1024);
+----
+1.0 MiB
+
+query
+SELECT format_bytes(1024*1024 + 555555);
+----
+1.5 MiB
+
+query
+SELECT format_bytes(1024*1024*1024-1);
+----
+1023.9 MiB
+
+query
+SELECT format_bytes(1e9::BIGINT);
+----
+953.6 MiB
+
+query
+SELECT format_bytes(pow(1024,3)::BIGINT);
+----
+1.0 GiB
+
+query
+SELECT format_bytes(pow(1024.0,4)::BIGINT);
+----
+1.0 TiB
+
+query
+SELECT format_bytes((pow(1024.0,4) - 1)::BIGINT);
+----
+1023.9 GiB
+
+query
+SELECT format_bytes(1e15::BIGINT);
+----
+909.4 TiB
+
+query
+SELECT format_bytes(9223372036854775807);
+----
+8191.9 PiB
+
+query
+SELECT format_bytes(NULL);
+----
+NULL
+
+query
+SELECT format_bytes(1);
+----
+1 byte
+
+query
+SELECT format_bytes(-1);
+----
+-1 byte
+
+query
+SELECT format_bytes(-9223372036854775808);
+----
+-8192.0 PiB
+
+query
+SELECT formatReadableDecimalSize(500);
+----
+500 bytes
+
+query
+SELECT formatReadableSize(500);
+----
+500 bytes
+
+query
+SELECT formatReadableDecimalSize(500*1000);
+----
+500.0 kB
+
+query
+SELECT formatReadableSize(500*1000);
+----
+488.2 KiB
+
+query
+SELECT formatReadableDecimalSize(500*1000*1000);
+----
+500.0 MB
+
+query
+SELECT formatReadableSize(500*1000*1000);
+----
+476.8 MiB

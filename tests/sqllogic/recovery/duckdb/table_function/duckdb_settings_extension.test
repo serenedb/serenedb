@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test duckdb_settings function with extensions
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+SELECT * FROM sdb_settings();
+
+query
+SELECT name, value FROM sdb_settings() WHERE name='default_null_order';
+----
+default_null_order	NULLS_FIRST
+
+statement ok
+SET default_null_order='nulls_last'
+
+query
+SELECT name, value FROM sdb_settings() WHERE name='default_null_order';
+----
+default_null_order	NULLS_LAST

@@ -1,0 +1,168 @@
+show-column-names false
+
+# description: Test sql_tokenize
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select a$$);
+----
+0	KEYWORD	select
+7	COLUMN_NAME	a
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select a;$$);
+----
+0	KEYWORD	select
+7	COLUMN_NAME	a
+8	TERMINATOR	;
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select 'a' - 1;$$);
+----
+0	KEYWORD	select
+11	OPERATOR	-
+13	NUMBER_LITERAL	1
+14	TERMINATOR	;
+7	STRING_LITERAL	'a'
+
+query rowsort
+select start, token_type, word from sql_tokenize($TEST_TOKENIZER$select $$dollar$$;$TEST_TOKENIZER$);
+----
+0	KEYWORD	select
+17	TERMINATOR	;
+7	STRING_LITERAL	$$dollar$$
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select $tag$val$ue$tag$;$$);
+----
+0	KEYWORD	select
+23	TERMINATOR	;
+7	STRING_LITERAL	$tag$val$ue$tag$
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select "column name" from "Table";$$);
+----
+0	KEYWORD	select
+21	KEYWORD	from
+26	TABLE_NAME	"Table"
+33	TERMINATOR	;
+7	COLUMN_NAME	"column name"
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select (a + b) * 2, c;$$);
+----
+0	KEYWORD	select
+10	OPERATOR	+
+12	COLUMN_NAME	b
+13	OPERATOR	)
+15	OPERATOR	*
+17	NUMBER_LITERAL	2
+18	OPERATOR	,
+20	COLUMN_NAME	c
+21	TERMINATOR	;
+7	OPERATOR	(
+8	COLUMN_NAME	a
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select 1; -- this is a comment$$);
+----
+0	KEYWORD	select
+10	COMMENT	-- this is a comment
+7	NUMBER_LITERAL	1
+8	TERMINATOR	;
+
+query rowsort
+select start, token_type, word from sql_tokenize($$SELECT 1 /* I /* love */ comments */ + 2;$$);
+----
+0	KEYWORD	SELECT
+37	OPERATOR	+
+39	NUMBER_LITERAL	2
+40	TERMINATOR	;
+7	NUMBER_LITERAL	1
+9	COMMENT	/* I /* love */ comments */
+
+query rowsort
+select start, token_type, word from sql_tokenize($$SELECT 1 -- /* not a block */ rest$$);
+----
+0	KEYWORD	SELECT
+7	NUMBER_LITERAL	1
+9	COMMENT	-- /* not a block */ rest
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select * fro$$);
+----
+0	KEYWORD	select
+7	OPERATOR	*
+9	IDENTIFIER	fro
+
+query rowsort
+select start, token_type, word from sql_tokenize($$crea tab$$);
+----
+0	IDENTIFIER	crea
+5	IDENTIFIER	tab
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select 1.5, 1e2$$);
+----
+0	KEYWORD	select
+10	OPERATOR	,
+12	NUMBER_LITERAL	1e2
+7	NUMBER_LITERAL	1.5
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select 'O''Neil', "My ""Table""";$$);
+----
+0	KEYWORD	select
+16	OPERATOR	,
+18	COLUMN_NAME	"My ""Table"""
+32	TERMINATOR	;
+7	STRING_LITERAL	'O''Neil'
+
+query rowsort
+select start, token_type, word from sql_tokenize($$from ''hello world';$$);
+----
+0	KEYWORD	from
+13	IDENTIFIER	world
+18	STRING_LITERAL	';
+5	TABLE_NAME	''
+7	IDENTIFIER	hello
+
+# test keywords that can be used as other tokens
+query rowsort
+select start, token_type, word from sql_tokenize($$select json::json from json$$);
+----
+0	KEYWORD	select
+11	OPERATOR	::
+13	TYPE_NAME	json
+18	KEYWORD	from
+23	TABLE_NAME	json
+7	COLUMN_NAME	json
+
+# also for partial queries
+query rowsort
+select start, token_type, word from sql_tokenize($$select json::json from$$);
+----
+0	KEYWORD	select
+11	OPERATOR	::
+13	TYPE_NAME	json
+18	KEYWORD	from
+7	COLUMN_NAME	json
+
+query rowsort
+select start, token_type, word from sql_tokenize('from ''hello world''');
+----
+0	KEYWORD	from
+5	TABLE_NAME	'hello world'
+
+query rowsort
+select start, token_type, word from sql_tokenize('from ''hello world');
+----
+0	KEYWORD	from
+5	STRING_LITERAL	'hello world
+
+query rowsort
+select start, token_type, word from sql_tokenize($$select r.e100$$);
+----
+0	KEYWORD	select
+7	TABLE_NAME	r
+8	OPERATOR	.
+9	COLUMN_NAME	e100

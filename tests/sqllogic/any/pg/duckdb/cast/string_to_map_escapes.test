@@ -1,0 +1,14 @@
+control substitution on
+
+# Invalid: value contains unescaped comma
+statement error
+SELECT $${key = value,with,comma}$$::MAP(VARCHAR, VARCHAR);
+----
+substitution failed: Unexpected character: ' ', expected a closing brace ('}') or colon (':')
+
+
+# Edge Case: MAP with special characters only (escaped)
+statement error
+SELECT $${\{escaped\brace\} = \}escaped\brace\\}$$::MAP(VARCHAR, VARCHAR);
+----
+<slt:ignore>substitution failed: Missing variable name<slt:ignore>

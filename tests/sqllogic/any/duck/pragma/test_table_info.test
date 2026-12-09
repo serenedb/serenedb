@@ -1,0 +1,107 @@
+show-column-names false
+
+# description: Test table_info pragma
+
+statement ok
+CREATE TABLE integers(i INTEGER DEFAULT 1+3, j INTEGER)
+
+# PRAGMA table_info(table) returns information on the table
+query rowsort table_info
+PRAGMA table_info('integers');
+----
+
+# these are all equivalent
+query rowsort table_info
+PRAGMA table_info(integers);
+----
+
+query rowsort table_info
+PRAGMA table_info='integers';
+----
+
+query rowsort table_info
+PRAGMA table_info=integers;
+----
+
+# table_info on view also works
+statement ok
+CREATE VIEW v1 AS SELECT 42::INTEGER AS a, 'hello' AS b
+
+query rowsort
+PRAGMA table_info('v1')
+----
+0	a	INTEGER	f	NULL	f
+1	b	VARCHAR	f	NULL	f
+
+# view with explicit aliases
+statement ok
+CREATE VIEW v2(c) AS SELECT 42::INTEGER AS a, 'hello' AS b
+
+query rowsort
+PRAGMA table_info('v2')
+----
+0	c	INTEGER	f	NULL	f
+1	b	VARCHAR	f	NULL	f
+
+statement ok
+CREATE VIEW v3(c, d) AS SELECT DATE '1992-01-01' a, 'hello' AS b
+
+query rowsort
+PRAGMA table_info('v3')
+----
+0	c	DATE	f	NULL	f
+1	d	VARCHAR	f	NULL	f
+
+# test table info with other schemas
+statement ok
+CREATE SCHEMA test
+
+statement ok
+CREATE VIEW test.v1 AS SELECT 42::INTEGER AS a, 'hello' AS b
+
+query rowsort
+PRAGMA table_info('test.v1')
+----
+0	a	INTEGER	f	NULL	f
+1	b	VARCHAR	f	NULL	f
+
+statement error
+PRAGMA table_info('nonexistant_table');
+
+# handle constraints + default values
+statement ok
+create table tconstraint1(i integer primary key default(3), j blob not null);
+
+query rowsort
+PRAGMA table_info(tconstraint1)
+----
+0	i	INTEGER	t	3	t
+1	j	BLOB	t	NULL	f
+
+# multi-column pk
+statement ok
+create table tconstraint2(i integer, j integer, k integer, l integer unique, primary key(i, j, k));
+
+query rowsort
+PRAGMA table_info(tconstraint2)
+----
+0	i	INTEGER	t	NULL	t
+1	j	INTEGER	t	NULL	t
+2	k	INTEGER	t	NULL	t
+3	l	INTEGER	f	NULL	f
+
+# incorrect number of parameters
+statement error
+PRAGMA table_info(1,2,3);
+
+statement ok
+create table t1 (
+	c1 int,
+	c2 int generated always as (c1 + 1)
+);
+
+query rowsort
+SELECT * FROM pragma_table_info(t1);
+----
+0	c1	INTEGER	f	NULL	f
+1	c2	INTEGER	f	CAST((c1 + 1) AS INTEGER)	f

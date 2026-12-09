@@ -1,0 +1,68 @@
+show-column-names false
+
+# description: Test many different updates
+
+statement ok
+SET default_null_order='nulls_first';
+
+connection con1
+statement ok
+BEGIN
+
+statement ok
+CREATE TABLE integers(id INTEGER, val INTEGER);
+
+statement ok
+INSERT INTO integers SELECT i, i FROM range(10000) t(i)
+
+statement ok
+UPDATE integers SET val=val+1000000 WHERE id=1
+
+connection con2
+statement ok
+BEGIN
+
+statement ok
+UPDATE integers SET val=val+1000000 WHERE id=2
+
+connection con3
+statement ok
+BEGIN
+
+statement ok
+UPDATE integers SET val=val+1000000 WHERE id=3
+
+connection con1
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*) FROM integers WHERE val>1000000
+----
+3
+
+# we cannot checkpoint because con2/con3 rely on older changes
+statement error Cannot CHECKPOINT
+CHECKPOINT
+
+# after committing, we can checkpoint
+connection con2
+statement ok
+COMMIT
+
+connection con3
+statement ok
+COMMIT
+
+# even if con2 is active, we can still checkpoint
+connection con2
+statement ok
+BEGIN
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM integers WHERE val>1000000
+----
+3

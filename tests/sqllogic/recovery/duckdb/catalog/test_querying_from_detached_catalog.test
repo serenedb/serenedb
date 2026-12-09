@@ -1,0 +1,80 @@
+show-column-names false
+
+# description: Test switching from detached catalog to another catalog
+
+connection con1
+statement ok
+CREATE DATABASE db1;
+
+connection con1
+statement ok
+CREATE DATABASE db2;
+
+connection con1
+statement ok
+CREATE TABLE db2.tbl (i INTEGER, j INTEGER);
+
+connection con1
+statement ok
+INSERT INTO db2.tbl VALUES (1, 2), (3,4);
+
+connection con1
+statement ok
+USE db1;
+
+connection con1
+query
+SELECT CURRENT_SETTING('search_path');
+----
+main
+
+connection con2
+statement ok
+USE db2;
+
+# drop catalog db1, which con1 is using
+connection con2
+statement ok
+DROP DATABASE db1;
+
+# querying to an attached catalog should work (with non-fully qualified name)
+connection con1
+query rowsort
+FROM db2.tbl;
+----
+1	2
+3	4
+
+# querying to an attached catalog should work (with fully qualified name)
+connection con1
+query rowsort
+FROM db2.public.tbl;
+----
+1	2
+3	4
+
+# creating a new table in db2 works
+connection con1
+statement ok
+CREATE TABLE db2.tbl2 AS SELECT 42;
+
+# error message should say that the table does not exist
+connection con1
+statement error Table with name non_existent_table does not exist!
+FROM db2.non_existent_table;
+
+# querying within the detached catalog fails
+connection con1
+statement error Catalog "db1" does not exist!
+SHOW TABLES;
+
+# swithcing to another catalog should work
+connection con1
+statement ok
+USE db2;
+
+connection con1
+query
+SELECT CURRENT_SETTING('search_path');
+----
+main

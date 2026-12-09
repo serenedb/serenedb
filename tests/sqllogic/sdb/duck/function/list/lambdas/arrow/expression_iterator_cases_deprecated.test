@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Test the different possible cases of the expression iterator
+
+# these tests check the different cases of the expression iterator
+
+statement ok
+SET lambda_syntax='ENABLE_SINGLE_ARROW'
+
+statement ok
+CREATE MACRO list_contains_macro(x, y) AS (SELECT list_contains(x, y))
+
+query
+SELECT list_filter([[1, 2, 1], [1, 2, 3], [1, 1, 1]], x -> list_contains_macro(x, 3))
+----
+{"{1,2,3}"}

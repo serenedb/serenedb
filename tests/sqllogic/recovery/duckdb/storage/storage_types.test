@@ -1,0 +1,93 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage of columns with various types
+
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double
+
+statement ok
+CREATE TABLE a_${type} AS SELECT range::${type} i FROM range(100)
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_${type}
+----
+0	99	100	100
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_${type} WHERE i = 1
+----
+1	1	1	1
+
+endloop
+
+statement ok
+CREATE TABLE a_interval AS SELECT interval (range) year i FROM range(1,1001)
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_interval
+----
+1 year	1000 years	1000	1000
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_interval WHERE i = interval 1 year
+----
+1 year	1 year	1	1
+
+statement ok
+CREATE TABLE a_bool AS SELECT range % 2 = 0 AS i FROM range(1000)
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_bool
+----
+f	t	1000	1000
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_bool WHERE NOT i
+----
+f	f	500	500
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Restart and check all types.
+
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_${type}
+----
+0	99	100	100
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_${type} WHERE i = 1
+----
+1	1	1	1
+
+endloop
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_interval
+----
+1 year	1000 years	1000	1000
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_interval WHERE i = interval 1 year
+----
+1 year	1 year	1	1
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_bool
+----
+f	t	1000	1000
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a_bool WHERE NOT i
+----
+f	f	500	500

@@ -1,0 +1,79 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Top N Optimization for Parquet
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+COPY (SELECT i, i + 1 AS j, i + 2 AS k, -i AS l FROM range(10) t(i)) TO '${__TEST_DIR__}/late_materialization.parquet';
+
+statement ok
+CREATE VIEW test AS FROM '${__TEST_DIR__}/late_materialization.parquet';
+
+statement ok
+SET explain_output='optimized_only'
+
+# top-n with expressions
+query
+SELECT * FROM (SELECT -i i, -j j, -k k, -l l FROM test) ORDER BY -j DESC LIMIT 2
+----
+-9	-10	-11	9
+-8	-9	-10	8
+
+# multiple layers
+query
+SELECT * FROM (SELECT 100 + i i, 1000 + j j, 10000 + k k, 100000 + l l FROM (SELECT -i i, -j j, -k k, -l l FROM test)) ORDER BY j DESC LIMIT 2
+----
+100	999	9998	100000
+99	998	9997	100001
+
+# order on expression
+query
+SELECT * FROM test ORDER BY -j DESC LIMIT 2
+----
+0	1	2	0
+1	2	3	-1
+
+# projection in subquery
+query
+SELECT * FROM (SELECT -i i, -j j, -k k, -l l FROM test) ORDER BY -j DESC LIMIT 2
+----
+-9	-10	-11	9
+-8	-9	-10	8
+
+# filter after top-n
+query
+SELECT * FROM (
+	SELECT * FROM test ORDER BY j DESC LIMIT 2
+) WHERE i=8
+----
+8	9	10	-8
+
+query
+SELECT l FROM (
+	SELECT * FROM test ORDER BY j DESC LIMIT 2
+) WHERE k=10
+----
+-8
+
+# now with varchar columns
+statement ok
+COPY (SELECT i, printf('%02d', i + 1) AS j, printf('%02d', i + 2) AS k, -i AS l FROM range(10) t(i)) TO '${__TEST_DIR__}/late_materialization_varchar.parquet';
+
+statement ok
+CREATE OR REPLACE VIEW test AS FROM '${__TEST_DIR__}/late_materialization_varchar.parquet';
+
+query
+SELECT * FROM test ORDER BY j DESC LIMIT 2;
+----
+9	10	11	-9
+8	09	10	-8
+
+query
+SELECT j, k, l, i FROM test WHERE i > 5 ORDER BY j DESC LIMIT 2;
+----
+10	11	-9	9
+09	10	-8	8

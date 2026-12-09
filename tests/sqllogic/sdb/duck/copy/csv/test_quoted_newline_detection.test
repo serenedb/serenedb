@@ -1,0 +1,29 @@
+show-column-names false
+
+control substitution on
+
+# description: A newline inside a quoted field does not decide the file's newline delimiter
+
+statement ok
+COPY (SELECT ('"x' || chr(10) || 'y",1' || chr(13) || chr(10) || 'z,2' || chr(13) || chr(10))::BLOB) TO '${__TEST_DIR__}/quoted_lf_crlf.csv' (FORMAT BLOB);
+
+query
+SELECT replace(a, chr(10), '|'), b, length(b)
+FROM read_csv('${__TEST_DIR__}/quoted_lf_crlf.csv', auto_detect=false, header=false, delim=',', quote='"',
+    columns={'a': 'VARCHAR', 'b': 'VARCHAR'})
+ORDER BY 1;
+----
+x|y	1	1
+z	2	1
+
+statement ok
+COPY (SELECT ('"x' || chr(13) || 'y",1' || chr(10) || 'z,2' || chr(10))::BLOB) TO '${__TEST_DIR__}/quoted_cr_lf.csv' (FORMAT BLOB);
+
+query
+SELECT replace(a, chr(13), '|'), b, length(b)
+FROM read_csv('${__TEST_DIR__}/quoted_cr_lf.csv', auto_detect=false, header=false, delim=',', quote='"',
+    columns={'a': 'VARCHAR', 'b': 'VARCHAR'})
+ORDER BY 1;
+----
+x|y	1	1
+z	2	1

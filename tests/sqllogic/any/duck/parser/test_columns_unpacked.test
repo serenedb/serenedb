@@ -1,0 +1,274 @@
+show-column-names false
+
+query
+select COALESCE(*COLUMNS(*)) from (select NULL, 2, 3) t(a, b, c);
+----
+2
+
+query
+select column_name from (describe select COALESCE(*COLUMNS(*)) from (select NULL, 2, 3) t(a, b, c));
+----
+COALESCE(t.a, t.b, t.c)
+
+# Aliasing the result
+query
+select column_name from (describe select COALESCE(*COLUMNS(*)) as a from (select NULL, 2, 3) t(a, b, c));
+----
+a
+
+statement ok
+create table contains_test as select '123abc234' a, 4 b, 'abc' c;
+
+# Feed columns a and c into contains, equivalent to contains(a, c)
+query
+select contains(*COLUMNS('[a|c]')) from contains_test;
+----
+t
+
+# COLUMNS and *COLUMNS are equivalent as a root expression
+query
+select COLUMNS('[a|c]') from contains_test;
+----
+123abc234	abc
+
+statement error
+select *COLUMNS('[a|c]') from contains_test;
+----
+<slt:ignore>*COLUMNS not allowed at the root level, use COLUMNS instead<slt:ignore>
+
+
+statement ok
+create table sales as from ( values
+	(150, '2017/06/12'::DATE, 3),
+	(125, '2017/08/29'::DATE, 2),
+	(175, '2017/06/12'::DATE, 4),
+) t(amount, date, priority)
+
+query
+SELECT first(amount ORDER BY date ASC, priority DESC) FROM sales;
+----
+175
+
+# TODO: this could be supported
+statement error
+select first(amount ORDER BY *COLUMNS('date|priority') ASC) from sales;
+----
+<slt:ignore>*COLUMNS(...) is not supported in the order expression<slt:ignore>
+
+
+# Using a lambda in *COLUMNS
+query
+select COALESCE(*COLUMNS(lambda c: c in ('a', 'c'))) from (select NULL, 2, 3) t(a, b, c);
+----
+3
+
+# IN (...)
+query
+select 2 in (*COLUMNS(*)) from (select 1, 2, 3) t(a, b, c);
+----
+t
+
+# IN in WHERE clause
+query rowsort
+from (VALUES (1, 2, 3), (2, 3, 0), (0, 0, 1)) tbl(a, b, c) where 1 IN (*COLUMNS(*));
+----
+0	0	1
+1	2	3
+
+statement ok
+create table data AS (
+	SELECT * FROM (VALUES
+	(1, 'Alice'),
+	(2, 'Bob'),
+	(3, 'Alice'),
+	(4, 'Carol')
+	) AS t(id, name)
+)
+
+# Using struct pack:
+query rowsort
+select struct_pack(*COLUMNS(*)) from data
+----
+(1,Alice)
+(2,Bob)
+(3,Alice)
+(4,Carol)
+
+# It can not be used inside a COLUMNS expression
+statement error COLUMNS expression is not allowed inside another COLUMNS expression
+SELECT COLUMNS(*COLUMNS(*)) FROM (VALUES ('test'))
+
+statement error COLUMNS expression is not allowed inside another COLUMNS expression
+SELECT *COLUMNS(COLUMNS(*)) FROM (VALUES ('test'))
+
+# COLUMNS and *COLUMNS of different expressions
+query rowsort
+select COLUMNS(*), struct_pack(COLUMNS(['id'])) from data
+----
+1	Alice	(1)
+2	Bob	(2)
+3	Alice	(3)
+4	Carol	(4)
+
+# (temporary limitation)
+# *COLUMNS with different expressions can not appear in the same expression
+statement error Multiple different STAR/COLUMNS in the same expression are not supported
+select struct_pack(struct_pack(*COLUMNS(['id']), struct_pack(*COLUMNS(['name'])))) from data
+
+# When they share the same expression, this is allowed:
+query rowsort
+select struct_pack(
+	b := struct_pack(*COLUMNS(['id'])),
+	a := struct_pack(*COLUMNS(['id']))
+) from data
+----
+("(1)","(1)")
+("(2)","(2)")
+("(3)","(3)")
+("(4)","(4)")
+
+# Multiple *COLUMNS in the same statement are allowed
+# Whether they share the same expression or not:
+query rowsort
+select struct_pack(*COLUMNS('id')) a, struct_pack(*COLUMNS('name')) from data
+----
+(1)	(Alice)
+(2)	(Bob)
+(3)	(Alice)
+(4)	(Carol)
+
+# Varargs function
+query rowsort
+select CONCAT(*COLUMNS(*), *COLUMNS(*)) from data
+----
+1Alice1Alice
+2Bob2Bob
+3Alice3Alice
+4Carol4Carol
+
+# *COLUMNS inside COLUMNS lambda
+statement error COLUMNS expression is not allowed inside another COLUMNS expression
+select COLUMNS(lambda col: *COLUMNS('id')) from data
+
+statement error COLUMNS expression is not allowed inside another COLUMNS expression
+select *COLUMNS(lambda col: *COLUMNS(*)) from data
+
+# *COLUMNS expanding to more than one column in binary op
+statement error
+with integers as (
+	SELECT * FROM (VALUES
+		(42, 31),
+		(85, 76),
+	) as t(a, b)
+)
+select *COLUMNS(*) + 42 from integers
+----
+<slt:ignore>No function matches the given name and argument types '+(INTEGER, INTEGER, INTEGER_LITERAL)'.<slt:ignore>
+
+
+query rowsort
+with integers as (
+	SELECT * FROM (VALUES
+		(42, 31),
+		(85, 76),
+	) as t(a, b)
+)
+select *COLUMNS('a') + 42 from integers
+----
+127
+84
+
+# Expands to the expression: [a + a, a + b]
+query rowsort
+with integers as (
+	select * FROM (VALUES
+		(21, 42),
+		(1337, 7331)
+	) as t(a, b)
+)
+select [(UNPACK(a + COLUMNS(['a', 'b'])))] from integers
+----
+{2674,8668}
+{42,63}
+
+# UNPACK operator nested inside another UNPACK operator
+statement error
+select
+	[
+		UNPACK([
+			UNPACK(COLUMNS(*)),
+			a + b
+		])
+	]
+from (
+	select 42 a, 21 b
+)
+----
+<slt:ignore>UNPACK can only be used in combination with a STAR (*) expression or COLUMNS expression<slt:ignore>
+
+
+# Cast every column to VARCHAR before unpacking into the list
+query
+select
+	[UNPACK(COLUMNS(*)::VARCHAR)]
+from (
+	select
+		21::INTEGER a,
+		True::BOOL b,
+		0.1234::DOUBLE c
+)
+----
+{21,true,0.1234}
+
+# Two different COLUMNS inside an UNPACK (could be supported in the future)
+statement error Multiple different STAR/COLUMNS in the same expression are not supported
+select
+	[
+		UNPACK(
+			[
+				COLUMNS(['a', 'b']),
+				COLUMNS(['c'])
+			]
+		)
+	]
+from (select 21 a, 42 b, 1337 c)
+
+# An UNPACK without a COLUMNS inside of it
+statement error
+select
+	[
+		UNPACK(
+			[
+				'test'
+			]
+		)
+	]
+from (select 21 a, 42 b, 1337 c)
+----
+<slt:ignore>UNPACK can only be used in combination with a STAR (*) expression or COLUMNS expression<slt:ignore>
+
+
+statement error
+select
+	[
+		UNPACK(
+			[
+				COLUMNS([]::VARCHAR[])
+			]
+		)
+	]
+from (select 21 a, 42 b, 1337 c)
+----
+<slt:ignore>Star expression "COLUMNS(CAST(list_value() AS VARCHAR[]))" resulted in an empty set of columns<slt:ignore>
+
+
+statement error Column "d" was selected but was not found in the FROM clause
+select
+	[
+		UNPACK(
+			[
+				COLUMNS(['d'])
+			]
+		)
+	]
+from (select 21 a, 42 b, 1337 c)

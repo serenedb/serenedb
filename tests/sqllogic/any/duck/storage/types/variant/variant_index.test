@@ -1,0 +1,16 @@
+show-column-names false
+
+statement error
+CREATE TABLE tbl(col VARIANT UNIQUE, b INTEGER)
+----
+<slt:ignore>Invalid Type [VARIANT]: Invalid type for index key.<slt:ignore>
+
+
+# See FIXME in art.cpp:ART::ART to support nested types
+mode skip instable
+statement ok
+INSERT into tbl select {'a': i, 'b': i % 5} col, i from range(1000) t(i)
+
+query
+select b from tbl where col == {'b': 2, 'a': 2}
+----

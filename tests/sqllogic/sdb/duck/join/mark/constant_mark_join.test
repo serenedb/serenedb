@@ -1,0 +1,50 @@
+show-column-names false
+
+# description: MARK comparison operands can be independent of either input
+
+statement ok
+CREATE TABLE probe(i INTEGER);
+
+statement ok
+INSERT INTO probe VALUES (1),(2),(2),(NULL);
+
+statement ok
+CREATE TABLE build(i INTEGER);
+
+statement ok
+INSERT INTO build VALUES (1),(3),(NULL);
+
+statement ok
+DELETE FROM build;
+
+# Empty build input does not evaluate the scalar probe operand.
+statement ok
+CREATE SEQUENCE scalar_operand;
+
+query rowsort
+SELECT __mark_join_marker
+FROM range(2) p(i) JOIN BY (TYPE MARK)
+(SELECT i FROM range(12) b(i) WHERE random()<0) b
+ON nextval('scalar_operand')=b.i;
+----
+f
+f
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='scalar_operand';
+----
+NULL
+
+query rowsort
+SELECT __mark_join_marker
+FROM range(2) p(i) JOIN BY (TYPE MARK)
+(SELECT i FROM range(12) b(i) WHERE random()<0) b
+ON CASE WHEN nextval('scalar_operand')>0 THEN error('scalar operand') ELSE 0 END=b.i;
+----
+f
+f
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name='scalar_operand';
+----
+NULL

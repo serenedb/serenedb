@@ -1,0 +1,264 @@
+show-column-names false
+
+# Regular types
+query
+SELECT true::BOOLEAN::JSON::BOOLEAN
+----
+t
+
+query
+SELECT 1::TINYINT::JSON::TINYINT
+----
+1
+
+query
+SELECT 1::SMALLINT::JSON::SMALLINT
+----
+1
+
+query
+SELECT 1::INTEGER::JSON::INTEGER
+----
+1
+
+query
+SELECT 1::BIGINT::JSON::BIGINT
+----
+1
+
+query
+SELECT ((1::HUGEINT << 100)::JSON)::HUGEINT
+----
+1267650600228229401496703205376
+
+query
+SELECT ((1::UHUGEINT << 100)::JSON)::UHUGEINT
+----
+1267650600228229401496703205376
+
+query
+SELECT date '2024-01-01'::DATE::JSON::DATE
+----
+2024-01-01
+
+query
+SELECT time '12:34:56'::TIME::JSON::TIME
+----
+12:34:56
+
+query
+SELECT '2024-06-01 00:00:00'::TIMESTAMP_S::JSON::TIMESTAMP_S
+----
+2024-06-01 00:00:00
+
+query
+SELECT '2024-06-01 00:00:00'::TIMESTAMP_MS::JSON::TIMESTAMP_MS
+----
+2024-06-01 00:00:00
+
+query
+SELECT '2024-06-01 00:00:00'::TIMESTAMP::JSON::TIMESTAMP
+----
+2024-06-01 00:00:00
+
+query
+SELECT '2024-06-01 00:00:00'::TIMESTAMP_NS::JSON::TIMESTAMP_NS
+----
+2024-06-01 00:00:00
+
+query
+SELECT 1::DECIMAL(10, 2)::JSON::DECIMAL(10, 2)
+----
+1.00
+
+query
+SELECT '883406386745030.3'::DECIMAL(16, 1)::JSON::DECIMAL(16, 1)
+----
+883406386745030.3
+
+query
+SELECT {'a' : '883406386745030.3'}::JSON::STRUCT(a DECIMAL(16, 1))::JSON::STRUCT(a DECIMAL(16, 1))
+----
+(883406386745030.3)
+
+query
+SELECT '883406386745030.3'::JSON::DECIMAL(16, 1)
+----
+883406386745030.3
+
+query
+SELECT '9007199254740993.0'::JSON::DECIMAL(17, 1)
+----
+9007199254740993.0
+
+query
+SELECT (1::HUGEINT << 100)::DECIMAL(38, 0)::JSON::DECIMAL(38, 0)
+----
+1267650600228229401496703205376
+
+query
+SELECT (-(1::HUGEINT << 100))::DECIMAL(38, 0)::JSON::DECIMAL(38, 0)
+----
+-1267650600228229401496703205376
+
+query
+SELECT (1::UHUGEINT << 100)::DECIMAL(38, 0)::JSON::DECIMAL(38, 0)
+----
+1267650600228229401496703205376
+
+query
+SELECT 1::FLOAT::JSON::FLOAT
+----
+1
+
+query
+SELECT 1::DOUBLE::JSON::DOUBLE
+----
+1
+
+query
+SELECT '"text"'::CHAR::JSON::CHAR
+----
+"text"
+
+query
+SELECT '"text"'::VARCHAR::JSON::VARCHAR
+----
+"text"
+
+query
+SELECT 'blob'::BLOB::JSON::BLOB
+----
+\\x626c6f62
+
+query
+SELECT INTERVAL '1 day'::INTERVAL::JSON::INTERVAL
+----
+1 day
+
+query
+SELECT 1::UTINYINT::JSON::UTINYINT
+----
+1
+
+query
+SELECT 1::USMALLINT::JSON::USMALLINT
+----
+1
+
+query
+SELECT 1::UINTEGER::JSON::UINTEGER
+----
+1
+
+query
+SELECT 1::UBIGINT::JSON::UBIGINT
+----
+1
+
+query
+SELECT '2024-06-01 00:00:00+00'::TIMESTAMPTZ::JSON::TIMESTAMPTZ
+----
+2024-06-01 00:00:00+00
+
+# TimeTZ
+query
+SELECT '00:00:00+00'::TIMETZ::JSON::TIMETZ
+----
+00:00:00+00
+
+# TimeNS
+query
+SELECT '00:00:00'::TIME_NS::JSON::TIME_NS
+----
+00:00:00
+
+query
+SELECT 1::UHUGEINT::JSON::UHUGEINT
+----
+1
+
+query
+SELECT 1::HUGEINT::JSON::HUGEINT
+----
+1
+
+query
+SELECT '00000000-0000-0000-0000-000000000001'::UUID::JSON::UUID
+----
+00000000-0000-0000-0000-000000000001
+
+query
+SELECT 'POINT(0 1)'::GEOMETRY::JSON::GEOMETRY
+----
+01010000000000000000000000000000000000F03F
+
+query
+SELECT {'a': 1}::JSON::STRUCT(a INTEGER)
+----
+(1)
+
+query
+SELECT [1]::JSON::INTEGER[]
+----
+{1}
+
+query
+SELECT map(ARRAY[1], ARRAY['one'])::JSON::MAP(INTEGER, VARCHAR)
+----
+{"(1,one)"}
+
+# Enums need to be converted to valid JSON too
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+# LIST(JSON) casts preserve SQL NULL values
+query
+SELECT v::VARCHAR
+FROM (VALUES (1, NULL::JSON[]), (2, [JSON '1', NULL, JSON '{"a":2}'])) t(id, v)
+ORDER BY id
+----
+NULL
+[1, NULL, {"a":2}]
+
+# VARCHAR to LIST(JSON) requires valid JSON containing an array, or an array literal of valid JSON values
+query
+SELECT TRY_CAST(v AS JSON[]) FROM (VALUES ('not json')) t(v)
+----
+NULL
+
+query
+SELECT TRY_CAST(v AS JSON[]) FROM (VALUES ('{}')) t(v)
+----
+NULL
+
+query rowsort
+SELECT TRY_CAST(v AS JSON[]) FROM (VALUES ('{"[1]",NULL,"{\"a\": 2}"}'), ('{"[1]","x"}'), ('{1,2'), (' {7} ')) t(v)
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT TRY_CAST(v AS JSON[]) FROM (VALUES (''), ('  '), ('1'), ('"[1]"'), ('[1,')) t(v)
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+
+statement error
+SELECT '1'::JSON[]
+----
+<slt:ignore>Cannot cast to list of JSON. Input "1"<slt:ignore>
+
+
+statement error Malformed JSON at byte 0 of input: input data is empty
+SELECT '  '::JSON[]
+
+query
+SELECT TRY_CAST(v AS JSON[]) FROM (VALUES ('[1,null,{"a":2}]')) t(v)
+----
+{1,"null","{\\"a\\":2}"}

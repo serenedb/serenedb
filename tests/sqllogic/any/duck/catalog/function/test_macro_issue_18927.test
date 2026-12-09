@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test Issue 18927 - Dot operator (function chaining) fails with macros
+
+statement ok
+CREATE OR REPLACE MACRO my(s) AS s.lower().split(NULL).aggregate('count');
+
+query
+SELECT my('AA');
+----
+1

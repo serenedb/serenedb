@@ -1,0 +1,143 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the state export functionality for skewness (orginally taken from https://github.com/duckdb/duckdb/blob/02ec08120314f0bf6e2f4d0eaa36512c5c275b2d/test/sql/aggregate/aggregates/test_state_export.test
+
+statement ok
+create table dummy as select range % 10 g, range d from range(100);
+
+# ungrouped aggr
+
+query rowsort res0
+SELECT skewness(d) FROM dummy;
+----
+
+query rowsort res0
+SELECT finalize(skewness(d) EXPORT_STATE) FROM dummy;
+----
+
+# grouped aggr
+query nosort res1
+SELECT g, skewness(d) FROM dummy GROUP BY g ORDER BY g;
+----
+
+query nosort res1
+SELECT g, finalize(skewness(d) EXPORT_STATE) FROM dummy GROUP BY g ORDER BY g;
+----
+
+# we can persist this
+statement ok
+CREATE TABLE state AS SELECT g, skewness(d) EXPORT_STATE skewness_state FROM dummy GROUP BY g ORDER BY g;
+
+query nosort res1
+SELECT g, finalize(skewness_state) FROM state ORDER BY g;
+----
+
+# empty groups
+query rowsort res4
+SELECT skewness(d) FROM dummy WHERE FALSE;
+----
+
+query rowsort res4
+SELECT finalize(skewness(d) EXPORT_STATE) FROM dummy WHERE FALSE;
+----
+
+# only null scanned
+query rowsort res5
+SELECT skewness(d) FROM (SELECT NULL::integer d);
+----
+
+query rowsort res5
+SELECT finalize(skewness(d) EXPORT_STATE) FROM (SELECT NULL::integer d);
+----
+
+# only null scanned, but grouped
+query rowsort res6
+SELECT skewness(d) FROM (SELECT NULL::integer d, g FROM dummy);
+----
+
+query rowsort res6
+SELECT finalize(skewness(d) EXPORT_STATE) FROM (SELECT NULL::integer d, g FROM dummy);
+----
+
+# you're holding it wrong:
+
+statement error
+SELECT FINALIZE(COMBINE(skewness(d) EXPORT_STATE)) FROM dummy;
+
+statement error
+SELECT combine(NULL, NULL);
+
+statement error
+SELECT combine(42, 42);
+
+statement error
+SELECT finalize(NULL);
+
+statement error
+SELECT finalize(42);
+
+statement error
+SELECT finalize(skewness(d)) from dummy;
+
+statement error
+SELECT finalize(skewness(d)) from dummy group by g;
+
+# can't finalize twice
+statement error
+SELECT finalize(finalize(skewness(d) EXPORT_STATE)) from dummy;
+
+statement error
+select skewness(42) EXPORT_STATE over ();
+
+# tests with ze persistence
+statement ok
+create table dummy as select range % 10 g, range d from range(100);
+
+# we can persist this
+statement ok
+CREATE TABLE state AS SELECT g, skewness(d) EXPORT_STATE skewness_state FROM dummy GROUP BY g ORDER BY g;
+
+statement ok
+CREATE VIEW state_view AS SELECT g, skewness(d) EXPORT_STATE skewness_state FROM dummy GROUP BY g ORDER BY g;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query nosort res10
+SELECT g, skewness(d) FROM dummy GROUP BY g ORDER BY g;
+----
+
+query nosort res10
+SELECT g, finalize(skewness_state) FROM state ORDER BY g;
+----
+
+query nosort res10
+SELECT g, finalize(skewness_state) FROM state_view ORDER BY g;
+----
+
+# the state is a struct - we cannot cast it to a BLOB
+statement error
+SELECT (skewness(42) EXPORT_STATE)::BLOB;
+
+# but we can cast it to the matching struct type
+query
+SELECT (skewness(42) EXPORT_STATE)::STRUCT(n UBIGINT, shift DOUBLE, sum DOUBLE, sum_sqr DOUBLE, sum_cub DOUBLE);
+----
+(1,42,0,0,0)
+
+statement error
+SELECT (skewness(42) EXPORT_STATE)::INTEGER;
+
+statement error
+SELECT COMBINE(skewness(42) EXPORT_STATE, 42);
+
+statement error
+SELECT COMBINE(skewness(42) EXPORT_STATE, 'ASDF'::BLOB);

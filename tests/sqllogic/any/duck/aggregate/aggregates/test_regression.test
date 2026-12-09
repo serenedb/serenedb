@@ -1,0 +1,372 @@
+show-column-names false
+
+# description: Test Regression Functions
+
+query
+select regr_avgx(NULL,NULL)
+----
+NULL
+
+query
+select regr_avgx(1,1)
+----
+1
+
+#Corner cases
+statement error
+select regr_avgx()
+
+statement error
+select regr_avgx(*)
+
+statement error
+select regr_avgy()
+
+query
+select regr_avgy(NULL,NULL)
+----
+NULL
+
+query
+select regr_avgy(1,1)
+----
+1
+
+statement error
+select regr_avgy(*)
+
+statement error
+select regr_count()
+
+query
+select regr_count(NULL,NULL)
+----
+0
+
+query
+select regr_count(1,1)
+----
+1
+
+statement error
+select regr_count(*)
+
+statement error
+select regr_slope()
+
+query
+select regr_slope(NULL,NULL)
+----
+NULL
+
+query
+select regr_slope(1,1)
+----
+NaN
+
+statement error
+select regr_slope(*)
+
+statement error
+select regr_r2()
+
+query
+select regr_r2(NULL,NULL)
+----
+NULL
+
+query
+select regr_r2(1,1)
+----
+NULL
+
+#Corner cases
+query
+select regr_r2(0, 1e230*i) from range(5) tbl(i);
+----
+1
+
+query
+select regr_r2(1e230*i, i) from range(5) tbl(i);
+----
+0
+
+query
+select regr_r2(1e230*i, 0) from range(5) tbl(i);
+----
+NULL
+
+query
+select regr_r2(0, i) from range(5) tbl(i);
+----
+1
+
+statement error
+select regr_r2(*)
+
+statement error
+select regr_sxx()
+
+query
+select regr_sxx(0, 2e230*i) from range(5) tbl(i)
+----
+Infinity
+
+query
+select regr_sxx(2e230*i, 0) from range(5) tbl(i)
+----
+0
+
+query
+select regr_sxx(NULL,NULL)
+----
+NULL
+
+query
+select regr_sxx(1,1)
+----
+0
+
+statement error
+select regr_syy()
+
+query
+select regr_syy(NULL,NULL)
+----
+NULL
+
+query
+select regr_syy(1,1)
+----
+0
+
+statement error
+select regr_sxy(*)
+
+statement error
+select regr_sxy()
+
+query
+select regr_sxy(NULL,NULL)
+----
+NULL
+
+query
+select regr_sxy(1,1)
+----
+0
+
+statement error
+select regr_syy(*)
+
+statement error
+select regr_intercept()
+
+query
+select regr_intercept(NULL,NULL)
+----
+NULL
+
+query
+select regr_intercept(1,1)
+----
+NULL
+
+statement error
+select regr_intercept(*)
+
+statement ok
+create  table aggr(k int, v decimal(10,2), v2 decimal(10, 2));
+
+statement ok
+insert into aggr values(1, 10, null), (2, 10, 11), (2, 20, 22), (2, 25, null), (2, 30, 35);
+
+query
+select k, regr_avgx(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	22.666666666666668
+
+query
+select k, regr_avgy(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	20
+
+query
+select k, count(*), regr_count(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	1	0
+2	4	3
+
+query
+select k, regr_slope(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	0.8314087759815243
+
+query
+select k, regr_r2(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	0.9976905311778292
+
+query
+select k, regr_sxx(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	288.66666666666663
+
+query
+select k, regr_syy(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	200
+
+query
+select k, regr_sxy(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	240
+
+query
+select k, regr_intercept(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	1.1547344110854483
+
+query
+select regr_avgx(v, v2) from aggr ;
+----
+22.666666666666668
+
+query
+select  regr_avgy(v, v2) from aggr ;
+----
+20
+
+query
+select  regr_count(v, v2) from aggr ;
+----
+3
+
+query
+select regr_slope(v, v2) from aggr ;
+----
+0.8314087759815243
+
+query
+select regr_r2(v, v2) from aggr ;
+----
+0.9976905311778292
+
+query
+select  regr_sxx(v, v2) from aggr ;
+----
+288.66666666666663
+
+query
+select regr_syy(v, v2) from aggr ;
+----
+200
+
+query
+select regr_sxy(v, v2) from aggr;
+----
+240
+
+query
+select regr_intercept(v, v2) from aggr;
+----
+1.1547344110854483
+
+# Window Function
+query rowsort
+select  regr_avgx(v, v2) over (partition by k)
+    from aggr;
+----
+22.666666666666668
+22.666666666666668
+22.666666666666668
+22.666666666666668
+NULL
+
+query rowsort
+select  regr_avgy(v, v2) over (partition by k)
+    from aggr;
+----
+20
+20
+20
+20
+NULL
+
+query rowsort
+select  regr_count(v, v2) over (partition by k)
+    from aggr;
+----
+0
+3
+3
+3
+3
+
+query rowsort
+select  regr_slope(v, v2) over (partition by k)
+    from aggr;
+----
+0.8314087759815243
+0.8314087759815243
+0.8314087759815243
+0.8314087759815243
+NULL
+
+query rowsort
+select  regr_r2(v, v2) over (partition by k)
+    from aggr;
+----
+0.9976905311778292
+0.9976905311778292
+0.9976905311778292
+0.9976905311778292
+NULL
+
+query rowsort
+select  regr_sxx(v, v2) over (partition by k)
+    from aggr;
+----
+288.66666666666663
+288.66666666666663
+288.66666666666663
+288.66666666666663
+NULL
+
+query rowsort
+select  regr_syy(v, v2) over (partition by k)
+    from aggr;
+----
+200
+200
+200
+200
+NULL
+
+query rowsort
+select  regr_sxy(v, v2) over (partition by k)
+    from aggr;
+----
+240
+240
+240
+240
+NULL
+
+query rowsort
+select  regr_intercept(v, v2) over (partition by k)
+    from aggr;
+----
+1.1547344110854483
+1.1547344110854483
+1.1547344110854483
+1.1547344110854483
+NULL

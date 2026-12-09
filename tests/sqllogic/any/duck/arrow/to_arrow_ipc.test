@@ -1,0 +1,106 @@
+show-column-names false
+
+control substitution on
+
+# description: round trip arrow serialization
+
+# NOTE: for now there's not much we can test here, since we cannot really pass pointers from the
+#       serialized blobs to the scan_arrow_ipc function in SQL. Therefore tests of these features
+#       currently live in the NodeJS client tests.
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+SET disabled_optimizers='column_lifetime'
+
+statement ok
+SELECT * FROM to_arrow_ipc((SELECT 'Its working!'));
+
+# Test operator caching behaviour is sane
+statement ok
+create table data as select * from range(0,2000) tbl(col)
+
+statement ok
+WITH data_union AS (
+    SELECT * FROM data
+    UNION ALL
+    SELECT * FROM data
+)
+FROM to_arrow_ipc((SELECT * FROM data_union ORDER BY col))
+
+# A result bigger than one IPC batch makes the serializer run several times per
+# query, which no other test in this file reaches. A batch holds
+# 120 * STANDARD_VECTOR_SIZE rows, so the row count has to stay comfortably
+# above that for every vector size the build might use -- do not trim it. The
+# resulting number of data messages varies with the vector size, so only assert
+# that there is more than one, behind a single schema message.
+query
+SELECT count(*) FILTER (WHERE header),
+       count(*) FILTER (WHERE NOT header) >= 2,
+       min(octet_length(ipc)) > 0
+FROM to_arrow_ipc((
+    SELECT i,
+           i::VARCHAR AS s,
+           i % 7 = 0 AS f,
+           CASE WHEN i % 11 = 0 THEN NULL ELSE i END AS n
+    FROM range(1200000) t(i)
+))
+----
+1	t	t
+
+# Two independent evaluations of the same input have to emit the same messages,
+# byte for byte. This is a determinism check on the serializer's reused state,
+# not a guard on the array's ownership: Serialize() copies the body out before
+# SerializeArray() releases the array, so releasing it too early would corrupt
+# or crash rather than surface as a difference here.
+query
+WITH q AS (SELECT i, i::VARCHAR AS s FROM range(1200000) t(i)),
+     run_a AS MATERIALIZED (SELECT ipc FROM to_arrow_ipc((FROM q))),
+     run_b AS MATERIALIZED (SELECT ipc FROM to_arrow_ipc((FROM q)))
+SELECT (SELECT count(*) FROM run_a) = (SELECT count(*) FROM run_b),
+       (SELECT count(*) FROM (FROM run_a EXCEPT ALL FROM run_b))
+----
+t	0
+
+# Compression uses a small fixture; multi-batch serialization is covered above.
+statement ok
+CREATE TABLE compressible AS
+SELECT i, (i % 7)::VARCHAR AS s FROM range(1024) t(i);
+
+foreach compression zstd lz4
+
+query
+SELECT count(*) FILTER (WHERE header), count(*) FILTER (WHERE NOT header) >= 1,
+       sum(octet_length(ipc)) < (SELECT sum(octet_length(ipc)) FROM to_arrow_ipc((FROM compressible)))
+FROM to_arrow_ipc((FROM compressible), compression_level := 9, compression := '${compression}');
+----
+1	t	t
+
+endloop
+
+# Option errors, reported while binding
+statement error
+FROM to_arrow_ipc((FROM compressible), compression := 'snappy');
+----
+Binder Error: Unsupported compression type "snappy" for Arrow IPC, expected one of 'uncompressed', 'zstd' or 'lz4'
+
+LINE 1: FROM to_arrow_ipc((FROM compressible), compression := 'snappy');
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement error
+FROM to_arrow_ipc((FROM compressible), compression_level := 3);
+----
+Binder Error: COMPRESSION_LEVEL requires COMPRESSION to be set to 'zstd' or 'lz4'
+
+LINE 1: FROM to_arrow_ipc((FROM compressible), compression_level := 3);
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement error Compression level for lz4 must be between -65536 and 12
+FROM to_arrow_ipc((FROM compressible), compression := 'lz4', compression_level := 13);
+
+statement error Cannot use NULL as function argument
+FROM to_arrow_ipc((FROM compressible), compression := NULL);

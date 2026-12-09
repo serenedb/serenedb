@@ -1,0 +1,47 @@
+show-column-names false
+
+# description: Test DROP and OWNED BY transactionality | ownership commits first
+
+statement ok
+CREATE TABLE tbl1 (
+	id INT
+);
+
+statement ok
+CREATE SEQUENCE seq;
+
+connection con1
+statement ok
+START TRANSACTION;
+
+# drop 'tbl1' in a transaction
+connection con1
+statement ok
+DROP TABLE tbl1 CASCADE;
+
+connection con2
+statement ok
+START TRANSACTION;
+
+# change ownership of 'seq' to 'tbl1' in a transaction
+connection con2
+statement ok
+ALTER SEQUENCE seq OWNED BY tbl1;
+
+# commit the ownership change
+connection con2
+statement ok
+COMMIT;
+
+# This should no longer be able to commit
+# New dependencies were introduced on 'tbl1'
+connection con1
+statement error Could not commit DROP of "tbl1"
+COMMIT;
+
+statement ok
+drop table tbl1
+
+# tbl1 owns 'seq', so it was already dropped
+statement error Sequence with name seq does not exist
+drop sequence seq

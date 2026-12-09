@@ -1,0 +1,42 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE DATABASE dep_src;
+
+statement ok
+CREATE DATABASE dep_dst;
+
+statement ok
+USE dep_src;
+
+statement ok
+CREATE MACRO positive(x) AS x > 0;
+
+statement ok
+CREATE TABLE t (a INT CHECK (positive(a)));
+
+statement ok
+INSERT INTO t VALUES (1);
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+COPY FROM DATABASE dep_src TO dep_dst;
+
+statement ok
+DROP DATABASE dep_src;
+
+statement ok
+INSERT INTO dep_dst.t VALUES (2);
+
+statement error CHECK constraint failed
+INSERT INTO dep_dst.t VALUES (-1);
+
+query
+SELECT a FROM dep_dst.t ORDER BY a;
+----
+1
+2

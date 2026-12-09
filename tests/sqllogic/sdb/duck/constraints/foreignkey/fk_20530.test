@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: Issue #20530: Unqualified foreign key schema resolution
+
+statement ok
+CREATE SCHEMA freddy;
+
+statement ok
+SET schema = freddy;
+
+statement ok
+CREATE TABLE zippy(
+    id INTEGER PRIMARY KEY
+);
+
+statement ok
+CREATE TABLE george(
+    zippy_id INTEGER,
+    FOREIGN KEY (zippy_id) REFERENCES zippy(id)
+);
+
+statement ok
+INSERT INTO zippy VALUES (1);
+
+statement ok
+INSERT INTO george VALUES (1);
+
+query
+SELECT constraint_text
+FROM sdb_constraints()
+WHERE table_name = 'george'
+  AND constraint_type = 'FOREIGN KEY';
+----
+FOREIGN KEY (zippy_id) REFERENCES freddy.zippy(id)
+
+statement ok
+SET schema = main;
+
+statement ok
+CREATE TABLE zippy_main(
+    id INTEGER PRIMARY KEY
+);
+
+statement ok
+CREATE TABLE george_main(
+    zippy_id INTEGER,
+    FOREIGN KEY (zippy_id) REFERENCES zippy_main(id)
+);
+
+query
+SELECT constraint_text
+FROM sdb_constraints()
+WHERE table_name = 'george_main'
+  AND constraint_type = 'FOREIGN KEY';
+----
+FOREIGN KEY (zippy_id) REFERENCES zippy_main(id)

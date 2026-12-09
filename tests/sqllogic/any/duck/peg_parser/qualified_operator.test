@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test analyze and vacuum statements in peg parser
+
+query
+select 1 OPERATOR(main.+) 2;
+----
+3
+
+statement error Too many identifiers found
+select 1 OPERATOR(foo.bar.main.+) 2;

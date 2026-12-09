@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+# description: Test concurrent attaching
+
+concurrentloop x 0 10
+
+foreach name db1 db2 db3 db4 db5
+
+statement maybe detach
+CREATE DATABASE IF NOT EXISTS ${name};
+
+endloop
+
+endloop

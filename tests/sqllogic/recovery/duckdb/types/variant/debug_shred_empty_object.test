@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: Debug shredding preserves cardinality when the first value has no shreddable fields
+
+statement ok
+PRAGMA debug_verify_vector = 'shredded_vector';
+
+statement ok
+CREATE TABLE variants AS SELECT empty_struct::VARIANT v FROM test_all_types();
+
+# Empty objects have no shreddable fields, so DebugShred returns the copied vector.
+query rowsort
+SELECT v IS NULL, v IS NOT NULL FROM variants;
+----
+f	t
+f	t
+t	f
+
+query
+SELECT count(*), count(v), sum(v IS NULL), sum(v IS NOT NULL) FROM variants;
+----
+3	2	1	2
+
+query
+SELECT count(*) FROM variants WHERE v IS NULL;
+----
+1
+
+query
+SELECT count(*) FROM variants WHERE v IS NOT NULL;
+----
+2

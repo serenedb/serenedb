@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test that an expression nested deeper than the stack fails cleanly
+
+statement ok
+SELECT (1+(1+(1+(1+(1+(1+(1+1)))))));
+
+statement error
+FROM query('SELECT ' || repeat('(1+', 300000) || '1' || repeat(')', 300000))
+----
+Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.
+
+LINE 1: FROM query('SELECT ' || repeat('(1+', 300000) || '1' || repeat...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+SELECT (1+(1+(1+(1+(1+(1+(1+1)))))));

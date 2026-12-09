@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+# description: Hive pruning uses source columns independently of SQL column aliases
+
+statement ok
+COPY (SELECT * FROM (VALUES (1,7), (1,7), (NULL,7), (2,9)) t(id,part)) TO '${__TEST_DIR__}/aliased_hive' (FORMAT parquet, PARTITION_BY(part))
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/aliased_hive/*/*.parquet') AS t(a,b) WHERE b=999
+----
+0
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/aliased_hive/*/*.parquet') AS t(a,b) WHERE b=7
+----
+3
+
+# An alias equal to a partition name does not turn a stored column into that partition column.
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/aliased_hive/*/*.parquet') AS t(part,renamed) WHERE part=1
+----
+2
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/aliased_hive/*/*.parquet') AS t(part,renamed) WHERE part IS NULL
+----
+1
+
+query rowsort
+SELECT a,b FROM read_parquet('${__TEST_DIR__}/aliased_hive/*/*.parquet') AS t(a,b) WHERE b=7
+----
+1	7
+1	7
+NULL	7
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/aliased_hive/*/*.parquet') WHERE part=7
+----
+3

@@ -1,0 +1,117 @@
+show-column-names false
+
+statement ok
+CREATE MACRO struct_cast_data() AS TABLE (
+	SELECT {'a': [
+		{
+			'b': 'hello',
+			'c': NULL,
+			'a': '1970/03/15'::DATE
+		},
+		{
+			'b': NULL,
+			'c': True,
+			'a': '2020/11/03'::DATE
+		}
+	]}::VARIANT AS a
+	UNION ALL
+	SELECT {'a': [
+		{
+			'b': 'this is a long string',
+			'c': False,
+			'a': '1953/9/16'::DATE
+		}
+	]}::VARIANT
+);
+
+query rowsort
+select variant_extract(a, 'a[1].c') from struct_cast_data();
+----
+NULL
+NULL
+
+query rowsort
+select variant_extract(a, 'a').variant_extract(1::UINTEGER).variant_extract('c') from struct_cast_data();
+----
+NULL
+f
+
+# Using shorthand notation
+
+query
+select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT).b[2];
+----
+test
+
+query
+select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT)['b'][2];
+----
+test
+
+# When the argument is a string, it's taken as an object field, not an array index
+query
+select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT)['b']['1'];
+----
+NULL
+
+query
+select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT)['b[2]'];
+----
+NULL
+
+query
+select ('{"a": 42, "b": [true, "test", true]}'::JSON::VARIANT)['b'][2];
+----
+test
+
+query
+select ([10, 20, 30]::VARIANT)[1];
+----
+10
+
+statement error
+select ([10, 20, 30]::VARIANT)[1.5];
+----
+<REGEX>:.*No function matches the given name and argument types 'variant_extract\(VARIANT, DECIMAL\(2,1\)\)'.*
+
+
+query
+SELECT [
+	x.a for x in [
+		{'a': 42, 'b': [1,2,3]}::VARIANT,
+		NULL,
+		84
+	]
+]
+----
+{42,NULL,NULL}
+
+query
+SELECT variant_extract((SELECT list(i) FROM range(500) t(i))::VARIANT, 300::UINTEGER)::BIGINT;
+----
+299
+
+query
+SELECT variant_extract( ['A','B']::variant, 1)
+----
+A
+
+query
+SELECT variant_extract( ['A','B']::variant, 1::UINTEGER)
+----
+A
+
+statement error indexes are 1-based
+SELECT variant_extract( ['A','B']::variant, 0)
+
+statement error
+SELECT variant_extract( ['A','B']::variant, 4294967296::UINTEGER)
+
+statement error No function matches
+SELECT variant_extract( ['A','B']::variant, 4294967296)
+
+statement error
+SELECT variant_extract( ['A','B']::variant, 4294967296::UINTEGER)
+
+statement error No function matches
+SELECT variant_extract( ['A','B']::variant, -1)

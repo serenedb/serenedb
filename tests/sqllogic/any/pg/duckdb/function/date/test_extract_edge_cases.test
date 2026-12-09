@@ -1,0 +1,404 @@
+# description: Extract function edge cases
+
+# century changes in the year 1
+query
+SELECT EXTRACT(century FROM cast('2000-10-10' AS DATE));
+----
+extract
+20
+
+query
+SELECT EXTRACT(century FROM cast('2001-10-10' AS DATE));
+----
+extract
+21
+
+# millennium changes in the year 1
+query
+SELECT EXTRACT(millennium FROM cast('2000-10-10' AS DATE));
+----
+extract
+2
+
+query
+SELECT EXTRACT(millennium FROM cast('2001-10-10' AS DATE));
+----
+extract
+3
+
+# check DOW
+# start from the epoch and go up/down, every time the day should go up/down
+# one as well
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) + 0);
+----
+extract
+4
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) - 0);
+----
+extract
+4
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) + 1);
+----
+extract
+5
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) - 1);
+----
+extract
+3
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) + 2);
+----
+extract
+6
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) - 2);
+----
+extract
+2
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) + 3);
+----
+extract
+0
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) - 3);
+----
+extract
+1
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) + 4);
+----
+extract
+1
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) - 4);
+----
+extract
+0
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) + 5);
+----
+extract
+2
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) - 5);
+----
+extract
+6
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) + 6);
+----
+extract
+3
+
+query
+SELECT EXTRACT(dow FROM cast('1970-01-01' AS DATE) - 6);
+----
+extract
+5
+
+query
+SELECT EXTRACT(dow FROM cast('1793-05-26' AS DATE));
+----
+extract
+0
+
+query
+SELECT EXTRACT(isodow FROM cast('1793-05-26' AS DATE));
+----
+extract
+7
+
+# week numbers are weird
+query
+SELECT EXTRACT(week FROM cast('2005-01-01' AS DATE));
+----
+extract
+53
+
+query
+SELECT EXTRACT(week FROM cast('2006-01-01' AS DATE));
+----
+extract
+52
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE));
+----
+extract
+1
+
+query
+SELECT EXTRACT(week FROM cast('2008-01-01' AS DATE));
+----
+extract
+1
+
+query
+SELECT EXTRACT(week FROM cast('2009-01-01' AS DATE));
+----
+extract
+1
+
+query
+SELECT EXTRACT(week FROM cast('2010-01-01' AS DATE));
+----
+extract
+53
+
+# every 7 days the week number should go up by 7
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 0);
+----
+extract
+1
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 7);
+----
+extract
+2
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 14);
+----
+extract
+3
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 21);
+----
+extract
+4
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 28);
+----
+extract
+5
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 35);
+----
+extract
+6
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 42);
+----
+extract
+7
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 49);
+----
+extract
+8
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 56);
+----
+extract
+9
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 63);
+----
+extract
+10
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 70);
+----
+extract
+11
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 77);
+----
+extract
+12
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 84);
+----
+extract
+13
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 91);
+----
+extract
+14
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 98);
+----
+extract
+15
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 105);
+----
+extract
+16
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 112);
+----
+extract
+17
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 119);
+----
+extract
+18
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 126);
+----
+extract
+19
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 133);
+----
+extract
+20
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 140);
+----
+extract
+21
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 147);
+----
+extract
+22
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 154);
+----
+extract
+23
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 161);
+----
+extract
+24
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 168);
+----
+extract
+25
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 175);
+----
+extract
+26
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 182);
+----
+extract
+27
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 189);
+----
+extract
+28
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 196);
+----
+extract
+29
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 203);
+----
+extract
+30
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 210);
+----
+extract
+31
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 217);
+----
+extract
+32
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 224);
+----
+extract
+33
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 231);
+----
+extract
+34
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 238);
+----
+extract
+35
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 245);
+----
+extract
+36
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 252);
+----
+extract
+37
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 259);
+----
+extract
+38
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 266);
+----
+extract
+39
+
+query
+SELECT EXTRACT(week FROM cast('2007-01-01' AS DATE) + 273);
+----
+extract
+40

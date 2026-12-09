@@ -1,0 +1,129 @@
+show-column-names false
+
+control substitution on
+
+# description: Test automatic checkpoint when WAL entry count reaches or exceeds threshold
+
+#
+# Part 1: Test autocheckpoint based on entry count threshold
+#
+
+statement ok
+CREATE DATABASE autocheckpoint_db;
+
+statement ok
+CREATE TABLE autocheckpoint_db.tbl(x INTEGER);
+
+statement ok
+CREATE TABLE autocheckpoint_db.delete_tbl(x INTEGER);
+
+statement ok
+INSERT INTO autocheckpoint_db.delete_tbl SELECT * FROM range(100);
+
+statement ok
+CHECKPOINT autocheckpoint_db;
+
+statement ok
+SET wal_autocheckpoint_entries=100;
+
+loop i 0 20
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO autocheckpoint_db.tbl VALUES (${i});
+
+statement ok
+DELETE FROM autocheckpoint_db.delete_tbl WHERE x = ${i};
+
+statement ok
+COMMIT;
+
+endloop
+
+# This INSERT triggers auto checkpoint (since entry count currently >= 100)
+statement ok
+INSERT INTO autocheckpoint_db.tbl VALUES (9999);
+
+query
+SELECT COUNT(*) FROM autocheckpoint_db.tbl;
+----
+21
+
+statement ok
+DROP DATABASE autocheckpoint_db;
+
+#
+# Part 2: Verify entry count via WAL replay metrics
+#
+
+statement ok
+SET wal_autocheckpoint_entries=0;
+
+statement ok
+CREATE DATABASE entry_count_db;
+
+statement ok
+CREATE TABLE entry_count_db.tbl(x INTEGER);
+
+statement ok
+CREATE TABLE entry_count_db.delete_tbl(x INTEGER);
+
+statement ok
+INSERT INTO entry_count_db.delete_tbl SELECT * FROM range(10000);
+
+statement ok
+CHECKPOINT entry_count_db;
+
+# Run 20 transactions with INSERT + DELETE (same as autocheckpoint test)
+loop i 0 20
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO entry_count_db.tbl VALUES (${i});
+
+statement ok
+DELETE FROM entry_count_db.delete_tbl WHERE x = ${i};
+
+statement ok
+COMMIT;
+
+endloop
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/wal_replay.json';
+
+statement ok
+SET tracked_metrics = ['storage.wal_replay_entry_count'];
+
+statement ok
+SET profiling_coverage='ALL';
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE replay_metrics AS SELECT * FROM '${__TEST_DIR__}/wal_replay.json';
+
+query
+SELECT storage.wal_replay_entry_count FROM replay_metrics;
+----
+101
+
+statement ok
+DROP DATABASE entry_count_db;

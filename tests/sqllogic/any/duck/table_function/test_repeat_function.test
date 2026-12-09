@@ -1,0 +1,64 @@
+show-column-names false
+
+hash-threshold 4
+
+# description: Test repeat functions
+
+# test basic repeat usage
+query rowsort
+SELECT * FROM repeat(0, 3)
+----
+0
+0
+0
+
+# NULL
+query rowsort
+SELECT * FROM repeat(NULL, 2)
+----
+NULL
+NULL
+
+# varchar
+query rowsort
+SELECT * FROM repeat('hello', 2)
+----
+hello
+hello
+
+# long varchar
+query rowsort
+SELECT * FROM repeat('thisisalongstring', 2)
+----
+thisisalongstring
+thisisalongstring
+
+# blob
+query rowsort
+SELECT * FROM repeat(blob '\x00\x00hello', 2)
+----
+\\x000068656c6c6f
+\\x000068656c6c6f
+
+# many values
+query
+SELECT * FROM repeat(1, 10000)
+----
+10000 values hashing to 532e2dcdbf025eccc86cb25898ca8e7a
+
+# date
+query rowsort
+SELECT * FROM repeat(DATE '1992-01-01', 2)
+----
+1992-01-01
+1992-01-01
+
+# interval
+query rowsort
+SELECT * FROM repeat(INTERVAL '30 days', 2)
+----
+30 days
+30 days
+
+statement error Repeat second parameter cannot be NULL
+SELECT * FROM repeat(INTERVAL '30 days', NULL)

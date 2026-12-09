@@ -4,7 +4,9 @@
   "explain/explain_select.test": {
    "area": "explain/*",
    "blob": "eb35cc40068cf9380c53a594ef8400daba63d6ff",
-   "edits": [],
+   "edits": [
+    "line 5: serened's EXPLAIN returns DuckDB's two columns, plan key and plan"
+   ],
    "parts": [
     {
      "dest": "sdb",
@@ -14,7 +16,7 @@
    "why": "query plans are serened's own: our own test"
   },
   "storage/catalog/restart_loop.test": {
-   "area": "storage/catalog/*",
+   "area": "storage/*",
    "blob": "90fd196d8e2ec984866205ec8bb7baf156be298d",
    "edits": [
     "line 5: `load`: serened keeps the test's database itself, dropped",
@@ -30,7 +32,7 @@
    "why": "persistence across a restart"
   },
   "storage/catalog/restart_table.test": {
-   "area": "storage/catalog/*",
+   "area": "storage/*",
    "blob": "d5a13f10884770ea776521ab9fac5f8fc54c7896",
    "edits": [
     "line 5: `load`: serened keeps the test's database itself, dropped",
@@ -45,18 +47,38 @@
    "why": "persistence across a restart"
   },
   "storage/compression/rle.test": {
-   "area": "storage/*/*",
-   "blob": "8ba1dd7b29163dc2ed9e8703474786a1899df3a2",
-   "dropped": "DuckDB's storage internals",
-   "edits": []
+   "area": "storage/*",
+   "blob": "3738f6fb387120767f98434f00a59df82a133dcc",
+   "edits": [
+    "line 5: `force_compression`: a DuckDB test configuration, dropped"
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/storage/compression/rle.test"
+    }
+   ],
+   "why": "no pg run; no duck run; no good split"
   },
   "storage/wal_size.test": {
    "area": "storage/*",
-   "blob": "7233eeaddeb95cbd46b5cb6cca318310f1e2e8dd",
-   "dropped": "never restarts: it tests only DuckDB's storage",
+   "blob": "df50b4fded3d4d3267f4748c32f38a94da6665a1",
    "edits": [
     "line 5: `load`: serened keeps the test's database itself, dropped"
-   ]
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/storage/wal_size.test"
+    }
+   ],
+   "why": "no pg run; no duck run; no good split"
+  },
+  "storage_version/bump.test": {
+   "area": "storage_version/*",
+   "blob": "bead79717c7371c12ab12de7d2603a3ef8552104",
+   "dropped": "DuckDB's storage versions, the format of its database files",
+   "edits": []
   },
   "types/basic.test": {
    "area": "*",
@@ -86,18 +108,20 @@
   },
   "types/duckdb_files.test": {
    "area": "*",
-   "blob": "d2f3038f378ada9ef86d3d6ca8fd2905a8069594",
+   "blob": "1dd190a4862a18627fb2982670cf6b02111e4c42",
    "edits": [
-    "line 9: 3 records that use another DuckDB database (ATTACH, read_duckdb), from source lines 9-15, are left out",
-    "line 25: inspects DuckDB's storage, left out"
+    "line 9: ATTACH creates our database",
+    "line 9: creates databases, which are server-wide: the file runs on a server of its own",
+    "line 21: 2 records that read DuckDB database files (ATTACH, read_duckdb), from source lines 21-24, are left out",
+    "line 34: inspects DuckDB's storage, left out"
    ],
    "parts": [
     {
-     "dest": "sdb",
-     "path": "sdb/duck/types/duckdb_files.test"
+     "dest": "recovery",
+     "path": "recovery/duckdb/types/duckdb_files.test"
     }
    ],
-   "why": "no pg run; no duck run; no good split"
+   "why": "creates databases, which are server-wide: a server of its own"
   },
   "types/files.test": {
    "area": "*",
@@ -109,6 +133,8 @@
    ],
    "edits": [
     "line 13: a labelled query's rows, which DuckDB never checks, are left out",
+    "line 13: rows without ORDER BY compare sorted: serened keeps no insertion order",
+    "line 18: rows without ORDER BY compare sorted: serened keeps no insertion order",
     "line 34: a path under /tmp goes under the test directory",
     "line 37: `unzip` runs gzip"
    ],

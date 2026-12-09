@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: Test the to_hex/from_hex function
+
+query
+SELECT to_hex('duckdb');
+----
+6475636B6462
+
+# types PostgreSQL has no to_hex for keep the hex() behaviour
+query
+SELECT to_hex(255::UBIGINT), to_hex(255::HUGEINT), to_hex('\xAA\xBB'::BLOB);
+----
+FF	FF	AABB
+
+query
+SELECT hex(unhex('abcd'));
+----
+ABCD
+
+query
+SELECT hex(blob '\x00\x00\x80');
+----
+000080
+
+query
+SELECT from_hex('6475636B6462');
+----
+\\x6475636b6462
+
+query
+SELECT from_hex('5');
+----
+\\x05
+
+#Test hex/unhex
+query
+SELECT unhex(hex('duckdb'))
+----
+\\x6475636b6462

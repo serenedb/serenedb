@@ -1,0 +1,52 @@
+show-column-names false
+
+control substitution on
+
+# description: ignore_errors skips the rows it can read with errors, a row the parser can't read fails the read
+
+# rows 3, 6 and 10 hold a newline outside quotes, which new_line='\r' doesn't allow
+statement error
+SELECT a, replace(replace(b, chr(10), '<LF>'), chr(13), '<CR>') AS b, replace(replace(c, chr(10), '<LF>'), chr(13), '<CR>') AS c, d FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, ignore_errors=true) ORDER BY ALL
+----
+<slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+statement error
+SELECT a FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, ignore_errors=true) ORDER BY ALL
+----
+<slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+statement error
+SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, ignore_errors=true)
+----
+<slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+statement error
+SELECT a, d FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, buffer_size=128, ignore_errors=true) ORDER BY ALL
+----
+<slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+statement error
+SELECT a, d FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, ignore_errors=true, parallel=false) ORDER BY ALL
+----
+<slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+statement error
+SELECT a, d FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, null_padding=true, ignore_errors=true) ORDER BY ALL
+----
+<slt:ignore>The parallel scanner does not support null_padding in conjunction with quoted new lines. Please disable the parallel csv reader with parallel=false
+  file = <slt:ignore>data/csv/block_scan_cr_lf.<slt:ignore>
+
+
+statement error
+CREATE TABLE rejected AS SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, store_rejects=true)
+----
+<slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>
+
+
+statement error CSV Error on Line: 5
+SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'})

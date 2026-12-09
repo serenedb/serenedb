@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test deprecated implicit identifier-to-string conversion setting in table functions
+
+# Default behavior still converts the identifier to a string.
+query
+SELECT count(*) FROM glob(no_such_file.csv);
+----
+0
+
+# Explicit string literals should continue to work.
+query
+SELECT count(*) FROM glob('no_such_file.csv');
+----
+0
+
+# Explicitly enabling the deprecated behavior should not warn.
+statement ok
+SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
+
+query
+SELECT count(*) FROM glob(no_such_file.csv);
+----
+0
+
+# Disabling the deprecated behavior rejects implicit conversion.
+statement ok
+SET table_function_identifier_conversion='DISABLE_IMPLICIT_STRING';
+
+statement error Deprecated implicit conversion of unbound identifiers to strings in table function arguments detected
+SELECT count(*) FROM glob(no_such_file.csv);
+
+statement ok
+RESET table_function_identifier_conversion;

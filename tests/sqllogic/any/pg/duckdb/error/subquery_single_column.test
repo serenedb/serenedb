@@ -1,0 +1,7 @@
+# description: Subqueries can only return a single column
+
+# subqueries can only return a single column
+statement error
+SELECT (SELECT 42, 84)
+----
+db error: ERROR: subquery must return only one column

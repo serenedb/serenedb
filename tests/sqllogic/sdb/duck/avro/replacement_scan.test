@@ -1,0 +1,22 @@
+show-column-names false
+
+control substitution on
+
+# description: a file or glob ending in .avro in FROM reads with read_avro
+
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/avro/users.avro'
+----
+Alyssa	256	NULL
+Ben	7	red
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/avro/userdata*.avro'
+----
+4998
+
+query
+SELECT users.name, users.favorite_number FROM '${TEST_RESOURCES}/duckdb/data/avro/users.avro' AS users ORDER BY ALL
+----
+Alyssa	256
+Ben	7

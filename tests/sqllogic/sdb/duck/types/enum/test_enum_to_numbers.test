@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: ENUM types used in table tests
+
+statement ok
+create type enum_numstrings as enum ('1', '2', '3', '4');
+
+statement ok
+create table t1 as select range as a from range(10);
+
+statement ok
+create table t2 (a enum_numstrings);
+
+statement ok
+insert into t2 values ('1'), ('2'), ('3');
+
+statement ok
+insert into t2 values ('1'), ('2');
+
+# null enum types cast to null varcahr
+statement ok
+delete from t2 where 1=1;
+
+statement ok
+insert into t2 values (NULL), ('1');
+
+statement ok
+insert into t2 values  ('2'), ('3'), ('4');
+
+statement ok
+insert into t2 values ('1'), ('2'), ('3');
+
+# should not do a try cast
+# cast '2' to enum should be used, which is then pushed down
+# into the enum table filters
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN select * from t1, t2 where t2.a = '2' order by t1.a;
+----
+physical_plan	<!REGEX>:.*TRY_CAST\(.*

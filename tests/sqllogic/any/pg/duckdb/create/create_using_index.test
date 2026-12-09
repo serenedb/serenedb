@@ -1,0 +1,6 @@
+# description: Issue #9739 - DuckDB SIGSEGV when creating TABLE CONSTRAINT with non-existing INDEX
+
+statement error
+CREATE TABLE t0 (i INT, CONSTRAINT any_constraint UNIQUE USING INDEX any_non_existed_index);
+----
+db error: ERROR: cannot use an existing index in CREATE TABLE

@@ -1,0 +1,91 @@
+show-column-names false
+
+# description: Safely decompose row equality into scalar comparisons
+
+statement ok
+CREATE TABLE rows(a INTEGER, b INTEGER, c INTEGER, d INTEGER);
+
+statement ok
+INSERT INTO rows VALUES
+	(1, 2, 1, 2),
+	(1, 2, 1, 3),
+	(NULL, 2, NULL, 2),
+	(NULL, 2, NULL, 3),
+	(NULL, 2, 1, 3),
+	(1, 2, NULL, 3),
+	(NULL, 2, 1, 2),
+	(1, NULL, 1, NULL);
+
+query rowsort
+SELECT (a, b) = (c, d) FROM rows;
+----
+f
+f
+f
+f
+f
+t
+t
+t
+
+# In predicate context FALSE and NULL are both rejected, so scalarization is equivalent.
+query
+SELECT count(*) FROM rows WHERE (a, b) = (c, d);
+----
+3
+
+# Empty and expression-valued rows retain the original comparison implementation.
+query
+SELECT row() = row(), row(a + 1, b) = row(c + 1, d) FROM rows WHERE a = 1 AND b = 2 AND d = 2;
+----
+t	t
+
+# Disabling the expression rewriter preserves identical results.
+statement ok
+SET disabled_optimizers='expression_rewriter';
+
+query rowsort
+SELECT (a, b) = (c, d) FROM rows;
+----
+f
+f
+f
+f
+f
+t
+t
+t
+
+query
+SELECT count(*) FROM rows WHERE (a, b) = (c, d);
+----
+3
+
+statement ok
+RESET disabled_optimizers;
+
+# Scalarized key equality is visible to recursive physical planning.
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output='physical_only';
+
+# The specialized probe preserves the scalarized row-comparison semantics.
+query rowsort
+WITH RECURSIVE
+edges(here, there) AS (
+	VALUES (0, 1), (1, 0)
+),
+cc(node, comp) USING KEY (node) AS (
+	VALUES (0, 0), (1, 1)
+	UNION ALL
+	SELECT current.node, changed.comp
+	FROM cc changed, edges edge, recurring.cc current
+	WHERE (edge.here, edge.there) = (current.node, changed.node)
+	  AND changed.comp < current.comp
+)
+SELECT * FROM cc;
+----
+0	0
+1	0

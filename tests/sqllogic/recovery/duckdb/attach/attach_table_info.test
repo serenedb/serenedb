@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Test ATTACH with table info
+
+# attach a new database
+statement ok
+CREATE DATABASE new_database;
+
+statement ok
+CREATE TABLE new_database.integers(i INTEGER)
+
+query rowsort table_info
+PRAGMA table_info('new_database.integers');
+----
+
+# mixed with a schema
+statement ok
+CREATE SCHEMA new_database.new_schema
+
+statement ok
+CREATE TABLE new_database.new_schema.integers(i INTEGER)
+
+query rowsort table_info
+PRAGMA table_info('new_database.new_schema.integers');
+----
+
+query
+SELECT current_database()
+----
+memory
+
+statement ok
+USE new_database.new_schema
+
+query rowsort table_info
+PRAGMA table_info('integers');
+----
+
+query
+SELECT current_database()
+----
+new_database

@@ -1,0 +1,91 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage with compression and many null values
+
+# load the DB from disk
+foreach compression none uncompressed rle bitpacking dictionary fsst dict_fsst alp alprd
+
+# single NULL value
+statement ok
+CREATE TABLE nulls(i INTEGER)
+
+statement ok
+INSERT INTO nulls VALUES (NULL)
+
+query
+SELECT * FROM nulls
+----
+NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM nulls
+----
+NULL
+
+statement ok
+DROP TABLE nulls
+
+# many null values
+statement ok
+CREATE TABLE nulls(i INTEGER)
+
+statement ok
+INSERT INTO nulls SELECT NULL FROM range(70000)
+
+query
+SELECT COUNT(*), COUNT(i), SUM(i) FROM nulls
+----
+70000	0	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(i), SUM(i) FROM nulls
+----
+70000	0	NULL
+
+# mix with non-null values
+statement ok
+INSERT INTO nulls VALUES (1), (1), (1), (2), (2), (2)
+
+query
+SELECT COUNT(*), COUNT(i), SUM(i) FROM nulls
+----
+70006	6	9
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(i), SUM(i) FROM nulls
+----
+70006	6	9
+
+statement ok
+DROP TABLE nulls
+
+endloop

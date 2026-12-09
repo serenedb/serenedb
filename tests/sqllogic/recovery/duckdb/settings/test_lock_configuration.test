@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Test lock configuration
+
+query
+SELECT current_setting('lock_configuration')
+----
+off
+
+statement ok
+SET memory_limit='8GB';
+
+# nop
+statement ok
+RESET lock_configuration;
+
+# nop
+statement ok
+SET lock_configuration=false;
+
+statement ok
+SET memory_limit='8GB';
+
+# lock the config
+statement ok
+SET lock_configuration=true;
+
+statement error configuration has been locked
+SET memory_limit='10GB';
+
+statement error configuration has been locked
+SET lock_configuration=false;
+
+statement error configuration has been locked
+RESET memory_limit;
+
+statement error configuration has been locked
+RESET lock_configuration;
+
+query
+SELECT current_setting('lock_configuration')
+----
+on

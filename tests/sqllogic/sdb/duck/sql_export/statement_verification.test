@@ -1,0 +1,298 @@
+show-column-names false
+
+# description: Statement verification through exported SQL: results, effects, fallback, transactions and logging
+
+# The logging checks depend on session state across statements.
+query rowsort
+SELECT count(*) FROM system.main.sdb_tables();
+----
+0
+
+foreach mode none explain_sql_strict
+
+query rowsort type_source_0
+SELECT * FROM test_all_types();
+----
+
+endloop
+
+reset label type_source_0
+
+foreach mode none explain_sql_strict
+
+query rowsort type_source_1
+SELECT test_vector FROM test_vector_types(NULL::INTEGER);
+----
+
+endloop
+
+reset label type_source_1
+
+foreach mode none explain_sql_strict
+
+query rowsort type_source_2
+SELECT * FROM test_vector_types(NULL::VARCHAR, NULL::INTEGER[], all_flat=true);
+----
+
+endloop
+
+reset label type_source_2
+
+foreach mode none explain_sql_strict
+
+query rowsort type_source_3
+WITH t AS NOT MATERIALIZED (SELECT * FROM test_all_types()) SELECT count(*) FROM t a, t b;
+----
+
+endloop
+
+reset label type_source_3
+
+foreach mode none explain_sql_strict
+
+query rowsort type_source_4
+WITH t AS MATERIALIZED (SELECT * FROM test_vector_types(NULL::INTEGER)) SELECT count(*) FROM t a, t b;
+----
+
+endloop
+
+reset label type_source_4
+
+statement ok
+CREATE SEQUENCE type_source_calls;
+
+query rowsort
+SELECT nextval('type_source_calls') FROM test_all_types();
+----
+1
+2
+3
+
+query
+SELECT currval('type_source_calls');
+----
+3
+
+query
+SELECT random() FROM test_all_types();
+----
+<REGEX>:[0-9.eE+-]+
+<REGEX>:[0-9.eE+-]+
+<REGEX>:[0-9.eE+-]+
+
+query rowsort
+SELECT sum(i) AS "quoted total" FROM (VALUES (1),(2),(2),(4)) t(i) WHERE i>1;
+----
+8
+
+query
+SELECT typeof(sum(i)) FROM (VALUES (1),(2),(2),(4)) t(i) WHERE i>1;
+----
+HUGEINT
+
+query rowsort
+SELECT b AS "same",a AS "same",b AS "a""b" FROM (VALUES (1,'x'),(1,'x'),(NULL,NULL)) t(a,b);
+----
+NULL	NULL	NULL
+x	1	x
+x	1	x
+
+query
+SELECT b AS same,a AS same,b AS same FROM (VALUES (10,20)) t(a,b);
+----
+20	10	20
+
+statement ok
+CREATE TABLE lhs(i INTEGER);
+
+statement ok
+CREATE TABLE rhs(s VARCHAR);
+
+statement ok
+INSERT INTO lhs VALUES (1);
+
+statement ok
+INSERT INTO rhs VALUES ('x');
+
+statement error Could not convert string
+SELECT * FROM lhs RIGHT JOIN rhs ON lhs.i=CAST(rhs.s AS INTEGER);
+
+query
+SELECT i,o FROM range(100000) WITH ORDINALITY t(i,o) WHERE o>99995 ORDER BY o;
+----
+99995	99996
+99996	99997
+99997	99998
+99998	99999
+99999	100000
+
+statement ok
+CREATE SEQUENCE sql_export_sequence;
+
+query rowsort
+SELECT x,x FROM (SELECT nextval('sql_export_sequence') AS x FROM (VALUES (1),(2),(2)) t(i)) q;
+----
+1	1
+2	2
+3	3
+
+query
+VALUES (nextval('sql_export_sequence'));
+----
+4
+
+query rowsort
+SELECT write_log('not emitted', disable_logging := true, return_value := 42::INTEGER);
+----
+42
+
+statement ok
+CREATE SCHEMA shadow;
+
+statement ok
+CREATE MACRO shadow.prefix(a,b) AS false;
+
+statement ok
+SET search_path = shadow, main;
+
+foreach serializer false true
+
+query rowsort
+SELECT abs(i),sum(i) OVER () FROM (VALUES (-2),(2)) t(i);
+----
+2	0
+2	0
+
+query
+SELECT sum(abs(i)) FROM (VALUES (-2),(2)) t(i);
+----
+4
+
+query
+SELECT avg(i),count(i),count(*) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+1.5	2	3
+
+query rowsort
+SELECT s LIKE 'a%' FROM (VALUES ('abc'),('xyz')) t(s);
+----
+t
+f
+
+endloop
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES (-3,-1),(-2,2),(1,-3),(2,2)) v(i,j);
+
+query rowsort
+SELECT i FROM t WHERE abs(i)=2;
+----
+-2
+2
+
+query rowsort
+SELECT i FROM t WHERE abs(i)+abs(j)=4;
+----
+-2
+-3
+1
+2
+
+query rowsort
+SELECT i FROM t WHERE i<j;
+----
+-2
+-3
+
+statement ok
+RESET search_path;
+
+statement error exported execution failure
+SELECT error('exported execution failure');
+
+query
+SELECT 42;
+----
+42
+
+statement ok
+PREPARE statement_export_parameter AS SELECT $1::INTEGER + 1;
+
+query
+EXECUTE statement_export_parameter(4);
+----
+5
+
+statement ok
+CREATE TABLE export_transaction(i INTEGER);
+
+statement ok
+BEGIN;
+
+query
+WITH ins AS (INSERT INTO export_transaction VALUES (1)) SELECT 42;
+----
+42
+
+query
+SELECT count(*) FROM export_transaction;
+----
+1
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) FROM export_transaction;
+----
+0
+
+foreach verification explain_sql explain_sql_strict
+
+statement ok
+BEGIN;
+
+statement error exported runtime failure
+SELECT error('exported runtime failure');
+
+statement error current transaction is aborted
+SELECT 42;
+
+statement ok
+ROLLBACK;
+
+endloop
+
+# Non-strict verification falls back to the native plan when export is rejected; strict does not.
+query
+SELECT __mark_join_marker FROM (VALUES (NULL::INTEGER)) l(a) JOIN BY (TYPE MARK) (VALUES (2)) r(b) ON a IS DISTINCT FROM 2;
+----
+t
+
+statement error
+SELECT __mark_join_marker FROM (VALUES (NULL::INTEGER)) l(a) JOIN BY (TYPE MARK) (VALUES (2)) r(b) ON a IS DISTINCT FROM 2;
+----
+<REGEX>:.*MARK DISTINCT FROM comparisons cannot preserve NULL semantics.*
+
+
+query
+SELECT 42
+----
+42
+
+statement ok
+CALL enable_logging(level='debug');
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Exercise the verification route: EXPLAIN has its own query log entries.
+query
+SELECT 42
+----
+42
+
+query
+SELECT count(*) FROM sdb_logs WHERE type='QueryLog' AND message='SELECT 42';
+----
+1

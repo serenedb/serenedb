@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Test duckdb_keywords function
+
+statement ok
+SELECT * FROM sdb_keywords();
+
+query
+SELECT keyword_name, keyword_category FROM sdb_keywords() WHERE keyword_name IN ('destroy', 'register', 'resources') ORDER BY ALL
+----
+destroy	unreserved
+register	unreserved
+resources	unreserved

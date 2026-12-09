@@ -1,0 +1,115 @@
+show-column-names false
+
+control substitution on
+
+# description: Test abort of commit with many values
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER PRIMARY KEY, b INTEGER, c VARCHAR);
+
+statement ok
+INSERT INTO test VALUES (11, 22, 'hello'), (13, 22, 'world'), (12, 21, 'test'), (10, NULL, NULL);
+
+# start a transaction for con and con2
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# insert the value 14 in con1
+connection con1
+statement ok
+INSERT INTO test VALUES (14, 10, 'con')
+
+# insert a bunch of unique values in con2
+connection con2
+statement ok
+INSERT INTO test SELECT i, NULL, NULL FROM range(15, 10000) tbl(i);
+
+# now insert value 14
+connection con2
+statement ok
+INSERT INTO test VALUES (14, 10, 'con2')
+
+# commit both
+# con2 will fail
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement error
+COMMIT
+
+query
+SELECT * FROM test ORDER BY a, b, c
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world
+14	10	con
+
+connection con1
+statement ok
+INSERT INTO test VALUES (15, NULL, NULL)
+
+connection con1
+statement ok
+INSERT INTO test VALUES (16, 24, 'blabla')
+
+query
+SELECT * FROM test ORDER BY a, b, c
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world
+14	10	con
+15	NULL	NULL
+16	24	blabla
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a, b, c
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world
+14	10	con
+15	NULL	NULL
+16	24	blabla
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a, b, c
+----
+10	NULL	NULL
+11	22	hello
+12	21	test
+13	22	world
+14	10	con
+15	NULL	NULL
+16	24	blabla

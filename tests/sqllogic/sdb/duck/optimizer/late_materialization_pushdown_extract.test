@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: Struct pushdown-extract filters with pruned columns, with and without late materialization
+
+statement ok
+SET late_materialization_max_rows = 100;
+
+statement ok
+SET late_materialization_lookup_max_rows = 0;
+
+statement ok
+CREATE TABLE lm_pushdown_extract (
+    id INTEGER,
+    s STRUCT(a INTEGER, b VARCHAR),
+    x INTEGER
+);
+
+statement ok
+INSERT INTO lm_pushdown_extract VALUES (1, {'a': 1, 'b': NULL}, 10), (2, {'a': 2, 'b': 'y'}, 20);
+
+# Same query without late materialization returns the same result
+statement ok
+SET disabled_optimizers = 'LATE_MATERIALIZATION';
+
+statement ok
+SET disabled_optimizers = '';
+
+# The query must actually be executed as a late materialization (rowid equality join)
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT s, x FROM lm_pushdown_extract WHERE s.a = 1 ORDER BY id LIMIT 1
+----
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*rowid = rowid.*
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY

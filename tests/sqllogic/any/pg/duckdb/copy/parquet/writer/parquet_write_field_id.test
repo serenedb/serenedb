@@ -1,0 +1,50 @@
+control substitution on
+
+# description: Parquet writer FIELD_IDS tests
+
+# need to supply an argument
+statement error
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS)
+
+# j is not present so we can't have a field id
+statement error
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {j:42})
+
+# but this doesn't
+statement error
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:'abc'})
+
+# wrong casts should lead to ConversionException
+statement error
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:1024::utinyint})
+
+# this shouldn't work
+statement error
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'oops')
+
+# can't have duplicate field id keys
+statement error
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42,i:43})
+
+# can't have duplicate field id values either
+statement error
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42,j:41+1})
+
+# i is not a nested type, so we can't specify nested field ids
+statement error
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,j:43}})
+
+# we can't specify "f" in the first level struct
+statement error
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42}, f:43})
+
+# needs to be called exactly "__duckdb_field_id"
+statement error
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{field_id:42, f:43}})
+
+# cannot have a column named "__duckdb_field_id"
+statement error
+copy (select range as __duckdb_field_id from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {__duckdb_field_id : 42})
+
+statement error
+copy (select {__duckdb_field_id : range} as __duckdb_field_id from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {__duckdb_field_id : {__duckdb_field_id : 42}})

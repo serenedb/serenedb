@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: element_order is dense from 0 over the list a reader emits (#59)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# 4. The table function agrees with the scalar
+#
+# read_markdown_blocks and parse_markdown_to_md_blocks are separate emit
+# paths. Both are readers, so the contract binds both, and they must not
+# disagree with each other either.
+# =============================================================================
+
+statement ok
+COPY (SELECT E'# H\n\npara\n\n- a\n- b\n') TO '${__TEST_DIR__}/eo.md' (FORMAT CSV, HEADER false, QUOTE '');
+
+query
+SELECT min(element_order), max(element_order) - count(*) + 1, count(*) - count(DISTINCT element_order)
+FROM read_markdown_blocks('${__TEST_DIR__}/eo.md');
+----
+0	0	0

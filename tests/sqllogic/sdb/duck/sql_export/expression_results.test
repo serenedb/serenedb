@@ -1,0 +1,51 @@
+show-column-names false
+
+# description: SQL export preserves default arguments, date parts, lambda captures and alias effects
+
+statement ok
+CREATE TABLE dates(ts TIMESTAMP);
+
+statement ok
+INSERT INTO dates VALUES (TIMESTAMP '2024-02-29 12:34:56'), (NULL);
+
+# Cover both the retained binary invocation and the specialized unary call after serialization.
+foreach serializer false true
+
+query rowsort
+SELECT date_part(part, ts), datepart(part := part, ts := ts), date_part(ts := ts, part := 'year')
+FROM dates, (VALUES ('year'), ('month')) parts(part);
+----
+2	2	2024
+2024	2024	2024
+NULL	NULL	NULL
+NULL	NULL	NULL
+
+endloop
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (SQL) SELECT date_part('year', ts) FROM dates;
+----
+sql	<REGEX>:.*main[.]"?year"?[(].*
+
+query
+EXPLAIN (SQL) SELECT date_part('dayofweek', ts) FROM dates;
+----
+sql	<REGEX>:.*main[.]"?dayofweek"?[(].*
+
+query
+EXPLAIN (SQL) SELECT date_part('microseconds', ts) FROM dates;
+----
+sql	<REGEX>:.*main[.]"?microsecond"?[(].*
+
+query
+EXPLAIN (SQL) SELECT date_part('epoch', ts) FROM dates;
+----
+sql	<REGEX>:.*main[.]"?epoch"?[(].*
+
+query
+EXPLAIN (SQL) SELECT date_part('julian', ts) FROM dates;
+----
+sql	<REGEX>:.*main[.]"?julian"?[(].*

@@ -1,0 +1,90 @@
+show-column-names false
+
+# description: Test streaming window support for DISTINCT (+FILTER)
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+# DISTINCT only
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain 
+SELECT i,
+	SUM(DISTINCT i % 3) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM range(10) tbl(i)
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i,
+	SUM(DISTINCT i % 3) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM range(10) tbl(i)
+----
+0	0
+1	1
+2	3
+3	3
+4	3
+5	3
+6	3
+7	3
+8	3
+9	3
+
+# DISTINCT LISTs
+query
+EXPLAIN
+SELECT
+   LIST(DISTINCT column1) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS result
+FROM (VALUES ({'key': 'A'}), ({'key': 'B'}), ({'key': 'A'}))
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT
+   LIST(DISTINCT column1) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS result
+FROM (VALUES ({'key': 'A'}), ({'key': 'B'}), ({'key': 'A'}))
+----
+{(A)}
+{(A),(B)}
+{(A),(B)}
+
+# DISTINCT + FILTER
+query
+explain 
+SELECT i,
+	SUM(DISTINCT i % 5) FILTER (i % 3 = 0) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM range(20) tbl(i)
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i,
+	SUM(DISTINCT i % 5) FILTER (i % 3 = 0) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM range(20) tbl(i)
+----
+0	0
+1	0
+2	0
+3	3
+4	3
+5	3
+6	4
+7	4
+8	4
+9	8
+10	8
+11	8
+12	10
+13	10
+14	10
+15	10
+16	10
+17	10
+18	10
+19	10

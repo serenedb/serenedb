@@ -1,0 +1,62 @@
+show-column-names false
+
+# description: remap_struct with a constant MAP/LIST source must broadcast the value to all rows
+
+query rowsort
+SELECT remap_struct(struct_pack(id := id, m := MAP {1: 'a', 2: 'b'}),
+                    NULL::STRUCT(id INTEGER, m2 MAP(INTEGER, VARCHAR)),
+                    {'id': 'id', 'm2': ROW('m', {'key': 'key', 'value': 'value'})},
+                    NULL)
+FROM range(3) t(id)
+----
+(0,"{""(1,a)"",""(2,b)""}")
+(1,"{""(1,a)"",""(2,b)""}")
+(2,"{""(1,a)"",""(2,b)""}")
+
+query rowsort
+SELECT remap_struct(struct_pack(id := id, l := [1, 2, 3]),
+                    NULL::STRUCT(id INTEGER, l2 INTEGER[]),
+                    {'id': 'id', 'l2': ROW('l', {'list': 'list'})},
+                    NULL)
+FROM range(3) t(id)
+----
+(0,"{1,2,3}")
+(1,"{1,2,3}")
+(2,"{1,2,3}")
+
+# nested constant list within a list
+query rowsort
+SELECT remap_struct(struct_pack(id := id, l := [[1, 2], [3]]),
+                    NULL::STRUCT(id INTEGER, l2 INTEGER[][]),
+                    {'id': 'id', 'l2': ROW('l', {'list': ROW('list', {'list': 'list'})})},
+                    NULL)
+FROM range(3) t(id)
+----
+(0,"{{1,2},{3}}")
+(1,"{{1,2},{3}}")
+(2,"{{1,2},{3}}")
+
+# constant NULL source
+query rowsort
+SELECT remap_struct(struct_pack(id := id, m := NULL::MAP(INTEGER, VARCHAR)),
+                    NULL::STRUCT(id INTEGER, m2 MAP(INTEGER, VARCHAR)),
+                    {'id': 'id', 'm2': ROW('m', {'key': 'key', 'value': 'value'})},
+                    NULL)
+FROM range(3) t(id)
+----
+(0,)
+(1,)
+(2,)
+
+# more rows than a single vector
+query
+SELECT count(*), count(DISTINCT r.m2), min(cardinality(r.m2))
+FROM (
+    SELECT remap_struct(struct_pack(id := id, m := MAP {1: 'a', 2: 'b'}),
+                        NULL::STRUCT(id INTEGER, m2 MAP(INTEGER, VARCHAR)),
+                        {'id': 'id', 'm2': ROW('m', {'key': 'key', 'value': 'value'})},
+                        NULL) AS r
+    FROM range(5000) t(id)
+)
+----
+5000	1	2

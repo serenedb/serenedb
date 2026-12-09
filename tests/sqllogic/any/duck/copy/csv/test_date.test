@@ -1,0 +1,56 @@
+show-column-names false
+
+control substitution on
+
+# description: Test date copy
+
+statement ok
+CREATE TABLE date_test(d date);
+
+statement count 1
+COPY date_test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/date.csv';
+
+query
+SELECT cast(d as string) FROM date_test;
+----
+2019-06-05
+
+query rowsort
+Select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/custom_date.csv', header=true, dateformat='%m/%d/%Y, %-I:%-M %p', types = ['BIGINT', 'DATE'] );
+----
+123	2023-01-02
+124	2023-12-02
+
+query rowsort
+Select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/custom_date.csv', header=true, dateformat='%m/%d/%Y, %-I:%-M %p');
+----
+123	2023-01-02
+124	2023-12-02
+
+query rowsort
+Select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/custom_date.csv', header=true, timestampformat='%m/%d/%Y, %-I:%-M %p', types = ['BIGINT', 'TIMESTAMP'] );
+----
+123	2023-01-02 12:33:00
+124	2023-12-02 11:57:00
+
+query rowsort
+Select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/custom_date.csv', header=true, timestampformat='%m/%d/%Y, %-I:%-M %p');
+----
+123	2023-01-02 12:33:00
+124	2023-12-02 11:57:00
+
+# Check that less than two numbers and @ separator does not become a date
+query
+select typeof(#1),typeof(#2),typeof(#3) FROM '${TEST_RESOURCES}/duckdb/data/csv/versions.csv' limit 1
+----
+VARCHAR	DATE	VARCHAR
+
+query
+select typeof(#1) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/dates_special_format.csv', dateformat = '%b %-d, %Y', columns = {'Date': 'DATE'}) limit 1;
+----
+DATE
+
+query
+select typeof(#1) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/dates_special_format.csv', dateformat = '%b %-d, %Y') limit 1;
+----
+DATE

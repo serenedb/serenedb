@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test user agent setting
+
+statement error Cannot change custom_user_agent setting while database is running
+SET custom_user_agent='something else'
+
+statement error Cannot change custom_user_agent setting while database is running
+RESET custom_user_agent
+
+query
+SELECT current_setting('custom_user_agent')
+----
+(empty)
+
+statement error Cannot change duckdb_api setting while database is running
+SET duckdb_api='something else'
+
+query
+SELECT regexp_matches(user_agent, '^duckdb/.*(.*)') FROM pragma_user_agent()
+----
+t

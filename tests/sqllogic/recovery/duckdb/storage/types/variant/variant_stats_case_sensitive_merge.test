@@ -1,0 +1,24 @@
+show-column-names false
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+CREATE TABLE db.tbl(v VARIANT);
+
+statement ok
+INSERT INTO db.tbl SELECT {'Foo': i::INTEGER}::VARIANT FROM range(2048) t(i);
+
+statement ok
+CHECKPOINT db;
+
+statement ok
+INSERT INTO db.tbl SELECT {'foo': i::INTEGER}::VARIANT FROM range(2048) t(i);
+
+statement ok
+CHECKPOINT db;
+
+query
+SELECT stats(v).shredding_state FROM db.tbl LIMIT 1;
+----
+INCONSISTENT

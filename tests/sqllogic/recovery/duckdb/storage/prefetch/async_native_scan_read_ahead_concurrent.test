@@ -1,0 +1,55 @@
+show-column-names false
+
+control substitution on
+
+# description: Read-ahead scans stay correct while another connection appends and checkpoints
+
+statement ok
+CREATE TABLE integers AS SELECT range AS i FROM range(500000);
+
+statement ok
+CHECKPOINT
+
+# restart so the payload blocks begin cold
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET async_threads=4
+
+statement ok
+SET storage_block_prefetch='debug_force_always'
+
+# one writer appends committed batches and checkpoints, the other connections scan
+concurrentloop i 0 5
+
+loop k 0 10
+
+onlyif i<1
+statement ok
+INSERT INTO integers SELECT range FROM range(10000)
+
+onlyif i<1
+statement maybe Cannot CHECKPOINT
+CHECKPOINT
+
+skipif i<1
+query
+SELECT count(*) % 10000 FROM integers
+----
+0
+
+endloop
+
+endloop
+
+query
+SELECT count(*) FROM integers
+----
+600000

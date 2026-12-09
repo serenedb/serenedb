@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: Test concurrent attaching
+
+concurrentforeach name foo bar
+
+statement ok
+CREATE DATABASE ${name};
+
+statement ok
+create table ${name}.${name}(${name} bigint)
+
+loop i 0 1000
+
+statement ok
+insert into ${name}.${name} select sum(i) from range((random()*1000000.0)::INT) r(i)
+
+statement ok
+checkpoint ${name}
+
+endloop
+
+query
+select count(*) FROM ${name}.${name}
+----
+1000
+
+endloop

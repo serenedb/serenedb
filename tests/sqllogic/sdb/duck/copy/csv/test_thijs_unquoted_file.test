@@ -1,0 +1,18 @@
+show-column-names false
+
+control substitution on
+
+# description: Test on Thijs' unquoted file
+
+statement ok
+CREATE TABLE T AS FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/rabo-anon.csv.gz', strict_mode=FALSE);
+
+query
+select count(*) from T
+----
+9227
+
+query
+select * from T limit 1
+----
+XXX	XXX	XXX	XXX	XXX	XXX	XXX,XXX	XXX,XXX	XXX	XXX.XXX. XXX	NULL	NULL	XXX	XXX	NULL	NULL	NULL	NULL	NULL	 	 	NULL	NULL	NULL	NULL	NULL

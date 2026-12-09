@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: Test empty table with WAL
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER, b VARCHAR)
+
+query
+SELECT COUNT(*) FROM test
+----
+0
+
+# verify that the table is still there after restart
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM test
+----
+0

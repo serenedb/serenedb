@@ -1,0 +1,67 @@
+show-column-names false
+
+control substitution on
+
+# description: Test force_not_null
+
+statement ok
+CREATE TABLE test (col_a INTEGER, col_b VARCHAR(10), col_c VARCHAR(10));
+
+# test if null value is correctly converted into string
+statement count 3
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL (col_b), NULL 'test', HEADER 0,allow_quoted_nulls false );
+
+query
+SELECT * FROM test ORDER BY 1;
+----
+0	(empty)	NULL
+1	(empty)	NULL
+8	test	tea
+
+statement ok
+DELETE FROM test;
+
+# test if null value is correctly converted into string if explicit columns are used
+statement count 3
+COPY test (col_a, col_b, col_c) FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL (col_b), NULL 'test', HEADER 0, allow_quoted_nulls false);
+
+query
+SELECT * FROM test ORDER BY 1;
+----
+0	(empty)	NULL
+1	(empty)	NULL
+8	test	tea
+
+# FORCE_NOT_NULL is only supported in COPY ... FROM ...
+statement error
+COPY test TO '${__TEST_DIR__}/force_not_null.csv' (FORCE_NOT_NULL (col_b), NULL 'test', HEADER 0);
+----
+<REGEX>:.*Option (FORCE_NOT_NULL|"force_not_null") is not supported for writing.*
+
+
+# FORCE_NOT_NULL must not be empty and must have the correct parameter type
+statement error
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL, NULL 'test');
+----
+<slt:ignore>"force_not_null" expects a column list or * as parameter<slt:ignore>
+
+
+statement error "force_not_null" expected to find 42, but it was not found in the table
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL 42, NULL 'test');
+
+# test using a column in FORCE_NOT_NULL that is not set as output, but that is a column of the table
+statement error "force_not_null" expected to find col_c, but it was not found in the table
+COPY test (col_b, col_a) FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_reordered.csv' (FORCE_NOT_NULL (col_c, col_b));
+
+# test using a column in FORCE_NOT_NULL that is not a column of the table
+statement error "force_not_null" expected to find col_d, but it was not found in the table
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_reordered.csv' (FORCE_NOT_NULL (col_c, col_d));
+
+# FORCE_NOT_NULL fails on integer columns with NULL values, but only if there are null values
+statement count 3
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL (col_a), HEADER 0);
+
+statement error
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_inull.csv' (FORCE_NOT_NULL (col_a), HEADER 0);
+----
+<slt:ignore>Error when converting column "col_a".<slt:ignore>

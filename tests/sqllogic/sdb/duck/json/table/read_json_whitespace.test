@@ -1,0 +1,12 @@
+show-column-names false
+
+control substitution on
+
+query rowsort
+SELECT a FROM read_json('${TEST_RESOURCES}/duckdb/data/json/json_whitespace_between_records.ndjson', format='newline_delimited')
+----
+1
+2
+
+statement error at byte 1 in line 2: unexpected character, expected a JSON value
+SELECT a FROM read_json('${TEST_RESOURCES}/duckdb/data/json/form_feed_between_records.ndjson', format='newline_delimited')

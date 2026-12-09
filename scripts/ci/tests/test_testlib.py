@@ -18,7 +18,7 @@ import generated  # noqa: E402
 from testlib import cli, proc, scheduler  # noqa: E402
 from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
                                Unit)
-from testlib.suites import duckdb, gtest, sqllogic  # noqa: E402
+from testlib.suites import drivers, duckdb, gtest, sqllogic  # noqa: E402
 from testlib.timing import Timing  # noqa: E402
 
 
@@ -330,6 +330,48 @@ def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypa
     args.override = False
     assert [u.timeout for u in sqllogic.sqllogic_units(ctx, args, [])] == [180.0, 180.0]
     assert [u.timeout for u in sqllogic.recovery_units(ctx, args, [])] == [180.0]
+
+
+def test_a_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    reads = "query I\nSELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/a.csv')\n----\n1\n"
+    for rel, text in (("sdb/a.test", reads), ("sdb/b.test", "query I\nSELECT 1\n----\n1\n"),
+                      ("recovery/c.test", reads), ("duck/d.test", reads), ("pg/e.test", reads)):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(text)
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=True)
+    units = [*sqllogic.sqllogic_units(ctx, args, []), *sqllogic.recovery_units(ctx, args, []),
+             *sqllogic.duck_units(ctx, args, []), *sqllogic.postgres_units(ctx, args, [])]
+    assert {u.id: "svc:resources" in u.fixtures for u in units} == {
+        "sqllogic:pg-wire-simple:sdb/a.test": True, "sqllogic:pg-wire-simple:sdb/b.test": False,
+        "recovery:recovery/c.test": True, "duck:duckdb:duck/d.test": True, "postgres:pg-wire-simple:pg/e.test": True}
+    calls = []
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **kwargs: calls.append(cmd))
+    sqllogic.fixture_factories(ctx, args)["svc:resources"](SimpleNamespace(out_dir=tmp_path)).start(ctx)
+    repo = sqllogic.services.REPO
+    assert calls == [["git", "-C", str(repo), "submodule", "update", "--init", "--checkout", "--depth=1",
+                      "tests/resources"],
+                     ["git", "-C", str(repo / "tests" / "resources"), "checkout-index", "--all", "--force",
+                      "--quiet"]]
+
+
+def test_a_python_driver_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "drivers" / "python"
+    base.mkdir(parents=True)
+    (base / "test_reads.py").write_text("from shell_harness import TEST_RESOURCES\n")
+    (base / "test_plain.py").write_text("def test_x():\n    pass\n")
+    monkeypatch.setattr(drivers, "_python_files", lambda ctx: ["test_reads", "test_plain"])
+    monkeypatch.setattr(drivers, "LANGS", ("python",))
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0))
+    units = drivers.driver_units(ctx, SimpleNamespace(), [])
+    assert {u.id: u.fixtures for u in units if u.id.startswith("drivers:")} == {
+        "drivers:python:test_reads": ("driver-servers", "svc:resources"),
+        "drivers:python:test_plain": ("driver-servers",)}
 
 
 def test_extension_test_ids_do_not_depend_on_the_checkout():

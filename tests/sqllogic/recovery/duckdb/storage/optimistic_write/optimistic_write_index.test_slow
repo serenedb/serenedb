@@ -1,0 +1,55 @@
+show-column-names false
+
+control substitution on
+
+# description: Test optimistic writes and index creation
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+statement ok
+CREATE INDEX i_index ON test(a)
+
+query
+SELECT * FROM test WHERE a=242773
+----
+242773
+
+statement ok
+COMMIT
+
+query
+SELECT * FROM test WHERE a=242773
+----
+242773
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test WHERE a=242773
+----
+242773
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000

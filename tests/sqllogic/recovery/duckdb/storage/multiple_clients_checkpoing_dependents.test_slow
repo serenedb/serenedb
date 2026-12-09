@@ -1,0 +1,74 @@
+show-column-names false
+
+control substitution on
+
+# description: Try to checkpoint within a transaction that depends on another transactions' changes
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (i INTEGER);
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000);
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+UPDATE test SET i=i+1;
+
+connection con1
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+1	1000000	1000000
+
+connection con2
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+1	1000000	1000000
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+1	1000000	1000000
+
+connection con2
+statement ok
+ROLLBACK
+
+connection con2
+statement ok
+CHECKPOINT
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+1	1000000	1000000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+1	1000000	1000000

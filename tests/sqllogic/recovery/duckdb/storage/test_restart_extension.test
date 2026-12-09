@@ -1,0 +1,43 @@
+show-column-names false
+
+control substitution on
+
+# description: Test whether or not extensions are reloaded on restart
+
+# this is a test of the test suite
+# we require an extension to be loaded, then verify that the extension is correctly loaded on restart
+
+# we can load a parquet file
+query rowsort parquet_scan_result
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet')
+----
+
+# now load a DB from disk
+# we can still load the parquet file
+query rowsort parquet_scan_result
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet')
+----
+
+# store it in the db
+statement ok
+CREATE TABLE t1 AS SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet')
+
+# now restart the DB
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# we can still load the parquet file
+query rowsort parquet_scan_result
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet')
+----
+
+# the file also exists in the database now
+query rowsort parquet_scan_result
+SELECT * FROM t1
+----

@@ -1,0 +1,94 @@
+show-column-names false
+
+# description: Simplify NULL in root OR predicates
+
+statement ok
+CREATE TABLE t(x INTEGER NOT NULL);
+
+statement ok
+INSERT INTO t SELECT range FROM range(0, 100);
+
+# NULL and FALSE both reject a row at a predicate root
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM t WHERE x = 5 OR NULL;
+----
+physical_plan	<!REGEX>:.*NULL.*
+
+query
+SELECT count(*) FROM t WHERE x = 5 OR NULL;
+----
+1
+
+# typed NULL should behave identically
+query
+EXPLAIN SELECT count(*) FROM t WHERE x = 5 OR NULL::BOOLEAN;
+----
+physical_plan	<!REGEX>:.*NULL.*
+
+query
+SELECT count(*) FROM t WHERE x = 5 OR NULL::BOOLEAN;
+----
+1
+
+# remove every NULL from an n-ary OR
+query
+EXPLAIN SELECT count(*) FROM t WHERE x = 5 OR NULL OR NULL::BOOLEAN;
+----
+physical_plan	<!REGEX>:.*NULL.*
+
+query
+SELECT count(*) FROM t WHERE x = 5 OR NULL OR NULL::BOOLEAN;
+----
+1
+
+# an OR of only NULL branches is an empty filter
+query
+EXPLAIN SELECT count(*) FROM t WHERE NULL OR NULL::BOOLEAN;
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM t WHERE NULL OR NULL::BOOLEAN;
+----
+0
+
+# AND NULL already folds to an empty filter
+query
+EXPLAIN SELECT count(*) FROM t WHERE x = 5 AND NULL;
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM t WHERE x = 5 AND NULL;
+----
+0
+
+# preserve volatile expression evaluations
+statement ok
+CREATE SEQUENCE s;
+
+statement ok
+CREATE TABLE volatile_t(a BOOLEAN);
+
+statement ok
+INSERT INTO volatile_t VALUES (false), (true);
+
+# a root join predicate has the same TRUE-only semantics
+query
+EXPLAIN SELECT count(*)
+FROM (VALUES (1), (2)) l(x)
+JOIN (VALUES (2), (3)) r(y)
+  ON l.x = r.y OR NULL;
+----
+physical_plan	<REGEX>:.*Conditions: x = y.*
+
+query
+SELECT count(*)
+FROM (VALUES (1), (2)) l(x)
+JOIN (VALUES (2), (3)) r(y)
+  ON l.x = r.y OR NULL;
+----
+1

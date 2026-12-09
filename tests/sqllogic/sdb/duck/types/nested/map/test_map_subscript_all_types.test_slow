@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Test cardinality function for maps
+
+# Note: this is **incredibly** slow on debug
+
+query rowsort all_types
+SELECT columns(*)
+FROM test_all_types()
+WHERE bool IS NOT NULL;
+----
+
+query rowsort all_types
+SELECT map([columns(*)], [columns(*)])[columns(*)]
+FROM test_all_types()
+WHERE bool IS NOT NULL;
+----

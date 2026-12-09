@@ -1,0 +1,53 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that DETACH does not lose index entries buffered during WAL replay
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.t(a INT, b INT);
+
+statement ok
+CREATE INDEX idx ON db.t(a);
+
+statement ok
+INSERT INTO db.t SELECT i, i FROM range(100) t(i);
+
+statement ok
+CHECKPOINT db;
+
+# insert a row that stays in the WAL because checkpoint_on_shutdown is false
+statement ok
+INSERT INTO db.t VALUES (1000, 1000);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET index_scan_max_count = 999999999;
+
+statement ok
+SET index_scan_percentage = 1.0;
+
+query
+SELECT * FROM db.t WHERE a = 1000;
+----
+1000	1000

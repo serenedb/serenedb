@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: Assert fsst compression ratio is within reasonable margins
+
+# load the DB from disk
+# First test: detailed compression ratio
+# Uncompressed size per value: 10 chars + 4 bytes for dict offset = 14
+# Compressed size per values: 2 bytes for 2 symbols (BEEPBOOP) and (-{num}) + 0.25 byte = 2.25 bytes per value
+# Ignoring overhead for symbol table and bitwidth storage, we would expect a ratio of maximally 14/2.25 = 6.22
+
+statement ok
+CREATE TABLE test_compressed AS SELECT concat('BEEPBOOP-', (i%3)::VARCHAR) AS i FROM range_st(0, 1250000) tbl(i);
+
+statement ok
+checkpoint
+
+statement ok
+CREATE TABLE test_uncompressed AS SELECT concat('BEEPBOOP-', (i%3)::VARCHAR) AS i FROM range_st(0, 1250000) tbl(i);
+
+statement ok
+checkpoint
+
+statement ok
+set variable min_ratio = 35.0;
+set variable max_ratio = 100;
+
+statement ok
+CALL dbgen(sf=0.1)
+
+statement ok
+CREATE TABLE l_comment_uncompressed AS SELECT l_orderkey % 27 as k, l_comment FROM lineitem;
+
+statement ok
+checkpoint
+
+statement ok
+CREATE TABLE l_comment_compressed AS SELECT l_orderkey % 27 as k, l_comment FROM lineitem;
+
+statement ok
+checkpoint
+
+statement ok
+set variable min_ratio = 1.5;
+set variable max_ratio = 4;
+
+query
+SELECT COUNT(DISTINCT l_comment) FROM l_comment_compressed WHERE k = 13
+----
+22060
+
+query
+SELECT COUNT(*) FROM l_comment_compressed WHERE contains(l_comment, 'fox')
+----
+27894

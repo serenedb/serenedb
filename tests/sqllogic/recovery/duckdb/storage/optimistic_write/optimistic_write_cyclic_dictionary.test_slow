@@ -1,0 +1,77 @@
+show-column-names false
+
+control substitution on
+
+# description: Test optimistic write with a cyclic scan
+
+statement ok
+CREATE TABLE test (c VARCHAR);
+
+statement ok
+BEGIN TRANSACTION
+
+# 250k
+statement ok
+INSERT INTO test SELECT case i%4 when 0 then 'a' when 1 then 'bb' when 2 then 'ccc' else NULL end c FROM range(250000) t(i)
+
+# 500k
+statement ok
+INSERT INTO test SELECT * FROM test;
+
+# 1m
+statement ok
+INSERT INTO test SELECT * FROM test;
+
+# 2m
+statement ok
+INSERT INTO test SELECT * FROM test;
+
+statement ok
+COMMIT
+
+query
+SELECT MIN(c), MAX(c), SUM(LENGTH(c)), COUNT(c), COUNT(*) FROM test
+----
+a	ccc	3000000	1500000	2000000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT MIN(c), MAX(c), SUM(LENGTH(c)), COUNT(c), COUNT(*) FROM test
+----
+a	ccc	3000000	1500000	2000000
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT * FROM test;
+
+statement ok
+ROLLBACK
+
+query
+SELECT MIN(c), MAX(c), SUM(LENGTH(c)), COUNT(c), COUNT(*) FROM test
+----
+a	ccc	3000000	1500000	2000000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT MIN(c), MAX(c), SUM(LENGTH(c)), COUNT(c), COUNT(*) FROM test
+----
+a	ccc	3000000	1500000	2000000

@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Projection pushdown keeps barriers after retained sibling filters
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'}
+
+statement ok
+CREATE TABLE guard_rows(b VARCHAR, c VARCHAR, d INTEGER)
+
+statement ok
+INSERT INTO guard_rows VALUES ('hidden', '-1', 0), ('shown', '1', 0), ('shown', '1', 0), ('hidden', NULL, 0)
+
+# A volatile projected value cannot be duplicated below the projection.
+statement ok
+CREATE SEQUENCE guard_sequence
+
+# Ordinary filters and barriers without retained siblings can still reach scans.
+statement ok
+CREATE TABLE pushdown_rows AS SELECT i FROM range(10) t(i)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM (SELECT i AS k FROM pushdown_rows) WHERE k=4
+----
+physical_plan	<REGEX>:[\s\S]*SEQ_SCAN[\s\S]*Column Filter: i = 4[\s\S]*
+
+query
+EXPLAIN SELECT * FROM (SELECT i AS k FROM pushdown_rows) WHERE __internal_barrier(k=4)
+----
+physical_plan	<REGEX>:[\s\S]*SEQ_SCAN[\s\S]*__internal_barrier[\s\S]*
+
+query
+SELECT * FROM (SELECT i AS k FROM pushdown_rows) WHERE __internal_barrier(k=4)
+----
+4

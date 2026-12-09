@@ -1,0 +1,5 @@
+show-column-names false
+
+# attaching the same database with a different alias throws an exception
+statement error already attached
+CREATE DATABASE IF NOT EXISTS db2;

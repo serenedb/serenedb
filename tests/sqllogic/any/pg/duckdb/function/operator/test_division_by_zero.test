@@ -1,0 +1,38 @@
+# description: Test division by zero across numeric types
+
+statement ok
+CREATE TABLE numbers(i INTEGER);
+
+statement ok
+INSERT INTO numbers VALUES (7), (0), (NULL), (2);
+
+foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT
+
+endloop
+
+foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT DECIMAL(4,1) DECIMAL(9,2) DECIMAL(18,3) DECIMAL(38,4)
+
+endloop
+
+foreach type FLOAT DOUBLE
+
+endloop
+
+# intervals
+statement error
+SELECT INTERVAL '1 day' / 0
+----
+db error: ERROR: division by zero
+
+
+statement error
+SELECT INTERVAL '1 day' / i FROM numbers
+----
+db error: ERROR: division by zero
+
+
+query
+SELECT INTERVAL '1 day' / 2
+----
+?column?
+12:00:00

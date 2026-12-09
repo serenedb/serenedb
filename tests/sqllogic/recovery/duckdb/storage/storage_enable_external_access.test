@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: enable_external_access with persistent databases
+
+# load the DB from disk
+statement ok
+SET enable_external_access=false
+
+# verify that we can still modify the currently attached database if enable_external_access is disabled
+statement ok
+CREATE TABLE test (a INTEGER PRIMARY KEY, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22);
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+13	22
+
+statement ok
+CHECKPOINT

@@ -1,0 +1,34 @@
+show-column-names false
+
+control substitution on
+
+# description: Positional scans cannot receive resume callbacks, async scan I/O must fall back to synchronous execution
+
+statement ok
+CREATE TABLE t1 AS SELECT range AS i FROM range(100000);
+
+statement ok
+CREATE TABLE t2 AS SELECT range * 2 AS j FROM range(100000);
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET debug_physical_table_scan_execution_strategy=DEFAULT
+
+statement ok
+SET storage_block_prefetch='debug_force_always'
+
+query
+SELECT sum(i + j) FROM (SELECT * FROM t1 POSITIONAL JOIN t2)
+----
+14999850000

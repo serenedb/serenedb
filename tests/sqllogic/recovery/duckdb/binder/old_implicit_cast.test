@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Test old_implicit_cast setting
+
+statement ok
+CREATE TABLE integers AS SELECT 42 AS i, '5' AS v;
+
+statement error an explicit cast is required
+SELECT i >= v FROM integers
+
+statement error No function matches
+SELECT i[1] FROM integers
+
+statement error Cannot deduce template type
+SELECT [i, v] FROM integers
+
+statement ok
+SET old_implicit_casting=true
+
+query
+SELECT i[1] FROM integers
+----
+4
+
+query
+SELECT i >= v FROM integers
+----
+t
+
+query
+SELECT [i, v] FROM integers
+----
+{42,5}

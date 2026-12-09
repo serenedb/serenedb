@@ -1,0 +1,168 @@
+show-column-names false
+
+control substitution on
+
+# description: Deferred constraint check mode survives checkpoints and WAL replay
+
+statement ok
+CREATE TABLE checkpointed(i INTEGER PRIMARY KEY DEFERRED);
+
+statement ok
+CREATE TABLE altered(i INTEGER);
+
+statement ok
+CHECKPOINT;
+
+# replayed from the WAL: ALTER TABLE ADD CONSTRAINT and CREATE TABLE
+statement ok
+ALTER TABLE altered ADD UNIQUE(i) DEFERRED;
+
+statement ok
+CREATE TABLE created(i INTEGER, j VARCHAR, PRIMARY KEY(i, j) DEFERRED);
+
+statement ok
+INSERT INTO checkpointed VALUES (1);
+
+statement ok
+INSERT INTO altered VALUES (1);
+
+statement ok
+INSERT INTO created VALUES (1, 'a');
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+DELETE FROM altered WHERE i = 1;
+
+statement ok
+INSERT INTO altered VALUES (1);
+
+statement ok
+COMMIT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT constraint_text FROM sdb_constraints()
+WHERE table_name IN ('checkpointed', 'altered', 'created') AND constraint_type <> 'NOT NULL';
+----
+PRIMARY KEY(i) DEFERRED
+PRIMARY KEY(i, j) DEFERRED
+UNIQUE(i) DEFERRED
+
+# the constraints are still deferred: duplicates are visible until the commit fails
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO checkpointed VALUES (1);
+
+query
+SELECT count(*) FROM checkpointed WHERE i = 1;
+----
+2
+
+statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+COMMIT;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO altered VALUES (1);
+
+query
+SELECT count(*) FROM altered WHERE i = 1;
+----
+2
+
+statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+COMMIT;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO created VALUES (1, 'a');
+
+query
+SELECT count(*) FROM created;
+----
+2
+
+statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+COMMIT;
+
+query
+SELECT count(*) FROM altered;
+----
+1
+
+# the indexes are now read from a checkpoint instead of the WAL
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO checkpointed VALUES (1);
+
+query
+SELECT count(*) FROM checkpointed WHERE i = 1;
+----
+2
+
+statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+COMMIT;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO altered VALUES (1);
+
+query
+SELECT count(*) FROM altered WHERE i = 1;
+----
+2
+
+statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+COMMIT;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO created VALUES (1, 'a');
+
+query
+SELECT count(*) FROM created;
+----
+2
+
+statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+COMMIT;
+
+query
+SELECT count(*) FROM altered;
+----
+1

@@ -1,0 +1,49 @@
+show-column-names false
+
+control substitution on
+
+# description: Test loading of unaligned row groups
+
+# load the DB from disk
+# create a table with a check constraint
+statement ok
+CREATE TABLE test(a VARCHAR);
+
+loop i 0 2
+
+statement ok
+INSERT INTO test SELECT concat('helloworldxxx', i) from range(150000) tbl(i);
+
+statement ok
+INSERT INTO test SELECT concat('helloworldxxx', i) from range(16534) tbl(i);
+
+statement ok
+INSERT INTO test SELECT concat('helloworldxxx', i) from range(999) tbl(i);
+
+statement ok
+INSERT INTO test SELECT concat('helloworldxxx', i) from range(31) tbl(i);
+
+statement ok
+INSERT INTO test SELECT concat('helloworldxxx', i) from range(34569) tbl(i);
+
+endloop
+
+query
+SELECT MIN(a), MAX(a), COUNT(*), AVG(REPLACE(a, 'helloworldxxx', '')::INT) FROM test
+----
+helloworldxxx0	helloworldxxx99999	404266	59290.62979820217
+
+# reload the database
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT MIN(a), MAX(a), COUNT(*), AVG(REPLACE(a, 'helloworldxxx', '')::INT) FROM test
+----
+helloworldxxx0	helloworldxxx99999	404266	59290.62979820217

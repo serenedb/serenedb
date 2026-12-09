@@ -1,0 +1,28 @@
+show-column-names false
+
+control substitution on
+
+# description: A buffer loaded in parallel pieces while sniffing holds the bytes of the file
+
+statement ok
+COPY (SELECT i, md5(i::VARCHAR) AS h FROM range(100000) t(i)) TO '${__TEST_DIR__}/parallel_load.csv' (HEADER true);
+
+query
+SELECT count(*) FROM (SELECT i, h FROM read_csv('${__TEST_DIR__}/parallel_load.csv') EXCEPT SELECT i, md5(i::VARCHAR) FROM range(100000) t(i));
+----
+0
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/parallel_load.csv');
+----
+100000
+
+query
+SELECT count(*) FROM (SELECT i, h FROM read_csv('${__TEST_DIR__}/parallel_load.csv', auto_detect = false, header = true, columns = {'i': 'BIGINT', 'h': 'VARCHAR'}) EXCEPT SELECT i, md5(i::VARCHAR) FROM range(100000) t(i));
+----
+0
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/parallel_load.csv', auto_detect = false, header = true, columns = {'i': 'BIGINT', 'h': 'VARCHAR'});
+----
+100000

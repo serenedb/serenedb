@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Test content_mode parameter for section extraction (Issue #8)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# Test smart mode truncation at max length keeps multi-byte characters whole
+query
+SELECT strlen(section.content), section.content = 'a' || repeat('€', 666)
+FROM (SELECT UNNEST(md_extract_sections(E'# Main\na' || repeat('€', 1000), 1, 6, 'smart')) as section);
+----
+1999	t
+
+query
+SELECT section.section_id, section.content = E'Intro text\n\n... (see #sub)\n'
+FROM (SELECT UNNEST(md_extract_sections(E'# Main\nIntro text\n## Sub\n' || repeat('x', 2100), 1, 6, 'smart')) as section)
+WHERE section.section_id = 'main';
+----
+main	t
+
+query rowsort
+SELECT section.section_id, section.content = CASE section.section_id WHEN 'main' THEN E'Main content\r## Sub\rSub content\r' ELSE E'Sub content\r' END, section.start_line, section.end_line
+FROM (SELECT UNNEST(md_extract_sections(E'# Main\rMain content\r## Sub\rSub content\r', 1, 6, 'full')) as section);
+----
+main	t	1	4
+sub	t	3	4
+
+# Test invalid content_mode is an error
+statement error content_mode must be
+SELECT count(*)
+FROM (SELECT UNNEST(md_extract_sections(E'# H1\n## H2', 1, 6, 'invalid_mode')) as section);

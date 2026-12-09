@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet map value extracts use value-field statistics for row-group pruning
+
+statement ok
+COPY (SELECT MAP {'k': i} AS m FROM range(6144) t(i))
+TO '${__TEST_DIR__}/map_extract_row_group_pruning.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
+
+# Map value extraction should reach the value leaf Bloom filter when the map is projected.
+statement ok
+COPY (
+	SELECT MAP {'k': ((i % 100) * 2)::INTEGER} AS m, i AS payload
+	FROM range(20480) t(i)
+) TO '${__TEST_DIR__}/map_extract_bloom_pruning.parquet' (
+	FORMAT PARQUET,
+	ROW_GROUP_SIZE 2048,
+	DICTIONARY_SIZE_LIMIT 1000,
+	WRITE_BLOOM_FILTER TRUE
+)
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/map_extract_bloom_pruning.parquet')
+WHERE m['k'] = 101
+----
+0

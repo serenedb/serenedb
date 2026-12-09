@@ -1,0 +1,44 @@
+show-column-names false
+
+control substitution on
+
+# description: Test concurrent optimistic appends to persistent while checkpointing
+
+foreach sleep_time 0 25 50 75 100
+
+statement ok
+CREATE DATABASE concurrent_checkpoint_wal;
+
+statement ok
+CREATE TABLE concurrent_checkpoint_wal.integers(i INTEGER)
+
+concurrentloop threadid 0 10
+
+loop x 0 10
+
+onlyif threadid<>5
+statement ok
+INSERT INTO concurrent_checkpoint_wal.integers SELECT * FROM range(${threadid} * 200_000, (${threadid} + 1) * 200_000);
+
+endloop
+
+onlyif threadid=5
+statement ok
+CHECKPOINT concurrent_checkpoint_wal
+
+endloop
+
+query
+SELECT COUNT(*), SUM(i) FROM concurrent_checkpoint_wal.integers
+----
+18000000	17799991000000
+
+query
+SELECT COUNT(*), SUM(i) FROM concurrent_checkpoint_wal.integers
+----
+18000000	17799991000000
+
+statement ok
+DROP DATABASE concurrent_checkpoint_wal;
+
+endloop

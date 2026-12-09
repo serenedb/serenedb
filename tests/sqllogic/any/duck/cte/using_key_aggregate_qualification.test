@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Recursive payload aggregates honor the complete function qualification
+
+query
+WITH RECURSIVE r(k,v) USING KEY(k,system.main.max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,v+1 FROM r WHERE k<3) SELECT * FROM r ORDER BY k;
+----
+1	10
+2	11
+3	12
+
+query
+WITH RECURSIVE r(k,v) USING KEY(k,max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,v+1 FROM r WHERE k<3) SELECT * FROM r ORDER BY k;
+----
+1	10
+2	11
+3	12
+
+statement error can't be used
+WITH RECURSIVE r(k,v) USING KEY(k,system.not_a_schema.max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,v+1 FROM r WHERE k<3) SELECT * FROM r;
+
+statement error can't be used
+WITH RECURSIVE r(k,v) USING KEY(k,system.not_a_schema.also_missing.max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,v+1 FROM r WHERE k<3) SELECT * FROM r;
+
+statement ok
+CREATE SCHEMA "payload calls";
+
+statement ok
+CREATE MACRO "payload calls".max(x) AS min(x);
+
+statement error can't be used
+WITH RECURSIVE r(k,v) USING KEY(k,"payload calls".max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,v+1 FROM r WHERE k<3) SELECT * FROM r;
+
+query
+WITH RECURSIVE r(k,v) USING KEY(k,system.max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,v FROM r WHERE k<2) SELECT * FROM r ORDER BY k;
+----
+1	10
+2	10

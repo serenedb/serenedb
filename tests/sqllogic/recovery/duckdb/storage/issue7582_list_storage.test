@@ -1,0 +1,29 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #7582: EXC_BAD_ACCESS during insert
+
+statement ok
+CREATE TABLE tbl (n TEXT[]);
+
+statement ok
+INSERT INTO tbl (n) SELECT CASE WHEN i < 100 THEN ['a', 'b'] ELSE [] END l FROM range(1026) t(i);
+
+statement ok
+INSERT INTO tbl (n) SELECT CASE WHEN i < 100 THEN ['a', 'b'] ELSE [] END l FROM range(1026) t(i);
+
+statement ok
+INSERT INTO tbl (n) SELECT CASE WHEN i < 100 THEN ['a', 'b'] ELSE [] END l FROM range(1026) t(i);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+FROM tbl;

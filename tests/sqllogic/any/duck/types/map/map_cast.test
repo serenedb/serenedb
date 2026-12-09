@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test map cast
+
+query
+SELECT MAP(['a', 'b', 'c'], [1, 2, NULL])::MAP(VARCHAR, VARCHAR)
+----
+{"(a,1)","(b,2)","(c,)"}
+
+query
+SELECT MAP(['a', 'b', 'c'], [1, 2, NULL])::MAP(VARCHAR, BIGINT)
+----
+{"(a,1)","(b,2)","(c,)"}
+
+query
+SELECT MAP([1, 2, 3], [1, 2, NULL])::MAP(VARCHAR, BIGINT)
+----
+{"(1,1)","(2,2)","(3,)"}
+
+query
+SELECT MAP([[1, 2, 3], [0], [123]], [1.0, 2.1, 4.9])::MAP(VARCHAR[], TINYINT)
+----
+{"(\\"{1,2,3}\\",1)","({0},2)","({123},5)"}
+
+statement error Cannot deduce template type
+SELECT MAP([1, 2, 'hi'::VARCHAR], [1.0, 2.1, 4.9])::MAP(VARCHAR, TINYINT)
+
+query
+SELECT MAP([1, 2, 3], ['A', 'B', 'C'])::MAP(TINYINT, VARCHAR)
+----
+{"(1,A)","(2,B)","(3,C)"}
+
+statement error
+SELECT MAP(['1', '01'], [10, 20])::MAP(INTEGER, INTEGER)
+----
+<slt:ignore>Map keys must be unique.<slt:ignore>
+
+
+query
+SELECT TRY_CAST(MAP(['1', '01'], [10, 20]) AS MAP(INTEGER, INTEGER))
+----
+NULL
+
+query
+SELECT TRY_CAST(MAP(['a'], ['x']) AS MAP(VARCHAR, INTEGER))
+----
+{"(a,)"}
+
+query
+SELECT TRY_CAST([MAP{'a':1}, MAP{'3':3}, MAP{'b':2}] AS MAP(INT,INT)[])
+----
+{NULL,{"(3,3)"},NULL}

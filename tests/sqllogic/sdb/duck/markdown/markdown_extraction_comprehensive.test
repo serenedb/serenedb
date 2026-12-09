@@ -1,0 +1,44 @@
+show-column-names false
+
+# description: Clean comprehensive test suite for markdown extraction functions
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+#===================================================================
+# Test 1: Basic Function Existence and Signatures
+#===================================================================
+
+# Test all extraction functions exist
+statement ok
+SELECT md_extract_code_blocks('');
+
+statement ok
+SELECT md_extract_links('');
+
+statement ok
+SELECT md_extract_images('');
+
+statement ok
+SELECT md_extract_table_rows('');
+
+statement ok
+SELECT md_extract_tables_json('');
+
+# Test complex hierarchy
+query
+SELECT md_section_breadcrumb(E'# Root\n\n## Branch A\n\n### Leaf A1\n\n## Branch B\n\n### Leaf B1', 'leaf-a1');
+----
+Root > Branch A > Leaf A1
+
+query
+SELECT function_name, description FROM sdb_functions() WHERE function_name IN ('md_section_breadcrumb', 'md_valid') ORDER BY function_name;
+----
+md_section_breadcrumb	The titles from the top-level section down to the section with this id in the Markdown document, joined by ' > '.
+md_valid	False for an empty string and true for any other: every text is a valid CommonMark document.
+
+query
+SELECT md_section_breadcrumb(E'# Guide\n## Install', 'install');
+----
+Guide > Install

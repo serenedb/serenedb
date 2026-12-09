@@ -1,0 +1,72 @@
+show-column-names false
+
+# description: Extraction, stats and metadata results over columns with NULL rows and many rows
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+CREATE TABLE docs AS SELECT * FROM (VALUES
+	(1, E'# Title\n[a](http://a "T") ![i](x.png)\n```sql\nSELECT 1;\n```\n[[Page#Head|alias]] #tag\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |'),
+	(2, NULL),
+	(3, ''),
+	(4, E'---\ntitle: Doc\nauthor: Me\n---\n## Sub\ntext')
+) t(id, md);
+
+query
+SELECT id, replace(md_extract_code_blocks(md)::VARCHAR, chr(10), ' '), md_extract_links(md), md_extract_images(md),
+       md_extract_wikilinks(md), md_extract_tags(md), md_extract_tables_json(md)
+FROM docs ORDER BY id
+----
+1	[{'language': sql, 'code': 'SELECT 1; ', 'line_number': 3, 'info_string': sql}]	{"(a,http://a,T,f,2)"}	{"(i,x.png,,2)"}	{"(Page,alias,#Head,f,6)"}	{"(tag,6)"}	{"(0,8,2,1,\\"{h1,h2}\\",\\"{{c1,c2}}\\")"}
+2	[]	{}	{}	{}	{}	{}
+3	[]	{}	{}	{}	{}	{}
+4	[]	{}	{}	{}	{}	{}
+
+query
+SELECT id, md_extract_table_rows(md) FROM docs ORDER BY id
+----
+1	{"(0,header,0,0,h1,8,2,1)","(0,header,0,1,h2,8,2,1)","(0,data,1,0,c1,8,2,1)","(0,data,1,1,c2,8,2,1)"}
+2	{}
+3	{}
+4	{}
+
+query
+SELECT id, md_stats(md), md_extract_metadata(md) FROM docs ORDER BY id
+----
+1	(22,118,10,1,1,2,0.11)	{}
+2	NULL	{}
+3	(0,0,0,0,0,0,0)	{}
+4	(3,11,2,1,0,0,0.015)	{"(author,Me)","(title,Doc)"}
+
+query
+SELECT id, replace(md_extract_frontmatter(md), chr(10), ' ') FROM docs ORDER BY id
+----
+1	NULL
+2	NULL
+3	NULL
+4	title: Doc author: Me
+
+query
+SELECT replace(md_extract_sections(md, 1, 6, 'full')::VARCHAR, chr(10), ' ') FROM docs WHERE id = 4
+----
+[{'section_id': sub, 'section_path': sub, 'level': 2, 'title': Sub, 'content': 'text ', 'parent_id': NULL, 'start_line': 1, 'end_line': 2}]
+
+query
+SELECT md_extract_sections(md, NULL::INTEGER, 6) FROM docs WHERE id = 4
+----
+NULL
+
+query
+SELECT sum(len(md_extract_code_blocks(d))), sum(len(md_extract_links(d)))
+FROM (SELECT E'[x](http://y/' || i || E')\n```\n' || i || E'\n```' AS d FROM range(5000) t(i))
+----
+5000	5000
+
+query rowsort
+SELECT value_to_md(v) FROM (VALUES (42), (NULL), (7)) t(v)
+----
+(empty)
+42
+7

@@ -1,0 +1,55 @@
+show-column-names false
+
+# description: Test common aggregate
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+statement ok
+PRAGMA explain_output = 'OPTIMIZED_ONLY';
+
+# all of these are identical, i.e. this gets folded into a single count aggregate
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT COUNT(*), COUNT(), COUNT(i) FROM integers;
+----
+logical_opt	<!REGEX>:.*AGGREGATE.*count.*count.*
+
+query
+SELECT COUNT(*), COUNT(), COUNT(i) FROM integers;
+----
+3	3	3
+
+# again, here there is only a single count and a single sum
+query
+EXPLAIN SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM integers;
+----
+logical_opt	<!REGEX>:.*AGGREGATE.*count.*count.*
+
+query
+SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM integers;
+----
+3	3	6	3	2
+
+# however, once we add a null value COUNT(i) is no longer equal to COUNT(*)
+statement ok
+INSERT INTO integers VALUES (NULL)
+
+# now there are two counts!
+query
+EXPLAIN SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM integers;
+----
+logical_opt	<REGEX>:.*AGGREGATE.*count.*count.*
+
+query
+SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM integers;
+----
+4	4	6	3	2

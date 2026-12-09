@@ -1,0 +1,75 @@
+show-column-names false
+
+control substitution on
+
+# description: Deletes hidden from an old snapshot compress at the next checkpoint after the snapshot closes
+
+# one full row group; vector 0 stays fully alive so the row group is never vacuumed away -
+# freeing the delete-id arrays of the other vectors then requires the compression pass
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(122880) t(i);
+
+statement ok
+CHECKPOINT
+
+# reader pinning the snapshot BEFORE the deletes commit
+connection con1
+statement ok
+BEGIN
+
+connection con1
+query
+SELECT COUNT(*) FROM tbl
+----
+122880
+
+# fully delete all vectors but the first across two transactions (piecemeal - the per-vector
+# delete ids differ between the transactions, so the deletes cannot be compressed on commit)
+statement count 60416
+DELETE FROM tbl WHERE i >= 2048 AND i % 2 = 0
+
+statement count 60416
+DELETE FROM tbl WHERE i >= 2048 AND i % 2 = 1
+
+# the deletes are not yet visible to con1's snapshot: the checkpoint cannot compress them
+statement ok
+CHECKPOINT
+
+connection con1
+query
+SELECT COUNT(*) FROM tbl
+----
+122880
+
+connection con1
+statement ok
+COMMIT
+
+# NO modification of tbl happens past this point: the deletes must still compress now that
+# they are visible to all transactions. the write to a separate table makes the WAL
+# non-empty - a CHECKPOINT with an empty WAL is skipped entirely and never reaches the
+# compression pass
+statement ok
+CREATE TABLE other AS SELECT 1 AS i
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*), MAX(i) FROM tbl
+----
+2048	2047
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), MAX(i) FROM tbl
+----
+2048	2047

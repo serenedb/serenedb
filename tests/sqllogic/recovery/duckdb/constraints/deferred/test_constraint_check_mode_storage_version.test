@@ -1,0 +1,105 @@
+show-column-names false
+
+control substitution on
+
+# description: Require compatible storage for explicit constraint check mode
+
+statement ok
+CREATE TABLE t1(i INTEGER UNIQUE, j INTEGER PRIMARY KEY);
+
+statement ok
+INSERT INTO t1 VALUES (1, 2);
+
+statement error
+CREATE TABLE t2(i INTEGER UNIQUE IMMEDIATE);
+----
+<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
+
+
+statement error
+CREATE TABLE t2(i INTEGER, PRIMARY KEY(i) IMMEDIATE);
+----
+<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
+
+
+statement error
+CREATE TABLE t2(i INTEGER UNIQUE DEFERRED);
+----
+<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
+
+
+statement ok
+CREATE TABLE t2(i INTEGER, j INTEGER);
+
+statement error
+ALTER TABLE t2 ADD UNIQUE(i) IMMEDIATE;
+----
+<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
+
+
+statement error
+ALTER TABLE t2 ADD PRIMARY KEY(j) IMMEDIATE;
+----
+<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
+
+
+statement error
+ALTER TABLE t2 ADD UNIQUE(i) DEFERRED;
+----
+<slt:ignore>Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.<slt:ignore>
+
+
+# Failed ALTER statements leave the table available for ordinary constraints.
+statement ok
+ALTER TABLE t2 ADD UNIQUE(i);
+
+statement ok
+ALTER TABLE t2 ADD PRIMARY KEY(j);
+
+statement ok
+CREATE TEMP TABLE t3(i INTEGER UNIQUE IMMEDIATE, j INTEGER);
+
+statement ok
+ALTER TABLE t3 ADD PRIMARY KEY(j) IMMEDIATE;
+
+# Check the target database, even when the default database uses older storage.
+statement ok
+CREATE DATABASE mem;
+
+statement ok
+CREATE TABLE mem.t(i INTEGER UNIQUE IMMEDIATE, j INTEGER);
+
+statement ok
+ALTER TABLE mem.t ADD PRIMARY KEY(j) IMMEDIATE;
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.t(i INTEGER UNIQUE IMMEDIATE, j INTEGER);
+
+statement ok
+ALTER TABLE db.t ADD PRIMARY KEY(j) IMMEDIATE;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO t1 VALUES (3, 4);
+
+query
+SELECT count(*) FROM t1;
+----
+2
+
+query rowsort
+SELECT constraint_text FROM sdb_constraints() WHERE table_name = 't2' AND constraint_type <> 'NOT NULL';
+----
+PRIMARY KEY(j)
+UNIQUE(i)

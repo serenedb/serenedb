@@ -1,0 +1,50 @@
+show-column-names false
+
+# description: Constraint metadata reports whether a constraint is deferred
+
+statement ok
+CREATE TABLE p(a INTEGER PRIMARY KEY, b INTEGER UNIQUE IMMEDIATE, c INTEGER UNIQUE DEFERRED, d INTEGER CHECK (d > 0));
+
+statement ok
+CREATE TABLE q(i INTEGER PRIMARY KEY DEFERRED, j INTEGER);
+
+statement ok
+ALTER TABLE q ADD UNIQUE(j) DEFERRED;
+
+statement ok
+CREATE TABLE child(x INTEGER REFERENCES p(a));
+
+query rowsort
+SELECT table_name, constraint_text, constraint_check_mode FROM sdb_constraints()
+WHERE constraint_type IN ('PRIMARY KEY', 'UNIQUE');
+----
+p	PRIMARY KEY(a)	DEFAULT
+p	UNIQUE(b) IMMEDIATE	IMMEDIATE
+p	UNIQUE(c) DEFERRED	DEFERRED
+q	PRIMARY KEY(i) DEFERRED	DEFERRED
+q	UNIQUE(j) DEFERRED	DEFERRED
+
+# NOT NULL, CHECK and FOREIGN KEY constraints are never deferred
+query
+SELECT count(*) FROM sdb_constraints() WHERE constraint_check_mode <> 'DEFAULT' AND constraint_type NOT IN ('PRIMARY KEY', 'UNIQUE');
+----
+0
+
+query rowsort
+SELECT table_name, constraint_type, is_deferrable, initially_deferred FROM information_schema.table_constraints
+WHERE constraint_type IN ('PRIMARY KEY', 'UNIQUE');
+----
+p	PRIMARY KEY	NO	NO
+p	UNIQUE	NO	NO
+p	UNIQUE	YES	YES
+q	PRIMARY KEY	YES	YES
+q	UNIQUE	YES	YES
+
+query rowsort
+SELECT conname, contype, condeferrable, condeferred FROM pg_constraint WHERE contype IN ('p', 'u');
+----
+PRIMARY KEY(a)	p	f	f
+PRIMARY KEY(i) DEFERRED	p	t	t
+UNIQUE(b) IMMEDIATE	u	f	f
+UNIQUE(c) DEFERRED	u	t	t
+UNIQUE(j) DEFERRED	u	t	t

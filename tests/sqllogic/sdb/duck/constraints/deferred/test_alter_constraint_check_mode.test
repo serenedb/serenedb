@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test constraint check mode when adding constraints to existing columns
+
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER, k INTEGER);
+
+statement ok
+ALTER TABLE t ADD UNIQUE(i) DEFERRED;
+
+statement ok
+ALTER TABLE t ADD PRIMARY KEY(j) DEFERRED;
+
+statement ok
+ALTER TABLE t ADD UNIQUE(k) IMMEDIATE;
+
+query rowsort
+SELECT constraint_text FROM sdb_constraints() WHERE table_name = 't' AND constraint_type <> 'NOT NULL';
+----
+PRIMARY KEY(j) DEFERRED
+UNIQUE(i) DEFERRED
+UNIQUE(k) IMMEDIATE

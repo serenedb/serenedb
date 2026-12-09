@@ -1,0 +1,95 @@
+show-column-names false
+
+# description: TypeExpression::ToString() must correctly handle quoting of type
+
+# ---------------------------------------------------------------------------
+# 1. Column defaults with CAST
+#    Before the fix: CAST(1 AS "UTINYINT")  After: CAST(1 AS UTINYINT)
+# ---------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE t_defaults (
+    a UTINYINT  DEFAULT CAST(1 AS UTINYINT),
+    b USMALLINT DEFAULT CAST(1 AS USMALLINT),
+    c UINTEGER  DEFAULT CAST(1 AS UINTEGER),
+    d UBIGINT   DEFAULT CAST(1 AS UBIGINT),
+    e UHUGEINT  DEFAULT CAST(1 AS UHUGEINT),
+    f TINYINT   DEFAULT CAST(1 AS TINYINT),
+    g HUGEINT   DEFAULT CAST(1 AS HUGEINT),
+    h DOUBLE    DEFAULT CAST(1.0 AS DOUBLE),
+    i SMALLINT  DEFAULT CAST(1 AS SMALLINT),
+    j INTEGER   DEFAULT CAST(1 AS INTEGER)
+);
+
+# ---------------------------------------------------------------------------
+# 2. Create View
+# ---------------------------------------------------------------------------
+
+statement ok
+CREATE VIEW v_utiny  AS SELECT CAST(1 AS UTINYINT);
+
+statement ok
+CREATE VIEW v_usmall AS SELECT CAST(1 AS USMALLINT);
+
+statement ok
+CREATE VIEW v_uint   AS SELECT CAST(1 AS UINTEGER);
+
+statement ok
+CREATE VIEW v_ubig   AS SELECT CAST(1 AS UBIGINT);
+
+statement ok
+CREATE VIEW v_uhuge  AS SELECT CAST(1 AS UHUGEINT);
+
+statement ok
+CREATE VIEW v_tiny   AS SELECT CAST(1 AS TINYINT);
+
+statement ok
+CREATE VIEW v_huge   AS SELECT CAST(1 AS HUGEINT);
+
+statement ok
+CREATE VIEW v_dbl    AS SELECT CAST(1.0 AS DOUBLE);
+
+statement ok
+CREATE VIEW v_small  AS SELECT CAST(1 AS SMALLINT);
+
+statement ok
+CREATE VIEW v_int    AS SELECT CAST(1 AS INTEGER);
+
+query
+SELECT view_name, sql
+FROM sdb_views()
+WHERE view_name IN ('v_utiny','v_usmall','v_uint','v_ubig','v_uhuge',
+                    'v_tiny','v_huge','v_dbl', 'v_small','v_int')
+ORDER BY view_name;
+----
+v_dbl	CREATE VIEW v_dbl AS SELECT CAST(1.0 AS DOUBLE);
+v_huge	CREATE VIEW v_huge AS SELECT CAST(1 AS HUGEINT);
+v_int	CREATE VIEW v_int AS SELECT CAST(1 AS INTEGER);
+v_small	CREATE VIEW v_small AS SELECT CAST(1 AS SMALLINT);
+v_tiny	CREATE VIEW v_tiny AS SELECT CAST(1 AS TINYINT);
+v_ubig	CREATE VIEW v_ubig AS SELECT CAST(1 AS UBIGINT);
+v_uhuge	CREATE VIEW v_uhuge AS SELECT CAST(1 AS UHUGEINT);
+v_uint	CREATE VIEW v_uint AS SELECT CAST(1 AS UINTEGER);
+v_usmall	CREATE VIEW v_usmall AS SELECT CAST(1 AS USMALLINT);
+v_utiny	CREATE VIEW v_utiny AS SELECT CAST(1 AS UTINYINT);
+
+# ---------------------------------------------------------------------------
+# 3. Compound types — STRUCT and LIST. Before the fix these came out as e.g.
+#    "STRUCT"(x "UTINYINT", y "USMALLINT").
+# ---------------------------------------------------------------------------
+
+statement ok
+CREATE VIEW v_struct AS SELECT CAST({'x': 1, 'y': 2} AS STRUCT(x UTINYINT, y USMALLINT)) AS s;
+
+statement ok
+CREATE VIEW v_list AS SELECT CAST([1, 2] AS UTINYINT[]) AS l;
+
+query
+SELECT sql FROM sdb_views() WHERE view_name = 'v_struct';
+----
+CREATE VIEW v_struct AS SELECT CAST(struct_pack(x := 1, y := 2) AS STRUCT(x UTINYINT, y USMALLINT)) AS s;
+
+query
+SELECT sql FROM sdb_views() WHERE view_name = 'v_list';
+----
+CREATE VIEW v_list AS SELECT CAST(list_value(1, 2) AS UTINYINT[]) AS l;

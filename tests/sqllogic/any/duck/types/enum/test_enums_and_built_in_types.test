@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: ENUM types and built-in types
+
+statement error
+CREATE TYPE "integer" AS ENUM ('1', '2', '3');
+----
+<REGEX>:.*already exists.*
+
+
+# use a type that is almost a built-in type
+statement error
+SELECT 4::INTEGEE
+----
+<REGEX>:.*does not exist.*
+
+
+# cannot drop built-in types
+statement error
+DROP TYPE "INTEGER"
+----
+<REGEX>:.*Cannot drop internal catalog entry.*
+
+
+statement error
+DROP TYPE "INTEGEE"
+----
+<REGEX>:.*does not exist.*
+
+
+# cannot create built-in type
+statement error
+CREATE TYPE integer AS ENUM ('1', '2', '3');
+----
+<REGEX>:.*already exists.*

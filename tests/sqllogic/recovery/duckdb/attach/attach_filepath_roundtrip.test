@@ -1,0 +1,119 @@
+show-column-names false
+
+control substitution on
+
+# description: Test file path roundtripping and concurrency
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+# use a concurrent loop to attach many databases
+
+concurrentloop i 1 100
+
+statement maybe .*
+CREATE DATABASE concurrent;
+
+endloop
+
+query
+SELECT database_name FROM sdb_databases() WHERE database_name = 'concurrent';
+----
+concurrent
+
+statement ok
+DROP DATABASE concurrent;
+
+# roundtrip
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# multiple connections
+
+connection con2
+statement ok
+CREATE DATABASE con2_rollback_detach;
+
+connection con1
+statement ok
+START TRANSACTION;
+
+connection con2
+statement ok
+START TRANSACTION;
+
+# attach files in con1
+
+connection con1
+statement ok
+CREATE DATABASE con1;
+
+connection con1
+statement ok
+CREATE DATABASE con1_commit;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# can't attach con1.db file in con2
+connection con2
+statement error already attached by database
+CREATE DATABASE con1;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# commit con1 and roll back con2
+
+connection con1
+statement ok
+COMMIT;
+
+connection con2
+statement ok
+ROLLBACK
+
+# now we can ATTACH, as we committed the DETACH
+
+connection con2
+statement ok
+CREATE DATABASE con1;
+
+connection con1
+statement error already attached
+CREATE DATABASE con1;
+
+connection con2
+statement error already attached
+CREATE DATABASE con1_commit;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;

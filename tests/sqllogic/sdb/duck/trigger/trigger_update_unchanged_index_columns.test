@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: AFTER UPDATE transition tables see every row of an UPDATE that updates in place the rows keeping their indexed values
+
+statement ok
+CREATE TABLE p (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
+
+statement ok
+CREATE TABLE c (pu INTEGER REFERENCES p (u));
+
+statement ok
+INSERT INTO p SELECT i, i * 10, i FROM range(1, 3001) r(i);
+
+statement ok
+INSERT INTO c VALUES (10), (20);
+
+statement ok
+CREATE TABLE audit (id INTEGER, old_u INTEGER, new_u INTEGER, old_v INTEGER, new_v INTEGER);
+
+statement ok
+CREATE TRIGGER trg AFTER UPDATE ON p
+REFERENCING OLD TABLE AS o NEW TABLE AS n
+FOR EACH STATEMENT
+    INSERT INTO audit SELECT o.id, o.u, n.u, o.v, n.v FROM o JOIN n ON o.id = n.id;
+
+statement ok
+UPDATE p SET u = CASE WHEN id % 2 = 0 AND id > 2 THEN -u ELSE u END, v = v + 1;
+
+query
+SELECT count(*), count(*) FILTER (WHERE new_u = -old_u), count(*) FILTER (WHERE new_u = old_u), count(*) FILTER (WHERE new_v = old_v + 1) FROM audit;
+----
+3000	1499	1501	3000
+
+query
+SELECT * FROM p WHERE id <= 4 ORDER BY id;
+----
+1	10	2
+2	20	3
+3	30	4
+4	-40	5

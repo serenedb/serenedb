@@ -1,0 +1,209 @@
+show-column-names false
+
+# description: A shared subplan that reads one input more than once keeps each read's columns apart
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+CREATE TABLE authid AS SELECT * FROM (VALUES (1, 'v'), (2, 'k'), (3, 'd'), (4, 'i'), (5, 'm')) t(oid, rolname);
+
+statement ok
+CREATE TABLE members AS SELECT * FROM (VALUES (1, 2), (1, 5), (2, 3), (3, 4), (5, 4)) t(member, roleid);
+
+statement ok
+CREATE VIEW applicable AS SELECT a.rolname AS grantee, b.rolname AS role_name, random() AS r
+FROM members m JOIN authid a ON m.member = a.oid JOIN authid b ON m.roleid = b.oid;
+
+# the volatile column keeps both filters above the joins, and both unions keep the same join sides
+statement ok
+SET disabled_optimizers = 'build_side_probe_side';
+
+statement ok
+SET disabled_optimizers = 'build_side_probe_side,common_subplan';
+
+statement ok
+SET disabled_optimizers = 'build_side_probe_side';
+
+statement ok
+CREATE TABLE s AS SELECT range a, range % 7 b, range % 3 c FROM range(100);
+
+statement ok
+CREATE TABLE v AS SELECT range a, range % 5 b, range % 4 c FROM range(50);
+
+# both arms read the same side of the self-join: shared
+query rowsort
+SELECT sum(x.c), count(*) FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT max(x.c), count(*) FROM s x JOIN s y ON x.a = y.b
+----
+85	100
+2	100
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN
+SELECT sum(x.c), count(*) FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT max(x.c), count(*) FROM s x JOIN s y ON x.a = y.b
+----
+logical_opt	<REGEX>:(?:.*CTE_SCAN){2}.*
+
+# both arms read both sides: shared
+query rowsort
+SELECT sum(x.c), sum(y.c) FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT max(x.c), max(y.c) FROM s x JOIN s y ON x.a = y.b
+----
+85	99
+2	2
+
+query
+EXPLAIN
+SELECT sum(x.c), sum(y.c) FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT max(x.c), max(y.c) FROM s x JOIN s y ON x.a = y.b
+----
+logical_opt	<REGEX>:(?:.*CTE_SCAN){2}.*
+
+# the arms read different sides and neither reads both: not shared
+query rowsort
+SELECT sum(x.c) FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT sum(y.c) FROM s x JOIN s y ON x.a = y.b
+----
+85
+99
+
+query
+EXPLAIN
+SELECT sum(x.c) FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT sum(y.c) FROM s x JOIN s y ON x.a = y.b
+----
+logical_opt	<!REGEX>:.*CTE_SCAN.*
+
+statement ok
+RESET disabled_optimizers;
+
+# from duckdb/duckdb PR 27113: arms that read different columns of the two reads, in a different order
+query rowsort
+SELECT sum(x.c), sum(y.c) FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT sum(y.c), NULL FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT sum(y.c * 10 + x.c), sum(y.a) FROM s x JOIN s y ON x.a = y.b
+----
+85	99
+99	NULL
+1075	4950
+
+query
+EXPLAIN
+SELECT sum(x.c), sum(y.c) FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT sum(y.c), NULL FROM s x JOIN s y ON x.a = y.b
+UNION ALL
+SELECT sum(y.c * 10 + x.c), sum(y.a) FROM s x JOIN s y ON x.a = y.b
+----
+logical_opt	<REGEX>:(?:.*CTE_SCAN){2}.*
+
+# a self-join below an aggregate is shared with the aggregate
+query rowsort
+SELECT count(*) FROM s x JOIN s y ON x.a = y.a
+UNION ALL
+SELECT count(*) FROM s x JOIN s y ON x.a = y.a
+----
+100
+100
+
+query
+EXPLAIN
+SELECT count(*) FROM s x JOIN s y ON x.a = y.a
+UNION ALL
+SELECT count(*) FROM s x JOIN s y ON x.a = y.a
+----
+logical_opt	<REGEX>:(?:.*CTE_SCAN){2}.*
+
+# nested common subplans: the self-join and the join above it
+query rowsort
+SELECT count(*), sum(w.xb), sum(w.yc) FROM (SELECT DISTINCT x.b xb, y.c yc FROM v x JOIN v y ON x.a = y.b) w
+UNION ALL
+SELECT count(*), sum(w.yc), sum(z.b) FROM s z JOIN (SELECT DISTINCT x.b xb, y.c yc FROM v x JOIN v y ON x.a = y.b) w ON z.a = w.xb
+UNION ALL
+SELECT count(*), sum(w.yc), sum(z.b) FROM s z JOIN (SELECT DISTINCT x.b xb, y.c yc FROM v x JOIN v y ON x.a = y.b) w ON z.a = w.xb
+----
+20	40	30
+20	30	40
+20	30	40
+
+query
+EXPLAIN
+SELECT count(*), sum(w.xb), sum(w.yc) FROM (SELECT DISTINCT x.b xb, y.c yc FROM v x JOIN v y ON x.a = y.b) w
+UNION ALL
+SELECT count(*), sum(w.yc), sum(z.b) FROM s z JOIN (SELECT DISTINCT x.b xb, y.c yc FROM v x JOIN v y ON x.a = y.b) w ON z.a = w.xb
+UNION ALL
+SELECT count(*), sum(w.yc), sum(z.b) FROM s z JOIN (SELECT DISTINCT x.b xb, y.c yc FROM v x JOIN v y ON x.a = y.b) w ON z.a = w.xb
+----
+logical_opt	<REGEX>:(?:.*CTE){2}.*(?:.*CTE_SCAN){4}.*
+
+# from duckdb/duckdb PR 27113: a star join whose shared join reads u twice
+statement ok
+CREATE TABLE t(a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO t VALUES (0, 0), (1, 1), (2, 0);
+
+statement ok
+CREATE TABLE u(a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO u VALUES (0, 1), (1, 0);
+
+query
+SELECT count(*), sum(x11.a) FROM u x0, u x1, t x2, t x3, u x4, u x5, t x6, u x7, u x8, t x9, u x10, t x11 WHERE x1.a = x0.b AND x2.b = x0.b AND x3.b = x0.b AND x4.a = x0.b AND x5.a = x0.b AND x6.a = x0.b AND x7.b = x0.b AND x8.a = x0.b AND x9.b = x0.b AND x10.b = x0.b AND x11.a = x0.a;
+----
+9	8
+
+query
+EXPLAIN SELECT count(*), sum(x11.a) FROM u x0, u x1, t x2, t x3, u x4, u x5, t x6, u x7, u x8, t x9, u x10, t x11 WHERE x1.a = x0.b AND x2.b = x0.b AND x3.b = x0.b AND x4.a = x0.b AND x5.a = x0.b AND x6.a = x0.b AND x7.b = x0.b AND x8.a = x0.b AND x9.b = x0.b AND x10.b = x0.b AND x11.a = x0.a;
+----
+logical_opt	<REGEX>:(?:.*CTE_SCAN){2}.*
+
+statement ok
+SET approximate_join_order_threshold = 2;
+
+query
+SELECT count(*), sum(x8.a) FROM u x0, t x1, u x2, t x3, u x4, t x5, u x6, t x7, u x8 WHERE x1.b = x0.b AND x2.b = x0.a AND x3.b = x0.b AND x4.a = x0.b AND x5.b = x0.a AND x6.b = x0.b AND x7.a = x0.a AND x8.a = x0.b;
+----
+6	2
+
+query
+SELECT count(*), sum(x9.a) FROM u x0, u x1, t x2, t x3, t x4, u x5, t x6, u x7, u x8, u x9 WHERE x1.b = x0.a AND x2.a = x0.a AND x3.a = x0.b AND x4.b = x0.b AND x5.a = x0.b AND x6.b = x0.b AND x7.b = x0.a AND x8.b = x0.a AND x9.a = x0.a;
+----
+5	4
+
+statement ok
+RESET approximate_join_order_threshold;
+
+# TPC-H Q11 still shares the join its subquery repeats
+statement ok
+CALL dbgen(sf=0.01);
+
+query
+EXPLAIN SELECT ps_partkey, sum(ps_supplycost * ps_availqty) AS value
+FROM partsupp, supplier, nation
+WHERE ps_suppkey = s_suppkey AND s_nationkey = n_nationkey AND n_name = 'GERMANY'
+GROUP BY ps_partkey
+HAVING sum(ps_supplycost * ps_availqty) > (
+	SELECT sum(ps_supplycost * ps_availqty) * 0.0001000000
+	FROM partsupp, supplier, nation
+	WHERE ps_suppkey = s_suppkey AND s_nationkey = n_nationkey AND n_name = 'GERMANY')
+ORDER BY value DESC;
+----
+logical_opt	<REGEX>:.*__common_subplan_1.*CTE_SCAN.*CTE_SCAN.*

@@ -1,0 +1,57 @@
+show-column-names false
+
+# description: Test type literals with type modifiers
+
+query
+SELECT typeof(DECIMAL(4,2) '1.23'), DECIMAL(4,2) '1.23', typeof(STRUCT(a INTEGER) '{"a": 42}');
+----
+DECIMAL(4,2)	1.23	STRUCT(a INTEGER)
+
+query
+SELECT INTEGER[] '[1,2,3]';
+----
+{1,2,3}
+
+query
+SELECT typeof(TIMESTAMP WITH TIME ZONE '2023-01-01 00:00:00+00');
+----
+TIMESTAMP WITH TIME ZONE
+
+query
+SELECT typeof(TIME WITH TIME ZONE '12:00:00+00');
+----
+TIME WITH TIME ZONE
+
+query
+SELECT typeof(CHARACTER VARYING 'text');
+----
+VARCHAR
+
+query
+SELECT typeof(NATIONAL CHARACTER 'x');
+----
+VARCHAR
+
+query
+SELECT typeof(NUMERIC(10, 2) '5.5');
+----
+DECIMAL(10,2)
+
+query
+SELECT typeof(VARCHAR(5) '12345');
+----
+VARCHAR
+
+query
+SELECT typeof(TIMESTAMP(3) '2024-01-01 00:00:00');
+----
+TIMESTAMP_MS
+
+statement ok
+CREATE TABLE Produce AS
+  SELECT 'Kale' AS product, 51 AS sales, 'Q1' AS quarter, 2020 AS year;
+
+statement error Type with name Q3 does not exist
+SELECT * FROM Produce
+PIVOT(SUM(sales) FOR quarter IN ('Q1', 'Q2', Q3', $Q4'))
+ORDER BY ALL;

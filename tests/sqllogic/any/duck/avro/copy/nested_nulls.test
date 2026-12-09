@@ -1,0 +1,85 @@
+show-column-names false
+
+control substitution on
+
+# description: NULLs at every level of lists, structs and maps round-trip through COPY ... TO (FORMAT AVRO)
+
+statement ok
+CREATE TABLE src (
+	id INTEGER,
+	l INTEGER[],
+	s STRUCT(a INTEGER, b VARCHAR[]),
+	ls STRUCT(c INTEGER, d INTEGER[])[],
+	m MAP(VARCHAR, INTEGER)
+);
+
+statement ok
+INSERT INTO src VALUES
+	(0, [1, NULL, 3], {'a': NULL, 'b': [NULL, 'x']}, [{'c': NULL, 'd': [NULL]}, NULL], MAP {'k1': NULL, 'k2': 5}),
+	(1, NULL, NULL, NULL, NULL),
+	(2, [], {'a': 1, 'b': []}, [], MAP {}),
+	(3, [NULL], {'a': 2, 'b': NULL}, [NULL, {'c': 4, 'd': NULL}], MAP {'k3': 7}),
+	(4, [NULL, NULL], NULL, [{'c': NULL, 'd': []}], NULL);
+
+statement ok
+COPY src TO '${__TEST_DIR__}/nested_nulls.avro' (FORMAT AVRO);
+
+query
+SELECT count(*) FROM read_avro('${__TEST_DIR__}/nested_nulls.avro');
+----
+5
+
+query
+SELECT count(*) FROM (SELECT * FROM src EXCEPT SELECT * FROM read_avro('${__TEST_DIR__}/nested_nulls.avro'));
+----
+0
+
+query
+SELECT id, l IS NULL, len(l), l[1], s.b[2], ls[2] IS NULL, cardinality(m)
+FROM read_avro('${__TEST_DIR__}/nested_nulls.avro') ORDER BY id;
+----
+0	f	3	1	x	t	2
+1	t	NULL	NULL	NULL	t	NULL
+2	f	0	NULL	NULL	t	0
+3	f	1	NULL	NULL	f	1
+4	f	2	NULL	NULL	t	NULL
+
+# The same rows spread over many chunks, with every chunk holding NULLs at another level.
+statement ok
+CREATE TABLE many AS SELECT id + 5 * i AS id, l, s, ls, m FROM src, range(2000) t(i);
+
+statement ok
+COPY many TO '${__TEST_DIR__}/nested_nulls_many.avro' (FORMAT AVRO);
+
+query
+SELECT count(*) FROM (SELECT * FROM many EXCEPT SELECT * FROM read_avro('${__TEST_DIR__}/nested_nulls_many.avro'));
+----
+0
+
+query
+SELECT count(*) FROM read_avro('${__TEST_DIR__}/nested_nulls_many.avro');
+----
+10000
+
+# NULL structs over non-NULL fields, constant nested lists and lists of structs of lists, over several chunks.
+statement ok
+CREATE TABLE shapes AS SELECT
+	i AS id,
+	CASE WHEN i % 3 = 0 THEN NULL ELSE {'a': i, 'b': [repeat('y', i % 40)]} END AS s,
+	[[1, 2], [3]] AS c,
+	[{'c': i, 'd': [i, NULL]}, {'c': NULL, 'd': []}] AS ls,
+	CASE WHEN i % 5 = 0 THEN NULL ELSE MAP {'k': [i]} END AS m
+FROM range(5000) t(i);
+
+statement ok
+COPY shapes TO '${__TEST_DIR__}/nested_shapes.avro' (FORMAT AVRO);
+
+query
+SELECT count(*) FROM (SELECT * FROM shapes EXCEPT SELECT * FROM read_avro('${__TEST_DIR__}/nested_shapes.avro'));
+----
+0
+
+query
+SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/nested_shapes.avro') EXCEPT SELECT * FROM shapes);
+----
+0

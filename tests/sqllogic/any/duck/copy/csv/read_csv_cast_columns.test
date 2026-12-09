@@ -1,0 +1,37 @@
+show-column-names false
+
+control substitution on
+
+# description: string columns decoded through a cast from their field text keep their values after the scan returns, across chunks and where a join holds a chunk
+
+statement ok
+CREATE TABLE src AS SELECT i AS id, ('{"value": "number ' || i || ' of the json column"}')::JSON AS v, ['a', 'b'] AS a FROM range(20000) t(i);
+
+statement ok
+COPY (SELECT id, v::VARCHAR AS v, a::VARCHAR AS a FROM src) TO '${__TEST_DIR__}/alias_columns.csv' (HEADER);
+
+query
+SELECT count(*), sum(length(v)) FROM read_csv('${__TEST_DIR__}/alias_columns.csv', columns = {'id': 'INTEGER', 'v': 'JSON', 'a': 'VARCHAR'}, header = true, auto_detect = false);
+----
+20000	868890
+
+query
+SELECT count(*) FROM src o FULL JOIN read_csv('${__TEST_DIR__}/alias_columns.csv', columns = {'id': 'INTEGER', 'v': 'JSON', 'a': 'VARCHAR'}, header = true, auto_detect = false) r ON r.id = o.id WHERE r.v::VARCHAR IS DISTINCT FROM o.v::VARCHAR;
+----
+0
+
+statement ok
+CREATE TABLE small (id INTEGER, v JSON);
+
+statement ok
+INSERT INTO small VALUES (1, '{"first": "a value longer than twelve bytes"}'), (2, '{"second": "a value longer than twelve bytes"}'), (3, NULL);
+
+statement ok
+COPY (SELECT id, v::VARCHAR AS v, 'x' AS a FROM small) TO '${__TEST_DIR__}/alias_small.csv' (HEADER);
+
+query
+SELECT coalesce(o.id, r.id) AS id, r.v::VARCHAR IS NOT DISTINCT FROM o.v::VARCHAR AS same FROM small o FULL JOIN read_csv('${__TEST_DIR__}/alias_small.csv', columns = {'id': 'INTEGER', 'v': 'JSON', 'a': 'VARCHAR'}, header = true, auto_detect = false) r ON r.id = o.id ORDER BY 1;
+----
+1	t
+2	t
+3	t

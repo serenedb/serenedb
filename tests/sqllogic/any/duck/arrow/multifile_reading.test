@@ -1,0 +1,195 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read_arrow over multiple files.
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# Test File List Works
+statement ok
+CREATE TABLE T as FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/test.arrows', '${TEST_RESOURCES}/duckdb/data/arrow/test.arrows'])
+
+query
+SELECT count(*) from T;
+----
+30974
+
+# Test GLOB
+query rowsort
+FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow')
+----
+apple	fuji	NULL
+apple	gala	134.2
+apple	honeycrisp	158.6
+orange	cara cara	NULL
+orange	navel	142.1
+orange	valencia	96.7
+
+# Test projections
+query rowsort
+SELECT weight, variety FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow')
+----
+134.2	gala
+142.1	navel
+158.6	honeycrisp
+96.7	valencia
+NULL	cara cara
+NULL	fuji
+
+query
+SELECT count(*), fruit FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow') group by fruit order by all
+----
+3	apple
+3	orange
+
+# Test mismatching schemas
+statement error If you are trying to read files with different schemas, try setting union_by_name=True
+FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/test.arrows', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow'])
+
+statement error If you are trying to read files with different schemas, try setting union_by_name=True
+FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/fruit_extra.arrows', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow'])
+
+# Test UNION BY NAME
+query rowsort
+FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/fruit_extra.arrows', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow'], union_by_name=True)
+----
+apple	gala	134.2	NULL
+apple	pink lady	2.2	10
+orange	jiha	NULL	NULL
+orange	navel	142.1	NULL
+
+# Test different column order
+query
+FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_order.arrows', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow']) order by all
+----
+apple	2.2	pink lady
+apple	134.2	gala
+orange	142.1	navel
+orange	NULL	jiha
+
+# Test different types
+query
+FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type.arrows', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow']) order by all
+----
+apple	gala	134.2
+apple	pink lady	2.2
+orange	jiha	NULL
+orange	navel	142.1
+
+query
+FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type.arrows']) order by all
+----
+apple	gala	134.2
+apple	pink lady	2.2
+orange	jiha	NULL
+orange	navel	142.1
+
+query
+select typeof(#3) FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type.arrows', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow']) limit 1
+----
+VARCHAR
+
+query
+select typeof(#3) FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type.arrows']) limit 1
+----
+DOUBLE
+
+query
+select typeof(weight) FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type_int.arrows','${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type.arrows'], union_by_name = true) limit 1;
+----
+VARCHAR
+
+query
+select typeof(weight) FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type_int.arrows','${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type.arrows']) limit 1;
+----
+BIGINT
+
+query
+FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/different_type_order.arrows']) order by all
+----
+apple	gala	134.2
+apple	pink lady	2.2
+orange	jiha	NULL
+orange	navel	142.1
+
+# Test filename option
+query rowsort
+SELECT fruit, variety, weight, replace(replace(filename, '\', '/'), '${TEST_RESOURCES}/duckdb/data/arrow/', 'data/') FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow', filename = true)
+----
+apple	fuji	NULL	data/multifile/glob/f3.arrow
+apple	gala	134.2	<slt:ignore>data/multifile/glob/f1.arrow
+apple	honeycrisp	158.6	<slt:ignore>data/multifile/glob/f2.arrow
+orange	cara cara	NULL	data/multifile/glob/f3.arrow
+orange	navel	142.1	data/multifile/glob/f1.arrow
+orange	valencia	96.7	data/multifile/glob/f2.arrow
+
+# test hive_partitioning option
+query rowsort
+FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/hive/*/*.arrow', hive_partitioning = true)
+----
+apple	fuji	NULL	b
+apple	gala	134.2	a
+apple	gala	134.2	b
+apple	honeycrisp	158.6	a
+orange	cara cara	NULL	b
+orange	navel	142.1	a
+orange	navel	142.1	b
+orange	valencia	96.7	a
+
+# Queries that read no column of a file still get its rows
+query
+SELECT DISTINCT part FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/hive/*/*.arrow', hive_partitioning = true) ORDER BY part
+----
+a
+b
+
+query
+SELECT count(DISTINCT filename) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow', filename = true)
+----
+3
+
+query
+SELECT count(DISTINCT file_index) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow')
+----
+3
+
+query
+SELECT tasteness FROM read_arrow(['${TEST_RESOURCES}/duckdb/data/arrow/multifile/fruit_extra.arrows', '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/f1.arrow'], union_by_name = true) ORDER BY ALL
+----
+10
+NULL
+NULL
+NULL
+
+# Multifile reader works with replacement scans
+query
+FROM '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow' ORDER BY ALL
+----
+apple	fuji	NULL
+apple	gala	134.2
+apple	honeycrisp	158.6
+orange	cara cara	NULL
+orange	navel	142.1
+orange	valencia	96.7
+
+statement ok
+CREATE TABLE T_2 (fruit varchar, variety varchar, weight double);
+
+statement error Unsupported option for COPY
+COPY T_2 FROM '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow' (FORMAT arrows, Made_up_option FALSE)
+
+statement ok
+COPY T_2 FROM '${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow' (FORMAT arrows)
+
+query rowsort
+FROM T_2
+----
+apple	fuji	NULL
+apple	gala	134.2
+apple	honeycrisp	158.6
+orange	cara cara	NULL
+orange	navel	142.1
+orange	valencia	96.7

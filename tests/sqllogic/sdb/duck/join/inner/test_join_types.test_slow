@@ -1,0 +1,74 @@
+show-column-names false
+
+control substitution on
+
+# description: Test joins with different types
+
+# numeric types
+
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double decimal(4,1) decimal(8,1) decimal(12,1) decimal(18,1)
+
+statement ok
+begin transaction
+
+statement ok
+create table a as select i::${type} AS i from range(1, 101, 1) t1(i)
+
+# range joins
+query
+select count(*), sum(i) from a, (SELECT 100::${type} AS j) b where i < j
+----
+99	4950.000000
+
+query
+select count(*) from a, (SELECT 100::${type} AS j) b where i <= j
+----
+100
+
+query
+select count(*) from a, (SELECT 1::${type} AS j) b where i > j
+----
+99
+
+query
+select count(*) from a, (SELECT 1::${type} AS j) b where i >= j
+----
+100
+
+# inequality join
+query
+select count(*) from a, (SELECT 1::${type} AS j) b where i <> j
+----
+99
+
+query
+select count(*) from a, (SELECT 1::${type} AS j) b where i <> j AND i=j
+----
+0
+
+# equality join
+query
+select count(*) from a, (SELECT 1::${type} AS j) b where i = j
+----
+1
+
+# no results on one side
+query
+select count(*) from a, (SELECT 1::${type} AS j) b where i > j AND i>120
+----
+0
+
+query
+select count(*) from a, (SELECT 1::${type} AS j) b where i <> j AND i>120
+----
+0
+
+query
+select count(*) from a, (SELECT 1::${type} AS j) b where i = j AND i>120
+----
+0
+
+statement ok
+rollback
+
+endloop

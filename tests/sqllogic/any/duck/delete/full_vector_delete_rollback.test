@@ -1,0 +1,55 @@
+show-column-names false
+
+# description: Verify rollback and re-delete of full-vector deletes
+
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(4096) t(i);
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement count 4096
+DELETE FROM tbl
+
+# the deleting transaction sees its own delete
+connection con1
+query
+SELECT COUNT(*) FROM tbl
+----
+0
+
+# other transactions still see all rows while the delete is uncommitted
+connection con2
+query
+SELECT COUNT(*) FROM tbl
+----
+4096
+
+# other transactions conflict on the uncommitted full-vector delete
+connection con2
+statement error Conflict on tuple deletion
+DELETE FROM tbl WHERE i < 100
+
+connection con1
+statement ok
+ROLLBACK
+
+# rollback restores all rows
+query
+SELECT COUNT(*) FROM tbl
+----
+4096
+
+# rows can be deleted again after the rollback
+statement count 2048
+DELETE FROM tbl WHERE i < 2048
+
+statement count 2048
+DELETE FROM tbl
+
+query
+SELECT COUNT(*) FROM tbl
+----
+0

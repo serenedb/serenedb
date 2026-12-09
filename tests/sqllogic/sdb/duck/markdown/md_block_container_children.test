@@ -1,0 +1,61 @@
+show-column-names false
+
+# description: containers with BLOCK children keep their children, separated
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# The direction that was never covered: this repo's READER through this repo's
+# writer. check_against_producer.py sends md_block_utils' output through the
+# writer, which is a different path and was always correct; the conformance rules
+# check validity and advisory shape, and neither can see two paragraphs run
+# together. So a multi-paragraph blockquote was flattened by a text extractor
+# into "quoted parasecond para" with nothing objecting.
+#
+# Asserted as the ABSENCE of the concatenation as well as the presence of the
+# words: "quoted parasecond para" contains both "quoted" and "second", so a
+# words-survive assertion passes on the destroyed output. The separator is the
+# property, so the separator is what gets pinned.
+
+# Two paragraphs in a blockquote stay two paragraphs
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'> quoted para\n>\n> second para\n')) NOT LIKE '%parasecond%';
+----
+t
+
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'> quoted para\n>\n> second para\n')) = E'> quoted para\n>\n> second para\n\n';
+----
+t
+
+# A list inside a blockquote survives as a list, not as run-together text
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'> - one\n> - two\n')) NOT LIKE '%onetwo%';
+----
+t
+
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'> - one\n> - two\n')) = E'> - one\n> - two\n\n';
+----
+t
+
+# Inline formatting inside a quoted paragraph survives
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'> has **bold** text\n')) = E'> has **bold** text\n\n';
+----
+t
+
+# A heading inside a blockquote is a block child, not flattened prose
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'> # Quoted heading\n>\n> body\n')) NOT LIKE '%headingbody%';
+----
+t
+
+# Round-trip is stable, not merely lossless on the first pass
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(
+         md_blocks_to_md(parse_markdown_to_md_blocks(e'> quoted para\n>\n> second para\n'))))
+     = md_blocks_to_md(parse_markdown_to_md_blocks(e'> quoted para\n>\n> second para\n'));
+----
+t

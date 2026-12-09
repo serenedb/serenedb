@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Test attach mixed with the COPY statement
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE TABLE db1.test(a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement count 5000
+COPY db1.test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test.csv';
+
+statement count 5000
+COPY db1.public.test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test.csv';
+
+statement ok
+COPY db1.public.test TO '${__TEST_DIR__}/test.csv';
+
+statement ok
+USE db1
+
+statement count 5000
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test.csv';

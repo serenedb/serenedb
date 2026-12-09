@@ -1,0 +1,91 @@
+show-column-names false
+
+control substitution on
+
+# Every 17th value has length 5000
+# Other values are between 0-6 in length
+statement ok
+CREATE TABLE strings AS SELECT
+	repeat('X', case when i%17=0 then 5000 else i%7 end) AS s
+FROM generate_series(0,150000) tbl(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT
+	AVG(STRLEN(s)),
+	MIN(STRLEN(S)),
+	MAX(STRLEN(S)),
+	SUM(STRLEN(S)),
+	MIN(S[1]),
+	MAX(S[1])
+FROM strings
+----
+296.9548669675535	0	5000	44543527	(empty)	X
+
+statement ok
+create type test_result as UNION(
+	ok BOOL,
+	err STRUCT(
+		old BIGINT,
+		allowed_max DECIMAL(21,1),
+		actual BIGINT
+	)
+);
+
+loop i 0 10
+
+statement ok
+DROP TABLE strings;
+
+# Recreate the table
+statement ok
+CREATE TABLE strings AS SELECT
+	repeat('X', case when i%17=0 then 5000 else i%7 end) AS s
+FROM generate_series(0,150000) tbl(i);
+
+query
+SELECT
+	AVG(STRLEN(s)),
+	MIN(STRLEN(S)),
+	MAX(STRLEN(S)),
+	SUM(STRLEN(S)),
+	MIN(S[1]),
+	MAX(S[1])
+FROM strings
+----
+296.9548669675535	0	5000	44543527	(empty)	X
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT
+	AVG(STRLEN(s)),
+	MIN(STRLEN(S)),
+	MAX(STRLEN(S)),
+	SUM(STRLEN(S)),
+	MIN(S[1]),
+	MAX(S[1])
+FROM strings
+----
+296.9548669675535	0	5000	44543527	(empty)	X
+
+# i
+endloop

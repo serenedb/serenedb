@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #14430: group by a timestamp column in a parquet file can cause the process to crash
+
+statement error
+SELECT a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY a;
+----
+Data Corruption Error: Perfect hash aggregate: aggregate group 28800000001 exceeded total groups 4.
+
+
+statement ok
+PRAGMA disable_optimizer
+
+query
+SELECT a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY a;
+----
+2021-01-01 12:00:00

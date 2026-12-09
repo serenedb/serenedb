@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: Various CSV reader error messages
+
+# Test columns error
+
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/15473.csv', delim = ',', columns = {'A' : 'VARCHAR','B' : 'VARCHAR','C' : 'VARCHAR','D' : 'VARCHAR'})
+----
+<slt:ignore>Columns are set as: "columns = { 'A' : 'VARCHAR', 'B' : 'VARCHAR', 'C' : 'VARCHAR', 'D' : 'VARCHAR'}", and they contain: 4 columns. It does not match the number of columns found by the sniffer: 3. Verify the columns parameter is correctly set.<slt:ignore>
+
+
+statement ok
+COPY (SELECT i::VARCHAR i FROM range(103) tbl(i) UNION ALL SELECT 'hello') TO '${__TEST_DIR__}/int_parse_error.csv' (HEADER, DELIMITER '|')
+
+statement error Column at position: 0 Set type: INTEGER Sniffed type: VARCHAR
+SELECT * FROM read_csv('${__TEST_DIR__}/int_parse_error.csv', columns={'i': 'INT'})
+
+statement error Line: 105
+SELECT * FROM read_csv('${__TEST_DIR__}/int_parse_error.csv', columns={'i': 'INT'}, header=True, auto_detect=false)
+
+statement ok
+COPY (SELECT i::VARCHAR i FROM range(103) tbl(i) UNION ALL SELECT 'hello') TO '${__TEST_DIR__}/int_parse_error.csv' (HEADER 0, DELIMITER '|')
+
+statement error Line: 104
+SELECT * FROM read_csv('${__TEST_DIR__}/int_parse_error.csv', columns={'i': 'INT'}, header=False, auto_detect=false)
+
+statement error Original Line: hello
+SELECT * FROM read_csv('${__TEST_DIR__}/int_parse_error.csv', columns={'i': 'INT'}, header=False, auto_detect=false)

@@ -1,0 +1,55 @@
+show-column-names false
+
+# description: Single-quoted names accepted by the legacy parser remain compatible with the PEG parser
+
+# Prepared statement names
+statement ok
+PREPARE 'p' AS SELECT 42;
+
+statement ok
+DEALLOCATE 'p';
+
+# Constraint names
+statement ok
+CREATE TABLE named_constraint(i INT, CONSTRAINT 'u' UNIQUE(i));
+
+statement ok
+INSERT INTO named_constraint VALUES (1);
+
+statement ok
+ALTER TABLE named_constraint DROP CONSTRAINT 'u';
+
+# Column and table rename targets
+statement ok
+CREATE TABLE rename_target(i INT);
+
+statement ok
+INSERT INTO rename_target VALUES (1);
+
+statement ok
+ALTER TABLE rename_target RENAME COLUMN i TO 'renamed_i';
+
+statement ok
+ALTER TABLE rename_target RENAME TO 'renamed_table';
+
+# ANALYZE and VACUUM column lists
+statement ok
+CREATE TABLE analyze_target(i INT);
+
+statement ok
+ANALYZE analyze_target('i');
+
+statement ok
+VACUUM ANALYZE analyze_target('i');
+
+# COMMENT targets
+statement ok
+CREATE TABLE 'commented'(i INT);
+
+statement ok
+COMMENT ON TABLE 'commented' IS 'hello';
+
+query
+SELECT comment FROM sdb_tables() WHERE table_name = 'commented';
+----
+hello

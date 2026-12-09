@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test the duckdb_available_metrics() table function
+
+# Verify the function exists and returns the expected columns.
+query
+SELECT metric_name, metric_type, description, unit
+FROM sdb_available_metrics()
+WHERE metric_name = 'query.cpu_time';
+----
+query.cpu_time	double	CPU time spent on the query	seconds

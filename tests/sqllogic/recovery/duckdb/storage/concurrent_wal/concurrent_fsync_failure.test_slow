@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: A failed shared fsync acknowledges no commit and fails stop
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+# acknowledged before the failure is injected
+statement ok
+INSERT INTO t SELECT range FROM range(50)
+
+statement ok
+SET debug_force_wal_fsync_failure=true
+
+# one fsync covers the group: no committer may be acknowledged, nothing may hang
+concurrentloop threadid 0 8
+
+loop x 0 20
+
+statement maybe .*
+INSERT INTO t VALUES (1000 + ${threadid} * 100 + ${x});
+
+endloop
+
+endloop
+
+# fail-stop
+statement error
+INSERT INTO t VALUES (999999)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# the acknowledged prefix is intact; the failed group's commits are in doubt and may be replayed
+query
+SELECT count(*) FILTER (WHERE i < 1000) FROM t
+----
+50
+
+query
+SELECT count(*) >= 50 FROM t
+----
+t

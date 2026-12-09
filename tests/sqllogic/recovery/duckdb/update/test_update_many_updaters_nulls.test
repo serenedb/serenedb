@@ -1,0 +1,123 @@
+show-column-names false
+
+# description: Test update behavior with multiple updaters and NULL values
+
+statement ok
+SET default_null_order='nulls_first';
+
+# this test contains five query connections (con1, con2, con3, con4, con5)
+# and one updating connection (updater)
+# create a table, filled with 3 values (1), (2), (3)
+connection con1
+statement ok
+CREATE TABLE test (a INTEGER);
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1), (2), (3)
+
+# now we start updating specific values and reading different versions
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement count 1
+UPDATE test SET a=NULL WHERE a=1
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement count 1
+UPDATE test SET a=NULL WHERE a=2
+
+connection con3
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement count 1
+UPDATE test SET a=NULL WHERE a=3
+
+connection con4
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+query
+SELECT COUNT(*) FROM test WHERE a IS NULL
+----
+3
+
+connection updater
+statement count 3
+UPDATE test SET a=99 WHERE a IS NULL
+
+connection con5
+statement ok
+BEGIN TRANSACTION
+
+# now read the different states
+# con sees {1, 2, 3}
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+1
+2
+3
+
+# con2 sees {NULL, 2, 3}
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+2
+3
+
+# con3 sees {NULL, NULL, 3}
+connection con3
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+NULL
+3
+
+# con4 sees {NULL, NULL, NULL}
+connection con4
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+NULL
+NULL
+
+# con5 sees {99, 99, 99}
+connection con5
+query
+SELECT * FROM test ORDER BY a
+----
+99
+99
+99
+
+# now verify that we get conflicts when we update values that have been updated AFTER we started
+connection con1
+statement error
+UPDATE test SET a=99 WHERE a=1
+
+connection con2
+statement error
+UPDATE test SET a=99 WHERE a=2
+
+connection con3
+statement error
+UPDATE test SET a=99 WHERE a=3
+
+connection con4
+statement error
+UPDATE test SET a=99 WHERE a IS NULL

@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test referencing an alias that exists earlier on in the SELECT clause
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3);
+
+# an alias with side effects is computed once and its value is referenced
+query
+SELECT bool_and(b = a + 1) FROM (SELECT RANDOM() AS a, a + 1 AS b FROM integers)
+----
+t

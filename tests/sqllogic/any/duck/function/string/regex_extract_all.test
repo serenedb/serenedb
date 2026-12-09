@@ -1,0 +1,708 @@
+show-column-names false
+
+# description: regex extract test
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\d+)', 1);
+----
+{1,2,14}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\d+)([a-z]+)', 2)
+----
+{a,b,m}
+
+query
+SELECT REGEXP_EXTRACT_ALL('test', '.')
+----
+{t,e,s,t}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)([a-z]+)', -1);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '\\d+');
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '\\d+', 0);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '\\d+', 1);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '\\d+', 2);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '\\d+', -1);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)?', 1);
+----
+{NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL}
+
+query
+SELECT regexp_extract_all('a 2b 14m', '(\\d+)?', 1);
+----
+{NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)([a-z]+)');
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)([a-z]+)', 0);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)([a-z]+)', 1);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)([a-z]+)', 2);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)([a-z]+)', 3);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)([a-z]+)', -1);
+----
+{}
+
+query
+SELECT regexp_extract_all('1a 2b 14m', '(\\d+)?([a-z]+)', 1);
+----
+{NULL,NULL,NULL}
+
+query
+SELECT regexp_extract_all('a 2b 14m', '(\\d+)?([a-z]+)', 1);
+----
+{NULL,NULL,NULL}
+
+# source:
+# https://github.com/ep-infosec/33_apache_doris/blob/9edb4e8735fd0c56ee63a3d1d2560af867d80440/docs/zh-CN/docs/sql-manual/sql-functions/string-functions/regexp/regexp_extract_all.md
+query
+select regexp_extract_all('AbCdE', '([[:lower:]]+)C([[:lower:]]+)', 1);
+----
+{b}
+
+query
+select regexp_extract_all('AbCdEfCg', '([[:lower:]]+)C([[:lower:]]+)', 1);
+----
+{b,f}
+
+query
+select regexp_extract_all('abc=111, def=222, ghi=333', '("[^"]+"|\w+)=("[^"]+"|\w+)', 1);
+----
+{abc,def,ghi}
+
+query
+select regexp_extract_all('', NULL)
+----
+NULL
+
+query
+select regexp_extract_all(NULL, '')
+----
+NULL
+
+query
+select regexp_extract_all('', '')
+----
+{""}
+
+query
+select regexp_extract_all('', 'abc')
+----
+{}
+
+query
+select regexp_extract_all('abc', '.')
+----
+{a,b,c}
+
+query
+select regexp_extract_all('aaa', '^a')
+----
+{a}
+
+query
+select regexp_extract_all('abc', 'abc')
+----
+{abc}
+
+query
+select regexp_extract_all('abcdef', 'a.c.*f')
+----
+{abcdef}
+
+query
+select regexp_extract_all('abcdef', 'ac.*e.')
+----
+{}
+
+query
+select regexp_extract_all('abcdef', 'bcde')
+----
+{bcde}
+
+query
+select regexp_extract_all('aabca', 'a*')
+----
+{aa,"","",a,""}
+
+query
+select regexp_extract_all('aaba', 'a?')
+----
+{a,a,"",a,""}
+
+query
+select regexp_extract_all('baac', 'a*')
+----
+{"",aa,"",""}
+
+query
+select regexp_extract_all('abcd', 'a(bc)*')
+----
+{abc}
+
+query
+select regexp_extract_all('щцф', '.')
+----
+{щ,ц,ф}
+
+query
+select regexp_extract_all('щцф', '.{3}')
+----
+{щцф}
+
+query
+select regexp_extract_all('щцф', '.{6}')
+----
+{}
+
+query
+select regexp_extract_all('щццф', 'ц*')
+----
+{"",цц,"",""}
+
+query
+select regexp_extract_all('abba', 'b*')
+----
+{"",bb,"",""}
+
+query
+select regexp_extract_all('', '()')
+----
+{""}
+
+query
+select regexp_extract_all('', '(abc)')
+----
+{}
+
+query
+select regexp_extract_all('', '(abc)?')
+----
+{""}
+
+query
+select regexp_extract_all('abc', 'a(b)c')
+----
+{abc}
+
+query
+select regexp_extract_all('abbb', '^a*(b)')
+----
+{ab}
+
+query
+select regexp_extract_all('XbASDZb', '(.)b')
+----
+{Xb,Zb}
+
+query
+select regexp_extract_all('abcdef', 'a(.c.*)f')
+----
+{abcdef}
+
+query
+select regexp_extract_all('abcdef', '(bcde)')
+----
+{bcde}
+
+query
+select regexp_extract_all('this_is__a___Test', '(.*?)(?:_|$)')
+----
+{this_,is_,_,a_,_,_,Test,""}
+
+query
+select regexp_extract_all('щцф', 'щ(.).', 1)
+----
+{ц}
+
+query
+select regexp_extract_all('щцф', '(.{6})')
+----
+{}
+
+query
+select regexp_extract_all('abc', '((a))')
+----
+{a}
+
+query
+select regexp_extract_all('abc', '(a)(b)')
+----
+{ab}
+
+statement error
+select regexp_extract_all('', '(')
+----
+<slt:ignore>ing )<slt:ignore>
+
+
+query
+select regexp_extract_all('abcdef', 'ac.*e.')
+----
+{}
+
+query
+select regexp_extract_all('щцф', '.{2}')
+----
+{щц}
+
+query
+select regexp_extract_all('abc', '.{2}')
+----
+{ab}
+
+query
+select regexp_extract_all('\001\002\003', '\002?')
+----
+{"","","","","","","","","","","","",""}
+
+query
+select regexp_extract_all('', '()')
+----
+{""}
+
+query
+select regexp_extract_all('', '(abc)')
+----
+{}
+
+query
+select regexp_extract_all('', '(abc)?')
+----
+{""}
+
+query
+select regexp_extract_all('this__test_case', '(.*?)(?:_|$)')
+----
+{this_,_,test_,case,""}
+
+query
+select regexp_extract_all('щцф', 'щ(..)..')
+----
+{}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'ab?cd') AS matched
+FROM (
+  VALUES ('acd'), ('abcd'), ('abcdacd'), ('abbcd'), ('abbbcd'), ('ab1cd')
+) AS t(str)
+----
+ab1cd	{}
+abbbcd	{}
+abbcd	{}
+abcd	{abcd}
+abcdacd	{abcd,acd}
+acd	{acd}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'a(bc)?d') AS matched
+FROM (
+  VALUES ('ad'), ('abd'), ('acd'), ('abcd'), ('abce'), ('abcxd'), ('abcbcd')
+) AS t(str)
+----
+abcbcd	{}
+abcd	{abcd}
+abce	{}
+abcxd	{}
+abd	{}
+acd	{}
+ad	{ad}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'a[bc]?d') AS matched
+FROM (
+  VALUES ('ad'), ('abd'), ('acd'), ('acde'), ('abcd'), ('abbd')
+) AS t(str)
+----
+abbd	{}
+abcd	{}
+abd	{abd}
+acd	{acd}
+acde	{acd}
+ad	{ad}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'X[\d]?Y[\d]?') AS matched
+FROM (
+  VALUES ('XY'),('X1Y'),('X123Y'),('X1Y23')
+) AS t(str)
+----
+X123Y	{}
+X1Y	{X1Y}
+X1Y23	{X1Y2}
+XY	{XY}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'ab*cd') AS matched
+FROM (
+  VALUES ('acd'), ('abcd'), ('abcdacd'), ('abbcd'), ('abbbcd'), ('ab1cd')
+) AS t(str)
+----
+ab1cd	{}
+abbbcd	{abbbcd}
+abbcd	{abbcd}
+abcd	{abcd}
+abcdacd	{abcd,acd}
+acd	{acd}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'a(bc)*d') AS matched
+FROM (
+  VALUES ('ad'), ('abd'), ('acd'), ('abcd'), ('abcxd'), ('abcbcd'), ('abcbce')
+) AS t(str)
+----
+abcbcd	{abcbcd}
+abcbce	{}
+abcd	{abcd}
+abcxd	{}
+abd	{}
+acd	{}
+ad	{ad}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'a[bc]*d') AS matched
+FROM (
+  VALUES ('ad'), ('abd'), ('acd'), ('abcd'), ('abcbbcd'), ('abce')
+) AS t(str)
+----
+abcbbcd	{abcbbcd}
+abcd	{abcd}
+abce	{}
+abd	{abd}
+acd	{acd}
+ad	{ad}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'X[\d]*Y[\d]*') AS matched
+FROM (
+  VALUES ('XY'),('X1Y'),('X123Y'),('X1Y23'),('X12Z34Y')
+) AS t(str)
+----
+X123Y	{X123Y}
+X12Z34Y	{}
+X1Y	{X1Y}
+X1Y23	{X1Y23}
+XY	{XY}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'ab+cd') AS matched
+FROM (
+  VALUES ('acd'), ('abcd'), ('abcdacd'), ('abbcd'), ('abbbcd'), ('ab1cd')
+) AS t(str)
+----
+ab1cd	{}
+abbbcd	{abbbcd}
+abbcd	{abbcd}
+abcd	{abcd}
+abcdacd	{abcd}
+acd	{}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'(ab)+cd') AS matched
+FROM (
+  VALUES ('bcd'), ('abcd'), ('abbcd'), ('ababcd'), ('ababxcd')
+) AS t(str)
+----
+ababcd	{ababcd}
+ababxcd	{}
+abbcd	{}
+abcd	{abcd}
+bcd	{}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'a[bc]+d') AS matched
+FROM (
+  VALUES ('ad'), ('abd'), ('acd'), ('abcd'), ('abce'), ('abcbd')
+) AS t(str)
+----
+abcbd	{abcbd}
+abcd	{abcd}
+abce	{}
+abd	{abd}
+acd	{acd}
+ad	{}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'X[\d]+Y[\d]*') AS matched
+FROM (
+  VALUES ('XY'),('X1Y'),('X123Y'),('X1Y23'),('X12Z34Y')
+) AS t(str)
+----
+X123Y	{X123Y}
+X12Z34Y	{}
+X1Y	{X1Y}
+X1Y23	{X1Y23}
+XY	{}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'ab{3}cd')   AS m1,
+  REGEXP_EXTRACT_ALL(str,'ab{1,}cd')  AS m2,
+  REGEXP_EXTRACT_ALL(str,'ab{1,2}cd') AS m3,
+  REGEXP_EXTRACT_ALL(str,'ab{0,2}cd') AS m4
+FROM (
+  VALUES ('acd'), ('abcd'), ('abcdacd'), ('abbcd'), ('abbbcd'), ('ab1cd')
+) AS t(str)
+----
+ab1cd	{}	{}	{}	{}
+abbbcd	{abbbcd}	{abbbcd}	{}	{}
+abbcd	{}	{abbcd}	{abbcd}	{abbcd}
+abcd	{}	{abcd}	{abcd}	{abcd}
+abcdacd	{}	{abcd}	{abcd}	{abcd,acd}
+acd	{}	{}	{}	{acd}
+
+query rowsort
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'(ab){2}cd')   AS m1,
+  REGEXP_EXTRACT_ALL(str,'(ab){1,}cd')  AS m2,
+  REGEXP_EXTRACT_ALL(str,'(ab){1,2}cd') AS m3,
+  REGEXP_EXTRACT_ALL(str,'(ab){0,2}cd') AS m4
+FROM (
+  VALUES ('acd'), ('bcd'),('abcd'), ('abbcd'), ('ababcd'), ('ab1cd')
+) AS t(str)
+----
+ab1cd	{}	{}	{}	{cd}
+ababcd	{ababcd}	{ababcd}	{ababcd}	{ababcd}
+abbcd	{}	{}	{}	{cd}
+abcd	{}	{abcd}	{abcd}	{abcd}
+acd	{}	{}	{}	{cd}
+bcd	{}	{}	{}	{cd}
+
+query
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'[\d]{3}')   AS m1,
+  REGEXP_EXTRACT_ALL(str,'[\d]{5}')   AS m2,
+  REGEXP_EXTRACT_ALL(str,'[\d]{1,}')  AS m3,
+  REGEXP_EXTRACT_ALL(str,'[\d]{1,2}') AS m4,
+  REGEXP_EXTRACT_ALL(str,'[\d]{0,2}') AS m5
+FROM (
+  VALUES ('03-123-4567')
+) AS t(str)
+----
+03-123-4567	{123,456}	{}	{03,123,4567}	{03,12,3,45,67}	{03,"",12,3,"",45,67,""}
+
+statement error
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'ab++') AS m1_long, 
+FROM (
+  VALUES ('acd'), ('abcd'), ('abbcd'), ('abbbcd')
+) AS t(str)
+----
+<slt:ignore>id Input Error: bad repetition operator: ++<slt:ignore>
+
+
+query
+SELECT
+ REGEXP_EXTRACT_ALL('123456789', '^[0-9]*$') AS m1,
+ REGEXP_EXTRACT_ALL('abcdefg', '^[a-z]*$') AS m2,
+ REGEXP_EXTRACT_ALL('ABCDEFG', '^[A-Z]*$') AS m3,
+ REGEXP_EXTRACT_ALL('ABCdefg', '^[a-zA-Z]*$') AS m4,
+ REGEXP_EXTRACT_ALL('12aaAA', '^[0-9a-zA-Z]*$') AS m5,
+ REGEXP_EXTRACT_ALL('123-1234', '^[0-9]{3}-[0-9]{4}$') AS m6,
+ REGEXP_EXTRACT_ALL('2009/7/29', '^[0-9]{4}/[01]?[0-9]/[0123]?[0-9]$') AS m7
+----
+{123456789}	{abcdefg}	{ABCDEFG}	{ABCdefg}	{12aaAA}	{123-1234}	{2009/7/29}
+
+query rowsort
+WITH sample AS
+( 
+  SELECT s FROM
+  ( 
+    VALUES 
+    ('https://docs.fluentd.org/v0.12/articles/out_file'),
+    ('https://docs.fluentd.org/v0.12/articles/out_forward'),
+    ('https://www.fluentd.org/v0.12/articles/out_file'),
+    ('out_file/article/docs.fluentd.org/')
+  ) AS t(s)
+)
+SELECT
+  s, REGEXP_EXTRACT_ALL(s,'docs.fluentd.org.*out_file') AS match_strs1,
+     REGEXP_EXTRACT_ALL(s,'docs.fluentd.org|out_file') AS match_strs2
+FROM sample
+----
+https://docs.fluentd.org/v0.12/articles/out_file	{docs.fluentd.org/v0.12/articles/out_file}	{docs.fluentd.org,out_file}
+https://docs.fluentd.org/v0.12/articles/out_forward	{}	{docs.fluentd.org}
+https://www.fluentd.org/v0.12/articles/out_file	{}	{out_file}
+out_file/article/docs.fluentd.org/	{}	{out_file,docs.fluentd.org}
+
+statement error
+select REGEXP_EXTRACT_ALL('hello', '.', 2);
+----
+<slt:ignore>Pattern has 0 groups. Cannot access group 2<slt:ignore>
+
+
+query
+SELECT
+  REGEXP_EXTRACT_ALL('https://www.emakina.nl/?utm_source=sf_mail&user_id=7h87hte51kj_9866c', '([^\?&]+)=') AS parameter_key,
+  REGEXP_EXTRACT_ALL('https://www.emakina.nl/?utm_source=sf_mail&user_id=7h87hte51kj_9866c', '=([^&]+)') AS parameter_value 
+----
+{utm_source=,user_id=}	{=sf_mail,=7h87hte51kj_9866c}
+
+# Double anchor:
+query
+select regexp_extract_all('si1si2', 'si\d$');
+----
+{si2}
+
+query
+select regexp_extract_all('si1si2', '^(si\d)(?:.*)$', 1);
+----
+{si1}
+
+query
+select regexp_extract_all('aabb', '^((aa)(bb))$', 3);
+----
+{bb}
+
+# Different size patterns
+query rowsort
+WITH t(pattern) AS (
+    VALUES
+		(NULL),
+		('(a)'),
+		('(a)(a)(a)'),
+		('()'),
+		('(a)(a)'),
+		(NULL),
+		('(a)'),
+		('(a)(b)?(a)'),
+		('(a)(a)(a)(a)(a)(a)(a)'),
+		(NULL),
+)
+select regexp_extract_all('aaaaaaaa', pattern) from t;
+----
+NULL
+NULL
+NULL
+{"","","","","","","","",""}
+{a,a,a,a,a,a,a,a}
+{a,a,a,a,a,a,a,a}
+{aa,aa,aa,aa}
+{aa,aa,aa,aa}
+{aaa,aaa}
+{aaaaaaa}
+
+query rowsort
+WITH t(input, pattern, g) AS (
+    VALUES
+		(NULL, NULL, 0),
+		(NULL, NULL, 1),
+		('aaaaaaaa', '(a)', 0),
+		('aaaaaaaa', '(a)(a)(a)', 0),
+		('aaaaaaaa', '()', 1),
+		('aaaaaaaa', '(a)(a)', 0),
+		(NULL, NULL, NULL),
+		('aaaaaaaa', '(a)', 0),
+		('aaaaaaaa', '(a)(b)?(a)', NULL),
+		('aaa', '(a)(a)(a)(a)(a)(a)(a)', 0),
+		('aaaaaaaaaaa', '(a)(a)(a)(a)(a)(a)(a)', 0),
+		(NULL, '()', NULL)
+)
+select regexp_extract_all(input, pattern, g) from t;
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+{"","","","","","","","",""}
+{a,a,a,a,a,a,a,a}
+{a,a,a,a,a,a,a,a}
+{aa,aa,aa,aa}
+{aaa,aaa}
+{aaaaaaa}
+{}
+
+# With regex options
+
+query
+select regexp_extract_all('foobarbaz', '(BA[R|Z])', 1, 'i');
+----
+{bar,baz}
+
+query rowsort
+WITH t(input, pattern, g) AS (
+    VALUES
+		(NULL, NULL, 0),
+		(NULL, NULL, 1),
+		('aaaaaaaa', '(A)', 0),
+		('aaaaaaaa', '(a)(A)(a)', 0),
+		('aaaaaaaa', '()', 1),
+		('aaaaaaaa', '(a)(A)', 0),
+		(NULL, NULL, NULL),
+		('aaaaaaaa', '(a)', 0),
+		('aaaaaaaa', '(a)(B)?(a)', NULL),
+		('aaa', '(a)(a)(A)(A)(a)(A)(a)', 0),
+		('aaaaaaaaaaa', '(a)(A)(a)(a)(a)(a)(a)', 0),
+		(NULL, '()', NULL)
+)
+select regexp_extract_all(input, pattern, g, 'i') from t;
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+{"","","","","","","","",""}
+{a,a,a,a,a,a,a,a}
+{a,a,a,a,a,a,a,a}
+{aa,aa,aa,aa}
+{aaa,aaa}
+{aaaaaaa}
+{}

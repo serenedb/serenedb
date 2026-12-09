@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Row-group pruning based on rowid filters (#23625)
+
+# 300K rows -> 3 row groups (DEFAULT_ROW_GROUP_SIZE = 122880)
+statement ok
+CREATE TABLE rowid_prune AS SELECT range AS v FROM range(300000);
+
+statement ok
+CREATE TABLE empty_rowid_prune(i INTEGER);
+
+query
+SELECT count(*) FROM empty_rowid_prune WHERE rowid = 0;
+----
+0

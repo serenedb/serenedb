@@ -1,0 +1,183 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CREATE TABLE using compression options
+
+# This test defaults to another compression function for smaller block sizes,
+# because the bitpacking groups no longer fit the blocks.
+statement ok
+CREATE TABLE T (a INTEGER USING COMPRESSION RLE)
+
+statement ok
+DROP TABLE T
+
+statement error unrecognized value
+CREATE TABLE T (a INTEGER USING COMPRESSION 'bla')
+
+statement error
+CREATE TABLE T (a INTEGER USING COMPRESSION )
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+statement error
+CREATE TABLE T (a INTEGER NOT NULL USING COMPRESSION )
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+statement error unrecognized value
+CREATE TABLE T (a INTEGER USING COMPRESSION bla)
+
+statement ok
+CREATE TABLE T (a INTEGER NOT NULL USING COMPRESSION RLE)
+
+statement ok
+DROP TABLE T
+
+statement ok
+CREATE TABLE T (a INTEGER USING COMPRESSION RLE, b VARCHAR )
+
+statement ok
+DROP TABLE T
+
+statement ok
+CREATE TABLE T (a INTEGER USING COMPRESSION RLE, b INTEGER USING COMPRESSION BITPACKING, C INTEGER USING COMPRESSION UNCOMPRESSED)
+
+statement ok
+INSERT INTO T VALUES (1,1,1), (1,1,1), (1,1,1), (2,2,2), (2,2,2), (3,3,3)
+
+query rowsort
+SELECT * FROM T
+----
+1	1	1
+1	1	1
+1	1	1
+2	2	2
+2	2	2
+3	3	3
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM T
+----
+1	1	1
+1	1	1
+1	1	1
+2	2	2
+2	2	2
+3	3	3
+
+statement ok
+CHECKPOINT
+
+statement ok
+ALTER TABLE T RENAME COLUMN a TO a_1
+
+statement ok
+ALTER TABLE T RENAME COLUMN b TO b_1
+
+statement ok
+ALTER TABLE T RENAME COLUMN c TO c_1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM T
+----
+1	1	1
+1	1	1
+1	1	1
+2	2	2
+2	2	2
+3	3	3
+
+statement ok
+ALTER TABLE T RENAME TO T_1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM T_1
+----
+1	1	1
+1	1	1
+1	1	1
+2	2	2
+2	2	2
+3	3	3
+
+# Test Drop Column
+statement ok
+ALTER TABLE T_1 DROP COLUMN c_1
+
+statement ok
+ALTER TABLE T_1 DROP COLUMN b_1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM T_1
+----
+1
+1
+1
+2
+2
+3
+
+# Test Add Column
+statement ok
+ALTER TABLE T_1 ADD COLUMN b INTEGER DEFAULT 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM T_1
+----
+1	2
+1	2
+1	2
+2	2
+2	2
+3	2
+
+statement ok
+CHECKPOINT

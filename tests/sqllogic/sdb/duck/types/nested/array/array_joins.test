@@ -1,0 +1,62 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE t1(i INTEGER, a INTEGER[3])
+
+statement ok
+INSERT INTO t1 VALUES 
+    (1, array_value(1,2,3)),
+    (2, array_value(NULL,5,6)),
+	(3, array_value(7,NULL,9)),
+    (4, array_value(10,11,NULL));
+
+# Nested case with ARRAY in ARRAY
+statement ok
+CREATE OR REPLACE TABLE t1(i INTEGER, a INTEGER[][3])
+
+statement ok
+INSERT INTO t1 
+SELECT 
+	i, 
+	array_value(list_value(i, i + 1, i + 2), list_value(i + 3, i + 4, i + 5), list_value(i + 6,i + 7,i + 8)) 
+FROM range(0,9*9,9) as r(i);
+
+foreach COLLECTION array_value list_value
+
+statement ok
+CREATE OR REPLACE TABLE t1 AS SELECT * FROM (
+	VALUES 
+	(1, ${COLLECTION}(1,2)),
+	(2, ${COLLECTION}(NULL,5)),
+	(3, NULL),
+) as t(i, a);
+
+statement ok
+CREATE OR REPLACE TABLE t2 AS SELECT * FROM (
+	VALUES 
+	(1, ${COLLECTION}(4,5)),
+	(2, ${COLLECTION}(8,9)),
+	(3, ${COLLECTION}(6,7)),
+	(4, ${COLLECTION}(1,2))
+) as t(i, a);
+
+endloop
+
+# Anti-join
+
+foreach COLLECTION INT[3] INT[]
+
+statement ok
+CREATE OR REPLACE TABLE t1 AS SELECT * FROM (VALUES (1, [1,2,3]::${COLLECTION}), (2, [4,5,6]::${COLLECTION}), (3, [1,2,3]::${COLLECTION}));
+
+query
+SELECT * FROM t1 as a JOIN t1 as b ON (a.column2 != b.column2) ORDER BY ALL;
+----
+1	{1,2,3}	2	{4,5,6}
+2	{4,5,6}	1	{1,2,3}
+2	{4,5,6}	3	{1,2,3}
+3	{1,2,3}	2	{4,5,6}
+
+endloop

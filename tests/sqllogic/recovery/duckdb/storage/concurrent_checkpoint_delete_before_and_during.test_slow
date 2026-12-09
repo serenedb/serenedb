@@ -1,0 +1,104 @@
+show-column-names false
+
+control substitution on
+
+# description: A checkpoint writes a delete that committed before it started even when another delete commits while it runs
+
+statement ok
+CREATE DATABASE db WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 1048576);
+
+statement ok
+CREATE TABLE db.test AS SELECT i, 'str' || i AS s FROM range(400000) t(i)
+
+statement ok
+CREATE SEQUENCE db.marker
+
+statement ok
+CHECKPOINT db
+
+statement ok
+DELETE FROM db.test WHERE i % 2 = 0
+
+statement ok
+CHECKPOINT db
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# a delete that commits before the checkpoint: it lies below the checkpoint's bound, and its WAL is truncated by the
+# checkpoint, so the checkpoint has to write it
+statement ok
+DELETE FROM db.test WHERE i % 8 = 3
+
+query
+SELECT COUNT(*) FROM db.test
+----
+150000
+
+concurrentloop threadid 0 2
+
+# a second delete on the same row group commits during the pause: it lies above the bound and is written by the next
+# checkpoint; it must not make this checkpoint skip the first delete
+onlyif threadid=1
+statement ok
+BEGIN TRANSACTION
+
+onlyif threadid=1
+query
+SELECT COUNT(*) FROM db.test
+----
+150000
+
+onlyif threadid=1
+statement ok
+DELETE FROM db.test WHERE i % 8 = 7
+
+sleep 1000ms
+
+# a commit after the transaction's snapshot, so that the checkpoint is concurrent instead of waiting for the
+# transaction; it writes no table
+onlyif threadid=0
+statement ok
+SELECT nextval('db.marker')
+
+onlyif threadid=0
+statement ok
+CHECKPOINT db
+
+sleep 2000ms
+
+onlyif threadid=1
+statement ok
+COMMIT
+
+endloop
+
+query
+SELECT COUNT(*) FROM db.test
+----
+100000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM db.test
+----
+100000
+
+query
+SELECT COUNT(*) FROM db.test WHERE i % 8 = 3 OR i % 8 = 7
+----
+0

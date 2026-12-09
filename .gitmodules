@@ -63,6 +63,11 @@
 	url = https://github.com/serenedb/sqllogictest.git
 	shallow = true
 	update = none
+[submodule "tests/resources"]
+	path = tests/resources
+	url = https://github.com/serenedb/serenedb-resources.git
+	shallow = true
+	update = none
 [submodule "third_party/zstd"]
 	path = third_party/zstd
 	url = https://github.com/serenedb/zstd.git

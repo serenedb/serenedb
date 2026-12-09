@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+# description: The readers write only the columns a query reads, whether the extractors whose columns it leaves out are on or not
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+COPY (SELECT E'# Title\n\nSee [[Other]] and #tag here.\n\n## Sub\n\nmore #tag2\n' AS md)
+TO '${__TEST_DIR__}/projection.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT length(content), filename LIKE '%projection.md' FROM read_markdown('${__TEST_DIR__}/projection.md', extract_extensions = 'obsidian', filename = true);
+----
+59	t
+
+query
+SELECT len(wikilinks), len(tags) FROM read_markdown('${__TEST_DIR__}/projection.md', extract_extensions = 'obsidian');
+----
+1	2
+
+query
+SELECT title, level FROM read_markdown_sections('${__TEST_DIR__}/projection.md', extract_extensions = 'obsidian') ORDER BY start_line;
+----
+Title	1
+Sub	2
+
+query
+SELECT title, len(tags) FROM read_markdown_sections('${__TEST_DIR__}/projection.md', extract_extensions = 'tags') ORDER BY start_line;
+----
+Title	1
+Sub	1
+
+query
+SELECT count(*), count(*) FILTER (WHERE element_type = 'heading')
+FROM read_markdown_blocks('${__TEST_DIR__}/projection.md', extract_extensions = 'obsidian');
+----
+5	2

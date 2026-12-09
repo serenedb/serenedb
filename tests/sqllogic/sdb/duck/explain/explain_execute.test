@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Test explain
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1, 1), (2, 2), (3, 3), (NULL, NULL)
+
+statement ok
+PREPARE query AS SELECT * FROM integers
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN EXECUTE query
+----
+physical_plan	<REGEX>:.*SEQ_SCAN.*

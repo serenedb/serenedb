@@ -1,0 +1,190 @@
+show-column-names false
+
+# description: Test max_execution_time setting
+
+# verify default is 0 (no limit)
+query
+SELECT current_setting('max_execution_time')
+----
+0
+
+# set and verify
+statement ok
+SET max_execution_time=5000
+
+query
+SELECT current_setting('max_execution_time')
+----
+5000
+
+# reset and verify
+statement ok
+RESET max_execution_time
+
+query
+SELECT current_setting('max_execution_time')
+----
+0
+
+# test that setting appears in duckdb_settings()
+query
+SELECT name, value, input_type FROM sdb_settings() WHERE name = 'max_execution_time'
+----
+max_execution_time	0	BIGINT
+
+statement ok
+SET max_execution_time=100000
+
+query
+SELECT name, value, input_type FROM sdb_settings() WHERE name = 'max_execution_time'
+----
+max_execution_time	100000	BIGINT
+
+# test timeout triggers (50ms timeout on slow cross-product query)
+statement ok
+SET max_execution_time=50
+
+statement error Query exceeded maximum execution time
+SELECT COUNT(*) FROM range(100000000) t1, range(1000) t2
+
+# increase timeout so RESET can succeed  
+statement ok
+SET max_execution_time=5000
+
+# verify the increased timeout
+query
+SELECT current_setting('max_execution_time')
+----
+5000
+
+# now reset should work fine
+statement ok
+RESET max_execution_time
+
+# verify reset worked
+query
+SELECT current_setting('max_execution_time')
+----
+0
+
+# simple query succeeds with no timeout
+statement ok
+SELECT 1
+
+# Recursive CTE (tight loop in ExecuteRecursivePipelines)
+statement ok
+SET max_execution_time=100
+
+statement error Query exceeded maximum execution time
+WITH RECURSIVE cte AS (
+    SELECT 1 as n
+    UNION ALL
+    SELECT n+1 FROM cte WHERE n < 10000000
+)
+SELECT COUNT(*) FROM cte
+
+statement ok
+SET max_execution_time=5000
+
+# Complex aggregation with many groups (hash table operations)
+statement ok
+SET max_execution_time=50
+
+statement error Query exceeded maximum execution time
+SELECT i % 10000000 as g, COUNT(*) FROM range(100000000) t(i) GROUP BY 1
+
+statement ok
+SET max_execution_time=5000
+
+# Large sort operation
+statement ok
+SET max_execution_time=50
+
+statement error Query exceeded maximum execution time
+SELECT * FROM range(50000000) ORDER BY random()
+
+statement ok
+SET max_execution_time=5000
+
+# Window functions with partitioning (creates many partitions)
+statement ok
+SET max_execution_time=50
+
+statement error Query exceeded maximum execution time
+SELECT i, SUM(i) OVER (PARTITION BY i % 1000000 ORDER BY i) FROM range(10000000) t(i)
+
+statement ok
+SET max_execution_time=5000
+
+# Complex expression evaluation (nested CASE statements)
+statement ok
+SET max_execution_time=50
+
+statement error Query exceeded maximum execution time
+SELECT 
+    CASE WHEN i % 2 = 0 THEN
+        CASE WHEN i % 3 = 0 THEN
+            CASE WHEN i % 5 = 0 THEN 'FizzBuzz'
+            ELSE 'Fizz' END
+        ELSE CASE WHEN i % 5 = 0 THEN 'Buzz'
+        ELSE i::VARCHAR END END
+    ELSE i::VARCHAR END as result,
+    COUNT(*) 
+FROM range(100000000) t(i) 
+GROUP BY 1
+
+statement ok
+SET max_execution_time=5000
+
+# DISTINCT with many unique values (hash table)
+statement ok
+SET max_execution_time=50
+
+statement error Query exceeded maximum execution time
+SELECT DISTINCT i FROM range(50000000) t(i)
+
+# sleep_ms wakes up before its full duration once the deadline passes
+statement error Query exceeded maximum execution time
+SELECT sleep_ms(5000)
+
+statement ok
+RESET max_execution_time
+
+# Verify everything works without timeout
+statement ok
+SELECT COUNT(*) FROM range(1000)
+
+statement ok
+SET GLOBAL max_execution_time=5000
+
+query
+SELECT current_setting('max_execution_time')
+----
+5000
+
+# local override takes precedence over global
+statement ok
+SET max_execution_time=9000
+
+query
+SELECT current_setting('max_execution_time')
+----
+9000
+
+# reset local, global value should be visible again
+statement ok
+RESET max_execution_time
+
+query
+SELECT current_setting('max_execution_time')
+----
+5000
+
+# reset global back to default
+statement ok
+SET GLOBAL max_execution_time=0
+
+query
+SELECT current_setting('max_execution_time')
+----
+0

@@ -1,0 +1,5 @@
+# description: Test pg_constraint function
+
+query rowsort pg_constraint
+SELECT * FROM pg_constraint
+----

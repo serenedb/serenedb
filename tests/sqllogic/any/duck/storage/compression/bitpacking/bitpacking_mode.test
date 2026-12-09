@@ -1,0 +1,22 @@
+show-column-names false
+
+control substitution on
+
+# description: Test bitpacking mode
+
+query
+SELECT current_setting('force_bitpacking_mode')
+----
+AUTO
+
+statement error unrecognized value
+SET force_bitpacking_mode='xxx'
+
+foreach mode auto constant constant_delta delta_for for
+
+query
+SELECT current_setting('force_bitpacking_mode')='${mode}'
+----
+f
+
+endloop

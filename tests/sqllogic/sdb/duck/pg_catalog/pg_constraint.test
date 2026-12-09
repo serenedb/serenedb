@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test pg_constraint function
+
+statement ok
+create table a (id int , primary key (id));
+
+statement ok
+create table b (id int , foreign_a int, foreign key (foreign_a) references a);
+
+statement ok
+insert into a (id) values (0);
+
+statement ok
+insert into b (id, foreign_a) VALUES (0, 0);
+
+query rowsort
+SELECT * EXCLUDE (OID, CONRELID, connamespace) FROM pg_catalog.pg_constraint
+----
+PRIMARY KEY(id)								p	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{0}	NULL	NULL	NULL	NULL	NULL	NULL
+NOT NULL									x	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{0}	NULL	NULL	NULL	NULL	NULL	NULL
+FOREIGN KEY (foreign_a) REFERENCES a(id)	f	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL

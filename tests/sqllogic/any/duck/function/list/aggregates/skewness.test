@@ -1,0 +1,69 @@
+show-column-names false
+
+# description: Test the list_skewness aggregate function
+
+# incorrect usage
+statement error
+select list_skewness()
+
+query
+select list_skewness([1])
+----
+NULL
+
+statement ok
+CREATE TABLE skew AS SELECT LIST(10) AS i FROM range(5) t1(i)
+
+# constant value (zero variance → NULL, since skewness is mathematically undefined)
+query
+select list_skewness (i) from skew
+----
+NULL
+
+query
+select list_skewness([5, 5, 5])
+----
+NULL
+
+query
+select list_skewness([1.5, 1.5, 1.5])
+----
+NULL
+
+query
+select list_skewness ([1,2])
+----
+NULL
+
+# out of range
+statement error
+select list_skewness([-2e307, 0, 2e307])
+
+statement ok
+create table aggr(k int[], v decimal(10,2)[], v2 decimal(10, 2)[]);
+
+statement ok
+insert into aggr values ([1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+	[10, 10, 10, 10, 20, 20, 25, 30, 30, 30, 30],
+	[NULL, 11, 15, 18, 22, 25, NULL, 35, 40, 50, 51]),
+	([], NULL, [NULL]);
+
+query rowsort
+select list_skewness(k), list_skewness(v), list_skewness(v2) from aggr
+----
+-3.3166247903554007	-0.16344366935199134	0.3654008511025847
+NULL	NULL	NULL
+
+statement ok
+create table aggr2(v2 decimal(10, 2)[]);
+
+statement ok
+insert into aggr2 values ([NULL, 11, 15, 18]), ([22, 25]), ([NULL]), ([35, 40, 50, 51]);
+
+query rowsort
+select list_skewness(v2) from aggr2
+----
+-0.33014095136556104
+-0.42327316026800615
+NULL
+NULL

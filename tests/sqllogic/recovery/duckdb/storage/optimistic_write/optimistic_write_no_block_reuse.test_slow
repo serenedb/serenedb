@@ -1,0 +1,61 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that the WAL keeps references to optimistically written blocks alive
+
+# Force row groups to be flushed to disk immediately during INSERT.
+# This makes the WAL store block pointers (via WriteRowGroupData) instead of inline data (WriteInsert).
+# Without this, the INSERT data stays in transient in-memory segments, the WAL stores inline chunks,
+# and WAL replay never reads from the optimistically written blocks.
+statement ok
+SET write_buffer_row_group_count = 1;
+
+statement ok
+CREATE DATABASE db;
+
+# Step 1: Create table with an index and VARCHAR columns.
+# The index is critical: during WAL replay, ReplayRowGroupData scans all
+# row group data through the blocks to populate the index. Without an index,
+# the row group data is loaded lazily (block pointers stored but not read),
+# so corruption from any overwritten blocks would go undetected.
+connection con1
+statement ok
+CREATE TABLE db.t (a BIGINT PRIMARY KEY, b VARCHAR, c VARCHAR, d VARCHAR);
+
+connection con1
+statement ok
+INSERT INTO db.t SELECT i, 'row_' || i || repeat('x', 20),
+	'data_' || i || repeat('y', 30), 'col_' || i || repeat('z', 25)
+	FROM generate_series(0, 249999) t(i);
+
+# Step 2: DROP TABLE t frees its blocks via MarkBlockAsModified.
+# However, we test here that the WAL still holds another "in use" reference to these blocks,
+# which ensures we do not overwrite them later.
+connection con2
+statement ok
+DROP TABLE db.t;
+
+# Here, we need to use new blocks because the WAL still holds a reference to the dropped blocks.
+connection con2
+statement ok
+CREATE TABLE db.t2 (a DOUBLE, b DOUBLE, c DOUBLE, d DOUBLE);
+
+connection con2
+statement ok
+INSERT INTO db.t2 SELECT i * 3.14159, i * 2.71828, i * 1.41421, i * 1.73205
+	FROM generate_series(0, 999999) t(i);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM db.t2;
+----
+1000000

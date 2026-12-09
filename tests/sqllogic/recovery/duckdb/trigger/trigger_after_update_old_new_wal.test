@@ -1,0 +1,62 @@
+show-column-names false
+
+control substitution on
+
+# description: AFTER UPDATE OLD+NEW transition-table trigger survives WAL replay and still fires correctly
+
+statement ok
+CREATE DATABASE triggerdb;
+
+statement ok
+USE triggerdb;
+
+statement ok
+CREATE TABLE target (id INTEGER, val INTEGER);
+
+statement ok
+CREATE TABLE audit (id INTEGER, old_val INTEGER, new_val INTEGER);
+
+statement ok
+INSERT INTO target VALUES (1, 10), (2, 20);
+
+statement ok
+CREATE TRIGGER trg AFTER UPDATE ON target
+REFERENCING OLD TABLE AS o NEW TABLE AS n
+FOR EACH STATEMENT
+    INSERT INTO audit SELECT n.id, o.val, n.val FROM o JOIN n ON o.id = n.id;
+
+# Detach without checkpoint - the trigger must survive WAL replay
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+USE triggerdb;
+
+query
+SELECT trigger_name, table_name, action_timing, event_manipulation FROM sdb_triggers() WHERE database_name = 'triggerdb';
+----
+trg	target	AFTER	UPDATE
+
+# The replayed trigger still exposes both transition tables and fires correctly
+statement ok
+UPDATE target SET val = val + 100 WHERE id = 1;
+
+query rowsort
+SELECT id, old_val, new_val FROM audit;
+----
+1	10	110
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DROP DATABASE triggerdb;

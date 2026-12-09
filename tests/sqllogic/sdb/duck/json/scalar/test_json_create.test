@@ -1,0 +1,273 @@
+show-column-names false
+
+control substitution on
+
+# description: Test JSON create functions {json_object(), json_array(), json_quote()}
+
+# Deeply nested VARIANTs must fail with a query error when reaching the nesting limit
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, [1]::VARIANT
+    UNION ALL
+    SELECT d + 1, [v]::VARIANT FROM t WHERE d < 128
+)
+SELECT to_json(v) FROM t WHERE d = 128;
+----
+<REGEX>:.*VARIANT exceeds maximum recursion depth.*
+
+
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, {'x': 1}::VARIANT
+    UNION ALL
+    SELECT d + 1, {'x': v}::VARIANT FROM t WHERE d < 128
+)
+SELECT to_json(v) FROM t WHERE d = 128;
+----
+<REGEX>:.*VARIANT exceeds maximum recursion depth.*
+
+
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, [1]::VARIANT
+    UNION ALL
+    SELECT d + 1, [v]::VARIANT FROM t WHERE d < 128
+)
+SELECT json_array(v) FROM t WHERE d = 128;
+----
+<REGEX>:.*VARIANT exceeds maximum recursion depth.*
+
+
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, [1]::VARIANT
+    UNION ALL
+    SELECT d + 1, [v]::VARIANT FROM t WHERE d < 128
+)
+SELECT array_to_json([v]) FROM t WHERE d = 128;
+----
+<REGEX>:.*VARIANT exceeds maximum recursion depth.*
+
+
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, [1]::VARIANT
+    UNION ALL
+    SELECT d + 1, [v]::VARIANT FROM t WHERE d < 128
+)
+SELECT row_to_json({'v': v}) FROM t WHERE d = 128;
+----
+<REGEX>:.*VARIANT exceeds maximum recursion depth.*
+
+
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, [1]::VARIANT
+    UNION ALL
+    SELECT d + 1, [v]::VARIANT FROM t WHERE d < 128
+)
+SELECT json_object('v', v) FROM t WHERE d = 128;
+----
+<REGEX>:.*VARIANT exceeds maximum recursion depth.*
+
+
+statement error
+COPY (
+    WITH RECURSIVE t(d, v) AS (
+        SELECT 0, [1]::VARIANT
+        UNION ALL
+        SELECT d + 1, [v]::VARIANT FROM t WHERE d < 128
+    )
+    SELECT v FROM t WHERE d = 128
+) TO '${__TEST_DIR__}/deep_variant.json' (FORMAT JSON);
+----
+<REGEX>:.*VARIANT exceeds maximum recursion depth.*
+
+
+statement error
+select to_json({n: 42}, {extra: 'argument'})
+----
+<slt:ignore>to_json() takes exactly one argument<slt:ignore>
+
+
+query
+select to_json(union_value(n := 42))
+----
+{"n":42}
+
+query
+SELECT to_json(union_value(a := NULL)::UNION(a INTEGER, b VARCHAR))
+----
+{"a":null}
+
+query
+SELECT to_json(union_value(b := 'abc')::UNION(a INTEGER, b VARCHAR, c FLOAT))
+----
+{"b":"abc"}
+
+query rowsort
+select to_json(i::UNION(a varchar, b bool)) from (VALUES (null), ('test')) tbl(i);
+----
+{"a":null}
+{"a":"test"}
+
+query
+select to_json(null::UNION(a varchar, b bool));
+----
+NULL
+
+query
+select json_object('duck', 42)
+----
+{"duck":42}
+
+query
+select json_object('duck', '{"goose": [1, 2, 3, 4, 5, 6, 7]}'::JSON)
+----
+{"duck":{"goose":[1,2,3,4,5,6,7]}}
+
+query
+select json_object('nested', {duck: 42})
+----
+{"nested":{"duck":42}}
+
+query
+select json_object('nested', [{duck: 42}, NULL])
+----
+{"nested":[{"duck":42},null]}
+
+query
+select json_object('nested', map(['duck'], [42]))
+----
+{"nested":{"duck":42}}
+
+query
+select json_object('nested', map(['duck', 'goose'], [42, 7]))
+----
+{"nested":{"duck":42,"goose":7}}
+
+query
+select json_object('nested', map(['0', 'goose'], [42, 7]))
+----
+{"nested":{"0":42,"goose":7}}
+
+query
+select json_object('nested', map(['duck', 'goose'], [NULL, 7]))
+----
+{"nested":{"duck":null,"goose":7}}
+
+query
+select json_object('nested', [1, 2, 3])
+----
+{"nested":[1,2,3]}
+
+query
+select json_object('nested', {nested2: [1, 2, 3]})
+----
+{"nested":{"nested2":[1,2,3]}}
+
+query
+select json_object('nested', [{nested2: 1}, {nested2: 2}, {nested2: 3}])
+----
+{"nested":[{"nested2":1},{"nested2":2},{"nested2":3}]}
+
+query
+select [{'a': 1, 'b': [1]}::VARIANT]::JSON
+----
+[{"a":1,"b":[1]}]
+
+statement ok
+create table test (a int, b double, c varchar, d int[], e uinteger)
+
+statement ok
+insert into test values
+    (0,		0.5,	'short',				[0, 1, 2, 3, 4, 5, 6, 7, 9],	33),
+    (42,	1,		'looooooooooooooong',	[],								42),
+    (-42,	0.42,	2,						[1, 2, 3],						1111),
+    (777,	19.96,	'duck',					NULL,							1),
+    (-777,	4.2,	'goose',				[4, 2],							NULL)
+
+# some postgres aliases
+query
+select row_to_json({a: 42})
+----
+{"a":42}
+
+statement error
+select row_to_json({a: 42}, false)
+----
+<slt:ignore>row_to_json() takes exactly one argument<slt:ignore>
+
+
+query
+select row_to_json(NULL)
+----
+NULL
+
+query
+select row_to_json(row(42, 'duck'))
+----
+{"f1":42,"f2":"duck"}
+
+statement error
+select row_to_json([42])
+
+query
+select array_to_json([42])
+----
+[42]
+
+query
+select array_to_json(array_value(42))
+----
+[42]
+
+statement error
+select array_to_json([42], [21])
+----
+<slt:ignore>array_to_json() takes exactly one argument<slt:ignore>
+
+
+query
+select array_to_json(NULL)
+----
+NULL
+
+statement error
+select array_to_json({a: 42})
+
+# Check both node traversal branches at the exact recursion boundary.
+foreach wrapper [v] {'x':v}
+
+query
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, 1::VARIANT
+    UNION ALL
+    SELECT d + 1, ${wrapper}::VARIANT FROM t WHERE d < 127
+)
+SELECT to_json(v) IS NOT NULL FROM t WHERE d = 127;
+----
+t
+
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, 1::VARIANT
+    UNION ALL
+    SELECT d + 1, ${wrapper}::VARIANT FROM t WHERE d < 128
+)
+SELECT to_json(v) FROM t WHERE d = 128;
+----
+<REGEX>:.*VARIANT exceeds maximum recursion depth of 128.*
+
+
+query
+SELECT to_json({'x': [1, 2]}::VARIANT);
+----
+{"x":[1,2]}
+
+endloop
+
+query
+SELECT json_array_length(to_json(range(1024)::VARIANT));
+----
+1024

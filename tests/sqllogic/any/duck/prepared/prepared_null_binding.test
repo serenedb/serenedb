@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Test binding of prepared statements and constant NULL binding
+
+statement ok
+PREPARE v1 AS SELECT COALESCE(COALESCE(NULL, $1) / 42::BIGINT, 0.5);
+
+query
+EXECUTE v1(42)
+----
+1
+
+statement error Cannot mix values of type INTERVAL
+EXECUTE v1(INTERVAL '1' DAY)
+
+statement ok
+PREPARE v2 AS SELECT COALESCE(CASE WHEN FALSE THEN $1 ELSE NULL END / 42::BIGINT, 0.5);
+
+query
+EXECUTE v2(42)
+----
+0.5
+
+statement error Cannot mix values of type INTERVAL
+EXECUTE v2(INTERVAL '1' DAY)

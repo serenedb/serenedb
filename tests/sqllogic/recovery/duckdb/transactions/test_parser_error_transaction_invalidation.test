@@ -1,0 +1,37 @@
+show-column-names false
+
+# Explicitly set the policy, in case defaults change
+statement ok
+SET current_transaction_invalidation_policy='ALL_ERRORS_INVALIDATE_TRANSACTION';
+
+statement ok
+create table audit(i int);
+
+statement ok
+begin;
+
+statement ok
+insert into audit values (21);
+
+statement error syntax error at or near "into"
+inser into audit_backup from audit;
+
+statement error current transaction is aborted, commands ignored until end of transaction block
+insert into audit values (22);
+
+statement ok
+abort;
+
+statement ok
+begin;
+
+statement ok
+insert into audit values (22);
+
+statement ok
+commit;
+
+query
+select count(*) from audit;
+----
+1

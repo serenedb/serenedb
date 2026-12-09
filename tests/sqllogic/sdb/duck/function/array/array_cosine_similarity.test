@@ -1,0 +1,42 @@
+show-column-names false
+
+control substitution on
+
+foreach type FLOAT DOUBLE
+
+query
+SELECT array_cosine_similarity([1, 2, 3]::${type}[3], [1, 2, 3]::${type}[3]);
+----
+1
+
+statement ok
+CREATE OR REPLACE TABLE arrays (l ${type}[3]);
+
+statement ok
+INSERT INTO arrays VALUES ([1, 2, 3]), ([4, 5, 6]), ([7, 8, 9]), ([-1, -2, -3]), (NULL);
+
+query rowsort
+SELECT array_cosine_similarity(l, [1, 2, 3]::${type}[3]) FROM arrays;
+----
+0.99999994
+0.9746318
+0.95941186
+-0.99999994
+NULL
+
+statement error left argument can not contain NULL values
+SELECT array_cosine_similarity([1, NULL, 3]::${type}[3], [1, 2, 3]::${type}[3]);
+
+statement error right argument can not contain NULL values
+SELECT array_cosine_similarity([1, 2, 3]::${type}[3], [1, NULL, 3]::${type}[3]);
+
+statement error array_cosine_similarity: Array arguments must be of the same size
+SELECT array_cosine_similarity([1, 2, 3]::${type}[3], [1, 2, 3, 4]::${type}[4]);
+
+# a zero vector has no direction: similarity 0, distance 1
+query
+SELECT array_cosine_similarity([0, 0, 0]::${type}[3], [1, 2, 3]::${type}[3]), array_cosine_similarity([0, 0, 0]::${type}[3], [0, 0, 0]::${type}[3]), array_cosine_distance([1, 2, 3]::${type}[3], [0, 0, 0]::${type}[3]), array_cosine_distance([0, 0, 0]::${type}[3], [0, 0, 0]::${type}[3]);
+----
+0.0	0.0	1.0	1.0
+
+endloop

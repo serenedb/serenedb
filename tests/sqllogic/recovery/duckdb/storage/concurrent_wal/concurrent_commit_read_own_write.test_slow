@@ -1,0 +1,47 @@
+show-column-names false
+
+control substitution on
+
+# description: A commit is visible to its committer's next statement while other commits share its WAL sync
+
+foreach sleep_ms 0 2
+
+statement ok
+SET debug_wal_fsync_sleep_ms=${sleep_ms}
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.integers(i INTEGER)
+
+concurrentloop threadid 0 16
+
+loop x 0 50
+
+statement ok
+INSERT INTO db.integers VALUES (${threadid} * 1000 + ${x})
+
+query
+SELECT COUNT(*) FROM db.integers WHERE i = ${threadid} * 1000 + ${x}
+----
+1
+
+endloop
+
+endloop
+
+query
+SELECT COUNT(*) FROM db.integers
+----
+800
+
+query
+SELECT COUNT(*) FROM db.integers
+----
+800
+
+statement ok
+DROP DATABASE db;
+
+endloop

@@ -1,0 +1,57 @@
+show-column-names false
+
+# description: Test foreign key constraint
+
+statement ok
+CREATE TABLE album(artistid INTEGER, albumname TEXT, albumcover TEXT, UNIQUE (artistid, albumname));
+
+statement ok
+INSERT INTO album VALUES (1, 'A', 'A_cover'), (2, 'B', 'B_cover'), (3, 'C', 'C_cover'), (4, 'D', 'D_cover');
+
+statement ok
+CREATE TABLE song(songid INTEGER, songartist INTEGER, songalbum TEXT, songname TEXT, FOREIGN KEY(songartist, songalbum) REFERENCES album(artistid, albumname));
+
+statement ok
+INSERT INTO song VALUES (11, 1, 'A', 'A_song'), (12, 2, 'B', 'B_song'), (13, 3, 'C', 'C_song');
+
+statement ok
+DELETE FROM album WHERE albumname='D';
+
+statement ok
+UPDATE song SET songartist=1, songalbum='A' WHERE songname='B_song';
+
+statement ok
+UPDATE album SET artistid=5, albumname='D' WHERE albumcover='B_cover';
+
+# perform an update on a column that is NOT part of the primary key in the main table
+statement ok
+UPDATE album SET albumcover='C_cover_new' WHERE artistid=3;
+
+# perform an update on a column that is NOT part of the foreign key in the referencing table
+statement ok
+UPDATE song SET songname='C_song_new' WHERE songartist=3;
+
+# Cannot rename the columns that are involved in the foreign key constraint
+statement error
+ALTER TABLE album RENAME COLUMN albumname TO albumname_new;
+
+statement error
+ALTER TABLE song RENAME COLUMN songalbum TO songalbum_new;
+
+statement ok
+ALTER TABLE song RENAME COLUMN songname TO songname_new;
+
+statement ok
+DROP TABLE song;
+
+statement ok
+ALTER TABLE album RENAME COLUMN albumname TO albumname_new;
+
+statement ok
+ALTER TABLE album ALTER COLUMN albumcover SET DATA TYPE VARCHAR;
+
+statement ok
+ALTER TABLE album DROP COLUMN albumcover;
+
+statement ok
+DROP TABLE album;

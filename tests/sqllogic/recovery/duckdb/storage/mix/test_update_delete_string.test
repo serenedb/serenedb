@@ -1,0 +1,208 @@
+show-column-names false
+
+control substitution on
+
+# description: Test updates/deletes and strings
+
+# load the DB from disk
+# create a database and insert values
+statement ok
+CREATE TABLE test (a INTEGER, b STRING);
+
+statement ok
+INSERT INTO test VALUES (NULL, 'hello'), (13, 'abcdefgh'), (12, NULL)
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	hello
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	hello
+
+query
+SELECT * FROM test WHERE a IS NULL
+----
+NULL	hello
+
+statement count 1
+UPDATE test SET b=NULL WHERE a IS NULL
+
+query
+SELECT * FROM test WHERE a IS NULL
+----
+NULL	NULL
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+DELETE FROM test WHERE a=12
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+13	abcdefgh
+NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+13	abcdefgh
+NULL	NULL
+
+statement ok
+INSERT INTO test VALUES (12, NULL)
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	NULL
+
+statement ok
+UPDATE test SET b='test123' WHERE a=12
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	test123
+13	abcdefgh
+NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	test123
+13	abcdefgh
+NULL	NULL
+
+statement ok
+UPDATE test SET a=a+1
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+13	test123
+14	abcdefgh
+NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+13	test123
+14	abcdefgh
+NULL	NULL

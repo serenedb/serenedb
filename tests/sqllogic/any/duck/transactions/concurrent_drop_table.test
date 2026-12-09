@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: DROP TABLE while a concurrent reader holds a snapshot; index stays usable and blocks are reclaimed only after snapshot release plus checkpoint.
+
+statement ok
+CREATE TABLE t (id INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO t SELECT range FROM range(10)
+
+statement ok
+CHECKPOINT
+
+query
+SELECT id FROM t WHERE id = 5
+----
+5
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+query
+SELECT COUNT(*) FROM t
+----
+10

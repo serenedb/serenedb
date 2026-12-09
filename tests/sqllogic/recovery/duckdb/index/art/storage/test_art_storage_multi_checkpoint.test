@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that serialized blocks are not corrupted in between checkpoints
+
+statement ok
+CREATE TABLE pk_integers(i INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO pk_integers VALUES (1)
+
+statement ok
+CREATE TABLE pk_integers2(i INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO pk_integers2 VALUES (1)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT i FROM pk_integers WHERE i = 1;
+----
+1

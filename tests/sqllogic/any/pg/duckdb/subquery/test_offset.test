@@ -1,0 +1,7 @@
+# description: Test bound offset in subquery
+
+query
+SELECT (SELECT c0 OFFSET 1) FROM (VALUES(1)) c0;
+----
+c0
+NULL

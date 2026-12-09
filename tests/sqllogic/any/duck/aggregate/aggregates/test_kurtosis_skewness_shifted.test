@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: kurtosis and skewness of constant and nearly constant inputs, single and multi threaded
+
+query
+SELECT kurtosis(x), skewness(x), kurtosis_pop(x) FROM (SELECT 435090932899640449::BIGINT AS x FROM range(12));
+----
+NULL	NULL	NULL
+
+query
+SELECT kurtosis(x), skewness(x) FROM (SELECT 5::DOUBLE AS x FROM range(12));
+----
+NULL	NULL
+
+query
+SELECT list_skewness([5, 5, 5]), list_skewness([1.5, 1.5, 1.5]), list_kurtosis([5, 5, 5, 5]);
+----
+NULL	NULL	NULL
+
+query
+SELECT g, kurtosis(x) IS NULL, skewness(x) IS NULL
+FROM (SELECT i % 2 AS g, CASE WHEN i % 2 = 0 THEN 435090932899640449 ELSE i END::DOUBLE AS x FROM range(40) t(i))
+GROUP BY g ORDER BY g;
+----
+0	t	t
+1	f	f
+
+query
+SELECT round(kurtosis(x), 9) FROM (VALUES (435090932899640449::DOUBLE), (435090932899640449::DOUBLE), (435090932899640449::DOUBLE), (435090932899641449::DOUBLE)) t(x);
+----
+4
+
+query
+SELECT kurtosis(x), skewness(x) FROM (SELECT 435090932899640449::DOUBLE AS x FROM range(2000000));
+----
+NULL	NULL
+
+query
+SELECT round(kurtosis(i::DOUBLE), 9), abs(skewness(i::DOUBLE)) < 1e-9 FROM range(2000000) t(i);
+----
+-1.2	t

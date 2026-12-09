@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Arena-backed aggregate states under state pressure grow the reservation before exporting
+
+statement ok
+SET preserve_insertion_order=false;
+
+query
+SELECT count(*), count(*) FILTER (WHERE w != repeat(md5(k::VARCHAR), 8)) FROM (
+    SELECT k, min(wide) AS w
+    FROM (SELECT i % 3000000 AS k, repeat(md5((i % 3000000)::VARCHAR), 8) AS wide FROM range(6000000) t(i)) s1
+    GROUP BY k
+) s2;
+----
+3000000	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE w != repeat(md5(k::VARCHAR), 8)) FROM (
+    SELECT k, max(wide) AS w, avg(length(wide)) AS l
+    FROM (SELECT i % 3000000 AS k, repeat(md5((i % 3000000)::VARCHAR), 8) AS wide FROM range(6000000) t(i)) s1
+    GROUP BY k
+) s2;
+----
+3000000	0

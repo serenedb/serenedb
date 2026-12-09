@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: Test pg_proc function
+
+statement ok
+SELECT * FROM pg_proc;
+
+statement ok
+CREATE MACRO add_default1(a := 3, b := 5) AS a + b
+
+statement ok
+CREATE MACRO add_default2(a, b := 5) AS a + b
+
+statement ok
+SELECT * FROM pg_proc;
+
+query
+select distinct proname from pg_proc where proname='sqrt';
+----
+sqrt
+
+query
+select proisagg, prorettype, proargtypes, proargnames, pronargs, provolatile FROM pg_proc WHERE proname='corr';
+----
+t	DOUBLE	{DOUBLE,DOUBLE}	{y,x}	2	i
+
+query
+select provariadic, prorettype, proargtypes, proargnames FROM pg_proc WHERE proname='printf';
+----
+ANY	VARCHAR	{VARCHAR}	{format}
+
+query
+SELECT prokind, provolatile FROM pg_proc WHERE proname = 'random' 
+----
+f	v
+
+query
+SELECT length(prosqlbody) > 0 FROM pg_proc WHERE proname = 'add_default1'
+----
+t

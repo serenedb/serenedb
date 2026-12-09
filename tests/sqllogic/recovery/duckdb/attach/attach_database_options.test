@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test ATTACH with database options being persisted
+
+# attach a new database
+statement ok
+CREATE DATABASE new_database WITH (BLOCK_SIZE = 262144, ROW_GROUP_SIZE = 2048);
+
+query
+SELECT options['row_group_size'] from sdb_databases() where database_name = 'new_database';
+----
+2048

@@ -1,0 +1,195 @@
+show-column-names false
+
+# description: regex extract test
+
+query
+SELECT regexp_extract('foobarbaz', 'b..')
+----
+bar
+
+query
+SELECT regexp_extract('foobarbaz', 'B..')
+----
+(empty)
+
+# pass in regex options
+query
+SELECT regexp_extract('foobarbaz', 'B..', 0, 'i')
+----
+bar
+
+query
+SELECT regexp_extract('foobarbaz', 'b..', 1)
+----
+(empty)
+
+query
+SELECT regexp_extract('foobarbaz', '(b..)(b..)')
+----
+barbaz
+
+query
+SELECT regexp_extract('foobarbaz', '(b..)(b..)', 1)
+----
+bar
+
+query
+SELECT regexp_extract('foobarbaz', '(b..)(b..)', 2)
+----
+baz
+
+statement error
+SELECT regexp_extract('foobarbaz', '(b..)(b..)', -1)
+----
+<REGEX>:.*Group index must be.*
+
+
+statement error
+SELECT regexp_extract('foobarbaz', '(b..)(b..)', 42)
+----
+<REGEX>:.*Group index must be.*
+
+
+statement ok
+CREATE TABLE test (s VARCHAR, p VARCHAR, i INT)
+
+statement ok
+INSERT INTO test VALUES
+    ('foobarbaz', 'b..', 0),
+    ('foobarbaz', 'b..', 1),
+    ('foobarbaz', '(b..)(b..)', 0),
+    ('foobarbaz', '(b..)(b..)', 1),
+    ('foobarbaz', '(b..)(b..)', 2)
+
+statement error
+SELECT regexp_extract(s, p, i) FROM test
+----
+<REGEX>:.*must be a constant.*
+
+
+query rowsort
+SELECT regexp_extract(s, p, 0) FROM test
+----
+bar
+bar
+barbaz
+barbaz
+barbaz
+
+query rowsort
+SELECT regexp_extract(s, 'b..', 0) FROM test
+----
+bar
+bar
+bar
+bar
+bar
+
+statement error
+SELECT regexp_extract(s, '(b..)(b..)', i) FROM test
+----
+<REGEX>:.*must be a constant.*
+
+
+# null values
+query
+SELECT regexp_extract('foobarbaz', NULL, 0)
+----
+NULL
+
+query
+SELECT regexp_extract('foobarbaz', 'b..', NULL)
+----
+(empty)
+
+query
+SELECT regexp_extract(NULL, 'b..')
+----
+NULL
+
+statement error Unrecognized Regex option 1
+SELECT regexp_extract('foobarbaz', 'b..', '1')
+
+query
+SELECT regexp_extract('I am the DUCKIEST duck to ever duck', 'D..k', 'c')
+----
+(empty)
+
+query
+SELECT regexp_extract('I am the DUCKIEST duck to ever duck', 'duck', 'il')
+----
+DUCK
+
+query
+SELECT regexp_extract('bibitybobbitybarbazity', '(b..)(b..)', 'i')
+----
+bobbit
+
+statement error
+SELECT regexp_extract('to quack or not to quack', 'lalalala', 'g')
+----
+<slt:ignore>Option 'g' (global replace) is only valid for regexp_replace<slt:ignore>
+
+
+statement ok
+CREATE TABLE test_opts (s VARCHAR, p VARCHAR, o VARCHAR)
+
+statement ok
+INSERT INTO test_opts VALUES ('foobarbaz', 'b..', 'i'), ('FOOBARBAZ', 'b..', 'i')
+
+statement error
+SELECT regexp_extract(s, p, o) FROM test_opts
+----
+<REGEX>:.*must be a constant.*
+
+
+query
+SELECT regexp_extract('all hail Anas platyrhynchos', 'zzzz', 'k')
+----
+all hail Anas platyrhynchos
+
+query
+SELECT regexp_extract('glory to Anas platyrhynchos', 'p....', 'k')
+----
+platy
+
+query
+SELECT regexp_extract('how much good would a good duck duck if a good duck could duck good????', 'g..', '')
+----
+goo
+
+statement error must not be NULL
+SELECT regexp_extract('foobarbaz', 'B..', CAST(NULL as CHAR))
+
+statement error Could not convert string 'i' to INT32
+SELECT regexp_extract('abcdefg', 'A..', 'i', 'c');
+
+# 'k' option: keep (return) the input on no match instead of an empty string
+query
+SELECT regexp_extract('foobarbaz', '(zzz)', 1, 'k')
+----
+foobarbaz
+
+query
+SELECT regexp_extract('foobarbaz', '(b..)', 1, 'k')
+----
+bar
+
+# 'k' combines with other options
+query
+SELECT regexp_extract('FOOBARBAZ', '(zzz)', 1, 'ik')
+----
+FOOBARBAZ
+
+query
+SELECT regexp_extract('FOOBARBAZ', '(b..)', 1, 'ik')
+----
+BAR
+
+# Non-constant patterns are compiled per row
+query rowsort
+SELECT regexp_extract(s, pattern, 1)
+FROM (VALUES ('abc', '(b)'), ('def', '(x)')) t(s, pattern);
+----
+b
+(empty)

@@ -1,0 +1,60 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet writer home directory
+
+statement ok
+SET home_directory='${__TEST_DIR__}'
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM range(10)
+
+statement ok
+COPY integers TO '${__TEST_DIR__}/integers.parquet' (FORMAT PARQUET);
+
+query rowsort
+SELECT * FROM '~/integers.parquet'
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+statement ok
+CREATE TABLE integers_load(i INTEGER);
+
+statement ok
+COPY integers_load FROM '~/integers.parquet'
+
+query rowsort
+SELECT * FROM integers_load
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+# glob from home directory
+statement ok
+COPY integers TO '${__TEST_DIR__}/homedir_integers1.parquet'
+
+statement ok
+COPY integers TO '${__TEST_DIR__}/homedir_integers2.parquet'
+
+query
+SELECT COUNT(*) FROM '~/homedir_integers*.parquet'
+----
+20

@@ -1,0 +1,44 @@
+show-column-names false
+
+control substitution on
+
+# description: Test HUGEINT with persistent storage with WAL
+
+# load the DB from disk
+# create a table with hugeints
+statement ok
+CREATE TABLE hugeints (h HUGEINT);
+
+statement ok
+INSERT INTO hugeints VALUES (1043178439874412422424), (42), (NULL), (47289478944894789472897441242);
+
+# reload the database from disk a few times, and check that the data is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM hugeints
+----
+1043178439874412422424
+42
+NULL
+47289478944894789472897441242
+
+query
+SELECT * FROM hugeints WHERE h = 42
+----
+42
+
+query
+SELECT h FROM hugeints WHERE h < 10 ORDER BY 1;
+----
+
+endloop

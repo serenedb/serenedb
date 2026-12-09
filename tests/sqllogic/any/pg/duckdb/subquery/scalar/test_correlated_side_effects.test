@@ -1,0 +1,29 @@
+# description: Test correlated subqueries with side effects
+
+query
+SELECT COUNT(DISTINCT
+	(SELECT concat(gen_random_uuid()::VARCHAR, r::VARCHAR))
+  ) as total_seats
+FROM (SELECT 1 FROM generate_series(1, 100, 1)) AS t(r)
+----
+total_seats
+1
+
+# Volatile correlated subqueries must run once per physical outer row, including
+# rows that have the same values for every referenced correlated column.
+statement ok
+CREATE SEQUENCE correlated_effect_seq START 1;
+
+query
+SELECT count(*) FILTER (WHERE result), currval('correlated_effect_seq')
+FROM (
+	SELECT EXISTS (
+		SELECT 1
+		WHERE nextval('correlated_effect_seq') = 2
+		  AND outer_values.a = 1
+	) AS result
+	FROM (VALUES (1, 1), (2, 1)) outer_values(id, a)
+);
+----
+count	currval
+1	2

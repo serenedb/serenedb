@@ -1,0 +1,58 @@
+show-column-names false
+
+# description: Test COPY DATABASE with indexes
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+USE db1
+
+statement ok
+CREATE TABLE test(a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement ok
+CREATE INDEX i_index ON test(a);
+
+statement ok
+INSERT INTO test SELECT range, 88, 'hello' FROM range(10000);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT a, b, c FROM db1.test WHERE a = 42;
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+query
+SELECT a, b, c FROM db1.test WHERE a = 42;
+----
+42	88	hello
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+COPY FROM DATABASE db1 TO db2
+
+statement ok
+USE db2
+
+query
+SELECT * FROM test WHERE a = 42;
+----
+42	88	hello
+
+query
+EXPLAIN ANALYZE SELECT * FROM test WHERE a = 42;
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+statement ok
+DROP INDEX i_index;
+
+query
+EXPLAIN ANALYZE SELECT * FROM test WHERE a = 42;
+----
+analyzed_plan	<REGEX>:.*Type: Sequential Scan.*

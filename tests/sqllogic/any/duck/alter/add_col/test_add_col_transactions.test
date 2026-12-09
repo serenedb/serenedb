@@ -1,0 +1,139 @@
+show-column-names false
+
+# description: Test ALTER TABLE ADD COLUMN with multiple transactions
+
+connection con1
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# Only one pending table alter can be active at a time
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+# con adds a column to test
+connection con1
+statement ok
+ALTER TABLE test ADD COLUMN k INTEGER
+
+# con2 cannot add a new column now!
+connection con2
+statement error
+ALTER TABLE test ADD COLUMN l INTEGER
+
+connection con1
+statement ok
+COMMIT
+
+# after a commit, con2 can add a new column again
+connection con2
+statement ok
+ALTER TABLE test ADD COLUMN l INTEGER
+
+connection con1
+statement ok
+DROP TABLE test
+
+connection con1
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# Can only append to newest table
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+# con adds a column to test
+connection con1
+statement ok
+ALTER TABLE test ADD COLUMN k INTEGER
+
+# con2 cannot append now!
+connection con2
+statement error
+INSERT INTO test (i, j) VALUES (3, 3)
+
+# nor delete
+connection con2
+statement error altered
+DELETE FROM test WHERE i=1
+
+connection con1
+query rowsort
+SELECT * FROM test
+----
+1	1	NULL
+2	2	NULL
+
+connection con2
+query rowsort
+SELECT * FROM test
+----
+1	1
+2	2
+
+# cannot update an altered table
+connection con2
+statement error
+UPDATE test SET j=100
+
+connection con1
+query rowsort
+SELECT * FROM test
+----
+1	1	NULL
+2	2	NULL
+
+connection con1
+statement ok
+UPDATE test SET j=100
+
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query rowsort
+SELECT * FROM test
+----
+1	100	NULL
+2	100	NULL
+
+connection con1
+statement ok
+DROP TABLE test
+
+connection con1
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# Alter table while other transaction still has pending appends
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+INSERT INTO test VALUES (3, 3)
+
+# now con adds a column
+connection con1
+statement ok
+ALTER TABLE test ADD COLUMN k INTEGER
+
+# cannot commit con2! conflict on append
+connection con2
+statement error
+COMMIT

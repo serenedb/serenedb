@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Test ALTER TABLE DROP COLUMN: drop column from a struct
+
+statement ok
+CREATE TABLE test(s STRUCT(i INTEGER, j INTEGER))
+
+statement ok
+INSERT INTO test VALUES (ROW(1, 1)), (ROW(2, 2))
+
+# drop a column from a struct
+statement ok
+ALTER TABLE test DROP COLUMN s.i
+
+query rowsort
+SELECT * FROM test
+----
+(1)
+(2)
+
+# we cannot drop the last column
+statement error last field
+ALTER TABLE test DROP COLUMN s.j
+
+# does not exists
+statement error does not exist
+ALTER TABLE test DROP COLUMN s.v
+
+statement ok
+ALTER TABLE test DROP COLUMN IF EXISTS s.v
+
+# not a struct
+statement error Cannot drop field from column "s" - not a nested type
+ALTER TABLE test DROP COLUMN s.j.a
+
+# field does not exist
+statement error does not exist
+ALTER TABLE test DROP COLUMN z.j
+
+# nested column does not exist
+statement error does not exist
+ALTER TABLE test DROP COLUMN s.v1.a

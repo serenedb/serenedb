@@ -1,0 +1,147 @@
+show-column-names false
+
+# description: Test the default schema fallback for queries.
+
+# A view's owning catalog should take precedence over the caller's search path
+# for unqualified non-table entries in the catalog's default schema.
+# Validate the use of the correct macro.
+statement ok
+CREATE DATABASE view_path_c1;
+
+statement ok
+CREATE SCHEMA view_path_c1.s1;
+
+statement ok
+CREATE MACRO view_path_c1.public.fn() AS 1;
+
+statement ok
+CREATE DATABASE view_path_c2;
+
+statement ok
+CREATE MACRO view_path_c2.public.fn() AS 'caller';
+
+statement ok
+SET search_path = 'view_path_c2.main';
+
+statement ok
+CREATE VIEW view_path_c1.s1.v AS SELECT fn() AS result;
+
+# Verify CREATE VIEW used the owning catalog's INTEGER-returning macro.
+query
+SELECT data_type
+FROM sdb_columns()
+WHERE database_name = 'view_path_c1'
+  AND schema_name = 's1'
+  AND table_name = 'v'
+  AND column_name = 'result';
+----
+INTEGER
+
+# Verify rebinding the view also uses the owning catalog.
+query
+FROM view_path_c1.s1.v;
+----
+1
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP DATABASE view_path_c2;
+
+statement ok
+DROP DATABASE view_path_c1;
+
+# A view's owning catalog should take precedence over the caller's search path
+# for unqualified non-table entries in the catalog's default schema.
+statement ok
+CREATE DATABASE view_path_c1;
+
+statement ok
+CREATE SCHEMA view_path_c1.s1;
+
+statement ok
+CREATE MACRO view_path_c1.public.fn() AS 1;
+
+statement ok
+CREATE VIEW view_path_c1.s1.v AS SELECT fn() AS result;
+
+statement ok
+CREATE DATABASE view_path_c2;
+
+statement ok
+CREATE MACRO view_path_c2.public.fn() AS 2;
+
+statement ok
+SET search_path = 'view_path_c2.main';
+
+query
+FROM view_path_c1.s1.v;
+----
+1
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP DATABASE view_path_c2;
+
+statement ok
+DROP DATABASE view_path_c1;
+
+# Test with an alter column set type
+statement ok
+CREATE TYPE my_enum AS ENUM ('x');
+
+statement ok
+CREATE DATABASE c2;
+
+statement ok
+CREATE SCHEMA c2.s1;
+
+statement ok
+CREATE TYPE c2.my_enum AS ENUM ('y');
+
+statement ok
+CREATE TABLE c2.s1.t(a VARCHAR);
+
+statement ok
+INSERT INTO c2.s1.t VALUES ('x');
+
+statement ok
+ALTER TABLE c2.s1.t ALTER COLUMN a SET DATA TYPE my_enum;
+
+query
+FROM c2.s1.t;
+----
+x
+
+statement ok
+DROP DATABASE c2;
+
+# Declare macro and use it in different catalog
+statement ok
+CREATE DATABASE test;
+
+statement ok
+use test;
+
+statement ok
+CREATE DATABASE test2;
+
+statement ok
+CREATE OR REPLACE MACRO fn(a) as a+1;
+
+statement ok
+CREATE SCHEMA other_schema;
+
+statement ok
+CREATE VIEW other_schema.some_view AS SELECT fn(1) AS t;
+
+statement ok
+use test2;
+
+query
+from test.other_schema.some_view;
+----
+2

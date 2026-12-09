@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: A bound type written back out as a TypeExpression (CastExpression's LogicalType constructor) binds to the same type
+
+statement ok
+CREATE TYPE mood AS ENUM('sad', 'ok', 'happy');
+
+statement ok
+CREATE TYPE pt AS STRUCT(x DOUBLE, y DOUBLE);
+
+# Generated columns wrap their expression in a cast to the declared type, so the declared type is
+# bound, written back out as a type expression, and bound again.
+
+statement ok
+CREATE TABLE gen (
+    v VARCHAR,
+    c_dec      DECIMAL(9,2)                        GENERATED ALWAYS AS (1.5),
+    c_arr      INTEGER[3]                          GENERATED ALWAYS AS ([1,2,3]),
+    c_list     INTEGER[]                           GENERATED ALWAYS AS ([1,2]),
+    c_nested   INTEGER[][]                         GENERATED ALWAYS AS ([[1],[2]]),
+    c_struct   STRUCT(k INTEGER, v VARCHAR)        GENERATED ALWAYS AS ({'k':1,'v':'x'}),
+    c_tuple    TUPLE(INTEGER, VARCHAR)             GENERATED ALWAYS AS ((1,'a')),
+    c_map      MAP(VARCHAR, INTEGER)               GENERATED ALWAYS AS (MAP{'a':1}),
+    c_union    UNION(n INTEGER, s VARCHAR)         GENERATED ALWAYS AS (union_value(n := 1)),
+    c_enum     mood                                GENERATED ALWAYS AS ('ok'),
+    c_udt      pt                                  GENERATED ALWAYS AS ({'x':1.0,'y':2.0}),
+    c_tsns     TIMESTAMP_NS                        GENERATED ALWAYS AS (TIMESTAMP '2020-01-01'),
+    c_tstz     TIMESTAMPTZ                         GENERATED ALWAYS AS (TIMESTAMP '2020-01-01'),
+    c_ts_s     TIMESTAMP_S                         GENERATED ALWAYS AS (TIMESTAMP '2020-01-01'),
+    c_timetz   TIMETZ                              GENERATED ALWAYS AS (TIME '12:00:00'),
+    c_uuid     UUID                                GENERATED ALWAYS AS ('00000000-0000-0000-0000-000000000001'),
+    c_blob     BLOB                                GENERATED ALWAYS AS ('abc'),
+    c_bit      BIT                                 GENERATED ALWAYS AS ('101'),
+    c_bignum   BIGNUM                              GENERATED ALWAYS AS (1),
+    c_hugeint  HUGEINT                             GENERATED ALWAYS AS (1),
+    c_uhugeint UHUGEINT                            GENERATED ALWAYS AS (1),
+    c_interval INTERVAL                            GENERATED ALWAYS AS (INTERVAL 1 DAY),
+    c_null     "NULL"                              GENERATED ALWAYS AS (NULL)
+);
+
+statement ok
+INSERT INTO gen (v) VALUES ('a');
+
+# the values survive the round trip, not just the types
+query
+SELECT c_dec, c_arr, c_map, c_union, c_interval FROM gen
+----
+1.50	{1,2,3}	{"(a,1)"}	1	1 day

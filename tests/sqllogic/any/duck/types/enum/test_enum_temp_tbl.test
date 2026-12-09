@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: ENUM types used in temporary table
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TEMP TABLE tbl_temp (name varchar , cur_mood mood);
+
+statement ok
+insert into tbl_temp values ('bla', 'sad'), ('bla_2', 'happy')
+
+query
+select count(*) from tbl_temp;
+----
+2
+
+statement error Could not convert string 'invalid'
+insert into tbl_temp values ('bla', 'invalid')
+
+# We can drop the type and the temp table is still fine
+statement ok
+DROP TYPE mood;
+
+statement ok
+insert into tbl_temp values ('bla', 'sad'), ('bla_2', 'happy')
+
+query
+select count(*) from tbl_temp;
+----
+4
+
+statement error Could not convert string 'invalid'
+insert into tbl_temp values ('bla', 'invalid')

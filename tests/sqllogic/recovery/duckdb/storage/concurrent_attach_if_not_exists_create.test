@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+# description: Test concurrent ATTACH IF NOT EXISTS followed by a create
+
+concurrentloop x 0 10
+
+foreach name db1 db2 db3 db4 db5
+
+statement ok
+CREATE DATABASE IF NOT EXISTS ${name};
+
+statement ok
+create table ${name}.tbl${x}(i INTEGER)
+
+endloop
+
+endloop

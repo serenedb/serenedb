@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro reads records nested three deep, arrays of arrays, maps of records and maps with array values
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/nested.avro'))
+----
+id	INTEGER
+level1	STRUCT(a INTEGER, level2 STRUCT(b VARCHAR, level3 STRUCT(c BIGINT, d VARCHAR)))
+lists	MAP(VARCHAR, BIGINT[])
+maps	MAP(VARCHAR, INTEGER)[]
+matrix	INTEGER[][]
+recs	MAP(VARCHAR, STRUCT(x INTEGER, s VARCHAR))
+structs	STRUCT(c BIGINT, d VARCHAR)[]
+words	VARCHAR[][]
+
+query
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/nested.avro') ORDER BY id
+----
+0	(1,"(x,""(10,)"")")	{{1,2},{},{3}}	{{a,b},{}}	{"(k1,\\"(1,one)\\")","(k2,\\"(2,two)\\")"}	{"(a,\\"{1,2}\\")","(b,{})"}	{{"(x,1)"},{}}	{"(1,p)"}
+1	(-1,"("""",""(-10,deep)"")")	{}	{{}}	{}	{}	{}	{}
+2	(2147483647,"(abcdefghijklmnopqrstuvwxyz,""(-9223372036854775808,z)"")")	{{}}	{{abcdefghijklmnopqrstuvwxyz},{c}}	{"(k,\\"(-3,three)\\")"}	{"(c,\\"{9223372036854775807,-9223372036854775808}\\")"}	{{"(y,2)","(z,3)"}}	{"(2,)","(3,q)"}
+
+query
+SELECT id, level1.level2.level3.c, matrix[1][2], recs['k2'].s, lists['a'][2], maps[1]['x'], structs[1].d FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/nested.avro') ORDER BY id
+----
+0	10	2	two	2	1	p
+1	-10	NULL	NULL	NULL	NULL	NULL
+2	-9223372036854775808	NULL	NULL	NULL	NULL	NULL

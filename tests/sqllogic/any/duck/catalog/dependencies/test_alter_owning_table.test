@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Test ALTER of table that owns a sequence
+
+# FIXME: we don't preserve OWNED BY on restarts
+statement ok
+create sequence seq;
+
+statement ok
+create sequence other_seq;
+
+statement ok
+create table tbl (
+	a integer default nextval('other_seq')
+);
+
+statement ok
+alter sequence seq owned by tbl;
+
+statement ok
+alter table tbl rename to tbl2;
+
+statement error
+drop sequence seq;
+----
+<slt:ignore>table "tbl2" depends on sequence "seq".<slt:ignore>
+
+
+statement error
+drop sequence other_seq;
+----
+<slt:ignore>table "tbl2" depends on sequence "other_seq".<slt:ignore>
+
+
+statement ok
+drop table tbl2;
+
+statement error Sequence with name seq does not exist!
+drop sequence seq;
+
+statement ok
+drop sequence other_seq;

@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: Test empty table storage.
+
+statement ok
+CREATE TABLE test (a INTEGER, b VARCHAR)
+
+query
+SELECT COUNT(*) FROM test
+----
+0
+
+# Verify that the table exists after restarting the database.
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM test
+----
+0
+
+statement ok
+INSERT INTO test VALUES (1, 2)
+
+query
+SELECT COUNT(*) FROM test
+----
+1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM test
+----
+1

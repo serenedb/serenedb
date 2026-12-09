@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test basic decimals
+
+# default decimal type is (18,3)
+query
+SELECT typeof('0.1'::DECIMAL);
+----
+DECIMAL(18,3)
+
+# overflow in conversion
+statement error
+SELECT '9223372036854788.758'::DECIMAL;
+----
+<REGEX>:.*Could not convert string.*
+
+
+# width/scale out of range
+statement error
+SELECT '0.1'::DECIMAL(40);
+----
+<REGEX>:.*DECIMAL type width must be between 1 and 38.*
+
+
+statement error
+SELECT '0.1'::DECIMAL(1, 2, 3);
+----
+<REGEX>:.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
+
+
+statement error
+SELECT '1'::INTEGER(1000);
+----
+<REGEX>:.*syntax error.*

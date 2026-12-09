@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Test that disabling BuildProbeSideOptimizer does not swap RIGHT joins to LEFT
+
+statement ok
+pragma explain_output='optimized_only'
+
+statement ok
+set disabled_optimizers to 'build_side_probe_side';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain from range(10) r1 right join range(10) r2 using (range)
+----
+logical_opt	<!REGEX>:.*LEFT.*

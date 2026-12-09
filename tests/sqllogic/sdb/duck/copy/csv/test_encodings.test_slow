@@ -1,0 +1,814 @@
+show-column-names false
+
+control substitution on
+
+# description: Test reading a CSV file with a set encoding
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/test.csv', encoding = 'utf-8')
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/test.csv', encoding = 'utf-16')
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/test.csv', encoding = 'latin-1')
+
+statement ok
+create table test (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement ok
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test.csv' (encoding 'utf-8');
+
+# We error for not supported encodings, sorry goku, but soon.
+statement error The CSV Reader does not support the encoding: "shift-jis"
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/test.csv', encoding = 'Shift-JIS')
+
+# an encoding has the same names in every dialect: case, '-' and '_' do not matter, LATIN1 is latin-1
+query
+SELECT count(*) = (SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv', encoding = 'latin-1'))
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv', encoding = 'LATIN1')
+----
+t
+
+# Writing not supported
+statement error Option "encoding" is not supported for writing - only for reading
+COPY test TO '${__TEST_DIR__}/test.csv' (encoding 'utf-16');
+
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv')
+----
+<slt:ignore>Invalid unicode (byte sequence mismatch) detected.<slt:ignore>
+
+
+statement ok
+drop table test;
+
+statement ok
+create table test (a varchar, b integer)
+
+statement ok
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv' (encoding 'latin-1');
+
+query rowsort
+FROM test
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv', encoding = 'latin-1')
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv')
+----
+<slt:ignore>Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').<slt:ignore>
+
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv', encoding = 'utf-16')
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+statement error File is not utf-16 encoded
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift_jis.csv', encoding = 'utf-16')
+
+# Every byte 0x00-0xFF is valid ISO-8859-1 -- 0x80-0x9F are the C1 controls, which map to
+# U+0080-U+009F -- so decoding any file as latin-1 succeeds (with mojibake for a file that was
+# not actually latin-1). PostgreSQL agrees: COPY ... WITH (ENCODING 'LATIN1') reads this file.
+query
+SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift_jis.csv', encoding = 'latin-1')
+----
+20
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/only_utf16.csv', encoding = 'utf-16', header = 0)
+----
+ŁŁŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	Ł
+ŁŁŁ ŁŁŁŁŁŁŁŁŁ	Ł
+ŁŁ ŁŁŁŁŁ	Ł
+ŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	ŁŁ
+ŁŁŁ ŁŁŁŁŁ	ŁŁ
+ŁŁŁŁ ŁŁŁŁŁŁ	ŁŁ
+
+loop buffer_size 30 50
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv', encoding = 'latin-1', buffer_size = ${buffer_size})
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv.gz', encoding = 'latin-1', buffer_size = ${buffer_size})
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv', encoding = 'utf-16', buffer_size = ${buffer_size})
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv.gz', encoding = 'utf-16', buffer_size = ${buffer_size})
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+endloop
+
+loop buffer_size 40 60
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/only_utf16.csv', encoding = 'utf-16', buffer_size = ${buffer_size}, header = 0)
+----
+ŁŁŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	Ł
+ŁŁŁ ŁŁŁŁŁŁŁŁŁ	Ł
+ŁŁ ŁŁŁŁŁ	Ł
+ŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	ŁŁ
+ŁŁŁ ŁŁŁŁŁ	ŁŁ
+ŁŁŁŁ ŁŁŁŁŁŁ	ŁŁ
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/only_latin1.csv', encoding = 'latin-1', buffer_size = ${buffer_size}, header = 0)
+----
+ýýýýýýý ýýýýýýýý	ý
+ýýý ýýýýýýýýý	ý
+ýý ýýýýý	Ø
+ýýýýý ýýýýýýýý	ýý
+ýýý ýýýýý	ðý
+ýýýý ýýýýýý	ýý
+
+endloop
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/all_latin1.csv', encoding = 'latin-1', header = 0, quote = '', auto_detect = false, columns = {'a':'varchar'}, delim = '')
+----
+!
+""""
+#
+$
+%
+&
+'
+(
+)
+*
++
+","
+-
+.
+/
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+:
+;
+<
+=
+>
+?
+@
+A
+B
+C
+D
+E
+F
+G
+H
+I
+J
+K
+L
+M
+N
+O
+P
+Q
+R
+S
+T
+U
+V
+W
+X
+Y
+Z
+[
+\\
+]
+^
+_
+`
+a
+b
+c
+d
+e
+f
+g
+h
+i
+j
+k
+l
+m
+n
+o
+p
+q
+r
+s
+t
+u
+v
+w
+x
+y
+z
+{
+|
+}
+~
+ 
+¡
+¢
+£
+¤
+¥
+¦
+§
+¨
+©
+ª
+«
+¬
+­
+®
+¯
+°
+±
+²
+³
+´
+µ
+¶
+·
+¸
+¹
+º
+»
+¼
+½
+¾
+¿
+À
+Á
+Â
+Ã
+Ä
+Å
+Æ
+Ç
+È
+É
+Ê
+Ë
+Ì
+Í
+Î
+Ï
+Ð
+Ñ
+Ò
+Ó
+Ô
+Õ
+Ö
+×
+Ø
+Ù
+Ú
+Û
+Ü
+Ý
+Þ
+ß
+à
+á
+â
+ã
+ä
+å
+æ
+ç
+è
+é
+ê
+ë
+ì
+í
+î
+ï
+ð
+ñ
+ò
+ó
+ô
+õ
+ö
+÷
+ø
+ù
+ú
+û
+ü
+ý
+þ
+ÿ
+
+query
+SELECT count (*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/all_utf16.csv', encoding = 'utf-16', header = 0, quote = '', auto_detect = false, columns = {'a':'varchar'}, delim = '')
+----
+63489
+
+# UTF-16 with astral (non-BMP) codepoints: surrogate pairs must decode to 4-byte UTF-8
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16_astral.csv', encoding = 'utf-16', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
+----
+Emoji 😀 Test
+Astral 𝕏 Math
+CJK 日本語 end
+
+# ============================================================================
+# utf-16be / utf-32(le|be) input encodings (simdutf-backed), plus aliases
+# ============================================================================
+
+# utf-16le is an alias for the little-endian utf-16 decoder
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv', encoding = 'utf-16le')
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+# utf-16be: big-endian sibling
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be.csv', encoding = 'utf-16be')
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+# utf-32 is a default alias for utf-32le
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le.csv', encoding = 'utf-32')
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+# utf-32le
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le.csv', encoding = 'utf-32le')
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+# utf-32be
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be.csv', encoding = 'utf-32be')
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+# encoding names are case-insensitive
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be.csv', encoding = 'UTF-32BE')
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+# Streaming: small buffers force chunk-boundary splits
+loop buffer_size 30 50
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be.csv', encoding = 'utf-16be', buffer_size = ${buffer_size})
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+endloop
+
+# utf-32 streaming: buffer_size is a multiple of the 4-byte code unit
+foreach buffer_size 40 44 64
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le.csv', encoding = 'utf-32le', buffer_size = ${buffer_size})
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be.csv', encoding = 'utf-32be', buffer_size = ${buffer_size})
+----
+José Álvarez	30
+Müller	25
+François Dupont	45
+Björn Andersson	50
+Søren Kierkegaard	42
+García López	38
+Élodie Moreau	33
+Håkon Lindberg	28
+Brontë Johnson	47
+Zoë Robinson	21
+André Lefèvre	36
+Léonard Dubois	29
+Dvořák Novak	60
+Iván García	34
+Łukasz Kowalski	27
+Renée Martin	41
+Øystein Olsen	39
+Anaïs Dupuis	24
+Sigurður Jónsson	55
+Krystýna Novák	23
+
+endloop
+
+# Astral (non-BMP): utf-16be via surrogate pairs, utf-32 stores the codepoint directly
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be_astral.csv', encoding = 'utf-16be', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
+----
+Emoji 😀 Test
+Astral 𝕏 Math
+CJK 日本語 end
+
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le_astral.csv', encoding = 'utf-32le', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
+----
+Emoji 😀 Test
+Astral 𝕏 Math
+CJK 日本語 end
+
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be_astral.csv', encoding = 'utf-32be', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
+----
+Emoji 😀 Test
+Astral 𝕏 Math
+CJK 日本語 end
+
+# utf-32 default alias on astral data
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le_astral.csv', encoding = 'utf-32', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
+----
+Emoji 😀 Test
+Astral 𝕏 Math
+CJK 日本語 end
+
+# Astral + streaming: splits fall inside a surrogate pair (utf-16be) / 4-byte unit (utf-32)
+foreach buffer_size 20 24 64
+
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be_astral.csv', encoding = 'utf-16be', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '', buffer_size = ${buffer_size})
+----
+Emoji 😀 Test
+Astral 𝕏 Math
+CJK 日本語 end
+
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le_astral.csv', encoding = 'utf-32le', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '', buffer_size = ${buffer_size})
+----
+Emoji 😀 Test
+Astral 𝕏 Math
+CJK 日本語 end
+
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be_astral.csv', encoding = 'utf-32be', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '', buffer_size = ${buffer_size})
+----
+Emoji 😀 Test
+Astral 𝕏 Math
+CJK 日本語 end
+
+endloop
+
+statement error File is not utf-32 encoded
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift_jis.csv', encoding = 'utf-32')
+
+statement error File is not utf-16 encoded
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift_jis.csv', encoding = 'utf-16be')
+
+# large-file decode (utf-32le): whole file, utf-32le code units
+query
+SELECT count (*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/all_utf32le.csv', encoding = 'utf-32le', header = 0, quote = '', auto_detect = false, columns = {'a':'varchar'}, delim = '')
+----
+63489
+
+# large-file decode (utf-32be): whole file, utf-32be code units
+query
+SELECT count (*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/all_utf32be.csv', encoding = 'utf-32be', header = 0, quote = '', auto_detect = false, columns = {'a':'varchar'}, delim = '')
+----
+63489
+
+# ============================================================================
+# Encoded-buffer boundary handling: surrogate pairs / code units split across
+# file reads (tiny buffer_size), and truncated files
+# ============================================================================
+
+# utf16(le|be)_astral_run.csv: "ab" header + 50 one-emoji rows. The header is 3
+# code units, so 4-aligned encoded-buffer boundaries land mid-surrogate-pair;
+# the split pair is held back and carried into the next read.
+foreach buffer_size 16 18 34 101
+
+query
+SELECT count(*), sum(length(ab)) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16le_astral_run.csv', encoding = 'utf-16', buffer_size = ${buffer_size}, header = 1)
+----
+50	50
+
+query
+SELECT count(*), sum(length(ab)) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16le_astral_run.csv', encoding = 'utf-16le', buffer_size = ${buffer_size}, header = 1)
+----
+50	50
+
+query
+SELECT count(*), sum(length(ab)) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be_astral_run.csv', encoding = 'utf-16be', buffer_size = ${buffer_size}, header = 1)
+----
+50	50
+
+endloop
+
+# utf-32 with buffer sizes that are NOT a multiple of the 4-byte code unit:
+# the encoded buffer is rounded down to whole units and the tail carry
+# reunites any split unit.
+foreach buffer_size 42 47 50 64
+
+query
+SELECT count(*), count(DISTINCT name) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le.csv', encoding = 'utf-32le', buffer_size = ${buffer_size})
+----
+20	20
+
+query
+SELECT count(*), count(DISTINCT name) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be.csv', encoding = 'utf-32be', buffer_size = ${buffer_size})
+----
+20	20
+
+endloop
+
+# Truncated inputs fail cleanly at end-of-file instead of silently dropping the
+# tail: a lone high surrogate / a partial 4-byte unit.
+foreach buffer_size 16 1000000
+
+statement error File is not utf-16 encoded
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16le_truncated.csv', encoding = 'utf-16', buffer_size = ${buffer_size}, header = 1)
+
+statement error File is not utf-32 encoded
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le_truncated.csv', encoding = 'utf-32', buffer_size = ${buffer_size}, header = 1)
+
+endloop

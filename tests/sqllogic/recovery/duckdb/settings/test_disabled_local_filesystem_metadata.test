@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+# description: Test metadata queries when LocalFileSystem is disabled
+
+statement ok
+SET secret_directory='${__TEST_DIR__}/disabled_fs_secrets';
+
+statement ok
+SET disabled_filesystems='LocalFileSystem';
+
+# duckdb_secrets() initializes with no persistent secrets when LocalFileSystem is disabled
+statement ok
+SELECT * FROM sdb_secrets();
+
+# duckdb_extensions() scans the local extension directory, so it fails
+statement error File system LocalFileSystem has been disabled by configuration
+SELECT * FROM duckdb_extensions();

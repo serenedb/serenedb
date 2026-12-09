@@ -1,0 +1,33 @@
+show-column-names false
+
+control substitution on
+
+# description: An OOM while jobs are prefetched ahead must not hang or crash the scan
+
+statement ok
+SET read_ahead_depth=8
+
+loop i 0 8
+
+statement ok
+COPY (SELECT range AS i, md5(range::VARCHAR) AS s FROM range(50000)) TO '${__TEST_DIR__}/err_io_${i}.parquet' (FORMAT parquet, ROW_GROUP_SIZE 100000)
+
+endloop
+
+# pinning 8 prefetched row groups exceeds the memory limit
+statement ok
+SET memory_limit='4MB'
+
+loop x 0 15
+
+statement maybe .*
+SELECT max(s) FROM '${__TEST_DIR__}/err_io_*.parquet'
+
+endloop
+
+loop x 0 15
+
+statement maybe .*
+SELECT max(s) FROM '${__TEST_DIR__}/err_io_*.parquet'
+
+endloop

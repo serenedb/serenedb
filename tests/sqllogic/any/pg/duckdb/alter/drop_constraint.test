@@ -1,0 +1,10 @@
+statement error
+ALTER TABLE t DROP CONSTRAINT pk;
+----
+db error: ERROR: relation "t" does not exist
+
+
+statement error
+ALTER TABLE t DROP CONSTRAINT IF EXISTS pk CASCADE;
+----
+db error: ERROR: relation "t" does not exist

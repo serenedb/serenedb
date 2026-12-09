@@ -1,0 +1,82 @@
+show-column-names false
+
+# description: MARK strategy results and SQL export restrictions retain three-valued semantics
+
+statement ok
+SET nested_loop_join_threshold=0;
+
+statement ok
+SET merge_join_threshold=0;
+
+statement ok
+SET prefer_range_joins=true;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a=b ORDER BY a NULLS LAST;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a=b ORDER BY a NULLS LAST;
+----
+NULL
+NULL
+
+query
+EXPLAIN SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a IS NOT DISTINCT FROM b ORDER BY a NULLS LAST;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a IS NOT DISTINCT FROM b ORDER BY a NULLS LAST;
+----
+f
+t
+
+query
+EXPLAIN SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a=b AND c=d ORDER BY a NULLS LAST;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a=b AND c=d ORDER BY a NULLS LAST;
+----
+f
+NULL
+
+query
+EXPLAIN SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a IS NOT DISTINCT FROM b AND c IS NOT DISTINCT FROM d ORDER BY a NULLS LAST;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a IS NOT DISTINCT FROM b AND c IS NOT DISTINCT FROM d ORDER BY a NULLS LAST;
+----
+f
+t
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a IS NOT DISTINCT FROM b AND c=d ORDER BY a NULLS LAST;
+----
+f
+t
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a IS NOT DISTINCT FROM b AND c<d ORDER BY a NULLS LAST;
+----
+f
+f
+
+query
+EXPLAIN SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a<b ORDER BY a NULLS LAST;
+----
+physical_plan	<REGEX>:.*PIECEWISE_MERGE_JOIN.*
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,3),(NULL::INTEGER,2)) l(a,c) JOIN BY (TYPE MARK) (VALUES (2,1),(NULL::INTEGER,2)) r(b,d) ON a<b ORDER BY a NULLS LAST;
+----
+t
+NULL

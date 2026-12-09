@@ -1,0 +1,49 @@
+# description: PREPARE, EXECUTE and DEALLOCATE errors on prepared statement names
+
+statement ok
+PREPARE s1 AS SELECT 1
+
+statement error prepared statement "s1" already exists
+PREPARE s1 AS SELECT 2
+
+query
+EXECUTE s1
+----
+?column?
+1
+
+statement error prepared statement "nope" does not exist
+EXECUTE nope
+
+statement error prepared statement "nope" does not exist
+DEALLOCATE nope
+
+statement ok
+PREPARE s2(INTEGER, INTEGER) AS SELECT $1 + $2
+
+statement error wrong number of parameters for prepared statement "s2"
+EXECUTE s2(1)
+
+statement error wrong number of parameters for prepared statement "s2"
+EXECUTE s2(1, 2, 3)
+
+query
+EXECUTE s2(1, 2)
+----
+?column?
+3
+
+statement ok
+DEALLOCATE ALL
+
+statement error prepared statement "s1" does not exist
+EXECUTE s1
+
+statement ok
+PREPARE s1 AS SELECT 3
+
+query
+EXECUTE s1
+----
+?column?
+3

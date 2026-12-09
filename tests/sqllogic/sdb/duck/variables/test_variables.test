@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: Test SQL variables
+
+statement ok
+SET VARIABLE animal = 'duck'
+
+statement ok
+PREPARE v1 AS SELECT GETVARIABLE($1);
+
+statement ok
+CREATE MACRO _(x) AS getvariable(x);
+
+# overwriting
+statement ok
+SET VARIABLE animal='bird'
+
+query
+SELECT GETVARIABLE('animal')
+----
+bird
+
+query
+FROM sdb_variables();
+----
+animal	bird	VARCHAR
+
+query
+SHOW VARIABLES
+----
+animal	bird	VARCHAR
+
+statement ok
+RESET VARIABLE animal
+
+query
+SELECT GETVARIABLE('animal')
+----
+NULL

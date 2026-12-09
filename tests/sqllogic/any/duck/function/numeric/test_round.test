@@ -1,0 +1,98 @@
+show-column-names false
+
+# description: Rounding test
+
+statement ok
+CREATE TABLE roundme(a DOUBLE, b INTEGER)
+
+statement ok
+INSERT INTO roundme VALUES (42.123456, 3)
+
+query
+select round(42.12345::DOUBLE, 0)
+----
+42
+
+query
+select round(42.12345::DOUBLE)
+----
+42
+
+query
+select round(42.12345::DOUBLE, 2)
+----
+42.12
+
+query
+select round(42.12345::DOUBLE, 4), round(42.1235::DOUBLE, 1000)
+----
+42.1234	42.1235
+
+query
+select round(42::DOUBLE, 0)
+----
+42
+
+query
+select round(42::DOUBLE, -1), round(42::DOUBLE, -2), round(42::DOUBLE, -1000)
+----
+40	0	0
+
+query
+select round(a, 1) from roundme
+----
+42.1
+
+query
+select round(b, 1) from roundme
+----
+3
+
+query
+select round(a, b) from roundme
+----
+42.123
+
+statement ok
+CREATE TABLE round_constant_precision AS SELECT * FROM (VALUES (1, 1.25::DOUBLE), (2, -17.5::DOUBLE), (3, NULL), (4, 125.5::DOUBLE), (5, 'inf'::DOUBLE)) t(i, d)
+
+query
+SELECT round(d, 1), round(d, -1), round(d, NULL), round(d::FLOAT, -1), round_even(d, 1) FROM round_constant_precision ORDER BY i
+----
+1.3	0	NULL	0	1.2
+-17.5	-20	NULL	-20	-17.5
+NULL	NULL	NULL	NULL	NULL
+125.5	130	NULL	130	125.5
+Infinity	Infinity	NULL	Infinity	Infinity
+
+query
+SELECT round(1.0, (-2147483648)::INT);
+----
+0
+
+query
+SELECT round(1.0::DOUBLE, (-2147483648)::INT);
+----
+0
+
+# round half away from zero
+query
+SELECT round(0.5, 0), round(1.5, 0), round(2.5, 0), round(-0.5, 0), round(-2.5, 0)
+----
+1	2	3	-1	-3
+
+query
+SELECT round(0.125, 2), round(0.135, 2), round(-0.125, 2)
+----
+0.13	0.14	-0.13
+
+query
+SELECT round(0.5::DOUBLE, 0), round(2.5::DOUBLE, 0), round(0.125::DOUBLE, 2)
+----
+1	3	0.13
+
+# hugeint-backed DECIMAL
+query
+SELECT round(12345678901234567890123456789012344.5::DECIMAL(38,1), 0), round(-12345678901234567890123456789012344.5::DECIMAL(38,1), 0)
+----
+12345678901234567890123456789012345	-12345678901234567890123456789012345

@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test that metadata queries fail when external access is disabled
+
+statement ok
+SET enable_external_access=false;
+
+statement error file system operations are disabled by configuration
+SELECT * FROM sdb_secrets();
+
+statement error file system operations are disabled by configuration
+SELECT * FROM duckdb_extensions();

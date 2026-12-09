@@ -1,0 +1,78 @@
+show-column-names false
+
+control substitution on
+
+# description: SQL export preserves nested scan paths, casts and virtual columns
+
+statement ok
+CREATE TABLE column_paths(s STRUCT("a'b" INTEGER, y STRUCT(z BIGINT)), v VARIANT);INSERT INTO column_paths VALUES ({'a''b':1,'y':{'z':2}},{'x':{'y':'3'}}::VARIANT),(NULL,NULL),({'a''b':NULL,'y':NULL},{'x':{'y':4}}::VARIANT);
+
+query rowsort
+SELECT s."a'b",s.y.z FROM column_paths;
+----
+1	2
+NULL	NULL
+NULL	NULL
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT s."a'b",s.y.z FROM column_paths;
+----
+physical_plan	<REGEX>:.*SEQ_SCAN[^╰]*Projections:[^╰]*s[.]y[.]z.*
+
+query rowsort
+SELECT v.x.y::INTEGER FROM column_paths;
+----
+3
+4
+NULL
+
+query
+EXPLAIN SELECT v.x.y::INTEGER FROM column_paths;
+----
+physical_plan	<REGEX>:.*SEQ_SCAN[^╰]*Projections:[^╰]*v[.]x[.]y.*
+
+query rowsort
+SELECT s.y.z,s.y.z::VARCHAR FROM column_paths WHERE s."a'b" IS NULL;
+----
+NULL	NULL
+NULL	NULL
+
+query
+EXPLAIN SELECT s.y.z,s.y.z::VARCHAR FROM column_paths WHERE s."a'b" IS NULL;
+----
+physical_plan	<REGEX>:.*SEQ_SCAN[^╰]*Projections:[^╰]*s[.]y[.]z.*
+
+statement ok
+COPY column_paths TO '${__TEST_DIR__}/sql_export_migration_paths.parquet' (FORMAT parquet);
+
+query rowsort
+SELECT s."a'b",s.y.z,file_index FROM read_parquet('${__TEST_DIR__}/sql_export_migration_paths.parquet');
+----
+1	2	0
+NULL	NULL	0
+NULL	NULL	0
+
+query
+EXPLAIN SELECT s."a'b",s.y.z,file_index FROM read_parquet('${__TEST_DIR__}/sql_export_migration_paths.parquet');
+----
+physical_plan	<REGEX>:.*READ_PARQUET[^╰]*Projections:[^╰]*s[.]y[.]z.*
+
+query rowsort
+SELECT s.y::STRUCT(z VARCHAR) FROM read_parquet('${__TEST_DIR__}/sql_export_migration_paths.parquet');
+----
+NULL
+NULL
+(2)
+
+query
+EXPLAIN SELECT s.y::STRUCT(z VARCHAR) FROM read_parquet('${__TEST_DIR__}/sql_export_migration_paths.parquet');
+----
+physical_plan	<REGEX>:.*READ_PARQUET[^╰]*Projections:[^╰]*s[.]y.*
+
+query
+EXPLAIN (SQL) SELECT s."a'b",s.y.z,file_index FROM read_parquet('${__TEST_DIR__}/sql_export_migration_paths.parquet');
+----
+sql	<REGEX>:.*file_index.*

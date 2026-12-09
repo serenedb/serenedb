@@ -1,0 +1,128 @@
+show-column-names false
+
+# description: Schema dependencies
+
+# single schema and dependencies
+connection con1
+statement ok
+CREATE SCHEMA s1
+
+connection con1
+statement ok
+CREATE TABLE s1.integers(i INTEGER)
+
+connection con1
+query
+SELECT * FROM s1.integers
+----
+
+# can't drop: dependency
+connection con1
+statement error
+DROP SCHEMA s1
+----
+<slt:ignore>table "integers" depends on schema "s1".<slt:ignore>
+
+
+connection con1
+query
+SELECT * FROM s1.integers
+----
+
+# we can drop with cascade though
+connection con1
+statement ok
+DROP SCHEMA s1 CASCADE
+
+# this also drops the table
+connection con1
+statement error
+SELECT * FROM s1.integers
+----
+<slt:ignore>Table with name "s1.integers" does not exist because schema "s1" does not exist.<slt:ignore>
+
+
+# schemas and dependencies
+# create a schema and a table inside the schema
+connection con1
+statement ok
+CREATE SCHEMA s1
+
+connection con1
+statement ok
+CREATE TABLE s1.integers(i INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# drop the table in con1
+connection con1
+statement ok
+DROP TABLE s1.integers
+
+# we can't drop the schema from con2 because the table still exists for con2!
+connection con2
+statement error
+DROP SCHEMA s1
+----
+<slt:ignore>table "integers" depends on schema "s1".<slt:ignore>
+
+
+# now rollback the table drop
+connection con1
+statement ok
+ROLLBACK
+
+connection con2
+statement ok
+ROLLBACK
+
+# the table exists again
+connection con1
+query
+SELECT * FROM s1.integers
+----
+
+# try again, but this time we commit
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# drop the schema entirely now
+connection con1
+statement ok
+DROP SCHEMA s1 CASCADE
+
+# we can still query the table from con2
+connection con2
+query
+SELECT * FROM s1.integers
+----
+
+# even after we commit
+connection con1
+statement ok
+COMMIT
+
+connection con2
+query
+SELECT * FROM s1.integers
+----
+
+# however if we end the transaction in con2 the schema is gone
+connection con2
+statement ok
+ROLLBACK
+
+connection con2
+statement error Schema with name s1 does not exist
+CREATE TABLE s1.dummy(i INTEGER)

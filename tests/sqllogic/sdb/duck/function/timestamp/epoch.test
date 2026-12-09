@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test epoch_ms function
+
+# Coverage
+statement error Epoch seconds out of range for TIMESTAMP WITH TIME ZONE
+SELECT to_timestamp(1284352323::DOUBLE * 100000000);
+
+query
+SELECT epoch_ms(-9223372036854775808), epoch_ms(-9223372036854775807), epoch_ms(9223372036854775807)
+----
+-Infinity	-Infinity	Infinity

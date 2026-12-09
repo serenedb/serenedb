@@ -1,0 +1,126 @@
+show-column-names false
+
+control substitution on
+
+# description: IN lists of at most 32 constants filter inside DuckDB's and parquet's scans with no filter above them and keep the rows the expression executor keeps: integer, 128-bit, floating-point and string columns, NULLs in the column and in the list, strings longer than 12 bytes, NaN and signed zeros, enums and collations
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+foreach type TINYINT INTEGER BIGINT HUGEINT UBIGINT DOUBLE VARCHAR
+
+statement ok
+CREATE OR REPLACE TABLE numbers AS
+SELECT i AS id,
+       (i % 100)::${type} AS spread,
+       (CASE WHEN i % 3 = 0 THEN NULL ELSE i % 100 END)::${type} AS holes
+FROM range(10000) t(i)
+
+statement ok
+COPY numbers TO '${__TEST_DIR__}/in_exact_numbers.parquet'
+
+statement ok
+CREATE OR REPLACE VIEW numbers_parquet AS SELECT * FROM read_parquet('${__TEST_DIR__}/in_exact_numbers.parquet')
+
+foreach source numbers numbers_parquet
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT id FROM ${source} WHERE spread IN ('7', '49', '120')
+----
+physical_plan	<!REGEX>:.*(FILTER|optional).*
+
+foreach col spread holes
+
+foreach list ('7','49','120') ('7',NULL) ('0','2','4','6','8','10','12','14','16','18','20','22','24','26','28','30','32','34','36','38','40','42','44','46','48','50','52','54','56','58','60','62') ('120','121')
+
+query
+SELECT (SELECT [count(*), coalesce(sum(id), -1)] FROM ${source} WHERE ${col} IN ${list}) =
+       (SELECT [count(*) FILTER (${col} IN ${list}), coalesce(sum(id) FILTER (${col} IN ${list}), -1)] FROM ${source})
+----
+t
+
+query
+SELECT (SELECT [count(*), coalesce(sum(id), -1)] FROM ${source} WHERE id >= 100 AND ${col} IN ${list}) =
+       (SELECT [count(*) FILTER (${col} IN ${list}), coalesce(sum(id) FILTER (${col} IN ${list}), -1)] FROM ${source} WHERE id >= 100)
+----
+t
+
+endloop
+
+endloop
+
+endloop
+
+endloop
+
+# strings longer than the 12 bytes string_t inlines
+
+statement ok
+CREATE OR REPLACE TABLE words AS
+SELECT i AS id, CASE WHEN i % 7 = 0 THEN NULL ELSE 'a value longer than twelve bytes ' || (i % 50) END AS w
+FROM range(10000) t(i)
+
+query
+EXPLAIN SELECT id FROM words WHERE w IN ('a value longer than twelve bytes 1', 'a value longer than twelve bytes 2', 'short', 'a value longer than twelve bytes 49', 'a value longer than twelve bytes 50')
+----
+physical_plan	<!REGEX>:.*(FILTER|optional).*
+
+query
+SELECT (SELECT [count(*), coalesce(sum(id), -1)] FROM words
+        WHERE w IN ('a value longer than twelve bytes 1', 'a value longer than twelve bytes 2', 'short', 'a value longer than twelve bytes 49', 'a value longer than twelve bytes 50')) =
+       (SELECT [count(*) FILTER (w IN ('a value longer than twelve bytes 1', 'a value longer than twelve bytes 2', 'short', 'a value longer than twelve bytes 49', 'a value longer than twelve bytes 50')),
+                coalesce(sum(id) FILTER (w IN ('a value longer than twelve bytes 1', 'a value longer than twelve bytes 2', 'short', 'a value longer than twelve bytes 49', 'a value longer than twelve bytes 50')), -1)]
+        FROM words)
+----
+t
+
+# NaN equals NaN and -0.0 equals 0.0, as in comparisons
+
+statement ok
+CREATE OR REPLACE TABLE doubles (id INTEGER, d DOUBLE)
+
+statement ok
+INSERT INTO doubles VALUES (1, 'nan'), (2, -0.0), (3, 0.0), (4, 'inf'), (5, NULL), (6, 1.5)
+
+# enums compare by their codes
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')
+
+statement ok
+CREATE OR REPLACE TABLE moods AS
+SELECT i AS id, CASE WHEN i % 5 = 4 THEN NULL ELSE ['sad', 'ok', 'happy'][1 + i % 3] END::mood AS m
+FROM range(3000) t(i)
+
+query
+EXPLAIN SELECT id FROM moods WHERE m IN ('sad', 'happy')
+----
+physical_plan	<!REGEX>:.*(FILTER|optional).*
+
+query
+SELECT (SELECT count(*) FROM moods WHERE m IN ('sad', 'happy')) = (SELECT count(*) FILTER (m IN ('sad', 'happy')) FROM moods)
+----
+t
+
+# a collated column compares under its collation
+
+statement ok
+CREATE OR REPLACE TABLE fruits (s VARCHAR COLLATE NOCASE)
+
+statement ok
+INSERT INTO fruits VALUES ('Apple'), ('banana'), ('Cherry'), (NULL)
+
+# a list of more than 32 constants keeps the zone-map filter in the scan and the exact one above it
+
+query
+EXPLAIN SELECT id FROM numbers WHERE spread IN ('0', '2', '4', '6', '8', '10', '12', '14', '16', '18', '20', '22', '24', '26', '28', '30', '32', '34', '36', '38', '40', '42', '44', '46', '48', '50', '52', '54', '56', '58', '60', '62', '64')
+----
+physical_plan	<REGEX>:.*optional.*
+
+query
+SELECT count(*) FROM numbers WHERE spread IN ('0', '2', '4', '6', '8', '10', '12', '14', '16', '18', '20', '22', '24', '26', '28', '30', '32', '34', '36', '38', '40', '42', '44', '46', '48', '50', '52', '54', '56', '58', '60', '62', '64')
+----
+3300

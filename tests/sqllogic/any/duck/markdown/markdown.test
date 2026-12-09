@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: test markdown extension
+
+# Before we load the extension, this will fail
+statement error Scalar Function with name md_extract_code_blocks does not exist!
+SELECT md_extract_code_blocks('test');
+
+# Require statement will ensure this test is run with this extension loaded
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# Confirm the extension works - test extraction functions
+query
+SELECT len(md_extract_code_blocks(''));
+----
+0
+
+query
+SELECT len(md_extract_links('[Link](http://example.com)'));
+----
+1

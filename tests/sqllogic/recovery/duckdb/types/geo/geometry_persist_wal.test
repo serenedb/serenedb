@@ -1,0 +1,36 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE DATABASE geo_wal;
+
+statement ok
+create table geo_wal.t1(g GEOMETRY);
+
+statement ok
+INSERT INTO geo_wal.t1 VALUES ('POINT(1 2)'::GEOMETRY);
+
+statement ok
+INSERT INTO geo_wal.t1 VALUES ('POINT(1 2)'::GEOMETRY);
+
+query rowsort
+select * from geo_wal.t1;
+----
+POINT (1 2)
+POINT (1 2)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+select * from geo_wal.t1;
+----
+POINT (1 2)
+POINT (1 2)

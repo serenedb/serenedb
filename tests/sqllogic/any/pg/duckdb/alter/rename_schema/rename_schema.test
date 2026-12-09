@@ -1,0 +1,6 @@
+# description: Fix #6640: Crash When Altering Schema
+
+statement error
+ALTER SCHEMA a RENAME TO b;
+----
+db error: ERROR: schema "a" does not exist

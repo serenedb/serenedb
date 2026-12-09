@@ -1,0 +1,105 @@
+# description: Extract function
+
+statement ok
+CREATE TABLE times(i TIME)
+
+statement ok
+INSERT INTO times VALUES ('00:01:20'), ('20:08:10.998'), ('20:08:10.33'), ('20:08:10.001'), (NULL)
+
+# extract various parts of the time
+query rowsort
+SELECT EXTRACT(second FROM i) FROM times
+----
+extract
+10.001000
+10.330000
+10.998000
+20.000000
+NULL
+
+query rowsort
+SELECT EXTRACT(minute FROM i) FROM times
+----
+extract
+1
+8
+8
+8
+NULL
+
+query rowsort
+SELECT EXTRACT(hour FROM i) FROM times
+----
+extract
+0
+20
+20
+20
+NULL
+
+query rowsort
+SELECT EXTRACT(milliseconds FROM i) FROM times
+----
+extract
+10001.000
+10330.000
+10998.000
+20000.000
+NULL
+
+query rowsort
+SELECT EXTRACT(microseconds FROM i) FROM times
+----
+extract
+10001000
+10330000
+10998000
+20000000
+NULL
+
+query rowsort
+SELECT EXTRACT(epoch FROM i) FROM times
+----
+extract
+72490.001000
+72490.330000
+72490.998000
+80.000000
+NULL
+
+# time gives errors for date-only parts
+statement error
+SELECT EXTRACT(year FROM i) FROM times
+
+statement error
+SELECT EXTRACT(month FROM i) FROM times
+
+statement error
+SELECT EXTRACT(day FROM i) FROM times
+
+statement error
+SELECT EXTRACT(decade FROM i) FROM times
+
+statement error
+SELECT EXTRACT(century FROM i) FROM times
+
+statement error
+SELECT EXTRACT(millennium FROM i) FROM times
+
+statement error
+SELECT EXTRACT(quarter FROM i) FROM times
+
+statement error
+SELECT EXTRACT(dayofweek FROM i) FROM times
+
+statement error
+SELECT EXTRACT(isodow FROM i) FROM times
+
+statement error
+SELECT EXTRACT(dayofyear FROM i) FROM times
+
+statement error
+SELECT EXTRACT(week FROM i) FROM times
+
+statement error
+SELECT EXTRACT(yearweek FROM i) FROM times

@@ -1,0 +1,40 @@
+show-column-names false
+
+control substitution on
+
+# description: Test array compression and storage
+
+# load the DB from disk
+foreach compression none uncompressed rle bitpacking dictionary fsst dict_fsst alp alprd
+
+statement ok
+CREATE TABLE tbl1 AS SELECT array_value(1,NULL,3)
+
+loop i 0 12
+
+statement ok
+INSERT INTO tbl1 SELECT * FROM tbl1;
+
+endloop
+
+query rowsort r1
+SELECT * FROM tbl1;
+----
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort r1
+SELECT * FROM tbl1;
+----
+
+statement ok
+DROP TABLE tbl1;
+
+endloop

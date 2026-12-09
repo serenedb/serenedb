@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test rolling back of an attach leading to the default database not being attached
+
+statement ok
+begin;
+
+statement ok
+CREATE DATABASE mem;
+
+statement ok
+use mem;
+
+statement ok
+rollback;
+
+statement error mem does not exist
+create table tbl(i int);

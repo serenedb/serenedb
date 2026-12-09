@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Test join filter pushdown works with NOP collation
+
+statement ok
+PRAGMA explain_output='optimized_only'
+
+statement ok
+SET disabled_optimizers TO 'column_lifetime,compressed_materialization';
+
+statement ok
+CREATE TABLE s (a text);
+
+statement ok
+INSERT INTO s SELECT 'val_' || range FROM range(10000);;
+
+statement ok
+CREATE TABLE t (b text);
+
+statement ok
+INSERT INTO t VALUES ('val_3');
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT * FROM s, t WHERE a = b COLLATE C;
+----
+analyzed_plan	<REGEX>:.*Dynamic Column Filter:.*

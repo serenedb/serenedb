@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+foreach type FLOAT DOUBLE
+
+query
+SELECT list_distance([1, 2, 3]::${type}[], [1, 2, 3]::${type}[]);
+----
+0
+
+statement ok
+CREATE OR REPLACE TABLE lists (l ${type}[]);
+
+statement ok
+INSERT INTO lists VALUES ([1, 2, 3]), ([1, 2, 4]), ([7, 8, 9]), ([-1, -2, -3]), (NULL);
+
+query rowsort
+SELECT list_distance(l, [1, 2, 3]) FROM lists;
+----
+0.0
+1.0
+10.392304
+7.483315
+NULL
+
+statement error left argument can not contain NULL values
+SELECT list_distance([1, NULL, 3]::${type}[], [1, 2, 3]::${type}[]);
+
+statement error right argument can not contain NULL values
+SELECT list_distance([1, 2, 3]::${type}[], [1, NULL, 3]::${type}[]);
+
+statement error list_distance: list dimensions must be equal, got left length '3' and right length '4'
+SELECT list_distance([1, 2, 3]::${type}[], [1, 2, 3, 4]::${type}[]);
+
+query
+SELECT list_distance([], []);
+----
+0
+
+endloop

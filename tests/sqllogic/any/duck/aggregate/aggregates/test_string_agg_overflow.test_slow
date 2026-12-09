@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: STRING_AGG allocation size overflow
+
+query
+SELECT length(string_agg(s, ''))
+FROM (SELECT repeat('A', 100000000) AS s FROM range(30)) t;
+----
+3000000000

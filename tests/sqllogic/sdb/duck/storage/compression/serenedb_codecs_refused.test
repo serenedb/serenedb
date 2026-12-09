@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: The columnstore's codecs and compression options are refused on DuckDB tables
+
+statement error that type is only available on SereneDB tables
+CREATE TABLE t (s VARCHAR USING COMPRESSION dict_lz4);
+
+statement error compression options are only available on SereneDB tables
+CREATE TABLE t (s VARCHAR USING COMPRESSION zstd(compression_level = 3));
+
+statement ok
+CREATE TABLE t (s VARCHAR USING COMPRESSION zstd);
+
+statement error that type is only available on SereneDB tables
+ALTER TABLE t ADD COLUMN u VARCHAR USING COMPRESSION lz4;
+
+statement error that type is only available on SereneDB tables
+ALTER TABLE t ALTER COLUMN s SET COMPRESSION dict_zstd;
+
+statement error compression options are only available on SereneDB tables
+ALTER TABLE t ALTER COLUMN s SET COMPRESSION zstd(compression_level = 3);
+
+statement error Table "t" does not have a column with name "rowid"
+ALTER TABLE t ALTER COLUMN rowid SET COMPRESSION zstd;
+
+statement error that type is only available on SereneDB tables
+CREATE TEMPORARY TABLE tt (s VARCHAR USING COMPRESSION delta_zstd);

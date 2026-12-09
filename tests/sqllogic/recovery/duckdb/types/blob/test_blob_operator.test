@@ -1,0 +1,63 @@
+show-column-names false
+
+# description: Test BLOBs with various SQL operators
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE blobs (b BYTEA, g INTEGER);
+
+# strings: hello -> \x68656C6C6F, r -> \x72
+statement ok
+INSERT INTO blobs VALUES ('hello', 0), ('\x00whatisgoingon', 1), (NULL, 0), ('\xFF\xFE\xFB', 1)
+
+# simple aggregates only
+query
+SELECT COUNT(*), COUNT(b), MIN(b), MAX(b) FROM blobs
+----
+4	3	\\x00776861746973676f696e676f6e	\\xfffefb
+
+# ORDER BY
+query
+SELECT * FROM blobs ORDER BY b
+----
+NULL	0
+\\x00776861746973676f696e676f6e	1
+\\x68656c6c6f	0
+\\xfffefb	1
+
+# GROUP BY
+statement ok
+INSERT INTO blobs VALUES ('hello', 3), ('\x00whatisgoingon', 9), (NULL, 0), ('\xFF\xFE\xFB', 19)
+
+query
+SELECT b, SUM(g) FROM blobs GROUP BY b ORDER BY b
+----
+NULL	0
+\\x00776861746973676f696e676f6e	10
+\\x68656c6c6f	3
+\\xfffefb	20
+
+# JOIN
+statement ok
+CREATE TABLE blobs2 (b BYTEA, g INTEGER);
+
+statement ok
+INSERT INTO blobs2 VALUES ('hello', 0), ('\x00whatisgoingon', 100), (NULL, 0), ('\xFF\xFE\xFB', 200)
+
+# group by blobs.b, explicit JOIN
+query
+SELECT L.b, SUM(L.g) FROM blobs as L JOIN blobs2 AS R ON L.b=R.b GROUP BY L.b ORDER BY L.b
+----
+\\x00776861746973676f696e676f6e	10
+\\x68656c6c6f	3
+\\xfffefb	20
+
+# group by blobs2.b, implicit JOIN
+query
+SELECT R.b, SUM(R.g) FROM blobs as L, blobs2 AS R WHERE L.b=R.b GROUP BY R.b ORDER BY R.b
+----
+\\x00776861746973676f696e676f6e	200
+\\x68656c6c6f	0
+\\xfffefb	400

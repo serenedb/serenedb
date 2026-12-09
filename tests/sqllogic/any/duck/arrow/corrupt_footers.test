@@ -1,0 +1,64 @@
+show-column-names false
+
+control substitution on
+
+# description: A footer that cannot be trusted falls back to the stream the file carries
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# The first block wraps around when its offset and body length are summed
+query
+SELECT count(*), sum(i), sum(j) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_block_overflow.arrow');
+----
+1000	499500	999000
+
+# The first block is too short to hold a message prefix
+query
+SELECT count(*), sum(i), sum(j) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_short_metadata.arrow');
+----
+1000	499500	999000
+
+# The footer is the schema of record, so one spliced from another file fails as it does in pyarrow
+statement error Expected continuation token
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_schema_mismatch.arrow');
+
+# A file without a footer is a partial copy, even when its stream section is complete
+statement ok
+COPY (SELECT i FROM range(2048) t(i)) TO '${__TEST_DIR__}/part.arrows' (FORMAT arrows);
+
+statement ok
+COPY (SELECT 'ARROW1\x00\x00'::BLOB || content FROM read_blob('${__TEST_DIR__}/part.arrows')) TO '${__TEST_DIR__}/cut.arrow' (FORMAT BLOB);
+
+statement error is truncated, it has no footer
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/cut.arrow');
+
+# The name of a remote file skips the footer, and the magic still asks for its end
+statement ok
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cut.arrow')) TO '${__TEST_DIR__}/cut.arrows' (FORMAT BLOB);
+
+statement error is truncated, it has no footer
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/cut.arrows');
+
+# A file with no record batches has a footer without blocks, so its stream is read to its end
+statement ok
+COPY (SELECT 1 AS i WHERE false) TO '${__TEST_DIR__}/empty.arrow' (FORMAT arrow);
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/empty.arrow');
+----
+0
+
+# A remote file reads its footer first, so the same checks keep it on the stream
+foreach file footer_block_overflow footer_short_metadata
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/${file}.arrow')) TO '${__TEST_DIR__}/${file}.arrow' (FORMAT BLOB);
+
+query
+SELECT count(*), sum(i), sum(j) FROM read_arrow('${__TEST_DIR__}/${file}.arrow');
+----
+1000	499500	999000
+
+endloop

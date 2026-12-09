@@ -1,0 +1,42 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage of truncate
+
+# load the DB from disk
+statement ok
+CREATE TABLE test AS FROM range(250000) t(i);
+
+statement ok
+DELETE FROM test WHERE i < 150000
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*) FROM test
+----
+100000
+
+statement ok
+TRUNCATE test
+
+query
+SELECT COUNT(*) FROM test
+----
+0
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM test
+----
+0

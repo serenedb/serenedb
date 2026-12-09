@@ -1,0 +1,60 @@
+show-column-names false
+
+# description: EXECUTE returns the result types the prepared statement declared, also when the parameter values bind narrower types
+
+statement ok
+CREATE TABLE export_dates(id INTEGER, ts TIMESTAMP)
+
+statement ok
+INSERT INTO export_dates VALUES (1, '2000-02-29 23:54:56.125'), (2, '1999-12-31 12:00:00'), (3, NULL)
+
+statement ok
+PREPARE part AS SELECT date_part($1, ts) AS p FROM export_dates ORDER BY id
+
+statement ok
+PREPARE part_ordered AS SELECT date_part($1, ts) AS p FROM export_dates ORDER BY p LIMIT 2
+
+statement ok
+PREPARE part_rebound AS SELECT date_part($1, ts) AS p, getvariable('unset') IS NULL AS s FROM export_dates ORDER BY id
+
+statement ok
+PREPARE part_id AS SELECT date_part($1, ts) AS p, id FROM export_dates ORDER BY id
+
+statement ok
+SET integer_division = true
+
+statement ok
+PREPARE half_hour AS SELECT date_part($1, ts) / 2 AS h, getvariable('unset') IS NULL AS s FROM export_dates ORDER BY id
+
+statement ok
+RESET integer_division
+
+statement ok
+CREATE TABLE unrelated(i INTEGER)
+
+query rowsort
+EXECUTE part('hour')
+----
+23.0
+12.0
+NULL
+
+query rowsort
+EXECUTE part_id('hour')
+----
+23.0	1
+12.0	2
+NULL	3
+
+statement ok
+ALTER TABLE export_dates ALTER id TYPE BIGINT
+
+statement error cached plan must not change result type
+EXECUTE part_id('hour')
+
+query rowsort
+EXECUTE part_rebound('minute')
+----
+54.0	t
+0.0	t
+NULL	t

@@ -1,0 +1,45 @@
+show-column-names false
+
+control substitution on
+
+# description: Read a CSV with enum types
+
+# load the DB from disk
+statement ok
+CREATE TYPE bla AS ENUM ('Y', 'N');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/response.csv', header = 0)
+----
+Y
+Y
+N
+Null
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/response.csv', columns={'response': 'bla'}, nullstr = 'Null');
+----
+Y
+Y
+N
+NULL
+
+query rowsort
+FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/response.csv', types={'column0': 'bla'}, nullstr = 'Null', header = 0);
+----
+Y
+Y
+N
+NULL
+
+statement error Auto Type Candidate of type ENUM is not accepted as a valid input
+FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/response.csv', auto_type_candidates=['bla'], nullstr = 'Null');

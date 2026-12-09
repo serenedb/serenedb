@@ -1,0 +1,136 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet compression level
+
+# NOTE: since updating ZSTD, compression levels between -131072 and 22 are now supported
+# We now also support this, and this test has been updated accordingly
+
+statement ok
+CREATE TABLE integers AS FROM range(100) t(i)
+
+statement ok
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', COMPRESSION_LEVEL 10);
+
+query
+SELECT DISTINCT compression FROM parquet_metadata('${__TEST_DIR__}/compress_level.parquet');
+----
+ZSTD
+
+statement ok
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL 0);
+
+statement error level for zstd must be between -131072 and 22
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL 23);
+
+statement ok
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL -131072);
+
+statement error level for zstd must be between -131072 and 22
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL -131073);
+
+statement ok
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL 1);
+
+statement ok
+COPY integers TO '${__TEST_DIR__}/compress_level2.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL 22);
+
+query rowsort clevel
+SELECT * FROM '${__TEST_DIR__}/compress_level.parquet'
+----
+
+query rowsort clevel
+SELECT * FROM '${__TEST_DIR__}/compress_level2.parquet'
+----
+
+statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC SNAPPY, COMPRESSION_LEVEL 1);
+
+statement error level for gzip must be between 0 and 9
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC GZIP, COMPRESSION_LEVEL 10);
+
+statement error level for brotli must be between 0 and 11
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', COMPRESSION_LEVEL -1, CODEC BROTLI);
+
+statement error level for lz4 must be between -65536 and 12
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC LZ4, COMPRESSION_LEVEL 13);
+
+statement error level for lz4 must be between -65536 and 12
+COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC LZ4_RAW, COMPRESSION_LEVEL -65537);
+
+statement ok
+CREATE TABLE texts AS SELECT 'row ' || (i % 977) || ' of a compressible column ' || (i % 13) AS s FROM range(20000) t(i)
+
+foreach codec gzip brotli lz4 lz4_raw
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_low_${codec}.parquet' (FORMAT 'parquet', CODEC ${codec}, COMPRESSION_LEVEL 1);
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_high_${codec}.parquet' (FORMAT 'parquet', COMPRESSION_LEVEL 9, CODEC ${codec});
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_default_${codec}.parquet' (FORMAT 'parquet', CODEC ${codec});
+
+query
+SELECT (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_low_${codec}.parquet')) >
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_high_${codec}.parquet'))
+----
+true
+
+query rowsort
+SELECT count(*) FROM (FROM '${__TEST_DIR__}/levels_low_${codec}.parquet' EXCEPT ALL FROM texts)
+UNION ALL SELECT count(*) FROM (FROM '${__TEST_DIR__}/levels_high_${codec}.parquet' EXCEPT ALL FROM texts)
+UNION ALL SELECT count(*) FROM (FROM '${__TEST_DIR__}/levels_default_${codec}.parquet' EXCEPT ALL FROM texts)
+----
+0
+0
+0
+
+endloop
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_gzip_6.parquet' (FORMAT 'parquet', CODEC gzip, COMPRESSION_LEVEL 6);
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_brotli_8.parquet' (FORMAT 'parquet', CODEC brotli, COMPRESSION_LEVEL 8);
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_brotli_11.parquet' (FORMAT 'parquet', CODEC brotli, COMPRESSION_LEVEL 11);
+
+query
+SELECT (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_default_gzip.parquet')) =
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_gzip_6.parquet')),
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_default_brotli.parquet')) =
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_brotli_8.parquet')),
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_brotli_11.parquet')) <>
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_default_brotli.parquet'))
+----
+t	t	t
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_lz4_fast.parquet' (FORMAT 'parquet', CODEC lz4, COMPRESSION_LEVEL -100);
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_lz4_1.parquet' (FORMAT 'parquet', CODEC lz4, COMPRESSION_LEVEL 1);
+
+statement ok
+COPY texts TO '${__TEST_DIR__}/levels_lz4_12.parquet' (FORMAT 'parquet', CODEC lz4, COMPRESSION_LEVEL 12);
+
+query
+SELECT (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_lz4_fast.parquet')) >
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_lz4_1.parquet')),
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_lz4_1.parquet')) =
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_default_lz4.parquet')),
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_lz4_12.parquet')) <=
+       (SELECT sum(total_compressed_size) FROM parquet_metadata('${__TEST_DIR__}/levels_high_lz4.parquet'))
+----
+t	t	t
+
+query rowsort
+SELECT count(*) FROM (FROM '${__TEST_DIR__}/levels_lz4_fast.parquet' EXCEPT ALL FROM texts)
+UNION ALL SELECT count(*) FROM (FROM '${__TEST_DIR__}/levels_lz4_12.parquet' EXCEPT ALL FROM texts)
+----
+0
+0

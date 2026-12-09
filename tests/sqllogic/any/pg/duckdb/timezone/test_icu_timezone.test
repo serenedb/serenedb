@@ -1,0 +1,1001 @@
+control substitution on
+
+# description: Test the ICU TimeZone interface
+
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+#
+# AT TIME ZONE
+#
+
+# Single row
+query
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Denver';
+----
+timezone
+2001-02-16 19:38:40-08
+
+# case insensitive
+query
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'america/denver';
+----
+timezone
+2001-02-16 19:38:40-08
+
+# recommendation
+statement error
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Donver';
+----
+db error: ERROR: time zone "America/Donver" not recognized
+
+
+query
+SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'America/Denver';
+----
+timezone
+2001-02-16 18:38:40
+
+# Invalid time zone
+statement error
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'Europe/Duck';
+----
+db error: ERROR: time zone "Europe/Duck" not recognized
+
+
+statement error
+SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'Europe/Duck';
+----
+db error: ERROR: time zone "Europe/Duck" not recognized
+
+
+# Infinities
+foreach datatype TIMESTAMP TIMESTAMPTZ
+
+endloop
+
+# NULLs
+query
+SELECT  NULL::TIMESTAMP AT TIME ZONE 'America/Denver';
+----
+timezone
+NULL
+
+query
+SELECT NULL::TIMESTAMPTZ AT TIME ZONE 'America/Denver';
+----
+timezone
+NULL
+
+query
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE NULL;
+----
+timezone
+NULL
+
+query
+SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE NULL;
+----
+timezone
+NULL
+
+# Normalise to TZ, add interval, then set offset
+query
+select '12:15:37.123456-08'::TIMETZ AT TIME ZONE 'America/Phoenix';
+----
+timezone
+13:15:37.123456-07
+
+query
+select timezone('America/Phoenix', '12:15:37.123456-08'::TIMETZ);
+----
+timezone
+13:15:37.123456-07
+
+# Date => TIMESTAMPTZ
+query
+SELECT '2020-01-01'::DATE::TIMESTAMPTZ AS dttz;
+----
+dttz
+2020-01-01 00:00:00-08
+
+query
+SELECT 'infinity'::DATE::TIMESTAMPTZ AS dttz;
+----
+dttz
+infinity
+
+query
+SELECT '-infinity'::DATE::TIMESTAMPTZ AS dttz;
+----
+dttz
+-infinity
+
+statement error
+select '5877642-06-25 (BC)'::DATE::TIMESTAMPTZ AS dttz;
+
+statement error
+select '5881580-07-10'::DATE::TIMESTAMPTZ AS dttz;
+
+# Table
+statement ok
+CREATE TABLE attimezone (ts TIMESTAMP, tstz TIMESTAMPTZ, ttz TIMETZ, tz VARCHAR);
+
+# By Row
+query rowsort
+SELECT ts AT TIME ZONE tz, tstz AT TIME ZONE tz, ttz AT TIME ZONE tz
+FROM attimezone
+----
+timezone	timezone	timezone
+
+# Filtered
+query rowsort
+SELECT ts AT TIME ZONE tz, tstz AT TIME ZONE tz, ttz AT TIME ZONE tz
+FROM attimezone
+WHERE ts > '2001-02-16 18:38:40'::TIMESTAMP
+----
+timezone	timezone	timezone
+
+#
+# Verify UTC±NNNN translation
+# Note sign inversion (see https://en.wikipedia.org/wiki/Tz_database#Area)
+#
+foreach utc UTC-0800 UTC-08 UTC-8 UTC-08:00
+
+endloop
+
+foreach utc UTC+0500 UTC+05 UTC+5 UTC+05:00
+
+endloop
+
+foreach utc UTC+1400 UTC+14 UTC+14:00
+
+endloop
+
+foreach utc UTC+1000 UTC+10 UTC+10:00
+
+endloop
+
+foreach utc UTC-0 UTC-00 UTC-000 UTC-0000 UTC+0 UTC+00 UTC+000 UTC+0000
+
+statement ok
+set TimeZone = '${utc}';
+
+endloop
+
+#
+# Verify local time functions are implemented.
+#
+statement ok
+select localtimestamp;
+
+statement ok
+select localtime;
+
+#
+# ICU time zone list
+#
+query
+SELECT name, abbrev FROM pg_timezone_names() ORDER BY name;
+----
+name	abbrev
+Africa/Abidjan	GMT
+Africa/Accra	GMT
+Africa/Addis_Ababa	EAT
+Africa/Algiers	CET
+Africa/Asmara	EAT
+Africa/Asmera	EAT
+Africa/Bamako	GMT
+Africa/Bangui	WAT
+Africa/Banjul	GMT
+Africa/Bissau	GMT
+Africa/Blantyre	CAT
+Africa/Brazzaville	WAT
+Africa/Bujumbura	CAT
+Africa/Cairo	EET
+Africa/Casablanca	+00
+Africa/Ceuta	CET
+Africa/Conakry	GMT
+Africa/Dakar	GMT
+Africa/Dar_es_Salaam	EAT
+Africa/Djibouti	EAT
+Africa/Douala	WAT
+Africa/El_Aaiun	+00
+Africa/Freetown	GMT
+Africa/Gaborone	CAT
+Africa/Harare	CAT
+Africa/Johannesburg	SAST
+Africa/Juba	CAT
+Africa/Kampala	EAT
+Africa/Khartoum	CAT
+Africa/Kigali	CAT
+Africa/Kinshasa	WAT
+Africa/Lagos	WAT
+Africa/Libreville	WAT
+Africa/Lome	GMT
+Africa/Luanda	WAT
+Africa/Lubumbashi	CAT
+Africa/Lusaka	CAT
+Africa/Malabo	WAT
+Africa/Maputo	CAT
+Africa/Maseru	SAST
+Africa/Mbabane	SAST
+Africa/Mogadishu	EAT
+Africa/Monrovia	GMT
+Africa/Nairobi	EAT
+Africa/Ndjamena	WAT
+Africa/Niamey	WAT
+Africa/Nouakchott	GMT
+Africa/Ouagadougou	GMT
+Africa/Porto-Novo	WAT
+Africa/Sao_Tome	GMT
+Africa/Timbuktu	GMT
+Africa/Tripoli	EET
+Africa/Tunis	CET
+Africa/Windhoek	CAT
+America/Adak	HST
+America/Anchorage	AKST
+America/Anguilla	AST
+America/Antigua	AST
+America/Araguaina	-03
+America/Argentina/Buenos_Aires	-03
+America/Argentina/Catamarca	-03
+America/Argentina/ComodRivadavia	-03
+America/Argentina/Cordoba	-03
+America/Argentina/Jujuy	-03
+America/Argentina/La_Rioja	-03
+America/Argentina/Mendoza	-03
+America/Argentina/Rio_Gallegos	-03
+America/Argentina/Salta	-03
+America/Argentina/San_Juan	-03
+America/Argentina/San_Luis	-03
+America/Argentina/Tucuman	-03
+America/Argentina/Ushuaia	-03
+America/Aruba	AST
+America/Asuncion	-03
+America/Atikokan	EST
+America/Atka	HST
+America/Bahia	-03
+America/Bahia_Banderas	CST
+America/Barbados	AST
+America/Belem	-03
+America/Belize	CST
+America/Blanc-Sablon	AST
+America/Boa_Vista	-04
+America/Bogota	-05
+America/Boise	MST
+America/Buenos_Aires	-03
+America/Cambridge_Bay	MST
+America/Campo_Grande	-04
+America/Cancun	EST
+America/Caracas	-04
+America/Catamarca	-03
+America/Cayenne	-03
+America/Cayman	EST
+America/Chicago	CST
+America/Chihuahua	CST
+America/Ciudad_Juarez	MST
+America/Coral_Harbour	EST
+America/Cordoba	-03
+America/Costa_Rica	CST
+America/Coyhaique	-03
+America/Creston	MST
+America/Cuiaba	-04
+America/Curacao	AST
+America/Danmarkshavn	GMT
+America/Dawson	MST
+America/Dawson_Creek	MST
+America/Denver	MST
+America/Detroit	EST
+America/Dominica	AST
+America/Edmonton	CST
+America/Eirunepe	-05
+America/El_Salvador	CST
+America/Ensenada	PST
+America/Fortaleza	-03
+America/Fort_Nelson	MST
+America/Fort_Wayne	EST
+America/Glace_Bay	AST
+America/Godthab	-02
+America/Goose_Bay	AST
+America/Grand_Turk	EST
+America/Grenada	AST
+America/Guadeloupe	AST
+America/Guatemala	CST
+America/Guayaquil	-05
+America/Guyana	-04
+America/Halifax	AST
+America/Havana	CDT
+America/Hermosillo	MST
+America/Indiana/Indianapolis	EST
+America/Indiana/Knox	CST
+America/Indiana/Marengo	EST
+America/Indiana/Petersburg	EST
+America/Indianapolis	EST
+America/Indiana/Tell_City	CST
+America/Indiana/Vevay	EST
+America/Indiana/Vincennes	EST
+America/Indiana/Winamac	EST
+America/Inuvik	CST
+America/Iqaluit	EST
+America/Jamaica	EST
+America/Jujuy	-03
+America/Juneau	AKST
+America/Kentucky/Louisville	EST
+America/Kentucky/Monticello	EST
+America/Knox_IN	CST
+America/Kralendijk	AST
+America/La_Paz	-04
+America/Lima	-05
+America/Los_Angeles	PST
+America/Louisville	EST
+America/Lower_Princes	AST
+America/Maceio	-03
+America/Managua	CST
+America/Manaus	-04
+America/Marigot	AST
+America/Martinique	AST
+America/Matamoros	CST
+America/Mazatlan	MST
+America/Mendoza	-03
+America/Menominee	CST
+America/Merida	CST
+America/Metlakatla	AKST
+America/Mexico_City	CST
+America/Miquelon	-03
+America/Moncton	AST
+America/Monterrey	CST
+America/Montevideo	-03
+America/Montreal	EST
+America/Montserrat	AST
+America/Nassau	EST
+America/New_York	EST
+America/Nipigon	EST
+America/Nome	AKST
+America/Noronha	-02
+America/North_Dakota/Beulah	CST
+America/North_Dakota/Center	CST
+America/North_Dakota/New_Salem	CST
+America/Nuuk	-02
+America/Ojinaga	CST
+America/Panama	EST
+America/Pangnirtung	EST
+America/Paramaribo	-03
+America/Phoenix	MST
+America/Port-au-Prince	EST
+America/Porto_Acre	-05
+America/Port_of_Spain	AST
+America/Porto_Velho	-04
+America/Puerto_Rico	AST
+America/Punta_Arenas	-03
+America/Rainy_River	EST
+America/Rankin_Inlet	CST
+America/Recife	-03
+America/Regina	CST
+America/Resolute	CST
+America/Rio_Branco	-05
+America/Rosario	-03
+America/Santa_Isabel	PST
+America/Santarem	-03
+America/Santiago	-03
+America/Santo_Domingo	AST
+America/Sao_Paulo	-03
+America/Scoresbysund	-02
+America/Shiprock	MST
+America/Sitka	AKST
+America/St_Barthelemy	AST
+America/St_Johns	NST
+America/St_Kitts	AST
+America/St_Lucia	AST
+America/St_Thomas	AST
+America/St_Vincent	AST
+America/Swift_Current	CST
+America/Tegucigalpa	CST
+America/Thule	AST
+America/Thunder_Bay	EST
+America/Tijuana	PST
+America/Toronto	EST
+America/Tortola	AST
+America/Vancouver	MST
+America/Virgin	AST
+America/Whitehorse	MST
+America/Winnipeg	EST
+America/Yakutat	AKST
+America/Yellowknife	CST
+Antarctica/Casey	+08
+Antarctica/Davis	+07
+Antarctica/DumontDUrville	+10
+Antarctica/Macquarie	AEDT
+Antarctica/Mawson	+05
+Antarctica/McMurdo	NZDT
+Antarctica/Palmer	-03
+Antarctica/Rothera	-03
+Antarctica/South_Pole	NZDT
+Antarctica/Syowa	+03
+Antarctica/Troll	+00
+Antarctica/Vostok	+05
+Arctic/Longyearbyen	CET
+Asia/Aden	+03
+Asia/Almaty	+05
+Asia/Amman	+03
+Asia/Anadyr	+12
+Asia/Aqtau	+05
+Asia/Aqtobe	+05
+Asia/Ashgabat	+05
+Asia/Ashkhabad	+05
+Asia/Atyrau	+05
+Asia/Baghdad	+03
+Asia/Bahrain	+03
+Asia/Baku	+04
+Asia/Bangkok	+07
+Asia/Barnaul	+07
+Asia/Beirut	EET
+Asia/Bishkek	+06
+Asia/Brunei	+08
+Asia/Calcutta	IST
+Asia/Chita	+09
+Asia/Choibalsan	+08
+Asia/Chongqing	CST
+Asia/Chungking	CST
+Asia/Colombo	+0530
+Asia/Dacca	+06
+Asia/Damascus	+03
+Asia/Dhaka	+06
+Asia/Dili	+09
+Asia/Dubai	+04
+Asia/Dushanbe	+05
+Asia/Famagusta	EET
+Asia/Gaza	EET
+Asia/Harbin	CST
+Asia/Hebron	EET
+Asia/Ho_Chi_Minh	+07
+Asia/Hong_Kong	HKT
+Asia/Hovd	+07
+Asia/Irkutsk	+08
+Asia/Istanbul	+03
+Asia/Jakarta	WIB
+Asia/Jayapura	WIT
+Asia/Jerusalem	IST
+Asia/Kabul	+0430
+Asia/Kamchatka	+12
+Asia/Karachi	PKT
+Asia/Kashgar	+06
+Asia/Kathmandu	+0545
+Asia/Katmandu	+0545
+Asia/Khandyga	+09
+Asia/Kolkata	IST
+Asia/Krasnoyarsk	+07
+Asia/Kuala_Lumpur	+08
+Asia/Kuching	+08
+Asia/Kuwait	+03
+Asia/Macao	CST
+Asia/Macau	CST
+Asia/Magadan	+11
+Asia/Makassar	WITA
+Asia/Manila	PST
+Asia/Muscat	+04
+Asia/Nicosia	EET
+Asia/Novokuznetsk	+07
+Asia/Novosibirsk	+07
+Asia/Omsk	+06
+Asia/Oral	+05
+Asia/Phnom_Penh	+07
+Asia/Pontianak	WIB
+Asia/Pyongyang	KST
+Asia/Qatar	+03
+Asia/Qostanay	+05
+Asia/Qyzylorda	+05
+Asia/Rangoon	+0630
+Asia/Riyadh	+03
+Asia/Saigon	+07
+Asia/Sakhalin	+11
+Asia/Samarkand	+05
+Asia/Seoul	KST
+Asia/Shanghai	CST
+Asia/Singapore	+08
+Asia/Srednekolymsk	+11
+Asia/Taipei	CST
+Asia/Tashkent	+05
+Asia/Tbilisi	+04
+Asia/Tehran	+0330
+Asia/Tel_Aviv	IST
+Asia/Thimbu	+06
+Asia/Thimphu	+06
+Asia/Tokyo	JST
+Asia/Tomsk	+07
+Asia/Ujung_Pandang	WITA
+Asia/Ulaanbaatar	+08
+Asia/Ulan_Bator	+08
+Asia/Urumqi	+06
+Asia/Ust-Nera	+10
+Asia/Vientiane	+07
+Asia/Vladivostok	+10
+Asia/Yakutsk	+09
+Asia/Yangon	+0630
+Asia/Yekaterinburg	+05
+Asia/Yerevan	+04
+Atlantic/Azores	-01
+Atlantic/Bermuda	AST
+Atlantic/Canary	WET
+Atlantic/Cape_Verde	-01
+Atlantic/Faeroe	WET
+Atlantic/Faroe	WET
+Atlantic/Jan_Mayen	CET
+Atlantic/Madeira	WET
+Atlantic/Reykjavik	GMT
+Atlantic/South_Georgia	-02
+Atlantic/Stanley	-03
+Atlantic/St_Helena	GMT
+Australia/ACT	AEDT
+Australia/Adelaide	ACDT
+Australia/Brisbane	AEST
+Australia/Broken_Hill	ACDT
+Australia/Canberra	AEDT
+Australia/Currie	AEDT
+Australia/Darwin	ACST
+Australia/Eucla	+0845
+Australia/Hobart	AEDT
+Australia/LHI	+11
+Australia/Lindeman	AEST
+Australia/Lord_Howe	+11
+Australia/Melbourne	AEDT
+Australia/North	ACST
+Australia/NSW	AEDT
+Australia/Perth	AWST
+Australia/Queensland	AEST
+Australia/South	ACDT
+Australia/Sydney	AEDT
+Australia/Tasmania	AEDT
+Australia/Victoria	AEDT
+Australia/West	AWST
+Australia/Yancowinna	ACDT
+Brazil/Acre	-05
+Brazil/DeNoronha	-02
+Brazil/East	-03
+Brazil/West	-04
+Canada/Atlantic	AST
+Canada/Central	EST
+Canada/Eastern	EST
+Canada/Mountain	CST
+Canada/Newfoundland	NST
+Canada/Pacific	MST
+Canada/Saskatchewan	CST
+Canada/Yukon	MST
+CET	CET
+Chile/Continental	-03
+Chile/EasterIsland	-05
+CST6CDT	CST
+Cuba	CDT
+EET	EET
+Egypt	EET
+Eire	GMT
+EST	EST
+EST5EDT	EST
+Etc/GMT	GMT
+Etc/GMT+0	GMT
+Etc/GMT-0	GMT
+Etc/GMT0	GMT
+Etc/GMT+1	-01
+Etc/GMT-1	+01
+Etc/GMT+10	-10
+Etc/GMT-10	+10
+Etc/GMT+11	-11
+Etc/GMT-11	+11
+Etc/GMT+12	-12
+Etc/GMT-12	+12
+Etc/GMT-13	+13
+Etc/GMT-14	+14
+Etc/GMT+2	-02
+Etc/GMT-2	+02
+Etc/GMT+3	-03
+Etc/GMT-3	+03
+Etc/GMT+4	-04
+Etc/GMT-4	+04
+Etc/GMT+5	-05
+Etc/GMT-5	+05
+Etc/GMT+6	-06
+Etc/GMT-6	+06
+Etc/GMT+7	-07
+Etc/GMT-7	+07
+Etc/GMT+8	-08
+Etc/GMT-8	+08
+Etc/GMT+9	-09
+Etc/GMT-9	+09
+Etc/Greenwich	GMT
+Etc/UCT	UTC
+Etc/Universal	UTC
+Etc/UTC	UTC
+Etc/Zulu	UTC
+Europe/Amsterdam	CET
+Europe/Andorra	CET
+Europe/Astrakhan	+04
+Europe/Athens	EET
+Europe/Belfast	GMT
+Europe/Belgrade	CET
+Europe/Berlin	CET
+Europe/Bratislava	CET
+Europe/Brussels	CET
+Europe/Bucharest	EET
+Europe/Budapest	CET
+Europe/Busingen	CET
+Europe/Chisinau	EET
+Europe/Copenhagen	CET
+Europe/Dublin	GMT
+Europe/Gibraltar	CET
+Europe/Guernsey	GMT
+Europe/Helsinki	EET
+Europe/Isle_of_Man	GMT
+Europe/Istanbul	+03
+Europe/Jersey	GMT
+Europe/Kaliningrad	EET
+Europe/Kiev	EET
+Europe/Kirov	MSK
+Europe/Kyiv	EET
+Europe/Lisbon	WET
+Europe/Ljubljana	CET
+Europe/London	GMT
+Europe/Luxembourg	CET
+Europe/Madrid	CET
+Europe/Malta	CET
+Europe/Mariehamn	EET
+Europe/Minsk	+03
+Europe/Monaco	CET
+Europe/Moscow	MSK
+Europe/Nicosia	EET
+Europe/Oslo	CET
+Europe/Paris	CET
+Europe/Podgorica	CET
+Europe/Prague	CET
+Europe/Riga	EET
+Europe/Rome	CET
+Europe/Samara	+04
+Europe/San_Marino	CET
+Europe/Sarajevo	CET
+Europe/Saratov	+04
+Europe/Simferopol	MSK
+Europe/Skopje	CET
+Europe/Sofia	EET
+Europe/Stockholm	CET
+Europe/Tallinn	EET
+Europe/Tirane	CET
+Europe/Tiraspol	EET
+Europe/Ulyanovsk	+04
+Europe/Uzhgorod	EET
+Europe/Vaduz	CET
+Europe/Vatican	CET
+Europe/Vienna	CET
+Europe/Vilnius	EET
+Europe/Volgograd	MSK
+Europe/Warsaw	CET
+Europe/Zagreb	CET
+Europe/Zaporozhye	EET
+Europe/Zurich	CET
+Factory	-00
+GB	GMT
+GB-Eire	GMT
+GMT	GMT
+GMT+0	GMT
+GMT-0	GMT
+GMT0	GMT
+Greenwich	GMT
+Hongkong	HKT
+HST	HST
+Iceland	GMT
+Indian/Antananarivo	EAT
+Indian/Chagos	+06
+Indian/Christmas	+07
+Indian/Cocos	+0630
+Indian/Comoro	EAT
+Indian/Kerguelen	+05
+Indian/Mahe	+04
+Indian/Maldives	+05
+Indian/Mauritius	+04
+Indian/Mayotte	EAT
+Indian/Reunion	+04
+Iran	+0330
+Israel	IST
+Jamaica	EST
+Japan	JST
+Kwajalein	+12
+Libya	EET
+localtime	UTC
+MET	MET
+Mexico/BajaNorte	PST
+Mexico/BajaSur	MST
+Mexico/General	CST
+MST	MST
+MST7MDT	MST
+Navajo	MST
+NZ	NZDT
+NZ-CHAT	+1345
+Pacific/Apia	+13
+Pacific/Auckland	NZDT
+Pacific/Bougainville	+11
+Pacific/Chatham	+1345
+Pacific/Chuuk	+10
+Pacific/Easter	-05
+Pacific/Efate	+11
+Pacific/Enderbury	+13
+Pacific/Fakaofo	+13
+Pacific/Fiji	+12
+Pacific/Funafuti	+12
+Pacific/Galapagos	-06
+Pacific/Gambier	-09
+Pacific/Guadalcanal	+11
+Pacific/Guam	ChST
+Pacific/Honolulu	HST
+Pacific/Johnston	HST
+Pacific/Kanton	+13
+Pacific/Kiritimati	+14
+Pacific/Kosrae	+11
+Pacific/Kwajalein	+12
+Pacific/Majuro	+12
+Pacific/Marquesas	-0930
+Pacific/Midway	SST
+Pacific/Nauru	+12
+Pacific/Niue	-11
+Pacific/Norfolk	+12
+Pacific/Noumea	+11
+Pacific/Pago_Pago	SST
+Pacific/Palau	+09
+Pacific/Pitcairn	-08
+Pacific/Pohnpei	+11
+Pacific/Ponape	+11
+Pacific/Port_Moresby	+10
+Pacific/Rarotonga	-10
+Pacific/Saipan	ChST
+Pacific/Samoa	SST
+Pacific/Tahiti	-10
+Pacific/Tarawa	+12
+Pacific/Tongatapu	+13
+Pacific/Truk	+10
+Pacific/Wake	+12
+Pacific/Wallis	+12
+Pacific/Yap	+10
+Poland	CET
+Portugal	WET
+posixrules	EST
+PRC	CST
+PST8PDT	PST
+ROC	CST
+ROK	KST
+Singapore	+08
+Turkey	+03
+UCT	UTC
+Universal	UTC
+US/Alaska	AKST
+US/Aleutian	HST
+US/Arizona	MST
+US/Central	CST
+US/Eastern	EST
+US/East-Indiana	EST
+US/Hawaii	HST
+US/Indiana-Starke	CST
+US/Michigan	EST
+US/Mountain	MST
+US/Pacific	PST
+US/Samoa	SST
+UTC	UTC
+WET	WET
+W-SU	MSK
+Zulu	UTC
+
+#
+# Time Zone Rule updates
+#
+# These are conventionally named YYYYx, where x is a lower case letter.
+#
+
+# 2022e
+# Jordan and Syria are abandoning the DST regime and are changing to
+# permanent +03, so they will not fall back from +03 to +02 on
+# 2022-10-28.  
+statement ok
+SET TimeZone = 'Asia/Amman';
+
+query
+SELECT '2022-10-29 00:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+2022-10-29 03:00:00+03
+
+# 2022f
+# Chihuahua moves to year-round -06 on 2022-10-30.  
+statement ok
+SET TimeZone = 'America/Chihuahua';
+
+query
+SELECT '2022-11-01 00:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+2022-10-31 18:00:00-06
+
+# 2022g
+# The northern edge of Chihuahua changes to US timekeeping (DST).
+statement ok
+SET TimeZone = 'America/Ciudad_Juarez';
+
+query
+SELECT '2023-05-01 12:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+2023-05-01 06:00:00-06
+
+# 2023a
+# Egypt now uses DST again, from April through October
+statement ok
+SET TimeZone = 'Egypt';
+
+query
+SELECT '2023-05-15 12:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+2023-05-15 15:00:00+03
+
+# 2023b
+# This year Lebanon springs forward April 20/21 not March 25/26.
+# 2023c
+# This release's code and data are identical to 2023a.  
+# In other words, this release reverts all changes made in 2023b other than commentary, 
+# as that appears to be the best of a bad set of short-notice choices for modeling 
+# this week's daylight saving chaos in Lebanon.
+
+statement ok
+SET TimeZone = 'Asia/Beirut';
+
+query
+SELECT '2023-03-26 12:00:00+00'::TIMESTAMPTZ, '2023-04-21 12:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz	timestamptz
+2023-03-26 15:00:00+03	2023-04-21 15:00:00+03
+
+# Greenland 2023 time zone change
+statement ok
+SET TimeZone = 'America/Nuuk';
+
+query
+SELECT '2022-10-30 03:00:00-07'::TIMESTAMPTZ, '2023-10-30 02:00:00-07'::TIMESTAMPTZ;
+----
+timestamptz	timestamptz
+2022-10-30 07:00:00-03	2023-10-30 07:00:00-02
+
+# 2023d
+# Ittoqqortoormiit, Greenland changes time zones on 2024-03-31
+# from -01/+00 to -02/-01 at the same moment as the spring-forward transition.
+statement ok
+SET TimeZone = 'America/Scoresbysund';
+
+query
+SELECT '2024-03-31 00:59:00-01'::TIMESTAMPTZ, '2024-03-31 01:00:00-01'::TIMESTAMPTZ;
+----
+timestamptz	timestamptz
+2024-03-31 00:59:00-01	2024-03-31 01:00:00-01
+
+# 2024a
+# Kazakhstan unifies on UTC+5 beginning 2024-03-01.
+statement ok
+SET TimeZone = 'Asia/Almaty';
+
+query
+select '2024-02-29 00:00:00+06'::TIMESTAMPTZ, '2024-03-01 01:00:00+06'::TIMESTAMPTZ;
+----
+timestamptz	timestamptz
+2024-02-29 00:00:00+06	2024-03-01 00:00:00+05
+
+# 2024b
+# In particular, the Azores and Madeira did not observe DST from 1977 to 1981.
+statement ok
+SET TimeZone = 'Atlantic/Azores';
+
+# Last DST error
+query
+select '1981-09-27 01:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+1981-09-27 00:00:00-01
+
+# 2025a
+# Paraguay will stop changing its clocks after the spring-forward
+# transition on 2024-10-06, so it is now permanently at -03.
+statement ok
+set timezone='America/Asuncion';
+
+query
+select '2025-03-23'::timestamptz;
+----
+timestamptz
+2025-03-23 00:00:00-03
+
+query
+select utc_offset, is_dst
+from pg_timezone_names() 
+where name = 'America/Asuncion'
+----
+utc_offset	is_dst
+-03:00:00	f
+
+# 2025b
+#  Chile's Aysén Region moves from -04/-03 to -03 year-round, joining
+#  Magallanes Region.  The region will not change its clocks on
+#  2025-04-05 at 24:00, diverging from America/Santiago and creating a
+#  new zone America/Coyhaique
+statement ok
+set timezone='America/Coyhaique';
+
+query
+select '2025-04-05'::timestamptz;
+----
+timestamptz
+2025-04-05 00:00:00-03
+
+query
+select utc_offset, is_dst
+from pg_timezone_names() 
+where name = 'America/Coyhaique'
+----
+utc_offset	is_dst
+-03:00:00	f
+
+# 2025c
+# Baja California agreed with California’s DST rules in 1953 and in
+# 1961 through 1975, instead of observing standard time all year.
+statement ok
+set timezone='Mexico/BajaNorte';
+
+query
+select '1962-07-31'::timestamptz;
+----
+timestamptz
+1962-07-31 00:00:00-07
+
+# 2026a
+# Since 2022 Moldova has observed EU transition times, that is, it
+# has sprung forward at 03:00, not 02:00, and has fallen back at
+# 04:00, not 03:00.  (Thanks to Heitor David Pinto.)
+statement ok
+set timezone='Europe/Chisinau';
+
+# 2026b
+# British Columbia moved to permanent -07 on 2026-03-09.
+statement ok
+set timezone='America/Vancouver';
+
+query
+select '2026-11-10'::timestamptz
+----
+timestamptz
+2026-11-10 00:00:00-07
+
+# 2026c
+# Alberta moved to permanent -07 on 2026-03-09.
+statement ok
+set TimeZone = 'America/Edmonton';
+
+query
+select '2026-12-01'::TIMESTAMPTZ;
+----
+timestamptz
+2026-12-01 00:00:00-06
+
+# 2026d
+# Canada’s Northwest Territories moved to permanent -06 on 2026-08-21.
+statement ok
+set timezone='America/Yellowknife';
+
+query
+select '2026-11-02'::TIMESTAMPTZ;
+----
+timestamptz
+2026-11-02 00:00:00-06
+
+# 2026e
+# Manitoba’s 2026-03-08 spring forward was its last foreseeable clockchange, 
+# as it moved to permanent -05 thereafter.  
+statement ok
+set timezone='America/Winnipeg';
+
+query
+select '2026-11-02'::timestamptz
+----
+timestamptz
+2026-11-02 00:00:00-05

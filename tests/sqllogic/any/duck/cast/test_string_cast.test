@@ -1,0 +1,162 @@
+show-column-names false
+
+control substitution on
+
+# description: Test string casts
+
+query
+SELECT (1=1)::VARCHAR, (1=0)::VARCHAR, NULL::BOOLEAN::VARCHAR
+----
+true	false	NULL
+
+query
+SELECT 1::TINYINT::VARCHAR, 12::TINYINT::VARCHAR, (-125)::TINYINT::VARCHAR
+----
+1	12	-125
+
+query
+SELECT 1::SMALLINT::VARCHAR, 12442::SMALLINT::VARCHAR, (-32153)::SMALLINT::VARCHAR
+----
+1	12442	-32153
+
+query
+SELECT 1::INTEGER::VARCHAR, 12442952::INTEGER::VARCHAR, (-2000000111)::INTEGER::VARCHAR
+----
+1	12442952	-2000000111
+
+query
+SELECT 1::BIGINT::VARCHAR, 1244295295289253::BIGINT::VARCHAR, (-2000000111551166)::BIGINT::VARCHAR
+----
+1	1244295295289253	-2000000111551166
+
+query
+SELECT 2::FLOAT::VARCHAR, 0.5::FLOAT::VARCHAR, (-128.5)::FLOAT::VARCHAR
+----
+2.0	0.5	-128.5
+
+query
+SELECT 2::DOUBLE::VARCHAR, 0.5::DOUBLE::VARCHAR, (-128.5)::DOUBLE::VARCHAR
+----
+2.0	0.5	-128.5
+
+query
+SELECT '0xF'::INTEGER, '0x0'::INTEGER, '0xFEE'::INTEGER, '0xfee'::INTEGER, '0x00FEE'::INTEGER
+----
+15	0	4078	4078	4078
+
+# Allowed upper bounds for casting from hex strings to signed integers
+query
+SELECT '0x7F'::TINYINT, '0x7FFF'::SMALLINT, '0x7FFFFFFF'::INT, '0x7FFFFFFFFFFFFFFF'::BIGINT
+----
+127	32767	2147483647	9223372036854775807
+
+# Allowed upper bounds for casting from hex strings to unsigned integers
+
+query
+SELECT '0xFF'::UINT8, '0xFFFF'::UINT16, '0xFFFFFFFF'::UINT32, '0xFFFFFFFFFFFFFFFF'::UINT64
+----
+255	65535	4294967295	18446744073709551615
+
+# Bounds exceeded for casting from hex strings to integers, TRY_CAST should be safe
+
+query
+SELECT TRY_CAST('0x80' AS TINYINT)
+----
+NULL
+
+query
+SELECT TRY_CAST('0x8000' AS SMALLINT)
+----
+NULL
+
+query
+SELECT TRY_CAST('0x80000000' AS INT)
+----
+NULL
+
+query
+SELECT TRY_CAST('0x8000000000000000' AS BIGINT)
+----
+NULL
+
+query
+SELECT TRY_CAST('0x100' AS UINT8)
+----
+NULL
+
+query
+SELECT TRY_CAST('0x10000' AS UINT16)
+----
+NULL
+
+query
+SELECT TRY_CAST('0x100000000' AS UINT32)
+----
+NULL
+
+query
+SELECT TRY_CAST('0x10000000000000000' AS UINT64)
+----
+NULL
+
+# Casting decimal strings to integral types should round to be consistent.
+foreach inttype TINYINT SMALLINT INTEGER BIGINT HUGEINT
+
+query
+SELECT '0.5'::${inttype};
+----
+1
+
+query
+SELECT '-0.5'::${inttype};
+----
+-1
+
+endloop
+
+# Casting hex strings to integral types should round to be consistent.
+foreach inttype TINYINT SMALLINT INTEGER BIGINT
+
+query
+SELECT '0x1e'::${inttype};
+----
+30
+
+endloop
+
+# Varied case casting should be consistent
+foreach hex 0xfade 0Xfade 0xFADE 0XFADE 0xFaDe 0xFaDE 0XFaDe 0xfAdE
+
+endloop
+
+# Casting zeros
+foreach inttype TINYINT SMALLINT INTEGER BIGINT HUGEINT DECIMAL
+
+endloop
+
+# Casting infinities of various timestamp units
+
+foreach ts timestamp timestamp_ms timestamp_ns timestamp_s timestamptz
+
+query
+SELECT ('infinity'::${ts})::VARCHAR
+----
+infinity
+
+query
+SELECT ('-infinity'::${ts})::VARCHAR
+----
+-infinity
+
+query
+SELECT TRY_CAST('infinity' AS ${ts})
+----
+infinity
+
+query
+SELECT TRY_CAST('-infinity' AS ${ts})
+----
+-infinity
+
+#ts
+endloop

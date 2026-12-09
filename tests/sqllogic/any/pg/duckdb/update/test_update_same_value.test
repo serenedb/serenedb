@@ -1,0 +1,228 @@
+# description: Update the same value multiple times in one transaction
+
+# create a table
+connection con1
+statement ok
+CREATE TABLE test (a INTEGER);
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1), (2), (3)
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+1
+2
+3
+
+# update entire table
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE test SET a=a+1
+
+# not seen yet by con2, only by con1
+connection con1
+query rowsort
+SELECT * FROM test
+----
+a
+2
+3
+4
+
+connection con1
+query
+SELECT * FROM test WHERE a=4
+----
+a
+4
+
+connection con2
+query rowsort
+SELECT * FROM test
+----
+a
+1
+2
+3
+
+# update the entire table again
+connection con1
+statement ok
+UPDATE test SET a=a+1
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+3
+4
+5
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+1
+2
+3
+
+# now commit
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+3
+4
+5
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+3
+4
+5
+
+# now perform updates one by one
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+query rowsort
+SELECT * FROM test
+----
+a
+3
+4
+5
+
+connection con1
+query
+SELECT * FROM test WHERE a=5
+----
+a
+5
+
+# 5 => 9
+connection con1
+statement ok
+UPDATE test SET a=9 WHERE a=5
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+3
+4
+9
+
+# test concurrent update in con2, it should fail now
+connection con2
+statement error
+UPDATE test SET a=a+1
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+3
+4
+5
+
+# 3 => 7
+connection con1
+statement ok
+UPDATE test SET a=7 WHERE a=3
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+4
+7
+9
+
+# test concurrent update in con2, it should fail now
+connection con2
+statement error
+UPDATE test SET a=a+1
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+3
+4
+5
+
+# 4 => 8
+connection con1
+statement ok
+UPDATE test SET a=8 WHERE a=4
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9
+
+# test concurrent update in con2, it should fail now
+connection con2
+statement error
+UPDATE test SET a=a+1
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+3
+4
+5
+
+# commit
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+a
+7
+8
+9

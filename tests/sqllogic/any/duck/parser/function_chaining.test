@@ -1,0 +1,115 @@
+show-column-names false
+
+# description: Test function chaining
+
+statement ok
+CREATE TABLE varchars(v VARCHAR);
+
+statement ok
+INSERT INTO varchars VALUES ('Hello'), ('World')
+
+statement error not found in FROM clause
+SELECT x.lower() FROM varchars
+
+# conflict
+statement error No function matches the given name and argument types
+SELECT main.lower() FROM varchars AS t(main)
+
+query rowsort
+SELECT v.lower() FROM varchars
+----
+hello
+world
+
+query rowsort
+SELECT (v).lower() FROM varchars
+----
+hello
+world
+
+statement error Function with name lowe does not exist
+SELECT v.lowe() FROM varchars
+
+query rowsort
+SELECT varchars.v.lower() FROM varchars
+----
+hello
+world
+
+query rowsort
+SELECT v.lower().upper() FROM varchars
+----
+HELLO
+WORLD
+
+query rowsort
+SELECT v.lower()[:3] FROM varchars
+----
+hel
+wor
+
+query rowsort
+SELECT v.lower()[:3] FROM varchars
+----
+hel
+wor
+
+statement ok
+DELETE FROM varchars
+
+statement ok
+INSERT INTO varchars VALUES ('Hello World');
+
+# list functions
+query
+SELECT v.split(' ') FROM varchars
+----
+{Hello,World}
+
+query
+SELECT v.split(' ').apply(lambda x: x.lower()) FROM varchars
+----
+{hello,world}
+
+query
+SELECT v.split(' ').apply(lambda x: x.lower()).filter(lambda x: x[1] == 'h') FROM varchars
+----
+{hello}
+
+query
+SELECT v.split(' ').length() FROM varchars
+----
+2
+
+# list aggr
+query
+SELECT v.split(' ').aggregate('count') FROM varchars
+----
+2
+
+query
+SELECT v.split(' ').aggregate('min') FROM varchars
+----
+Hello
+
+# prepared statements
+statement ok
+PREPARE v1 AS SELECT ?.split(' ')[1].lower()
+
+query
+EXECUTE v1('Hello World')
+----
+hello
+
+# chaining on a column whose name differs in case from the reference
+query
+SELECT strftime(ci.purchasedate.nullif('1899-12-30T00:00:00'), '%Y-%m-%d')
+FROM (VALUES (TIMESTAMP '2026-01-01')) AS ci("PurchaseDate")
+----
+2026-01-01
+
+query
+SELECT strftime(ci.PURCHASEDATE.nullif('1899-12-30T00:00:00'), '%Y-%m-%d')
+FROM (VALUES (TIMESTAMP '2026-01-01')) AS ci("PurchaseDate")
+----
+2026-01-01

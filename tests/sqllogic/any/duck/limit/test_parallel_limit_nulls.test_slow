@@ -1,0 +1,96 @@
+show-column-names false
+
+control substitution on
+
+# description: Test parallel limit execution with NULLs
+
+statement ok
+CREATE TABLE other_table AS SELECT 337 i UNION ALL SELECT 948247 UNION ALL SELECT 1779793 UNION ALL SELECT 4779793;
+
+foreach table_type TABLE VIEW
+
+statement ok
+CREATE ${table_type} integers AS SELECT i, CASE WHEN i%2=0 THEN NULL ELSE i END AS k FROM range(10000000) tbl(i);
+
+query rowsort
+SELECT k FROM integers LIMIT 5
+----
+1
+3
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT k FROM integers WHERE i>1978321 OR i=334 LIMIT 5
+----
+1978323
+1978325
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT k FROM integers WHERE i>1978321 LIMIT 5
+----
+1978323
+1978325
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT k FROM integers WHERE i>4978321 LIMIT 5
+----
+4978323
+4978325
+NULL
+NULL
+NULL
+
+# large offset
+query rowsort
+SELECT k FROM integers WHERE i>4978321 LIMIT 5 OFFSET 100000;
+----
+5078323
+5078325
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT k FROM integers WHERE i>4978321 LIMIT 5 OFFSET 1000000;
+----
+5978323
+5978325
+NULL
+NULL
+NULL
+
+# IN-clause (semi join)
+query rowsort
+SELECT k FROM integers WHERE i IN (SELECT * FROM other_table)
+----
+1779793
+337
+4779793
+948247
+
+query rowsort
+(SELECT k FROM integers WHERE i>1978321 LIMIT 5) UNION ALL (SELECT k FROM integers WHERE i>4978321 LIMIT 5)
+----
+1978323
+1978325
+4978323
+4978325
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+statement ok
+DROP ${table_type} integers
+
+endloop

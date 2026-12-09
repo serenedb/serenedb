@@ -1,0 +1,106 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that invalid COPY option values produce clean Binder Errors
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_use_tmp_file.csv' (FORMAT CSV, use_tmp_file NULL);
+----
+<REGEX>:.*NULL is not supported as a valid option for COPY option "use_tmp_file".*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_dateformat.json' (FORMAT JSON, dateformat NULL);
+----
+<REGEX>:.*dateformat.*cannot be NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_date_format.json' (FORMAT JSON, date_format NULL);
+----
+<REGEX>:.*date_format.*cannot be NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_timestampformat.json' (FORMAT JSON, timestampformat NULL);
+----
+<REGEX>:.*timestampformat.*cannot be NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_timestamp_format.json' (FORMAT JSON, timestamp_format NULL);
+----
+<REGEX>:.*timestamp_format.*cannot be NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_array.json' (FORMAT JSON, array NULL);
+----
+Binder Error: COPY (FORMAT JSON) parameter "array" cannot be NULL.
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_file_extension.json' (FORMAT JSON, file_extension NULL);
+----
+<REGEX>:.*file_extension.*cannot be NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_use_tmp_file.json' (FORMAT JSON, use_tmp_file NULL);
+----
+<REGEX>:.*use_tmp_file.*NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_encoding.json' (FORMAT JSON, encoding NULL);
+----
+<REGEX>:.*encoding.*cannot be NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_compression.json' (FORMAT JSON, compression NULL);
+----
+<REGEX>:.*compression.*cannot be NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_filename_pattern.json' (FORMAT JSON, filename_pattern NULL);
+----
+<REGEX>:.*filename_pattern.*cannot be NULL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_bool_dateformat.json' (FORMAT JSON, dateformat TRUE);
+----
+<REGEX>:.*dateformat.*VARCHAR.*BOOLEAN.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_double_timestampformat.json' (FORMAT JSON, timestampformat 1.5);
+----
+<REGEX>:.*timestampformat.*VARCHAR.*DECIMAL.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_integer_file_extension.json' (FORMAT JSON, file_extension 42);
+----
+<REGEX>:.*file_extension.*VARCHAR.*INTEGER.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_list_dateformat.json' (FORMAT JSON, dateformat [1, 2, 3]);
+----
+<REGEX>:.*dateformat.*VARCHAR.*INTEGER\[\].*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_struct_file_extension.json' (FORMAT JSON, file_extension {'a': 1});
+----
+<REGEX>:.*file_extension.*VARCHAR.*STRUCT.*
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_bool_filename_pattern.json' (FORMAT JSON, filename_pattern FALSE);
+----
+<REGEX>:.*filename_pattern.*VARCHAR.*BOOLEAN.*

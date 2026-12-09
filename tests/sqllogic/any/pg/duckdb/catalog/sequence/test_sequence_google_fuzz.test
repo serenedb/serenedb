@@ -1,0 +1,14 @@
+# description: Test Sequence on results produce by the google fuzzer
+
+statement error
+;creAte
+sequence
+uGeõó±õõõõ.õõõ.õ;creAte
+sequence
+uGeõõõõõ..õ;creAte
+sequence
+uGeõõõõõ..õ;creAte
+sequence
+uGeõõõõ
+----
+db error: ERROR: cross-database references are not implemented: "ugeõó±õõõõ.õõõ.õ"

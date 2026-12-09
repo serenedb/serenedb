@@ -1,0 +1,63 @@
+show-column-names false
+
+control substitution on
+
+# description: Test parquet metadata cache
+
+statement ok
+SET parquet_metadata_cache=true;
+
+# test the cached file
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/cache/cache1.parquet')
+----
+1	\\x68656c6c6f
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/cache/cache1.parquet')
+----
+1	\\x68656c6c6f
+
+# writer requires vector_size >= 64
+# copy cache1.parquet to cached.parquet
+statement ok
+COPY (
+	SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/cache/cache1.parquet')
+	)
+TO '${__TEST_DIR__}/cached.parquet' (FORMAT 'parquet')
+
+query
+select * from parquet_scan('${__TEST_DIR__}/cached.parquet')
+----
+1	\\x68656c6c6f
+
+# copy cache2.parquet to cached.parquet
+statement ok
+COPY (
+	SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/cache/cache2.parquet')
+	)
+TO '${__TEST_DIR__}/cached.parquet' (FORMAT 'parquet')
+
+query rowsort
+select * from parquet_scan('${__TEST_DIR__}/cached.parquet')
+----
+0	10
+1	20
+2	30
+
+# test two files with the same name on different directories
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet')
+----
+1	\\x61
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob2/t1.parquet')
+----
+3	\\x63
+
+# test using *
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*.parquet')
+----
+2

@@ -1,0 +1,39 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage with multiple compression schemes
+
+# load the DB from disk
+foreach compression none uncompressed rle bitpacking dictionary fsst dict_fsst alp alprd
+
+# simple compression with few values
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (11, 22), (12, 21), (NULL, NULL)
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+34	65
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+34	65
+
+statement ok
+DROP TABLE test
+
+endloop

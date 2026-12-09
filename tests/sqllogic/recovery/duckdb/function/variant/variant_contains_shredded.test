@@ -1,0 +1,59 @@
+show-column-names false
+
+control substitution on
+
+# description: Test variant_contains with shredded VARIANT values
+
+statement ok
+CREATE TABLE variants(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO variants VALUES
+	(1, {'z': 9, 'a': 1, 'b': 2}::VARIANT),
+	(2, {'a': 10, 'b': NULL}::VARIANT),
+	(3, {'a': 20}::VARIANT),
+	(4, {'z': 40}::VARIANT),
+	(5, 42::VARIANT),
+	(6, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM variants;
+----
+SHREDDED_VECTOR
+
+query
+SELECT variant_contains(v, {'a': 1}::VARIANT), variant_contains(v, {'b': 2}::VARIANT),
+       variant_contains(v, 42::VARIANT)
+FROM variants
+ORDER BY id;
+----
+t	t	f
+f	f	f
+f	f	f
+f	f	f
+f	f	t
+NULL	NULL	NULL
+
+query
+SELECT variant_contains(v, {'b': NULL}::VARIANT)
+FROM variants
+ORDER BY id;
+----
+f
+t
+f
+f
+f
+NULL

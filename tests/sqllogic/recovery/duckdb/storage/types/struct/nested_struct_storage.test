@@ -1,0 +1,179 @@
+show-column-names false
+
+control substitution on
+
+# description: Test structs with persistent storage
+
+foreach compression none uncompressed rle bitpacking dictionary fsst dict_fsst alp alprd
+
+statement ok
+CREATE TABLE a AS SELECT {
+	'r1': {
+		'a': 'hello',
+		'b': 3
+	},
+	'r2': {
+		'a': 'world',
+		'b': 17,
+		'c': NULL
+	}
+} c
+
+query
+SELECT * FROM a
+----
+("(hello,3)","(world,17,)")
+
+query
+SELECT c['r1']['a'] from a
+----
+hello
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM a
+----
+("(hello,3)","(world,17,)")
+
+query
+SELECT c['r1']['a'] from a
+----
+hello
+
+# update
+statement ok
+UPDATE a SET c={
+	'r1': {
+		'a': 'blabla',
+		'b': 3
+	},
+	'r2': {
+		'a': 'world',
+		'b': 18,
+		'c': NULL
+	}
+}
+
+query
+SELECT * FROM a
+----
+("(blabla,3)","(world,18,)")
+
+query
+SELECT c['r1']['a'] from a
+----
+blabla
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM a
+----
+("(blabla,3)","(world,18,)")
+
+query
+SELECT c['r1']['a'] from a
+----
+blabla
+
+# nulls at different levels
+statement ok
+INSERT INTO a VALUES (
+{
+	'r1': {
+		'a': NULL,
+		'b': 3
+	},
+	'r2': {
+		'a': NULL,
+		'b': 17,
+		'c': NULL
+	}
+})
+
+query rowsort
+SELECT * FROM a
+----
+("(blabla,3)","(world,18,)")
+("(,3)","(,17,)")
+
+statement ok
+INSERT INTO a VALUES ({
+	'r1': NULL,
+	'r2': {
+		'a': NULL,
+		'b': 17,
+		'c': NULL
+	}
+})
+
+query rowsort
+SELECT * FROM a
+----
+("(blabla,3)","(world,18,)")
+("(,3)","(,17,)")
+(,"(,17,)")
+
+statement ok
+INSERT INTO a VALUES ({
+	'r1': NULL,
+	'r2': NULL
+})
+
+query rowsort
+SELECT * FROM a
+----
+("(blabla,3)","(world,18,)")
+("(,3)","(,17,)")
+(,"(,17,)")
+(,)
+
+statement ok
+INSERT INTO a VALUES(NULL)
+
+query rowsort
+SELECT * FROM a
+----
+("(blabla,3)","(world,18,)")
+("(,3)","(,17,)")
+(,"(,17,)")
+(,)
+NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM a
+----
+("(blabla,3)","(world,18,)")
+("(,3)","(,17,)")
+(,"(,17,)")
+(,)
+NULL
+
+statement ok
+DROP TABLE a
+
+endloop

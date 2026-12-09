@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+# 10000 is the radix_limit
+
+# Many distinct grouping values + many distinct aggregate inputs
+
+# Create the tables
+
+statement ok
+create table all_valid as select i%81982 as value, i%20000 as groups from range(200000) tbl(i);
+
+statement ok
+create table with_nulls as select CASE WHEN i%2343=0 THEN NULL ELSE i%63423 END as value, i%20000 as groups from range(200000) tbl(i);
+
+statement ok
+create table mostly_nulls as select CASE WHEN i%7=0 THEN i ELSE NULL END as value, i%20000 as groups from range(200000) tbl(i);
+
+# Perform the checks
+
+query
+select avg(distinct value), sum(distinct value), avg(value) as avg_all, count(distinct value) from all_valid group by groups order by groups;
+----
+<FILE>:${TEST_RESOURCES}/duckdb/test/sql/aggregate/distinct/grouped/results/all_valid.csv
+
+query
+select avg(distinct value), sum(distinct value), avg(value) as avg_all, count(distinct value) from with_nulls group by groups order by groups;
+----
+<FILE>:${TEST_RESOURCES}/duckdb/test/sql/aggregate/distinct/grouped/results/with_nulls.csv
+
+query
+select avg(distinct value), sum(distinct value), avg(value) as avg_all, count(distinct value) from mostly_nulls group by groups order by groups;
+----
+<FILE>:${TEST_RESOURCES}/duckdb/test/sql/aggregate/distinct/grouped/results/mostly_nulls.csv

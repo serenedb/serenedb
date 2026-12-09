@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Test DESCRIBE on a parquet file
+
+query rowsort describeresult
+DESCRIBE '${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet'
+----
+
+query rowsort describeresult
+DESCRIBE "${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet"
+----
+
+query rowsort describeresult
+DESCRIBE FROM read_parquet("${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet")
+----

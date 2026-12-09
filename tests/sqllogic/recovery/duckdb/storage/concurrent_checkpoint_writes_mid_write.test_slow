@@ -1,0 +1,274 @@
+show-column-names false
+
+control substitution on
+
+# description: Inserts and deletes run while the checkpoint writes their table, and land in the rewritten table
+
+statement ok
+CREATE TABLE test (i INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO test SELECT i, 'str' || i FROM range(50000) t(i);
+
+statement ok
+CHECKPOINT
+
+# loaded from disk, the row group has no version info until something deletes from it
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# a committed update makes the checkpoint rewrite the row group into a new one, and leaves its version info untouched:
+# the delete below reaches the new row group only through the version info the two row groups share
+statement ok
+UPDATE test SET s = 'pre' WHERE i = 0
+
+# the timing table lives in a database the checkpoint does not write
+statement ok
+CREATE DATABASE mem;
+
+statement ok
+CREATE TABLE mem.timing (who VARCHAR, t TIMESTAMP, checkpoint_ended BOOLEAN);
+
+# ---------------------------------------------------------------------------------------------------------------------
+# autocommit statements during the pause: none of them wait for the checkpoint. The delete hits a row group that had
+# no version info when the checkpoint started rewriting it
+# ---------------------------------------------------------------------------------------------------------------------
+# every thread executes every sleep: the sleeps are the schedule
+concurrentloop threadid 0 5
+
+# thread 4 is a reader that needs the state from before the insert below, so that this is a concurrent checkpoint (a
+# full checkpoint holds the vacuum lock and blocks every writer)
+onlyif threadid=4
+statement ok
+BEGIN TRANSACTION
+
+onlyif threadid=4
+query
+SELECT COUNT(*) FROM test
+----
+50000
+
+sleep 2000ms
+
+# a commit after the reader started: the checkpoint has to be a concurrent one
+onlyif threadid=0
+statement ok
+INSERT INTO test VALUES (-1, 'pre')
+
+onlyif threadid=0
+statement ok
+INSERT INTO mem.timing (who, t) VALUES ('checkpoint start', now())
+
+onlyif threadid=0
+statement ok
+CHECKPOINT
+
+onlyif threadid=0
+statement ok
+INSERT INTO mem.timing (who, t) VALUES ('checkpoint end', now())
+
+sleep 2000ms
+
+onlyif threadid=4
+statement ok
+ROLLBACK
+
+onlyif threadid=1
+statement ok
+INSERT INTO test SELECT i, 'inserted' FROM range(100000, 101000) t(i)
+
+onlyif threadid=2
+statement ok
+DELETE FROM test WHERE i >= 10000 AND i < 11000
+
+onlyif threadid=3
+statement ok
+INSERT INTO test SELECT i, 'inserted' FROM range(110000, 111000) t(i)
+
+onlyif threadid>0&&threadid<4
+statement ok
+INSERT INTO mem.timing SELECT 'writer', now(), EXISTS (SELECT 1 FROM mem.timing WHERE who = 'checkpoint end')
+
+endloop
+
+# the writers ran after the checkpoint started and finished before it did: each records whether the checkpoint had
+# ended when it finished (a writer waiting for the table would finish after the pause)
+query
+SELECT COUNT(*) FROM mem.timing w, mem.timing s WHERE w.who = 'writer' AND s.who = 'checkpoint start' AND w.t > s.t AND NOT w.checkpoint_ended
+----
+3
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'inserted'), COUNT(*) FILTER (WHERE i >= 10000 AND i < 11000), COUNT(*) FILTER (WHERE i = -1) FROM test
+----
+51001	2000	0	1
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1450474499	t
+
+# the table statistics cover the rows appended during the checkpoint (a stale maximum would prune this filter)
+query
+SELECT COUNT(*) FROM test WHERE i >= 110000
+----
+1000
+
+# WAL replay of the concurrent commits
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'inserted'), COUNT(*) FILTER (WHERE i >= 10000 AND i < 11000), COUNT(*) FILTER (WHERE i = -1) FROM test
+----
+51001	2000	0	1
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1450474499	t
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+51001	1450474499	t
+
+# loaded from disk, the row group of the rows appended in the first block has no version info; the update makes the
+# checkpoint rewrite it
+statement ok
+UPDATE test SET s = 'pre2' WHERE i = 100100
+
+statement ok
+CREATE TABLE mem.timing (who VARCHAR, t TIMESTAMP, checkpoint_ended BOOLEAN);
+
+concurrentloop threadid 0 3
+
+onlyif threadid>0
+statement ok
+BEGIN TRANSACTION
+
+onlyif threadid=1
+statement ok
+INSERT INTO test SELECT i, 'committed' FROM range(200000, 201000) t(i)
+
+onlyif threadid=2
+statement ok
+INSERT INTO test SELECT i, 'rolled back' FROM range(300000, 301000) t(i)
+
+sleep 2000ms
+
+# committed after the open transactions started: the checkpoint has to be a concurrent one
+onlyif threadid=0
+statement ok
+INSERT INTO test VALUES (-2, 'pre2')
+
+onlyif threadid=0
+statement ok
+INSERT INTO mem.timing (who, t) VALUES ('checkpoint start', now())
+
+onlyif threadid=0
+statement ok
+CHECKPOINT
+
+onlyif threadid=0
+statement ok
+INSERT INTO mem.timing (who, t) VALUES ('checkpoint end', now())
+
+sleep 2000ms
+
+onlyif threadid=1
+statement ok
+DELETE FROM test WHERE i >= 110000 AND i < 111000
+
+onlyif threadid=1
+statement ok
+COMMIT
+
+onlyif threadid=2
+statement ok
+DELETE FROM test WHERE i >= 100100 AND i < 100600
+
+onlyif threadid=2
+statement ok
+ROLLBACK
+
+onlyif threadid>0
+statement ok
+INSERT INTO mem.timing SELECT 'writer', now(), EXISTS (SELECT 1 FROM mem.timing WHERE who = 'checkpoint end')
+
+endloop
+
+query
+SELECT COUNT(*) FROM mem.timing w, mem.timing s WHERE w.who = 'writer' AND s.who = 'checkpoint start' AND w.t > s.t AND NOT w.checkpoint_ended
+----
+2
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'committed'), COUNT(*) FILTER (WHERE s = 'rolled back'), COUNT(*) FILTER (WHERE i >= 110000 AND i < 111000), COUNT(*) FILTER (WHERE i >= 100100 AND i < 100600) FROM test
+----
+51002	1000	0	0	500
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1540474497	t
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'committed'), COUNT(*) FILTER (WHERE s = 'rolled back'), COUNT(*) FILTER (WHERE i >= 110000 AND i < 111000), COUNT(*) FILTER (WHERE i >= 100100 AND i < 100600) FROM test
+----
+51002	1000	0	0	500
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1540474497	t
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1540474497	t

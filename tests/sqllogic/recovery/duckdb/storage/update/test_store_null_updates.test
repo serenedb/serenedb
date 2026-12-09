@@ -1,0 +1,58 @@
+show-column-names false
+
+control substitution on
+
+# description: Test updates with storage and null values
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (NULL, 22), (12, 21)
+
+statement count 1
+UPDATE test SET b=b+1 WHERE a=11
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	23
+12	21
+NULL	22
+
+statement count 1
+UPDATE test SET b=b+1 WHERE a=11
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	24
+12	21
+NULL	22
+
+statement ok
+UPDATE test SET b=NULL WHERE a=11
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	NULL
+12	21
+NULL	22
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+11	NULL
+12	21
+NULL	22

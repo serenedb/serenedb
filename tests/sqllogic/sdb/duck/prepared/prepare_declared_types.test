@@ -1,0 +1,75 @@
+show-column-names false
+
+# description: PREPARE with declared parameter types
+
+statement ok
+PREPARE p1(INTEGER) AS SELECT $1 + 1 AS r
+
+query
+EXECUTE p1(41)
+----
+42
+
+query
+EXECUTE p1('41')
+----
+42
+
+query
+EXECUTE p1(41.6)
+----
+43
+
+query
+EXECUTE p1(40 + 1)
+----
+42
+
+statement error Could not convert string 'abc' to INT32
+EXECUTE p1('abc')
+
+statement ok
+PREPARE p2(BIGINT) AS SELECT typeof($1)
+
+query
+EXECUTE p2(1)
+----
+BIGINT
+
+statement ok
+PREPARE p3(INTEGER, VARCHAR) AS SELECT $1 AS r
+
+query
+EXECUTE p3(1, 'x')
+----
+1
+
+statement error
+EXECUTE p3(1)
+
+statement ok
+PREPARE p4(INTEGER) AS SELECT $1 AS a, $2::VARCHAR AS b
+
+query
+EXECUTE p4(1, 'x')
+----
+1	x
+
+statement ok
+PREPARE p5(INTEGER[]) AS SELECT len($1)
+
+query
+EXECUTE p5([1, 2, 3])
+----
+3
+
+statement ok
+PREPARE p6(VARCHAR) AS SELECT $1 || '!'
+
+query
+EXECUTE p6(42)
+----
+42!
+
+statement error nosuchtype
+PREPARE p7(nosuchtype) AS SELECT 1

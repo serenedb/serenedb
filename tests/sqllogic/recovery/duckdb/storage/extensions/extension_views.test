@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: Store views that rely on extension functions
+
+# load the DB from disk
+statement ok
+CREATE VIEW v1 AS SELECT current_schema();
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM v1;
+----
+main

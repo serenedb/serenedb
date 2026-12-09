@@ -1,0 +1,69 @@
+show-column-names false
+
+control substitution on
+
+# description: Test expression filters over DICT_FSST strings
+
+statement ok
+CREATE TABLE partial_segment AS
+SELECT concat('HumanEval/', i::VARCHAR) AS task_id
+FROM range(0, 164) tbl(i)
+
+statement ok
+CREATE TABLE full_vector AS
+SELECT concat('HumanEval/', i::VARCHAR) AS task_id
+FROM range(0, 2048) tbl(i)
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM partial_segment
+WHERE split_part(task_id, '/', 2)::INTEGER >= 10
+----
+154
+
+query
+SELECT count(*) FROM partial_segment
+WHERE split_part(task_id, '/', 2)::INTEGER >= 10000
+----
+0
+
+statement ok
+DELETE FROM partial_segment
+WHERE split_part(task_id, '/', 2)::INTEGER >= 10
+
+query
+SELECT count(*) FROM partial_segment
+----
+10
+
+query
+SELECT count(*) FROM full_vector
+WHERE split_part(task_id, '/', 2)::INTEGER >= 10
+----
+2038
+
+query
+SELECT count(*) FROM full_vector
+WHERE split_part(task_id, '/', 2)::INTEGER >= 10000
+----
+0
+
+statement ok
+DELETE FROM full_vector
+WHERE split_part(task_id, '/', 2)::INTEGER >= 10
+
+query
+SELECT count(*) FROM full_vector
+----
+10

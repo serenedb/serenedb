@@ -1,0 +1,139 @@
+show-column-names false
+
+control substitution on
+
+# description: Test multi file filters on structs
+
+# statement ok
+# PRAGMA enable_verification
+
+foreach type struct variant
+
+onlyif type=struct
+statement ok
+COPY (
+	SELECT {
+		'f': f,
+		'i': i
+	} struct_val
+FROM (
+	VALUES
+		('f1', 42::INT),
+		('f1', 8::INT),
+		('f1', NULL::INT)
+	) t(f, i)
+) TO '${__TEST_DIR__}/multi_file_filter_f1.parquet'
+
+onlyif type=struct
+statement ok
+COPY (
+	SELECT {
+		'i': i,
+		'f2': f
+	} struct_val
+FROM (
+	VALUES
+		(42::BIGINT, 'f2'),
+		(124::BIGINT, 'f2'),
+		(NULL::BIGINT, 'f2')
+	) t(i, f)
+) TO '${__TEST_DIR__}/multi_file_filter_f2.parquet'
+
+onlyif type=variant
+statement ok
+COPY (
+	SELECT {
+		'f': f,
+		'i': i
+	}::VARIANT struct_val
+FROM (
+	VALUES
+		('f1', 42::INT),
+		('f1', 8::INT),
+		('f1', NULL::INT)
+	) t(f, i)
+) TO '${__TEST_DIR__}/multi_file_filter_f1.parquet'
+
+onlyif type=variant
+statement ok
+COPY (
+	SELECT {
+		'i': i,
+		'f2': f
+	}::VARIANT struct_val
+FROM (
+	VALUES
+		(42::BIGINT, 'f2'),
+		(124::BIGINT, 'f2'),
+		(NULL::BIGINT, 'f2')
+	) t(i, f)
+) TO '${__TEST_DIR__}/multi_file_filter_f2.parquet'
+
+# the schema of the file depends on the first file read
+statement ok
+CREATE OR REPLACE VIEW integer_file_first AS FROM read_parquet(['${__TEST_DIR__}/multi_file_filter_f1.parquet', '${__TEST_DIR__}/multi_file_filter_f2.parquet'])
+
+statement ok
+CREATE OR REPLACE VIEW bigint_file_first AS FROM read_parquet(['${__TEST_DIR__}/multi_file_filter_f2.parquet', '${__TEST_DIR__}/multi_file_filter_f1.parquet'])
+
+# projection pushdown
+query
+SELECT struct_val.i
+FROM integer_file_first
+ORDER BY ALL
+----
+8
+42
+42
+124
+NULL
+NULL
+
+# equality
+query rowsort
+SELECT struct_val.f, struct_val.i
+FROM integer_file_first
+WHERE struct_val.i='042'::INTEGER
+----
+f1	42
+NULL	42
+
+query
+SELECT struct_val.i
+FROM bigint_file_first
+WHERE struct_val.i='042'::INTEGER
+ORDER BY ALL
+----
+42
+42
+
+# greater than
+query
+SELECT struct_val.f, struct_val.i
+FROM integer_file_first
+WHERE struct_val.i>10
+ORDER BY ALL
+----
+f1	42
+NULL	42
+NULL	124
+
+query
+SELECT struct_val.i
+FROM bigint_file_first
+WHERE struct_val.i>'10'::INTEGER
+ORDER BY ALL
+----
+42
+42
+124
+
+query rowsort
+SELECT struct_val.f, struct_val.i
+FROM integer_file_first
+WHERE struct_val.i IS NULL
+----
+f1	NULL
+NULL	NULL
+
+endloop

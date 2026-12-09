@@ -1,0 +1,83 @@
+show-column-names false
+
+# description: Test skewness aggregate
+
+#Corner cases
+statement error
+select skewness()
+
+query
+select skewness(NULL)
+----
+NULL
+
+query
+select skewness(1)
+----
+NULL
+
+statement error
+select skewness(*)
+
+# Constant Value (zero variance → NULL, since skewness is mathematically undefined)
+query
+select skewness (10) from range (5)
+----
+NULL
+
+#Empty Table
+query
+select skewness (10) from range (5) where 1 == 0
+----
+NULL
+
+# out of range
+statement error
+select skewness(i) from (values (-2e307), (0), (2e307)) tbl(i)
+
+statement ok
+create table aggr(k int, v decimal(10,2), v2 decimal(10, 2));
+
+statement ok
+insert into aggr values
+    (1, 10, null),
+    (2, 10, 11),
+    (2, 10, 15),
+    (2, 10, 18),
+    (2, 20, 22),
+    (2, 20, 25),
+    (2, 25, null),
+    (2, 30, 35),
+    (2, 30, 40),
+    (2, 30, 50),
+    (2, 30, 51);
+
+query
+select skewness(k), skewness(v), skewness(v2) from aggr
+----
+-3.3166247903554007	-0.16344366935199134	0.3654008511025847
+
+query
+select skewness(v2) from aggr group by v ORDER BY ALL
+----
+-0.42327316026800615
+-0.33014095136556104
+NULL
+NULL
+
+# Window Function
+query
+select skewness(v2) over (partition by v)
+    from aggr order by v;
+----
+-0.42327316026800615
+-0.42327316026800615
+-0.42327316026800615
+-0.42327316026800615
+NULL
+NULL
+NULL
+-0.33014095136556104
+-0.33014095136556104
+-0.33014095136556104
+-0.33014095136556104

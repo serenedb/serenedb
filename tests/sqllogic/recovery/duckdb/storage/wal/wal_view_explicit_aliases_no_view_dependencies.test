@@ -1,0 +1,58 @@
+show-column-names false
+
+control substitution on
+
+# description: Test views with explicit column aliases
+
+# load the DB from disk
+# create a database and insert the table/view
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+# the view has aliases (b, c)
+statement ok
+CREATE VIEW test.v (b,c) AS SELECT * FROM test.t;
+
+# check the view info
+query rowsort view_info
+PRAGMA table_info('test.v')
+----
+
+statement ok
+SELECT * FROM test.v
+
+statement ok
+DROP TABLE test.t
+
+loop i 0 2
+
+# now reload
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+SELECT * FROM test.v
+
+# we can query again after recreating the table
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+statement ok
+SELECT * FROM test.t
+
+statement ok
+SELECT b,c FROM test.v
+
+statement ok
+DROP TABLE test.t
+
+endloop

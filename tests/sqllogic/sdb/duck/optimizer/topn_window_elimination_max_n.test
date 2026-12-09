@@ -1,0 +1,44 @@
+show-column-names false
+
+# description: Top-N window elimination must fall back when the limit reaches the min/max/arg_min/arg_max n cap
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+CREATE TABLE t2 (c_pk INTEGER, c_int INTEGER);
+
+statement ok
+INSERT INTO t2 VALUES (1, 10), (2, 20), (3, 30);
+
+# The boundary query keeps the WINDOW operator (rewrite did not apply).
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT c_pk, c_int FROM t2 QUALIFY (ROW_NUMBER() OVER (ORDER BY c_pk)) <= 1000000
+----
+logical_opt	<REGEX>:.*WINDOW.*
+
+# Just below the boundary (n = 999999) the fast path still applies: the WINDOW is eliminated.
+query
+EXPLAIN SELECT c_pk, c_int FROM t2 QUALIFY (ROW_NUMBER() OVER (ORDER BY c_pk)) <= 999999
+----
+logical_opt	<!REGEX>:.*WINDOW.*
+
+# Small limits keep using the fast path and return correct results.
+query
+EXPLAIN SELECT c_pk, c_int FROM t2 QUALIFY (ROW_NUMBER() OVER (ORDER BY c_pk)) <= 2
+----
+logical_opt	<!REGEX>:.*WINDOW.*
+
+query
+SELECT c_pk, c_int FROM t2 QUALIFY (ROW_NUMBER() OVER (ORDER BY c_pk)) <= 2
+----
+1	10
+2	20
+
+query
+SELECT c_pk, c_int FROM t2 QUALIFY (ROW_NUMBER() OVER (ORDER BY c_pk)) <= 1
+----
+1	10

@@ -1,0 +1,11 @@
+show-column-names false
+
+statement ok
+CREATE DATABASE geometry;
+
+statement ok
+use geometry;
+
+# We write as old-style spatial GEOMETRY type
+statement ok
+create table t1 (g STRUCT(a GEOMETRY[]));

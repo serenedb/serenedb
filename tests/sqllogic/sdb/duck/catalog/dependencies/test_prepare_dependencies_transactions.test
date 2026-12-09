@@ -1,0 +1,100 @@
+show-column-names false
+
+# description: Prepare dependencies and transactions
+
+# case one: prepared statement is created outside of transaction and committed
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (4), (5)
+
+connection con2
+statement ok
+PREPARE v AS SELECT SUM(i) FROM integers
+
+# begin a transaction in con2
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# now drop the table in con, with a cascading drop
+connection con1
+statement ok
+DROP TABLE integers CASCADE
+
+# we can still execute v in con2
+connection con2
+statement ok
+EXECUTE v
+
+# if we try to drop integers we get a conflict though
+connection con2
+statement error
+DROP TABLE integers CASCADE
+----
+<REGEX>:.*Catalog write-write conflict on alter.*
+
+
+# now we rollback
+connection con2
+statement ok
+ROLLBACK
+
+# now we can't use the prepared statement anymore
+connection con2
+statement error
+EXECUTE v
+----
+<REGEX>:.*does not exist.*
+
+
+# case two: prepared statement is created inside transaction
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (4), (5)
+
+connection con2
+statement ok
+DEALLOCATE v
+
+# begin a transaction and create a prepared statement
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+PREPARE v AS SELECT SUM(i) FROM integers
+
+# use the prepared statement
+connection con2
+statement ok
+EXECUTE v
+
+# integers has a prepared statement depending on it, but we can still drop it
+connection con1
+statement ok
+DROP TABLE integers
+
+# using the prepared statement after the table is still works: we are inside a transaction that uses an old version
+connection con2
+statement ok
+EXECUTE v
+
+connection con2
+statement ok
+COMMIT
+
+# after committing we can no longer use the prepared statement
+connection con2
+statement error
+EXECUTE v
+----
+<REGEX>:.*does not exist.*

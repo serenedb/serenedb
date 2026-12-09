@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: TypeExpression::ToString() must correctly handle quoting of type
+
+# ---------------------------------------------------------------------------
+# 1. Column defaults with CAST
+#    Before the fix: CAST(1 AS "UTINYINT")  After: CAST(1 AS UTINYINT)
+# ---------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE t_defaults (
+    a UTINYINT  DEFAULT CAST(1 AS UTINYINT),
+    b USMALLINT DEFAULT CAST(1 AS USMALLINT),
+    c UINTEGER  DEFAULT CAST(1 AS UINTEGER),
+    d UBIGINT   DEFAULT CAST(1 AS UBIGINT),
+    e UHUGEINT  DEFAULT CAST(1 AS UHUGEINT),
+    f TINYINT   DEFAULT CAST(1 AS TINYINT),
+    g HUGEINT   DEFAULT CAST(1 AS HUGEINT),
+    h DOUBLE    DEFAULT CAST(1.0 AS DOUBLE),
+    i SMALLINT  DEFAULT CAST(1 AS SMALLINT),
+    j INTEGER   DEFAULT CAST(1 AS INTEGER)
+);
+
+query
+SELECT column_name, column_default, data_type
+FROM information_schema.columns
+WHERE table_name = 't_defaults'
+ORDER BY column_name;
+----
+a	CAST(1 AS UTINYINT)	UTINYINT
+b	CAST(1 AS USMALLINT)	USMALLINT
+c	CAST(1 AS UINTEGER)	UINTEGER
+d	CAST(1 AS UBIGINT)	UBIGINT
+e	CAST(1 AS UHUGEINT)	UHUGEINT
+f	CAST(1 AS TINYINT)	TINYINT
+g	CAST(1 AS HUGEINT)	HUGEINT
+h	CAST(1.0 AS DOUBLE)	DOUBLE
+i	CAST(1 AS SMALLINT)	SMALLINT
+j	CAST(1 AS INTEGER)	INTEGER

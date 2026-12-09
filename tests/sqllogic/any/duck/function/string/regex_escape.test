@@ -1,0 +1,97 @@
+show-column-names false
+
+hash-threshold 2
+
+# description: regex escape test
+
+# test the example
+query
+SELECT regexp_escape('https://duckdb.org');
+----
+https\\:\\/\\/duckdb\\.org
+
+# no special chars
+query
+SELECT regexp_escape('abc123ABC');
+----
+abc123ABC
+
+# metacharacters
+query
+SELECT regexp_escape('a.b[c]*');
+----
+a\\.b\\[c\\]\\*
+
+# whitespaces
+query
+SELECT regexp_escape('a b c');
+----
+a\\ b\\ c
+
+# new line character
+query
+SELECT regexp_escape('\n');
+----
+\\\\n
+
+query
+SELECT regexp_escape('line1\nline2');
+----
+line1\\\\nline2
+
+# unicode character
+query
+SELECT regexp_escape('@');
+----
+\\@
+
+# backslashes
+query
+SELECT regexp_escape('path\to\wonderland');
+----
+path\\\\to\\\\wonderland
+
+# more special characters
+query
+SELECT regexp_escape('$()*+.?[\]^{|}-');
+----
+\\$\\(\\)\\*\\+\\.\\?\\[\\\\\\]\\^\\{\\|\\}\\-
+
+# mode output_hash
+
+# test a table of 1000 strings with special characters
+statement ok
+CREATE TABLE tbl (c VARCHAR(255));
+
+statement ok
+INSERT INTO tbl SELECT 'a)*.?[\]b^{2.+_c' FROM generate_series(1, 500);
+
+statement ok
+INSERT INTO tbl(c) SELECT '1?ch@racter$' FROM generate_series(1, 500);
+
+query
+SELECT regexp_escape(c) FROM tbl;
+----
+1000 values hashing to d9c29c89fadac59fb2be2397a94af1ee
+
+query
+WITH cte AS (
+    SELECT c
+    FROM tbl
+    LIMIT 500
+)
+SELECT sum(cast(regexp_escape(c) = 'a\)\*\.\?\[\\\]b\^\{2\.\+_c' as int))
+FROM cte
+----
+500
+
+query
+WITH cte AS (
+    SELECT c
+    FROM tbl
+    OFFSET 500 LIMIT 500
+)
+SELECT sum(cast(regexp_escape(c) = '1\?ch\@racter\$' as int))
+FROM cte
+----
+500

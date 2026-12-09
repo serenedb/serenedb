@@ -1,0 +1,51 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #6666 - ATTACH fails on duckdb database with INDEX
+
+statement ok
+CREATE DATABASE attach_index_db;
+
+statement ok
+USE attach_index_db
+
+statement ok
+CREATE TABLE tbl_a (
+	a_id INTEGER PRIMARY KEY,
+	value VARCHAR NOT NULL
+)
+
+statement ok
+CREATE INDEX idx_tbl_a ON tbl_a (value)
+
+statement ok
+INSERT INTO tbl_a VALUES (1, 'x')
+
+statement ok
+INSERT INTO tbl_a VALUES (2, 'y')
+
+query
+SELECT * FROM tbl_a WHERE a_id = 2
+----
+2	y
+
+statement ok
+CREATE DATABASE other_attach_index;
+
+statement ok
+USE other_attach_index
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM attach_index_db.tbl_a WHERE a_id = 2
+----
+2	y

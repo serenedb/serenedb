@@ -1,0 +1,79 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read_files function
+
+query
+SELECT COUNT(*) FROM read_text('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/*.txt');
+----
+3
+
+query
+SELECT COUNT(*) FROM read_blob('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/*');
+----
+4
+
+query
+SELECT * FROM read_text('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/nonexistentfile.txt') ORDER BY ALL;
+----
+
+query
+SELECT parse_path(filename) FROM read_text('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/nonexistentfile.txt') ORDER BY ALL;
+----
+
+query
+SELECT parse_path(filename) FROM read_text(['${TEST_RESOURCES}/duckdb/test/sql/table_function/files/one.txt', '${TEST_RESOURCES}/duckdb/test/sql/table_function/files/two.txt']) ORDER BY ALL;
+----
+{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,one.txt}
+{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,two.txt}
+
+query
+SELECT parse_path(filename), size, content FROM read_blob('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/four.blob');
+----
+{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,four.blob}	178	\\x504b03040a0000000000ac693d581474cec70a0000000a00000009001c00666f75722e626c6f6255540900036396b7656596b76575780b000104f5010000041400000046c3b6c3b62042c3a472504b01021e030a0000000000ac693d581474cec70a0000000a000000090018000000000001000000a48100000000666f75722e626c6f6255540500036396b76575780b000104f50100000414000000504b050600000000010001004f0000004d0000000000
+
+statement error
+SELECT parse_path(filename), size, content FROM read_text('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/four.blob');
+----
+<slt:ignore>read_text: could not read content of file '<slt:ignore>test/sql/table_function/files/four.blob' as valid UTF-8 encoded text. You may want to use read_blob instead.<slt:ignore>
+
+
+query
+SELECT size, parse_path(filename), content  FROM read_text('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/*.txt') ORDER BY filename, size;
+----
+12	{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,one.txt}	Hello World!
+2	{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,three.txt}	42
+10	{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,two.txt}	Föö Bär
+
+# Test that the last_modified timestamp is reasonably correct
+query rowsort
+SELECT last_modified > '2024-01-01' AND last_modified < '2500-01-01' FROM read_blob('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/*');
+----
+t
+t
+t
+t
+
+# test parsing hive partitioning scheme
+query
+select parse_path(filename)[-6:], size, part, date from read_blob('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet') order by filename
+----
+{parquet-testing,hive-partitioning,simple,part=a,date=2012-01-01,test.parquet}	266	a	2012-01-01
+{parquet-testing,hive-partitioning,simple,part=b,date=2013-01-01,test.parquet}	266	b	2013-01-01
+
+query
+select parse_path(filename)[-6:], size, part, date from read_text('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet') order by filename
+----
+{parquet-testing,hive-partitioning,simple,part=a,date=2012-01-01,test.parquet}	266	a	2012-01-01
+{parquet-testing,hive-partitioning,simple,part=b,date=2013-01-01,test.parquet}	266	b	2013-01-01
+
+# Union by name is not supported
+statement error Invalid named parameter "union_by_name" for function read_blob
+select filename from read_blob('.*', union_by_name := true);
+
+# Searching for non-existing remote file should return empty result set (like local files)
+# This is probably wrong behavior in our httpfs implementation, but at least its consistent in this case.
+query
+select filename from read_blob('s3://does-not-exist1144/date=2025-10-11/file.parquet');
+----

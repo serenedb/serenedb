@@ -1,0 +1,162 @@
+show-column-names false
+
+control substitution on
+
+# description: Test checkpoint with pending updates from simultaneously running clients
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (i INTEGER);
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000);
+
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+UPDATE test SET i=i+1;
+
+connection con2
+statement error Cannot CHECKPOINT: there are other write transactions
+CHECKPOINT
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+statement ok
+DROP TABLE test
+
+statement ok
+CREATE TABLE test (i INTEGER);
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000);
+
+# now do the same, but with a whole mess of transactions that all depend on each other
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+UPDATE test SET i=i+1 WHERE i < 1000
+
+connection con3
+statement ok
+BEGIN TRANSACTION
+
+connection con3
+statement ok
+UPDATE test SET i=i+1 WHERE i > 1000 AND i < 2000
+
+connection con4
+statement ok
+BEGIN TRANSACTION
+
+connection con4
+statement ok
+UPDATE test SET i=i+1 WHERE i > 2000 AND i < 3000
+
+connection con5
+statement ok
+BEGIN TRANSACTION
+
+connection con5
+statement ok
+UPDATE test SET i=i+1 WHERE i > 3000 AND i < 4000
+
+statement error Cannot CHECKPOINT: there are other write transactions
+CHECKPOINT
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+connection con1
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+connection con2
+statement ok
+ROLLBACK
+
+connection con2
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+connection con3
+statement ok
+ROLLBACK
+
+connection con3
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+connection con4
+statement ok
+ROLLBACK
+
+connection con4
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+connection con5
+statement ok
+ROLLBACK
+
+connection con5
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test;
+----
+0	999999	1000000

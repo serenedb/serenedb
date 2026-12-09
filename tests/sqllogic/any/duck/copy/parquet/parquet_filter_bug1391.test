@@ -1,0 +1,37 @@
+show-column-names false
+
+control substitution on
+
+# description: Test basic parquet reading
+
+statement ok
+CREATE VIEW tbl AS SELECT * FROM PARQUET_SCAN('${TEST_RESOURCES}/duckdb/data/parquet-testing/filter_bug1391.parquet');
+
+query rowsort
+SELECT ORGUNITID FROM tbl LIMIT 10
+----
+13
+131
+175
+181
+200
+204
+206
+262
+269
+98
+
+query
+SELECT COUNT(*) FROM tbl;
+----
+9789
+
+query
+SELECT COUNT(*) FROM tbl
+WHERE Namevalidfrom <= '2017-03-01'
+AND Namevalidto >= '2017-03-01'
+AND Parentnamevalidfrom <= '2017-03-01'
+AND Parentnamevalidto >= '2017-03-01'
+AND CustomerCode = 'CODE';
+----
+8722

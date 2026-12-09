@@ -1,0 +1,10 @@
+show-column-names false
+
+query
+SELECT s.child_stats.min, s.child_stats.max, s.has_no_null, s.has_null FROM (SELECT STATS(array_value(1,2)) s)
+----
+1	2	t	f
+
+# Trigger unknown statistics propagation
+statement ok
+PREPARE v1 AS SELECT array_cross_product($1::float[3], $2::float[3])

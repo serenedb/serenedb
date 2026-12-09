@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: ILIKE on a column whose statistics rule out non-ASCII strings lowercases its pattern like any other ILIKE
+
+statement ok
+CREATE TABLE ascii_strs AS SELECT i AS id, CASE i % 4 WHEN 0 THEN 'KELVIN kelvin ' || i WHEN 1 THEN 'quick brown fox ' || i WHEN 2 THEN 'x' END AS s FROM range(1, 4001) t(i)
+
+query
+SELECT (SELECT count(*) FROM ascii_strs WHERE s ILIKE chr(8490) || '%'), (SELECT count(*) FROM ascii_strs WHERE s ILIKE '%' || chr(304) || '%'), (SELECT count(*) FROM ascii_strs WHERE s NOT ILIKE chr(8490) || '%'), (SELECT count(*) FROM ascii_strs WHERE s ILIKE CASE id % 2 WHEN 0 THEN '%' || chr(8490) || '%' ELSE '%BROWN%' END)
+----
+0	0	3000	1000
+
+query
+SELECT id, s ILIKE chr(8490) || 'ELVIN%', s NOT ILIKE '%' || chr(304) || '%' FROM ascii_strs WHERE id <= 4 ORDER BY id
+----
+1	f	t
+2	f	t
+3	NULL	NULL
+4	f	t
+
+query
+SELECT count(*) FILTER (WHERE s ILIKE chr(8490) || '%'), count(*) FILTER (WHERE s ILIKE '%' || chr(304) || '%') FROM ascii_strs
+----
+1000	2000

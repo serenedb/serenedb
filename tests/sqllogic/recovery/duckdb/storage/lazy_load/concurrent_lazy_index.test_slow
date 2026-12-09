@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+# description: Test concurrent lazy load + index lookups
+
+# load the DB from disk
+statement ok
+CREATE TABLE vals(i INTEGER PRIMARY KEY, v VARCHAR)
+
+statement ok
+INSERT INTO vals SELECT i, i::VARCHAR FROM generate_series(1000000) t(i)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+concurrentloop threadid 0 10
+
+query
+SELECT COUNT(*) FROM vals WHERE i=(10 - ${threadid}) *  99999
+----
+1
+
+query
+SELECT COUNT(v) FROM vals WHERE i=(10 - ${threadid}) *  99999
+----
+1
+
+endloop

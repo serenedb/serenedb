@@ -1,0 +1,155 @@
+show-column-names false
+
+query
+select [100::VARIANT, 1.2]
+----
+{100,1.2}
+
+statement ok
+create table struct_cast_tbl(a STRUCT(a VARCHAR));
+
+statement ok
+insert into struct_cast_tbl select {'a': '[1, 2, 3, 4]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[8, 7, 6]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[10, 6, 4, 8, 9, 10, 12]'};
+
+statement ok
+create table struct_cast_tbl2(a STRUCT(a INTEGER[]));
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [1, 2, 3, 4]};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [8, 7, 6]};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': []};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [10, 6, 4, 8, 9, 10, 12]};
+
+statement ok
+create table struct_cast_tbl3(a STRUCT(a STRUCT(b VARCHAR, c BOOL, a DATE)[]));
+
+statement ok
+insert into struct_cast_tbl3 select {'a': [
+	{
+		'b': 'hello',
+		'c': NULL,
+		'a': '1970/03/15'::DATE
+	},
+	{
+		'b': NULL,
+		'c': True,
+		'a': '2020/11/03'::DATE
+	}
+]};
+
+statement ok
+insert into struct_cast_tbl3 select {'a': [
+]};
+
+statement ok
+insert into struct_cast_tbl3 select {'a': [
+	{
+		'b': 'this is a long string',
+		'c': False,
+		'a': '1953/9/16'::DATE
+	}
+]};
+
+query rowsort
+select a::VARIANT::STRUCT(a STRUCT(a VARCHAR, b VARCHAR)[]) from struct_cast_tbl3;
+----
+("{""(1970-03-15,hello)"",""(2020-11-03,)""}")
+({})
+("{""(1953-09-16,\\\\""this is a long string\\\\"")""}")
+
+query
+select [
+	{
+		'var': {'a': true, 'b': 42}::VARIANT
+	},
+	NULL,
+	{
+		'var': {'c': false}::VARIANT
+	}
+]
+----
+{"(\\"(t,42)\\")",NULL,"(\\"(f)\\")"}
+
+query
+select [
+	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR),
+	true::UNION(a INTEGER, b BOOLEAN, c VARCHAR),
+	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR),
+]::VARIANT
+----
+{42,t,test}
+
+query
+select [
+	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+	true::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+]::VARIANT
+----
+{42,t,test}
+
+query
+select [
+	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+	null::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+]::VARIANT
+----
+{42,NULL,test}
+
+query rowsort
+with base as (
+	from (values
+		(null),
+		('test'),
+		(null)
+	) t(a)
+)
+select
+	a::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT from base;
+----
+NULL
+test
+NULL
+
+statement error
+select [
+	42::UNION(a INTEGER, b BOOLEAN, c VARIANT)::VARIANT,
+	{'a': 21, 'b': false}::VARIANT::UNION(a INTEGER, b BOOLEAN, c VARIANT)::VARIANT,
+	{'hello': 'world'},
+	'test'::VARIANT::UNION(a INTEGER, b BOOLEAN, c VARIANT)::VARIANT,
+]::VARIANT
+----
+<slt:ignore>Can't convert VARIANT to 'UNION(a INTEGER, b BOOLEAN, c VARIANT)'<slt:ignore>
+
+
+statement error
+select v::int from (values ({'a': 42}::variant)) t(v);
+----
+<slt:ignore>Can't convert VARIANT(OBJECT) value '{'a': 42}' to 'INTEGER'<slt:ignore>
+
+
+query
+select v.a.b from (values ({'a': 42}::variant)) t(v);
+----
+NULL
+
+query
+select v['helo'] from (values ({'hello': 42}::variant)) t(v);
+----
+NULL

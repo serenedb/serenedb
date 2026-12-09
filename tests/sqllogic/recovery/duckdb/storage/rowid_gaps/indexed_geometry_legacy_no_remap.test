@@ -1,0 +1,120 @@
+show-column-names false
+
+control substitution on
+
+# description: a legacy-encoded GEOMETRY index blocks vacuum remap until the index is recreated
+
+# Create a legacy-encoded geometry index.
+statement ok
+CREATE DATABASE geom_legacy WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+SET max_vacuum_tasks = 99;
+
+statement ok
+CREATE TABLE geom_legacy.t(i INTEGER, geom GEOMETRY);
+
+statement ok
+INSERT INTO geom_legacy.t
+SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(2048) tbl(i);
+
+statement ok
+CHECKPOINT geom_legacy;
+
+statement ok
+INSERT INTO geom_legacy.t
+SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(2048, 3048) tbl(i);
+
+statement ok
+CHECKPOINT geom_legacy;
+
+statement ok
+CREATE UNIQUE INDEX t_i_idx ON geom_legacy.t(i);
+
+statement ok
+CREATE INDEX t_geom_idx ON geom_legacy.t(geom);
+
+statement ok
+CHECKPOINT geom_legacy;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT rowid, i FROM geom_legacy.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
+----
+1500	1500
+
+# Keep 2048 live rows so the merge stays above the scheduler's small-append threshold on any vector size.
+statement ok
+DELETE FROM geom_legacy.t WHERE i >= 1048 AND i < 2048;
+
+# Rowids are unchanged.
+query
+SELECT rowid, i FROM geom_legacy.t WHERE i IN (1023, 2548, 3047) ORDER BY i;
+----
+1023	1023
+2548	2548
+3047	3047
+
+query
+SELECT rowid, i FROM geom_legacy.t WHERE geom = 'POINT (2548 2548)'::GEOMETRY;
+----
+2548	2548
+
+# Recreate the geometry index with the current encoding.
+statement ok
+DROP INDEX geom_legacy.t_geom_idx;
+
+statement ok
+CREATE INDEX t_geom_idx ON geom_legacy.t(geom);
+
+query
+SELECT rowid, i FROM geom_legacy.t WHERE i IN (1023, 2548, 3047) ORDER BY i;
+----
+1023	1023
+1548	2548
+2047	3047
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT rowid, i FROM geom_legacy.t WHERE geom = 'POINT (2548 2548)'::GEOMETRY;
+----
+analyzed_plan	<REGEX>:.*Type: Index Scan.*
+
+query
+SELECT rowid, i FROM geom_legacy.t WHERE geom = 'POINT (2548 2548)'::GEOMETRY;
+----
+1548	2548
+
+query
+SELECT rowid, i FROM geom_legacy.t WHERE i = 2548;
+----
+1548	2548
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT rowid, i FROM geom_legacy.t WHERE geom = 'POINT (2548 2548)'::GEOMETRY;
+----
+1548	2548
+
+query
+SELECT rowid, i FROM geom_legacy.t WHERE i = 2548;
+----
+1548	2548

@@ -1,0 +1,36 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+create table t(
+	col struct(
+		f1 integer,
+		f2 VARIANT
+	)
+);
+
+statement ok
+insert into t select {
+	'f1': 1
+};
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+checkpoint;
+
+# f2 is shredded on NULL (integer), it's not an OBJECT(a), can't extract
+query
+select
+	col.f2.a::integer
+from t;
+----
+NULL

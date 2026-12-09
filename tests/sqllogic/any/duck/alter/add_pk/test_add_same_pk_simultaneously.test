@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test adding the same PRIMARY KEY in two different transactions.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER)
+
+connection tran1
+statement ok
+BEGIN TRANSACTION
+
+connection tran1
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j)
+
+connection tran2
+statement ok
+BEGIN TRANSACTION
+
+# We trigger a Catalog write-write conflict.
+
+connection tran2
+statement error
+ALTER TABLE test ADD PRIMARY KEY (j)
+----
+<REGEX>:.*cannot add an index to a table that has been altered.*
+
+
+connection tran3
+statement ok
+BEGIN TRANSACTION
+
+connection tran1
+statement ok
+ROLLBACK
+
+connection tran2
+statement ok
+ROLLBACK
+
+connection tran3
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j)
+
+connection tran3
+statement ok
+COMMIT
+
+statement error
+INSERT INTO test VALUES (1, 1), (1, 1)
+----
+<REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*

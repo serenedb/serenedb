@@ -1,0 +1,113 @@
+show-column-names false
+
+control substitution on
+
+# description: Test transactionality of attach
+
+# straightforward attach and rollback
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE DATABASE attach_transaction;
+
+statement ok
+ROLLBACK
+
+# attach and insert data, then rollback
+# the data should never make it into the attached database
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE DATABASE attach_transaction;
+
+statement ok
+CREATE TABLE attach_transaction.integers(i INTEGER)
+
+statement ok
+INSERT INTO attach_transaction.integers VALUES (42)
+
+statement ok
+ROLLBACK
+
+# now commit
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE DATABASE attach_transaction;
+
+statement ok
+CREATE TABLE attach_transaction.integers(i INTEGER)
+
+statement ok
+INSERT INTO attach_transaction.integers VALUES (42)
+
+statement ok
+COMMIT
+
+# detach is not transactional
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+ROLLBACK
+
+# DETACH is forbidden while the current transaction has outstanding work on the database
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO attach_transaction.integers VALUES (84)
+
+statement ok
+ROLLBACK
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM attach_transaction.integers
+----
+42
+
+# the supported workflow is to COMMIT first, then DETACH
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO attach_transaction.integers VALUES (84)
+
+statement ok
+COMMIT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM attach_transaction.integers ORDER BY 1
+----
+42
+84

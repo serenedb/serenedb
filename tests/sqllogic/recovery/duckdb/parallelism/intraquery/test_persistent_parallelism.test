@@ -1,0 +1,75 @@
+show-column-names false
+
+control substitution on
+
+# description: Test force parallelism on small-ish tables (few thousand rows)
+
+statement ok
+PRAGMA enable_profiling
+
+statement ok
+PRAGMA profiling_output='${__TEST_DIR__}/test.txt'
+
+statement ok
+PRAGMA profiling_mode = detailed
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM range(0, 5000) tbl(i)
+
+query
+SELECT MIN(i), MAX(i) FROM integers
+----
+0	4999
+
+statement ok
+COMMIT
+
+query
+SELECT MIN(i), MAX(i) FROM integers
+----
+0	4999
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE TABLE large_integers AS SELECT * FROM range(1000000) tbl(i)
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM large_integers
+----
+1000000	0	999999
+
+query
+SELECT MIN(i), MAX(i) FROM integers
+----
+0	4999
+
+# add some transient data
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO integers SELECT * FROM range(5000, 10000)
+
+query
+SELECT MIN(i), MAX(i) FROM integers
+----
+0	9999
+
+statement ok
+COMMIT
+
+query
+SELECT MIN(i), MAX(i) FROM integers
+----
+0	9999

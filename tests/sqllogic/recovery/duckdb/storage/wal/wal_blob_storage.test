@@ -1,0 +1,38 @@
+show-column-names false
+
+control substitution on
+
+# description: Test BLOB with persistent storage with WAL
+
+# load the DB from disk
+# create a table with hugeints
+statement ok
+CREATE TABLE blobs (b BLOB);
+
+statement ok
+INSERT INTO blobs VALUES('a'), ('\xAA'), ('\xAA\xFF\xAA'),  (''), (NULL), ('\x55\xAA\xFF\x55\xAA\xFF\x55\xAA\xFF\x01'), ('\x55\xAA\xFF\x55\xAA\xFF\x55\xAA\xFF\x01')
+
+# reload the database from disk a few times, and check that the data is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM blobs
+----
+a
+\\xAA
+\\xAA\\xFF\\xAA
+(empty)
+NULL
+U\\xAA\\xFFU\\xAA\\xFFU\\xAA\\xFF\\x01
+U\\xAA\\xFFU\\xAA\\xFFU\\xAA\\xFF\\x01
+
+endloop

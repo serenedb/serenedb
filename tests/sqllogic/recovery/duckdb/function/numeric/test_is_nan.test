@@ -1,0 +1,70 @@
+show-column-names false
+
+control substitution on
+
+# description: isnan test
+
+statement ok
+SET default_null_order='nulls_first';
+
+foreach type FLOAT DOUBLE
+
+query
+SELECT isnan(3::${type}), isnan('nan'::${type}), isnan(NULL::${type})
+----
+f	t	NULL
+
+statement ok
+CREATE TABLE floats(f ${type})
+
+statement ok
+INSERT INTO floats VALUES (3), ('nan'), ('inf'), ('-inf'), (NULL)
+
+query
+SELECT f, isnan(f), isinf(f), isfinite(f) FROM floats ORDER BY f
+----
+NULL	NULL	NULL	NULL
+-Infinity	f	t	f
+3	f	f	t
+Infinity	f	t	f
+NaN	t	f	f
+
+statement ok
+DROP TABLE floats
+
+statement ok
+CREATE TABLE no_nan(f ${type} NOT NULL)
+
+statement ok
+INSERT INTO no_nan VALUES (-1), (0), (1), ('inf'), ('-inf')
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort isnan_no_nan_stats
+EXPLAIN SELECT isnan(f), f FROM no_nan
+----
+
+query nosort isnan_no_nan_stats
+EXPLAIN SELECT false, f FROM no_nan
+----
+
+statement ok
+CREATE TABLE no_nan_nullable(f ${type})
+
+statement ok
+INSERT INTO no_nan_nullable VALUES (3), (NULL)
+
+query
+SELECT f, isnan(f) FROM no_nan_nullable ORDER BY f
+----
+NULL	NULL
+3	f
+
+statement ok
+DROP TABLE no_nan
+
+statement ok
+DROP TABLE no_nan_nullable
+
+endloop

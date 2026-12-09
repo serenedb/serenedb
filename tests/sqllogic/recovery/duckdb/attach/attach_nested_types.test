@@ -1,0 +1,67 @@
+show-column-names false
+
+# description: Test attach with nested types
+
+# attach a new database
+statement ok
+CREATE DATABASE database;
+
+statement ok
+CREATE SCHEMA database.schema;
+
+statement ok
+CREATE TABLE database.schema.table(col ROW(field INTEGER));
+
+statement ok
+INSERT INTO database.schema.table VALUES ({'field': 42});
+
+query
+SELECT database.schema.table.col.field FROM database.schema.table
+----
+42
+
+query
+SELECT database.schema.table.col FROM database.schema.table
+----
+(42)
+
+query
+SELECT database.schema.table FROM database.schema.table
+----
+("(42)")
+
+statement ok
+USE database
+
+query
+SELECT schema.table FROM database.schema.table
+----
+("(42)")
+
+query
+SELECT "table" FROM database.schema.table
+----
+("(42)")
+
+statement ok
+USE database.schema
+
+query
+SELECT "table" FROM "table"
+----
+("(42)")
+
+query
+SELECT schema.table FROM "table"
+----
+("(42)")
+
+query
+SELECT database.table FROM "table"
+----
+("(42)")
+
+query
+SELECT database.schema.table FROM "table"
+----
+("(42)")

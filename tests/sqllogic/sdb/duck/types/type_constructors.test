@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Test overload resolution of type constructors
+
+# DECIMAL has two constructors: a no-argument one and one taking a width and an optional scale
+
+query
+SELECT typeof(NULL::DECIMAL), typeof(NULL::DECIMAL(10)), typeof(NULL::DECIMAL(10, 2));
+----
+DECIMAL(18,3)	DECIMAL(10,0)	DECIMAL(10,2)
+
+statement error
+SELECT NULL::DECIMAL(10, 2, 3);
+----
+<REGEX>:.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
+
+
+statement error
+SELECT NULL::DECIMAL('ten');
+----
+<REGEX>:.*Type parameter \"width\" for type \"DECIMAL\" must be of type UTINYINT, but ten could not be converted.*
+
+
+query
+SELECT typeof(NULL::DECIMAL('12', '3'));
+----
+DECIMAL(12,3)
+
+# a type that takes no modifiers reports that, rather than listing an empty overload
+
+statement ok
+CREATE TYPE no_modifiers AS INTEGER;
+
+# every type exposes its constructors through duckdb_types()
+
+query
+SELECT DISTINCT parameters, parameter_types, varargs FROM sdb_types()
+WHERE type_name = 'decimal' ORDER BY 1;
+----
+{}	{}	NULL
+{width,scale}	{UTINYINT,UTINYINT}	NULL
+
+query
+SELECT DISTINCT parameters, parameter_types, varargs FROM sdb_types()
+WHERE type_name = 'struct';
+----
+{}	{}	TYPE
+
+query
+SELECT DISTINCT parameters, parameter_types, varargs FROM sdb_types()
+WHERE type_name = 'integer';
+----
+{}	{}	NULL

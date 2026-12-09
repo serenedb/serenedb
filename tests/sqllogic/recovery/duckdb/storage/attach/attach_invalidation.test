@@ -1,0 +1,127 @@
+show-column-names false
+
+# description: A checkpoint failure on an attached database is scoped to that database
+
+foreach abort_mode before_header before_header_non_fatal
+
+statement ok
+SET auto_checkpoint_skip_wal_threshold = 9999999999;
+
+statement ok
+CREATE DATABASE a;
+
+statement ok
+CREATE DATABASE b;
+
+statement ok
+CREATE TABLE a.tbl(i INTEGER);
+
+statement ok
+CREATE TABLE b.tbl(i INTEGER);
+
+statement ok
+INSERT INTO a.tbl SELECT range::INTEGER FROM range(10);
+
+statement ok
+INSERT INTO b.tbl VALUES (100);
+
+statement ok
+CHECKPOINT a;
+
+statement ok
+INSERT INTO a.tbl VALUES (10);
+
+# the failing checkpoint is scoped to "a"
+statement error
+CHECKPOINT a;
+----
+<REGEX>:.*Checkpoint failed for database "a".*Checkpoint aborted before header write.*
+
+
+# "a" is invalidated: reads, writes and further checkpoints all fail
+statement error
+SELECT COUNT(*) FROM a.tbl;
+----
+<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
+
+
+statement error
+INSERT INTO a.tbl VALUES (11);
+----
+<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
+
+
+statement error
+CHECKPOINT a;
+----
+<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
+
+
+# the instance and the sibling database "b" are unaffected
+query
+SELECT 42;
+----
+42
+
+statement ok
+INSERT INTO b.tbl VALUES (101);
+
+query
+SELECT COUNT(*) FROM b.tbl;
+----
+2
+
+# immediate transaction mode must skip the invalidated database when starting transactions
+statement ok
+BEGIN;
+
+query
+SELECT COUNT(*) FROM b.tbl;
+----
+2
+
+statement error
+SELECT COUNT(*) FROM a.tbl;
+----
+<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT COUNT(*) FROM a.tbl;
+----
+11
+
+# the same scoping applies to a failing auto-checkpoint (triggered by the WAL size, not an explicit CHECKPOINT)
+statement error
+INSERT INTO a.tbl SELECT (range + 1000)::INTEGER FROM range(10000);
+----
+<REGEX>:.*Transaction COMMIT succeeded.*autocheckpoint failed.*
+
+
+statement error
+SELECT COUNT(*) FROM a.tbl;
+----
+<REGEX>:.*Database "a" has been invalidated because checkpointing failed.*
+
+
+query
+SELECT COUNT(*) FROM b.tbl;
+----
+2
+
+query
+SELECT COUNT(*) FROM a.tbl;
+----
+10011
+
+# detach both so the next iteration can reattach fresh database files
+statement ok
+DROP DATABASE a;
+
+statement ok
+DROP DATABASE b;
+
+endloop

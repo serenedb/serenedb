@@ -1,0 +1,20 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+create view vw as
+	select range(10000) a from range(4000)
+
+statement ok
+COPY (
+	select * from vw
+) TO '${__TEST_DIR__}/large_list_basic.avro';
+
+query rowsort basic
+select * from vw;
+----
+
+query rowsort basic
+select * from read_avro('${__TEST_DIR__}/large_list_basic.avro')
+----

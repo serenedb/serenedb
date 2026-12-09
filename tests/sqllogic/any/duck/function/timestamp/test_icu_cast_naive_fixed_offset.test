@@ -1,0 +1,81 @@
+show-column-names false
+
+control substitution on
+
+# description: Casts from TIMESTAMPTZ to naive timestamps and times under a fixed offset, where statistics let them shift whole vectors, give the values of the zone table, and so do the zones with transitions, a calendar without a zone table and the ranges a shift would overflow
+
+statement ok
+SET Calendar = 'gregorian';
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE tz AS SELECT TIMESTAMPTZ '2025-09-23 00:00:00+00' + INTERVAL (i * 7) SECOND + INTERVAL (i % 1000) MICROSECOND AS t, i AS v FROM range(0, 5000) t(i);
+
+statement ok
+CREATE TABLE tzn AS SELECT make_timestamp_ns(epoch_ns(t) + v % 1000)::TIMESTAMPTZ_NS AS t, v FROM tz;
+
+statement ok
+CREATE TABLE epoch AS SELECT make_timestamp_ns(i * 37 - 1110000)::TIMESTAMPTZ_NS AS t, i AS v FROM range(0, 60000) t(i);
+
+statement ok
+CREATE TABLE epochu AS SELECT t::TIMESTAMPTZ AS t, v FROM epoch;
+
+statement ok
+CREATE TABLE edge (t TIMESTAMPTZ_NS, v INTEGER);
+
+statement ok
+INSERT INTO edge VALUES ('1969-12-31 23:59:59.9999996+00', 1), ('1969-12-31 23:59:59.9999994+00', 2), ('2025-09-23 00:00:59.9999995+00', 3), ('infinity', 4), ('-infinity', 5), (NULL, 6);
+
+foreach zone Etc/UTC Etc/GMT-3 Asia/Kolkata Europe/Berlin
+
+statement ok
+SET TimeZone = '${zone}';
+
+endloop
+
+statement ok
+SET TimeZone = 'Etc/GMT-3';
+
+statement ok
+CREATE TABLE tzinf (t TIMESTAMPTZ);
+
+statement ok
+INSERT INTO tzinf VALUES ('2025-09-23 00:00:00+00'), ('infinity');
+
+statement ok
+CREATE TABLE tzneginf (t TIMESTAMPTZ);
+
+statement ok
+INSERT INTO tzneginf VALUES ('2025-09-23 00:00:00+00'), ('-infinity');
+
+statement ok
+CREATE TABLE tzninf (t TIMESTAMPTZ_NS);
+
+statement ok
+INSERT INTO tzninf VALUES ('2025-09-23 00:00:00+00'), ('infinity');
+
+query
+SELECT min(t::TIMESTAMP), max(t::TIMESTAMP), min(TRY_CAST(t AS TIME)), max(TRY_CAST(t AS TIME)) FROM tzinf
+----
+2025-09-23 03:00:00	infinity	NULL	NULL
+
+query
+SELECT min(t::TIMESTAMP), max(t::TIMESTAMP), min(TRY_CAST(t AS TIME)), max(TRY_CAST(t AS TIME)) FROM tzneginf
+----
+-infinity	2025-09-23 03:00:00	NULL	NULL
+
+query
+SELECT min(t::TIMESTAMP_NS), max(t::TIMESTAMP_NS), min(TRY_CAST(t AS TIME_NS)), max(TRY_CAST(t AS TIME_NS)) FROM tzninf
+----
+2025-09-23 03:00:00	infinity	NULL	NULL
+
+statement ok
+CREATE TABLE tzfar (t TIMESTAMPTZ);
+
+statement ok
+INSERT INTO tzfar VALUES ('2025-09-23 00:00:00+00'), ('2300-01-01 00:00:00+00');
+
+statement error Could not convert Timestamp to higher precision
+SELECT max(t::TIMESTAMP_NS) FROM tzfar

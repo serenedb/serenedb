@@ -1,0 +1,85 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP SCHEMA IF EXISTS my_datalake.myschema123_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.myschema123_${__DATABASE__};
+
+query
+CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['namespace_id']);
+----
+1
+
+query
+FROM iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}') WHERE key != 'location' ORDER BY ALL;
+----
+
+query
+CALL set_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}',
+    {
+    'counter' : '10',
+    }
+);
+----
+2
+
+connection con1
+statement ok
+BEGIN;
+
+connection con2
+statement ok
+BEGIN;
+
+query
+FROM iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}') WHERE key != 'location' ORDER BY ALL;
+----
+counter	10
+
+# con2 decreases the counter by 1
+
+connection con2
+query
+CALL set_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}',
+    {
+    'counter' : '9',
+    }
+);
+----
+2
+
+connection con2
+statement ok
+COMMIT;
+
+# con1 wants to do counter++ , but they don't know that con2 decreased it.
+# there's nothing we can do to prevent this, this is just a limitation of Iceberg
+connection con1
+query
+CALL set_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}',
+    {
+    'counter' : '11',
+    }
+);
+----
+2
+
+connection con1
+statement ok
+COMMIT;
+
+statement ok
+DROP SCHEMA my_datalake.myschema123_${__DATABASE__};

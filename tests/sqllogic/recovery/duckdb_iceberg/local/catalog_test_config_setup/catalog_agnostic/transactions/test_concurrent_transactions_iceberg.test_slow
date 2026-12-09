@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+# Reset this small fixture for each test.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.quickstart_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.quickstart_table (
+     id BIGINT, data VARCHAR
+) WITH ('format-version' = '2');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.quickstart_table VALUES
+	(1, 'some data'),
+	(2, 'more data'),
+	(3, 'yet more data');
+
+concurrentloop i 1 10
+
+statement ok
+SELECT schema_name FROM information_schema.schemata;
+
+statement ok
+SELECT * FROM information_schema.columns WHERE table_catalog = 'my_datalake';
+
+statement ok
+SELECT * FROM my_datalake.default_${__DATABASE__}.quickstart_table LIMIT 1;
+
+endloop

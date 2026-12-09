@@ -1,0 +1,161 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.drop_struct_field;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.drop_struct_field(
+	col STRUCT(
+		a VARCHAR,
+		b BOOLEAN,
+		nested STRUCT(d DATE),
+		also_nested STRUCT(e VARCHAR, f BIGINT)
+	),
+	not_a_struct BOOLEAN
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.drop_struct_field VALUES (
+	{
+		'a': 'test',
+		'b': false,
+		'nested': {
+			'd': '2012/8/19'::DATE
+		},
+		'also_nested': {
+			'e': 'test',
+			'f': 42
+		}
+	},
+	false
+);
+
+# Path doesn't exist
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN not_a_struct.b;
+----
+<slt:ignore>The column ('not_a_struct.b') doesnt exist on the table 'drop_struct_field', DROP COLUMN failed to remove the field<slt:ignore>
+
+
+# Path doesn't exist (partially)
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.not_existant.path;
+----
+<slt:ignore>The column ('col.not_existant.path') doesnt exist on the table 'drop_struct_field', DROP COLUMN failed to remove the field<slt:ignore>
+
+
+# Can't delete last field!
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.nested.d;
+----
+<slt:ignore>Can't drop field 'col.nested.d' because it's the last field of the STRUCT!<slt:ignore>
+
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.b;
+
+query
+select typeof(col) from my_datalake.default_${__DATABASE__}.drop_struct_field limit 1;
+----
+STRUCT(a VARCHAR, nested STRUCT(d DATE), also_nested STRUCT(e VARCHAR, f BIGINT))
+
+# 'c' doesn't exist but it's fine because of the IF EXISTS clause
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN IF EXISTS col.c;
+
+# Added the new field 'c' to 'col'
+query
+select typeof(col) from my_datalake.default_${__DATABASE__}.drop_struct_field limit 1;
+----
+STRUCT(a VARCHAR, nested STRUCT(d DATE), also_nested STRUCT(e VARCHAR, f BIGINT))
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.drop_struct_field VALUES (
+	{'a': 'hello world', 'nested': {'d': '1982/2/12'::DATE}}, true
+)
+
+query
+select * from my_datalake.default_${__DATABASE__}.drop_struct_field order by all;
+----
+("hello world","(1982-02-12)",)	t
+(test,"(2012-08-19)","(test,42)")	f
+
+# ---------- Drop field from nested struct ----------
+
+# 'g' doesn't exist
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.also_nested.g;
+----
+<slt:ignore>The column ('col.also_nested.g') doesnt exist on the table 'drop_struct_field', DROP COLUMN failed to remove the field<slt:ignore>
+
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.also_nested.e;
+
+query
+select typeof(col) from my_datalake.default_${__DATABASE__}.drop_struct_field limit 1;
+----
+STRUCT(a VARCHAR, nested STRUCT(d DATE), also_nested STRUCT(f BIGINT))
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.drop_struct_field VALUES (
+	{
+		'a': 'hello world',
+		'nested': {
+			'd': '1982/2/12'::DATE
+		}
+	},
+	true
+);
+
+query
+select * from my_datalake.default_${__DATABASE__}.drop_struct_field order by all;
+----
+("hello world","(1982-02-12)",)	t
+("hello world","(1982-02-12)",)	t
+(test,"(2012-08-19)","(42)")	f
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.nested;
+
+query
+select typeof(col) from my_datalake.default_${__DATABASE__}.drop_struct_field limit 1;
+----
+STRUCT(a VARCHAR, also_nested STRUCT(f BIGINT))
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.drop_struct_field VALUES (
+	{
+		'a': 'hello world'
+	},
+	true
+);
+
+query
+select * from my_datalake.default_${__DATABASE__}.drop_struct_field order by all;
+----
+("hello world",)	t
+("hello world",)	t
+("hello world",)	t
+(test,"(42)")	f

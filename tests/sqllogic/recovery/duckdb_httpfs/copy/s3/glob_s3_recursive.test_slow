@@ -1,0 +1,141 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test globbing of a large number of parquet files to test the paging mechanism
+
+# Keep request counts independent of the machine's thread count.
+statement ok
+SET async_threads = 2;
+
+statement ok
+CREATE SECRET coiled (TYPE s3, SCOPE 's3://coiled-datasets', endpoint 's3.amazonaws.com', key_id '', secret '', region 'us-east-2');
+
+statement ok
+CALL enable_logging('HTTP');
+
+#
+# Querying non existent path (after a glob), should be fail fast
+#
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM glob('s3://coiled-datasets/timeseries/*s/non-existing-folder/*');
+----
+0
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+4	0	4	0	0
+46	0	46	0	0
+
+#
+# Querying a selective path (after a glob), should be fail faster
+#
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM glob('s3://coiled-datasets/timeseries/*s/parquet/*');
+----
+1620
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+7	0	7	0	0
+46	0	46	0	0
+
+#
+# Querying a selective path (after a glob) with a limit should be fail faster in both modes
+#
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM (FROM glob('s3://coiled-datasets/timeseries/*s/parquet/*.parquet') LIMIT 100);
+----
+100
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+5	0	5	0	0
+1	0	1	0	0
+
+#
+# Querying with a final glob should give same performances
+#
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM glob('s3://coiled-datasets/timeseries/1990s/parquet/*');
+----
+523
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+1	0	1	0	0
+1	0	1	0	0
+
+# Recursive wildcards also use hierarchical listing.
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM glob('s3://coiled-datasets/timeseries/1990s/**/*.parquet');
+----
+521
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+4	0	4	0	0
+2	0	2	0	0

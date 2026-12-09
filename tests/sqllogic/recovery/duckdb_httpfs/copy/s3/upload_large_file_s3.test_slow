@@ -1,0 +1,90 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Copy large csv/parquet files from and to S3.
+
+# Require that these environment variables are also set
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# confirm we use a reasonable amount of memory
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+SET memory_limit='2.5GB';
+
+statement ok
+set http_timeout=120000;
+
+# More retries (longest wait will be 25600ms)
+statement ok
+set http_retries=6;
+
+# disable tmp dir to force OOM if we exceed our set limit
+statement ok
+PRAGMA temp_directory=''
+
+statement ok
+CALL DBGEN(sf=1)
+
+query
+SELECT
+    sum(l_extendedprice * l_discount) AS revenue
+FROM
+    lineitem
+WHERE
+    l_shipdate >= CAST('1994-01-01' AS date)
+    AND l_shipdate < CAST('1995-01-01' AS date)
+    AND l_discount BETWEEN 0.05
+    AND 0.07
+    AND l_quantity < 24;
+----
+123141078.2283
+
+# Parquet file ~300MB
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+COPY lineitem TO 's3://test-bucket/${__DATABASE__}/multipart/export_large.parquet' (FORMAT 'parquet');
+
+query
+SELECT
+    sum(l_extendedprice * l_discount) AS revenue
+FROM
+    "s3://test-bucket/${__DATABASE__}/multipart/export_large.parquet"
+WHERE
+    l_shipdate >= CAST('1994-01-01' AS date)
+    AND l_shipdate < CAST('1995-01-01' AS date)
+    AND l_discount BETWEEN 0.05
+    AND 0.07
+    AND l_quantity < 24;
+----
+123141078.2283
+
+# every logged request must carry a User-Agent that identifies duckdb
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.headers['User-Agent'] IS NULL
+   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+----
+0

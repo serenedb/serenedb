@@ -1,0 +1,84 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Test ST_Centroid for points
+query
+SELECT ST_Centroid(ST_GeomFromText('POINT(0 0)')::POINT_2D);
+----
+(0,0)
+
+# Test ST_Centroid for lines
+query
+SELECT ST_Centroid(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2)')::LINESTRING_2D);
+----
+(1,1)
+
+# Test ST_Centroid for lines
+query
+SELECT ST_Centroid(ST_GeomFromText('LINESTRING(0 0, 5 0, 5 4, 8 4)')::LINESTRING_2D);
+----
+(4.333333333333333,1.6666666666666667)
+
+# Test ST_Centroid for box
+query
+SELECT ST_Centroid({'min_x': 0.0, 'min_y': 0.0, 'max_x': 1.0, 'max_y': 1.0}::BOX_2D);
+----
+(0.5,0.5)
+
+query
+SELECT ST_Centroid({'min_x': -10.0, 'min_y': -10.0, 'max_x': 10.0, 'max_y': 10.0}::BOX_2D);
+----
+(0,0)
+
+query
+SELECT ST_Centroid({'min_x': 10.0, 'min_y': 10.0, 'max_x': -10.0, 'max_y': -10.0}::BOX_2D);
+----
+(0,0)
+
+# Test ST_Centroid for a polygon thats a triangle
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 0 0))')::POLYGON_2D);
+----
+(0.3333333333333333,0.6666666666666666)
+
+# Test ST_Centroid for polygons
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')::POLYGON_2D);
+----
+(0.5,0.5)
+
+# Test ST_Centroid for polygons with holes
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.1 0.1, 0.1 0.9, 0.9 0.9, 0.9 0.1, 0.1 0.1))')::POLYGON_2D);
+----
+(0.5,0.5)
+
+# Move the hole to the right
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.5 0.1, 0.5 0.9, 0.9 0.9, 0.9 0.1, 0.5 0.1))')::POLYGON_2D);
+----
+(0.40588235294117647,0.5)
+
+# Test ST_Centroid for GEOMETRY
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'));
+----
+0101000000000000000000E03F000000000000E03F
+
+query
+SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.1 0.1, 0.1 0.9, 0.9 0.9, 0.9 0.1, 0.1 0.1))'));
+----
+0101000000000000000000E03F000000000000E03F
+
+query
+SELECT ST_Y(ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.5 0.1, 0.5 0.9, 0.9 0.9, 0.9 0.1, 0.5 0.1))')));
+----
+0.49999999999999994
+
+query
+SELECT ST_X(ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.5 0.1, 0.5 0.9, 0.9 0.9, 0.9 0.1, 0.5 0.1))')));
+----
+0.40588235294117647

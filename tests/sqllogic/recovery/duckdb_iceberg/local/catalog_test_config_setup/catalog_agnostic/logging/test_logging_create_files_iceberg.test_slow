@@ -1,0 +1,88 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+call enable_logging('Iceberg');
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+# To guarantee that files have more consistent characteristics both on
+# CI and locally
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_logging_create_table;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_logging_create_table_large;
+
+# invalid write.target-file-size-bytes
+statement error
+create table my_datalake.default_${__DATABASE__}.test_logging_create_table WITH
+	('write.target-file-size-bytes'='sdfvs', 'write.parquet.compression-codec'='zstd')
+as select range a from range(10000);
+----
+<slt:ignore>Invalid format for 'write.target-file-size-bytes' (sdfvs), error: Memory must have a number (e.g. 1GB)<slt:ignore>
+
+
+statement error
+select * from my_datalake.default_${__DATABASE__}.test_logging_create_table;
+----
+<REGEX>:.*does not exist.*
+
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_logging_create_table WITH
+	('write.target-file-size-bytes'='1000000', 'write.parquet.compression-codec'='zstd')
+as select range a from range(10000);
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
+----
+1
+
+statement ok
+call truncate_sdb_logs();
+
+# write multiple files in one insert
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_logging_create_table_large WITH 
+	('write.target-file-size-bytes'='1000000', 'write.parquet.compression-codec'='zstd') 
+as select range a from range(10000000);
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
+----
+11
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_logging_create_table_large;
+
+# write multiple files in one insert
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_logging_create_table_large WITH 
+	('write.target-file-size-bytes'='1000000', 'write.parquet.compression-codec'='zstd') 
+as select range a from range(100000000);
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
+----
+101

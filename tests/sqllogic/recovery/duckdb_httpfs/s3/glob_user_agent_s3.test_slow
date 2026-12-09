@@ -1,0 +1,58 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: an S3 glob (LIST) request must carry a duckdb User-Agent
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+set s3_use_ssl='false'
+
+statement ok
+set s3_endpoint='${MINIO_HOST}:${MINIO_PORT}'
+
+statement ok
+set s3_region='eu-west-1'
+
+statement ok
+CREATE SECRET s1 (TYPE S3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}')
+
+statement ok
+CALL enable_logging('HTTP');
+
+# a glob issues an S3 LIST (GET) regardless of whether anything matches
+statement ok
+SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/*')
+
+query
+SELECT count(*) > 0 FROM sdb_logs_parsed('HTTP')
+----
+t
+
+# every logged request must carry a User-Agent that identifies duckdb
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.headers['User-Agent'] IS NULL
+   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+----
+0

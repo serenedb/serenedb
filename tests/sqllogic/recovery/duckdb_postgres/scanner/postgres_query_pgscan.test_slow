@@ -1,0 +1,241 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test running postgres_query
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+query rowsort
+select * from postgres_query('s1', 'SELECT * FROM cars');
+----
+aston martin	db2	blue
+bentley	mulsanne	gray
+ferari	testarosa	red
+ford	T	black
+
+# filters
+query
+select * from postgres_query('s1', 'SELECT * FROM cars WHERE color=''red''');
+----
+ferari	testarosa	red
+
+query
+select * from postgres_query('s1', 'SELECT * FROM cars') WHERE color='red';
+----
+ferari	testarosa	red
+
+# projection pushdown
+query rowsort
+select color from postgres_query('s1', 'SELECT color, brand FROM cars');
+----
+black
+blue
+gray
+red
+
+# count(*)
+query
+select count(*) from postgres_query('s1', 'SELECT * FROM cars WHERE color=''red''');
+----
+1
+
+# types
+query
+SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_numtypes') LIMIT 1
+----
+BOOLEAN	SMALLINT	INTEGER	BIGINT	FLOAT	DOUBLE	DECIMAL(4,1)	DOUBLE
+
+query
+SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_bytetypes') LIMIT 1
+----
+VARCHAR	VARCHAR	VARCHAR	VARCHAR	VARCHAR	VARCHAR	BLOB	VARCHAR	UUID
+
+query
+SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_datetypes') LIMIT 1
+----
+DATE	TIME	TIME WITH TIME ZONE	TIMESTAMP	TIMESTAMP WITH TIME ZONE
+
+# arrays
+query
+SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_numarraytypes') LIMIT 1
+----
+BOOLEAN[]	SMALLINT[]	INTEGER[]	BIGINT[]	FLOAT[]	DOUBLE[]	DECIMAL(4,1)[]	DOUBLE[]
+
+query
+SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_bytearraytypes') LIMIT 1
+----
+VARCHAR[]	VARCHAR[]	VARCHAR[]	VARCHAR[]	VARCHAR[]	VARCHAR	VARCHAR[]	UUID[]
+
+query
+SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_datearraytypes') LIMIT 1
+----
+DATE[]	TIME[]	TIME WITH TIME ZONE[]	TIMESTAMP[]	TIMESTAMP WITH TIME ZONE[]
+
+# semicolons
+query
+select * from postgres_query('s1', 'SELECT * FROM cars;') WHERE color='red';
+----
+ferari	testarosa	red
+
+query
+select * from postgres_query('s1', 'SELECT * FROM cars; ;   ') WHERE color='red';
+----
+ferari	testarosa	red
+
+# incorrect usage
+statement error Failed to execute query
+select * from postgres_query('s1', 'CREATE TABLE my_table(i INT)');
+
+# database not found
+statement error Failed to find attached database
+select * from postgres_query('xx', 'SELECT * FROM cars');
+
+mode skip
+# empty statements
+statement error Failed to execute query
+select * from postgres_query('s1', '') WHERE color='red';
+
+statement error Failed to execute query
+select * from postgres_query('s1', ';;') WHERE color='red';
+
+mode unskip
+
+# NULL parameters
+statement error cannot be NULL
+select * from postgres_query(NULL, 'SELECT 42');
+
+statement error cannot be NULL
+select * from postgres_query('s1', NULL);
+
+# what if the database is not a postgres database
+statement ok
+CREATE DATABASE ddb;
+
+statement error does not refer to a Postgres database
+select * from postgres_query('ddb', 'SELECT * FROM cars');
+
+# syntax error
+statement error syntax error
+select count(*) from postgres_query('s1', 'SELEC * FROM cars');
+
+# table does not exist
+statement error does not exist
+select count(*) from postgres_query('s1', 'SELECT * FROM nonexistent_table');
+
+# DML
+
+query
+FROM postgres_query('s1', 'DROP TABLE IF EXISTS query_dml_test')
+----
+-1
+
+query
+FROM postgres_query('s1', 'CREATE TABLE query_dml_test(col1 INT)')
+----
+-1
+
+query
+FROM postgres_query('s1', 'INSERT INTO query_dml_test values(41), (42)')
+----
+2
+
+query
+FROM postgres_query('s1', 'UPDATE query_dml_test SET col1 = 43')
+----
+2
+
+query
+FROM postgres_query('s1', 'UPDATE query_dml_test SET col1 = 44 WHERE 1 < 0')
+----
+0
+
+query
+SELECT column_name, column_type FROM (
+  DESCRIBE FROM postgres_query('s1', 'UPDATE query_dml_test SET col1 = 44 WHERE 1 < 0')
+)
+----
+rowcount	BIGINT
+
+statement ok
+CALL postgres_query('s1', 'DROP TABLE query_dml_test')
+
+# suppress DML output
+
+statement ok
+CALL postgres_query('s1', 'DROP TABLE IF EXISTS dml_output_test')
+
+statement ok
+CALL postgres_query('s1', 'CREATE TABLE dml_output_test (col1 INT)')
+
+statement ok
+CALL postgres_query('s1', 'INSERT INTO dml_output_test values(41),(42)')
+
+# unittester ignores StatementReturnType::NOTHING
+query
+CALL postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43', suppress_dml_output=TRUE)
+----
+2
+
+statement ok
+CALL postgres_query('s1', 'DROP TABLE dml_output_test')
+
+# non-preparable statement
+
+statement error Failed to prepare
+CALL postgres_query('s1', 'PREPARE p1 AS SELECT 42; EXECUTE p1;')
+
+statement error query parameters cannot be used with 'prepare=FALSE'
+CALL postgres_query('s1', 'PREPARE p1 AS SELECT 42; EXECUTE p1;', prepare=FALSE, params=row(42))
+
+# use the same connection
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CALL postgres_query('s1', 'PREPARE p1 AS SELECT 42; EXECUTE p1;', prepare=FALSE)
+
+query
+FROM postgres_query('s1', 'EXECUTE p1', prepare=FALSE)
+----
+1
+
+query
+SELECT column_name, column_type FROM (
+  DESCRIBE FROM postgres_query('s1', 'EXECUTE p1', prepare=FALSE)
+)
+----
+rowcount	BIGINT
+
+query
+SELECT column_name, column_type FROM (
+  DESCRIBE FROM postgres_execute('s1', 'EXECUTE p1', prepare=FALSE)
+)
+----
+rowcount	BIGINT
+
+statement ok
+CALL postgres_query('s1', 'DEALLOCATE p1', prepare=FALSE)
+
+statement error does not exist
+FROM postgres_query('s1', 'EXECUTE p1', prepare=FALSE)
+
+statement ok
+ROLLBACK
+
+statement ok
+DETACH s1

@@ -1,0 +1,22 @@
+mode skip https://github.com/serenedb/serenedb/issues/3059
+
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+query rowsort
+SELECT id FROM '${TEST_RESOURCES}/duckdb_spatial/test/data/segments.parquet'
+WHERE subtype='road' AND ST_Intersects(geometry, ST_Buffer(ST_GeomFromText('POINT (-8476562 4795814)'), 100));
+----
+0862aac667ffffff043df7e4c6756d14
+0862aac667ffffff047de7f2111f86ad
+0862aac667ffffff047ffedcbc2db0f8
+
+query rowsort
+SELECT id, subtype, class FROM '${TEST_RESOURCES}/duckdb_spatial/test/data/segments.parquet'
+WHERE subtype='road' AND class='residential' AND ST_Intersects(geometry, ST_Buffer(ST_GeomFromText('POINT (-8476562 4795814)'), 100));
+----
+0862aac667ffffff047de7f2111f86ad	road	residential
+0862aac667ffffff047ffedcbc2db0f8	road	residential

@@ -1,0 +1,69 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.sort_identity_bool_struct_field;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.sort_identity_bool_struct_field (
+	id int,
+	nested STRUCT(
+		filler VARCHAR,
+		sort_col boolean
+	)
+);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.sort_identity_bool_struct_field set sorted by (
+	nested.sort_col asc nulls last,
+	id asc nulls last
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.sort_identity_bool_struct_field values
+	(4, {'sort_col': true}),
+	(2, {'sort_col': false}),
+	(3, {'sort_col': true}),
+	(1, {'sort_col': false});
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable latest_manifest_sequence = (select max(manifest_sequence_number) from iceberg_metadata('my_datalake.default_${__DATABASE__}.sort_identity_bool_struct_field'));
+
+statement ok
+set variable file_path = (
+	select file_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.sort_identity_bool_struct_field')
+	where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+	and manifest_content = 'DATA' and status = 'ADDED' limit 1
+);
+
+query
+select id, nested.sort_col from read_parquet(getvariable('file_path'), file_row_number=true) order by file_row_number;
+----
+1	f
+2	f
+3	t
+4	t
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.sort_identity_bool_struct_field;
+
+statement ok
+commit

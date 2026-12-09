@@ -1,0 +1,189 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.issue_791;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.issue_791(
+  item_id VARCHAR
+) WITH ('format-version' = '2');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.issue_791 VALUES
+('10000000-0000-0000-0000-000000000001');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.issue_791 VALUES
+('20000000-0000-0000-0000-000000000002');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.issue_791 VALUES
+('30000000-0000-0000-0000-0000000000033');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.issue_791 VALUES
+('40000000-0000-0000-0000-00000000004');
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET unsafe_enable_version_guessing = true;
+
+statement ok
+SET enable_logging=true;
+
+statement ok
+SET logging_level='trace';
+
+query
+SELECT item_id FROM my_datalake.default_${__DATABASE__}.issue_791
+WHERE
+item_id = '20000000-0000-0000-0000-000000000002';
+----
+20000000-0000-0000-0000-000000000002
+
+# Should skip files based on bound checks
+
+# Verify that the files with these bounds are skipped:
+# - 10000000-0000-00
+# - 30000000-0000-00
+# - 40000000-0000-00
+query
+WITH skipped AS (
+    SELECT message FROM sdb_logs()
+    WHERE type = 'Iceberg' AND message.contains('Iceberg Filter Pushdown, skipped ''data_file'':')
+)
+SELECT
+    (SELECT count(*) FROM skipped) = 3
+    AND (SELECT count(*) FROM skipped WHERE message.contains('10000000-0000-00')) = 1
+    AND (SELECT count(*) FROM skipped WHERE message.contains('30000000-0000-00')) = 1
+    AND (SELECT count(*) FROM skipped WHERE message.contains('40000000-0000-00')) = 1;
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT item_id FROM my_datalake.default_${__DATABASE__}.issue_791
+WHERE
+item_id < '20000000-0000-0000-0000-000000000002';
+----
+10000000-0000-0000-0000-000000000001
+
+# Desired behavior for each parquet file:
+# 10000000-0000-0000-0000-000000000001  - should scan
+# 20000000-0000-0000-0000-000000000002  - should scan (bound is prefix)
+# 30000000-0000-0000-0000-0000000000033 - should skip
+# 40000000-0000-0000-0000-00000000004   - should skip
+
+# Iceberg truncates string bounds to 16 bytes (MAX_STRING_UPPERBOUND_LENGTH).
+# The truncated lower_bound of file -2- ('20000000-0000-00') is a prefix of the constant,
+# and a prefix is lexicographically less than the full string, so it can't be pruned.
+# Only files 30000000-0000-00 ('30...') and 40000000-0000-00 ('40...') have truncated lower_bounds > the constant.
+
+# Verify that the files with these bounds are skipped:
+# - 30000000-0000-00
+# - 40000000-0000-00
+query
+WITH skipped AS (
+    SELECT message FROM sdb_logs()
+    WHERE type = 'Iceberg' AND message.contains('Iceberg Filter Pushdown, skipped ''data_file'':')
+)
+SELECT
+    (SELECT count(*) FROM skipped) = 2
+    AND (SELECT count(*) FROM skipped WHERE message.contains('30000000-0000-00')) = 1
+    AND (SELECT count(*) FROM skipped WHERE message.contains('40000000-0000-00')) = 1;
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT item_id FROM my_datalake.default_${__DATABASE__}.issue_791
+WHERE
+item_id <= '20000000-0000-0000-0000-000000000002' order by all;
+----
+10000000-0000-0000-0000-000000000001
+20000000-0000-0000-0000-000000000002
+
+# Same as <: truncated lower_bound of file -2- is a prefix of the constant, can't be pruned.
+# Verify that the files with these bounds are skipped:
+# - 10000000-0000-00
+# - 30000000-0000-00
+# - 40000000-0000-00
+query
+WITH skipped AS (
+    SELECT message FROM sdb_logs()
+    WHERE type = 'Iceberg' AND message.contains('Iceberg Filter Pushdown, skipped ''data_file'':')
+)
+SELECT
+    (SELECT count(*) FROM skipped) = 2
+    AND (SELECT count(*) FROM skipped WHERE message.contains('30000000-0000-00')) = 1
+    AND (SELECT count(*) FROM skipped WHERE message.contains('40000000-0000-00')) = 1;
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT item_id FROM my_datalake.default_${__DATABASE__}.issue_791
+WHERE
+item_id >= '20000000-0000-0000-0000-000000000002' order by all;
+----
+20000000-0000-0000-0000-000000000002
+30000000-0000-0000-0000-0000000000033
+40000000-0000-0000-0000-00000000004
+
+# Verify exactly file 10000000-0000-00 was skipped
+query
+WITH skipped AS (
+    SELECT message FROM sdb_logs()
+    WHERE type = 'Iceberg' AND message.contains('Iceberg Filter Pushdown, skipped ''data_file'':')
+)
+SELECT
+    (SELECT count(*) FROM skipped) = 1
+    AND (SELECT count(*) FROM skipped WHERE message.contains('10000000-0000-00')) = 1;
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT item_id FROM my_datalake.default_${__DATABASE__}.issue_791
+WHERE
+item_id > '20000000-0000-0000-0000-000000000002' order by all;
+----
+30000000-0000-0000-0000-0000000000033
+40000000-0000-0000-0000-00000000004
+
+# Verify that the files with these bounds are skipped:
+# - 10000000-0000-00
+query
+WITH skipped AS (
+    SELECT message FROM sdb_logs()
+    WHERE type = 'Iceberg' AND message.contains('Iceberg Filter Pushdown, skipped ''data_file'':')
+)
+SELECT
+    (SELECT count(*) FROM skipped) = 1
+    AND (SELECT count(*) FROM skipped WHERE message.contains('10000000-0000-00')) = 1;
+----
+t

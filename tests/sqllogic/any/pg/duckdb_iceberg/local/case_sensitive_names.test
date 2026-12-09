@@ -1,0 +1,23 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json') order by all;
+----
+1	user_1
+2	user_2
+3	user_3
+
+query
+select "uSeR_Id:1" from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json') order by all;
+----
+user_1
+user_2
+user_3
+
+query
+select column_name from (describe from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json')) order by all;
+----
+uSeR_Id:1
+user_id

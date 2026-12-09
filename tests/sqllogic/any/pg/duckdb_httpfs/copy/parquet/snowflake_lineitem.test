@@ -1,0 +1,4 @@
+# description: Test parquet file exported from snowflake
+
+statement ok
+CREATE TABLE snowflake_lineitem AS FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/snowflake_lineitem_export.parquet'

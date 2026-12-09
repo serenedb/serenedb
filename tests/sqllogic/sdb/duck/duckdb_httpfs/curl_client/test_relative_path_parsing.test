@@ -1,0 +1,28 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test that parsing http url parts like /.//file works with localhost
+
+statement ok
+CREATE TABLE lineitem as (SELECT 1 AS "1" FROM range(0,5));
+
+statement ok
+copy lineitem to '${PYTHON_HTTP_SERVER_DIR}/relative_path_lineitem.csv'
+
+query
+SELECT count(*) FROM '${PYTHON_HTTP_SERVER_URL}/relative_path_lineitem.csv';
+----
+6
+
+foreach parts ./ // /./
+
+query
+SELECT count(*) FROM '${PYTHON_HTTP_SERVER_URL}/${parts}relative_path_lineitem.csv';
+----
+6
+
+endloop

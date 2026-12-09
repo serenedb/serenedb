@@ -1,0 +1,69 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that parallel attached scans honor the configured isolation level
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+CREATE OR REPLACE TABLE s.large_parallel_isolation AS FROM range(1000000) t(i)
+
+statement ok
+CALL postgres_execute('s', 'ANALYZE large_parallel_isolation')
+
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY, ISOLATION_LEVEL 'READ COMMITTED')
+
+statement ok
+SET pg_pages_per_task=1
+
+statement ok
+SET pg_connection_limit=4
+
+statement ok
+CALL enable_logging('PostgresQueryLog')
+
+query
+SELECT COUNT(*) FROM s.large_parallel_isolation
+----
+1000000
+
+# parallel connections must also use READ COMMITTED (count > 1 proves it's not just the main transaction)
+query
+SELECT COUNT(*) > 1
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query = 'BEGIN TRANSACTION ISOLATION LEVEL READ COMMITTED READ ONLY'
+----
+1
+
+query
+SELECT COUNT(*)
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query = 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'
+----
+0
+
+# READ COMMITTED skips snapshot sharing (SET TRANSACTION SNAPSHOT requires REPEATABLE READ)
+query
+SELECT COUNT(*)
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query LIKE 'SET TRANSACTION SNAPSHOT%'
+----
+0

@@ -1,0 +1,136 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test all tpch queries on tpch sf0.01 over s3
+
+# Require that these environment variables are also set
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+SET enable_http_metadata_cache=true;
+
+statement ok
+set http_timeout=120000;
+
+# More retries (longest wait will be 25600ms)
+statement ok
+set http_retries=6;
+
+# Copy files to S3 before beginning tests
+statement ok
+CALL DBGEN(sf=0.01);
+
+# copy tpch files to S3
+statement ok
+COPY lineitem to 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/lineitem.parquet';
+
+statement ok
+COPY nation to 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/nation.parquet';
+
+statement ok
+COPY region to 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/region.parquet';
+
+statement ok
+COPY part to 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/part.parquet';
+
+statement ok
+COPY supplier to 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/supplier.parquet';
+
+statement ok
+COPY partsupp to 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/partsupp.parquet';
+
+statement ok
+COPY customer to 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/customer.parquet';
+
+statement ok
+COPY orders to 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/orders.parquet';
+
+# clears tables
+statement ok
+DROP TABLE lineitem;
+
+statement ok
+DROP TABLE nation;
+
+statement ok
+DROP TABLE region;
+
+statement ok
+DROP TABLE part;
+
+statement ok
+DROP TABLE supplier;
+
+statement ok
+DROP TABLE partsupp;
+
+statement ok
+DROP TABLE customer;
+
+statement ok
+DROP TABLE orders;
+
+statement ok
+CREATE VIEW lineitem as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/lineitem.parquet';
+
+statement ok
+CREATE VIEW nation as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/nation.parquet';
+
+statement ok
+CREATE VIEW region as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/region.parquet';
+
+statement ok
+CREATE VIEW part as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/part.parquet';
+
+statement ok
+CREATE VIEW supplier as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/supplier.parquet';
+
+statement ok
+CREATE VIEW partsupp as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/partsupp.parquet';
+
+statement ok
+CREATE VIEW customer as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/customer.parquet';
+
+statement ok
+CREATE VIEW orders as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/orders.parquet';
+
+# Run TPCH SF1
+loop i 1 9
+
+query
+PRAGMA tpch(${i}, sf=0.01)
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q0${i}.csv
+
+endloop
+
+loop i 10 23
+
+query
+PRAGMA tpch(${i}, sf=0.01)
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q${i}.csv
+
+endloop

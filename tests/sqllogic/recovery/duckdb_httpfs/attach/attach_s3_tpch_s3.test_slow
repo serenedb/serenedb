@@ -1,0 +1,53 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test running TPC-H over a database attached over S3
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    PROVIDER config,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    REGION 'eu-west-1',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    USE_SSL 'false'
+)
+
+statement ok
+CALL enable_logging('HTTP');
+
+# every logged request must carry a User-Agent that identifies duckdb
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.headers['User-Agent'] IS NULL
+   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+----
+0
+
+query
+select count(distinct columns(*)) from lineitem;
+----
+1500000	200000	10000	7	50	933900	11	9	3	2	2526	2466	2554	4	7	4580667

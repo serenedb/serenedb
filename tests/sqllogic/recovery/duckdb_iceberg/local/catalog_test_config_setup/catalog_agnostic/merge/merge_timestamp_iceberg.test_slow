@@ -1,0 +1,56 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test merge into with timestamp partitions
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.t;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.t (
+	id uuid,
+	ts timestamptz
+);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.t set partitioned by
+	(year(ts));
+
+statement ok
+merge into my_datalake.default_${__DATABASE__}.t
+using (
+	select uuidv7() id,
+	current_timestamp ts
+) m on (my_datalake.default_${__DATABASE__}.t.id = m.id)
+when matched then
+	update set
+		id = m.id,
+		ts = m.ts
+when not matched then
+	insert (id, ts)
+values (
+	m.id,
+	m.ts
+);
+
+query
+SELECT count (*) FROM my_datalake.default_${__DATABASE__}.t;
+----
+1

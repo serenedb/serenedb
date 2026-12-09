@@ -1,0 +1,135 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that the connection pool correctly limits the number of connections
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+SET pg_connection_cache=true
+
+statement ok
+SET pg_connection_limit=1000
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+USE s
+
+# set the number of active threads very high
+# set the amount of pages processed per task very low
+statement ok
+SET pg_pages_per_task=1
+
+# set the connection limit very low
+statement ok
+SET pg_connection_limit=4
+
+statement ok
+CREATE OR REPLACE TABLE connection_pool(i INTEGER);
+
+statement ok
+INSERT INTO connection_pool FROM range(1000000)
+
+# we can use approx 1000 connections for scanning this table
+# without a connection pool this will fail
+query
+SELECT COUNT(*) FROM connection_pool
+----
+1000000
+
+statement ok
+SET pg_connection_limit=1000
+
+statement ok
+SET pg_connection_limit=1
+
+statement ok
+SET pg_connection_limit=4
+
+query
+SELECT COUNT(*) FROM connection_pool
+----
+1000000
+
+statement ok
+USE ${__DATABASE__}
+
+statement ok
+DETACH s
+
+statement ok
+SET pg_pool_enable_thread_local_cache = FALSE
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+USE s;
+
+query
+SELECT catalog_name, available_connections, thread_local_cache_enabled
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	1	f
+
+statement ok
+RESET GLOBAL pg_pool_enable_thread_local_cache
+
+statement ok
+SELECT catalog_name, health_check_query
+FROM postgres_configure_pool(catalog_name='s', health_check_query='SELECT FAIL')
+
+query
+SELECT catalog_name, health_check_query
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	SELECT FAIL
+
+statement ok
+CREATE OR REPLACE TABLE duckdb_connection_pool_test1(col1 INT)
+
+statement ok
+SELECT catalog_name, available_connections
+FROM postgres_configure_pool(catalog_name='s', enable_thread_local_cache=FALSE)
+
+query
+SELECT catalog_name, available_connections
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	0
+
+statement ok
+SELECT catalog_name, health_check_query
+FROM postgres_configure_pool(catalog_name='s', health_check_query='SELECT 42')
+
+query
+SELECT catalog_name, health_check_query
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	SELECT 42
+
+statement ok
+DROP TABLE duckdb_connection_pool_test1
+
+query
+SELECT catalog_name, available_connections
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	1
+
+statement ok
+USE ${__DATABASE__}
+
+statement ok
+DETACH s

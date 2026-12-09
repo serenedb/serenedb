@@ -1,0 +1,162 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test (
+	p int,
+	a int,
+	b int
+)
+partitioned by (p);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test set sorted by (
+	a asc nulls last,
+	b asc nulls last
+);
+
+statement ok
+set variable table_sort_order_id = (
+	select metadata."default-sort-order-id"
+	from iceberg_load_table_response('my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test')
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test
+values
+	(1, 2, 20),
+	(2, 2, 200),
+	(1, 1, 30),
+	(2, 1, 300),
+	(1, 2, 10),
+	(2, 1, 100),
+	(1, 1, 40),
+	(2, 3, 5);
+
+query
+select * from my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test order by p, a, b;
+----
+1	1	30
+1	1	40
+1	2	10
+1	2	20
+2	1	100
+2	1	300
+2	2	200
+2	3	5
+
+statement ok
+set variable latest_manifest_sequence = (
+	select max(manifest_sequence_number)
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test')
+);
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test')
+where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+and manifest_content = 'DATA'
+and status = 'ADDED';
+----
+2
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path = (
+	select manifest_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test')
+	where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+	and manifest_content = 'DATA'
+	and status = 'ADDED'
+	limit 1
+);
+
+query
+with latest_files as (
+	select file_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test')
+	where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+	and manifest_content = 'DATA'
+	and status = 'ADDED'
+),
+file_partition_counts as (
+	select filename, count(distinct p) as partition_count
+	from my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test
+	where filename in (select file_path from latest_files)
+	group by filename
+)
+select count(*)
+from file_partition_counts
+where partition_count != 1;
+----
+0
+
+# Use the latest added file handles from the Iceberg scan itself, then use
+# file_row_number to verify that rows are physically written in table sort-key
+# order within each file.
+query
+with latest_files as (
+	select file_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test')
+	where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+	and manifest_content = 'DATA'
+	and status = 'ADDED'
+),
+ordered_rows as (
+	select
+		filename,
+		file_row_number,
+		a,
+		b,
+		lag(a) over(partition by filename order by file_row_number) prev_a,
+		lag(b) over(partition by filename order by file_row_number) prev_b
+	from my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test
+	where filename in (select file_path from latest_files)
+)
+select count(*)
+from ordered_rows
+where prev_a is not null
+and (a < prev_a or (a = prev_a and b < prev_b));
+----
+0
+
+query
+select min(sort_order_id) = cast(getvariable('table_sort_order_id') as integer)
+and max(sort_order_id) = cast(getvariable('table_sort_order_id') as integer)
+from (select unnest(data_file) from read_avro(getvariable('manifest_path')))
+where file_path in (
+	select file_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test')
+	where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+	and manifest_content = 'DATA'
+	and status = 'ADDED'
+)
+and sort_order_id is not null;
+----
+1
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.partitioned_sorted_insert_write_test;
+
+statement ok
+commit

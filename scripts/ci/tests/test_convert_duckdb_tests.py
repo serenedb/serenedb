@@ -232,7 +232,8 @@ def test_a_rerun_places_new_files_merges_changed_ones_and_reports_the_rest(conv,
     assert sorted(summary["merged"]) == ["types/basic.test", "types/indexes.test"]
     assert list(summary["conflicts"]) == ["sdb/duck/types/basic.test"]
 
-    assert (ours / "new_file.test").read_text() == "show-column-names false\n\nquery\nSELECT 42\n----\n42\n"
+    assert (ours / "new_file.test").read_text() == \
+        "show-column-names false\ncontrol comparemode duckdb\n\nquery\nSELECT 42\n----\n42\n"
     merged = (ours / "indexes.test").read_text()
     assert "# ours: an edit after the import" in merged and "SELECT count(*) FROM ix\n----\n0\n" in merged
     conflicted = (ours / "basic.test").read_text()
@@ -589,6 +590,49 @@ def test_duckdbs_system_functions_are_sereneds(conv, tmp_path, duck, sdb):
 def test_rows_without_order_by_compare_sorted(conv, tmp_path, record, header):
     out = convert_text(conv, tmp_path, record)
     assert [o.header for o in out.records if o.kind == "query"] == [header]
+
+
+@pytest.mark.parametrize("duck, sdb", [
+    ("SELECT '\\xAA\\xBB'::BLOB", "SELECT from_hex('AABB')::BLOB"),
+    ("SELECT blob 'aa\\x80' || BYTEA 'it''s\\x00'", "SELECT from_hex('616180') || from_hex('6974277300')"),
+    ("SELECT 'x', 'a\\x41' :: VARBINARY", "SELECT 'x', from_hex('6141') :: VARBINARY"),
+    ("INSERT INTO blobs VALUES ('\\xAA\\xFF')", "INSERT INTO blobs VALUES ('\\xAA\\xFF')"),
+    ("SELECT E'\\x41'::BLOB, 'é\\x00'::BLOB", "SELECT E'\\x41'::BLOB, 'é\\x00'::BLOB"),
+])
+def test_a_blob_literal_with_hex_escapes_is_from_hex(conv, tmp_path, duck, sdb):
+    out = convert_text(conv, tmp_path, f"statement ok\n{duck}\n")
+    assert sql_of(conv, out) == [sdb]
+
+
+def test_a_check_of_duckdbs_checkpointer_log_is_left_out(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t AS SELECT range i FROM range(10)\n\n"
+                                       "query I\nSELECT count(*) FROM duckdb_logs WHERE message.starts_with("
+                                       "'ColumnDataCheckpointer FinalAnalyze')\n----\n1\n\n"
+                                       "query I\nSELECT count(*) FROM t\n----\n10\n")
+    assert sql_of(conv, out) == ["CREATE TABLE t AS SELECT range i FROM range(10)", "SELECT count(*) FROM t"]
+
+
+@pytest.mark.parametrize("check, kept", [
+    ("<REGEX>:.*Type: Index Scan.*", False),
+    ("<REGEX>:.*Row Groups Scanned: 1 / 2.*", False),
+    ("<!REGEX>:.*Index Scan.*", True),
+    ("<REGEX>:.*HASH_JOIN.*", True),
+])
+def test_a_plan_checked_for_duckdbs_storage_is_left_out(conv, tmp_path, check, kept):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER PRIMARY KEY)\n\n"
+                                       f"query II\nEXPLAIN ANALYZE SELECT * FROM t WHERE i = 1\n----\n"
+                                       f"analyzed_plan\t{check}\n")
+    assert any(o.kind == "query" for o in out.records) == kept
+
+
+@pytest.mark.parametrize("record, rows", [
+    ("query II\nSELECT i, s FROM t\n----\n42\tb\nNULL\ta\n340\tc\n", ["340\tc", "42\tb", "NULL\ta"]),
+    ("query I rowsort\nSELECT i FROM t\n----\n2\n10\n1\n", ["1", "10", "2"]),
+    ("query I\nSELECT i FROM t ORDER BY i DESC\n----\n2\n1\n", ["2", "1"]),
+])
+def test_rows_compared_sorted_expect_the_runners_order(conv, tmp_path, record, rows):
+    out = convert_text(conv, tmp_path, record)
+    assert [o.results for o in out.records if o.kind == "query"] == [rows]
 
 
 def test_an_extension_forks_tests_and_data_go_under_its_name(conv, tmp_path, monkeypatch):

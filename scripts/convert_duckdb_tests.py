@@ -138,7 +138,7 @@ STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
     r"checkpoint_threshold|wal_autocheckpoint|checkpoint_on_shutdown|debug_checkpoint\w*|"
-    r"storage_compatibility_version|force_compression|block_size|estimated_size)\b|\.wal\b|"
+    r"storage_compatibility_version|force_compression|block_size|estimated_size|ColumnDataCheckpointer)\b|\.wal\b|"
     r"\bFORCE\s+CHECKPOINT\b", re.I)
 
 LINKED_EXTENSIONS = {
@@ -200,6 +200,10 @@ DOLLAR_VAR = re.compile(r"\$(?!\{)[A-Za-z_]")
 DOLLAR_QUOTE = re.compile(r"\$(?:[A-Za-z_]\w*)?\$")
 VARIABLE_REF = re.compile(r"(?<!\$)\$\{[A-Za-z_]\w*(?::-[^}]*)?\}")
 STATEMENT_WORD = re.compile(r"[^\W\d][\w$]*")
+BLOB_BODY = r"(?:[^'\\]|''|\\x[0-9a-fA-F]{2})*"
+BLOB_LITERAL = re.compile(r"(?<![\w'])(?:\b(BLOB|BYTEA)\s+)?'(" + BLOB_BODY + r"\\x[0-9a-fA-F]{2}" + BLOB_BODY +
+                          r")'(\s*::\s*(?:BLOB|BYTEA|VARBINARY)\b)?", re.I)
+DUCKDB_SCAN_PLAN = re.compile(r"<REGEX>:.*(?:Index Scan|Sequential Scan|Row Groups Scanned)")
 PREPARED_NAME = re.compile(r"\b(PREPARE|EXECUTE|DEALLOCATE(?:\s+PREPARE)?)(\s+)(s\d+)\b", re.I)
 NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 INTEGER = re.compile(r"[+-]?\d+")
@@ -356,6 +360,25 @@ def need_substitution(text):
     if DOLLAR_VAR.search(text) or DOLLAR_QUOTE.search(text):
         return False
     return None
+
+
+def blob_from_hex(m):
+    if not (m.group(1) or m.group(3)):
+        return m.group(0)
+    body, data, i = m.group(2), bytearray(), 0
+    while i < len(body):
+        if body.startswith("\\x", i):
+            data.append(int(body[i + 2:i + 4], 16))
+            i += 4
+        elif body.startswith("''", i):
+            data += b"'"
+            i += 2
+        elif body[i].isascii():
+            data += body[i].encode()
+            i += 1
+        else:
+            return m.group(0)
+    return f"from_hex('{data.hex().upper()}')" + (m.group(3) or "")
 
 
 def split_statements(sql):
@@ -883,6 +906,11 @@ class Converter:
         return produced
 
     def rewrite(self, text, line):
+        hexed = BLOB_LITERAL.sub(blob_from_hex, text)
+        if hexed != text:
+            self.change(line, "a blob literal with \\x escapes is from_hex(): serened reads a string as PostgreSQL's "
+                              "bytea input, where \\x starts one hex string")
+        text = hexed
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
@@ -1002,12 +1030,21 @@ class Converter:
             values = [self.expected_keywords(v, data) for v in regroup(expected, ncols)]
             values = ["\t".join(escape_value(v) for v in row.split("\t")) for row in values]
         if EXPLAIN.match(r.sql):
+            if any(DUCKDB_SCAN_PLAN.search(v) for v in expected):
+                self.change(r.line, "a plan checked for DuckDB's ART index scans or row-group counts is left out: "
+                                    "our tables have no ART index and lay out their segments differently")
+                return []
             tags.add("explain")
             self.out.features.add("explain")
         if sort in (None, "nosort") and not tags & {"hash", "file", "regex", "explain"} and \
                 not ORDER_BY.search(r.sql) and (label or len(values) > 1):
             sort = "rowsort"
             self.change(r.line, "rows without ORDER BY compare sorted: serened keeps no insertion order")
+        if sort == "rowsort" and not tags & {"hash", "file", "regex"}:
+            ordered = ["\t".join(row) for row in sorted(v.split("\t") for v in values)]
+            if ordered != values:
+                self.change(r.line, "the expected rows are sorted as the runner sorts the rows it gets")
+                values = ordered
         if DML_COUNT.match(r.sql) and ncols == 1 and len(values) == 1 and values[0].isdigit() and \
                 "RETURNING" not in r.sql.upper() and not label and not sort:
             self.change(r.line, "a DML query's count is checked as `statement count`")
@@ -1289,11 +1326,11 @@ def record_substitution(o, duck=False):
     return need
 
 
-def render(outs, names=True, exclude=frozenset(), top=True, duck=False):
+def render(outs, names=True, exclude=frozenset(), top=True, duck=False, duck_values=False):
     lines, emitted = [], []
     mode = substitution_mode(outs, duck) if top else None
     if top and not names:
-        lines += ["show-column-names false", ""]
+        lines += ["show-column-names false"] + (["control comparemode duckdb"] if duck_values else []) + [""]
         emitted.append(-1)
     if mode == "global":
         lines += ["control substitution on", ""]
@@ -2129,7 +2166,7 @@ def place(args):
         duck_map = refs.get("duck", (None, {}))[1]
         result = {"parts": [], "differences": {}}
         if entry["persistent"] or entry["isolated"]:
-            result["parts"].append(write_part(work, "recovery", rel, sdb_values(outs, duck_map), names=False))
+            result["parts"].append(write_part(work, "recovery", rel, sdb_values(outs, duck_map)))
             result["why"] = "persistence across a restart" if entry["persistent"] else \
                 "creates databases, which are server-wide: a server of its own" if entry.get("databases") else \
                 "changes a server-wide setting: a server of its own"
@@ -2157,7 +2194,7 @@ def place(args):
                     write_text(path, text)
                     verify.append((dest, rel, path, emitted, indices))
             continue
-        result["parts"].append(write_part(work, "sdb", rel, sdb_values(outs, duck_map), names=False))
+        result["parts"].append(write_part(work, "sdb", rel, sdb_values(outs, duck_map)))
         result["why"] = why_sdb(entry, refs, allowed, explain)
         placement[rel] = result
     verified = {}
@@ -2191,13 +2228,13 @@ def place(args):
                 else:
                     part = sdb_values([outs[i] for i in indices],
                                       {indices.index(k): v for k, v in duck_map.items() if k in indices})
-                    written = write_part(work, "sdb", rel, described(outs, indices, part), names=False)
+                    written = write_part(work, "sdb", rel, described(outs, indices, part))
                     written["lines"] = line_ranges(outs, indices)
                     result["parts"].append(written)
             result["why"] = "split: " + ", ".join(f"{d} {len(i)} records" for d, i in split.items())
         else:
             failed = [d for d in split if not verified.get((d, rel), True)]
-            result["parts"].append(write_part(work, "sdb", rel, sdb_values(outs, duck_map), names=False))
+            result["parts"].append(write_part(work, "sdb", rel, sdb_values(outs, duck_map)))
             result["why"] = "a split part fails on its reference (" + ", ".join(failed) + "): whole file in sdb"
         placement[rel] = result
     save_json(work / "placement.json", placement)
@@ -2304,8 +2341,8 @@ def balanced(outs, indices):
     return kept
 
 
-def write_part(work, dest, rel, outs, names):
-    text, _ = render(outs, names=names)
+def write_part(work, dest, rel, outs):
+    text, _ = render(outs, names=False, duck_values=True)
     path = work / "placed" / DEST[dest] / rel
     write_text(path, text)
     return {"dest": dest, "path": str(path.relative_to(work / "placed"))}
@@ -2820,7 +2857,7 @@ def part_text(args, work, rel, side, dest, outs, indices, summary):
         text, emitted = reference_text(outs, "duck")
         duck_map = by_record(run_text(args, work, "duck", base / "duck-all", rel, text), emitted)
     values = sdb_values([outs[i] for i in indices], {indices.index(k): v for k, v in duck_map.items() if k in indices})
-    return render(described(outs, indices, values), names=False)[0]
+    return render(described(outs, indices, values), names=False, duck_values=True)[0]
 
 
 def merge_file(ours, base_text, theirs_text, scratch):

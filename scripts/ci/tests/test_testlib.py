@@ -16,6 +16,7 @@ sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "
 
 import ci  # noqa: E402
 import generated  # noqa: E402
+import services  # noqa: E402
 from testlib import cli, proc, report, scheduler  # noqa: E402
 from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
                                Unit)
@@ -77,6 +78,26 @@ def test_override_records_a_shared_generator_from_its_postgres_run(monkeypatch, 
     units = [unit("postgres:pg-wire-simple:pg/any/m.gen.test")]
     sqllogic.generated_tests(SimpleNamespace(root=tmp_path), "record", only=cli.generated_sources(units))
     assert recorded == [str(base / "generators" / "any" / "pg" / "m.py")]
+
+
+def test_a_generator_named_for_a_service_writes_slow_tests_that_start_it(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    (base / "generators" / "sdb").mkdir(parents=True)
+    (base / "generators" / "sdb" / "a_pgscan.py").write_text("")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    targets = []
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **_: targets.append(cmd[4]))
+    units = [unit("sqllogic:pg-wire-simple:sdb/a_pgscan.2.gen.test_slow")]
+    sqllogic.generated_tests(SimpleNamespace(root=tmp_path), "record", only=cli.generated_sources(units))
+    target = str(base / "sdb" / "a_pgscan.gen.test_slow")
+    assert targets == [target]
+    part = generated.part_path(target, 2)
+    assert part == str(base / "sdb" / "a_pgscan.2.gen.test_slow")
+    (base / "sdb").mkdir()
+    for name in ("a_pgscan.2.gen.test_slow", "a_pgscan.x.gen.test_slow", "a_pgscan.1.gen.test"):
+        (base / "sdb" / name).write_text("")
+    assert generated.written(target) == [part]
+    assert services.services_for_test(part) == ["postgres"]
 
 
 def test_a_shared_generator_records_each_side_of_a_difference_from_its_own_engine():

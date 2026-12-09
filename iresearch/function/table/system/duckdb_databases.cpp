@@ -1,6 +1,5 @@
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/storage/storage_manager.hpp"
@@ -41,12 +40,6 @@ static unique_ptr<FunctionData> DuckDBDatabasesBind(ClientContext &context, Tabl
 	names.emplace_back("readonly");
 	return_types.emplace_back(LogicalType::BOOLEAN);
 
-	names.emplace_back("encrypted");
-	return_types.emplace_back(LogicalType::BOOLEAN);
-
-	names.emplace_back("cipher");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
 	names.emplace_back("options");
 	return_types.emplace_back(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
 	auto result = make_uniq<DuckDBSystemIncludeHiddenBindData>();
@@ -66,7 +59,6 @@ unique_ptr<GlobalTableFunctionState> DuckDBDatabasesInit(ClientContext &context,
 		return (!bind_data.include_hidden && entry->GetVisibility() == AttachVisibility::HIDDEN) ||
 		       (needs_database && !needs_database(*entry));
 	});
-	SDB_PARK_ONCE_ON_FAILURE("duckdb_databases_listed");
 	return std::move(result);
 }
 
@@ -96,12 +88,8 @@ void DuckDBDatabasesFunction(ClientContext &context, TableFunctionInput &data_p,
 	auto &type = output.data[6];
 	// readonly, BOOLEAN
 	auto &readonly = output.data[7];
-	// encrypted, BOOLEAN
-	auto &encrypted = output.data[8];
-	// cipher, VARCHAR
-	auto &cipher = output.data[9];
 	// options, MAP
-	auto &options = output.data[10];
+	auto &options = output.data[8];
 
 	while (data.offset < data.entries.size() && count < STANDARD_VECTOR_SIZE) {
 		auto &entry = data.entries[data.offset++];
@@ -112,16 +100,9 @@ void DuckDBDatabasesFunction(ClientContext &context, TableFunctionInput &data_p,
 		database_oid.Append(Value::BIGINT(NumericCast<int64_t>(attached.oid)));
 		bool is_internal = attached.IsSystem() || attached.IsTemporary();
 		bool is_readonly = attached.IsReadOnly();
-		string cipher_str;
 		Value db_path;
-		if (!is_internal) {
-			bool in_memory = catalog.InMemory();
-			if (!in_memory) {
-				db_path = Value(catalog.GetDBPath());
-			}
-			if (catalog.IsEncrypted()) {
-				cipher_str = catalog.GetEncryptionCipher();
-			}
+		if (!is_internal && !catalog.InMemory()) {
+			db_path = Value(catalog.GetDBPath());
 		}
 		path.Append(db_path);
 		comment.Append(Value(attached.comment));
@@ -129,8 +110,6 @@ void DuckDBDatabasesFunction(ClientContext &context, TableFunctionInput &data_p,
 		internal.Append(Value::BOOLEAN(is_internal));
 		type.Append(Value(catalog.GetCatalogType()));
 		readonly.Append(Value::BOOLEAN(is_readonly));
-		encrypted.Append(Value::BOOLEAN(catalog.IsEncrypted()));
-		cipher.Append(cipher_str.empty() ? Value() : Value(cipher_str));
 		InsertionOrderPreservingMap<string> options_map;
 		for (const auto &option : attached.GetAttachOptions()) {
 			options_map.insert(option.first, option.second.ToString());

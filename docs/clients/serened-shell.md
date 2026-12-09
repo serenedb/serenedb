@@ -6,30 +6,22 @@ split: headings
 
 # serenedb shell
 
-`serenedb shell` is a local, embedded SQL shell built into the `serenedb` binary. It runs queries directly against a DuckDB database file — or an in-memory database — **without starting a server or opening a network connection**. It is handy for ad-hoc queries, exploring data files (CSV, Parquet, DuckDB), scripting, and formatting SQL.
+`serenedb shell` is a local, embedded SQL shell built into the `serenedb` binary. It runs queries in its own in-memory database **without starting a server or opening a network connection**. It is handy for ad-hoc queries, exploring data files (CSV, Parquet), scripting, and formatting SQL.
 
 To connect to a running SereneDB server instead, use [`serenedb psql`](./serened-psql.md).
 
 ## Usage
 
 ```sh
-serenedb shell [OPTION]... [FILENAME [SQL]]
+serenedb shell [OPTION]... [:memory: [SQL]]
 ```
 
-`FILENAME` is the path to a DuckDB database file; a new file is created if it does not exist. Without it, or with `:memory:` in its place, the shell works in its own in-memory database `postgres`. The optional `SQL` argument is run before the interactive prompt starts.
+The shell works in its in-memory database `postgres` and opens no database files: a path in place of `:memory:` is refused. The optional `SQL` argument is run before the interactive prompt starts.
 
-The file becomes the default database, named after the file without its extension (`my_data.db` is `my_data`). A file named `postgres` or `temp`, like the shell's own databases, gets `_db` appended: `postgres.db` is `postgres_db`. `.open` closes the file opened before it.
-
-Open an in-memory shell:
+Open the shell:
 
 ```sh
 serenedb shell
-```
-
-Open a database file:
-
-```sh
-serenedb shell my_data.db
 ```
 
 ## Running a single command
@@ -81,7 +73,7 @@ What lives in a server's catalog or session needs a server: the `pg_catalog` and
 
 ## Safe mode
 
-`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, attaching database files, remote URLs), the dot commands `.shell`, `.system`, `.open`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
 
 To let a session read and write a few locations only, allow them first and switch safe mode on afterwards:
 
@@ -95,7 +87,7 @@ Files under the listed directories and URL prefixes can be read and written; eve
 
 ## Creating objects
 
-Objects are created in the default database: the opened file, or the in-memory database `postgres` when there is no file. What `postgres` holds is gone when the shell exits.
+Objects are created in the default database, the in-memory database `postgres`. What it holds is gone when the shell exits.
 
 ```sh
 serenedb shell -c "CREATE TABLE t (i INTEGER); INSERT INTO t VALUES (1), (2); SELECT count(*) AS rows FROM t;"
@@ -388,7 +380,6 @@ one and `.docs --kind command` lists them all.
 | `.multiline` | | Render in multi-line mode. |
 | `.nullvalue` | `STRING` | Show `STRING` in place of `NULL` values. |
 | `.once` | `?FILE?` | Send the output of the next SQL command only to `FILE`. |
-| `.open` | `?OPTIONS? ?FILE?` | Close the current database and open `FILE`. |
 | `.output` | `?FILE?` | Send output to `FILE`, or to standard output when `FILE` is omitted. |
 | `.pager` | `OPTIONS` | Control when output goes through the pager. |
 | `.print` | `STRING...` | Print `STRING` literally. |
@@ -597,9 +588,7 @@ The interactive line editor takes these keys, which `.help shortcuts` also lists
 
 | Option                   | Description                                          |
 | :----------------------- | :--------------------------------------------------- |
-| `--readonly`             | Open the database read-only                          |
 | `--safe`                 | Start in [safe mode](#safe-mode)                     |
-| `--storage-version=VER`  | Storage compatibility version for new database files |
 | `--unsigned`             | Allow loading unsigned extensions                    |
 | `--ui`                   | Launch a web interface via the `ui` extension        |
 

@@ -45,16 +45,6 @@ void ArrowOutputVersionSetting::OnSet(SettingCallbackInfo &info, Value &paramete
 }
 
 //===----------------------------------------------------------------------===//
-// Checkpoint On Detach
-//===----------------------------------------------------------------------===//
-void CheckpointOnDetachSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-	if (parameter.IsNull()) {
-		throw InvalidInputException("checkpoint_on_detach setting cannot be NULL");
-	}
-	EnumUtil::FromString<CheckpointOnDetach>(StringValue::Get(parameter));
-}
-
-//===----------------------------------------------------------------------===//
 // Checkpoint Threshold
 //===----------------------------------------------------------------------===//
 void CheckpointThresholdSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
@@ -67,22 +57,6 @@ void CheckpointThresholdSetting::ResetGlobal(DatabaseInstance *db, DBConfig &con
 Value CustomUserAgentSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
 	return Value(config.options.custom_user_agent);
-}
-
-//===----------------------------------------------------------------------===//
-// Debug Abort On Wal Failure
-//===----------------------------------------------------------------------===//
-void DebugAbortOnWalFailureSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	config.options.abort_on_wal_failure = input.GetValue<bool>();
-}
-
-void DebugAbortOnWalFailureSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	config.options.abort_on_wal_failure = DBConfigOptions().abort_on_wal_failure;
-}
-
-Value DebugAbortOnWalFailureSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BOOLEAN(config.options.abort_on_wal_failure);
 }
 
 //===----------------------------------------------------------------------===//

@@ -1,10 +1,8 @@
 #include "iresearch/main/attached_database.hpp"
-#include "iresearch/logging/log_manager.hpp"
 
 #include "iresearch/catalog/duck_catalog.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/checkpoint_on_detach.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/database.hpp"
@@ -24,19 +22,6 @@
 #include "iresearch/main/settings.hpp"
 
 namespace duckdb {
-
-StoredDatabasePath::StoredDatabasePath(DatabaseManager &db_manager, DatabaseFilePathManager &manager, string path_p,
-                                       const Identifier &name)
-    : db_manager(db_manager), manager(manager), path(std::move(path_p)) {
-}
-
-StoredDatabasePath::~StoredDatabasePath() {
-	manager.EraseDatabasePath(path);
-}
-
-void StoredDatabasePath::OnDetach() {
-	manager.DetachDatabase(db_manager, path);
-}
 
 //===--------------------------------------------------------------------===//
 // Attach Options
@@ -64,13 +49,6 @@ AttachOptions::AttachOptions(const unordered_map<string, Value> &attach_options,
 			// Extract the access mode; the option reads inverted for the readwrite spellings.
 			auto value = BooleanValue::Get(entry.second.DefaultCastAs(LogicalType::BOOLEAN));
 			access_mode = value == access_mode_option->second ? AccessMode::READ_ONLY : AccessMode::READ_WRITE;
-			continue;
-		}
-
-		if (entry.first == "recovery_mode") {
-			// Extract the recovery mode.
-			auto mode_str = StringValue::Get(entry.second.DefaultCastAs(LogicalType::VARCHAR));
-			recovery_mode = EnumUtil::FromString<RecoveryMode>(mode_str);
 			continue;
 		}
 
@@ -137,7 +115,7 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType ty
 	if (type == AttachedDatabaseType::TEMP_DATABASE) {
 		unordered_map<string, Value> options;
 		AttachOptions attach_options(options, AccessMode::READ_WRITE);
-		storage = make_uniq<SingleFileStorageManager>(*this, string(IN_MEMORY_PATH), attach_options);
+		storage = make_uniq<StorageManager>(*this, string(IN_MEMORY_PATH), attach_options);
 	}
 
 	catalog = make_uniq<DuckCatalog>(*this);
@@ -150,7 +128,6 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Ide
       validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
       parent_catalog(&catalog_p), close_lock(make_shared_ptr<mutex>()) {
 	SetAccessMode(options.access_mode);
-	recovery_mode = options.recovery_mode;
 	visibility = options.visibility;
 	owner = options.owner;
 	foreign_server = options.foreign_server;
@@ -165,8 +142,7 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Ide
 
 	// We create the storage after the catalog to guarantee we allow extensions to instantiate the DuckCatalog.
 	catalog = make_uniq<DuckCatalog>(*this);
-	stored_database_path = std::move(options.stored_database_path);
-	storage = make_uniq<SingleFileStorageManager>(*this, std::move(file_path_p), options);
+	storage = make_uniq<StorageManager>(*this, std::move(file_path_p), options);
 	transaction_manager = make_uniq<DuckTransactionManager>(*this);
 	attach_options = options.options;
 	internal = true;
@@ -177,7 +153,6 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Ide
       validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
       parent_catalog(&catalog_p), close_lock(make_shared_ptr<mutex>()) {
 	SetAccessMode(options.access_mode);
-	recovery_mode = options.recovery_mode;
 	visibility = options.visibility;
 	owner = options.owner;
 	foreign_server = options.foreign_server;
@@ -194,7 +169,6 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
       validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
       parent_catalog(&catalog_p), storage_extension(&storage_extension_p), close_lock(make_shared_ptr<mutex>()) {
 	SetAccessMode(options.access_mode);
-	recovery_mode = options.recovery_mode;
 	visibility = options.visibility;
 	owner = options.owner;
 	foreign_server = options.foreign_server;
@@ -209,13 +183,12 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
 
 	optional_ptr<StorageExtensionInfo> storage_info = storage_extension->storage_info.get();
 	catalog = storage_extension->attach(storage_info, context, *this, name.GetIdentifierName(), info, options);
-	stored_database_path = std::move(options.stored_database_path);
 	if (!catalog) {
 		throw InternalException("AttachedDatabase - attach function did not return a catalog");
 	}
 	if (catalog->IsDuckCatalog()) {
 		// The attached database uses the DuckCatalog.
-		storage = make_uniq<SingleFileStorageManager>(*this, info.path, options);
+		storage = make_uniq<StorageManager>(*this, info.path, options);
 	}
 	transaction_manager = storage_extension->create_transaction_manager(storage_info, *this, *catalog);
 	if (!transaction_manager) {
@@ -227,10 +200,7 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
 }
 
 AttachedDatabase::~AttachedDatabase() {
-	// FIXME: Theoretically, we should catch all places higher up the call stack where the
-	// FIXME: shared pointer goes out of scope and we need to invoke a checkpoint.
-	// FIXME: However, for now, we keep this to avoid unintentional behavior / oversights.
-	Close(DatabaseCloseAction::TRY_CHECKPOINT);
+	Close();
 }
 
 bool AttachedDatabase::IsSystem() const {
@@ -254,13 +224,6 @@ idx_t AttachedDatabase::GetVacuumRebuildIndexThreshold() const {
 		return vacuum_rebuild_threshold.GetIndex();
 	}
 	return Settings::Get<VacuumRebuildIndexesSetting>(db);
-}
-
-string AttachedDatabase::StoredPath() const {
-	if (stored_database_path) {
-		return stored_database_path->path;
-	}
-	return string();
 }
 
 static string RemoveQueryParams(const string &name) {
@@ -289,16 +252,6 @@ static bool IsLastReference(const shared_ptr<AttachedDatabase> &attached_db) {
 }
 
 void AttachedDatabase::InvokeCloseIfLastReference(shared_ptr<AttachedDatabase> &attached_db, ClientContext &context) {
-	auto close_action = DatabaseCloseAction::CHECKPOINT;
-	auto checkpoint_on_detach = Settings::Get<CheckpointOnDetachSetting>(context);
-	if (checkpoint_on_detach == CheckpointOnDetach::ENABLED) {
-		close_action = DatabaseCloseAction::CHECKPOINT;
-	} else if (checkpoint_on_detach == CheckpointOnDetach::DISABLED) {
-		close_action = DatabaseCloseAction::SKIP_CHECKPOINT;
-	} else if (!DBConfig::GetConfig(context).options.checkpoint_on_shutdown) {
-		close_action = DatabaseCloseAction::SKIP_CHECKPOINT;
-	}
-
 	auto close_lock = attached_db->close_lock;
 	{
 		lock_guard<mutex> guard(*close_lock);
@@ -309,7 +262,7 @@ void AttachedDatabase::InvokeCloseIfLastReference(shared_ptr<AttachedDatabase> &
 		attached_db->is_closing = true;
 	}
 	SDB_PARK_ONCE_ON_FAILURE("attached_database_close");
-	attached_db->Close(close_action);
+	attached_db->Close();
 	attached_db.reset();
 }
 
@@ -324,11 +277,6 @@ shared_ptr<AttachedDatabase> AttachedDatabase::TryGetReference(const weak_ptr<At
 		result.reset();
 	}
 	return result;
-}
-
-bool AttachedDatabase::TryReuse() {
-	lock_guard<mutex> guard(*close_lock);
-	return !is_closing && !is_closed;
 }
 
 void AttachedDatabase::Initialize(optional_ptr<ClientContext> context) {
@@ -385,12 +333,10 @@ bool AttachedDatabase::IsInitialDatabase() const {
 }
 
 void AttachedDatabase::Invalidate(const string &reason) {
-	string recovery = HasStorageManager() && GetStorageManager().InMemory()
-	                      ? "It is an in-memory database, so its data cannot be recovered."
-	                      : "Detach and reattach it before using it again.";
 	ValidChecker::Invalidate(*this, StringUtil::Format("Database %s has been invalidated because checkpointing "
-	                                                   "failed. %s Original error: %s",
-	                                                   GetName(), recovery, reason));
+	                                                   "failed. It is an in-memory database, so its data cannot be "
+	                                                   "recovered. Original error: %s",
+	                                                   GetName(), reason));
 }
 
 void AttachedDatabase::SetInitialDatabase() {
@@ -407,9 +353,6 @@ void AttachedDatabase::OnDetach(ClientContext &context) {
 	if (catalog) {
 		catalog->OnDetach(context);
 	}
-	if (stored_database_path && visibility != AttachVisibility::HIDDEN) {
-		stored_database_path->OnDetach();
-	}
 }
 
 unique_ptr<ResourceDeleter> AttachedDatabase::ExtractDeleter() {
@@ -422,50 +365,12 @@ unique_ptr<ResourceDeleter> AttachedDatabase::ExtractDeleter() {
 	return result;
 }
 
-void AttachedDatabase::Close(const DatabaseCloseAction action) {
+void AttachedDatabase::Close() {
 	if (is_closed) {
 		return;
 	}
 	D_ASSERT(catalog);
 	is_closed = true;
-
-	try {
-		auto create_checkpoint = true;
-		if (action == DatabaseCloseAction::TRY_CHECKPOINT && Exception::UncaughtException()) {
-			create_checkpoint = false;
-		} else if (!storage || storage->InMemory() || ValidChecker::IsInvalidated(db) ||
-		           ValidChecker::IsInvalidated(*this)) {
-			create_checkpoint = false;
-		}
-
-		if (create_checkpoint) {
-			auto should_checkpoint = false;
-			if (action == DatabaseCloseAction::CHECKPOINT) {
-				should_checkpoint = true;
-			} else if (action == DatabaseCloseAction::TRY_CHECKPOINT) {
-				auto &config = DBConfig::GetConfig(db);
-				should_checkpoint = config.options.checkpoint_on_shutdown;
-			}
-			if (should_checkpoint) {
-				CheckpointOptions options;
-				options.wal_action = CheckpointWALAction::DELETE_WAL;
-				storage->CreateCheckpoint(QueryContext(), options);
-			}
-		}
-	} catch (std::exception &ex) {
-		ErrorData data(ex);
-		if (action == DatabaseCloseAction::TRY_CHECKPOINT) {
-			try {
-				DUCKDB_LOG_ERROR(db, "Silent exception in AttachedDatabase::Close():\t" + data.Message());
-			} catch (...) { // NOLINT
-			}
-		} else {
-			Cleanup();
-			data.Throw("Detached database '" + name + "', but CHECKPOINT during DETACH failed. \n");
-		}
-	} catch (...) { // NOLINT
-	}
-
 	Cleanup();
 }
 
@@ -473,7 +378,6 @@ void AttachedDatabase::Cleanup() {
 	transaction_manager.reset();
 	catalog.reset();
 	storage.reset();
-	stored_database_path.reset();
 }
 
 } // namespace duckdb

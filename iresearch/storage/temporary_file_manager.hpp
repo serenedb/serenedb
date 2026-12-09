@@ -21,7 +21,6 @@
 
 namespace duckdb {
 
-struct EncryptionMetadata;
 class BlockCopyStore;
 class TemporaryFileManager;
 
@@ -73,7 +72,6 @@ struct TemporaryFileIdentifier {
 public:
 	TemporaryFileIdentifier();
 	TemporaryFileIdentifier(TemporaryBufferSize size, idx_t file_index);
-	TemporaryFileIdentifier(DatabaseInstance &db, TemporaryBufferSize size, idx_t file_index, bool encrypted);
 
 public:
 	//! Whether this temporary file identifier is valid (fields have been set)
@@ -84,8 +82,6 @@ public:
 	TemporaryBufferSize size;
 	//! The index of the temp file
 	optional_idx file_index;
-	// Indicates whether the file is encrypted
-	bool encrypted = false;
 };
 
 struct TemporaryFileIndex {
@@ -117,7 +113,7 @@ public:
 struct BlockIndexManager {
 public:
 	BlockIndexManager();
-	explicit BlockIndexManager(TemporaryFileManager &manager, bool encrypted = false);
+	explicit BlockIndexManager(TemporaryFileManager &manager);
 
 public:
 	//! Obtains a new block index from the index manager
@@ -145,8 +141,6 @@ private:
 	set<idx_t> indexes_in_use;
 	//! The TemporaryFileManager that "owns" this BlockIndexManager
 	optional_ptr<TemporaryFileManager> manager;
-	//! Whether the tracked file is encrypted
-	bool encrypted;
 };
 
 //===--------------------------------------------------------------------===//
@@ -182,7 +176,6 @@ public:
 
 	//! Deletes the file if there are no more blocks
 	bool DeleteIfEmpty();
-	bool IsEncrypted() const;
 	//! Get information about this temporary file
 	TemporaryFileInformation GetTemporaryFile();
 
@@ -323,7 +316,6 @@ public:
 	unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, block_id_t id,
 	                                           unique_ptr<FileBuffer> reusable_buffer, idx_t *eviction_size, bool keep);
 	idx_t DeleteTemporaryBuffer(block_id_t id);
-	bool IsEncrypted() const;
 
 	//! Get the list of temporary files and their sizes
 	vector<TemporaryFileInformation> GetTemporaryFiles();

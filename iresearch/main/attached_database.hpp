@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/optional.hpp"
-#include "iresearch/common/prefetched_file_data.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
@@ -26,7 +25,6 @@ class DatabaseManager;
 class ResourceDeleter;
 
 struct AttachInfo;
-struct StoredDatabasePath;
 
 enum class AttachedDatabaseType {
 	READ_WRITE_DATABASE,
@@ -37,33 +35,8 @@ enum class AttachedDatabaseType {
 
 enum class AttachVisibility { SHOWN, HIDDEN };
 
-//! DEFAULT is the standard ACID crash recovery mode.
-//! NO_WAL_WRITES disables the WAL for the attached database, i.e., disabling the D in ACID.
-//! Use this mode with caution, as it disables recovery from crashes for the file.
-enum class RecoveryMode : uint8_t { DEFAULT = 0, NO_WAL_WRITES = 1 };
-
-//! CHECKPOINT: Throws if the checkpoint fails.
-//! TRY_CHECKPOINT: Does not throw when failing a checkpoint.
-//! SKIP_CHECKPOINT: Skips checkpointing entirely.
-//! All actions always clean up.
-enum class DatabaseCloseAction { CHECKPOINT, TRY_CHECKPOINT, SKIP_CHECKPOINT };
-
-class DatabaseFilePathManager;
-
-struct StoredDatabasePath {
-	StoredDatabasePath(DatabaseManager &db_manager, DatabaseFilePathManager &manager, string path,
-	                   const Identifier &name);
-	~StoredDatabasePath();
-
-	DatabaseManager &db_manager;
-	DatabaseFilePathManager &manager;
-	string path;
-
-	void OnDetach();
-};
-
 //! AttachOptions holds information about a database we plan to attach. These options are generalized, i.e.,
-//! they have to apply to any database file type (duckdb, sqlite, etc.).
+//! they have to apply to any database type.
 struct AttachOptions {
 	//! Constructor for databases we attach outside of the ATTACH DATABASE statement.
 	explicit AttachOptions(const DBConfigOptions &options);
@@ -77,9 +50,7 @@ struct AttachOptions {
 
 	//! Defaults to the access mode configured in the DBConfig, unless specified otherwise.
 	AccessMode access_mode;
-	//! The recovery type of the database.
-	RecoveryMode recovery_mode = RecoveryMode::DEFAULT;
-	//! The file format type. The default type is a duckdb database file, but other file formats are possible.
+	//! The database type. Empty means an in-memory DuckDB database.
 	string db_type;
 	std::function<InternalCatalog(AttachedDatabase &)> create_catalog;
 	//! The verbatim path before extension-prefix stripping. Unset if not from an ATTACH statement.
@@ -95,10 +66,6 @@ struct AttachOptions {
 	//! Whether this attachment is ephemeral: created implicitly by `CONNECT '<uri>'` and detached
 	//! again on DISCONNECT. Not settable via SQL; only the connection-string CONNECT path sets it.
 	bool ephemeral = false;
-	//! The stored database path (in the path manager)
-	unique_ptr<StoredDatabasePath> stored_database_path;
-	shared_ptr<AttachedDatabase> reused_database;
-	bool borrow_open_database = false;
 	optional_idx owner;
 	optional_idx foreign_server;
 	//! Per-database override of vacuum_rebuild_indexes. If not set, the global setting value is used.
@@ -114,8 +81,6 @@ struct AttachOptions {
 	//! Registered resource this attachment BORROWS (from `ATTACH/CONNECT TO EXTERNAL RESOURCE <name>`): it binds
 	//! no deleter and does not block DESTROY, it only lets DESTROY report what it invalidated. Empty if none.
 	string borrowed_resource_name;
-	//! Header prefetched during file-type detection, reused when opening the file. Empty for non-DuckDB files.
-	PrefetchedFileData prefetched;
 };
 
 //! The AttachedDatabase represents an attached database instance.
@@ -135,7 +100,7 @@ public:
 	void Initialize(optional_ptr<ClientContext> context = nullptr);
 	void FinalizeLoad(optional_ptr<ClientContext> context);
 	//! Close the database before shutting it down.
-	void Close(const DatabaseCloseAction action);
+	void Close();
 
 	Catalog &ParentCatalog() override;
 	const Catalog &ParentCatalog() const override;
@@ -181,9 +146,6 @@ public:
 	void SetInitialDatabase();
 	void SetAccessMode(AccessMode access_mode);
 	void OnDetach(ClientContext &context);
-	RecoveryMode GetRecoveryMode() const {
-		return recovery_mode;
-	}
 	AttachVisibility GetVisibility() const {
 		return visibility;
 	}
@@ -210,7 +172,6 @@ public:
 	const unordered_map<string, Value> &GetAttachOptions() const {
 		return attach_options;
 	}
-	string StoredPath() const;
 	//! The verbatim ATTACH path before extension-prefix stripping. Unset if not from an ATTACH statement.
 	const optional<string> &GetOriginalPath() const {
 		return original_path;
@@ -222,15 +183,10 @@ public:
 	static void InvokeCloseIfLastReference(shared_ptr<AttachedDatabase> &attached_database, ClientContext &context);
 	//! Obtain a reference unless closing the database has already started.
 	static shared_ptr<AttachedDatabase> TryGetReference(const weak_ptr<AttachedDatabase> &attached_database);
-	// Whether a detached database can be handed back out instead of opening its file again. The caller must
-	// hold a reference: a close only happens under the same lock, and only when it holds the last one, so a
-	// database that is usable here cannot start closing afterwards.
-	bool TryReuse();
 
 private:
 	DatabaseInstance &db;
 	ValidChecker validity;
-	unique_ptr<StoredDatabasePath> stored_database_path;
 	unique_ptr<StorageManager> storage;
 	unique_ptr<Catalog> catalog;
 	unique_ptr<TransactionManager> transaction_manager;
@@ -238,7 +194,6 @@ private:
 	const bool opened_read_only;
 	optional_ptr<Catalog> parent_catalog;
 	optional_ptr<StorageExtension> storage_extension;
-	RecoveryMode recovery_mode = RecoveryMode::DEFAULT;
 	AttachVisibility visibility = AttachVisibility::SHOWN;
 	optional_idx owner;
 	optional_idx foreign_server;

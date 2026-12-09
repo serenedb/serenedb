@@ -6,7 +6,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `ANALYZE` statement recomputes the statistics of a table in an attached DuckDB database file. The statistics of SereneDB tables and their indexes follow their rows as they are written and compacted, so on them `ANALYZE` does no work and is accepted for PostgreSQL compatibility.
+The `ANALYZE` statement recomputes the statistics of a table in an attached DuckDB database. The statistics of SereneDB tables and their indexes follow their rows as they are written and compacted, so on them `ANALYZE` does no work and is accepted for PostgreSQL compatibility.
 
 ## Usage
 

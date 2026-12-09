@@ -105,16 +105,6 @@
 		}
 	},
 	"storage": {
-		"attach_load_storage_latency": {
-			"metric_type": "double",
-			"description": "Time spent loading from storage",
-			"unit": "seconds"
-		},
-		"attach_replay_wal_latency": {
-			"metric_type": "double",
-			"description": "Time spent replaying the WAL file",
-			"unit": "seconds"
-		},
 		"checkpoint_latency": {
 			"metric_type": "double",
 			"description": "Time spent running checkpoints",
@@ -124,16 +114,6 @@
 			"metric_type": "double",
 			"description": "Time spent committing the transaction-local storage",
 			"unit": "seconds"
-		},
-		"waiting_to_attach_latency": {
-			"metric_type": "double",
-			"description": "Time spent waiting to ATTACH a file",
-			"unit": "seconds"
-		},
-		"wal_replay_entry_count": {
-			"metric_type": "uint64",
-			"description": "The total number of entries to replay in the WAL",
-			"unit": "rows"
 		},
 		"total_vacuum_time": {
 			"metric_type": "double",

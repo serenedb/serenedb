@@ -597,7 +597,7 @@ def test_psql_help_has_all_sections() -> None:
                    "Connection options:"]:
         assert header in r.stdout, f"missing section: {header}"
     # database options listed under their own section now (no tail)
-    assert "storage-version" in r.stdout
+    assert "--safe" in r.stdout
     # footer
     assert "Report bugs at" in r.stdout
     assert "serenedb.com" in r.stdout or "github.com/serenedb" in r.stdout

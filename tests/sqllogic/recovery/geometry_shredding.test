@@ -15,10 +15,10 @@ statement ok
 DETACH IF EXISTS db142;
 
 statement ok
-ATTACH '${__TEST_DIR__}/db141.db' AS db141 (STORAGE_VERSION 'v1.5.0');
+ATTACH ':memory:' AS db141 (COMPRESS);
 
 statement ok
-ATTACH '${__TEST_DIR__}/db142.db' AS db142 (STORAGE_VERSION 'v1.5.0');
+ATTACH ':memory:' AS db142 (COMPRESS);
 
 
 # --- shredding disabled: storage segments stay GEOMETRY ---

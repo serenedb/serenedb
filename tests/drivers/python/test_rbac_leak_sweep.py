@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -12,7 +11,7 @@ TWIN = "zqnon"
 MISSING_OID = 987654321
 
 
-def setup_statements(workdir: Path) -> list[str]:
+def setup_statements(port: int) -> list[str]:
     return [
         "CREATE ROLE probe LOGIN PASSWORD 'probe'",
         "CREATE SCHEMA zqhid_schema",
@@ -58,8 +57,9 @@ def setup_statements(workdir: Path) -> list[str]:
         "INSERT INTO public.zqhid_audit VALUES (NEW.zqhid_col)",
         "CREATE JOB zqhid_job AFTER 1 HOUR SUSPENDED AS SELECT 'zqhid_job_body'",
         "CREATE SECRET zqhid_secret (TYPE s3, KEY_ID 'zqhid_key', SECRET 'zqhid_secret_value')",
-        f"CREATE SERVER zqhid_server FOREIGN DATA WRAPPER duckdb_fdw "
-        f"OPTIONS (path '{workdir}/zqhid_remote.duckdb')",
+        "CREATE DATABASE sweep_remote",
+        f"CREATE SERVER zqhid_server FOREIGN DATA WRAPPER postgres_fdw "
+        f"OPTIONS (host '127.0.0.1', port '{port}', database 'sweep_remote', user 'postgres')",
         "CREATE DATABASE zqhid_db",
         "REVOKE CONNECT ON DATABASE zqhid_db FROM PUBLIC",
         "GRANT CREATE, TEMPORARY ON DATABASE zqhid_db TO probe",
@@ -299,11 +299,10 @@ class Sweep:
 
 
 @pytest.fixture(scope="module")
-def sweep(own_server_module, tmp_path_factory) -> Sweep:
+def sweep(own_server_module) -> Sweep:
     port = own_server_module.port
     superuser = connect(port, "postgres")
-    workdir = tmp_path_factory.mktemp("leak_sweep")
-    for sql in setup_statements(workdir):
+    for sql in setup_statements(port):
         assert superuser.run(sql)[0] == "ok", sql
     activity = connect(port, "postgres")
     activity.run("SELECT 'zqhid_activity_text'")

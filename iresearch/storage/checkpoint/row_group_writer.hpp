@@ -64,24 +64,4 @@ protected:
 	unordered_set<idx_t> has_unloaded_columns;
 };
 
-// Writes data for an entire row group.
-class SingleFileRowGroupWriter : public RowGroupWriter {
-public:
-	SingleFileRowGroupWriter(TableCatalogEntry &table, PartialBlockManager &partial_block_manager,
-	                         TableDataWriter &writer, MetadataWriter &table_data_writer);
-
-public:
-	CheckpointOptions GetCheckpointOptions() const override;
-	WriteStream &GetPayloadWriter() override;
-	MetaBlockPointer GetMetaBlockPointer() override;
-	optional_ptr<MetadataManager> GetMetadataManager() override;
-	void StartWritingColumns(vector<MetaBlockPointer> &column_metadata) override;
-	void FinishWritingColumns() override;
-
-private:
-	//! MetadataWriter is a cursor on a given BlockManager. This returns the
-	//! cursor against which we should write payload data for the specified RowGroup.
-	MetadataWriter &table_data_writer;
-};
-
 } // namespace duckdb

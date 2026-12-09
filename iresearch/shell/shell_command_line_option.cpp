@@ -67,11 +67,6 @@ MetadataResult SetAgentMode(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetReadOnlyMode(ShellState &state, const vector<string> &args) {
-	state.config.options.access_mode = duckdb::AccessMode::READ_ONLY;
-	return MetadataResult::SUCCESS;
-}
-
 template <bool HEADER>
 MetadataResult ToggleHeader(ShellState &state, const vector<string> &args) {
 	state.showHeader = HEADER;
@@ -390,19 +385,6 @@ MetadataResult SetNewlineSeparator(ShellState &state, const vector<string> &args
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetStorageVersion(ShellState &state, const vector<string> &args) {
-	auto &storage_version = args[1];
-	try {
-		state.config.options.storage_compatibility = duckdb::StorageCompatibility::FromString(storage_version);
-	} catch (std::exception &ex) {
-		duckdb::ErrorData error(ex);
-		state.PrintF(PrintOutput::STDERR, "%s: Error: unknown argument (%s) for '-storage-version': %s\n",
-		             state.program_name, storage_version.c_str(), error.Message().c_str());
-		return MetadataResult::EXIT;
-	}
-	return MetadataResult::SUCCESS;
-}
-
 template <HighlightMode mode>
 MetadataResult SetColorScheme(ShellState &state, const vector<string> &args) {
 	state.highlight_mode = mode;
@@ -644,14 +626,11 @@ static const CommandLineOption command_line_options[] = {
     {"noheader", 0, "", nullptr, ToggleHeader<false>, "turn headers off"},
     {"nullvalue", 1, "TEXT", nullptr, ShellState::SetNullValue, "set text string for NULL values. Default 'NULL'"},
     {"quote", 0, "", MarkOutputModeFlag, ToggleOutputMode<"quote">, "set output mode to 'quote'"},
-    {"readonly", 0, "", SetReadOnlyMode, nullptr, "open the database read-only"},
     {"s", 1, "COMMAND", EnableBatch, RunCommand<true>, "run \"COMMAND\" and exit"},
     {"safe", 0, "", ShellState::EnableSafeMode, nullptr, "enable safe-mode"},
     {"separator", 1, "SEP", nullptr, ShellState::SetSeparator, "set output column separator. Default: '|'"},
     {"serve", 0, "[quack[:SECRET]]", SetServeTarget, LaunchServer,
      "serve this database, optionally using a named secret (configurable with .serve_command)", true},
-    {"storage-version", 1, "VER", SetStorageVersion, nullptr,
-     "database storage compatibility version to use. Default: 'v0.10.0'"},
     {"table", 0, "", MarkOutputModeFlag, ToggleOutputMode<"table">, "set output mode to 'table'"},
     {"ui", 0, "", nullptr, LaunchUI, "launches a web interface using the ui extension (configurable with .ui_command)"},
     {"unredacted", 0, "", AllowUnredacted, nullptr, "allow printing unredacted secrets"},
@@ -721,7 +700,7 @@ optional_ptr<const CommandLineOption> ShellState::FindCommandLineOption(const st
                                                                         string &error_msg) const {
 	const CommandLineOption *opt = FindOptionPtr(option.c_str(), subcommand);
 	if (!opt) {
-		// Legacy alias: underscores map to dashes (e.g. -storage_version).
+		// Legacy alias: underscores map to dashes (e.g. -no_init).
 		auto option_name = StringUtil::Replace(option, "_", "-");
 		opt = FindOptionPtr(option_name.c_str(), subcommand);
 	}
@@ -879,9 +858,7 @@ static void PrintDatabaseSection(ShellState &state, ShellHighlight &h) {
 		PrintPsqlEntry(state, h, lhs, desc);
 	};
 	PrintPsqlSectionHeader(h, "Database options:");
-	entry("      --readonly", "open the database read-only");
 	entry("      --safe", "enable safe-mode");
-	entry("      --storage-version=<VER>", "database storage compatibility version (default: 'v0.10.0')");
 	entry("      --unsigned", "allow loading of unsigned extensions");
 	entry("      --unredacted", "allow printing unredacted secrets");
 	entry("      --ui", "launch a web UI via the ui extension");
@@ -1015,17 +992,12 @@ void ShellState::PrintUsage() {
 		ShellState::Exit(0);
 	}
 
-	// SHELL mode: local-only superset of upstream DuckDB shell with
-	// psql-style flag spellings accepted too. Positional is a duckdb
-	// database file (defaults to :memory:); optional second positional
-	// is SQL run before the REPL starts.
 	PrintF("serenedb shell is the local interactive shell for SereneDB.\n\n");
 	highlighter.PrintText("Usage:\n  ", PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::BOLD);
 	highlighter.PrintText(display, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
-	highlighter.PrintText(" [OPTION]... [FILENAME [SQL]]\n\n", PrintOutput::STDOUT,
+	highlighter.PrintText(" [OPTION]... [:memory: [SQL]]\n\n", PrintOutput::STDOUT,
 	                      HighlightElementType::STRING_CONSTANT);
-	PrintF("FILENAME is the path to a DuckDB database file. A new file is created\n"
-	       "if it does not exist; omit it (or pass \":memory:\") for an in-memory database.\n"
+	PrintF("The shell works in memory and opens no database files.\n"
 	       "SQL is an optional command run before the REPL starts.\n\n");
 	PrintShellSections(*this);
 	PrintNotes(*this, highlighter);

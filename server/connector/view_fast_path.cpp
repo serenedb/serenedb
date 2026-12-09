@@ -79,7 +79,6 @@ constexpr std::string_view kReaders[] = {
   "read_markdown",
   "read_markdown_sections",
   "read_markdown_blocks",
-  "read_duckdb",
   "read_avro",
   "read_binary",
 };
@@ -101,11 +100,8 @@ constexpr PkSpec GlobPkSpec(PkSpec single) noexcept {
       return PkSpec::FileIndexPlusRowNumber;
     case PkSpec::FileOffset:
       return PkSpec::FileIndexPlusOffset;
-    case PkSpec::DuckDBRowId:
-      return PkSpec::FileIndexPlusDuckDBRowId;
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileIndexPlusOffset:
-    case PkSpec::FileIndexPlusDuckDBRowId:
     case PkSpec::ExternalPostgresCtid:
     case PkSpec::ExternalColumnKey:
       return single;
@@ -117,16 +113,10 @@ struct ReaderRowIds {
   bool supports_filters;
 };
 
-ReaderRowIds DeriveReaderRowIds(duckdb::ClientContext& context,
-                                const duckdb::TableFunction& reader) {
+ReaderRowIds DeriveReaderRowIds(const duckdb::TableFunction& reader) {
   ReaderRowIds out{.single_pk_spec = PkSpec::FileRowNumber,
                    .supports_filters = reader.filter_pushdown};
   if (!reader.get_row_id_columns) {
-    return out;
-  }
-  const auto columns = reader.get_row_id_columns(context, nullptr);
-  if (!columns.empty() && columns.back() == duckdb::COLUMN_IDENTIFIER_ROW_ID) {
-    out.single_pk_spec = PkSpec::DuckDBRowId;
     return out;
   }
   if (const auto* wrapper =
@@ -253,19 +243,6 @@ ViewFastPath IcebergFastPath(ViewFastPath out, bool has_limit) {
   return out;
 }
 
-std::optional<ViewFastPath> AttachedDuckDBFastPath(duckdb::Catalog& catalog,
-                                                   ViewFastPath out) {
-  if (catalog.IsSystemCatalog() || catalog.InMemory()) {
-    return std::nullopt;
-  }
-  out.function_name = "read_duckdb";
-  out.pk_spec = PkSpec::DuckDBRowId;
-  // Attached duckdb table: materialized via DataTable::LookupScan, which
-  // applies pushed filters in-scan.
-  out.supports_filters = true;
-  return out;
-}
-
 std::optional<ViewFastPath> ExternalColumnKeyFastPath(
   ViewFastPath out, std::vector<ExternalKeyColumn> keys) {
   if (keys.empty()) {
@@ -343,9 +320,6 @@ std::optional<ViewFastPath> ResolveTableSource(
   if (cat_type == "iceberg") {
     return IcebergFastPath(std::move(out), body.has_limit);
   }
-  if (cat_type == "duckdb") {
-    return AttachedDuckDBFastPath(catalog, std::move(out));
-  }
   if (cat_type == "postgres" || cat_type == "clickhouse") {
     return ExternalFastPath(table, std::move(out), key_columns);
   }
@@ -375,8 +349,7 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
     if (!reader || reader->functions.Size() == 0) {
       return std::nullopt;
     }
-    row_ids = DeriveReaderRowIds(binder.context,
-                                 *reader->functions.GetFunctionByOffset(0));
+    row_ids = DeriveReaderRowIds(*reader->functions.GetFunctionByOffset(0));
   }
   duckdb::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
@@ -456,11 +429,9 @@ duckdb::LogicalType ViewFastPath::GeneratedPkType() const {
   switch (pk_spec) {
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileIndexPlusOffset:
-    case PkSpec::FileIndexPlusDuckDBRowId:
       return FileIndexRowNumberStructType();
     case PkSpec::FileRowNumber:
     case PkSpec::FileOffset:
-    case PkSpec::DuckDBRowId:
       return duckdb::LogicalType::BIGINT;
     case PkSpec::ExternalPostgresCtid:
       return pg::CTID();
@@ -474,7 +445,6 @@ std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp) {
   switch (fp.pk_spec) {
     // Postgres ctid: the key is the virtual rowid, not a real column.
     case PkSpec::ExternalPostgresCtid:
-    case PkSpec::DuckDBRowId:
       return {duckdb::COLUMN_IDENTIFIER_ROW_ID};
     // Project the key columns in resolution order: the sink packs them into one
     // struct in that order, and the re-fetch matches on it positionally.
@@ -485,9 +455,6 @@ std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp) {
         [](const ExternalKeyColumn& key) { return key.source_index; });
       return columns;
     }
-    case PkSpec::FileIndexPlusDuckDBRowId:
-      return {duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX,
-              duckdb::COLUMN_IDENTIFIER_ROW_ID};
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileIndexPlusOffset:
       return {duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX,
@@ -654,8 +621,6 @@ std::string FormatLookupLabel(const ViewFastPath& fp) {
 
 std::string FormatSourceRowId(const ViewFastPath& fp) {
   switch (fp.pk_spec) {
-    case PkSpec::DuckDBRowId:
-      return "rowid";
     case PkSpec::FileRowNumber:
       return "file_row_number";
     case PkSpec::FileIndexPlusRowNumber:
@@ -664,8 +629,6 @@ std::string FormatSourceRowId(const ViewFastPath& fp) {
       return "file_offset";
     case PkSpec::FileIndexPlusOffset:
       return "file_index, file_offset";
-    case PkSpec::FileIndexPlusDuckDBRowId:
-      return "file_index, rowid";
     case PkSpec::ExternalPostgresCtid:
       return "ctid";
     case PkSpec::ExternalColumnKey:

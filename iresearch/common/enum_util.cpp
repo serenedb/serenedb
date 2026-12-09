@@ -26,7 +26,6 @@
 #include "iresearch/common/enums/catalog_lookup_behavior.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/enums/checkpoint_abort.hpp"
-#include "iresearch/common/enums/checkpoint_on_detach.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/enums/constraint_check_mode.hpp"
 #include "iresearch/common/enums/copy_overwrite_mode.hpp"
@@ -1476,25 +1475,6 @@ const char* EnumUtil::ToChars<CheckpointAbort>(CheckpointAbort value) {
 template<>
 CheckpointAbort EnumUtil::FromString<CheckpointAbort>(std::string_view value) {
 	return static_cast<CheckpointAbort>(StringUtil::StringToEnum(GetCheckpointAbortValues(), 10, "CheckpointAbort", value));
-}
-
-const StringUtil::EnumStringLiteral *GetCheckpointOnDetachValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(CheckpointOnDetach::DEFAULT), "DEFAULT" },
-		{ static_cast<uint32_t>(CheckpointOnDetach::ENABLED), "ENABLED" },
-		{ static_cast<uint32_t>(CheckpointOnDetach::DISABLED), "DISABLED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<CheckpointOnDetach>(CheckpointOnDetach value) {
-	return StringUtil::EnumToString(GetCheckpointOnDetachValues(), 3, "CheckpointOnDetach", static_cast<uint32_t>(value));
-}
-
-template<>
-CheckpointOnDetach EnumUtil::FromString<CheckpointOnDetach>(std::string_view value) {
-	return static_cast<CheckpointOnDetach>(StringUtil::StringToEnum(GetCheckpointOnDetachValues(), 3, "CheckpointOnDetach", value));
 }
 
 const StringUtil::EnumStringLiteral *GetChunkInfoTypeValues() {
@@ -3080,25 +3060,6 @@ const char* EnumUtil::ToChars<FileGlobOptions>(FileGlobOptions value) {
 template<>
 FileGlobOptions EnumUtil::FromString<FileGlobOptions>(std::string_view value) {
 	return static_cast<FileGlobOptions>(StringUtil::StringToEnum(GetFileGlobOptionsValues(), 3, "FileGlobOptions", value));
-}
-
-const StringUtil::EnumStringLiteral *GetFileIOModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(FileIOMode::BUFFERED_IO), "BUFFERED_IO" },
-		{ static_cast<uint32_t>(FileIOMode::MMAP), "MMAP" },
-		{ static_cast<uint32_t>(FileIOMode::DIRECT_IO), "DIRECT_IO" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<FileIOMode>(FileIOMode value) {
-	return StringUtil::EnumToString(GetFileIOModeValues(), 3, "FileIOMode", static_cast<uint32_t>(value));
-}
-
-template<>
-FileIOMode EnumUtil::FromString<FileIOMode>(std::string_view value) {
-	return static_cast<FileIOMode>(StringUtil::StringToEnum(GetFileIOModeValues(), 3, "FileIOMode", value));
 }
 
 const StringUtil::EnumStringLiteral *GetFileLockTypeValues() {
@@ -6059,24 +6020,6 @@ const char* EnumUtil::ToChars<QueryResultState>(QueryResultState value) {
 template<>
 QueryResultState EnumUtil::FromString<QueryResultState>(std::string_view value) {
 	return static_cast<QueryResultState>(StringUtil::StringToEnum(GetQueryResultStateValues(), 6, "QueryResultState", value));
-}
-
-const StringUtil::EnumStringLiteral *GetRecoveryModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(RecoveryMode::DEFAULT), "DEFAULT" },
-		{ static_cast<uint32_t>(RecoveryMode::NO_WAL_WRITES), "NO_WAL_WRITES" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<RecoveryMode>(RecoveryMode value) {
-	return StringUtil::EnumToString(GetRecoveryModeValues(), 2, "RecoveryMode", static_cast<uint32_t>(value));
-}
-
-template<>
-RecoveryMode EnumUtil::FromString<RecoveryMode>(std::string_view value) {
-	return static_cast<RecoveryMode>(StringUtil::StringToEnum(GetRecoveryModeValues(), 2, "RecoveryMode", value));
 }
 
 const StringUtil::EnumStringLiteral *GetRecursiveCTEPipelineMetricTypeValues() {

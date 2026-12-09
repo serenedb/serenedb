@@ -569,12 +569,6 @@ public:
 	                                           const vector<PhysicalIndex> &columns) {
 		return {};
 	}
-	virtual bool IsEncrypted() const {
-		return false;
-	}
-	virtual string GetEncryptionCipher() const {
-		return string();
-	}
 	virtual ErrorData SupportsCreateTable(BoundCreateTableInfo &info);
 	virtual ErrorData SupportsCreateSchema(CreateSchemaInfo &info);
 	//! Alter a schema of this catalog (e.g. ALTER SCHEMA ... SET/RESET (<options>))

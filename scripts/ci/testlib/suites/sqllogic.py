@@ -57,7 +57,8 @@ def generated_tests(ctx, command, only=None, engine="serenedb"):
         rel = generator.relative_to(base / "generators")
         if only is not None and os.path.realpath(base / rel.with_suffix("")) not in only:
             continue
-        target = base / rel.with_suffix(".gen.test")
+        slow = any(rel.stem.endswith(suffix) for suffix in services.SUFFIX_SERVICES)
+        target = base / rel.with_suffix(".gen.test_slow" if slow else ".gen.test")
         subprocess.run(["python3", str(base / "generated.py"), command, str(generator), str(target),
                         engine], check=True)
 

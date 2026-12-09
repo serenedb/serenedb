@@ -305,10 +305,9 @@ def cross_db_read(db_key, scope="shared"):
               key=db_key, scope=scope)
 
 
-def attach_duckdb(names, root, scope="shared"):
+def attach_duckdb(names, scope="shared"):
     name = names.fresh("a")
-    path = f"{root}/{name}.duckdb"
-    return Op("attach_duckdb", [f"ATTACH IF NOT EXISTS '{path}' AS {name}"],
+    return Op("attach_duckdb", [f"ATTACH IF NOT EXISTS ':memory:' AS {name}"],
               key=key_of(ATTACHMENT, name), scope=scope)
 
 

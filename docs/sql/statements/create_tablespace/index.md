@@ -128,7 +128,7 @@ A temporary table and its indexes are kept in memory: they take no `TABLESPACE` 
 ERROR:  temporary objects cannot be placed in a tablespace
 ```
 
-A table or an index in a database other than a SereneDB database, such as an attached DuckDB file, takes no `TABLESPACE` clause:
+A table or an index in a database other than a SereneDB database, such as an attached in-memory DuckDB database, takes no `TABLESPACE` clause:
 
 ```text
 ERROR:  TABLESPACE is not supported for tables in a duckdb catalog

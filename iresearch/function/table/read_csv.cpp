@@ -1,7 +1,6 @@
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/function/table/read_duckdb.hpp"
 
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -249,10 +248,8 @@ unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanI
 void BuiltinFunctions::RegisterReadFunctions() {
 	CSVCopyFunction::RegisterFunction(*this);
 	ReadCSVTableFunction::RegisterFunction(*this);
-	AddFunction(MultiFileReader::CreateFunctionSet(ReadDuckDBTableFunction::GetFunction()));
 	auto &config = DBConfig::GetConfig(*transaction.db);
 	config.replacement_scans.emplace_back(ReadCSVReplacement);
-	config.replacement_scans.emplace_back(ReadDuckDBTableFunction::ReplacementScan);
 }
 
 } // namespace duckdb

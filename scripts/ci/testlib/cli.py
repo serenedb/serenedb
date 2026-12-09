@@ -21,7 +21,7 @@ from .suites import bench, drivers, fuzz, gtest, pg_regress, sqllogic
 from .timing import Timing
 
 ROOT = Path(__file__).resolve().parents[3]
-_GENERATED = re.compile(r"^(.*?)(?:\.\d+)?\.gen\.test$")
+_GENERATED = re.compile(r"^(.*?)(?:\.\d+)?\.gen\.test(?:_slow)?$")
 _GTEST_CASE = re.compile(r"^\s*(?:TYPED_)?TEST(?:_F|_P)?\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)", re.M)
 SCRIPT_TESTS = ("sqllogic:", "recovery:", "postgres:", "duck:")
 DRIVER_DIRS = {"network": ("network:hba",), "spec": ("drivers:*",), "run.sh": ("drivers:*",),

@@ -202,7 +202,6 @@ private:
 	optional_idx block_alloc_size;
 	//! The size of the block headers (including checksum) in this block manager.
 	//! Defaults to DEFAULT_BLOCK_HEADER_SIZE for in-memory block managers.
-	//! Defaults to default_block_header_size for file-backed block managers.
 	optional_idx block_header_size;
 };
 

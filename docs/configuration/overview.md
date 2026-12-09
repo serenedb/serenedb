@@ -161,7 +161,6 @@ How much memory the engine may use and how many threads it runs.
 | `max_temp_directory_size` | The maximum amount of data stored inside the 'temp_directory' (when set) (e.g., 1GB) | `VARCHAR` | `GLOBAL` | `90% of available disk space` |
 | `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `GLOBAL` | 80% of RAM |
 | `operator_memory_limit` | The maximum memory for query intermediates (sorts, hash tables) per connection (e.g. 256MB). | `VARCHAR` | `SESSION` |  |
-| `temp_file_encryption` | Encrypt all temporary files if database is encrypted | `BOOLEAN` | `GLOBAL` | `false` |
 | `threads` | Caps the threads the queries of the session run on (with `SET LOCAL`, of the transaction). `SET GLOBAL threads` sets the size of the thread pool of the whole server. See [`SET`](../sql/statements/set/index.md#threads). | `BIGINT` | `SESSION` | the number of CPU cores, at most `1024` |
 | `worker_threads` | Alias of `threads`. | `BIGINT` | `SESSION` | the number of CPU cores |
 | `write_buffer_row_group_memory_limit` | The maximum data (in bytes) to buffer in row groups before flushing them together. When either this limit or `write_buffer_row_group_count` is reached, the data is flushed to disk. | `VARCHAR` | `GLOBAL` | 20% of `memory_limit` divided by `threads` |
@@ -172,9 +171,8 @@ Durability, the write-ahead log, and how rows are laid out on disk.
 
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
-| `checkpoint_on_detach` | Whether `DETACH` checkpoints the database: `ENABLED` checkpoints it, `DISABLED` does not, and `DEFAULT` checkpoints it unless `PRAGMA disable_checkpoint_on_shutdown` has turned checkpointing on shutdown off. The checkpoint is skipped while another connection still uses the database. | `VARCHAR` | `SESSION` | `DEFAULT` |
-| `checkpoint_threshold` | The size the write-ahead log of an attached DuckDB database file grows to before the file is checkpointed (e.g. 1GB). The server's own log follows `max_wal_size`. | `VARCHAR` | `GLOBAL` | `16.0 MiB` |
-| `default_block_size` | The block size in bytes of newly created DuckDB database files, and of new tables in databases created without `BLOCK_SIZE`: a power of two from 16384 to 262144. A table's `WITH (block_size = ...)` overrides it. | `UBIGINT` | `GLOBAL` | `262144` |
+| `checkpoint_threshold` | The size of the changes to an attached in-memory DuckDB database at which it is checkpointed (e.g. 1GB). The server's own log follows `max_wal_size`. | `VARCHAR` | `GLOBAL` | `16.0 MiB` |
+| `default_block_size` | The block size in bytes of new tables in databases created without `BLOCK_SIZE`: a power of two from 16384 to 262144. A table's `WITH (block_size = ...)` overrides it. | `UBIGINT` | `GLOBAL` | `262144` |
 | `disabled_compression_methods` | Disable a specific set of compression methods (comma separated) | `VARCHAR` | `GLOBAL` |  |
 | `enable_optimistic_write` | Whether or not to optimistically write large appends to disk before committing. Disable this to keep bulk appends in memory. | `BOOLEAN` | `GLOBAL` | `true` |
 | `fsync_mode` | How to synchronize database file changes to stable storage (`STANDARD`, `NONE` or `FULL`). `NONE` may cause database corruption after an operating system or hardware crash. | `VARCHAR` | `GLOBAL` | `STANDARD` |
@@ -184,7 +182,6 @@ Durability, the write-ahead log, and how rows are laid out on disk.
 | `storage_block_prefetch` | In which scenarios to use storage block prefetching | `VARCHAR` | `GLOBAL` | `REMOTE_ONLY` |
 | `storage_compatibility_version` | Serialize on checkpoint with compatibility for a given duckdb version | `VARCHAR` | `GLOBAL` | `latest` |
 | `wal_autocheckpoint` | Alias of `checkpoint_threshold`. | `VARCHAR` | `GLOBAL` | `16.0 MiB` |
-| `wal_autocheckpoint_entries` | Trigger automatic checkpoint when WAL entry count reaches or exceeds N (0 = disabled) | `UBIGINT` | `GLOBAL` | `0` |
 | `write_buffer_row_group_count` | The amount of row groups to buffer in bulk ingestion prior to flushing them together. Reducing this setting can reduce memory consumption. | `UBIGINT` | `GLOBAL` | `5` |
 
 ### Query execution and the optimizer
@@ -552,7 +549,7 @@ Everything that does not fall into the groups above.
 | `rtree_index_scan_ratio` | Has no effect: SereneDB has no R-tree index. | `DOUBLE` | `SESSION` | `0.075` |
 | `schema` | Sets the default search schema. Equivalent to setting search_path to a single value. | `VARCHAR` | `SESSION` | `public` |
 | `streaming_buffer_size` | Alias of `max_streaming_buffer_size`. | `VARCHAR` | `SESSION` | `10.0 MiB` |
-| `vacuum_rebuild_indexes` | Deprecated. Maximum row count of a table in an attached DuckDB database file whose indexes are rebuilt when a checkpoint vacuum cannot remap their row IDs; 0 disables the rebuild. Fixed at startup. | `UBIGINT` | `GLOBAL` | `0` |
+| `vacuum_rebuild_indexes` | Deprecated. Maximum row count of a table in an attached DuckDB database whose indexes are rebuilt when a checkpoint vacuum cannot remap their row IDs; 0 disables the rebuild. Fixed at startup. | `UBIGINT` | `GLOBAL` | `0` |
 | `validate_external_file_cache` | Cache validation mode: `VALIDATE_ALL` (validate all cache entries), `VALIDATE_REMOTE` (validate only remote cache entries) or `NO_VALIDATION` (disable cache validation). | `VARCHAR` | `GLOBAL` | `VALIDATE_ALL` |
 | `variant_minimum_shredding_size` | Minimum size of a rowgroup to enable VARIANT shredding, or set to -1 to disable entirely. Defaults to 1/4th of a rowgroup | `BIGINT` | `GLOBAL` | `30000` |
 | `warnings_as_errors` | Escalate all warnings to errors. | `BOOLEAN` | `GLOBAL` | `false` |

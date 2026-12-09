@@ -113,7 +113,6 @@ enum class ShellFlags : uint32_t {
 	SHFLG_HeaderSet = 0x00000080     /* .header has been used */
 };
 
-enum class ShellOpenFlags { EXIT_ON_FAILURE, KEEP_ALIVE_ON_FAILURE };
 enum class SuccessState { SUCCESS, FAILURE };
 enum class OptionType { DEFAULT, ON, OFF };
 enum class StartupText { ALL, VERSION, NONE };
@@ -198,8 +197,7 @@ public:
 	bool showHeader = false;                  /* True to show column names in List or Column mode */
 	uint32_t shellFlgs = 0;                   /* Various flags */
 	uint32_t priorShFlgs = 0;                 /* Saved copy of flags */
-	int64_t szMax = 0;                        /* --maxsize argument to .open */
-	string zDestTable;                        /* Name of destination table when RenderMode::Insert */
+	string zDestTable;                       /* Name of destination table when RenderMode::Insert */
 	string zTempFile;                         /* Temporary file that might need deleting */
 	string colSeparator;                      /* Column separator character for several modes */
 	string rowSeparator;                      /* Row separator character for RenderMode::Ascii */
@@ -209,7 +207,6 @@ public:
 	string nullValue;                         /* The text to print when a NULL comes back from the database */
 	int columns = 0;                          /* Column-wise DuckBox rendering */
 	string outfile;                           /* Filename for *out */
-	string zDbFilename;                       /* name of the database file */
 	FILE *pLog = nullptr;                     /* Write log output here */
 	size_t max_rows = 0;                      /* The maximum number of rows to render in DuckBox mode */
 	size_t max_width = 0;      /* The maximum number of characters to render horizontally in DuckBox mode */
@@ -393,7 +390,6 @@ public:
 	string GetSchemaLineN(const string &str, idx_t n, const string &tail);
 	bool SetOutputMode(const string &mode, const char *tbl_name);
 	bool ImportData(const vector<string> &args);
-	bool OpenDatabase(const vector<string> &args);
 	bool SetOutputFile(const vector<string> &args, OutputCommand output_command);
 	bool ReadFromFile(const string &file);
 	bool DisplaySchemas(const vector<string> &args);
@@ -450,7 +446,7 @@ public:
 	SuccessState ExecuteSQL(const string &zSql);
 	void RunSchemaDumpQuery(const string &zQuery);
 	void RunTableDumpQuery(const string &zSelect);
-	void OpenDB(ShellOpenFlags open_flags = ShellOpenFlags::EXIT_ON_FAILURE);
+	void OpenDB();
 
 	void SetOrClearFlag(ShellFlags mFlag, const string &zArg);
 	bool ShellHasFlag(ShellFlags flag) {
@@ -556,7 +552,6 @@ public:
 	// On fail - print the error and returns FAILURE
 	SuccessState ExecuteQuery(const string &query);
 	//! Execute a SQL query and extracts a single string value
-	ExecuteSQLSingleValueResult ExecuteSQLSingleValue(const string &sql, string &result);
 	ExecuteSQLSingleValueResult ExecuteSQLSingleValue(duckdb::Connection &con, const string &sql, string &result_value);
 	//! Execute a SQL query and renders the result using the given renderer.
 	//! On fail - prints the error and returns FAILURE

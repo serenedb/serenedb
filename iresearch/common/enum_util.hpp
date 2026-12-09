@@ -142,8 +142,6 @@ enum class CatalogType : uint8_t;
 
 enum class CheckpointAbort : uint8_t;
 
-enum class CheckpointOnDetach : uint8_t;
-
 enum class ChunkInfoType : uint8_t;
 
 enum class ClientInterruptState : uint8_t;
@@ -281,8 +279,6 @@ enum class FileClaim : uint8_t;
 enum class FileExpandResult : uint8_t;
 
 enum class FileGlobOptions : uint8_t;
-
-enum class FileIOMode : uint8_t;
 
 enum class FileLockType : uint8_t;
 
@@ -539,8 +535,6 @@ enum class QueryNodeType : uint8_t;
 enum class QueryResultMemoryType : uint8_t;
 
 enum class QueryResultState : uint8_t;
-
-enum class RecoveryMode : uint8_t;
 
 enum class RecursiveCTEPipelineMetricType : uint8_t;
 
@@ -942,9 +936,6 @@ template<>
 const char* EnumUtil::ToChars<CheckpointAbort>(CheckpointAbort value);
 
 template<>
-const char* EnumUtil::ToChars<CheckpointOnDetach>(CheckpointOnDetach value);
-
-template<>
 const char* EnumUtil::ToChars<ChunkInfoType>(ChunkInfoType value);
 
 template<>
@@ -1150,9 +1141,6 @@ const char* EnumUtil::ToChars<FileExpandResult>(FileExpandResult value);
 
 template<>
 const char* EnumUtil::ToChars<FileGlobOptions>(FileGlobOptions value);
-
-template<>
-const char* EnumUtil::ToChars<FileIOMode>(FileIOMode value);
 
 template<>
 const char* EnumUtil::ToChars<FileLockType>(FileLockType value);
@@ -1537,9 +1525,6 @@ const char* EnumUtil::ToChars<QueryResultMemoryType>(QueryResultMemoryType value
 
 template<>
 const char* EnumUtil::ToChars<QueryResultState>(QueryResultState value);
-
-template<>
-const char* EnumUtil::ToChars<RecoveryMode>(RecoveryMode value);
 
 template<>
 const char* EnumUtil::ToChars<RecursiveCTEPipelineMetricType>(RecursiveCTEPipelineMetricType value);
@@ -2056,9 +2041,6 @@ template<>
 CheckpointAbort EnumUtil::FromString<CheckpointAbort>(std::string_view value);
 
 template<>
-CheckpointOnDetach EnumUtil::FromString<CheckpointOnDetach>(std::string_view value);
-
-template<>
 ChunkInfoType EnumUtil::FromString<ChunkInfoType>(std::string_view value);
 
 template<>
@@ -2264,9 +2246,6 @@ FileExpandResult EnumUtil::FromString<FileExpandResult>(std::string_view value);
 
 template<>
 FileGlobOptions EnumUtil::FromString<FileGlobOptions>(std::string_view value);
-
-template<>
-FileIOMode EnumUtil::FromString<FileIOMode>(std::string_view value);
 
 template<>
 FileLockType EnumUtil::FromString<FileLockType>(std::string_view value);
@@ -2651,9 +2630,6 @@ QueryResultMemoryType EnumUtil::FromString<QueryResultMemoryType>(std::string_vi
 
 template<>
 QueryResultState EnumUtil::FromString<QueryResultState>(std::string_view value);
-
-template<>
-RecoveryMode EnumUtil::FromString<RecoveryMode>(std::string_view value);
 
 template<>
 RecursiveCTEPipelineMetricType EnumUtil::FromString<RecursiveCTEPipelineMetricType>(std::string_view value);

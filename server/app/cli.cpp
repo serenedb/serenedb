@@ -20,20 +20,16 @@
 
 #include <absl/base/internal/endian.h>
 
-#include <iresearch/common/file_system.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/attach_info.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <string>
 
 #include "app/command.h"
-#include "catalog/boot.h"
 #include "docs/docs_shell_backend.h"
 #include "iresearch/shell/duckdb_shell.hpp"
 #include "jobs/scheduler.h"
@@ -56,12 +52,10 @@ struct ShellServices {
 };
 
 std::optional<ShellServices> gShellServices;
-duckdb::Identifier gShellFile;
 duckdb_shell::ShellSubcommand gShellSubcommand =
   duckdb_shell::ShellSubcommand::SHELL;
 
-duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine(
-  const std::string& path, bool read_only) {
+duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine() {
   auto& engine = irs::DuckDBEngine::Instance();
   const bool client = gShellSubcommand == duckdb_shell::ShellSubcommand::PSQL;
   if (!gShellServices) {
@@ -70,39 +64,10 @@ duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine(
     gShellServices.emplace(client);
   }
   auto& db = engine.instance();
-  auto& manager = duckdb::DatabaseManager::Get(db);
-  if (const auto opened = std::exchange(gShellFile, {}); !opened.empty()) {
-    const auto conn = engine.CreateConnection();
-    auto& context = *conn->context;
-    context.RunFunctionInTransaction([&] {
-      manager.DetachDatabase(context, opened,
-                             duckdb::OnEntryNotFound::RETURN_NULL, true);
-    });
+  if (!client) {
+    duckdb::DatabaseManager::Get(db).SetDefaultDatabase(
+      duckdb::Identifier{irs::StaticStrings::kDefaultDatabase});
   }
-  if (path.empty() || path == IN_MEMORY_PATH) {
-    if (!client) {
-      manager.SetDefaultDatabase(
-        duckdb::Identifier{irs::StaticStrings::kDefaultDatabase});
-    }
-    return db.shared_from_this();
-  }
-  duckdb::AttachInfo info;
-  info.path = path;
-  info.name = duckdb::AttachedDatabase::ExtractDatabaseName(db, path);
-  if (info.name == irs::StaticStrings::kDefaultDatabase) {
-    info.name =
-      duckdb::Identifier{absl::StrCat(info.name.GetIdentifierName(), "_db")};
-  }
-  const auto conn = engine.CreateConnection();
-  auto& context = *conn->context;
-  context.RunFunctionInTransaction([&] {
-    catalog::Attach(context, info, "duckdb",
-                    read_only ? duckdb::AccessMode::READ_ONLY
-                              : duckdb::AccessMode::READ_WRITE,
-                    duckdb::AttachVisibility::SHOWN, duckdb::optional_idx{});
-  });
-  manager.SetDefaultDatabase(info.name);
-  gShellFile = info.name;
   return db.shared_from_this();
 }
 

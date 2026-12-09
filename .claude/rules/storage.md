@@ -25,14 +25,4 @@ A new storage version only for a change older releases would misread instead of 
 Test a format change the way a release meets old data: a fault point makes the writer produce the old shape, the test restarts and reads it back.
 
 - Search index files: the footer never changes; an object's fields are numbered from 0 through named constants, and every field written is read.
-- Database files: checkpoint and log entries take their field ids from `iresearch/storage/serialization/*.json`; the log header never gains a field (a framing change bumps `WAL_VERSION_NUMBER`); replay refuses an entry it can't read instead of dropping it, and drops only a torn tail.
-
-## DuckDB database files
-
-A file with a DuckDB storage version (a plain `ATTACH`, `serenedb shell`) stays readable by that DuckDB release, and SereneDB reads what that release writes:
-
-- A SereneDB field of an upstream class takes 16384 plus the id upstream's numbering would give it; state DuckDB drops too is skipped in a DuckDB file (`"version": "sdb_v1"`), anything else is refused there.
-- A SereneDB value of a stored upstream enum starts at 200 and is listed in `IsSereneDBEnumValue`. Compression types are the exception: the columnstore's codec names are one block from 100, and a DuckDB table refuses them when it is bound, so they never reach a DuckDB file.
-- A new layout or compression is chosen only when the version written is SereneDB's; objects there get no owners or privileges.
-
-`scripts/ci/test.py --suite duckdb --duckdb-suite interop` checks both directions against the official DuckDB image; the steps for such a change are in [tests/duckdb/README.md](../../tests/duckdb/README.md).
+- Database files: checkpoint and log entries take their field ids from `iresearch/storage/serialization/*.json`; replay refuses an entry it can't read instead of dropping it, and drops only a torn tail.

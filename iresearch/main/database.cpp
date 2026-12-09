@@ -20,7 +20,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection_manager.hpp"
 #include "iresearch/main/database_file_opener.hpp"
-#include "iresearch/main/database_file_path_manager.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resource_type_registry.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
@@ -236,7 +235,7 @@ shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientCont
 		return attached_database;
 	}
 
-	// An empty db_type defaults to a duckdb database file.
+	// An empty db_type is an in-memory DuckDB database.
 	attached_database = make_shared_ptr<AttachedDatabase>(*this, catalog, info.name, info.path, options);
 	return attached_database;
 }
@@ -249,7 +248,6 @@ void DatabaseInstance::CreateMainDatabase() {
 	Connection con(*this);
 	con.BeginTransaction();
 	AttachOptions options(config.options);
-	options.options = config.options.main_database_options;
 	options.is_main_database = true;
 	db_manager->AttachDatabase(*con.context, info, options);
 	con.Commit();
@@ -889,7 +887,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		                                                 config.options.external_file_cache_min_memory);
 	}
 	config.db_cache_entry = std::move(new_config.db_cache_entry);
-	config.path_manager = std::move(new_config.path_manager);
 	config.create_internal_catalog = new_config.create_internal_catalog;
 	config.create_client_context = new_config.create_client_context;
 	config.create_secret_storage = new_config.create_secret_storage;
@@ -962,13 +959,12 @@ shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
 	}
 
 	if (read_only) {
-		// return mbedtls if database is read only
-		// and OpenSSL not set
+		// return mbedtls if only reading and OpenSSL is not set
 		return GetMbedTLSUtil(force_mbedtls);
 	}
 
 	throw InvalidConfigurationException("SereneDB currently has a read-only crypto module loaded. To write an "
-	                                    "encrypted database or parquet file that is NOT securely encrypted, one can "
+	                                    "encrypted parquet file that is NOT securely encrypted, one can "
 	                                    "use SET force_mbedtls_unsafe = 'true'.");
 }
 

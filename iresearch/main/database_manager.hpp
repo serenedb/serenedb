@@ -13,7 +13,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/main/database_file_path_manager.hpp"
 #include "iresearch/common/checked_integer.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 
@@ -100,12 +99,7 @@ public:
 	//! remaining database, if any.
 	void SetDefaultDatabase(const Identifier &name);
 
-	//! Inserts a path to name mapping to the database paths map
-	InsertDatabasePathResult InsertDatabasePath(const AttachInfo &info, AttachOptions &options);
-
-	//! Returns the database type. This might require checking the header of the file, in which case the file handle is
-	//! necessary. We can only grab the file handle, if it is not yet held, even for uncommitted changes. Thus, we have
-	//! to lock for this operation.
+	//! Returns the database type, which might require checking the header of the file.
 	void GetDatabaseType(ClientContext &context, AttachInfo &info, const DBConfig &config, AttachOptions &options);
 	//! Scans the catalog set and adds each committed database entry, and each database entry of the current
 	//! transaction, to a vector holding AttachedDatabase references
@@ -161,7 +155,6 @@ private:
 	//! that owns the name, which is a different one if IF NOT EXISTS lost a race for it
 	shared_ptr<AttachedDatabase> FinalizeAttach(ClientContext &context, AttachInfo &info,
 	                                            shared_ptr<AttachedDatabase> database, const Identifier &name);
-	shared_ptr<AttachedDatabase> ReattachDatabase(ClientContext &context, AttachInfo &info, AttachOptions &options);
 
 private:
 	DatabaseInstance &db;
@@ -188,8 +181,6 @@ private:
 	//! External-resource teardowns queued from contexts that cannot run SQL (see AddPendingTeardown);
 	//! drained best-effort once no transaction locks are held.
 	vector<unique_ptr<ResourceDeleter>> pending_teardowns;
-	//! Manager for ensuring we never open the same database file twice in the same program
-	shared_ptr<DatabaseFilePathManager> path_manager;
 
 private:
 	//! Rename an existing database

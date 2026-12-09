@@ -36,8 +36,10 @@ A test of thousands of similar cases isn't committed: `test.py` writes it before
 every run. Each `generators/<path>.py` prints the test that `test.py` saves as
 `<path>.gen.test`, so `generators/sdb/pg/index/phrase_deferred_matrix.py`
 produces `sdb/pg/index/phrase_deferred_matrix.gen.test`, and a generator under
-`generators/recovery/` writes a recovery test. `.gitignore` ignores every
-`*.gen.test`; edit the generator, not its output.
+`generators/recovery/` writes a recovery test. A generator named with a
+service suffix, such as `catalog_pushdown_server_pgscan.py`, writes a
+`.gen.test_slow` that runs with that service. `.gitignore` ignores every
+`*.gen.test` and `*.gen.test_slow`; edit the generator, not its output.
 
 A generator builds its test with `sqllogic_gen.Test`, which writes the header,
 the setup statements and the checks:

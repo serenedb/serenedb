@@ -227,13 +227,6 @@
         "context": "user"
     },
     {
-        "name": "checkpoint_on_detach",
-        "description": "Override checkpoint behavior when detaching a database. ENABLED requests a checkpoint, but the checkpoint does not occur if another connection still references the database. DISABLED never checkpoints, DEFAULT defers to the global checkpoint_on_shutdown setting.",
-        "type": "ENUM<CheckpointOnDetach>",
-        "default_scope": "local",
-        "default_value": "DEFAULT"
-    },
-    {
         "name": "checkpoint_threshold",
         "description": "The WAL size threshold at which to automatically trigger a checkpoint, e.g. 1GB.",
         "type": "VARCHAR",
@@ -290,14 +283,6 @@
             "set",
             "reset"
         ]
-    },
-    {
-        "name": "debug_abort_on_wal_failure",
-        "description": "Whether or not to abort if a serialization exception is thrown during WAL playback.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "internal_setting": "abort_on_wal_failure",
-        "is_debug": true
     },
     {
         "name": "debug_asof_iejoin",
@@ -594,7 +579,7 @@
     },
     {
         "name": "default_block_size",
-        "description": "The default block size for new duckdb database files. New means that the file is being created and does not yet exist.",
+        "description": "The block size of new tables in databases created without BLOCK_SIZE.",
         "type": "UBIGINT",
         "scope": "global",
         "default_value": "262144",
@@ -1618,16 +1603,6 @@
         "superuser_read": true
     },
     {
-        "name": "temp_file_encryption",
-        "description": "Encrypt all temporary files, if the database is encrypted.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "threads",
         "description": "The number of total background threads used by the system; a session or transaction value caps the threads its queries use.",
         "type": "BIGINT",
@@ -1679,13 +1654,6 @@
         "type": "BIGINT",
         "scope": "global",
         "default_value": "30000"
-    },
-    {
-        "name": "wal_autocheckpoint_entries",
-        "description": "Trigger automatic checkpoint when WAL entry count reaches or exceeds N (0 = disabled).",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": "0"
     },
     {
         "name": "warnings_as_errors",

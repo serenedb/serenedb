@@ -251,7 +251,7 @@ statement ok
 DETACH IF EXISTS db171;
 
 statement ok
-ATTACH OR REPLACE '${__TEST_DIR__}/db171.db' AS db171;
+ATTACH OR REPLACE ':memory:' AS db171;
 
 statement ok
 USE db171;
@@ -492,24 +492,6 @@ PRAGMA disabled_compression_methods = 'fsst,rle';
 
 query
 PRAGMA force_checkpoint;
-----
-Success
-
-# DOCS_TEST: example_059
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA enable_checkpoint_on_shutdown;
-----
-Success
-
-# DOCS_TEST: example_060
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA disable_checkpoint_on_shutdown;
 ----
 Success
 

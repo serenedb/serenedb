@@ -21,16 +21,11 @@
 // Execution-verifies the duckdb custom-index contract the inverted-index
 // BoundIndex relies on (plan doc "B3 verdict"): a non-unique custom index
 // receives every insert exactly once AT COMMIT with final row ids, deletes
-// arrive with re-fetched values, UPDATE decomposes into delete+insert,
-// rolled-back transactions never reach the index, and after reopening the
-// database the index instance is recreated through create_instance with the
-// WAL/checkpoint state.
+// arrive with re-fetched values, UPDATE decomposes into delete+insert, and
+// rolled-back transactions never reach the index.
 
-#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
-#include <algorithm>
-#include <filesystem>
 #include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/duckdb.hpp>
@@ -63,7 +58,6 @@ struct ProbeEvent {
 struct ProbeLog {
   std::mutex mutex;
   std::vector<ProbeEvent> events;
-  int create_instance_calls = 0;
   int build_finalize_calls = 0;
 
   void Record(ProbeEvent::Kind kind, duckdb::DataChunk& chunk,
@@ -203,7 +197,6 @@ void RegisterProbeIndexType(duckdb::DatabaseInstance& db) {
   };
   type.create_instance = [](duckdb::CreateIndexInput& input)
     -> duckdb::unique_ptr<duckdb::BoundIndex> {
-    Log().create_instance_calls++;
     return duckdb::make_uniq<ProbeIndex>(input.name, input.table_io_manager,
                                          input.column_ids,
                                          input.unbound_expressions, input.db);
@@ -214,37 +207,20 @@ void RegisterProbeIndexType(duckdb::DatabaseInstance& db) {
 class IndexLifecycleTest : public ::testing::Test {
  protected:
   void SetUp() final {
-    _dir = std::filesystem::temp_directory_path() /
-           absl::StrCat("sdb_index_lifecycle_", ::getpid());
-    std::filesystem::remove_all(_dir);
-    std::filesystem::create_directories(_dir);
     Log().events.clear();
-    Log().create_instance_calls = 0;
-    Open();
+    _db = std::make_unique<duckdb::DuckDB>(nullptr);
+    RegisterProbeIndexType(*_db->instance);
+    _conn = std::make_unique<duckdb::Connection>(*_db);
   }
   void TearDown() final {
     _conn.reset();
     _db.reset();
-    std::filesystem::remove_all(_dir);
-  }
-  void Open(bool checkpoint_on_shutdown = true) {
-    _conn.reset();
-    _db.reset();
-    duckdb::DBConfig config;
-    config.options.checkpoint_on_shutdown = checkpoint_on_shutdown;
-    _db =
-      std::make_unique<duckdb::DuckDB>((_dir / "probe.db").string(), &config);
-    RegisterProbeIndexType(*_db->instance);
-    _conn = std::make_unique<duckdb::Connection>(*_db);
-    auto res = _conn->Query("USE probe.main");
-    ASSERT_FALSE(res->HasError()) << res->GetError();
   }
   void Exec(const std::string& sql) {
     auto res = _conn->Query(sql);
     ASSERT_FALSE(res->HasError()) << sql << ": " << res->GetError();
   }
 
-  std::filesystem::path _dir;
   std::unique_ptr<duckdb::DuckDB> _db;
   std::unique_ptr<duckdb::Connection> _conn;
 };
@@ -319,77 +295,6 @@ TEST_F(IndexLifecycleTest, UpdateIsDeleteThenInsert) {
   }
   ASSERT_TRUE(saw_delete);
   ASSERT_TRUE(saw_append);
-}
-
-TEST_F(IndexLifecycleTest, ReopenRecreatesViaCreateInstanceAndReplays) {
-  Exec("CREATE TABLE t(v INTEGER)");
-  Exec("CREATE INDEX probe_idx ON t USING sdb_probe(v)");
-  Exec("INSERT INTO t VALUES (10), (20)");
-
-  Open();
-  ASSERT_EQ(Log().create_instance_calls, 0);
-  Log().events.clear();
-
-  // First DML after reopen forces the unbound index to bind and replay.
-  Exec("INSERT INTO t VALUES (30)");
-
-  ASSERT_GE(Log().create_instance_calls, 1);
-  std::vector<int32_t> vals;
-  for (const auto& ev : Log().events) {
-    if (ev.kind == ProbeEvent::Append) {
-      vals.insert(vals.end(), ev.values.begin(), ev.values.end());
-    }
-  }
-  ASSERT_EQ(vals, (std::vector<int32_t>{30}));
-}
-
-// P1a: a database closed WITHOUT a checkpoint replays the whole WAL --
-// including the CREATE INDEX itself -- and delivers every append to the
-// recreated index at first bind.
-TEST_F(IndexLifecycleTest, DirtyCloseReplaysWalAppendsIntoIndex) {
-  Open(/*checkpoint_on_shutdown=*/false);
-  Exec("CREATE TABLE t(v INTEGER)");
-  Exec("CREATE INDEX probe_idx ON t USING sdb_probe(v)");
-  Exec("INSERT INTO t VALUES (10), (20)");
-
-  Open();  // reopen; WAL of the dirty close replays
-  Log().events.clear();
-  Exec("INSERT INTO t VALUES (30)");  // first DML binds + applies buffers
-
-  std::vector<int32_t> vals;
-  for (const auto& ev : Log().events) {
-    if (ev.kind == ProbeEvent::Append) {
-      vals.insert(vals.end(), ev.values.begin(), ev.values.end());
-    }
-  }
-  std::sort(vals.begin(), vals.end());
-  ASSERT_EQ(vals, (std::vector<int32_t>{10, 20, 30}));
-}
-
-// P1b: delta exactness -- rows covered by a checkpoint are NOT redelivered;
-// only post-checkpoint appends and deletes replay after a dirty close.
-TEST_F(IndexLifecycleTest, DirtyCloseReplaysOnlyPostCheckpointDelta) {
-  Open(/*checkpoint_on_shutdown=*/false);
-  Exec("CREATE TABLE t(v INTEGER)");
-  Exec("CREATE INDEX probe_idx ON t USING sdb_probe(v)");
-  Exec("INSERT INTO t VALUES (10), (20)");
-  Exec("CHECKPOINT");
-  Exec("INSERT INTO t VALUES (30)");
-  Exec("DELETE FROM t WHERE v = 10");
-
-  Open();
-  Log().events.clear();
-  Exec("INSERT INTO t VALUES (40)");
-
-  std::vector<int32_t> appended;
-  std::vector<int32_t> deleted;
-  for (const auto& ev : Log().events) {
-    auto& out = ev.kind == ProbeEvent::Append ? appended : deleted;
-    out.insert(out.end(), ev.values.begin(), ev.values.end());
-  }
-  std::sort(appended.begin(), appended.end());
-  ASSERT_EQ(appended, (std::vector<int32_t>{30, 40}));
-  ASSERT_EQ(deleted, (std::vector<int32_t>{10}));
 }
 
 }  // namespace

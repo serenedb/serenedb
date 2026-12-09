@@ -29,7 +29,7 @@ class Server:
         init_file.write_text("\n".join(statements) + "\n")
         self.port = port
         self.process = subprocess.Popen(
-            [*shell, "--batch", str(tmp_path / f"{name}.db"), "-init", str(init_file)],
+            [*shell, "--batch", ":memory:", "-init", str(init_file)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

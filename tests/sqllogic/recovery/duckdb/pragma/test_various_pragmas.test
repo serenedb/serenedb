@@ -4,12 +4,6 @@ control comparemode duckdb
 # description: Test various PRAGMA functions
 
 statement ok
-PRAGMA enable_checkpoint_on_shutdown
-
-statement ok
-PRAGMA disable_checkpoint_on_shutdown
-
-statement ok
 PRAGMA verify_parallelism
 
 statement ok

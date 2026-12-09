@@ -35,14 +35,6 @@ def test_no_headers(shell):
     )
     result = test.run()
     result.check_not_exist("wilbur")
-def test_storage_version_latest(shell):
-    test = (
-        ShellTest(shell)
-        .statement("SELECT 42")
-        .add_argument("-storage_version", "latest")
-    )
-    result = test.run()
-    result.check_stdout("42")
 
 def test_command(shell):
     test = (
@@ -85,14 +77,12 @@ def test_echo(shell):
     result = test.run()
     result.check_stdout("SELECT 42")
 
-def test_storage_version_error(shell):
-    test = (
-        ShellTest(shell)
-        .statement("SELECT 42")
-        .add_argument("-storage-version", "XXX")
-    )
-    result = test.run()
-    result.check_stderr("XXX")
+def test_file_argument_is_refused(shell, tmp_path):
+    db = tmp_path / "some.db"
+    result = ShellTest(shell).add_argument(str(db), "SELECT 42").run()
+    assert result.status_code == 1
+    result.check_stderr(f'cannot open "{db}": the shell works in memory and opens no database files')
+    assert not db.exists()
 
 # `-serve`/`-connect` only expand their command template - quack resolves the secret, its token and the
 # endpoint on its own. The probes print the expanded command instead of running it.
@@ -155,20 +145,14 @@ def test_connection_target_must_be_well_formed(shell, flag, argument):
     result = ShellTest(shell).add_argument(flag, argument, "-no-stdin").run()
     result.check_stderr("expected TYPE[:SECRET]")
 
-def test_connect_rejects_a_database_argument(shell, tmp_path):
-    db = tmp_path / "some.db"
-    test = ShellTest(shell).add_argument(str(db), "-connect", "-no-stdin")
+def test_connect_rejects_a_database_argument(shell):
+    test = ShellTest(shell).add_argument(":memory:", "-connect", "-no-stdin")
     result = test.run()
-    result.check_stderr("cannot open a database")
-    result.check_stderr("-connect")
-    # the database is rejected before it is opened, so it is never created
-    assert not db.exists()
+    result.check_stderr("cannot open a database (:memory:) together with -connect")
 
-def test_serve_accepts_a_database_argument(shell, tmp_path):
-    # -serve serves the database it is given, so a file is expected there
-    db = tmp_path / "served.db"
+def test_serve_accepts_a_database_argument(shell):
     test = ShellTest(shell).add_argument(
-        str(db), "-cmd", SERVE_PROBE, "-serve", "-no-stdin"
+        ":memory:", "-cmd", SERVE_PROBE, "-serve", "-no-stdin"
     )
     result = test.run()
     result.check_stdout("serve -> quack_serve(create_secret_if_not_exists=true)")

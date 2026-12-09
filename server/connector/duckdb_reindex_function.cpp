@@ -834,8 +834,6 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
     case PkSpec::FileOffset:
     case PkSpec::FileIndexPlusOffset:
       break;
-    case PkSpec::DuckDBRowId:
-    case PkSpec::FileIndexPlusDuckDBRowId:
     case PkSpec::ExternalPostgresCtid:
     case PkSpec::ExternalColumnKey:
       return std::nullopt;

@@ -224,10 +224,6 @@ bool DuckTransaction::ShouldWriteToWAL(AttachedDatabase &db) {
 	if (db.IsSystem()) {
 		return false;
 	}
-	if (db.GetRecoveryMode() == RecoveryMode::NO_WAL_WRITES) {
-		// WAL writes are explicitly disabled
-		return false;
-	}
 	auto &storage_manager = db.GetStorageManager();
 	if (!storage_manager.HasWAL()) {
 		return false;
@@ -263,13 +259,6 @@ ErrorData DuckTransaction::AppendLocalStorage(ClientContext &context, AttachedDa
                                               unique_ptr<StorageCommitState> &commit_state) noexcept {
 	ErrorData error_data;
 	try {
-		if (ShouldWriteToWAL(db)) {
-			auto &storage_manager = db.GetStorageManager();
-			auto wal = storage_manager.GetWAL();
-			if (wal) {
-				commit_state = storage_manager.GenStorageCommitState(*wal);
-			}
-		}
 		auto &profiler = *context.client_data->profiler;
 		auto commit_timer = profiler.StartTimer<MetricStorageCommitLocalStorageLatency>();
 		storage->Commit(commit_state.get());

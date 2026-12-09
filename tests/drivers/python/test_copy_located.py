@@ -285,6 +285,12 @@ def _binary_row(i: int) -> bytes:
     pytest.param(
         [_binary_row(i) for i in range(9)] + [_binary_row(9)[:-3]],
         "unexpected EOF in COPY data", 10, id="truncated"),
+    pytest.param(
+        [_binary_row(i) for i in range(8)] + [b"\xff\xfe", _binary_row(9)],
+        "row field count is -2, expected 2", 9, id="negative_count"),
+    pytest.param(
+        [_binary_row(i) for i in range(10)] + [b"\xff\xff\x00"],
+        "received copy data after EOF marker", 11, id="after_marker"),
 ])
 def test_binary_framing_errors_name_the_line(
         conn: psycopg.Connection, table: str, shared_path: Path,

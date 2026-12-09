@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -28,8 +29,8 @@ SELECT id FROM read_avro('${__TEST_DIR__}/stream_parallel.avro.gz') ORDER BY id 
 
 statement ok
 COPY (
-	SELECT header_data || '\x02'::BLOB || avro_long(octet_length(record_data)) || record_data || '\x5D\x4E\x1A\xC0\xFF\xEE\x7A\x1B\x2C\x3D\x4E\x5F\x60\x71\x82\x93'::BLOB
-	FROM (SELECT content AS header_data, '\x00'::BLOB || avro_long(1048552) || encode(repeat('a', 1048552)) AS record_data FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/header_only.avro'))
+	SELECT header_data || from_hex('02')::BLOB || avro_long(octet_length(record_data)) || record_data || from_hex('5D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB
+	FROM (SELECT content AS header_data, from_hex('00')::BLOB || avro_long(1048552) || encode(repeat('a', 1048552)) AS record_data FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/header_only.avro'))
 ) TO '${__TEST_DIR__}/stream_one_read.avro.gz' (FORMAT BLOB)
 
 query

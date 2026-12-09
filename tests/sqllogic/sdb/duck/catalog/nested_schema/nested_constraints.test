@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test constraints (PRIMARY KEY / UNIQUE / FOREIGN KEY) on tables in nested schemas
 

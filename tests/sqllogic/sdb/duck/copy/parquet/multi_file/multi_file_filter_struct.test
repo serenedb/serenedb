@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -95,8 +96,8 @@ SELECT struct_val.f, struct_val.i
 FROM integer_file_first
 WHERE struct_val.i='042'::INTEGER
 ----
-f1	42
 NULL	42
+f1	42
 
 query
 SELECT struct_val.i
@@ -133,7 +134,7 @@ SELECT struct_val.f, struct_val.i
 FROM integer_file_first
 WHERE struct_val.i IS NULL
 ----
-f1	NULL
 NULL	NULL
+f1	NULL
 
 endloop

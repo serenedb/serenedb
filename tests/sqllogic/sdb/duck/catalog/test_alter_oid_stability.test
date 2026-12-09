@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A catalog entry keeps its oid across ALTER/RENAME (same logical object), but a DROP + re-CREATE
 

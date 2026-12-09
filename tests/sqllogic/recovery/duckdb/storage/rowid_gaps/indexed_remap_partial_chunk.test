@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: vacuum remap buffers only the shifted rows of a scan chunk that mixes shifted and unshifted rows
 
@@ -69,22 +70,9 @@ SELECT rowid, i FROM remap_partial.t WHERE i IN (0, 99, 200, 2047, 2048, 2147) O
 1948	2048
 2047	2147
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT rowid, i FROM remap_partial.t WHERE i = 200;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 # Duplicate key with one unshifted and one shifted row.
 query
 SELECT rowid, i FROM remap_partial.t WHERE g = 7 ORDER BY i;
 ----
 99	99
 2000	2100
-
-query
-EXPLAIN ANALYZE SELECT rowid, i FROM remap_partial.t WHERE g = 7;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*

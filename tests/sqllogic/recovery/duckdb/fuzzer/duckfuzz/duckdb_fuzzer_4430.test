@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Regression test for DETACH while the current transaction has outstanding work on the database
 

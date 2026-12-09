@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test the SWTICH case as an alternative for CASE WHEN/THEN
 

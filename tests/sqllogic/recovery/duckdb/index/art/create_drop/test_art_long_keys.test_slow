@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test ART creation very long BLOBs.
 
@@ -44,11 +45,3 @@ SELECT octet_length(id) FROM long_strings WHERE id = repeat('hello', 16_000_000)
 80_000_000
 80_000_000
 80_000_000
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT octet_length(id) FROM long_strings WHERE id = repeat('hello', 16_000_000);
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*

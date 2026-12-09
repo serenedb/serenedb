@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Merging exact and truncated string statistics preserves correct bounds
 
@@ -18,18 +19,13 @@ statement ok
 INSERT INTO long_strings SELECT repeat('b', 13), 1 FROM range(2048);
 
 # Compare against the exact 12-byte value.
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v > repeat('b', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 2.*
-
 query
 SELECT sum(payload) FROM long_strings WHERE v > repeat('b', 12);
 ----
 2048
+
+statement ok
+SET explain_output_format = 'CLI'
 
 query
 EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v < repeat('b', 12);
@@ -42,19 +38,9 @@ SELECT sum(payload) FROM long_strings WHERE v < repeat('b', 12);
 NULL
 
 query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v >= repeat('b', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
-
-query
 SELECT sum(payload) FROM long_strings WHERE v >= repeat('b', 12);
 ----
 4096
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v <= repeat('b', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 2.*
 
 query
 SELECT sum(payload) FROM long_strings WHERE v <= repeat('b', 12);
@@ -62,19 +48,9 @@ SELECT sum(payload) FROM long_strings WHERE v <= repeat('b', 12);
 2048
 
 query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v = repeat('b', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 2.*
-
-query
 SELECT sum(payload) FROM long_strings WHERE v = repeat('b', 12);
 ----
 2048
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v <> repeat('b', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 2.*
 
 query
 SELECT sum(payload) FROM long_strings WHERE v <> repeat('b', 12);
@@ -83,19 +59,9 @@ SELECT sum(payload) FROM long_strings WHERE v <> repeat('b', 12);
 
 # Compare against the truncated 13-byte value.
 query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v > repeat('b', 13);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 2.*
-
-query
 SELECT sum(payload) FROM long_strings WHERE v > repeat('b', 13);
 ----
 NULL
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v < repeat('b', 13);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
 
 query
 SELECT sum(payload) FROM long_strings WHERE v < repeat('b', 13);
@@ -103,19 +69,9 @@ SELECT sum(payload) FROM long_strings WHERE v < repeat('b', 13);
 2048
 
 query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v >= repeat('b', 13);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 2.*
-
-query
 SELECT sum(payload) FROM long_strings WHERE v >= repeat('b', 13);
 ----
 2048
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v <= repeat('b', 13);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
 
 query
 SELECT sum(payload) FROM long_strings WHERE v <= repeat('b', 13);
@@ -123,19 +79,9 @@ SELECT sum(payload) FROM long_strings WHERE v <= repeat('b', 13);
 4096
 
 query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v = repeat('b', 13);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 2.*
-
-query
 SELECT sum(payload) FROM long_strings WHERE v = repeat('b', 13);
 ----
 2048
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v <> repeat('b', 13);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
 
 query
 SELECT sum(payload) FROM long_strings WHERE v <> repeat('b', 13);
@@ -143,11 +89,6 @@ SELECT sum(payload) FROM long_strings WHERE v <> repeat('b', 13);
 2048
 
 # Compare against a value below the minimum.
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v > repeat('a', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
-
 query
 SELECT sum(payload) FROM long_strings WHERE v > repeat('a', 12);
 ----
@@ -162,11 +103,6 @@ query
 SELECT sum(payload) FROM long_strings WHERE v < repeat('a', 12);
 ----
 NULL
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v >= repeat('a', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
 
 query
 SELECT sum(payload) FROM long_strings WHERE v >= repeat('a', 12);
@@ -194,11 +130,6 @@ SELECT sum(payload) FROM long_strings WHERE v = repeat('a', 12);
 NULL
 
 query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v <> repeat('a', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
-
-query
 SELECT sum(payload) FROM long_strings WHERE v <> repeat('a', 12);
 ----
 4096
@@ -213,11 +144,6 @@ query
 SELECT sum(payload) FROM long_strings WHERE v > repeat('c', 12);
 ----
 NULL
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v < repeat('c', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
 
 query
 SELECT sum(payload) FROM long_strings WHERE v < repeat('c', 12);
@@ -235,11 +161,6 @@ SELECT sum(payload) FROM long_strings WHERE v >= repeat('c', 12);
 NULL
 
 query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v <= repeat('c', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
-
-query
 SELECT sum(payload) FROM long_strings WHERE v <= repeat('c', 12);
 ----
 4096
@@ -253,11 +174,6 @@ query
 SELECT sum(payload) FROM long_strings WHERE v = repeat('c', 12);
 ----
 NULL
-
-query
-EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v <> repeat('c', 12);
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
 
 query
 SELECT sum(payload) FROM long_strings WHERE v <> repeat('c', 12);

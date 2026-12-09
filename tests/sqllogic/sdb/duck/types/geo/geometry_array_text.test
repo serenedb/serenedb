@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A PostgreSQL array of geometries separates them by colons, as PostGIS does; a DuckDB list by commas
 

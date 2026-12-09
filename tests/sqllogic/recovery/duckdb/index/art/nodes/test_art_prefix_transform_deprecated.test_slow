@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test transforming a prefix to v1.0.0 storage with CHECKPOINT after INSERT
 

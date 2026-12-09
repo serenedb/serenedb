@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Modify multiple databases in one transaction
 

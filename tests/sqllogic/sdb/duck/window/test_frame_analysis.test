@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -474,10 +475,10 @@ select count(a) over ia, count(*) over ia, count(case when p = 0 then a end) ove
 from t
 window ia as (rows between current row and current row)
 ----
-1	1	1
-1	1	1
 1	1	0
 1	1	0
+1	1	1
+1	1	1
 
 query
 explain
@@ -492,10 +493,10 @@ select count(a) over ib, count(*) over ib, count(case when p = 0 then a end) ove
 from t
 window ib as (rows between 0 preceding and 0 following)
 ----
-1	1	1
-1	1	1
 1	1	0
 1	1	0
+1	1	1
+1	1	1
 
 query
 explain
@@ -510,10 +511,10 @@ select count(a) over ia, count(*) over ia, count(case when p = 0 then a end) ove
 from t
 window ia as (rows between current row and current row)
 ----
-1	1	1
-1	1	1
 1	1	0
 1	1	0
+1	1	1
+1	1	1
 
 query
 explain
@@ -528,10 +529,10 @@ select count(a) over iia, count(*) over iia, count(case when p = 0 then a end) o
 from t
 window iia as (range between current row and current row exclude ties)
 ----
-1	1	1
-1	1	1
 1	1	0
 1	1	0
+1	1	1
+1	1	1
 
 query
 explain
@@ -546,7 +547,7 @@ select count(a) over iib, count(*) over iib, count(case when p = 0 then a end) o
 from t
 window iib as (groups between current row and current row exclude ties)
 ----
-1	1	1
-1	1	1
 1	1	0
 1	1	0
+1	1	1
+1	1	1

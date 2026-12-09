@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # enable query verification
 # Basic functionality tests
@@ -171,11 +172,11 @@ FROM (
 )
 LIMIT 5;
 ----
+NULL
 {"(a,1)"}
 {"(a,2)"}
 {"(a,3)"}
 {"(a,4)"}
-NULL
 
 statement ok
 pragma debug_verify_vector='none'
@@ -265,11 +266,11 @@ FROM VALUES
     ({"many": '1', "fields": '2', "here": '3', "total": '4', "five": '5'})
 AS tab(col);
 ----
-{"(a,1)","(b,)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
-{"(a,1)","(b,2)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
 {"(a,1)","(b,2)","(c,3)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
-{"(a,)","(b,)","(c,)","(x,single)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,1)","(b,2)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,1)","(b,)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
 {"(a,)","(b,)","(c,)","(x,)","(many,1)","(fields,2)","(here,3)","(total,4)","(five,5)"}
+{"(a,)","(b,)","(c,)","(x,single)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
 
 # Type compatibility tests
 

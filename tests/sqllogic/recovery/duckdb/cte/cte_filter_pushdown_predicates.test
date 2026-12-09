@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Copy repeatable conjuncts into materialized CTE producers
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -7,16 +8,16 @@ control substitution on
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_decimal_bytes.avro'))
 ----
-id	INTEGER
-b4_0	DECIMAL(4,0)
-b4_2	DECIMAL(4,2)
-b9_4	DECIMAL(9,4)
-b9_9	DECIMAL(9,9)
 b18_0	DECIMAL(18,0)
 b18_6	DECIMAL(18,6)
 b38_0	DECIMAL(38,0)
 b38_10	DECIMAL(38,10)
 b38_38	DECIMAL(38,38)
+b4_0	DECIMAL(4,0)
+b4_2	DECIMAL(4,2)
+b9_4	DECIMAL(9,4)
+b9_9	DECIMAL(9,9)
+id	INTEGER
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_decimal_bytes.avro') ORDER BY id
@@ -39,17 +40,17 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_decim
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_decimal_fixed.avro'))
 ----
-id	INTEGER
+f18_18_8	DECIMAL(18,18)
+f18_3_8	DECIMAL(18,3)
+f38_0_16	DECIMAL(38,0)
+f38_10_20	DECIMAL(38,10)
+f38_38_16	DECIMAL(38,38)
 f4_1_2	DECIMAL(4,1)
 f4_4_2	DECIMAL(4,4)
 f9_0_4	DECIMAL(9,0)
-f9_5_4	DECIMAL(9,5)
-f18_3_8	DECIMAL(18,3)
-f18_18_8	DECIMAL(18,18)
-f38_0_16	DECIMAL(38,0)
-f38_38_16	DECIMAL(38,38)
 f9_2_8	DECIMAL(9,2)
-f38_10_20	DECIMAL(38,10)
+f9_5_4	DECIMAL(9,5)
+id	INTEGER
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_decimal_fixed.avro') ORDER BY id
@@ -72,13 +73,13 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_decim
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width.avro'))
 ----
-id	BIGINT
-b4	DECIMAL(4,0)
 b18	DECIMAL(18,0)
 b38	DECIMAL(38,0)
+b4	DECIMAL(4,0)
+f18	DECIMAL(18,0)
 f4	DECIMAL(4,0)
 f9	DECIMAL(9,0)
-f18	DECIMAL(18,0)
+id	BIGINT
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width.avro') WHERE id = 0

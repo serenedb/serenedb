@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -7,22 +8,22 @@ control substitution on
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/named_types.avro'))
 ----
-id	INTEGER
-p1	STRUCT(x INTEGER, y INTEGER)
-p2	STRUCT(x INTEGER, y INTEGER)
-p3	STRUCT(x INTEGER, y INTEGER)
-other	STRUCT(p STRUCT(x INTEGER, y INTEGER), q STRUCT(word VARCHAR), r STRUCT(word VARCHAR), suit ENUM('SPADES', 'HEARTS'), suit2 ENUM('SPADES', 'HEARTS'))
-p4	STRUCT(x INTEGER, y INTEGER)
-q2	STRUCT(word VARCHAR)
-suit3	ENUM('SPADES', 'HEARTS')
+by_key	MAP(VARCHAR, ENUM('SPADES', 'HEARTS'))
+dotted	STRUCT(v BIGINT)
+dotted2	STRUCT(v BIGINT)
 h1	BLOB
 h2	BLOB
 h3	BLOB
-dotted	STRUCT(v BIGINT)
-dotted2	STRUCT(v BIGINT)
-points	STRUCT(x INTEGER, y INTEGER)[]
+id	INTEGER
 maybe	UNION(u1 STRUCT(x INTEGER, y INTEGER), u2 STRUCT(word VARCHAR))
-by_key	MAP(VARCHAR, ENUM('SPADES', 'HEARTS'))
+other	STRUCT(p STRUCT(x INTEGER, y INTEGER), q STRUCT(word VARCHAR), r STRUCT(word VARCHAR), suit ENUM('SPADES', 'HEARTS'), suit2 ENUM('SPADES', 'HEARTS'))
+p1	STRUCT(x INTEGER, y INTEGER)
+p2	STRUCT(x INTEGER, y INTEGER)
+p3	STRUCT(x INTEGER, y INTEGER)
+p4	STRUCT(x INTEGER, y INTEGER)
+points	STRUCT(x INTEGER, y INTEGER)[]
+q2	STRUCT(word VARCHAR)
+suit3	ENUM('SPADES', 'HEARTS')
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/named_types.avro') ORDER BY id

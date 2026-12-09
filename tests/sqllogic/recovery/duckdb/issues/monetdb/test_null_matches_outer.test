@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: MonetDB Test: null_matches_in_outer.Bug-6398.sql
 

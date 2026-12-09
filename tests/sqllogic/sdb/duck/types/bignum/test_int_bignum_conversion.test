@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -46,9 +47,9 @@ insert into integers values (0), (1), (-1);
 query rowsort
 SELECT * FROM integers;
 ----
+-1
 0
 1
--1
 
 query rowsort
 select * from integers where a >= 0::BIGNUM
@@ -77,12 +78,12 @@ select (-300)::BIGNUM
 query rowsort
 SELECT * FROM integers;
 ----
+-1
+-10
+-300
 0
 1
--1
 300
--300
--10
 
 query rowsort
 select * from integers where a >= 0::BIGNUM
@@ -95,17 +96,17 @@ query rowsort
 select * from integers where a < 0::BIGNUM
 ----
 -1
--300
 -10
+-300
 
 query rowsort
 select * from integers where a >= (-10)::BIGNUM
 ----
+-1
+-10
 0
 1
--1
 300
--10
 
 query
 select * from integers where a = 1::BIGNUM

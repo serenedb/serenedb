@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -7,20 +8,20 @@ control substitution on
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/unions.avro'))
 ----
+collections	UNION(u1 INTEGER[], u2 MAP(VARCHAR, INTEGER))
 id	INTEGER
-null_first	VARCHAR
-null_last	BIGINT
-null_two	UNION(u1 INTEGER, u2 VARCHAR)
-two	UNION(u0 VARCHAR, u1 BIGINT)
-null_middle	UNION(u0 INTEGER, u2 VARCHAR)
-single	INTEGER
-only_null	"NULL"
-records	UNION(u1 STRUCT(meow VARCHAR), u2 STRUCT(bark INTEGER))
-nullable_record	STRUCT(meow VARCHAR)
 in_array	UNION(u1 INTEGER, u2 VARCHAR)[]
 in_map	MAP(VARCHAR, UNION(u1 BIGINT, u2 VARCHAR))
+null_first	VARCHAR
+null_last	BIGINT
+null_middle	UNION(u0 INTEGER, u2 VARCHAR)
+null_two	UNION(u1 INTEGER, u2 VARCHAR)
 nullable_in_map	MAP(VARCHAR, INTEGER)
-collections	UNION(u1 INTEGER[], u2 MAP(VARCHAR, INTEGER))
+nullable_record	STRUCT(meow VARCHAR)
+only_null	"NULL"
+records	UNION(u1 STRUCT(meow VARCHAR), u2 STRUCT(bark INTEGER))
+single	INTEGER
+two	UNION(u0 VARCHAR, u1 BIGINT)
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/unions.avro') ORDER BY id

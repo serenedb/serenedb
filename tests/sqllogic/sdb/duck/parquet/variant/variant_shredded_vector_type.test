@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -28,7 +29,7 @@ COPY (
 query rowsort
 select a from '${__TEST_DIR__}/shredded_vector_type_struct.parquet';
 ----
-(21,42)
-(1,2)
 NULL
+(1,2)
 (100,200)
+(21,42)

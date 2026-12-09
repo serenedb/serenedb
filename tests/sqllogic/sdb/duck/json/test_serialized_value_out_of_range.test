@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: json_execute_serialized_sql rejects typed values that overflow their declared type
 

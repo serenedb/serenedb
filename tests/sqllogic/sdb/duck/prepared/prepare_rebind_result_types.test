@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: EXECUTE returns the result types the prepared statement declared, also when the parameter values bind narrower types
 
@@ -35,15 +36,15 @@ CREATE TABLE unrelated(i INTEGER)
 query rowsort
 EXECUTE part('hour')
 ----
-23.0
 12.0
+23.0
 NULL
 
 query rowsort
 EXECUTE part_id('hour')
 ----
-23.0	1
 12.0	2
+23.0	1
 NULL	3
 
 statement ok
@@ -55,6 +56,6 @@ EXECUTE part_id('hour')
 query rowsort
 EXECUTE part_rebound('minute')
 ----
-54.0	t
 0.0	t
+54.0	t
 NULL	t

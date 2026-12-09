@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A block whose spill fails must stay in the eviction queue, so it can be evicted once the temp directory has room again
 

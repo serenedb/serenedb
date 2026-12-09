@@ -4,7 +4,7 @@ control substitution on
 
 # Test basic roundtrip
 statement ok
-COPY (SELECT 1, 'foo') TO  '${__TEST_DIR__}/kv_metadata_test.parquet' (FORMAT PARQUET, KV_METADATA {foo: 'bar', baz: 42, quz: '\xC3\xB6\xC3\xA4\xC3\xA5'::BLOB});
+COPY (SELECT 1, 'foo') TO  '${__TEST_DIR__}/kv_metadata_test.parquet' (FORMAT PARQUET, KV_METADATA {foo: 'bar', baz: 42, quz: from_hex('C3B6C3A4C3A5')::BLOB});
 
 query rowsort
 SELECT key::VARCHAR, value::VARCHAR FROM parquet_kv_metadata('${__TEST_DIR__}/kv_metadata_test.parquet');

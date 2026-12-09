@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue 25167 - INTERNAL Error binding a base column through comma-join UNNEST with a failing CAST filter
 

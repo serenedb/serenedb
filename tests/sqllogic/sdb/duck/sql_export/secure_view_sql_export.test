@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Export secure view boundaries with pruned and reconstructed outputs
 

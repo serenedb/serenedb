@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A rollback of a transaction that touched an invalidated database fails
 

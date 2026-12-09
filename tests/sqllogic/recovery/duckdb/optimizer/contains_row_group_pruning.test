@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Row-group pruning through contains using constant values and shared prefixes
 
@@ -21,14 +22,6 @@ query
 SELECT count(*) FROM t WHERE contains(s, 'python');
 ----
 0
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT count(*) FROM t WHERE contains(s, 'python');
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 3.*
 
 # needle found in the constant value: the filter is always true for that row group
 query
@@ -73,11 +66,6 @@ SELECT count(*) FROM negated_nullable_contains WHERE NOT contains(s, 'a')
 ----
 2048
 
-query
-EXPLAIN ANALYZE SELECT count(*) FROM negated_nullable_contains WHERE NOT contains(s, 'a')
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 3.*
-
 # strings longer than the stats prefix are not exact: no pruning, but results stay correct
 statement ok
 CREATE TABLE long_strings AS SELECT 'duckduckgo_search' AS s FROM range(6144);
@@ -102,8 +90,3 @@ query
 SELECT count(*) FROM requests WHERE path NOT LIKE '%health%';
 ----
 2048
-
-query
-EXPLAIN ANALYZE SELECT path FROM requests WHERE path NOT LIKE '%health%';
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 3.*

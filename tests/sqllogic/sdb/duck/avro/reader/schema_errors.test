@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -13,7 +14,7 @@ CREATE MACRO avro_long(n) AS from_hex(CASE
 END)
 
 statement ok
-CREATE MACRO avro_header(schema_text) AS 'Obj\x01\x02\x16avro.schema'::BLOB || avro_long(strlen(schema_text)) || encode(schema_text) || '\x00\x5D\x4E\x1A\xC0\xFF\xEE\x7A\x1B\x2C\x3D\x4E\x5F\x60\x71\x82\x93'::BLOB
+CREATE MACRO avro_header(schema_text) AS from_hex('4F626A0102166176726F2E736368656D61')::BLOB || avro_long(strlen(schema_text)) || encode(schema_text) || from_hex('005D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB
 
 statement ok
 COPY (SELECT avro_header('{"type":')) TO '${__TEST_DIR__}/schema_not_json.avro' (FORMAT BLOB)

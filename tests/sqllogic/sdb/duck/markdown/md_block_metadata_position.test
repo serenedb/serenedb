@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: metadata keeps its source position; the writer finds it by type, not position
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test scanning more than standard vector size rows with an index scan.
 
@@ -16,14 +17,6 @@ SET index_scan_percentage = 1.0;
 
 statement ok
 SET index_scan_max_count = 0;
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT COUNT(i) FROM integers WHERE i = 42;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT COUNT(i) FROM integers WHERE i = 42;

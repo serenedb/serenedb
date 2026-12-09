@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Worker-local UNION ALL output is combined at recursive epoch boundaries
 

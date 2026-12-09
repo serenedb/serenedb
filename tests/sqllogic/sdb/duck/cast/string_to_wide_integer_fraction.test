@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Strings with a fraction and an exponent cast to integers at the 64-bit and 128-bit limits
 

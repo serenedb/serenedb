@@ -25,6 +25,12 @@ SELECT a FROM indexed_strings WHERE b >= 42 ORDER BY a
 ----
 2
 
+# The index remains usable for its actual column.
+query
+SELECT a FROM indexed_strings WHERE c = 100002
+----
+2
+
 # Original issue reproducer: updating the indexed column through an UPSERT
 # must not change how filters on the preceding physical column are planned.
 statement ok

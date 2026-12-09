@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A checkpoint failure on the default database is instance-wide, even with another database attached
 

@@ -21,18 +21,18 @@ NULL
 
 query
 SELECT variant_typeof(v), v::VARCHAR
-FROM (SELECT variant_bytes_to_variant('\x01\x00\x00\x20\x03\x05\x00\x00\x00'::BLOB) AS v);
+FROM (SELECT variant_bytes_to_variant(from_hex('010000200305000000')::BLOB) AS v);
 ----
 DECIMAL(3, 3)	.005
 
 query
 SELECT variant_typeof(v), v::VARCHAR
-FROM (SELECT variant_bytes_to_variant('\x01\x00\x00\x24\x0C\xFB\xFF\xFF\xFF\xFF\xFF\xFF\xFF'::BLOB) AS v);
+FROM (SELECT variant_bytes_to_variant(from_hex('010000240CFBFFFFFFFFFFFFFF')::BLOB) AS v);
 ----
 DECIMAL(12, 12)	-.000000000005
 
 query
 SELECT variant_typeof(v), v::VARCHAR
-FROM (SELECT variant_bytes_to_variant('\x01\x00\x00\x28\x26\xFF\xFF\xFF\xFF\x3F\x22\x8A\x09\x7A\xC4\x86\x5A\xA8\x4C\x3B\x4B'::BLOB) AS v);
+FROM (SELECT variant_bytes_to_variant(from_hex('0100002826FFFFFFFF3F228A097AC4865AA84C3B4B')::BLOB) AS v);
 ----
 DECIMAL(38, 38)	.99999999999999999999999999999999999999

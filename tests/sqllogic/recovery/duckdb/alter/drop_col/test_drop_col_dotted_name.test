@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Dropping a column whose name contains a dot frees the blocks of that column only
 

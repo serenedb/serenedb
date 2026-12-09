@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: A DML transaction must fail to commit if another connection drops a column concurrently
+
+statement ok
+CREATE TABLE t1 (id INTEGER PRIMARY KEY, val INTEGER, extra INTEGER)
+
+statement ok
+INSERT INTO t1 SELECT i, i * 10, i FROM range(1000) tbl(i)
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+DELETE FROM t1 WHERE id < 500
+
+connection con2
+statement ok
+ALTER TABLE t1 DROP COLUMN extra
+
+connection con1
+statement error another transaction has altered this table
+COMMIT
+
+query
+SELECT val FROM t1 WHERE id = 499
+----
+4990
+
+query
+SELECT val FROM t1 WHERE id = 500
+----
+5000

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Concurrent trigger creation and column rename must not produce an inconsistent catalog
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -27,12 +28,12 @@ SELECT 1;
 query rowsort
 SELECT * FROM blobs
 ----
-a
-\\xAA
-\\xAA\\xFF\\xAA
 (empty)
 NULL
 U\\xAA\\xFFU\\xAA\\xFFU\\xAA\\xFF\\x01
 U\\xAA\\xFFU\\xAA\\xFFU\\xAA\\xFF\\x01
+\\xAA
+\\xAA\\xFF\\xAA
+a
 
 endloop

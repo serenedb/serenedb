@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # FIXME: Remove after clean fixed-size index buffers are unpinned at zero readers.
 mode skip "node-handle ART does not yet unpin clean loaded fixed-size buffers"

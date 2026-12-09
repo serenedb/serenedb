@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test per-row separator options in parse_path
 

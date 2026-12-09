@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Performance issue with CROSS JOIN and LATERAL JOIN combined with unnest and json_each. Filter should be pushed down to reduce the joined rows
 

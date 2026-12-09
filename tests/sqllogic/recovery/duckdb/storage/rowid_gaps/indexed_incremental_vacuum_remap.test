@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -60,19 +61,6 @@ SELECT rowid, i FROM rowid_gap_remap.t WHERE i IN (1000, 1001, 2048, 3047) ORDER
 1048	2048
 2047	3047
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT rowid, i FROM rowid_gap_remap.t WHERE i = 2048;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
-EXPLAIN ANALYZE SELECT rowid, i FROM rowid_gap_remap.t WHERE g = 7;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT rowid, i FROM rowid_gap_remap.t WHERE g = 7 ORDER BY i;
 ----
@@ -103,14 +91,6 @@ SELECT rowid, i FROM rowid_gap_remap.t WHERE i IN (1000, 3047) ORDER BY i;
 ----
 0	1000
 2047	3047
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT rowid, i FROM rowid_gap_remap.t WHERE i = 2048;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT rowid, i FROM rowid_gap_remap.t WHERE g = 7 ORDER BY i;

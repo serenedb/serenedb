@@ -35,7 +35,7 @@ thisisalongstring
 
 # blob
 query rowsort
-SELECT * FROM repeat(blob '\x00\x00hello', 2)
+SELECT * FROM repeat(from_hex('000068656C6C6F'), 2)
 ----
 \\x000068656c6c6f
 \\x000068656c6c6f

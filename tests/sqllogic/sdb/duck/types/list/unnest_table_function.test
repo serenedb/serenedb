@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test UNNEST in a table function
 
@@ -28,9 +29,9 @@ SELECT i FROM UNNEST(ARRAY[1, 2, 3]) AS tbl(i);
 query rowsort
 SELECT i FROM UNNEST([[1, 2], [3, 4], NULL, [4, 5, 6, 7]]) AS tbl(i);
 ----
+NULL
 {1,2}
 {3,4}
-NULL
 {4,5,6,7}
 
 # nested nested

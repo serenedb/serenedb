@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Batch insert of 90%-100% of a row group optimistically flushes a partial row group; commit must revert and re-append it
 

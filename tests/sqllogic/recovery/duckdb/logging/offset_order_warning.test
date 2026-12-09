@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test warning for OFFSET over non-deterministic row order
 

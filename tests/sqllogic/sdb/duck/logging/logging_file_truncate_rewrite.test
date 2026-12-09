@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -18,16 +19,16 @@ CALL truncate_sdb_logs();
 query rowsort
 DESCRIBE FROM '${__TEST_DIR__}/logging_truncate_rewrite.csv';
 ----
-context_id	BIGINT	YES	NULL	NULL	NULL
-scope	VARCHAR	YES	NULL	NULL	NULL
 connection_id	BIGINT	YES	NULL	NULL	NULL
-transaction_id	BIGINT	YES	NULL	NULL	NULL
-query_id	BIGINT	YES	NULL	NULL	NULL
-thread_id	VARCHAR	YES	NULL	NULL	NULL
-timestamp	TIMESTAMP WITH TIME ZONE	YES	NULL	NULL	NULL
-type	VARCHAR	YES	NULL	NULL	NULL
+context_id	BIGINT	YES	NULL	NULL	NULL
 log_level	VARCHAR	YES	NULL	NULL	NULL
 message	VARCHAR	YES	NULL	NULL	NULL
+query_id	BIGINT	YES	NULL	NULL	NULL
+scope	VARCHAR	YES	NULL	NULL	NULL
+thread_id	VARCHAR	YES	NULL	NULL	NULL
+timestamp	TIMESTAMP WITH TIME ZONE	YES	NULL	NULL	NULL
+transaction_id	BIGINT	YES	NULL	NULL	NULL
+type	VARCHAR	YES	NULL	NULL	NULL
 
 statement ok
 CALL truncate_sdb_logs();
@@ -40,16 +41,16 @@ SELECT COUNT(*) FROM "${__TEST_DIR__}/logging_truncate_rewrite.csv";
 query rowsort
 DESCRIBE FROM '${__TEST_DIR__}/logging_truncate_rewrite.csv';
 ----
-context_id	BIGINT	YES	NULL	NULL	NULL
-scope	VARCHAR	YES	NULL	NULL	NULL
 connection_id	BIGINT	YES	NULL	NULL	NULL
-transaction_id	BIGINT	YES	NULL	NULL	NULL
-query_id	BIGINT	YES	NULL	NULL	NULL
-thread_id	VARCHAR	YES	NULL	NULL	NULL
-timestamp	TIMESTAMP WITH TIME ZONE	YES	NULL	NULL	NULL
-type	VARCHAR	YES	NULL	NULL	NULL
+context_id	BIGINT	YES	NULL	NULL	NULL
 log_level	VARCHAR	YES	NULL	NULL	NULL
 message	VARCHAR	YES	NULL	NULL	NULL
+query_id	BIGINT	YES	NULL	NULL	NULL
+scope	VARCHAR	YES	NULL	NULL	NULL
+thread_id	VARCHAR	YES	NULL	NULL	NULL
+timestamp	TIMESTAMP WITH TIME ZONE	YES	NULL	NULL	NULL
+transaction_id	BIGINT	YES	NULL	NULL	NULL
+type	VARCHAR	YES	NULL	NULL	NULL
 
 statement ok
 CALL disable_logging();

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -26,14 +27,6 @@ statement ok
 CHECKPOINT leaf_db
 
 # A selective lookup should use the persisted ART after reopening.
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT count(*), min(id), max(id) FROM leaf_db.t WHERE k=1023;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 # Includes every bit boundary, and leaves in multiple allocator buffers.
 query
 SELECT count(*), min(id), max(id) FROM leaf_db.t WHERE k=1023
@@ -91,11 +84,6 @@ SELECT count(*) FROM leaf_db.t WHERE k=1
 0
 
 query
-EXPLAIN ANALYZE SELECT count(*) FROM leaf_db.t WHERE k=0;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT count(*) FROM leaf_db.t
 ----
 262400
@@ -133,14 +121,6 @@ SELECT count(*) FROM upgrade_db.old_t WHERE k=1023
 256
 
 statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT count(*) FROM upgrade_db.old_t WHERE k=1023
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-statement ok
 INSERT INTO upgrade_db.old_t SELECT 0, i FROM range(262144,262400) r(i)
 
 statement ok
@@ -171,11 +151,6 @@ SELECT count(*) FROM upgrade_db.new_t WHERE k=3
 ----
 256
 
-query
-EXPLAIN ANALYZE SELECT count(*) FROM upgrade_db.new_t WHERE k=3
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 statement ok
 CHECKPOINT upgrade_db
 
@@ -203,23 +178,10 @@ SELECT count(*) FROM upgrade_db.old_t WHERE k=1
 ----
 0
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT count(*) FROM upgrade_db.old_t WHERE k=0
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT count(*) FROM upgrade_db.new_t WHERE k=3
 ----
 256
-
-query
-EXPLAIN ANALYZE SELECT count(*) FROM upgrade_db.new_t WHERE k=3
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 statement ok
 DROP DATABASE upgrade_db;

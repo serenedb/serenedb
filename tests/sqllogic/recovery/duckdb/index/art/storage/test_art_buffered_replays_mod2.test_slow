@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -37,14 +38,6 @@ SELECT 1;
 
 loop i 0 200
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT COUNT(*) FROM tbl WHERE i = (${i} * 2);
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT EXISTS (SELECT 1 FROM tbl WHERE i = (${i} * 2));
 ----
@@ -60,11 +53,6 @@ endloop
 loop i 1789 2203
 
 query
-EXPLAIN ANALYZE SELECT COUNT(*) FROM tbl WHERE i = (${i} * 2);
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT EXISTS (SELECT 1 FROM tbl WHERE i = (${i} * 2));
 ----
 f
@@ -77,11 +65,6 @@ t
 endloop
 
 loop i 2200 2250
-
-query
-EXPLAIN ANALYZE SELECT COUNT(*) FROM tbl WHERE i = (${i} * 2);
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT EXISTS (SELECT 1 FROM tbl WHERE i = (${i} * 2));

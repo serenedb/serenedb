@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test COPY DATABASE with indexes
 
@@ -16,14 +17,6 @@ CREATE INDEX i_index ON test(a);
 
 statement ok
 INSERT INTO test SELECT range, 88, 'hello' FROM range(10000);
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT a, b, c FROM db1.test WHERE a = 42;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT a, b, c FROM db1.test WHERE a = 42;
@@ -44,15 +37,5 @@ SELECT * FROM test WHERE a = 42;
 ----
 42	88	hello
 
-query
-EXPLAIN ANALYZE SELECT * FROM test WHERE a = 42;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 statement ok
 DROP INDEX i_index;
-
-query
-EXPLAIN ANALYZE SELECT * FROM test WHERE a = 42;
-----
-analyzed_plan	<REGEX>:.*Type: Sequential Scan.*

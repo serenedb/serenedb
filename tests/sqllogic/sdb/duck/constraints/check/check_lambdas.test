@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 statement ok
 CREATE TABLE lambda_filter (i BIGINT[], CHECK (list_filter(i, lambda x: x % 2 = 0) == []));

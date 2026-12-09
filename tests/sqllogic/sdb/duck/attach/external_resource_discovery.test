@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: SHOW ALL EXTERNAL RESOURCES — discovery union of locally managed + list-discovered resources
 

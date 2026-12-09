@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: kind='value' document metadata round-trips as YAML frontmatter
 

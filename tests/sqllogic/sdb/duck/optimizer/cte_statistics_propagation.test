@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Statistics of a materialized CTE definition are propagated to references to it
 

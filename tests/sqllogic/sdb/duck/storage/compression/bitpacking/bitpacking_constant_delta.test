@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -22,11 +23,11 @@ checkpoint
 query rowsort
 SELECT * FROM test;
 ----
+10
 2
 4
 6
 8
-10
 
 statement ok
 DROP TABLE test

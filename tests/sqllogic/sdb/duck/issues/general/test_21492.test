@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue 21492 - table subscripts should fold to a column reference so columns can be pruned
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -63,61 +64,61 @@ foreach source test_structs read_parquet('${__TEST_DIR__}/test_structs.parquet')
 query rowsort
 SELECT s.b FROM ${source}
 ----
-true
 NULL
 NULL
-false
+f
+t
 
 # Add a cast on top of the struct extract
 query rowsort
 SELECT s.b::INTEGER FROM ${source}
 ----
+0
 1
 NULL
 NULL
-0
 
 query rowsort
 SELECT s['b'] FROM ${source}
 ----
-true
 NULL
 NULL
-false
+f
+t
 
 query rowsort
 SELECT s['b'], s FROM ${source}
 ----
-true	{'a': 42, 'b': true}
 NULL	NULL
-NULL	{'a': 84, 'b': NULL}
-false	{'a': NULL, 'b': false}
+NULL	(84,)
+f	(,f)
+t	(42,t)
 
 # Add a cast
 query rowsort
 SELECT s['b']::INTEGER, s FROM ${source}
 ----
-1	{'a': 42, 'b': true}
+0	(,f)
+1	(42,t)
 NULL	NULL
-NULL	{'a': 84, 'b': NULL}
-0	{'a': NULL, 'b': false}
+NULL	(84,)
 
 query rowsort
 SELECT s.b, s.a FROM ${source}
 ----
-true	42
-NULL	NULL
 NULL	84
-false	NULL
+NULL	NULL
+f	NULL
+t	42
 
 # Add a cast
 query rowsort
 SELECT s.b::INTEGER, s.a::BIGINT FROM ${source}
 ----
-1	42
-NULL	NULL
-NULL	84
 0	NULL
+1	42
+NULL	84
+NULL	NULL
 
 query
 SELECT s FROM ${source} WHERE s.b

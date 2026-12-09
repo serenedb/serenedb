@@ -130,7 +130,7 @@ SELECT finalize(combine(
 
 # string values are exported with the corresponding runtime types (e.g. BLOB instead of VARCHAR)
 query
-SELECT typeof((arg_min(v, v) EXPORT_STATE)::STRUCT(arg BLOB, "by" BLOB)) FROM (VALUES ('\xAA\xBB'::BLOB)) t(v);
+SELECT typeof((arg_min(v, v) EXPORT_STATE)::STRUCT(arg BLOB, "by" BLOB)) FROM (VALUES (from_hex('AABB')::BLOB)) t(v);
 ----
 STRUCT(arg BLOB, "by" BLOB)
 

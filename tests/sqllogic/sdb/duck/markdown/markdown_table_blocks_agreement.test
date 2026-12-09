@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A table's md_block JSON and md_extract_tables_json read every GFM table the same way
 

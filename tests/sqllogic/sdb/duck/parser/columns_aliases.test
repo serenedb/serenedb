@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test COLUMNS(*) aliases
 
@@ -9,8 +10,8 @@ CREATE TABLE integers AS SELECT 42 i, 84 j UNION ALL SELECT 13, 14
 query rowsort
 SELECT i, j FROM (SELECT COLUMNS(*)::VARCHAR FROM integers)
 ----
-42	84
 13	14
+42	84
 
 query
 SELECT min_i, min_j, max_i, max_j FROM (SELECT MIN(COLUMNS(*)) AS "min_\0", MAX(COLUMNS(*)) AS "max_\0" FROM integers)

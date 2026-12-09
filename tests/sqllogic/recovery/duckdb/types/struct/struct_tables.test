@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test storing structs in in-memory tables
 

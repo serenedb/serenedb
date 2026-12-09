@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -16,10 +17,10 @@ COPY (
 query rowsort
 SELECT p.obj.field1, p.obj.field2 FROM '${__TEST_DIR__}/partially_shredded_struct.parquet' p;
 ----
-hello0	0
 1	1
-hello2	2
 3	3
+hello0	0
+hello2	2
 hello4	4
 
 query

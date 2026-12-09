@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: MATCH_RECOGNIZE - lambda scopes, and matcher state a lambda captures
 

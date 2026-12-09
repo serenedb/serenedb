@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -7,12 +8,12 @@ control substitution on
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_invalid.avro'))
 ----
-id	INTEGER
 date_on_string	VARCHAR
-timestamp_on_int	INTEGER
 decimal_scale_above_precision	BLOB
-uuid_on_fixed8	BLOB
 duration_on_fixed8	BLOB
+id	INTEGER
+timestamp_on_int	INTEGER
+uuid_on_fixed8	BLOB
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_invalid.avro') ORDER BY id

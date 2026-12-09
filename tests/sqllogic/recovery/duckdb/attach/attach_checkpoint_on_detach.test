@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test the checkpoint_on_detach per-session setting.
 

@@ -31,13 +31,13 @@ SELECT count(*) FROM s l, s r WHERE (l.v < r.v) <> (l.r < r.r) OR (l.v > r.v) <>
 
 statement ok
 CREATE TABLE b AS SELECT * FROM (VALUES
-	(0, '\x61\x62'::BLOB),
-	(1, '\x61\x62\x00'::BLOB),
-	(2, '\x61\x62\x00\x00'::BLOB),
-	(3, '\x61\x62\x00\x00\x00'::BLOB),
-	(4, '\x61\x62\x00\x00\x01'::BLOB),
-	(5, '\x61\x62\x00\x01'::BLOB),
-	(6, '\x61\x62\x01'::BLOB)
+	(0, from_hex('6162')::BLOB),
+	(1, from_hex('616200')::BLOB),
+	(2, from_hex('61620000')::BLOB),
+	(3, from_hex('6162000000')::BLOB),
+	(4, from_hex('6162000001')::BLOB),
+	(5, from_hex('61620001')::BLOB),
+	(6, from_hex('616201')::BLOB)
 ) t(r, v)
 
 query

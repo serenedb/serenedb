@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: a block reads the same at the top level and nested in a list or a quote, and every heading takes its GitHub anchor
 

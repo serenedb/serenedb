@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Keep recursive residual/range predicates out of broad join reordering to preserve the equality hash join
 

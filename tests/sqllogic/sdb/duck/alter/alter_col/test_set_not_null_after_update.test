@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: SET NOT NULL and ADD CHECK verify the rows the transaction itself updated
 

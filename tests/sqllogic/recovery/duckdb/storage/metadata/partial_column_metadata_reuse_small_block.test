@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Regression test for PARTIALLY_REUSE_COLUMN_METADATA losing per-column extras for reused columns
 

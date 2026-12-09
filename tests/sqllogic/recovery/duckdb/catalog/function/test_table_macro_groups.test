@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test table macros with GROUP BY, HAVING
 
@@ -45,17 +46,17 @@ GROUP BY CUBE(g1, g2) HAVING cnt >= hcnt order by g1 NULLS LAST, g2 NULLS LAST;
 query rowsort
 SELECT * FROM  car_pool_cube(producer, model, hcnt:=4.0);
 ----
+NULL	Beetle	7.000
+NULL	Corolla	13.000
+NULL	Golf	13.000
+NULL	NULL	44.000
+NULL	Passat	6.000
 Toyota	Corolla	13.000
 Toyota	NULL	18.000
 VW	Beetle	7.000
 VW	Golf	13.000
-VW	Passat	6.000
 VW	NULL	26.000
-NULL	Beetle	7.000
-NULL	Corolla	13.000
-NULL	Golf	13.000
-NULL	Passat	6.000
-NULL	NULL	44.000
+VW	Passat	6.000
 
 statement ok
 CREATE MACRO car_pool_rollup(g1, g2, hcnt:=1) AS
@@ -65,16 +66,16 @@ GROUP BY ROLLUP(g1, g2) HAVING cnt >= hcnt order by g1, g2;
 query rowsort
 SELECT * FROM car_pool_rollup(model, yyyy, hcnt:=4);
 ----
-NULL	NULL	44.000
-Beetle	NULL	7.000
 Beetle	2008.000	4.000
-Corolla	NULL	13.000
+Beetle	NULL	7.000
 Corolla	2005.000	4.000
 Corolla	2008.000	4.000
-Golf	NULL	13.000
+Corolla	NULL	13.000
 Golf	2005.000	5.000
-Passat	NULL	6.000
+Golf	NULL	13.000
+NULL	NULL	44.000
 Passat	2005.000	5.000
+Passat	NULL	6.000
 
 statement ok
 CREATE MACRO car_pool_groups(g1, g2, hcnt:=1) AS

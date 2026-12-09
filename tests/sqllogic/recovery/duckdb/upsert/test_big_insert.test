@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test insert into statements
 
@@ -72,11 +73,11 @@ SELECT j FROM integers LIMIT 5;
 query rowsort
 SELECT j FROM integers LIMIT 5 OFFSET 4995;
 ----
-8
-6
-4
-2
 0
+2
+4
+6
+8
 
 # Reset j.
 statement ok

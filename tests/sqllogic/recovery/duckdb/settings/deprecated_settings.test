@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Setting a deprecated setting, or running a deprecated no-op pragma, emits a deprecation warning
 

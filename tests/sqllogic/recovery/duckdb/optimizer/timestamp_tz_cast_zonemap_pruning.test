@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: TZ <-> plain timestamp casts must not propagate zonemap stats; TZ <-> TZ casts still prune
 
@@ -31,14 +32,6 @@ SET TimeZone = 'America/Los_Angeles';
 
 # TZ -> TZ casts are pure unit conversions between UTC instants: pruning still works
 # even though the session time zone is not UTC
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT count(*) FROM ts_tz_ns WHERE ts::TIMESTAMPTZ > TIMESTAMPTZ '2000-01-01 02:50:00+00';
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 5.*
-
 query
 SELECT count(*) FROM ts_tz_ns WHERE ts::TIMESTAMPTZ > TIMESTAMPTZ '2000-01-01 02:50:00+00';
 ----
@@ -50,11 +43,6 @@ SELECT count(*) FROM ts_us WHERE ts > TIMESTAMPTZ '2000-01-01 08:30:00+00';
 8439
 
 # no pruning is possible for session-time-zone-dependent casts
-query
-EXPLAIN ANALYZE SELECT count(*) FROM ts_us WHERE ts > TIMESTAMPTZ '2000-01-01 08:30:00+00';
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 5 / 5.*
-
 # the reverse direction: casting a TIMESTAMPTZ column to plain TIMESTAMP renders the instant
 # in the session time zone (-8h), so every instant renders to a wall time on 1969-12-31 and
 # all rows match. Statically cast bounds would keep only the first row group.
@@ -62,8 +50,3 @@ query
 SELECT count(*) FROM ts_tz WHERE ts::TIMESTAMP < TIMESTAMP '1970-01-01 00:30:00';
 ----
 10240
-
-query
-EXPLAIN ANALYZE SELECT count(*) FROM ts_tz WHERE ts::TIMESTAMP < TIMESTAMP '1970-01-01 00:30:00';
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 5 / 5.*

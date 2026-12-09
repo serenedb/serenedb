@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -47,8 +48,8 @@ logical_opt	<!REGEX>:.*FILTER.*
 query rowsort
 SELECT k FROM integers where j%50=j
 ----
-5
 10
+5
 
 query
 EXPLAIN SELECT k FROM integers where j%50=j

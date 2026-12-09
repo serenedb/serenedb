@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test Regex Optimization Rules
 
@@ -66,10 +67,10 @@ analyzed_plan	<REGEX>:.*"~~"\(s, '%a_a%'\).*
 query rowsort
 select s from test where regexp_matches(s, 'a.a', 's');
 ----
-aaa
 a.a
-baba
 a_a
+aaa
+baba
 
 query
 explain analyze SELECT regexp_matches(s, 'a.*a', 's'), s FROM TEST;
@@ -79,12 +80,12 @@ analyzed_plan	<REGEX>:.*"~~"\(s, '%a%a%'\).*
 query rowsort
 SELECT s FROM TEST where regexp_matches(s, 'a.*a', 's');
 ----
-aaa
 a.a
-baba
-abba
 a\\.a
 a_a
+aaa
+abba
+baba
 
 query
 explain analyze SELECT regexp_matches(s, '^a.*b$', 's'), s FROM TEST;
@@ -133,11 +134,11 @@ analyzed_plan	<REGEX>:.*prefix\(s, 'a'\).*
 query rowsort
 SELECT s FROM TEST where regexp_matches(s, '^a');
 ----
-aaa
 a.a
-abba
 a\\.a
 a_a
+aaa
+abba
 
 query
 explain analyze SELECT regexp_matches(s, 'a$'), s FROM TEST;
@@ -147,12 +148,12 @@ analyzed_plan	<REGEX>:.*suffix\(s, 'a'\).*
 query rowsort
 SELECT s FROM TEST where regexp_matches(s, 'a$');
 ----
-aaa
 a.a
-baba
-abba
 a\\.a
 a_a
+aaa
+abba
+baba
 
 query
 explain analyze SELECT regexp_matches(s, 'aaa.'), s FROM TEST;
@@ -213,5 +214,5 @@ analyzed_plan	<REGEX>:.*contains\(s, 'hello'\).*
 query rowsort
 SELECT s FROM test WHERE regexp_matches(s, 'hello', 'm');
 ----
-hello world
 hello again
+hello world

@@ -16,7 +16,7 @@ SELECT '00112233-4455-6677-8899-aabbccddeeff'::UUID::BLOB;
 
 # Test basic BLOB to UUID casting
 query
-SELECT '\x00\x11\x223DUfw\x88\x99\xAA\xBB\xCC\xDD\xEE\xFF'::BLOB::UUID;
+SELECT from_hex('00112233445566778899AABBCCDDEEFF')::BLOB::UUID;
 ----
 00112233-4455-6677-8899-aabbccddeeff
 
@@ -45,13 +45,13 @@ NULL
 
 # Test with invalid BLOB size (too short)
 query
-SELECT try_cast('\x00\x11\x22\x33'::BLOB as uuid) as test;
+SELECT try_cast(from_hex('00112233')::BLOB as uuid) as test;
 ----
 NULL
 
 # Test with invalid BLOB size (too long)
 query
-SELECT try_cast('\x00\x11\x223DUfw\x88\x99\xAA\xBB\xCC\xDD\xEE\xFF\x00'::BLOB as uuid) as test;
+SELECT try_cast(from_hex('00112233445566778899AABBCCDDEEFF00')::BLOB as uuid) as test;
 ----
 NULL
 

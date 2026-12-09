@@ -55,14 +55,14 @@ CREATE TABLE be_lines_wkb(wkb BLOB);
 
 statement ok
 INSERT INTO be_lines_wkb VALUES
-  ('\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x3F\xF0\x00\x00\x00\x00\x00\x00\x3F\xF0\x00\x00\x00\x00\x00\x00'::BLOB);
+  (from_hex('000000000200000002000000000000000000000000000000003FF00000000000003FF0000000000000')::BLOB);
 
 # A structurally valid but truncated (bodyless) LINESTRING header is too short to be a valid geometry
 statement ok
 CREATE TABLE bad_wkb(wkb BLOB);
 
 statement ok
-INSERT INTO bad_wkb VALUES ('\x01\x02\x00\x00\x00'::BLOB);
+INSERT INTO bad_wkb VALUES (from_hex('0102000000')::BLOB);
 
 statement error Unexpected end of binary data at position 5
 SELECT vertex_extract(ST_GeomFromWKB(wkb), 'x') FROM bad_wkb;
@@ -72,7 +72,7 @@ statement ok
 CREATE TABLE empty_ls_wkb(wkb BLOB);
 
 statement ok
-INSERT INTO empty_ls_wkb VALUES ('\x01\x02\x00\x00\x00\x00\x00\x00\x00'::BLOB);
+INSERT INTO empty_ls_wkb VALUES (from_hex('010200000000000000')::BLOB);
 
 # The truncation check uses the true min length over every row, not the lexicographic min's prefix length.
 # Here the truncated 6-byte blob sorts AFTER the valid one, so it is not the min blob - yet min_string_length
@@ -84,7 +84,7 @@ statement ok
 INSERT INTO interior_trunc_wkb SELECT ST_AsWKB('LINESTRING(0 0, 1 1)'::GEOMETRY);
 
 statement ok
-INSERT INTO interior_trunc_wkb VALUES ('\x01\x02\x00\x00\x00\x05'::BLOB);
+INSERT INTO interior_trunc_wkb VALUES (from_hex('010200000005')::BLOB);
 
 statement error Unexpected end of binary data at position 5
 SELECT vertex_extract(ST_GeomFromWKB(wkb), 'x') FROM interior_trunc_wkb;
@@ -95,7 +95,7 @@ CREATE TABLE ewkb_point_z(wkb BLOB);
 
 statement ok
 INSERT INTO ewkb_point_z VALUES
-  ('\x01\x01\x00\x00\x80\x00\x00\x00\x00\x00\x00\xF0\x3F\x00\x00\x00\x00\x00\x00\x00\x40\x00\x00\x00\x00\x00\x00\x08\x40'::BLOB);
+  (from_hex('0101000080000000000000F03F00000000000000400000000000000840')::BLOB);
 
 query
 SELECT ST_AsText(ST_GeomFromWKB(wkb)) FROM ewkb_point_z;

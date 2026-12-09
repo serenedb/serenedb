@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test TIMESTAMP type
 
@@ -89,13 +90,13 @@ query rowsort
 SELECT t-t FROM timestamp
 ----
 00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
+00:00:00
 NULL
-00:00:00
-00:00:00
-00:00:00
-00:00:00
-00:00:00
-00:00:00
 
 query
 SELECT YEAR(TIMESTAMP '1992-01-01 01:01:01');

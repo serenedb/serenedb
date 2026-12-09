@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 query
 SELECT s.child_stats.min, s.child_stats.max, s.has_no_null, s.has_null FROM (SELECT STATS(array_value(1,2)) s)

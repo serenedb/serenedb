@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -7,8 +8,8 @@ control substitution on
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_duration.avro'))
 ----
-id	INTEGER
 dur	INTERVAL
+id	INTEGER
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_duration.avro') ORDER BY id

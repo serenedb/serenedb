@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Streaming Nth_Value
 
@@ -28,11 +29,11 @@ query rowsort
 select nth_value(i, 2) over (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) 
 from range(5) tbl(i)
 ----
+1
+1
+1
+1
 NULL
-1
-1
-1
-1
 
 # Nth_Value maps negative indices to NULL
 query
@@ -61,7 +62,7 @@ FROM (VALUES
 	('B')
 	) t(s)
 ----
-NULL	NULL
 A	NULL
-NULL	NULL
 B	B
+NULL	NULL
+NULL	NULL

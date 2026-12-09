@@ -71,10 +71,10 @@ ON CONFLICT (id) DO
 RETURNING *;
 ----
 3	inner_conflict	test
+3	inner_conflict3	yet_another_test
 4	a	(empty)
 5	b	(empty)
 6	c	(empty)
 7	d	(empty)
 8	e	(empty)
 9	f	(empty)
-3	inner_conflict3	yet_another_test

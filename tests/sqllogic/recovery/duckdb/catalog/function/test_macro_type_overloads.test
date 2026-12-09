@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -375,11 +376,11 @@ union all
 from m(0::double)
 ----
 1
+10
 2
 3
 4
 5
-10
 
 query rowsort
 from m(0::utinyint)
@@ -394,12 +395,12 @@ from m(0::uhugeint)
 union all
 from m(0::float)
 ----
+10
+10
 4
 4
 4
 5
-10
-10
 
 statement ok
 create or replace macro m

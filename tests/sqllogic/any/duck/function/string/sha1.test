@@ -13,7 +13,7 @@ SELECT sha1('')
 da39a3ee5e6b4b0d3255bfef95601890afd80709
 
 query
-SELECT sha1('\xff\xff'::BLOB)
+SELECT sha1(from_hex('FFFF')::BLOB)
 ----
 a19f987b885f5a96069f4bc7f12b9e84ceba7dfa
 

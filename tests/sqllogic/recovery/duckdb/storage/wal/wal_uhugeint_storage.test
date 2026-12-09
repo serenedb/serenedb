@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -29,8 +30,8 @@ SELECT * FROM uhugeints
 ----
 1043178439874412422424
 42
-NULL
 47289478944894789472897441242
+NULL
 
 query
 SELECT * FROM uhugeints WHERE h = 42

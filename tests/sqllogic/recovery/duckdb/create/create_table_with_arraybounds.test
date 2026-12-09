@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # Create a table with an ENUM[] type
 statement ok

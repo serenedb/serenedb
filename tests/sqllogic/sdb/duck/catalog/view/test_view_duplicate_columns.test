@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 statement ok
 create or replace table basic_table_a as select 42 as column_a;

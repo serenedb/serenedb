@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test rolling back of an attach leading to the default database not being attached
 

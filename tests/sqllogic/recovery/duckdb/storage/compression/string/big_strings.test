@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test string compression with big strings, which are currently unsupported by the compression algorithms
 
@@ -40,8 +41,8 @@ query rowsort
 SELECT list_aggr(str_split(a,NULL),'min'), list_aggr(str_split(a,NULL),'min'), strlen(a)  from normal_string
 ----
 a	a	3900
-b	b	3900
 a	a	3900
+b	b	3900
 b	b	3900
 
 # Big string, should disable string compression
@@ -67,8 +68,8 @@ query rowsort
 SELECT list_aggr(str_split(a,NULL),'min'), list_aggr(str_split(a,NULL),'min'), strlen(a)  from big_string
 ----
 a	a	8000
-b	b	8000
 a	a	8000
+b	b	8000
 b	b	8000
 
 statement ok

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test union_tag
 
@@ -13,15 +14,15 @@ query rowsort
 SELECT union_tag(u) FROM tbl1
 ----
 a
-c
 b
+c
 
 query rowsort
 SELECT u FROM tbl1;
 ----
 1
-text
 2
+text
 
 query
 SELECT union_tag(u) FROM tbl1 WHERE u = (1::UNION(a INT, b FLOAT, c VARCHAR));

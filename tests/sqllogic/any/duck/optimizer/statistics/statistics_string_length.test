@@ -33,6 +33,11 @@ CREATE TABLE odd_byte_lengths AS
 SELECT CASE WHEN i < 122880 THEN repeat('é', 20) || 'a' ELSE 'ééé' END AS v
 FROM range(245760) tbl(i);
 
+query
+SELECT sum(length(v)) FROM odd_byte_lengths WHERE length(v) < 11;
+----
+368640
+
 # grapheme clusters can span arbitrarily many codepoints - each row below is a single cluster
 # of 37 bytes and 19 codepoints, so the strengthened byte-derived bound must stay exclusive
 # to length() and must never apply to length_grapheme()
@@ -41,12 +46,22 @@ CREATE TABLE grapheme_clusters AS
 SELECT 'e' || repeat(chr(771), 18) AS v
 FROM range(245760) tbl(i);
 
+query
+SELECT sum(length_grapheme(v)) FROM grapheme_clusters WHERE length_grapheme(v) < 10;
+----
+245760
+
 # empty strings make the minimum byte length zero - the bound degrades to zero and the
 # partition must still be read
 statement ok
 CREATE TABLE empty_strings AS
 SELECT CASE WHEN i < 122880 THEN '' ELSE repeat('é', 20) END AS v
 FROM range(245760) tbl(i);
+
+query
+SELECT sum(length(v)) FROM empty_strings WHERE length(v) < 10;
+----
+0
 
 # NULL never satisfies a comparison - once every non-NULL value of a partition fails the
 # predicate, the partition can be dropped regardless of how many NULLs it holds

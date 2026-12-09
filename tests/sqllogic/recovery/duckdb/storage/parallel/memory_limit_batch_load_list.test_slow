@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -37,11 +38,11 @@ FROM (
 query rowsort
 SELECT * FROM list LIMIT 5 OFFSET 99998
 ----
-{99998}
-{99999}
 {100000}
 {100001}
 {100002}
+{99998}
+{99999}
 
 statement ok
 DROP TABLE list
@@ -76,10 +77,10 @@ SELECT
 FROM list LIMIT 5 OFFSET 99998
 ----
 NULL
-{99999}
+NULL
 NULL
 {100001}
-NULL
+{99999}
 
 statement ok
 DROP TABLE list

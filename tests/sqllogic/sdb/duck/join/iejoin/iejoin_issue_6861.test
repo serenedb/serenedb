@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue #6861: Index out of bound for all-NULL case.
 

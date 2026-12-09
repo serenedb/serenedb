@@ -8,6 +8,11 @@ SELECT ('k' || lpad(i::VARCHAR, 8, '0')) AS s
 FROM range(0, 300000) tbl(i)
 ORDER BY i;
 
+query
+SELECT sum(length(s)) FROM string_expr_prune WHERE replace(s, 'z', 'z') = 'k00200000';
+----
+9
+
 # Failed constant evaluation must not make the optimizer raise an error on an empty input
 statement ok
 CREATE TABLE empty_strings(s VARCHAR);

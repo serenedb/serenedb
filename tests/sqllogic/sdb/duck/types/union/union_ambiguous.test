@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test union types with ambiguous members
 
@@ -20,14 +21,14 @@ query rowsort
 SELECT a.b FROM tbl
 ----
 1
-NULL
 3
+NULL
 
 query rowsort
 SELECT a.c FROM tbl
 ----
-NULL
 2
+NULL
 NULL
 
 query rowsort
@@ -53,8 +54,8 @@ INSERT INTO tbl2 VALUES (union_value(b := {'foo': 'bar'})), (union_value(c := {'
 query rowsort
 SELECT a.b.foo FROM tbl2
 ----
-bar
 NULL
+bar
 
 query rowsort
 SELECT a.c.foo FROM tbl2

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: JSON-encoded tables in Pandoc's 2.10+ shape render their head and body rows, legacy tables with string or empty cells render, unreadable parts are skipped, and content that is no table comes out as written
 

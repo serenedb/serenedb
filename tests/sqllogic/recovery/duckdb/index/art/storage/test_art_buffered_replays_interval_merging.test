@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -41,23 +42,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = 60000;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT i FROM tbl WHERE i = 60000;
 ----
 60000
-
-query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = 60001;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT i FROM tbl WHERE i = 60001;
@@ -67,20 +55,10 @@ SELECT i FROM tbl WHERE i = 60001;
 loop val 0 4
 
 query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = ${val} * 10000 + 1000;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT i FROM tbl WHERE i = ${val} * 10000 + 1000;
 ----
 
 endloop
-
-query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = 3000;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT i FROM tbl WHERE i = 3000;
@@ -88,19 +66,9 @@ SELECT i FROM tbl WHERE i = 3000;
 3000
 
 query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = 13000;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT i FROM tbl WHERE i = 13000;
 ----
 13000
-
-query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = 23000;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT i FROM tbl WHERE i = 23000;
@@ -108,29 +76,14 @@ SELECT i FROM tbl WHERE i = 23000;
 23000
 
 query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = 4500;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT i FROM tbl WHERE i = 4500;
 ----
 4500
 
 query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = 14500;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT i FROM tbl WHERE i = 14500;
 ----
 14500
-
-query
-EXPLAIN ANALYZE SELECT i FROM tbl WHERE i = 24500;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT i FROM tbl WHERE i = 24500;

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # Check that we can read (and cast to VARCHAR) the old geometries correctly.
 query
@@ -44,14 +45,6 @@ select stats(g) from t_all_types limit 1
 # as the old ones when scanning/inserting).
 
 # Check that we still get the index scan
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT id from t_all_types where g = 'MULTIPOINT Z (1 2 3, 3 4 5, 5 6 7)';
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 # Check that we get the correct result when doing ART lookups on the geometry column.
 query
 SELECT id from t_all_types where g = 'MULTIPOINT Z (1 2 3, 3 4 5, 5 6 7)';

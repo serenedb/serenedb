@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Slicing a shredded variant vector and consuming it (hash/aggregate)
 

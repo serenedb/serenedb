@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue #15316: Left join should strip tree if filter statically evaluates to false
 

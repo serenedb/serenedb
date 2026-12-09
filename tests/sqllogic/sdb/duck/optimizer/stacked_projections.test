@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -213,8 +214,8 @@ physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "
 query rowsort
 SELECT j * 2 AS a, k + l AS b FROM lm LIMIT 2 OFFSET 3
 ----
-8	2
 10	2
+8	2
 
 statement ok
 RESET late_materialization_lookup_max_rows

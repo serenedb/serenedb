@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Regression test for OOM with TopN window elimination
 

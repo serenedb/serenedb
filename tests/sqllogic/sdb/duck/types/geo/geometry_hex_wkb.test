@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -41,5 +42,5 @@ query rowsort
 SELECT ST_AsText(g) FROM t;
 ----
 LINESTRING (0 0, 1 1)
-POLYGON EMPTY
 NULL
+POLYGON EMPTY

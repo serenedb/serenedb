@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: read_ahead_depth accepts -1 (automatic), 0 (disabled) or a positive value, anything else throws
 

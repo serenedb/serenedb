@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test empty strings with string compression
 
@@ -45,11 +46,11 @@ query rowsort
 select * from test_empty;
 ----
 (empty)
-A
-NULL
-B
 (empty)
 A
+A
+B
+NULL
 
 statement ok
 CREATE TABLE test_empty_large AS SELECT '' as a from range(0,10000) union all select 'A' union all select '';

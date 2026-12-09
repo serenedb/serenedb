@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: JSON-encoded tables, lists, definition lists and blockquotes of unexpected shapes render what they can read and skip the rest
 

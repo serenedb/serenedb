@@ -11,6 +11,18 @@ CREATE TABLE t AS SELECT range AS i FROM range(1000000);
 statement ok
 CHECKPOINT;
 
+# Explicit NOT(AND)
+query
+SELECT count() FROM t WHERE NOT (i >= 10 AND i <= 999989);
+----
+20
+
+# NOT(OR) becomes two prunable predicates
+query
+SELECT count() FROM t WHERE NOT (i < 400000 OR i > 600000);
+----
+200001
+
 # Preserve three-valued logic
 query
 SELECT NOT (a AND b), (NOT a) OR (NOT b)

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue #2701: Nested selecting max from column values gives dependent join internal error
 

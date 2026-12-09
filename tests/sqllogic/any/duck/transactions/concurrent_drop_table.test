@@ -25,3 +25,19 @@ query
 SELECT COUNT(*) FROM t
 ----
 10
+
+statement ok
+DROP TABLE t
+
+connection con1
+query
+SELECT id FROM t WHERE id = 5
+----
+5
+
+connection con1
+statement ok
+COMMIT
+
+statement ok
+CHECKPOINT

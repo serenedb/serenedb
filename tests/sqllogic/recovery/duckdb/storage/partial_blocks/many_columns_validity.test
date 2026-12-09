@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -21,16 +22,16 @@ loop i 0 100
 query rowsort
 SELECT i${i}=${i} FROM integers
 ----
-t
-f
 NULL
+f
+t
 
 query rowsort
 SELECT i${i}=${i}+1 FROM integers
 ----
+NULL
 f
 t
-NULL
 
 endloop
 
@@ -48,15 +49,15 @@ loop i 0 100
 query rowsort
 SELECT i${i}=${i} FROM integers
 ----
-t
-f
 NULL
+f
+t
 
 query rowsort
 SELECT i${i}=${i}+1 FROM integers
 ----
+NULL
 f
 t
-NULL
 
 endloop

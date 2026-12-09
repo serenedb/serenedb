@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Prefer recursive-dependent joins on the probe side when recursive hash join build reuse can apply
 

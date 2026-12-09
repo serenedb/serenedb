@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # 'variant_bytes_to_variant' decodes a binary Variant value (the canonical encoding:
 # the metadata blob immediately followed by the value blob) back into a DuckDB VARIANT.
@@ -86,12 +87,12 @@ select variant_bytes_to_variant(pv.metadata || pv.value) from t;
 
 query
 SELECT variant_typeof(v), v
-FROM (SELECT variant_bytes_to_variant('\x01\x00\x00\x20\x00\x00\x00\x00\x80'::BLOB) AS v);
+FROM (SELECT variant_bytes_to_variant(from_hex('010000200000000080')::BLOB) AS v);
 ----
 DECIMAL(10, 0)	-2147483648
 
 query
 SELECT variant_typeof(v), v
-FROM (SELECT variant_bytes_to_variant('\x01\x00\x00\x24\x00\x00\x00\x00\x00\x00\x00\x00\x80'::BLOB) AS v);
+FROM (SELECT variant_bytes_to_variant(from_hex('01000024000000000000000080')::BLOB) AS v);
 ----
 DECIMAL(19, 0)	-9223372036854775808

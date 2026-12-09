@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Constant folding folds every foldable subtree, including the siblings of a child that cannot fold, and nothing above that child
 

@@ -7,7 +7,7 @@ create view vw as
 	select [
 		{
 			'field_string': 'this is not an inlined string',
-			'field_bytes': '\x12\x13\x14\xaf\xa1\x20\x34'::BLOB,
+			'field_bytes': from_hex('121314AFA12034')::BLOB,
 			'field_int': 2147483647,
 			'field_long': 9223372036854775807,
 			'field_float': 1.23::FLOAT,

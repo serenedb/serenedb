@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -59,12 +60,12 @@ COPY (
 query rowsort
 select * from '${__TEST_DIR__}/varied_variant.parquet';
 ----
-(21,)
-{}
 NULL
+{}
 {"(t,test)"}
 this is a long string
 this is big enough to not be classified as a "short string" by parquet VARIANT
+(21,)
 
 statement error ColumnWriter of type 'VARIANT' requires a transform, but is not a root column, this isn't supported currently
 COPY (select [123::VARIANT]) TO '${__TEST_DIR__}/list_of_variant.parquet'

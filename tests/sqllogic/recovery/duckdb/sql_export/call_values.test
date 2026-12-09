@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: SQL export preserves represented function calls, widened decimal types and alias effects
 
@@ -58,9 +59,9 @@ INSERT INTO integers VALUES (42), (84);
 query rowsort
 SELECT * FROM histogram_values(integers, i, bin_count := 2);
 ----
+100	1
 60	1
 80	0
-100	1
 
 statement ok
 PRAGMA disable_optimizer;
@@ -69,8 +70,8 @@ query rowsort
 SELECT constant_or_null(42, 1, i) FROM (VALUES (1), (NULL), (1)) t(i);
 ----
 42
-NULL
 42
+NULL
 
 statement error
 SELECT constant_or_null(42, 1, CAST(i AS INTEGER)) FROM (VALUES ('bad')) t(i);

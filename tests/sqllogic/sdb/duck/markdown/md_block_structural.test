@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Structural list and blockquote containers (md_block spec 1.2)
 

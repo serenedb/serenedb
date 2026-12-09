@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: read_json reads a character device as a pipe: what detection read is replayed to the scan, and a record past maximum_object_size is refused while sampling, while scanning and while streaming
 

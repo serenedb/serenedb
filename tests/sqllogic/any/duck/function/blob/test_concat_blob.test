@@ -4,22 +4,22 @@ show-column-names false
 
 # concat operator works with blobs
 query
-SELECT blob 'aaa\x80' || blob 'aaa\x80'
+SELECT from_hex('61616180') || from_hex('61616180')
 ----
 \\x6161618061616180
 
 query
-SELECT typeof(blob 'aaa\x80' || blob 'aaa\x80')
+SELECT typeof(from_hex('61616180') || from_hex('61616180'))
 ----
 BLOB
 
 # concat function works - but it converts to varchar
 query
-SELECT concat(blob 'aaa\x80', blob 'aaa\x80')
+SELECT concat(from_hex('61616180'), from_hex('61616180'))
 ----
 aaa\\x80aaa\\x80
 
 query
-SELECT typeof(concat(blob 'aaa\x80', blob 'aaa\x80'))
+SELECT typeof(concat(from_hex('61616180'), from_hex('61616180')))
 ----
 VARCHAR

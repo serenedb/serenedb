@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test string statistics for repeated values with DictFSST compression
 

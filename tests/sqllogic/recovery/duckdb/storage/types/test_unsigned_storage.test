@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -28,9 +29,9 @@ query rowsort
 SELECT * FROM unsigned
 ----
 1	1	1	1
+255	65535	4294967295	18446744073709551615
 42	42	42	42
 NULL	NULL	NULL	NULL
-255	65535	4294967295	18446744073709551615
 
 query
 SELECT * FROM unsigned WHERE a = 42
@@ -83,9 +84,9 @@ query rowsort
 SELECT * FROM unsigned
 ----
 10	9	8	7
+255	65535	4294967295	18446744073709551615
 42	42	42	42
 NULL	NULL	NULL	NULL
-255	65535	4294967295	18446744073709551615
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -100,6 +101,6 @@ query rowsort
 SELECT * FROM unsigned
 ----
 10	9	8	7
+255	65535	4294967295	18446744073709551615
 42	42	42	42
 NULL	NULL	NULL	NULL
-255	65535	4294967295	18446744073709551615

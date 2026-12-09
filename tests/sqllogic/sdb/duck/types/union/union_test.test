@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test union type
 
@@ -31,8 +32,8 @@ NULL
 query rowsort
 SELECT union_tag(u) FROM tbl;
 ----
-i
 f
+i
 
 # Test range insert
 statement ok

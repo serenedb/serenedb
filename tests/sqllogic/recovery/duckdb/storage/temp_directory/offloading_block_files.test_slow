@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # For smaller block sizes, the total meta data size increases.
 # On the GitHub runners, this test OOMs on the first query instead of the second.

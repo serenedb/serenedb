@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -7,8 +8,8 @@ control substitution on
 query rowsort
 SELECT data FROM read_ndjson('${TEST_RESOURCES}/duckdb/data/json/union.ndjson', columns={data: 'UNION(name VARCHAR, age INT, veteran BOOL)'})
 ----
-Frank
 5
+Frank
 f
 
 statement error Found object containing unknown key, instead of union

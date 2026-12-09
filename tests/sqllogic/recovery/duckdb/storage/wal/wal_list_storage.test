@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -26,8 +27,8 @@ INSERT INTO a VALUES ([1, 2]), (NULL), ([3, 4, 5, 6]), ([NULL, 7]);
 query rowsort
 SELECT * FROM a
 ----
-{1,2}
 NULL
+{1,2}
 {3,4,5,6}
 {NULL,7}
 
@@ -43,8 +44,8 @@ SELECT 1;
 query rowsort
 SELECT * FROM a
 ----
-{1,2}
 NULL
+{1,2}
 {3,4,5,6}
 {NULL,7}
 
@@ -58,9 +59,9 @@ INSERT INTO b VALUES ([[1, 2], [3, 4]]), (NULL), ([NULL, [7, 8, NULL], [2, 3]]),
 query rowsort
 SELECT * FROM b
 ----
-{"{1,2}","{3,4}"}
 NULL
 {NULL,"{7,8,NULL}","{2,3}"}
+{"{1,2}","{3,4}"}
 {"{NULL,6}",NULL,"{1,2,NULL}"}
 
 statement ok
@@ -75,9 +76,9 @@ SELECT 1;
 query rowsort
 SELECT * FROM b
 ----
-{"{1,2}","{3,4}"}
 NULL
 {NULL,"{7,8,NULL}","{2,3}"}
+{"{1,2}","{3,4}"}
 {"{NULL,6}",NULL,"{1,2,NULL}"}
 
 statement ok
@@ -89,10 +90,10 @@ INSERT INTO c VALUES (['hello', 'world']), (NULL), (['fejwfoaejwfoijwafew', 'b',
 query rowsort
 SELECT * FROM c
 ----
-{hello,world}
 NULL
-{fejwfoaejwfoijwafew,b,c}
 {NULL,XXXXXXXXXXXXXXXXXXXXXXXX}
+{fejwfoaejwfoijwafew,b,c}
+{hello,world}
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -106,10 +107,10 @@ SELECT 1;
 query rowsort
 SELECT * FROM c
 ----
-{hello,world}
 NULL
-{fejwfoaejwfoijwafew,b,c}
 {NULL,XXXXXXXXXXXXXXXXXXXXXXXX}
+{fejwfoaejwfoijwafew,b,c}
+{hello,world}
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -123,7 +124,7 @@ SELECT 1;
 query rowsort
 SELECT * FROM c
 ----
-{hello,world}
 NULL
-{fejwfoaejwfoijwafew,b,c}
 {NULL,XXXXXXXXXXXXXXXXXXXXXXXX}
+{fejwfoaejwfoijwafew,b,c}
+{hello,world}

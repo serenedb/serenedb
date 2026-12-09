@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test that total_string_length counts repeated strings when checkpointing with dictionary compression
 

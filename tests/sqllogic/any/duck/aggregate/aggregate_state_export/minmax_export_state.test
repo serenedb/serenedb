@@ -83,7 +83,7 @@ banana
 
 # string values are exported with the aggregate's return type (e.g. BLOB instead of VARCHAR)
 query
-SELECT typeof((min(v) EXPORT_STATE)::BLOB) FROM (VALUES ('\xAA\xBB'::BLOB)) t(v);
+SELECT typeof((min(v) EXPORT_STATE)::BLOB) FROM (VALUES (from_hex('AABB')::BLOB)) t(v);
 ----
 BLOB
 

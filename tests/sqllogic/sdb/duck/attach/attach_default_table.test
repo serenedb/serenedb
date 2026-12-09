@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # Or by the default delta table name (`delta_table`)
 query

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -84,8 +85,8 @@ physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(s, 'a'\).*=.*'foo'.*
 query rowsort
 SELECT * FROM string_structs WHERE s.a = 'foo';
 ----
-(foo,bar)
 (foo,)
+(foo,bar)
 
 # Large collection of structs
 statement ok
@@ -202,8 +203,8 @@ physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(s, 'a'\).*=.*'foo'.*
 query rowsort
 SELECT * FROM read_parquet('${__TEST_DIR__}/string_structs.parquet') WHERE s.a = 'foo';
 ----
-(foo,bar)
 (foo,)
+(foo,bar)
 
 # Nested structs
 statement ok

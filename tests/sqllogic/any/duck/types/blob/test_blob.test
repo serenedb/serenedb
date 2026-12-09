@@ -96,6 +96,6 @@ select 'ü'::blob;
 
 # Test PR 6633
 query
-SELECT '\x7F'::BLOB;
+SELECT from_hex('7F')::BLOB;
 ----
 \\x7f

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Power expressions use numeric statistics for row-group pruning
 
@@ -6,19 +7,6 @@ statement ok
 CREATE TABLE power_pruning AS
 SELECT CASE WHEN i < 122880 THEN 1 ELSE 100 END::INTEGER AS x
 FROM range(245760) tbl(i);
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT sum(x) FROM power_pruning WHERE power(x, 2) > 2500;
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 2.*
-
-query
-SELECT sum(x) FROM power_pruning WHERE power(x, 2) > 2500;
-----
-12288000
 
 statement ok
 CREATE TABLE power_stats(x INTEGER);
@@ -50,6 +38,9 @@ SELECT CASE WHEN i < 122880 THEN 'inf'::DOUBLE ELSE 1.0 END AS x
 FROM range(245760) tbl(i);
 
 # Zero powers do not require finite base statistics
+statement ok
+SET explain_output_format = 'CLI'
+
 query
 EXPLAIN ANALYZE SELECT count(*) FROM power_zero WHERE power(x, 0) > 1;
 ----

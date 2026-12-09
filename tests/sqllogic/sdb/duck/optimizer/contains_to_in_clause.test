@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test contains/list_contains on a constant list (rewrite to IN, join vs scan, null/empty semantics)
 

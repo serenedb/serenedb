@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -17,38 +18,38 @@ COPY (SELECT
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/refine.csv'));
 ----
-late_double	DOUBLE
-late_text	VARCHAR
-late_flag	VARCHAR
 gaps	BIGINT
+late_double	DOUBLE
+late_flag	VARCHAR
+late_text	VARCHAR
 quoted	BIGINT
 wide	VARCHAR
 
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/refine.csv', buffer_size = 65536, max_line_size = 4096));
 ----
-late_double	DOUBLE
-late_text	VARCHAR
-late_flag	VARCHAR
 gaps	BIGINT
+late_double	DOUBLE
+late_flag	VARCHAR
+late_text	VARCHAR
 quoted	BIGINT
 wide	VARCHAR
 
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/refine.csv', names = ['late_double', 'late_text', 'late_flag', 'gaps', 'quoted', 'wide'], force_not_null = ['gaps', 'quoted']));
 ----
-late_double	DOUBLE
-late_text	VARCHAR
-late_flag	VARCHAR
 gaps	VARCHAR
+late_double	DOUBLE
+late_flag	VARCHAR
+late_text	VARCHAR
 quoted	BIGINT
 wide	VARCHAR
 
 statement ok
-COPY (SELECT encode(string_agg(i::VARCHAR || ',text' || i::VARCHAR || chr(10), '' ORDER BY i) || '2500,te') || '\xFF'::BLOB || encode('xt' || chr(10) || string_agg((i + 2501)::VARCHAR || ',text' || chr(10), '' ORDER BY i)) FROM range(2500) t(i)) TO '${__TEST_DIR__}/refine_utf8_text.csv' (FORMAT blob);
+COPY (SELECT encode(string_agg(i::VARCHAR || ',text' || i::VARCHAR || chr(10), '' ORDER BY i) || '2500,te') || from_hex('FF')::BLOB || encode('xt' || chr(10) || string_agg((i + 2501)::VARCHAR || ',text' || chr(10), '' ORDER BY i)) FROM range(2500) t(i)) TO '${__TEST_DIR__}/refine_utf8_text.csv' (FORMAT blob);
 
 statement ok
-COPY (SELECT encode(string_agg(i::VARCHAR || ',text' || i::VARCHAR || chr(10), '' ORDER BY i) || '25') || '\xFF'::BLOB || encode('00,text' || chr(10) || string_agg((i + 2501)::VARCHAR || ',text' || chr(10), '' ORDER BY i)) FROM range(2500) t(i)) TO '${__TEST_DIR__}/refine_utf8_number.csv' (FORMAT blob);
+COPY (SELECT encode(string_agg(i::VARCHAR || ',text' || i::VARCHAR || chr(10), '' ORDER BY i) || '25') || from_hex('FF')::BLOB || encode('00,text' || chr(10) || string_agg((i + 2501)::VARCHAR || ',text' || chr(10), '' ORDER BY i)) FROM range(2500) t(i)) TO '${__TEST_DIR__}/refine_utf8_number.csv' (FORMAT blob);
 
 statement error Original Line: 2500,te
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/refine_utf8_text.csv');

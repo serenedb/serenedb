@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -8,8 +9,8 @@ control substitution on
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/evil_nullpadding.csv', buffer_size=20, quote = '"')
 ----
-mark;nl
 diego;"
+mark;nl
 pedro;nl;"
 
 statement ok
@@ -21,13 +22,13 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', h
 123
 123
 123
+123
+123
+123
+123
+123
+123
 one
-123
-123
-123
-123
-123
-123
 
 statement error
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', header = 0, columns = {'a': 'integer'}, auto_detect = false)

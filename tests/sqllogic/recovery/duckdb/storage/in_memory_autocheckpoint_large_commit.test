@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A large commit checkpoints an in-memory database instead of writing to the WAL
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -60,18 +61,18 @@ CREATE TABLE millennia AS SELECT * FROM (VALUES
 query rowsort
 SELECT ts, DATE_PART('millennium', ts) FROM millennia;
 ----
-1001-03-15 (BC) 20:38:40	-2
 0044-03-15 (BC) 20:38:40	-1
 0998-02-16 20:38:40	1
+1001-03-15 (BC) 20:38:40	-2
 1998-02-16 20:38:40	2
 2001-02-16 20:38:40	3
 
 query rowsort
 SELECT ts, DATE_PART('century', ts) FROM millennia;
 ----
-1001-03-15 (BC) 20:38:40	-11
 0044-03-15 (BC) 20:38:40	-1
 0998-02-16 20:38:40	10
+1001-03-15 (BC) 20:38:40	-11
 1998-02-16 20:38:40	20
 2001-02-16 20:38:40	21
 
@@ -914,10 +915,10 @@ FROM VALUES
     ('2020-09-27 13:12:01'::TIMESTAMP_NS)
     AS tbl(t);
 ----
+1000000000
 27123456789
 47987654000
 NULL
-1000000000
 
 # Invalid parts
 statement error

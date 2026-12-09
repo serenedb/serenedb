@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Streaming window functions
 
@@ -83,10 +84,10 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 query rowsort
 select rank() over (), i, j from integers
 ----
-1	2	2
-1	2	1
 1	1	2
 1	1	NULL
+1	2	1
+1	2	2
 
 query
 explain select dense_rank() over (), i, j from integers
@@ -96,10 +97,10 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 query rowsort
 select dense_rank() over (), i, j from integers
 ----
-1	2	2
-1	2	1
 1	1	2
 1	1	NULL
+1	2	1
+1	2	2
 
 query
 explain select percent_rank() over (), i, j from integers
@@ -109,10 +110,10 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 query rowsort
 select percent_rank() over (), i, j from integers
 ----
-0.0	2	2
-0.0	2	1
 0.0	1	2
 0.0	1	NULL
+0.0	2	1
+0.0	2	2
 
 query
 EXPLAIN
@@ -212,24 +213,24 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 query rowsort
 SELECT i, COUNT(*) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
 ----
-2	1
-2	2
 1	3
 1	4
-
-query
-EXPLAIN
-SELECT i, COUNT(*) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
-----
-physical_plan	<REGEX>:.*STREAMING_WINDOW.*
-
-query rowsort
-SELECT i, COUNT(*) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
-----
 2	1
 2	2
+
+query
+EXPLAIN
+SELECT i, COUNT(*) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query rowsort
+SELECT i, COUNT(*) FILTER(WHERE i = 2) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
+----
 1	2
 1	2
+2	1
+2	2
 
 query
 EXPLAIN
@@ -240,8 +241,8 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 query rowsort
 SELECT j, COUNT(j) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
 ----
-2	1
 1	2
+2	1
 2	3
 NULL	3
 
@@ -260,10 +261,10 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 query rowsort
 SELECT i, SUM(i) OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM integers;
 ----
-2	2
-2	4
 1	5
 1	6
+2	2
+2	4
 
 query
 EXPLAIN
@@ -298,10 +299,10 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 query rowsort
 select i, j, first_value(i) over (), first_value(j) over () from integers
 ----
-2	2	2	2
-2	1	2	2
 1	2	2	2
 1	NULL	2	2
+2	1	2	2
+2	2	2	2
 
 query rowsort
 select row_number() over (), first_value(i) over (), first_value(j) over () from integers
@@ -353,10 +354,10 @@ SELECT i, j,
 	first_value(j) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
 FROM integers;
 ----
-2	2	2	2
-2	1	2	2
 1	2	2	2
 1	NULL	2	2
+2	1	2	2
+2	2	2	2
 
 # RANGE frames fixed at the partition start can also stream
 query
@@ -379,10 +380,10 @@ SELECT i,
 	first_value(i) OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
 FROM integers;
 ----
-2	2	2
-2	2	2
 1	2	2
 1	2	2
+2	2	2
+2	2	2
 
 # RANGE frames with a moving frame start or an ORDER BY cannot stream
 query
@@ -403,10 +404,10 @@ query rowsort
 SELECT i, first_value(i) OVER (RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
 FROM integers;
 ----
-2	2
-2	2
 1	2
 1	2
+2	2
+2	2
 
 query
 SELECT i, first_value(i) OVER (ORDER BY i RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
@@ -506,9 +507,9 @@ from (values ({'key': 'A'}), ({'key': 'B'}), ({'key': 'C'}))
 select
    list(column1) over (rows between unbounded preceding and current row) as result
 ----
-{(A)}
-{(A),(B)}
 {(A),(B),(C)}
+{(A),(B)}
+{(A)}
 
 # Reset argument test (fails in debug)
 statement ok

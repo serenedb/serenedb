@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -80,10 +81,10 @@ INSERT INTO integers VALUES ([NULL]), (NULL), ([])
 query rowsort
 SELECT list_distinct(l) FROM integers
 ----
+NULL
 {1}
 {1}
 {}
-NULL
 {}
 
 # aliases

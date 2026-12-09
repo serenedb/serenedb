@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test that late materialization copies table_filters to LHS scan
 

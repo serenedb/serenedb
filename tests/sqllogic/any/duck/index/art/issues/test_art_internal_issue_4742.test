@@ -9,6 +9,7 @@ create or replace table test as select 9223372036854776 + range * 92233720368547
 statement ok
 create index my_index on test(i);
 
+# this already worked properly, uses an index scan
 # should return exactly 10 values, as we join with a sample of size 10 of itself
 query
 select count(*) from test SEMI JOIN (select i from test using sample reservoir(10) repeatable (42)) USING (i);
@@ -34,6 +35,7 @@ select i from test SEMI JOIN (select i from test using sample reservoir(10) repe
 statement ok
 create or replace table sample as select i from test using sample reservoir(10) repeatable (42);
 
+# should also use an index scan now
 # again should be 10 values
 query
 select count(*) from test SEMI JOIN sample USING (i);

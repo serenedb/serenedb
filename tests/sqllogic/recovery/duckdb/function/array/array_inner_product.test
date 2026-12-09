@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -29,10 +30,10 @@ INSERT INTO arrays VALUES ([1, 2, 3]), ([1, 2, 4]), ([7, 8, 9]), ([-1, -2, -3]),
 query rowsort
 SELECT array_inner_product(l, [1, 2, 3]::${type}[3]) FROM arrays;
 ----
+-14.0
 14.0
 17.0
 50.0
--14.0
 NULL
 
 statement error left argument can not contain NULL values

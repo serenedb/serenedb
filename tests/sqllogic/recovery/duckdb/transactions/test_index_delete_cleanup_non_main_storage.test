@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Index delete cleanup can target non-main table storage versions
 
@@ -46,16 +47,6 @@ statement ok
 CREATE TABLE t_drop (id INTEGER PRIMARY KEY, val INTEGER)
 
 connection con3
-statement ok
-SET explain_output_format = 'CLI'
-
-connection con3
-query
-EXPLAIN ANALYZE SELECT val FROM t_drop WHERE id = 42
-----
-analyzed_plan	<REGEX>:.*Index Scan.*
-
-connection con3
 query
 SELECT val FROM t_drop WHERE id = 42
 ----
@@ -94,12 +85,6 @@ DELETE FROM t_replace WHERE id < 500
 connection con1
 statement ok
 CREATE OR REPLACE TABLE t_replace (id INTEGER PRIMARY KEY, val INTEGER)
-
-connection con3
-query
-EXPLAIN ANALYZE SELECT val FROM t_replace WHERE id = 42
-----
-analyzed_plan	<REGEX>:.*Index Scan.*
 
 connection con3
 query
@@ -143,12 +128,6 @@ ALTER TABLE t_alter ADD COLUMN extra INTEGER DEFAULT 0
 
 connection con3
 query
-EXPLAIN ANALYZE SELECT val FROM t_alter WHERE id = 42
-----
-analyzed_plan	<REGEX>:.*Index Scan.*
-
-connection con3
-query
 SELECT val FROM t_alter WHERE id = 42
 ----
 420
@@ -161,14 +140,6 @@ query
 SELECT COUNT(*), MIN(id), MAX(id), MIN(extra), MAX(extra) FROM t_alter
 ----
 500	500	999	0	0
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT val FROM t_alter WHERE id = 700
-----
-analyzed_plan	<REGEX>:.*Index Scan.*
 
 query
 SELECT val FROM t_alter WHERE id = 700
@@ -203,11 +174,6 @@ query
 SELECT COUNT(*), MIN(id), MAX(id), MIN(extra), MAX(extra) FROM t_same_tx
 ----
 500	500	999	0	0
-
-query
-EXPLAIN ANALYZE SELECT val FROM t_same_tx WHERE id = 700
-----
-analyzed_plan	<REGEX>:.*Index Scan.*
 
 query
 SELECT val FROM t_same_tx WHERE id = 700

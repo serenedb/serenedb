@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A DECIMAL column widened for a comparison compares against the constant cast back when it survives the round trip
 

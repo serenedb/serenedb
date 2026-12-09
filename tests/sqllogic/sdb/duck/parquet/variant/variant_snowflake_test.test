@@ -1,14 +1,15 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
 query rowsort
 select payload, id from '${TEST_RESOURCES}/duckdb/data/parquet-testing/snowflake_variant.parquet'
 ----
-(30,alice)	1
+42	4
+NULL	7
 {1,2,3}	2
 hello	3
-42	4
 t	5
+(30,alice)	1
 ("(""{1,2}"")")	6
-NULL	7

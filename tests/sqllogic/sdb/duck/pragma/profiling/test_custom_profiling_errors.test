@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test that custom_profiling_settings and its aliases have been removed in favor of tracked_metrics.
 

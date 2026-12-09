@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A string-to-struct cast whose child is a shredded VARIANT must not flip the child's vector type
 
@@ -48,10 +49,10 @@ INSERT INTO s VALUES ('{"v":"one"}'), ('{"v":"two"}'), (NULL), ('{"v":"three"}')
 query rowsort
 SELECT x::STRUCT(v VARIANT) FROM s;
 ----
-(one)
-(two)
 NULL
+(one)
 (three)
+(two)
 
 # a struct with a VARIANT child alongside an ordinary child
 

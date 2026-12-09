@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -39,7 +40,7 @@ statement ok
 CREATE TABLE empty_test AS FROM range(2500) LIMIT 0;
 
 statement ok
-CREATE TABLE blob_test AS SELECT ''::BLOB AS bl UNION ALL SELECT '\x80\x00\x80'::BLOB
+CREATE TABLE blob_test AS SELECT ''::BLOB AS bl UNION ALL SELECT from_hex('800080')::BLOB
 
 statement ok
 CREATE TABLE decimal_test AS

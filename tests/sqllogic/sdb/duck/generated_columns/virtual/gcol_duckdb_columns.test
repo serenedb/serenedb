@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # Create a table containing a generated column
 statement ok
@@ -8,8 +9,8 @@ create table t (i int, j int as (1));
 query rowsort
 select column_default from sdb_columns;
 ----
-NULL
 CAST(1 AS INTEGER)
+NULL
 
 # is_generated should be false for regular columns and true for generated columns
 query

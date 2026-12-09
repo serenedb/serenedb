@@ -154,7 +154,7 @@ create table boolean_key_dup as select MAP_FROM_ENTRIES(ARRAY[(True, 'x'), (True
 # -- BLOB --
 # Valid
 statement ok
-create table blob_key as select MAP_FROM_ENTRIES(ARRAY[('\xF0\x9F\xA6\x86'::BLOB, 'x'), ('\xF0\x9F\xA6\x87'::BLOB, 'y')]) col;
+create table blob_key as select MAP_FROM_ENTRIES(ARRAY[(from_hex('F09FA686')::BLOB, 'x'), (from_hex('F09FA687')::BLOB, 'y')]) col;
 
 query
 select * from blob_key;
@@ -162,12 +162,12 @@ select * from blob_key;
 {"(\\"\\\\\\\\xf09fa686\\",x)","(\\"\\\\\\\\xf09fa687\\",y)"}
 
 query
-select col['\xF0\x9F\xA6\x86'::BLOB] from blob_key;
+select col[from_hex('F09FA686')::BLOB] from blob_key;
 ----
 x
 
 statement error
-create table blob_key_dup as select MAP_FROM_ENTRIES(ARRAY[('\xF0\x9F\xA6\x86'::BLOB, 'x'), ('\xF0\x9F\xA6\x86'::BLOB, 'y')]) col;
+create table blob_key_dup as select MAP_FROM_ENTRIES(ARRAY[(from_hex('F09FA686')::BLOB, 'x'), (from_hex('F09FA686')::BLOB, 'y')]) col;
 ----
 <REGEX>:.*Map keys must be unique.*
 

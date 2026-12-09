@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test dictionary-aware hash-join probing on storage dict-encoded VARCHAR keys
 

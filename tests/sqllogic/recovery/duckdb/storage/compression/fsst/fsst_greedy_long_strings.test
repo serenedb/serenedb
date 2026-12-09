@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: FSST compresses strings longer than 511 bytes greedily, without chunking
 

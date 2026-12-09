@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: DISTINCT, FILTER and ORDER BY on a macro call apply to the aggregates in its body
 

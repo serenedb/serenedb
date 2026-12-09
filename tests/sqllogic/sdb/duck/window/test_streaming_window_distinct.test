@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test streaming window support for DISTINCT (+FILTER)
 
@@ -50,9 +51,9 @@ SELECT
    LIST(DISTINCT column1) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS result
 FROM (VALUES ({'key': 'A'}), ({'key': 'B'}), ({'key': 'A'}))
 ----
+{(A),(B)}
+{(A),(B)}
 {(A)}
-{(A),(B)}
-{(A),(B)}
 
 # DISTINCT + FILTER
 query
@@ -70,14 +71,6 @@ FROM range(20) tbl(i)
 ----
 0	0
 1	0
-2	0
-3	3
-4	3
-5	3
-6	4
-7	4
-8	4
-9	8
 10	8
 11	8
 12	10
@@ -88,3 +81,11 @@ FROM range(20) tbl(i)
 17	10
 18	10
 19	10
+2	0
+3	3
+4	3
+5	3
+6	4
+7	4
+8	4
+9	8

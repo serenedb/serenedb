@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -13,7 +14,7 @@ CREATE MACRO avro_long(n) AS from_hex(CASE
 END)
 
 statement ok
-CREATE MACRO avro_header(schema_text) AS 'Obj\x01\x02\x16avro.schema'::BLOB || avro_long(strlen(schema_text)) || encode(schema_text) || '\x00\x5D\x4E\x1A\xC0\xFF\xEE\x7A\x1B\x2C\x3D\x4E\x5F\x60\x71\x82\x93'::BLOB
+CREATE MACRO avro_header(schema_text) AS from_hex('4F626A0102166176726F2E736368656D61')::BLOB || avro_long(strlen(schema_text)) || encode(schema_text) || from_hex('005D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB
 
 statement ok
 COPY (SELECT avro_header('{
@@ -45,26 +46,26 @@ COPY (SELECT avro_header('{
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${__TEST_DIR__}/schema_fallbacks.avro'))
 ----
-logical_number	INTEGER
-decimal_without_precision	BLOB
-decimal_text_precision	BLOB
 decimal_huge_precision	BLOB
 decimal_negative_precision	BLOB
-decimal_without_scale	DECIMAL(5,0)
-decimal_text_scale	BLOB
 decimal_negative_scale	BLOB
-utc_text	TIMESTAMP
-utc_false	TIMESTAMP
-id_text	INTEGER
+decimal_text_precision	BLOB
+decimal_text_scale	BLOB
+decimal_without_precision	BLOB
+decimal_without_scale	DECIMAL(5,0)
 id_below_int	INTEGER
 id_int_max	INTEGER
+id_text	INTEGER
+logical_number	INTEGER
+map_of_int	INTEGER[]
+map_of_nullable_entries	MAP(VARCHAR, INTEGER)
+map_of_triples	STRUCT(k INTEGER, v INTEGER, x INTEGER)[]
+map_of_union	UNION(u0 INTEGER, u1 BIGINT)[]
 namespace_number	BLOB
 plain	BLOB
 plain_reference	BLOB
-map_of_nullable_entries	MAP(VARCHAR, INTEGER)
-map_of_union	UNION(u0 INTEGER, u1 BIGINT)[]
-map_of_int	INTEGER[]
-map_of_triples	STRUCT(k INTEGER, v INTEGER, x INTEGER)[]
+utc_false	TIMESTAMP
+utc_text	TIMESTAMP
 
 statement ok
 COPY (SELECT avro_header('{"type":"enum","name":"suit","symbols":["SPADES","HEARTS"]}')) TO '${__TEST_DIR__}/schema_root_enum.avro' (FORMAT BLOB)

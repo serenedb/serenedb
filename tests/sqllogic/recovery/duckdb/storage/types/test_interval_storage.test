@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -28,8 +29,8 @@ query rowsort
 SELECT * FROM interval
 ----
 1 day
-NULL
 3 mons 2 days 00:00:05
+NULL
 
 query
 SELECT t FROM interval WHERE t = INTERVAL '1' DAY;

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test pg_constraint function
 
@@ -17,6 +18,6 @@ insert into b (id, foreign_a) VALUES (0, 0);
 query rowsort
 SELECT * EXCLUDE (OID, CONRELID, connamespace) FROM pg_catalog.pg_constraint
 ----
-PRIMARY KEY(id)								p	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{0}	NULL	NULL	NULL	NULL	NULL	NULL
-NOT NULL									x	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{0}	NULL	NULL	NULL	NULL	NULL	NULL
 FOREIGN KEY (foreign_a) REFERENCES a(id)	f	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL
+NOT NULL									x	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{0}	NULL	NULL	NULL	NULL	NULL	NULL
+PRIMARY KEY(id)								p	f	f	t	0	0	0	0	NULL	NULL	NULL	t	0	f	{0}	NULL	NULL	NULL	NULL	NULL	NULL

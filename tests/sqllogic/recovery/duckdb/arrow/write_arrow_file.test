@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -15,7 +16,7 @@ statement ok
 COPY test TO '${__TEST_DIR__}/test.arrow';
 
 query
-SELECT content[1:8] = 'ARROW1\x00\x00'::BLOB, content[-6:] = 'ARROW1'::BLOB FROM read_blob('${__TEST_DIR__}/test.arrow');
+SELECT content[1:8] = from_hex('4152524F57310000')::BLOB, content[-6:] = 'ARROW1'::BLOB FROM read_blob('${__TEST_DIR__}/test.arrow');
 ----
 t	t
 
@@ -87,7 +88,7 @@ RESET arrow_output_version;
 
 # NUL bytes in metadata values are rejected
 statement error Metadata value for key "k" must not contain NUL bytes
-COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/nul.arrow' (KV_METADATA {'k': 'ab\x00cd'::BLOB});
+COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/nul.arrow' (KV_METADATA {'k': from_hex('6162006364')::BLOB});
 
 # A column without NULLs has no validity bitmap, which would double these 10 KB
 statement ok

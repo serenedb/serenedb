@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test bignum implicit cast
 
@@ -41,12 +42,12 @@ insert into T values (0,0), (NULL, 10), (10, NULL), (100, -10), (-10, 100), (888
 query rowsort
 SELECT a-b,a,b FROM T
 ----
-0	0	0
-NULL	NULL	10
-NULL	10	NULL
-110	100	-10
 -110	-10	100
+0	0	0
+110	100	-10
 617	888	271
+NULL	10	NULL
+NULL	NULL	10
 
 query
 SELECT ('99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999'::BIGNUM) - ('1'::BIGNUM)
@@ -65,12 +66,12 @@ SELECT "-"(c1, c2) FROM test_vector_types(CAST(NULL AS BIGNUM), CAST(NULL AS BIG
 ----
 0
 0
+0
+0
+0
+0
+0
+0
 NULL
-0
-0
-0
-0
 NULL
-0
-0
 NULL

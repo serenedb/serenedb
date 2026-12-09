@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Single-threaded self-referencing INSERT where the append completes a row group (triggering an optimistic flush) while the scan is still reading from it
 

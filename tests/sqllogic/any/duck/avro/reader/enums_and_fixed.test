@@ -39,13 +39,13 @@ END)
 
 statement ok
 COPY (
-	SELECT 'Obj\x01\x02\x16avro.schema'::BLOB || avro_long(strlen(schema_text)) || encode(schema_text) || '\x00'::BLOB || sync
-		|| '\x02'::BLOB || avro_long(octet_length(record_data)) || record_data || sync
+	SELECT from_hex('4F626A0102166176726F2E736368656D61')::BLOB || avro_long(strlen(schema_text)) || encode(schema_text) || from_hex('00')::BLOB || sync
+		|| from_hex('02')::BLOB || avro_long(octet_length(record_data)) || record_data || sync
 	FROM (
 		SELECT
 			'{"type":"enum","name":"wide","symbols":[' || string_agg('"s' || i::VARCHAR || '"', ',' ORDER BY i) || ']}' AS schema_text,
 			avro_long(65536) AS record_data,
-			'\x5D\x4E\x1A\xC0\xFF\xEE\x7A\x1B\x2C\x3D\x4E\x5F\x60\x71\x82\x93'::BLOB AS sync
+			from_hex('5D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB AS sync
 		FROM range(65537) t(i)
 	)
 ) TO '${__TEST_DIR__}/wide_enum.avro' (FORMAT BLOB)

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test ART creation with the same index already existing
 

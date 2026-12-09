@@ -22,7 +22,7 @@ select count(*) from sdb_table_sample('struct_samples') where a is null;
 2048
 
 statement ok
-create table blob_samples as select '\xAA\xAB\xAC'::BLOB a from range(204800);
+create table blob_samples as select from_hex('AAABAC')::BLOB a from range(204800);
 
 query
 select count(*) from sdb_table_sample('blob_samples') where a is NULL;

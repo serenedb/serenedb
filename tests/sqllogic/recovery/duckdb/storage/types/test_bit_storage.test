@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -27,11 +28,11 @@ SELECT 1;
 query rowsort
 SELECT * FROM bits
 ----
-1
-010111
-111110010011
-NULL
 000000000000000000
 00100110010100100101001010010101010011110101000000000111100100110
+010111
+1
+111110010011
+NULL
 
 endloop

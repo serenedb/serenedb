@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 statement ok
 PRAGMA DEBUG_WINDOW_MODE='separate';

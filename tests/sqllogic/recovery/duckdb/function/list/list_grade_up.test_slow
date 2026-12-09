@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -18,8 +19,8 @@ NULL
 query rowsort
 SELECT list_grade_up(l) FROM VALUES ([1,2,3]), (NULL) as v(l);
 ----
-{1,2,3}
 NULL
+{1,2,3}
 
 query
 SELECT list_grade_up([NULL])
@@ -69,10 +70,10 @@ INSERT INTO integers VALUES ([NULL]), ([]), (NULL::int[])
 query rowsort
 SELECT list_grade_up(i) FROM integers
 ----
+NULL
 {1,2,3,4,5,6,7,8,9}
 {1}
 {}
-NULL
 
 # test custom ordering
 

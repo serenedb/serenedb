@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Every EXPLAIN output format, over a plan deep enough to exercise the tree renderers
 

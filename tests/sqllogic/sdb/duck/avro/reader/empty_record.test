@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -7,9 +8,9 @@ control substitution on
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/empty_record.avro'))
 ----
-id	INTEGER
-empty	"NULL"
 empties	"NULL"[]
+empty	"NULL"
+id	INTEGER
 trailer	VARCHAR
 
 query
@@ -21,10 +22,10 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/empty_record.
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/empty_items.avro'))
 ----
-id	BIGINT
 blanks	BLOB[]
-units	STRUCT(n "NULL")[]
+id	BIGINT
 maybe	BIGINT
+units	STRUCT(n "NULL")[]
 
 query
 SELECT id, len(blanks), octet_length(blanks[1]), len(units), units[1], maybe FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/empty_items.avro') ORDER BY id

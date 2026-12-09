@@ -38,7 +38,7 @@ SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/extension.
 {id}	\\x4152524f573a657874656e73696f6e3a6e616d65	\\x6578616d706c652e636f756e746572
 
 statement error Metadata value for key "raw_bytes" is not valid UTF-8
-COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'raw_bytes': '\xFF\xFE'::BLOB}})
+COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'raw_bytes': from_hex('FFFE')::BLOB}})
 
 statement error Metadata value for key "raw_bytes" must not contain NUL bytes
-COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'raw_bytes': 'a\x00b'::BLOB}})
+COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'raw_bytes': from_hex('610062')::BLOB}})

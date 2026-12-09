@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: The SERVER shape of EXPLAIN returns a text plan one row per line and a document one row per plan
 

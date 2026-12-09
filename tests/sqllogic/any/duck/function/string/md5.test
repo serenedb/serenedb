@@ -8,7 +8,7 @@ select md5('hello'), md5(NULL)
 5d41402abc4b2a76b9719d911017c592	NULL
 
 query
-select md5('\xff\xff'::BLOB)
+select md5(from_hex('FFFF')::BLOB)
 ----
 ab2a0d28de6b77ffdd6c72afead099ab
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test EXPLAIN output for ORDER BY and TOP N not having fully qualified names
 

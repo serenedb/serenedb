@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 query
 SELECT '1010'::BIT(4)::JSON::BIT(4)

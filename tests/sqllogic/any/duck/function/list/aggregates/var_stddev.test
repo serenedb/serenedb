@@ -32,7 +32,7 @@ query rowsort
 select list_sum(val), round(list_stddev_samp(val), 1), list_min(val) from stddev_test
 ----
 10	0.8	1
-1127	478.8	42
+1127	478.8	42	
 NULL	NULL	NULL
 NULL	NULL	NULL
 NULL	NULL	NULL
@@ -79,7 +79,7 @@ query rowsort
 select list_sum(val), round(list_var_samp(val), 1), list_min(val) from stddev_test
 ----
 10	0.7	1
-1127	229281.6	42
+1127	229281.6	42	
 NULL	NULL	NULL
 NULL	NULL	NULL
 NULL	NULL	NULL
@@ -98,7 +98,7 @@ query rowsort
 select list_sum(val), round(list_var_pop(val), 1), list_min(val) from stddev_test
 ----
 10	0.6	1
-1127	171961.2	42
+1127	171961.2	42	
 NULL	NULL	NULL
 NULL	NULL	NULL
 NULL	NULL	NULL

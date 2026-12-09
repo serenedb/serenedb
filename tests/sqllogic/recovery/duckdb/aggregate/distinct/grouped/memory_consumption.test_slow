@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # This same test will fail on current master (01c074b55e), as it requires 3.2gb minimum
 # UPDATE: PR #5263 found issues with unpinned blocks - this now requires more memory

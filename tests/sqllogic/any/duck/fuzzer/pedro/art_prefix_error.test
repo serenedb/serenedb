@@ -6,4 +6,4 @@ statement ok
 CREATE TABLE t0 (c0 BLOB PRIMARY KEY);
 
 statement ok
-INSERT INTO t0(c0) VALUES (BLOB '\x00a'), (BLOB '');
+INSERT INTO t0(c0) VALUES (from_hex('0061')), (BLOB '');

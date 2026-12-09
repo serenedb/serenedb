@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test union types with list members
 
@@ -13,11 +14,11 @@ query rowsort
 SELECT * FROM tbl1
 ----
 {1,one}
-{two,2}
 {3,three,3}
 {4}
-{five}
 {6}
+{five}
+{two,2}
 
 # Union with lists
 statement ok
@@ -29,12 +30,12 @@ INSERT INTO tbl2 VALUES ([1, 2, 3]), (4), ([5]), (6), (NULL), (7), (list_value(8
 query rowsort
 SELECT * FROM tbl2
 ----
-{1,2,3}
 4
-{5}
 6
-NULL
 7
+NULL
+{1,2,3}
+{5}
 {8,9,10}
 
 query
@@ -45,12 +46,12 @@ SELECT * FROM tbl2 WHERE union_with_list = [5]
 query rowsort
 SELECT union_with_list.num FROM tbl2;
 ----
-NULL
 4
-NULL
 6
-NULL
 7
+NULL
+NULL
+NULL
 NULL
 
 query rowsort
@@ -85,16 +86,16 @@ INSERT INTO tbl3 VALUES
 query rowsort
 SELECT union_tag(union_with_lists), union_with_lists FROM tbl3
 ----
-strs	{one,two}
 nums	{1,2}
-strs	{three,NULL}
 nums	{3,4}
-strs	{five}
 nums	{5}
-strs	{six}
 nums	{NULL,6}
 strs	NULL
 strs	{1}
+strs	{five}
+strs	{one,two}
+strs	{six}
+strs	{three,NULL}
 
 query
 WITH t(id, l, r) AS (

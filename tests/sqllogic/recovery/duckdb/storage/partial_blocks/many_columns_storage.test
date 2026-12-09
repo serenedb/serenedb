@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -21,8 +22,8 @@ loop i 0 100
 query rowsort
 SELECT i${i}=${i} FROM integers
 ----
-t
 f
+t
 
 query rowsort
 SELECT i${i}=${i}+1 FROM integers
@@ -46,8 +47,8 @@ loop i 0 100
 query rowsort
 SELECT i${i}=${i} FROM integers
 ----
-t
 f
+t
 
 query rowsort
 SELECT i${i}=${i}+1 FROM integers

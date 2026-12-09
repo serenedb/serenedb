@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Compressed materialization compresses in the projection below the operator or in the aggregate's own input projection, writes a cast-back into the projection above, and does not restore a value it compresses again; restores through functions keep the rule's own projection above
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test RENAME TABLE four table rename and four parallel transactions
 
@@ -49,8 +50,8 @@ connection con2
 query rowsort
 SELECT * FROM tbl1
 ----
-999
 100
+999
 
 connection con2
 statement error
@@ -73,8 +74,8 @@ connection con3
 query rowsort
 SELECT * FROM tbl2
 ----
-999
 100
+999
 
 connection con3
 statement error
@@ -97,8 +98,8 @@ connection con4
 query rowsort
 SELECT * FROM tbl3
 ----
-999
 100
+999
 
 connection con4
 statement error
@@ -121,5 +122,5 @@ connection con1
 query rowsort
 SELECT * FROM tbl4
 ----
-999
 100
+999

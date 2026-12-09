@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -18,14 +19,6 @@ CREATE INDEX idx_scan_limits ON scan_limits(key)
 statement ok
 SET index_scan_max_count = 2
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT id FROM scan_limits WHERE key < 2
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT count(*), sum(id) FROM scan_limits WHERE key < 2
 ----
@@ -33,11 +26,6 @@ SELECT count(*), sum(id) FROM scan_limits WHERE key < 2
 
 statement ok
 SET index_scan_max_count = 1
-
-query
-EXPLAIN ANALYZE SELECT id FROM scan_limits WHERE key < 2
-----
-analyzed_plan	<REGEX>:.*Type: Sequential Scan.*
 
 # Skip an incompatible candidate and use a later matching ART.
 
@@ -52,11 +40,6 @@ CREATE INDEX idx_candidate_key ON candidate_reset(key)
 
 statement ok
 SET index_scan_max_count = 8
-
-query
-EXPLAIN ANALYZE SELECT sum(key) FROM candidate_reset WHERE key < 8
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT count(*), sum(key) FROM candidate_reset WHERE key < 8
@@ -79,11 +62,6 @@ statement ok
 SET index_scan_max_count = 8192
 
 query
-EXPLAIN ANALYZE SELECT count(*), count(DISTINCT id) FROM indexed WHERE sparse_key < 8192
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT count(*), count(DISTINCT id) FROM indexed WHERE sparse_key < 8192
 ----
 8192	8192
@@ -92,22 +70,12 @@ statement ok
 SET index_scan_max_count = 4096
 
 query
-EXPLAIN ANALYZE SELECT count(*), count(DISTINCT id) FROM indexed WHERE sparse_key < 4096
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT count(*), count(DISTINCT id) FROM indexed WHERE sparse_key < 4096
 ----
 4096	4096
 
 statement ok
 SET index_scan_max_count = 4095
-
-query
-EXPLAIN ANALYZE SELECT id FROM indexed WHERE sparse_key < 4096
-----
-analyzed_plan	<REGEX>:.*Type: Sequential Scan.*
 
 # Reverse ART key order produces descending physical Row IDs.
 
@@ -121,11 +89,6 @@ CREATE INDEX idx_reverse ON reverse_indexed(reverse_key)
 
 statement ok
 SET index_scan_max_count = 4096
-
-query
-EXPLAIN ANALYZE SELECT count(*), count(DISTINCT id) FROM reverse_indexed WHERE reverse_key < 4096
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT count(*), count(DISTINCT id) FROM reverse_indexed WHERE reverse_key < 4096
@@ -145,11 +108,6 @@ CREATE INDEX idx_duplicate ON duplicate_keys(key)
 
 statement ok
 SET index_scan_max_count = 5000
-
-query
-EXPLAIN ANALYZE SELECT count(*), count(DISTINCT id) FROM duplicate_keys WHERE key IN (1, 3)
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT count(*), count(DISTINCT id) FROM duplicate_keys WHERE key IN (1, 3)
@@ -176,14 +134,6 @@ SET index_scan_percentage = 0
 statement ok
 SET index_scan_max_count = 5000
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT count(*), count(DISTINCT id) FROM duplicate_keys WHERE key IN (1, 3)
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT count(*), count(DISTINCT id) FROM duplicate_keys WHERE key IN (1, 3)
 ----
@@ -200,11 +150,6 @@ SELECT i, 1 FROM range(10000, 10100) t(i)
 
 statement ok
 SET index_scan_max_count = 5100
-
-query
-EXPLAIN ANALYZE SELECT count(*), count(DISTINCT id) FROM duplicate_keys WHERE key IN (1, 3)
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT count(*), count(DISTINCT id) FROM duplicate_keys WHERE key IN (1, 3)

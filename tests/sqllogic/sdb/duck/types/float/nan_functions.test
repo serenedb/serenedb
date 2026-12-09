@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -84,8 +85,8 @@ query rowsort
 select f, abs(f), exp(f), pow(f, 2), sqrt(case when f < 0 then NULL else f end), cbrt(f), ln(case when f < 0 then NULL else f end), degrees(f), radians(f), gamma(f), lgamma(f), atan(f), atan2(f, 0)
 from floats;
 ----
-Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	1.570796	1.570796
 -Infinity	Infinity	0.000000	Infinity	NULL	-Infinity	NULL	-Infinity	-Infinity	NaN	Infinity	-1.570796	-1.570796
+Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	Infinity	1.570796	1.570796
 NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN	NaN
 
 # trigonometric functions return IEEE values on infinity

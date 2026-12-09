@@ -49,7 +49,7 @@ abc	de	abc
 # BLOB and NULL handling are unchanged
 
 query
-SELECT last(b)::VARCHAR FROM (VALUES ('\xAA\xBB'::BLOB)) t(b);
+SELECT last(b)::VARCHAR FROM (VALUES (from_hex('AABB')::BLOB)) t(b);
 ----
 \\xAA\\xBB
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test foreign key constraint with attaching and using a different DB
 

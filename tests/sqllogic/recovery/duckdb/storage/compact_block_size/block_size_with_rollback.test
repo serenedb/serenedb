@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Tests rolling back after an attach and then attaching the same file with a different block size.
 

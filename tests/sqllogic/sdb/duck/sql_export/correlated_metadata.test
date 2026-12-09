@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: SQL export accepts decorrelated CTE references and guards grouped MARK semantics
 

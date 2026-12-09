@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: NULL values and a multi-column UNIQUE constraint
 
@@ -17,8 +18,8 @@ INSERT INTO integers VALUES (3, 4), (2, 5)
 query rowsort
 SELECT * FROM integers
 ----
-3	4
 2	5
+3	4
 
 # insert a duplicate value as part of a chain of values, this should fail
 statement error

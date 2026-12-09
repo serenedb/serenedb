@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A failed temp-buffer write must not leave phantom evicted bytes in the memory accounting
 

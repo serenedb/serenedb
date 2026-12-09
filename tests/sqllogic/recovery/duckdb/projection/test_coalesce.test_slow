@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -37,8 +38,8 @@ SELECT COALESCE(a) FROM exprtest
 ----
 42
 43
-NULL
 45
+NULL
 
 query
 SELECT COALESCE(NULL, NULL, 42, 43)
@@ -63,17 +64,17 @@ NULL
 query rowsort
 SELECT COALESCE(a, b) FROM exprtest
 ----
+1
 42
 43
-1
 45
 
 query rowsort
 SELECT COALESCE(NULL, NULL, NULL, a, NULL, b) FROM exprtest
 ----
+1
 42
 43
-1
 45
 
 # OR/AND
@@ -121,39 +122,39 @@ INSERT INTO strings (s) VALUES ('thisisalongstring'), ('thisisalsoalongstring'),
 query rowsort
 SELECT COALESCE(n, s) FROM strings
 ----
+NULL
+duckduckduckduckduck
+hello
 thisisalongstring
 thisisalsoalongstring
-hello
 world
-duckduckduckduckduck
-NULL
 
 query rowsort
 SELECT COALESCE(n, n, n, n, n, n, n, n, n, n, s, n, n, n, n, n, n, n) FROM strings
 ----
+NULL
+duckduckduckduckduck
+hello
 thisisalongstring
 thisisalsoalongstring
-hello
 world
-duckduckduckduckduck
-NULL
 
 query rowsort
 SELECT COALESCE(n, n, n, n, n, n, n, n, n, n, s, n, n, n, n, n, n, n, 'default') FROM strings
 ----
+default
+duckduckduckduckduck
+hello
 thisisalongstring
 thisisalsoalongstring
-hello
 world
-duckduckduckduckduck
-default
 
 query rowsort
 SELECT COALESCE(n, n, n, n, n, n, n, n, n, n, s, n, n, n, n, n, n, n) FROM strings WHERE s NOT LIKE 'this%'
 ----
+duckduckduckduckduck
 hello
 world
-duckduckduckduckduck
 
 statement ok
 CREATE TABLE multistrings AS SELECT * FROM
@@ -172,32 +173,32 @@ query rowsort
 SELECT COALESCE(s1, s2, s3, s4, s5) FROM multistrings;
 ----
 NULL
+NULL
+duckduckduckduckduck
+hello
 thisisalongstring
 thisisalsoalongstring
-hello
 world
-duckduckduckduckduck
-NULL
 
 query rowsort
 SELECT COALESCE(s5, s4, s3, s2, s1) FROM multistrings;
 ----
 NULL
+NULL
+duckduckduckduckduck
+hello
 thisisalongstring
 thisisalsoalongstring
-hello
 world
-duckduckduckduckduck
-NULL
 
 query rowsort
 SELECT COALESCE(s5, s4, s3, s2, s1) FROM multistrings WHERE COALESCE(s5, s4, s3, s2, s1) IS NOT NULL
 ----
+duckduckduckduckduck
+hello
 thisisalongstring
 thisisalsoalongstring
-hello
 world
-duckduckduckduckduck
 
 # lists
 statement ok
@@ -217,32 +218,32 @@ query rowsort
 SELECT COALESCE(s1, s2, s3, s4, s5) FROM multilists;
 ----
 NULL
-{1,2,3}
-{4,5,6,7,8,9}
-{}
-{10,11,NULL,13,14,15,16}
-{NULL,18,NULL,20}
 NULL
+{1,2,3}
+{10,11,NULL,13,14,15,16}
+{4,5,6,7,8,9}
+{NULL,18,NULL,20}
+{}
 
 query rowsort
 SELECT COALESCE(s5, s4, s3, s2, s1) FROM multilists;
 ----
 NULL
-{1,2,3}
-{4,5,6,7,8,9}
-{}
-{10,11,NULL,13,14,15,16}
-{NULL,18,NULL,20}
 NULL
+{1,2,3}
+{10,11,NULL,13,14,15,16}
+{4,5,6,7,8,9}
+{NULL,18,NULL,20}
+{}
 
 query rowsort
 SELECT COALESCE(s5, s4, s3, s2, s1) FROM multilists WHERE COALESCE(s5, s4, s3, s2, s1) IS NOT NULL
 ----
 {1,2,3}
-{4,5,6,7,8,9}
-{}
 {10,11,NULL,13,14,15,16}
+{4,5,6,7,8,9}
 {NULL,18,NULL,20}
+{}
 
 statement ok
 CREATE TABLE nestedtypes AS SELECT * FROM
@@ -261,46 +262,46 @@ query rowsort
 SELECT COALESCE(s1, s2, s3, s4, s5) FROM nestedtypes;
 ----
 NULL
+NULL
 {NULL,"{NULL,NULL}"}
-{"{\\"(\\\\\\"{3,4}\\\\\\")\\"}","{\\"({17})\\",\\"(\\\\\\"{22,NULL}\\\\\\")\\"}"}
 {"{}","{}","{}"}
 {"{()}",NULL,"{NULL,NULL}","{}"}
 {"{\\"(\\\\\\"{10,12,13,14,15}\\\\\\")\\"}","{\\"({NULL})\\",NULL}"}
-NULL
+{"{\\"(\\\\\\"{3,4}\\\\\\")\\"}","{\\"({17})\\",\\"(\\\\\\"{22,NULL}\\\\\\")\\"}"}
 
 query rowsort
 SELECT COALESCE(s5, s4, s3, s2, s1) FROM nestedtypes;
 ----
 NULL
+NULL
 {NULL,"{NULL,NULL}"}
-{"{\\"(\\\\\\"{3,4}\\\\\\")\\"}","{\\"({17})\\",\\"(\\\\\\"{22,NULL}\\\\\\")\\"}"}
 {"{}","{}","{}"}
 {"{()}",NULL,"{NULL,NULL}","{}"}
 {"{\\"(\\\\\\"{10,12,13,14,15}\\\\\\")\\"}","{\\"({NULL})\\",NULL}"}
-NULL
+{"{\\"(\\\\\\"{3,4}\\\\\\")\\"}","{\\"({17})\\",\\"(\\\\\\"{22,NULL}\\\\\\")\\"}"}
 
 query rowsort
 SELECT COALESCE(s5, s4, s3, s2, s1) FROM nestedtypes WHERE COALESCE(s5, s4, s3, s2, s1) IS NOT NULL
 ----
 {NULL,"{NULL,NULL}"}
-{"{\\"(\\\\\\"{3,4}\\\\\\")\\"}","{\\"({17})\\",\\"(\\\\\\"{22,NULL}\\\\\\")\\"}"}
 {"{}","{}","{}"}
 {"{()}",NULL,"{NULL,NULL}","{}"}
 {"{\\"(\\\\\\"{10,12,13,14,15}\\\\\\")\\"}","{\\"({NULL})\\",NULL}"}
+{"{\\"(\\\\\\"{3,4}\\\\\\")\\"}","{\\"({17})\\",\\"(\\\\\\"{22,NULL}\\\\\\")\\"}"}
 
 query rowsort
 SELECT UNNEST(COALESCE(s5, s4, s3, s2, s1)) FROM nestedtypes
 ----
 NULL
+NULL
 {NULL,NULL}
-{"(\\"{3,4}\\")"}
-{"({17})","(\\"{22,NULL}\\")"}
+{NULL,NULL}
+{}
 {}
 {}
 {}
 {()}
-NULL
-{NULL,NULL}
-{}
 {"(\\"{10,12,13,14,15}\\")"}
+{"({17})","(\\"{22,NULL}\\")"}
+{"(\\"{3,4}\\")"}
 {"({NULL})",NULL}

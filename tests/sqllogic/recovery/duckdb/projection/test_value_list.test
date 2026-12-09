@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test value list in selection
 
@@ -16,9 +17,9 @@ query rowsort
 query rowsort
 SELECT * FROM (VALUES (NULL, NULL), (3, 4), (3, 7)) v1;
 ----
-NULL	NULL
 3	4
 3	7
+NULL	NULL
 
 # standard value list
 query rowsort
@@ -38,8 +39,8 @@ SELECT * FROM (VALUES (1 + 1, 2, 3), (1 + 3, 2, 3)) v1;
 query rowsort
 SELECT * FROM (VALUES ((SELECT 42), 2, 3), (1 + 3,2,3)) v1;
 ----
-42	2	3
 4	2	3
+42	2	3
 
 # value list in insert
 statement ok
@@ -79,8 +80,8 @@ NULL	NULL
 query rowsort
 SELECT * FROM (VALUES (NULL, NULL), (3, 4)) v1;
 ----
-NULL	NULL
 3	4
+NULL	NULL
 
 query rowsort
 SELECT * FROM (VALUES (3), ('42')) v1;

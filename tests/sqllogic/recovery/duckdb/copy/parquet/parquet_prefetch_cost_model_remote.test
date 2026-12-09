@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Check Parquet Prefetching gap adapts to measured network latency/bandwidth (over remote files)
 

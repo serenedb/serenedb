@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Current expected behavior for all 4 CONNECT + 1 DISCONNECT grammar forms.
 

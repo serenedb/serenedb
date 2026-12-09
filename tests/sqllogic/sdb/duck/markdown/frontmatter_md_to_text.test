@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: md_to_text and md_to_html strip leading frontmatter instead of rendering it (#56)
 

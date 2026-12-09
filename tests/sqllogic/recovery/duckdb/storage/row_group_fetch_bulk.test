@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Check correctness for fetch rows in batches.
 
@@ -73,9 +74,9 @@ SELECT k, v FROM big WHERE k IN (10, 200000, 11, 200001, 12, 200002) ORDER BY k;
 query rowsort
 SELECT k, v FROM big WHERE k IN (42, 7, 99, 13);
 ----
-7	70
 13	130
 42	420
+7	70
 99	990
 
 # ====================================================================

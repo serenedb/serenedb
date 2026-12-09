@@ -1,36 +1,37 @@
 show-column-names false
+control comparemode duckdb
 
 # TIME values outside of [00:00:00, 24:00:00] are corrupted input
 statement error
-SELECT variant_bytes_to_variant('\x01\x00\x00\x44\x00\x10\xAC\xD1\x53\x00\x00\x00'::BLOB);
+SELECT variant_bytes_to_variant(from_hex('010000440010ACD153000000')::BLOB);
 ----
 <slt:ignore>Corrupted VARIANT 'value' buffer, TIME value (360000000000) is out of range<slt:ignore>
 
 
 statement error
-SELECT variant_bytes_to_variant('\x01\x00\x00\x44\x00\x00\x92\xDB\x0B\x7D\x7F\x02'::BLOB);
+SELECT variant_bytes_to_variant(from_hex('01000044000092DB0B7D7F02')::BLOB);
 ----
 <slt:ignore>Corrupted VARIANT 'value' buffer, TIME value (180000000000000000) is out of range<slt:ignore>
 
 
 statement error
-SELECT variant_bytes_to_variant('\x01\x00\x00\x44\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF'::BLOB);
+SELECT variant_bytes_to_variant(from_hex('01000044FFFFFFFFFFFFFFFF')::BLOB);
 ----
 <slt:ignore>Corrupted VARIANT 'value' buffer, TIME value (-1) is out of range<slt:ignore>
 
 
 statement error
-SELECT variant_bytes_to_variant('\x01\x00\x00\x44\x01\x60\xD7\x1D\x14\x00\x00\x00'::BLOB);
+SELECT variant_bytes_to_variant(from_hex('010000440160D71D14000000')::BLOB);
 ----
 <slt:ignore>Corrupted VARIANT 'value' buffer, TIME value (86400000001) is out of range<slt:ignore>
 
 
 query
-SELECT variant_bytes_to_variant('\x01\x00\x00\x44\x00\x60\xD7\x1D\x14\x00\x00\x00'::BLOB) v, variant_typeof(v);
+SELECT variant_bytes_to_variant(from_hex('010000440060D71D14000000')::BLOB) v, variant_typeof(v);
 ----
 24:00:00	TIME_MICROS
 
 query
-SELECT variant_bytes_to_variant('\x01\x00\x00\x44\x00\x00\x00\x00\x00\x00\x00\x00'::BLOB);
+SELECT variant_bytes_to_variant(from_hex('010000440000000000000000')::BLOB);
 ----
 00:00:00

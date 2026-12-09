@@ -119,12 +119,12 @@ orange	navel	142.1
 query rowsort
 SELECT fruit, variety, weight, replace(replace(filename, '\', '/'), '${TEST_RESOURCES}/duckdb/data/arrow/', 'data/') FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/multifile/glob/*.arrow', filename = true)
 ----
-apple	fuji	NULL	data/multifile/glob/f3.arrow
+apple	fuji	NULL	<slt:ignore>data/multifile/glob/f3.arrow
 apple	gala	134.2	<slt:ignore>data/multifile/glob/f1.arrow
 apple	honeycrisp	158.6	<slt:ignore>data/multifile/glob/f2.arrow
-orange	cara cara	NULL	data/multifile/glob/f3.arrow
-orange	navel	142.1	data/multifile/glob/f1.arrow
-orange	valencia	96.7	data/multifile/glob/f2.arrow
+orange	cara cara	NULL	<slt:ignore>data/multifile/glob/f3.arrow
+orange	navel	142.1	<slt:ignore>data/multifile/glob/f1.arrow
+orange	valencia	96.7	<slt:ignore>data/multifile/glob/f2.arrow
 
 # test hive_partitioning option
 query rowsort

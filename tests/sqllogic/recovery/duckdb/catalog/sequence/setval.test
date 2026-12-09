@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -363,9 +364,9 @@ INSERT INTO t VALUES (42, true), (NULL, true), (10, NULL);
 query rowsort
 SELECT setval('t_seq', a, b) FROM t;
 ----
-42
-100
 10
+100
+42
 42
 NULL
 NULL

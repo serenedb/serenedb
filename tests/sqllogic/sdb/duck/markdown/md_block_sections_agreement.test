@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: md_blocks_to_sections must render structure the same way md_blocks_to_md does
 

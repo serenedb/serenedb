@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Re-attach a database with a non-standard schema and re-name the database
 

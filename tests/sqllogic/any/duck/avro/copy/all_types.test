@@ -5,7 +5,7 @@ control substitution on
 statement ok
 create view vw as select
 	'this is not an inlined string' "field_string",
-	'\x12\x13\x14\xaf\xa1\x20\x34'::BLOB "field_bytes",
+	from_hex('121314AFA12034')::BLOB "field_bytes",
 	2147483647 "field_int",
 	9223372036854775807 "field_long",
 	1.23::FLOAT "field_float",

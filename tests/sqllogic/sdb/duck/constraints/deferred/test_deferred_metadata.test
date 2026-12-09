@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Constraint metadata reports whether a constraint is deferred
 

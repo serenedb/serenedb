@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: duckdb_external_resources(discover := true) — union in resources reported by a type's list callback
 

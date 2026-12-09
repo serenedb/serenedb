@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -12,9 +13,9 @@ foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger
 query rowsort
 SELECT b::${type} FROM booleans
 ----
-NULL
 0
 1
+NULL
 
 # round-trip
 query rowsort
@@ -36,8 +37,8 @@ SELECT b::${type}::VARCHAR FROM booleans
 query rowsort
 SELECT b::${type}::bool FROM booleans
 ----
+f
 NULL
-False
-True
+t
 
 endloop

@@ -46,9 +46,9 @@ from read_csv('${TEST_RESOURCES}/duckdb/data/csv/nullpadding.csv',null_padding=t
 'a': 'INTEGER','b': 'INTEGER','c': 'INTEGER','d': 'INTEGER'}, auto_detect => false, ignore_errors => true, filename => true, strict_mode=True);
 ----
 10	100	1000	10000	<slt:ignore>data/csv/nullpadding.csv
-10	100	1000	<slt:ignore>data/csv/nullpadding.csv
+10	100	1000	NULL	<slt:ignore>data/csv/nullpadding.csv
 10	100	NULL	NULL	<slt:ignore>data/csv/nullpadding.csv
-10	NULL	NULL	<slt:ignore>data/csv/nullpadding.csv
+10	NULL	NULL	NULL	<slt:ignore>data/csv/nullpadding.csv
 
 query rowsort
 select a, filename from read_csv('${TEST_RESOURCES}/duckdb/data/csv/nullpadding.csv',null_padding=true, columns={
@@ -102,7 +102,7 @@ select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/nullpadding.csv',null_
 where a = 10 and d = 10000;
 ----
 10	100	1000	10000	100000	<slt:ignore>data/csv/nullpadding.csv
-10	100	1000	10000	<slt:ignore>data/csv/nullpadding.csv
+10	100	1000	10000	NULL	<slt:ignore>data/csv/nullpadding.csv
 
 query rowsort
 select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/nullpadding.csv',null_padding=true, columns={

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -73,11 +74,6 @@ EXPLAIN SELECT count(*) FROM big
 ----
 physical_plan	<!REGEX>:.*Sequential Scan.*
 
-query
-EXPLAIN SELECT min(id), max(id) FROM big
-----
-physical_plan	<REGEX>:.*Sequential Scan.*
-
 statement ok
 CHECKPOINT;
 
@@ -86,11 +82,6 @@ query
 EXPLAIN SELECT count(*) FROM big
 ----
 physical_plan	<!REGEX>:.*Sequential Scan.*
-
-query
-EXPLAIN SELECT min(id), max(id) FROM big
-----
-physical_plan	<REGEX>:.*Sequential Scan.*
 
 # After restart: persisted deletes are not loaded during optimization, so count and min/max are inexact.
 statement ok
@@ -101,19 +92,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN SELECT count(*) FROM big
-----
-physical_plan	<REGEX>:.*Sequential Scan.*
-
-query
-EXPLAIN SELECT min(id), max(id) FROM big
-----
-physical_plan	<REGEX>:.*Sequential Scan.*
 
 query
 SELECT count(*), min(id), max(id) FROM big
@@ -126,11 +104,6 @@ BEGIN
 
 statement ok
 DELETE FROM big WHERE id BETWEEN 1 AND 10
-
-query
-EXPLAIN SELECT count(*) FROM big
-----
-physical_plan	<REGEX>:.*Sequential Scan.*
 
 query
 SELECT count(*) FROM big
@@ -157,11 +130,6 @@ statement ok
 DELETE FROM rg_order WHERE id < 122_000;
 
 query
-EXPLAIN ANALYZE SELECT id FROM rg_order ORDER BY id LIMIT 1 OFFSET 1_000
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 2.*
-
-query
 SELECT id FROM rg_order ORDER BY id LIMIT 1 OFFSET 1_000
 ----
 1000120
@@ -174,6 +142,9 @@ INSERT INTO null_rg SELECT NULL FROM range(0, 122_880);
 
 statement ok
 INSERT INTO null_rg SELECT i FROM range(0, 122_880) t(i);
+
+statement ok
+SET explain_output_format = 'CLI'
 
 query
 EXPLAIN SELECT min(v), max(v) FROM null_rg

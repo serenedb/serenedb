@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: The md_block -> Markdown converters' Pandoc depth cap stays an Invalid Input Error on DuckDB v2.0
 

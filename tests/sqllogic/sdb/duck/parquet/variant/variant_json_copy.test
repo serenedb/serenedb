@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -42,8 +43,8 @@ COPY json_data TO '${__TEST_DIR__}/json_variant.parquet' (FORMAT PARQUET);
 query rowsort
 select * from '${__TEST_DIR__}/json_variant.parquet';
 ----
--5	(-5,hello)
--4	(-4,hello)
--3	(-3,hello)
--2	(-2,hello)
 -1	(-1,hello)
+-2	(-2,hello)
+-3	(-3,hello)
+-4	(-4,hello)
+-5	(-5,hello)

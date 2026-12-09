@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: md_block_to_md must not split the JSON rows array on brackets inside cells (#21)
 

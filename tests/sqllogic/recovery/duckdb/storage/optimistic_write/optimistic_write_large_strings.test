@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -24,11 +25,11 @@ INSERT INTO test FROM read_parquet([
 query rowsort
 SELECT strlen(val) FROM test
 ----
+4932
+4932
+903
+903
 NULL
-903
-4932
-903
-4932
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -42,10 +43,10 @@ SELECT 1;
 query rowsort
 SELECT strlen(val) FROM test
 ----
+4932
+4932
+903
+903
 NULL
-903
-4932
-903
-4932
 
 endloop

@@ -16,25 +16,25 @@ SELECT 'a'::VARCHAR::BYTEA
 
 # Hex string with BLOB
 query
-SELECT '\x20\x00\xFF'::BYTEA
+SELECT from_hex('2000FF')::BYTEA
 ----
 \\x2000ff
 
 # CastFromBlob with hex string
 query
-SELECT '\x20\x00\xFF'::BLOB::VARCHAR
+SELECT from_hex('2000FF')::BLOB::VARCHAR
 ----
  \\x00\\xFF
 
 # CastFromBlob and after CastToBlob with hex string
 query
-SELECT '\x20\x00\xFF'::BLOB::VARCHAR::BLOB
+SELECT from_hex('2000FF')::BLOB::VARCHAR::BLOB
 ----
 \\x2000ff
 
 # CastFromBlob -> CastToBlob -> CastFromBlob with hex string
 query
-SELECT '\x20\x00\xFF'::BLOB::VARCHAR::BLOB::VARCHAR
+SELECT from_hex('2000FF')::BLOB::VARCHAR::BLOB::VARCHAR
 ----
  \\x00\\xFF
 

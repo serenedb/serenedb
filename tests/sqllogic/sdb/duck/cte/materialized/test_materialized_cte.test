@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test Materialized Common Table Expressions (CTE)
 
@@ -247,8 +248,8 @@ WITH t(x) AS MATERIALIZED (SELECT 1),
      u(x) AS MATERIALIZED (SELECT x+1 FROM t)
   TABLE u UNION ALL TABLE t;
 ----
-2
 1
+2
 
 statement error
 WITH t0(x) AS MATERIALIZED (

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test order preservation for materialized CTE scans
 
@@ -195,11 +196,11 @@ SELECT i FROM t;
 query rowsort
 SELECT i FROM cte_order_sorted_copy LIMIT 5;
 ----
-9999
-9998
-9997
-9996
 9995
+9996
+9997
+9998
+9999
 
 statement ok
 SET preserve_insertion_order=false;

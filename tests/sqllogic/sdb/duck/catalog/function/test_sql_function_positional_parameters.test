@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: $n in the body of a LANGUAGE sql function names its n-th parameter, as in PostgreSQL
 

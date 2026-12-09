@@ -5,7 +5,7 @@ control substitution on
 # description: read_json: a file that is not UTF-8, a root value strict JSON refuses, and arrays one after another at the root
 
 statement ok
-COPY (SELECT '{"a": "caf\xE9"}'::BLOB) TO '${__TEST_DIR__}/latin1.json' (FORMAT BLOB);
+COPY (SELECT from_hex('7B2261223A2022636166E9227D')::BLOB) TO '${__TEST_DIR__}/latin1.json' (FORMAT BLOB);
 
 statement error
 SELECT * FROM read_json_objects('${__TEST_DIR__}/latin1.json');

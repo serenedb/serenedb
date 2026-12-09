@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Ensure ANTI joins with empty probe-side child fold into the left input
 

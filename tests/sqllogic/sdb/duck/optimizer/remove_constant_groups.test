@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: constant group keys are dropped from the aggregate and restored above it
 

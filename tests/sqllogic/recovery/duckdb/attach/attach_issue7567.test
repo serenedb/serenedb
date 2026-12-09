@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue #7567 - Setting the current schema should not change the current database
 

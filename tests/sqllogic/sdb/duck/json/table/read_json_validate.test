@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -91,6 +92,6 @@ SELECT count(*) FROM read_ndjson_objects('${__TEST_DIR__}/validate_bom.ndjson');
 query rowsort
 SELECT json FROM read_ndjson_objects('${__TEST_DIR__}/validate_bom.ndjson', ignore_errors := true);
 ----
-{"a": 1}
 NULL
+{"a": 1}
 {"a": 3}

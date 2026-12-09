@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test RENAME TABLE two parallel transactions
 
@@ -29,8 +30,8 @@ connection con1
 query rowsort
 SELECT * FROM tbl2
 ----
-999
 100
+999
 
 connection con1
 statement error Table with name tbl does not exist
@@ -40,8 +41,8 @@ connection con2
 query rowsort
 SELECT * FROM tbl
 ----
-999
 100
+999
 
 connection con2
 statement error Table with name tbl2 does not exist
@@ -67,15 +68,15 @@ connection con1
 query rowsort
 SELECT * FROM tbl2
 ----
-999
 100
+999
 
 connection con2
 query rowsort
 SELECT * FROM tbl2
 ----
-999
 100
+999
 
 # we can create "tbl" again
 connection con1

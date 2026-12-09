@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Verify snapshot visibility and conflict detection after a committed full-vector delete
 

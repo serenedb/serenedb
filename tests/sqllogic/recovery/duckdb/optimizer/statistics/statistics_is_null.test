@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test filter propagation in IS NULL/IS NOT NULL operands
 
@@ -83,9 +84,9 @@ t
 query rowsort
 SELECT i IS NOT NULL FROM integers2;
 ----
-1
-1
 0
+1
+1
 
 query rowsort
 SELECT i IS NULL FROM integers2 WHERE i>0;

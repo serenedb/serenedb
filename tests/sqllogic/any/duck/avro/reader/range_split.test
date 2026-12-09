@@ -40,12 +40,12 @@ END)
 
 statement ok
 COPY (
-	SELECT header_data || '\x02'::BLOB || avro_long(octet_length(record_data)) || record_data || sync
+	SELECT header_data || from_hex('02')::BLOB || avro_long(octet_length(record_data)) || record_data || sync
 	FROM (
-		SELECT header_data, sync, '\x00'::BLOB || avro_long(octet_length(word)) || word AS record_data
+		SELECT header_data, sync, from_hex('00')::BLOB || avro_long(octet_length(word)) || word AS record_data
 		FROM (
 			SELECT content AS header_data, sync, encode(repeat('a', 1048576)) || sync || encode(repeat('a', 100)) || ']'::BLOB AS word
-			FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/header_only.avro'), (SELECT '\x5D\x4E\x1A\xC0\xFF\xEE\x7A\x1B\x2C\x3D\x4E\x5F\x60\x71\x82\x93'::BLOB AS sync)
+			FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/header_only.avro'), (SELECT from_hex('5D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB AS sync)
 		)
 	)
 ) TO '${__TEST_DIR__}/range_without_block.avro' (FORMAT BLOB)

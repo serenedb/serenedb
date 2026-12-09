@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue #24563: Test correlated subqueries with HAVING without GROUP BY
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: SQL explain omits dummy and output-name scopes while preserving query semantics
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Timestamps cast to a coarser unit round half away from the epoch, a whole vector at a time, and keep infinities and NULLs
 

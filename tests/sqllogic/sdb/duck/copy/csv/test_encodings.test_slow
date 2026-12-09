@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -52,34 +53,34 @@ COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv' (encodin
 query rowsort
 FROM test
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
 André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+José Álvarez	30
 Léonard Dubois	29
+Müller	25
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
 
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv', encoding = 'latin-1')
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
 André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+José Álvarez	30
 Léonard Dubois	29
+Müller	25
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
 
 statement error
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv')
@@ -90,26 +91,26 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv')
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv', encoding = 'utf-16')
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 statement error File is not utf-16 encoded
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift_jis.csv', encoding = 'utf-16')
@@ -125,94 +126,94 @@ SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/only_utf16.csv', encoding = 'utf-16', header = 0)
 ----
-ŁŁŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	Ł
-ŁŁŁ ŁŁŁŁŁŁŁŁŁ	Ł
 ŁŁ ŁŁŁŁŁ	Ł
-ŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	ŁŁ
 ŁŁŁ ŁŁŁŁŁ	ŁŁ
+ŁŁŁ ŁŁŁŁŁŁŁŁŁ	Ł
 ŁŁŁŁ ŁŁŁŁŁŁ	ŁŁ
+ŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	ŁŁ
+ŁŁŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	Ł
 
 loop buffer_size 30 50
 
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv', encoding = 'latin-1', buffer_size = ${buffer_size})
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
 André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+José Álvarez	30
 Léonard Dubois	29
+Müller	25
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
 
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv.gz', encoding = 'latin-1', buffer_size = ${buffer_size})
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
 André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+José Álvarez	30
 Léonard Dubois	29
+Müller	25
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
 
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv', encoding = 'utf-16', buffer_size = ${buffer_size})
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv.gz', encoding = 'utf-16', buffer_size = ${buffer_size})
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 endloop
 
@@ -221,22 +222,22 @@ loop buffer_size 40 60
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/only_utf16.csv', encoding = 'utf-16', buffer_size = ${buffer_size}, header = 0)
 ----
-ŁŁŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	Ł
-ŁŁŁ ŁŁŁŁŁŁŁŁŁ	Ł
 ŁŁ ŁŁŁŁŁ	Ł
-ŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	ŁŁ
 ŁŁŁ ŁŁŁŁŁ	ŁŁ
+ŁŁŁ ŁŁŁŁŁŁŁŁŁ	Ł
 ŁŁŁŁ ŁŁŁŁŁŁ	ŁŁ
+ŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	ŁŁ
+ŁŁŁŁŁŁŁ ŁŁŁŁŁŁŁŁ	Ł
 
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/only_latin1.csv', encoding = 'latin-1', buffer_size = ${buffer_size}, header = 0)
 ----
-ýýýýýýý ýýýýýýýý	ý
-ýýý ýýýýýýýýý	ý
 ýý ýýýýý	Ø
-ýýýýý ýýýýýýýý	ýý
 ýýý ýýýýý	ðý
+ýýý ýýýýýýýýý	ý
 ýýýý ýýýýýý	ýý
+ýýýýý ýýýýýýýý	ýý
+ýýýýýýý ýýýýýýýý	ý
 
 endloop
 
@@ -245,6 +246,7 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/all_latin1.csv', enco
 ----
 !
 """"
+","
 #
 $
 %
@@ -254,7 +256,6 @@ $
 )
 *
 +
-","
 -
 .
 /
@@ -443,9 +444,9 @@ SELECT count (*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/all_
 query rowsort
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16_astral.csv', encoding = 'utf-16', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
 ----
-Emoji 😀 Test
 Astral 𝕏 Math
 CJK 日本語 end
+Emoji 😀 Test
 
 # ============================================================================
 # utf-16be / utf-32(le|be) input encodings (simdutf-backed), plus aliases
@@ -455,151 +456,151 @@ CJK 日本語 end
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv', encoding = 'utf-16le')
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 # utf-16be: big-endian sibling
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be.csv', encoding = 'utf-16be')
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 # utf-32 is a default alias for utf-32le
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le.csv', encoding = 'utf-32')
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 # utf-32le
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le.csv', encoding = 'utf-32le')
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 # utf-32be
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be.csv', encoding = 'utf-32be')
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 # encoding names are case-insensitive
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be.csv', encoding = 'UTF-32BE')
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 # Streaming: small buffers force chunk-boundary splits
 loop buffer_size 30 50
@@ -607,26 +608,26 @@ loop buffer_size 30 50
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be.csv', encoding = 'utf-16be', buffer_size = ${buffer_size})
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 endloop
 
@@ -636,50 +637,50 @@ foreach buffer_size 40 44 64
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le.csv', encoding = 'utf-32le', buffer_size = ${buffer_size})
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 query rowsort
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be.csv', encoding = 'utf-32be', buffer_size = ${buffer_size})
 ----
-José Álvarez	30
-Müller	25
-François Dupont	45
-Björn Andersson	50
-Søren Kierkegaard	42
-García López	38
-Élodie Moreau	33
-Håkon Lindberg	28
-Brontë Johnson	47
-Zoë Robinson	21
-André Lefèvre	36
-Léonard Dubois	29
-Dvořák Novak	60
-Iván García	34
-Łukasz Kowalski	27
-Renée Martin	41
-Øystein Olsen	39
 Anaïs Dupuis	24
-Sigurður Jónsson	55
+André Lefèvre	36
+Björn Andersson	50
+Brontë Johnson	47
+Dvořák Novak	60
+François Dupont	45
+García López	38
+Håkon Lindberg	28
+Iván García	34
+José Álvarez	30
 Krystýna Novák	23
+Léonard Dubois	29
+Müller	25
+Renée Martin	41
+Sigurður Jónsson	55
+Søren Kierkegaard	42
+Zoë Robinson	21
+Élodie Moreau	33
+Øystein Olsen	39
+Łukasz Kowalski	27
 
 endloop
 
@@ -687,31 +688,31 @@ endloop
 query rowsort
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be_astral.csv', encoding = 'utf-16be', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
 ----
-Emoji 😀 Test
 Astral 𝕏 Math
 CJK 日本語 end
+Emoji 😀 Test
 
 query rowsort
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le_astral.csv', encoding = 'utf-32le', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
 ----
-Emoji 😀 Test
 Astral 𝕏 Math
 CJK 日本語 end
+Emoji 😀 Test
 
 query rowsort
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be_astral.csv', encoding = 'utf-32be', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
 ----
-Emoji 😀 Test
 Astral 𝕏 Math
 CJK 日本語 end
+Emoji 😀 Test
 
 # utf-32 default alias on astral data
 query rowsort
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le_astral.csv', encoding = 'utf-32', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '')
 ----
-Emoji 😀 Test
 Astral 𝕏 Math
 CJK 日本語 end
+Emoji 😀 Test
 
 # Astral + streaming: splits fall inside a surrogate pair (utf-16be) / 4-byte unit (utf-32)
 foreach buffer_size 20 24 64
@@ -719,23 +720,23 @@ foreach buffer_size 20 24 64
 query rowsort
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16be_astral.csv', encoding = 'utf-16be', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '', buffer_size = ${buffer_size})
 ----
-Emoji 😀 Test
 Astral 𝕏 Math
 CJK 日本語 end
+Emoji 😀 Test
 
 query rowsort
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le_astral.csv', encoding = 'utf-32le', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '', buffer_size = ${buffer_size})
 ----
-Emoji 😀 Test
 Astral 𝕏 Math
 CJK 日本語 end
+Emoji 😀 Test
 
 query rowsort
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32be_astral.csv', encoding = 'utf-32be', header = 0, quote = '', auto_detect = false, columns = {'name':'varchar'}, delim = '', buffer_size = ${buffer_size})
 ----
-Emoji 😀 Test
 Astral 𝕏 Math
 CJK 日本語 end
+Emoji 😀 Test
 
 endloop
 

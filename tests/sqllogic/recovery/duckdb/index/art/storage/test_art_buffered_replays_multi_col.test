@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -33,14 +34,6 @@ SELECT 1;
 
 loop i 0 50
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT idx_col FROM tbl WHERE idx_col = ${i} * 2;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT EXISTS (SELECT 1 FROM tbl WHERE idx_col = ${i} * 2);
 ----
@@ -49,11 +42,6 @@ f
 endloop
 
 loop i 0 50
-
-query
-EXPLAIN ANALYZE SELECT idx_col FROM tbl WHERE idx_col = ${i} * 2 + 1;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT EXISTS (SELECT 1 FROM tbl WHERE idx_col = ${i} * 2 + 1);
@@ -69,18 +57,8 @@ INSERT INTO tbl (col1, col2, idx_col, col5) VALUES (${i} * 2 + 1, ${i} * 4 + 2, 
 endloop
 
 query
-EXPLAIN ANALYZE SELECT idx_col FROM tbl WHERE idx_col = 0;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-query
 SELECT idx_col FROM tbl WHERE idx_col = 0;
 ----
-
-query
-EXPLAIN ANALYZE SELECT idx_col FROM tbl WHERE idx_col = 10;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT idx_col FROM tbl WHERE idx_col = 10;

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -16,16 +17,16 @@ ORDER BY a,b,c,d
 query rowsort
 select * from v limit 10;
 ----
-NULL	NULL	NULL	1
-1	NULL	NULL	NULL
+1	2	3	NULL
+1	2	3	NULL
+1	2	3	NULL
+1	2	3	NULL
+1	2	3	NULL
+1	2	3	NULL
+1	2	3	NULL
 1	2	NULL	NULL
-1	2	3	NULL
-1	2	3	NULL
-1	2	3	NULL
-1	2	3	NULL
-1	2	3	NULL
-1	2	3	NULL
-1	2	3	NULL
+1	NULL	NULL	NULL
+NULL	NULL	NULL	1
 
 query
 select count(*) from v where a is null

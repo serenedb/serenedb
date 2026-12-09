@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -24,8 +25,8 @@ loop i 0 100
 query rowsort
 SELECT i${i}['i']=${i}, i${i}['j']=${i} FROM structs
 ----
-t	t
 f	f
+t	t
 
 query rowsort
 SELECT i${i}['i']=${i}+1, i${i}['j']=${i}+1 FROM structs
@@ -49,8 +50,8 @@ loop i 0 100
 query rowsort
 SELECT i${i}['i']=${i}, i${i}['j']=${i} FROM structs
 ----
-t	t
 f	f
+t	t
 
 query rowsort
 SELECT i${i}['i']=${i}+1, i${i}['j']=${i}+1 FROM structs

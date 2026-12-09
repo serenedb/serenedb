@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Reference issue in duckdb_constraints with temporary tables
 

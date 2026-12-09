@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Container and structural block types (figure, caption, section, div, generic, lineblock, deflist)
 

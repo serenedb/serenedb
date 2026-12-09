@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -46,12 +47,12 @@ query rowsort
 SELECT * FROM read_csv_auto(['${__TEST_DIR__}/ubn1.csv', '${__TEST_DIR__}/ubn2.csv', '${__TEST_DIR__}/ubn3.csv']);
 ----
 1
-2
-9223372036854775807
-3
-5
 100
 102
+2
+3
+5
+9223372036854775807
 
 query
 SELECT a, b, c

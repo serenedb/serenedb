@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: tight and loose lists are distinguishable on read and on write (#60)
 

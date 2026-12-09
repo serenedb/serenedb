@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Aggregates whose result is bounded by their input's range propagate output statistics
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -27,10 +28,10 @@ SELECT 1;
 query rowsort
 SELECT * FROM uuids
 ----
-a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
-NULL
-47183823-2574-4bfd-b411-99ed177d3e43
 10203040-5060-7080-0102-030405060708
+47183823-2574-4bfd-b411-99ed177d3e43
+NULL
+a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
 
 # can query by the upper case
 query

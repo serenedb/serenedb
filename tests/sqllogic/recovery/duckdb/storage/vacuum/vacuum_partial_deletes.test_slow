@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Verify that deletes get vacuumed correctly through merging of adjacent row groups
 

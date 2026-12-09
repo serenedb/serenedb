@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: approx_quantile over hundreds of thousands of groups must not reserve the full t-digest buffers per group
 

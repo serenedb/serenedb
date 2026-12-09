@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -109,8 +110,8 @@ INSERT INTO a VALUES (
 query rowsort
 SELECT * FROM a
 ----
-("(blabla,3)","(world,18,)")
 ("(,3)","(,17,)")
+("(blabla,3)","(world,18,)")
 
 statement ok
 INSERT INTO a VALUES ({
@@ -125,9 +126,9 @@ INSERT INTO a VALUES ({
 query rowsort
 SELECT * FROM a
 ----
-("(blabla,3)","(world,18,)")
-("(,3)","(,17,)")
 (,"(,17,)")
+("(,3)","(,17,)")
+("(blabla,3)","(world,18,)")
 
 statement ok
 INSERT INTO a VALUES ({
@@ -138,10 +139,10 @@ INSERT INTO a VALUES ({
 query rowsort
 SELECT * FROM a
 ----
-("(blabla,3)","(world,18,)")
-("(,3)","(,17,)")
-(,"(,17,)")
 (,)
+(,"(,17,)")
+("(,3)","(,17,)")
+("(blabla,3)","(world,18,)")
 
 statement ok
 INSERT INTO a VALUES(NULL)
@@ -149,11 +150,11 @@ INSERT INTO a VALUES(NULL)
 query rowsort
 SELECT * FROM a
 ----
-("(blabla,3)","(world,18,)")
-("(,3)","(,17,)")
-(,"(,17,)")
-(,)
 NULL
+(,)
+(,"(,17,)")
+("(,3)","(,17,)")
+("(blabla,3)","(world,18,)")
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -167,11 +168,11 @@ SELECT 1;
 query rowsort
 SELECT * FROM a
 ----
-("(blabla,3)","(world,18,)")
-("(,3)","(,17,)")
-(,"(,17,)")
-(,)
 NULL
+(,)
+(,"(,17,)")
+("(,3)","(,17,)")
+("(blabla,3)","(world,18,)")
 
 statement ok
 DROP TABLE a

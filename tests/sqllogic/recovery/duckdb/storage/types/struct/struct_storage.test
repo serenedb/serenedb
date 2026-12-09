@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -14,10 +15,10 @@ INSERT INTO a VALUES ({'i': 1, 'j': 2}), (NULL), ({'i': NULL, 'j': 2}), (ROW(1, 
 query rowsort
 SELECT * FROM a;
 ----
-(1,2)
 NULL
-(,2)
+(1,2)
 (1,)
+(,2)
 
 query
 SELECT COUNT(*) FROM a WHERE b IS NULL;
@@ -36,10 +37,10 @@ SELECT 1;
 query rowsort
 SELECT * FROM a;
 ----
-(1,2)
 NULL
-(,2)
+(1,2)
 (1,)
+(,2)
 
 query
 SELECT COUNT(*) FROM a WHERE b IS NULL;

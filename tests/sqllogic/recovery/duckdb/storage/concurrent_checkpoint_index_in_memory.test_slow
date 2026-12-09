@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Inserts and deletes into an indexed table while an in-memory checkpoint writes it
 

@@ -9,7 +9,7 @@ SELECT to_hex('duckdb');
 
 # types PostgreSQL has no to_hex for keep the hex() behaviour
 query
-SELECT to_hex(255::UBIGINT), to_hex(255::HUGEINT), to_hex('\xAA\xBB'::BLOB);
+SELECT to_hex(255::UBIGINT), to_hex(255::HUGEINT), to_hex(from_hex('AABB')::BLOB);
 ----
 FF	FF	AABB
 
@@ -19,7 +19,7 @@ SELECT hex(unhex('abcd'));
 ABCD
 
 query
-SELECT hex(blob '\x00\x00\x80');
+SELECT hex(from_hex('000080'));
 ----
 000080
 

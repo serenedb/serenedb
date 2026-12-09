@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 ##TEST: If the table is dropped, then the sequence is also droppped
 statement ok

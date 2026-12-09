@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: For smaller block sizes, this test ensures that the vector type of result vectors does not change for partial scans
 

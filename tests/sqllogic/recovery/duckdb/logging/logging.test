@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test basic logging functionality
 
@@ -9,16 +10,16 @@ FROM sdb_logs
 query rowsort
 DESCRIBE FROM sdb_logs
 ----
-context_id	UBIGINT	YES	NULL	NULL	NULL
-scope	VARCHAR	YES	NULL	NULL	NULL
 connection_id	UBIGINT	YES	NULL	NULL	NULL
-transaction_id	UBIGINT	YES	NULL	NULL	NULL
-query_id	UBIGINT	YES	NULL	NULL	NULL
-thread_id	UBIGINT	YES	NULL	NULL	NULL
-timestamp	TIMESTAMP WITH TIME ZONE	YES	NULL	NULL	NULL
-type	VARCHAR	YES	NULL	NULL	NULL
+context_id	UBIGINT	YES	NULL	NULL	NULL
 log_level	VARCHAR	YES	NULL	NULL	NULL
 message	VARCHAR	YES	NULL	NULL	NULL
+query_id	UBIGINT	YES	NULL	NULL	NULL
+scope	VARCHAR	YES	NULL	NULL	NULL
+thread_id	UBIGINT	YES	NULL	NULL	NULL
+timestamp	TIMESTAMP WITH TIME ZONE	YES	NULL	NULL	NULL
+transaction_id	UBIGINT	YES	NULL	NULL	NULL
+type	VARCHAR	YES	NULL	NULL	NULL
 
 statement ok
 set logging_level='debug';
@@ -41,8 +42,8 @@ set enable_logging=false;
 query rowsort
 SELECT * EXCLUDE (context_id, timestamp, connection_id, transaction_id, query_id) FROM sdb_logs where type = 'QueryLog'
 ----
-CONNECTION	NULL	QueryLog	DEBUG	SELECT 1;
 CONNECTION	NULL	QueryLog	DEBUG	SELECT * EXCLUDE (context_id, timestamp, connection_id, transaction_id, query_id) FROM duckdb_logs
+CONNECTION	NULL	QueryLog	DEBUG	SELECT 1;
 CONNECTION	NULL	QueryLog	DEBUG	set enable_logging=false;
 
 statement ok

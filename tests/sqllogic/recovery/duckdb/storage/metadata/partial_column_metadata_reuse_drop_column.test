@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Regression test for DROP COLUMN not shifting per_column_metadata_blocks indices.
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test union_value function
 
@@ -34,10 +35,10 @@ SELECT CASE WHEN union_tag(u) = 'num' THEN u ELSE NULL END AS num FROM tbl;
 1
 1
 1
-NULL
+1
 2
 NULL
-1
+NULL
 NULL
 
 # Test that null inserts dont erase the key

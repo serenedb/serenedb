@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test that foreign key constraints resolve correctly in attached external catalogs
 

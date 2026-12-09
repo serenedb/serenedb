@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test constraint check mode for primary key and unique constraints
 

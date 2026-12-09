@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Extracting a constant index from a list literal reads the element directly
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test row_number virtual column
 
@@ -70,8 +71,8 @@ query rowsort
 SELECT CASE WHEN row_number() OVER () = 2 THEN 2222::BIGINT ELSE 1111::BIGINT END FROM t1;
 ----
 1111
-2222
 1111
+2222
 
 statement ok
 CREATE OR REPLACE TABLE numbers AS SELECT range(1, 5) AS num;

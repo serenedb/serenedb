@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Copying from lists of shredded VARIANT values
 

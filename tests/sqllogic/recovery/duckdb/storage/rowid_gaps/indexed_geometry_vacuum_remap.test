@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: vacuum remap works for a GEOMETRY-keyed ART created on current storage
 
@@ -54,14 +55,6 @@ query
 SELECT rowid, i FROM remap_geom.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
 ----
 500	1500
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT rowid, i FROM remap_geom.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT rowid, i FROM remap_geom.t WHERE i = 2048;

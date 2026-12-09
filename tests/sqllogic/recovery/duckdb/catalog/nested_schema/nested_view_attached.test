@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Views in an attached database referencing nested schema entries of the view's own catalog
 

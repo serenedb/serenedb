@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: No mark to semi conversion if the mark join index is projected
 

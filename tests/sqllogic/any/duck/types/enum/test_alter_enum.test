@@ -60,12 +60,12 @@ ALTER TABLE person ALTER name TYPE text
 query rowsort
 select * from person
 ----
-Pedro
-Mark
 Hannes
-Pedro
-Pedro
 Mark
+Mark
+Pedro
+Pedro
+Pedro
 
 query
 select typeof(name) from person limit 1

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test adding a PRIMARY KEY to a table.
 

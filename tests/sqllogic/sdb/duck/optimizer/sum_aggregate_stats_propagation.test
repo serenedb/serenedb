@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: sum(x) output stats should be bounded by [cardinality * min(x), cardinality * max(x)]
 

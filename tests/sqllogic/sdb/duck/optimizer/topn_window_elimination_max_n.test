@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Top-N window elimination must fall back when the limit reaches the min/max/arg_min/arg_max n cap
 

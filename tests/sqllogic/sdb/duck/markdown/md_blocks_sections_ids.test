@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: md_blocks_to_sections derives a missing section id with the same rule as the heading ids of parse_markdown_to_md_blocks and md_extract_sections
 

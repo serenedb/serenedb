@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: IN lists of five to 32 constants stay IN expressions evaluated in one typed pass, with SQL NULL semantics; longer lists still become joins
 

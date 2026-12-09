@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -108,8 +109,8 @@ SELECT to_json(union_value(b := 'abc')::UNION(a INTEGER, b VARCHAR, c FLOAT))
 query rowsort
 select to_json(i::UNION(a varchar, b bool)) from (VALUES (null), ('test')) tbl(i);
 ----
-{"a":null}
 {"a":"test"}
+{"a":null}
 
 query
 select to_json(null::UNION(a varchar, b bool));

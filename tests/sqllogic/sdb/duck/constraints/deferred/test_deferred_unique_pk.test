@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Deferred unique and primary key constraints validate at commit
 

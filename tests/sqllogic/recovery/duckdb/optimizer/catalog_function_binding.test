@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Optimizer rewrites resolve the built-ins they introduce in the system catalog
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Join all tables in TPC-H together under a tight memory limit
 

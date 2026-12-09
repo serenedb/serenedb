@@ -14,19 +14,19 @@ SELECT 1 FROM t1;
 1
 
 statement error
-SELECT 1 FROM t1 WHERE '\x96'::BLOB IN (1);
+SELECT 1 FROM t1 WHERE from_hex('96')::BLOB IN (1);
 ----
 <REGEX>:.*Unimplemented type for cast.*
 
 
 statement error
-SELECT 1 FROM t1 WHERE NOT ('\x96'::BLOB IN (1));
+SELECT 1 FROM t1 WHERE NOT (from_hex('96')::BLOB IN (1));
 ----
 <REGEX>:.*Unimplemented type for cast.*
 
 
 statement error
-SELECT 1 FROM t1 WHERE ('\x96'::BLOB IN (1)) IS NULL;
+SELECT 1 FROM t1 WHERE (from_hex('96')::BLOB IN (1)) IS NULL;
 ----
 <REGEX>:.*Unimplemented type for cast.*
 
@@ -40,18 +40,18 @@ SELECT 1 FROM t1;
 1
 
 statement error
-SELECT 1 FROM t1 WHERE decode('\xC0'::BLOB) IS NULL; --1 row, wrong?
+SELECT 1 FROM t1 WHERE decode(from_hex('C0')::BLOB) IS NULL; --1 row, wrong?
 ----
 <REGEX>:.*Failure in decode.*to UTF8 string.*
 
 
 statement error
-SELECT 1 FROM t1 WHERE NOT (decode('\xC0'::BLOB) IS NULL); --1 row
+SELECT 1 FROM t1 WHERE NOT (decode(from_hex('C0')::BLOB) IS NULL); --1 row
 ----
 <REGEX>:.*Failure in decode.*to UTF8 string.*
 
 
 statement error
-SELECT 1 FROM t1 WHERE (decode('\xC0'::BLOB) IS NULL) IS NULL; --1 row, wrong?
+SELECT 1 FROM t1 WHERE (decode(from_hex('C0')::BLOB) IS NULL) IS NULL; --1 row, wrong?
 ----
 <REGEX>:.*Failure in decode.*to UTF8 string.*

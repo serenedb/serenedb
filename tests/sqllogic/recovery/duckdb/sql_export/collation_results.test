@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -19,15 +20,15 @@ query rowsort
 SELECT v FROM collated_values;
 ----
 A
-a
 NULL
+a
 
 query rowsort
 SELECT v COLLATE nocase FROM collated_values;
 ----
 A
-a
 NULL
+a
 
 query rowsort
 SELECT (v COLLATE nocase)='a' FROM collated_values;
@@ -67,16 +68,16 @@ NULL
 query rowsort
 SELECT concat(v,'') COLLATE nocase FROM collated_values;
 ----
+(empty)
 A
 a
-(empty)
 
 query rowsort
 SELECT (concat(v,'') COLLATE nocase)='a' FROM collated_values;
 ----
-1
-1
 0
+1
+1
 
 query rowsort
 SELECT upper(v COLLATE nocase) FROM collated_values;
@@ -96,8 +97,8 @@ query rowsort
 SELECT CASE WHEN v IS NULL THEN NULL ELSE v END COLLATE nocase FROM collated_values;
 ----
 A
-a
 NULL
+a
 
 query rowsort
 SELECT (CASE WHEN v IS NULL THEN NULL ELSE v END COLLATE nocase)='a' FROM collated_values;
@@ -110,8 +111,8 @@ query rowsort
 SELECT CASE WHEN v IS NULL THEN v ELSE v COLLATE nocase END FROM collated_values;
 ----
 A
-a
 NULL
+a
 
 query rowsort
 SELECT (CASE WHEN v IS NULL THEN v ELSE v COLLATE nocase END)='a' FROM collated_values;
@@ -124,8 +125,8 @@ query rowsort
 SELECT v COLLATE "binary" FROM collated_values;
 ----
 A
-a
 NULL
+a
 
 query rowsort
 SELECT (v COLLATE "binary")='a' FROM collated_values;

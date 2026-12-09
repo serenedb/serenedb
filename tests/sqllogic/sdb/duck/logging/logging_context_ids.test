@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Check the connection_id and transaction_id fields
 

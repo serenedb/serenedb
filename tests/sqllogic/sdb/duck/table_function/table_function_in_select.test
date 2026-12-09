@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A table function in a select list returns its first column, and its rows when expanded or read by field; a table macro its rows
 

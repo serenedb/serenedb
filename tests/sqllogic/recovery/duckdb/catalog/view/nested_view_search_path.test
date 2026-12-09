@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Nested views use their catalog when another database is the default
 

@@ -3,7 +3,7 @@ show-column-names false
 # description: Failed parser round-trip verification
 
 query
-SELECT BLOB '\x27'
+SELECT from_hex('27')
 ----
 \\x27
 

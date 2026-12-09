@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: SQL export preserves runtime settings and named or nested source arguments
 
@@ -81,9 +82,9 @@ query rowsort
 SELECT * FROM unnest([1,NULL,2,2]);
 ----
 1
+2
+2
 NULL
-2
-2
 
 query
 SELECT * FROM unnest([]::INTEGER[]);

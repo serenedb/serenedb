@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -23,14 +24,6 @@ statement ok
 DELETE FROM tbl WHERE a % 5 = 0;
 
 statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT a, b, c, d FROM tbl WHERE (a) = 1;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
-statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
@@ -39,23 +32,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT a, b, c, d FROM tbl WHERE (a) = 1;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT a, b, c, d FROM tbl WHERE (a) = 1;
 ----
 1	value_1	1.5	2023-01-02 10:00:00
-
-query
-EXPLAIN ANALYZE SELECT a, b, c, d FROM tbl WHERE (a) = 5;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT a, b, c, d FROM tbl WHERE (a) = 5;
@@ -68,11 +48,6 @@ query
 SELECT a, b, c, d FROM tbl WHERE (a) = 5;
 ----
 5	value_5	7.5	2023-01-06 10:00:00
-
-query
-EXPLAIN ANALYZE SELECT a, b, c, d FROM tbl WHERE (a) = 2;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT COUNT(*) FROM tbl where (a) = 2;

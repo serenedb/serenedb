@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: regex extract test
 
@@ -191,5 +192,5 @@ query rowsort
 SELECT regexp_extract(s, pattern, 1)
 FROM (VALUES ('abc', '(b)'), ('def', '(x)')) t(s, pattern);
 ----
-b
 (empty)
+b

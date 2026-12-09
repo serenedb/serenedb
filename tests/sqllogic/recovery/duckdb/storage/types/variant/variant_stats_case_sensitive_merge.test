@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 statement ok
 CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);

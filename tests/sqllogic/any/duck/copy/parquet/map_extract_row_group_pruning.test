@@ -8,6 +8,11 @@ statement ok
 COPY (SELECT MAP {'k': i} AS m FROM range(6144) t(i))
 TO '${__TEST_DIR__}/map_extract_row_group_pruning.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
 
+query
+SELECT count(*) FROM '${__TEST_DIR__}/map_extract_row_group_pruning.parquet' WHERE m['k'] BETWEEN 2900 AND 3100;
+----
+201
+
 # Map value extraction should reach the value leaf Bloom filter when the map is projected.
 statement ok
 COPY (
@@ -25,3 +30,5 @@ SELECT count(*) FROM read_parquet('${__TEST_DIR__}/map_extract_bloom_pruning.par
 WHERE m['k'] = 101
 ----
 0
+
+# 101 is absent but within every value leaf's min/max range, so only the Bloom filter can exclude it.

@@ -8,10 +8,25 @@ CREATE TABLE tbl AS SELECT range AS i FROM range(500000);
 statement ok
 CREATE INDEX idx_i ON tbl(i);
 
+query
+SELECT count(*) FROM tbl WHERE i IS NOT DISTINCT FROM 499995;
+----
+1
+
+query
+SELECT i FROM tbl WHERE i IS NOT DISTINCT FROM 499995;
+----
+499995
+
 # IS NOT DISTINCT FROM NULL matches NULL values, which are not indexed by the ART.
 
 statement ok
 INSERT INTO tbl VALUES (NULL);
+
+query
+SELECT count(*) FROM tbl WHERE i IS NOT DISTINCT FROM NULL;
+----
+1
 
 # A column containing NULL values. IS NOT DISTINCT FROM is only interchangeable with
 # equality where NULL and false are equivalent, i.e., at the root of the filter.
@@ -22,12 +37,29 @@ CREATE TABLE nulls AS SELECT CASE WHEN range % 5 = 0 THEN NULL ELSE range END AS
 statement ok
 CREATE INDEX idx_nulls ON nulls(i);
 
+query
+SELECT count(*) FROM nulls WHERE i IS NOT DISTINCT FROM 499997;
+----
+1
+
 # The row for 499995 is NULL, so it is distinct from the constant.
 
 query
 SELECT count(*) FROM nulls WHERE i IS NOT DISTINCT FROM 499995;
 ----
 0
+
+# Negating the predicate must retain the NULL rows, so no index scan is used.
+
+query
+SELECT count(*) FROM nulls WHERE NOT (i IS NOT DISTINCT FROM 499997);
+----
+499999
+
+query
+SELECT count(*) FROM nulls WHERE (i IS NOT DISTINCT FROM 499997) = false;
+----
+499999
 
 # The predicate itself never evaluates to NULL.
 

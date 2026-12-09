@@ -73,7 +73,7 @@ value with strings	1
 
 # values of other types are escaped through their string representation
 statement ok
-CREATE TABLE blob_tbl AS SELECT * FROM (VALUES (1, 'blob'::BLOB), (2, '\x00\xFF'::BLOB)) v(id, key);
+CREATE TABLE blob_tbl AS SELECT * FROM (VALUES (1, 'blob'::BLOB), (2, from_hex('00FF')::BLOB)) v(id, key);
 
 statement ok
 COPY blob_tbl TO '${__TEST_DIR__}/escaped_partitions_blob' (FORMAT PARQUET, PARTITION_BY(key))

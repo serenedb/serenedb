@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A filter pushed through a computed projection or group is rewritten like a filter written on the table
 

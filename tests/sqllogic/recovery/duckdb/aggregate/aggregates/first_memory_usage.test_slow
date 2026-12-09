@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Issue 14132 - Out of memory on basic hash aggregations with large values/aggregates
 

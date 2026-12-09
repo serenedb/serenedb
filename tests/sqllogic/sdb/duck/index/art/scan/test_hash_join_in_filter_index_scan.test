@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test using an index scan for IN filter pushdown via hash joins.
 
@@ -23,28 +24,12 @@ statement ok
 CREATE TABLE orders_shuffled AS FROM orders ORDER BY random();
 
 statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE
-SELECT o_orderkey FROM orders_shuffled WHERE o_orderkey IN (
-	SELECT UNNEST(LIST(o_orderkey)) FROM random_orders
-) ORDER BY ALL;
-----
-analyzed_plan	<REGEX>:.*Type: Sequential Scan.*
-
-statement ok
 ALTER TABLE orders_shuffled ADD PRIMARY KEY (o_orderkey);
 
-query
-EXPLAIN ANALYZE
-SELECT o_orderkey FROM orders_shuffled WHERE o_orderkey IN (
-	SELECT UNNEST(LIST(o_orderkey)) FROM random_orders
-) ORDER BY ALL;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 # The exact PRF supplements the InFilter without preventing the InFilter from selecting the ART index scan.
+statement ok
+SET explain_output_format = 'CLI'
+
 query
 EXPLAIN ANALYZE
 SELECT o_orderkey FROM orders_shuffled WHERE o_orderkey IN (

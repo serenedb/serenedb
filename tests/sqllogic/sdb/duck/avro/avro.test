@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -35,8 +36,8 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/fixed.avro')
 ----
 47336f3f2497b70ac046cf23298e20a7
 a789a15a7ff7db4a0d1b186363ef0771
-c9db7c67a6acb5a65c78b19e9e01d7b0
 ac441296bcbd44442301204a8f061cf2
+c9db7c67a6acb5a65c78b19e9e01d7b0
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/string_array.avro'));
@@ -47,10 +48,10 @@ query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/string_array.avro')
 ----
 {Hello,World}
-{this}
 {}
-{is,cool,array}
 {data}
+{is,cool,array}
+{this}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_string_array.avro'));
@@ -60,13 +61,13 @@ string_arr	VARCHAR[]
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_string_array.avro')
 ----
+NULL
+NULL
 {Hello,World}
-{this}
 {}
-NULL
-NULL
-{is,cool,array}
 {data}
+{is,cool,array}
+{this}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_entry_string_array.avro'));
@@ -77,12 +78,12 @@ query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nullable_entry_string_array.avro')
 ----
 {Hello,NULL,World}
-{this}
-{NULL}
 {NULL,NULL,NULL}
-{}
 {NULL,is,cool,NULL,array,NULL}
+{NULL}
+{}
 {data,NULL}
+{this}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/all_nullable_list.avro'));
@@ -92,15 +93,15 @@ string_arr	VARCHAR[]
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/all_nullable_list.avro')
 ----
+NULL
+NULL
 {Hello,NULL,World}
-{this}
-{NULL}
 {NULL,NULL,NULL}
-{}
-NULL
-NULL
 {NULL,is,cool,NULL,array,NULL}
+{NULL}
+{}
 {data,NULL}
+{this}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nested_nullable_lists.avro'));
@@ -111,14 +112,14 @@ query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/nested_nullable_lists.avro')
 ----
 NULL
-{NULL}
-{"{NULL}","{NULL}"}
 {NULL,NULL}
-{"{42}"}
-{"{42}","{43}"}
-{"{42,43}"}
+{NULL}
 {"{42,43}",NULL,"{44,45}"}
+{"{42,43}"}
 {"{42,NULL,43,NULL}",NULL,"{44,NULL,45,NULL}",NULL,"{46}"}
+{"{42}","{43}"}
+{"{42}"}
+{"{NULL}","{NULL}"}
 
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/long_map.avro'));
@@ -129,8 +130,8 @@ query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/long_map.avro')
 ----
 {"(one,42)"}
-{"(two,43)"}
 {"(three,44)"}
+{"(two,43)"}
 
 statement error No files found that match the pattern
 from read_avro('does-not-exist.avro')
@@ -160,45 +161,45 @@ avro_schema	UNION(u0 STRUCT("data" BLOB), u1 STRUCT(fatal BOOLEAN, "name" VARCHA
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/query_small.avro')
 ----
-("100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A")
 (1024,1024)
+("100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A100,200,300,400\\\\\\\\x0A300,400,500,600\\\\\\\\x0A")
 (1024)
 
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/avro.avro'));
 ----
-visitor	STRUCT(cookie_id VARCHAR, segments STRUCT(id INTEGER, expiration BIGINT)[], edges MAP(VARCHAR, BIGINT), behaviors MAP(VARCHAR, MAP(VARCHAR, INTEGER)), birthdate BIGINT, association_ids MAP(VARCHAR, VARCHAR))
 events	STRUCT(cookie_id VARCHAR, tstamp BIGINT, edge VARCHAR, changes UNION(u0 STRUCT(daystamp VARCHAR, context VARCHAR, "type" ENUM('ADX', 'RETARGET'), count INTEGER), u1 STRUCT(operation ENUM('ADD', 'REPLACE', 'UPDATE', 'REMOVE'), association_id VARCHAR, network VARCHAR, segments INTEGER[])))[]
+visitor	STRUCT(cookie_id VARCHAR, segments STRUCT(id INTEGER, expiration BIGINT)[], edges MAP(VARCHAR, BIGINT), behaviors MAP(VARCHAR, MAP(VARCHAR, INTEGER)), birthdate BIGINT, association_ids MAP(VARCHAR, VARCHAR))
 
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/avro.avro')
 ----
-(133263e9e100000,{},"()","()",0,"()")	{"(133263e9e100000,1403721385042,batchimport,\\"(REMOVE,,et,{49118})\\")","(133263e9e100000,1403721385042,batchimport,\\"(ADD,,et,{49117})\\")"}
-(134adb391b00000,{},"()","()",0,"()")	{"(134adb391b00000,1403721376988,batchimport,\\"(ADD,,et,{49118})\\")"}
-(1317beb84b00000,{},"()","()",0,"()")	{"(1317beb84b00000,1403721380452,batchimport,\\"(ADD,,et,{49118})\\")"}
-(12b811f59080000,{},"()","()",0,"()")	{"(12b811f59080000,1403721375367,batchimport,\\"(ADD,,et,{49118})\\")"}
-(134338dcf180000,{},"()","()",0,"()")	{"(134338dcf180000,1403721380483,batchimport,\\"(ADD,,et,{49118})\\")"}
 (12aa3637e280000,{},"()","()",0,"()")	{"(12aa3637e280000,1403721383922,batchimport,\\"(ADD,,et,{49118})\\")"}
-(133bc9432a80000,{},"()","()",0,"()")	{"(133bc9432a80000,1403721385810,batchimport,\\"(ADD,,et,{49118})\\")"}
-(134dbec12c80000,{},"()","()",0,"()")	{"(134dbec12c80000,1403721376778,batchimport,\\"(ADD,,et,{49117})\\")"}
+(12b811f59080000,{},"()","()",0,"()")	{"(12b811f59080000,1403721375367,batchimport,\\"(ADD,,et,{49118})\\")"}
 (12bd0b8c6201000,{},"()","()",0,"()")	{"(12bd0b8c6201000,1403721384549,batchimport,\\"(ADD,,et,{49118})\\")"}
 (13114ef2b401000,{},"()","()",0,"()")	{"(13114ef2b401000,1403721375994,batchimport,\\"(ADD,,et,{49117})\\")"}
+(1317beb84b00000,{},"()","()",0,"()")	{"(1317beb84b00000,1403721380452,batchimport,\\"(ADD,,et,{49118})\\")"}
+(133263e9e100000,{},"()","()",0,"()")	{"(133263e9e100000,1403721385042,batchimport,\\"(REMOVE,,et,{49118})\\")","(133263e9e100000,1403721385042,batchimport,\\"(ADD,,et,{49117})\\")"}
+(133bc9432a80000,{},"()","()",0,"()")	{"(133bc9432a80000,1403721385810,batchimport,\\"(ADD,,et,{49118})\\")"}
+(134338dcf180000,{},"()","()",0,"()")	{"(134338dcf180000,1403721380483,batchimport,\\"(ADD,,et,{49118})\\")"}
+(134adb391b00000,{},"()","()",0,"()")	{"(134adb391b00000,1403721376988,batchimport,\\"(ADD,,et,{49118})\\")"}
+(134dbec12c80000,{},"()","()",0,"()")	{"(134dbec12c80000,1403721376778,batchimport,\\"(ADD,,et,{49117})\\")"}
 
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/part-r-00000.avro'));
 ----
-string	VARCHAR
-simple_map	MAP(VARCHAR, INTEGER)
-complex_map	MAP(VARCHAR, MAP(VARCHAR, VARCHAR))
-union_string_null	VARCHAR
-union_int_long_null	UNION(u0 INTEGER, u1 BIGINT)
-union_float_double	UNION(u0 FLOAT, u1 DOUBLE)
-fixed3	BLOB
-fixed2	BLOB
-enum	ENUM('SPADES', 'HEARTS', 'DIAMONDS', 'CLUBS')
-record	STRUCT(value_field VARCHAR)
 array_of_boolean	BOOLEAN[]
 bytes	BLOB
+complex_map	MAP(VARCHAR, MAP(VARCHAR, VARCHAR))
+enum	ENUM('SPADES', 'HEARTS', 'DIAMONDS', 'CLUBS')
+fixed2	BLOB
+fixed3	BLOB
+record	STRUCT(value_field VARCHAR)
+simple_map	MAP(VARCHAR, INTEGER)
+string	VARCHAR
+union_float_double	UNION(u0 FLOAT, u1 DOUBLE)
+union_int_long_null	UNION(u0 INTEGER, u1 BIGINT)
+union_string_null	VARCHAR
 
 statement ok
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/part-r-00000.avro')
@@ -219,8 +220,8 @@ select one, two, three FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/union-
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reuse-1.avro'));
 ----
-request_id	VARCHAR
 client_version	STRUCT(major INTEGER, minor INTEGER)
+request_id	VARCHAR
 server_version	STRUCT(major INTEGER, minor INTEGER)
 
 query rowsort
@@ -232,8 +233,8 @@ world	(5,3)	(9,6)
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reuse-2.avro'));
 ----
-version	STRUCT(major INTEGER, minor INTEGER)
 details	STRUCT(release_version STRUCT(major INTEGER, minor INTEGER))
+version	STRUCT(major INTEGER, minor INTEGER)
 
 query rowsort
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reuse-2.avro')

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: The system catalog's entries take oids from [131072, 262144), so the oids of user objects do not depend on how many builtins there are
 

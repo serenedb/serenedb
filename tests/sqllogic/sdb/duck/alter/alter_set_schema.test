@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: ALTER ... SET SCHEMA for every entry kind, each statement re-parsed from its ToString
 

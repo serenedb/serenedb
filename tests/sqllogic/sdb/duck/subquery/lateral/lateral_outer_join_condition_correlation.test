@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A LATERAL column referenced from a nested join condition under an outer join whose condition correlates both sides
 

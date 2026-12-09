@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -23,6 +24,6 @@ SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/polars_view
 query rowsort
 SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/views/list_view.arrow');
 ----
-{1,2}
 NULL
+{1,2}
 {3}

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Outside PostgreSQL mode, COLLATE "default" and pg_catalog.default compare bytes, as COLLATE C and POSIX do
 

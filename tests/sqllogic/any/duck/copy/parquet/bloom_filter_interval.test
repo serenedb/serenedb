@@ -17,6 +17,20 @@ COPY (
 	BLOOM_FILTER_FALSE_POSITIVE_RATIO 0.0001
 );
 
+query
+SELECT count(*)
+FROM parquet_kv_metadata('${__TEST_DIR__}/bloom_interval.parquet')
+WHERE key = 'duckdb.interval_bloom_filter'
+	AND decode(value) = 'normalized-v1';
+----
+1
+
+query
+SELECT BOOL_AND(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_interval.parquet', 'iv', INTERVAL '101 days');
+----
+t
+
 # Nested INTERVAL columns use the same normalized bloom filter encoding.
 statement ok
 COPY (
@@ -31,6 +45,14 @@ COPY (
 	DICTIONARY_SIZE_LIMIT 1000,
 	BLOOM_FILTER_FALSE_POSITIVE_RATIO 0.0001
 );
+
+query
+SELECT count(*)
+FROM parquet_kv_metadata('${__TEST_DIR__}/bloom_interval_nested.parquet')
+WHERE key = 'duckdb.interval_bloom_filter'
+	AND decode(value) = 'normalized-v1';
+----
+1
 
 # Equivalent intervals can have different Parquet encodings.
 statement ok

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A SQL function returns its RETURNS type, reached from its body by a cast
 

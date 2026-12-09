@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -22,11 +23,11 @@ CREATE TABLE integers_parquet AS FROM '${__TEST_DIR__}/integers.parquet';
 query rowsort
 SELECT * FROM integers_parquet LIMIT 5
 ----
+0
+0
+0
+0
 1
-0
-0
-0
-0
 
 query
 SELECT i, COUNT(*) FROM integers_parquet GROUP BY ALL ORDER BY ALL

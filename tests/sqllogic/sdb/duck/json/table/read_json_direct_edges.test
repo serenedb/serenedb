@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -17,10 +18,10 @@ query rowsort
 SELECT s FROM read_ndjson('${__TEST_DIR__}/text_values.ndjson', columns := {s: 'VARCHAR'}, records := true);
 ----
 -5
-18446744073709551615
 1.5
-t
+18446744073709551615
 plain
+t
 
 statement ok
 COPY (SELECT line FROM (VALUES
@@ -32,8 +33,8 @@ COPY (SELECT line FROM (VALUES
 query rowsort
 SELECT m FROM read_ndjson('${__TEST_DIR__}/decimal_values.ndjson', columns := {m: 'DECIMAL(10,2)'}, records := true);
 ----
-1.00
 0.00
+1.00
 2.50
 
 statement ok
@@ -46,8 +47,8 @@ COPY (SELECT line FROM (VALUES
 query rowsort
 SELECT m, d FROM read_ndjson('${__TEST_DIR__}/lenient_values.ndjson', columns := {m: 'DECIMAL(10,2)', d: 'DATE'}, ignore_errors := true);
 ----
-NULL	NULL
 3.00	2020-01-02
+NULL	NULL
 NULL	NULL
 
 statement error
@@ -128,8 +129,8 @@ COPY (SELECT line FROM (VALUES
 query rowsort
 SELECT a, id FROM read_ndjson('${__TEST_DIR__}/keys.ndjson', columns := {a: 'INTEGER', id: 'INTEGER'});
 ----
-4	2
 1	NULL
+4	2
 
 statement ok
 COPY (SELECT '{"id": 5, "ID": 6}' AS line) TO '${__TEST_DIR__}/exact_then_folded.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
@@ -175,16 +176,16 @@ COPY (SELECT line FROM (VALUES (1, '{"d": NaN}'), (2, '{"d": Infinity}'), (3, '{
 query rowsort
 SELECT d FROM read_ndjson('${__TEST_DIR__}/specials.ndjson', columns := {d: 'DOUBLE'}, records := true);
 ----
-NaN
-Infinity
 1.5
+Infinity
+NaN
 
 query rowsort
 SELECT d FROM read_ndjson('${__TEST_DIR__}/specials.ndjson', columns := {d: 'DOUBLE'}, records := true, ignore_errors := true);
 ----
-NaN
-Infinity
 1.5
+Infinity
+NaN
 
 statement ok
 COPY (SELECT line FROM (VALUES
@@ -205,12 +206,12 @@ SELECT d, n FROM read_ndjson('${__TEST_DIR__}/number_forms.ndjson', columns := {
 query rowsort
 SELECT d, signbit(d), n FROM read_ndjson('${__TEST_DIR__}/number_forms.ndjson', columns := {d: 'DOUBLE', n: 'BIGINT'}, records := true, ignore_errors := true);
 ----
-0.0	f	0
 -0.0	t	2
 -0.0	t	9223372036854775807
-7.0	f	-9223372036854775808
-2.5	f	NULL
+0.0	f	0
 1.8446744073709552e+19	f	NULL
+2.5	f	NULL
+7.0	f	-9223372036854775808
 
 statement ok
 COPY (SELECT line FROM (VALUES (1, '{"m": 1.5}'), (2, '{"m": 123456}'), (3, '{"m": 999999}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/decimal_range.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
@@ -228,8 +229,8 @@ query rowsort
 SELECT abcdefgh_x, abcdefgh_y FROM read_ndjson('${__TEST_DIR__}/key_words.ndjson', columns := {abcdefgh_x: 'INTEGER', abcdefgh_y: 'INTEGER'});
 ----
 1	NULL
-NULL	2
 3	NULL
+NULL	2
 
 statement ok
 COPY (SELECT line FROM (VALUES (1, '{"n": 1}'), (2, '{"n": +2}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/untyped_value.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');

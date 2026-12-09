@@ -313,7 +313,7 @@ SELECT i, s FROM read_csv('${__TEST_DIR__}/unterminated_escaped.csv', auto_detec
 2	ab
 
 statement ok
-COPY (SELECT encode('a,b' || chr(10) || '1,x') || '\xFF'::BLOB) TO '${__TEST_DIR__}/invalid_utf8_tail.csv' (FORMAT blob);
+COPY (SELECT encode('a,b' || chr(10) || '1,x') || from_hex('FF')::BLOB) TO '${__TEST_DIR__}/invalid_utf8_tail.csv' (FORMAT blob);
 
 query
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/invalid_utf8_tail.csv', auto_detect = false, header = true, columns = {'a': 'VARCHAR', 'b': 'VARCHAR'});
@@ -327,7 +327,7 @@ SELECT count(b) FROM read_csv('${__TEST_DIR__}/invalid_utf8_tail.csv', auto_dete
 
 
 statement ok
-COPY (SELECT encode('a,b' || chr(10) || '"' || repeat('x', 200)) || '\xFF'::BLOB || encode(repeat('y', 200) || '",1' || chr(10) || '2,z' || chr(10))) TO '${__TEST_DIR__}/invalid_utf8_quoted.csv' (FORMAT blob);
+COPY (SELECT encode('a,b' || chr(10) || '"' || repeat('x', 200)) || from_hex('FF')::BLOB || encode(repeat('y', 200) || '",1' || chr(10) || '2,z' || chr(10))) TO '${__TEST_DIR__}/invalid_utf8_quoted.csv' (FORMAT blob);
 
 statement error
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/invalid_utf8_quoted.csv', auto_detect = false, header = true, columns = {'a': 'VARCHAR', 'b': 'VARCHAR'});
@@ -477,10 +477,10 @@ statement error invalid state
 SELECT * FROM read_csv('${__TEST_DIR__}/lf_in_crlf.csv', auto_detect = false, header = false, quote = '', new_line = '\r\n', columns = {'a': 'INTEGER', 'b': 'VARCHAR'});
 
 statement ok
-COPY (SELECT '\xEF\xBB'::BLOB || encode('x,y' || chr(10) || '1,2' || chr(10))) TO '${__TEST_DIR__}/half_bom.csv' (FORMAT blob);
+COPY (SELECT from_hex('EFBB')::BLOB || encode('x,y' || chr(10) || '1,2' || chr(10))) TO '${__TEST_DIR__}/half_bom.csv' (FORMAT blob);
 
 statement ok
-COPY (SELECT '\xEF'::BLOB || encode('x,y' || chr(10) || '1,2' || chr(10))) TO '${__TEST_DIR__}/third_bom.csv' (FORMAT blob);
+COPY (SELECT from_hex('EF')::BLOB || encode('x,y' || chr(10) || '1,2' || chr(10))) TO '${__TEST_DIR__}/third_bom.csv' (FORMAT blob);
 
 foreach file half_bom third_bom
 

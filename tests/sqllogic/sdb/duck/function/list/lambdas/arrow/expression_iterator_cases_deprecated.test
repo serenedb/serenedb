@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test the different possible cases of the expression iterator
 

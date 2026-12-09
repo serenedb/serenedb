@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Join filter pushdown through integral up/downcasts
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -56,9 +57,9 @@ UNION ALL
 SELECT count(*) FROM lineitem WHERE l_shipdate <= CAST('1998-09-02' AS date)
 ----
 1513678.0
-2120830299.82
 2015354671.73
 2096391169.94
+2120830299.82
 25.522754480921307
 35760.20199672889
 59307.0

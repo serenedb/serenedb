@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test union to union casts
 
@@ -16,8 +17,8 @@ query rowsort
 SELECT * FROM tbl1;
 ----
 1
-two
 three
+two
 
 # Test union -> value cast
 
@@ -30,8 +31,8 @@ query rowsort
 SELECT u::varchar FROM tbl1;
 ----
 1
-two
 three
+two
 
 # Test union -> union cast
 statement ok
@@ -43,36 +44,36 @@ insert into tbl2 values ('five'), (4), (6.0);
 query rowsort
 SELECT * FROM tbl2;
 ----
-five
 4
 6
+five
 
 query rowsort
 SELECT u.i32, u.str, u.f32 FROM tbl2;
 ----
-NULL	five	NULL
 4		NULL	NULL
 NULL	NULL	6
+NULL	five	NULL
 
 query rowsort
 SELECT * FROM tbl2 UNION ALL SELECT * FROM tbl1;
 ----
-five
+1
 4
 6
-1
-two
+five
 three
+two
 
 query rowsort
 SELECT * FROM tbl1 UNION ALL SELECT * FROM tbl2;
 ----
 1
-two
-three
-five
 4
 6
+five
+three
+two
 
 query
 SELECT u.i32, u.str, u.f32 FROM tbl2 UNION ALL SELECT u.i32, u.str, NULL FROM tbl1 ORDER BY ALL;
@@ -87,9 +88,9 @@ NULL	two		NULL
 query rowsort
 SELECT * FROM tbl2
 ----
-five
 4
 6
+five
 
 statement ok
 INSERT INTO tbl2 SELECT * FROM tbl1;
@@ -97,19 +98,19 @@ INSERT INTO tbl2 SELECT * FROM tbl1;
 query rowsort
 SELECT * FROM tbl2;
 ----
-five
+1
 4
 6
-1
-two
+five
 three
+two
 
 query rowsort
 SELECT u.f32 FROM tbl2;
 ----
-NULL
-NULL
 6
+NULL
+NULL
 NULL
 NULL
 NULL
@@ -117,12 +118,12 @@ NULL
 query rowsort
 SELECT union_tag(u), u.i32, u.str, u.f32 FROM tbl2;
 ----
-str		NULL	five	NULL
-i32		4		NULL	NULL
 f32		NULL	NULL	6
 i32		1		NULL	NULL
-str		NULL	two		NULL
+i32		4		NULL	NULL
+str		NULL	five	NULL
 str		NULL	three	NULL
+str		NULL	two		NULL
 
 # Allow explicit casts
 statement ok

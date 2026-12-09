@@ -24,7 +24,7 @@ SELECT substring(s, 1, 1), substring(s, 2, 1) FROM emojis ORDER BY id
 🦆	🍞
 
 query
-SELECT substring(decode('u\xD5\x8D1'::BLOB)::VARCHAR, -1);
+SELECT substring(decode(from_hex('75D58D31')::BLOB)::VARCHAR, -1);
 ----
 1
 

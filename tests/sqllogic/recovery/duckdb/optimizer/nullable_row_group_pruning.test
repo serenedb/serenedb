@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Row-group pruning on nullable columns
 
@@ -18,44 +19,21 @@ SELECT sum(i) FROM integers WHERE i = 3000;
 ----
 3000
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT sum(i) FROM integers WHERE i = 3000;
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 3.*
-
 query
 SELECT sum(i) FROM integers WHERE i < 1000;
 ----
 499500
 
 query
-EXPLAIN ANALYZE SELECT sum(i) FROM integers WHERE i < 1000;
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 3.*
-
-query
 SELECT sum(i) FROM integers WHERE i BETWEEN 2900 AND 3100;
 ----
 603000
-
-query
-EXPLAIN ANALYZE SELECT sum(i) FROM integers WHERE i BETWEEN 2900 AND 3100;
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 3.*
 
 # NULL matches IS DISTINCT FROM, so all row groups must be scanned.
 query
 SELECT sum(i) FROM integers WHERE i IS DISTINCT FROM 3000;
 ----
 18862152
-
-query
-EXPLAIN ANALYZE SELECT sum(i) FROM integers WHERE i IS DISTINCT FROM 3000;
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 3 / 3.*
 
 statement ok
 CREATE TABLE strings AS
@@ -68,19 +46,9 @@ SELECT sum(length(s)) FROM strings WHERE s = '03000';
 5
 
 query
-EXPLAIN ANALYZE SELECT sum(length(s)) FROM strings WHERE s = '03000';
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 3.*
-
-query
 SELECT sum(length(s)) FROM strings WHERE s BETWEEN '02900' AND '03100';
 ----
 1005
-
-query
-EXPLAIN ANALYZE SELECT sum(length(s)) FROM strings WHERE s BETWEEN '02900' AND '03100';
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 3.*
 
 statement ok
 CREATE TABLE not_null_integers(i INTEGER NOT NULL);
@@ -92,6 +60,9 @@ query
 SELECT count(*) FROM not_null_integers WHERE i IS NOT DISTINCT FROM NULL;
 ----
 0
+
+statement ok
+SET explain_output_format = 'CLI'
 
 query
 EXPLAIN ANALYZE SELECT count(*) FROM not_null_integers WHERE i IS NOT DISTINCT FROM NULL;

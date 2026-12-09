@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: backslash escapes survive a round trip; the document keeps its meaning
 
@@ -51,13 +52,13 @@ FROM (VALUES
   ('in heading',  e'# a \\*x\\* b\n',        E'# a \\*x\\* b\n\n')
 ) v(c, md, expected);
 ----
-hash	t
-gt	t
-emphasis	t
-code span	t
 brackets	t
-inside bold	t
+code span	t
+emphasis	t
+gt	t
+hash	t
 in heading	t
+inside bold	t
 
 # REAL markup is untouched -- the escaper must not eat the document's own syntax
 query rowsort
@@ -72,13 +73,13 @@ FROM (VALUES
   ('inline html', e'a <span>b</span> c\n', E'a <span>b</span> c\n\n')
 ) v(c, md, expected);
 ----
-italic	t
 bold	t
 code	t
-link	t
 heading	t
-quote	t
 inline html	t
+italic	t
+link	t
+quote	t
 
 # Intraword underscores do not open emphasis in CommonMark, so an identifier
 # keeps its bytes rather than growing backslashes

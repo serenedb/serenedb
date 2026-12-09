@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -15,34 +16,34 @@ COPY (
 query rowsort
 SELECT json FROM read_json('${__TEST_DIR__}/root_values.ndjson', format := 'newline_delimited', records := false, columns := {json: 'JSON'});
 ----
-1
--2.5
 "text"
-t
-f
-NULL
-NaN
+-2.5
 -Infinity
-[1,2]
-{"a":1}
+1
 18446744073709551616
 7
+NULL
+NaN
+[1,2]
+f
+t
+{"a":1}
 
 query rowsort
 SELECT json FROM read_ndjson_objects('${__TEST_DIR__}/root_values.ndjson');
 ----
-1
--2.5
 "text"
-t
-f
-null
-NaN
+-2.5
 -Infinity
-[1, 2,]
-{"a": 1}
+1
 18446744073709551616
 7
+NaN
+[1, 2,]
+f
+null
+t
+{"a": 1}
 
 statement ok
 COPY (SELECT '[1, "a", null, [2], {"b": 3}, NaN, true]' AS line) TO '${__TEST_DIR__}/root_array.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
@@ -50,13 +51,13 @@ COPY (SELECT '[1, "a", null, [2], {"b": 3}, NaN, true]' AS line) TO '${__TEST_DI
 query rowsort
 SELECT json FROM read_json('${__TEST_DIR__}/root_array.json', format := 'array', records := false, columns := {json: 'JSON'});
 ----
-1
 "a"
+1
 NULL
-{2}
-{"b":3}
 NaN
+{2}
 t
+{"b":3}
 
 statement ok
 COPY (SELECT i AS a, repeat('x', i % 50) AS s FROM range(10000) t(i)) TO '${__TEST_DIR__}/many.ndjson' (FORMAT json);

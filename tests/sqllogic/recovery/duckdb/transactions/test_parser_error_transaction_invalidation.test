@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # Explicitly set the policy, in case defaults change
 statement ok

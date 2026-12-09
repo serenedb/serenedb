@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -7,16 +8,16 @@ control substitution on
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_temporal.avro'))
 ----
-id	INTEGER
 d	DATE
+id	INTEGER
+lts_ms	TIMESTAMP
+lts_ns	TIMESTAMP_NS
+lts_us	TIMESTAMP
 t_ms	TIME
 t_us	TIME
 ts_ms	TIMESTAMP
-ts_us	TIMESTAMP
 ts_ns	TIMESTAMP_NS
-lts_ms	TIMESTAMP
-lts_us	TIMESTAMP
-lts_ns	TIMESTAMP_NS
+ts_us	TIMESTAMP
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_temporal.avro') ORDER BY id
@@ -32,16 +33,16 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_tempo
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_temporal_extreme.avro'))
 ----
-id	INTEGER
 d	DATE
+id	INTEGER
+lts_ms	TIMESTAMP
+lts_ns	TIMESTAMP_NS
+lts_us	TIMESTAMP
 t_ms	TIME
 t_us	TIME
 ts_ms	TIMESTAMP
-ts_us	TIMESTAMP
 ts_ns	TIMESTAMP_NS
-lts_ms	TIMESTAMP
-lts_us	TIMESTAMP
-lts_ns	TIMESTAMP_NS
+ts_us	TIMESTAMP
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_temporal_extreme.avro') ORDER BY id

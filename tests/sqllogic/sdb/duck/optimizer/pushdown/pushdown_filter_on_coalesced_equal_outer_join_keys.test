@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test pushdown of filters on coalesced join keys compared for equality in the join condition
 

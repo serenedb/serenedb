@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -127,9 +128,9 @@ physical_plan	<REGEX>:.*LOOKUP_JOIN.*
 query rowsort
 SELECT id, name = md5(id::VARCHAR), s.b FROM read_arrow('${__TEST_DIR__}/lookup.arrow') WHERE grp = 3 LIMIT 3
 ----
-3	t	w3
 10	t	w10
 17	t	w17
+3	t	w3
 
 query
 EXPLAIN SELECT * FROM read_arrow('${__TEST_DIR__}/lookup.arrows') ORDER BY id DESC LIMIT 3

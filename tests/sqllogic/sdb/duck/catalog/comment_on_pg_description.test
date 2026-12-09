@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test the pg_description function for comment on
 

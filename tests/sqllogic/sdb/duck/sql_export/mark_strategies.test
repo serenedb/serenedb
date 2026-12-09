@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: MARK strategy results and SQL export restrictions retain three-valued semantics
 

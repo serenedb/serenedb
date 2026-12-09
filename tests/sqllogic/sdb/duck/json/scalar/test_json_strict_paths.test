@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: The path functions read only what leads to the value unless json_strict_paths is set
 

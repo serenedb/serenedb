@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 statement ok
 CREATE FUNCTION first_unnested(x INTEGER) RETURNS INTEGER LANGUAGE sql AS 'SELECT x + unnest([1, 2])';

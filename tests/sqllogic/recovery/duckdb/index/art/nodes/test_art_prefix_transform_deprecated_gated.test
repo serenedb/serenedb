@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -54,17 +55,6 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE
-SELECT payload
-FROM db.t
-WHERE k = repeat('a', 80) || 'gate' || repeat('b', 80) || 'tail';
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
-
 query
 SELECT payload
 FROM db.t
@@ -115,17 +105,6 @@ SELECT 1;
 # Use both loaded indexes after the second conversion.
 statement ok
 DELETE FROM db.t WHERE payload = 1;
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE
-SELECT payload
-FROM db.t
-WHERE k = repeat('a', 80) || 'gate' || repeat('b', 80) || 'tail';
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT payload

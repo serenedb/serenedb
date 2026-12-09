@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: A trigger references and depends on what its body binds, not on the arguments a macro drops
 

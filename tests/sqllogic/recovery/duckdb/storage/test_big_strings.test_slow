@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -49,11 +50,11 @@ SELECT 1;
 query rowsort
 SELECT a[1], strlen(a) from big_string
 ----
+[	3888890
 a	8000
 b	10
 c	8000
 d	10
-[	3888890
 f	1
 g	8000
 h	10000

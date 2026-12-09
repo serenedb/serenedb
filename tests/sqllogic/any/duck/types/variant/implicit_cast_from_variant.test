@@ -71,13 +71,13 @@ select '0.123456789'::DECIMAL(10,9)::VARIANT::DECIMAL(10,8)
 
 # Direct conversion from VARIANT(BLOB) -> BLOB
 query
-select 'thisisalongblob\x00withnullbytes'::BLOB::VARIANT::BLOB;
+select from_hex('746869736973616C6F6E67626C6F6200776974686E756C6C6279746573')::BLOB::VARIANT::BLOB;
 ----
 \\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573
 
 # Fallback conversion from VARIANT(BLOB) -> VARCHAR
 query
-select 'thisisalongblob\x00withnullbytes'::BLOB::VARIANT::VARCHAR;
+select from_hex('746869736973616C6F6E67626C6F6200776974686E756C6C6279746573')::BLOB::VARIANT::VARCHAR;
 ----
 thisisalongblob\\x00withnullbytes
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test BIT_AND/BIT_OR/BIT_XOR memory limit enforcement over BIT columns
 

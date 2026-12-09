@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: test union by name operations
 
@@ -162,8 +163,8 @@ select {'a': '0'} as c union all by name select {'a': 0} as c
 query rowsort
 SELECT {'a': 'hello'} AS c UNION ALL BY NAME SELECT {'b': 'hello'} AS c;
 ----
-(hello,)
 (,hello)
+(hello,)
 
 query rowsort
 SELECT {'a': 'hello'} AS c UNION ALL BY NAME SELECT {'a': 'hello', 'b': 'world'} AS c;

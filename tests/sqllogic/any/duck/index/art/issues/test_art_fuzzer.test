@@ -23,7 +23,7 @@ statement ok
 CREATE INDEX i2 ON t2 (c1);
 
 statement ok
-INSERT INTO t2 VALUES (decode('g\x00'::BLOB)::VARCHAR),('g');
+INSERT INTO t2 VALUES (decode(from_hex('6700')::BLOB)::VARCHAR),('g');
 
 statement ok
 INSERT INTO t2 VALUES ('\0');
@@ -74,7 +74,7 @@ statement ok
 CREATE TABLE t21 (c1 INT);
 
 statement ok
-CREATE INDEX i21 ON t21 (c1, "decode"('\x00'::BLOB));
+CREATE INDEX i21 ON t21 (c1, "decode"(from_hex('00')::BLOB));
 
 statement ok
 INSERT INTO t21 VALUES (1);

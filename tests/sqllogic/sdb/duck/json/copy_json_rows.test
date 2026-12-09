@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -10,7 +11,7 @@ CREATE TYPE mood AS ENUM ('sad', 'happy');
 statement ok
 CREATE TABLE types AS SELECT * FROM (VALUES
 	(1, true, (-128)::TINYINT, 170141183460469231731687303715884105727::HUGEINT, 1.5::DOUBLE, (-0.0)::DOUBLE, 12.345::DECIMAL(10,3),
-	 'plain', 'quote " backslash \ tab' || chr(9) || 'newline' || chr(10) || 'é', '\x00\xFF'::BLOB,
+	 'plain', 'quote " backslash \ tab' || chr(9) || 'newline' || chr(10) || 'é', from_hex('00FF')::BLOB,
 	 DATE '2024-02-29', TIMESTAMP '2024-02-29 23:59:59.123456', TIMESTAMPTZ '2024-02-29 23:59:59+00', TIME '10:11:12',
 	 INTERVAL '1 year 2 days 3 seconds', '12345678-1234-1234-1234-123456789012'::UUID, 'happy'::mood,
 	 [1, NULL, 3], {'x': 1, 'y': [{'z': 'a'}]}, MAP {'k': 1}, [1, 2]::INTEGER[2], union_value(num := 2)::UNION(num INTEGER, str VARCHAR),

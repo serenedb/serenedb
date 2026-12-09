@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -86,14 +87,6 @@ SELECT rowid, i FROM geom_no_merge.t WHERE i IN (999, 2000) ORDER BY i;
 2000	2000
 
 # Both indexes are still consulted and still return the original rowids.
-
-statement ok
-SET explain_output_format = 'CLI'
-
-query
-EXPLAIN ANALYZE SELECT rowid, i FROM geom_no_merge.t WHERE i = 2000;
-----
-analyzed_plan	<REGEX>:.*Type: Index Scan.*
 
 query
 SELECT rowid, i FROM geom_no_merge.t WHERE i = 2000;

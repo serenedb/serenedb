@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE t0(c0 INT);
 
 statement ok
-CREATE INDEX i0 ON t0 (c0, (BLOB '\xE7\x1F\x8B&\xF0'));
+CREATE INDEX i0 ON t0 (c0, (from_hex('E71F8B26F0')));
 
 statement ok
 INSERT INTO t0 VALUES (-2041046163), (35016222);

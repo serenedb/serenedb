@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test optimistic write followed by ALTER TABLE then another append in the same transaction
 

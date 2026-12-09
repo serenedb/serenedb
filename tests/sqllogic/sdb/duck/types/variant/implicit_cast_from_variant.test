@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 query
 select [100::VARIANT, 1.2]
@@ -68,9 +69,9 @@ insert into struct_cast_tbl3 select {'a': [
 query rowsort
 select a::VARIANT::STRUCT(a STRUCT(a VARCHAR, b VARCHAR)[]) from struct_cast_tbl3;
 ----
-("{""(1970-03-15,hello)"",""(2020-11-03,)""}")
 ({})
 ("{""(1953-09-16,\\\\""this is a long string\\\\"")""}")
+("{""(1970-03-15,hello)"",""(2020-11-03,)""}")
 
 query
 select [
@@ -124,8 +125,8 @@ select
 	a::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT from base;
 ----
 NULL
-test
 NULL
+test
 
 statement error
 select [

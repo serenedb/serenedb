@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -94,7 +95,7 @@ SELECT TRY_CAST('170141183460469231731687303715884105728' AS HUGEINT), TRY_CAST(
 NULL	NULL
 
 query
-SELECT 'a\x41\xFFz'::BLOB, octet_length('a\x41\xFFz'::BLOB)
+SELECT from_hex('6141FF7A')::BLOB, octet_length(from_hex('6141FF7A')::BLOB)
 ----
 \\x6141ff7a	4
 

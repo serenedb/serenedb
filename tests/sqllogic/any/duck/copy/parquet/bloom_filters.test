@@ -31,6 +31,10 @@ SELECT BOOL_AND(bloom_filter_excludes) FROM parquet_bloom_probe('${__TEST_DIR__}
 ----
 t
 
+# Idempotent greatest calls are reduced to the column, enabling Bloom filter row group pruning
+# IS NOT DISTINCT FROM a non-NULL constant can use the same Bloom filter probe as equality
+# Equal inclusive bounds are reduced to equality, enabling Bloom filter pruning
+# Idempotent least calls are reduced to the column, enabling Bloom filter row group pruning
 statement ok
 COPY (
 	SELECT
@@ -42,6 +46,15 @@ COPY (
 	ROW_GROUP_SIZE 2048,
 	WRITE_BLOOM_FILTER TRUE
 );
+
+# Optional OR filters should also use the bloom filter
+# A row group cannot be pruned when any IN value might be present
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet')
+WHERE r IN (100, 103);
+----
+205
 
 # this value is outside min/max
 query
@@ -82,6 +95,70 @@ COPY (
     WRITE_BLOOM_FILTER TRUE
 );
 
+# A projected list still uses its primitive leaf Bloom filter
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_value[1] = 101;
+----
+0
+
+# Explicit list_extract follows the same leaf
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_extract(list_value, 1) = 101;
+----
+0
+
+# IN filters over projected lists still use the primitive leaf Bloom filter
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_value[1] IN (101, 103);
+----
+0
+
+# NULL candidates do not block Bloom pruning for the non-NULL candidates
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_value[1] IN (101, NULL);
+----
+0
+
+# Deeply nested lists
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE deep_list[1][1][1] = 101;
+----
+0
+
+# Deeply nested structs
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE struct_value.level_1.level_2.value = 101;
+----
+0
+
+# IS NOT DISTINCT FROM with a non-NULL constant follows the same leaf
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE struct_value.level_1.level_2.value IS NOT DISTINCT FROM 101;
+----
+0
+
+# IN filters over deeply nested structs follow the same leaf
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE struct_value.level_1.level_2.value IN (101, 103);
+----
+0
+
 # A possible deep-list leaf match must retain its row groups
 query
 SELECT count(deep_list)
@@ -97,6 +174,24 @@ FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
 WHERE list_value[2] = 102;
 ----
 205
+
+# The UUID is absent from every row group but falls within every min/max range
+query
+SELECT BOOL_AND(bloom_filter_excludes)
+FROM parquet_bloom_probe(
+    '${__TEST_DIR__}/bloom_uuid.parquet',
+    'u',
+    '00000000-0000-0000-0000-000000000101'
+);
+----
+t
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_uuid.parquet')
+WHERE u = '00000000-0000-0000-0000-000000000101'::UUID;
+----
+0
 
 statement ok
 CREATE MACRO assert_bloom_filter_hit(file, col, val) AS TABLE
@@ -314,6 +409,19 @@ FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'tm_ns', TIME
 ----
 t
 
+# Parquet normalizes TIME WITH TIME ZONE to UTC before hashing
+query
+SELECT bool_or(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'tm_tz', TIMETZ '12:00:00+02');
+----
+f
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'tm_tz', TIMETZ '12:16:41+02');
+----
+t
+
 # Infinite timestamp sentinels are preserved in Parquet regardless of the timestamp unit
 statement ok
 COPY (
@@ -528,3 +636,60 @@ COPY (
 	WRITE_BLOOM_FILTER TRUE,
 	DICTIONARY_SIZE_LIMIT 1000
 );
+
+# the rows are read, not counted: a count of the signed zeros would come from the statistics of their row group, which
+# the Bloom filter then is not asked about
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_ndf_signed_zero.parquet')
+WHERE x IS NOT DISTINCT FROM 0.0;
+----
+2048
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_ndf_signed_zero.parquet')
+WHERE x IS NOT DISTINCT FROM -0.0;
+----
+2048
+
+statement ok
+COPY (
+	SELECT CASE
+		WHEN i < 2048 THEN '-NaN'::DOUBLE
+		WHEN i % 2 = 0 THEN -1.0::DOUBLE
+		ELSE 1.0::DOUBLE
+	END AS x
+	FROM range(4096) t(i)
+	ORDER BY i
+) TO '${__TEST_DIR__}/bloom_nan.parquet' (
+	FORMAT PARQUET,
+	ROW_GROUP_SIZE 2048,
+	WRITE_BLOOM_FILTER TRUE,
+	DICTIONARY_SIZE_LIMIT 1000
+);
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_nan.parquet')
+WHERE x = 'NaN'::DOUBLE;
+----
+2048
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_nan.parquet')
+WHERE x IS NOT DISTINCT FROM 'NaN'::DOUBLE;
+----
+2048
+
+# Division by one and the lossless INTEGER-to-DOUBLE cast must expose the Bloom probe.
+query
+SELECT sum(payload) FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet') WHERE r / 1 = 101;
+----
+NULL
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet') WHERE r / 1 = 100;
+----
+205

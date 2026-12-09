@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test RENAME VIEW two parallel transactions
 
@@ -33,8 +34,8 @@ connection con1
 query rowsort
 SELECT * FROM vw2
 ----
-999
 100
+999
 
 connection con1
 statement error
@@ -44,8 +45,8 @@ connection con2
 query rowsort
 SELECT * FROM vw
 ----
-999
 100
+999
 
 connection con2
 statement error
@@ -71,12 +72,12 @@ connection con1
 query rowsort
 SELECT * FROM vw2
 ----
-999
 100
+999
 
 connection con2
 query rowsort
 SELECT * FROM vw2
 ----
-999
 100
+999

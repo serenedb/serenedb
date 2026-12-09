@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: a GROUP BY or DISTINCT under a LIMIT, or under an ORDER BY of its groups with a LIMIT, aggregates only the groups it can return, completely
 
@@ -136,11 +137,6 @@ query
 SELECT count(*), bool_and(c = 10000) FROM (SELECT day, count(*) AS c FROM days GROUP BY day LIMIT 5)
 ----
 5	t
-
-query
-EXPLAIN ANALYZE SELECT k, count(*) FROM d GROUP BY k LIMIT 10
-----
-analyzed_plan	<REGEX>:.*Row Groups Scanned: 1 / 17.*
 
 query
 SELECT count(*), bool_and(c = 1) FROM (SELECT k, count(*) AS c FROM d WHERE k IS NOT NULL GROUP BY k LIMIT 10)

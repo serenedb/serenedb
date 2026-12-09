@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Baseline plan behavior of full-domain ENUM (NOT) IN predicates across nullable, side-effect, DML and stats-free contexts
 

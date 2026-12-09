@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test DISTINCT with LIMIT early termination using PhysicalLimitedDistinct
 

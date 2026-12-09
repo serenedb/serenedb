@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -26,11 +27,11 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
 query rowsort
 SELECT * FROM integers LIMIT 5 OFFSET 99998
 ----
-99998
-99999
 100000
 100001
 100002
+99998
+99999
 
 statement ok
 DROP TABLE integers
@@ -50,10 +51,10 @@ SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
 query rowsort
 SELECT * FROM integers LIMIT 5 OFFSET 99998
 ----
-NULL
+100001
 99999
 NULL
-100001
+NULL
 NULL
 
 statement ok

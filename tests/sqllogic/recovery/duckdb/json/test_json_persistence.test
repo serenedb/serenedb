@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -14,8 +15,8 @@ insert into test values ('{"duck": 42}'), (NULL), ('{"goose": 43}')
 query rowsort
 select typeof(j), j from test
 ----
-JSON	{"duck": 42}
 JSON	NULL
+JSON	{"duck": 42}
 JSON	{"goose": 43}
 
 statement ok
@@ -30,6 +31,6 @@ SELECT 1;
 query rowsort
 select typeof(j), j from test
 ----
-JSON	{"duck": 42}
 JSON	NULL
+JSON	{"duck": 42}
 JSON	{"goose": 43}

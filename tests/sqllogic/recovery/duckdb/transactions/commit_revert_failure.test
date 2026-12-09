@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Test recovery when a transaction commit fails, and when reverting that commit also fails
 

@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: (expression).* in the select list expands a struct expression into one column per field
 

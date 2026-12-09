@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: The columnstore's codecs and compression options are refused on DuckDB tables
 

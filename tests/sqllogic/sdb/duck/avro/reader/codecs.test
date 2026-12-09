@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -8,10 +9,10 @@ query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/codec_null.avro'))
 ----
 id	BIGINT
-word	VARCHAR
 payload	BLOB
 score	DOUBLE
 tags	VARCHAR[]
+word	VARCHAR
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/codec_null.avro') WHERE id < 4 OR id = 2999 ORDER BY id

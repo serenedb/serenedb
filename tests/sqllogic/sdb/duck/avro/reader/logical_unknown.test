@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 control substitution on
 
@@ -8,9 +9,9 @@ query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_unknown.avro'))
 ----
 id	INTEGER
+my_fixed	BLOB
 my_long	BIGINT
 my_string	VARCHAR
-my_fixed	BLOB
 
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_unknown.avro') ORDER BY id

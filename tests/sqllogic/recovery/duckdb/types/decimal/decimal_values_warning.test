@@ -1,4 +1,5 @@
 show-column-names false
+control comparemode duckdb
 
 # description: Warn when VALUES type resolution reduces a decimal scale
 

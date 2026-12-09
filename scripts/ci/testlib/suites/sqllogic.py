@@ -10,10 +10,10 @@ from .. import reports
 from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import plan, skipped
-from .duckdb import THREADS
 
 ENGINES = ("pg-wire-simple", "pg-wire-extended")
 DUCK_ENGINE = "duckdb"
+THREADS = {"SLURM_CPUS_ON_NODE": str(min(os.cpu_count() or 16, 16))}
 PLANNED_EXITS = (0, 75)
 STATEFUL_SERVICES = ("minio", "azurite", "iceberg", "postgres", "clickhouse")
 INFERENCE_CPUS = {"svc:ollama": 8, "svc:kev": 8}

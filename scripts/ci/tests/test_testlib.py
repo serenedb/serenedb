@@ -18,7 +18,7 @@ import generated  # noqa: E402
 from testlib import cli, proc, scheduler  # noqa: E402
 from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
                                Unit)
-from testlib.suites import drivers, duckdb, gtest, sqllogic  # noqa: E402
+from testlib.suites import drivers, gtest, sqllogic  # noqa: E402
 from testlib.timing import Timing  # noqa: E402
 
 
@@ -40,19 +40,14 @@ def changed(monkeypatch, tmp_path, files, units, compiled=True):
 def test_a_changed_test_picks_its_units_in_every_suite(monkeypatch, tmp_path):
     units = [unit("sqllogic:pg-wire-simple:sdb/a.test"), unit("postgres:pg-wire-simple:pg/b.test"),
              unit("recovery:recovery/c.test"), unit("sqllogic:pg-wire-simple:sdb/other.test"),
-             unit("duckdb:spatial:batch:test/sql/x.test+1",
-                  members=("duckdb:spatial:test/sql/x.test", "duckdb:spatial:test/sql/y.test")),
-             unit("duckdb:inet:batch:test/sql/x.test+0", members=("duckdb:inet:test/sql/x.test",)),
              unit("network:hba"), unit("drivers:python"), unit("drivers:java")]
     picked, tests = changed(monkeypatch, tmp_path, {
-        "tests/sqllogic/sdb/a.test": "", "tests/sqllogic/pg/b.test": "",
-        "tests/sqllogic/recovery/c.test": "", "third_party/duckdb_spatial/test/sql/x.test": "",
+        "tests/sqllogic/sdb/a.test": "", "tests/sqllogic/pg/b.test": "", "tests/sqllogic/recovery/c.test": "",
         "tests/drivers/network/run.sh": "", "tests/drivers/spec/select.yaml": "",
         "tests/drivers/harness/services.py": ""}, units)
     assert tests == {"sqllogic:pg-wire-simple:sdb/a.test", "postgres:pg-wire-simple:pg/b.test",
-                     "recovery:recovery/c.test", "duckdb:spatial:test/sql/x.test", "network:hba",
-                     "drivers:python", "drivers:java"}
-    assert len(picked) == 7
+                     "recovery:recovery/c.test", "network:hba", "drivers:python", "drivers:java"}
+    assert len(picked) == 6
 
 
 def test_override_records_only_the_generators_whose_tests_ran(monkeypatch, tmp_path):
@@ -151,19 +146,17 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
                  "gtest:serenedb-tests:Plain.Works", "gtest:serenedb-tests:Plain.Other",
                  "gtest:serenedb-tests:Each/Param.Runs/0", "gtest:serenedb-tests:Typed/1.Holds")),
              unit("gtest:serenedb-tests:batch:Else.Fails+0", members=("gtest:serenedb-tests:Else.Fails",)),
-             unit("duckdb:cpp:batch:Test a thing+0", members=("duckdb:cpp:Test a thing",)),
              unit("gtest:re2-tests:batch:Search.Literal+1",
                   members=("gtest:re2-tests:Search.Literal", "gtest:re2-tests:Set.Unanchored")),
              unit("croaring:toplevel_unit"), unit("croaring:cpp_unit")]
     files = {"tests/server/plain_test.cpp": "TEST(Plain, Works) {}\nTEST_P(Param, Runs) {}\n"
                                             "TYPED_TEST(Typed, Holds) {}\n",
-             "third_party/duckdb/test/api/test_thing.cpp": 'TEST_CASE("Test a thing", "[api]") {}\n',
              "third_party/re2/re2/testing/search_test.cc": "TEST(Search, Literal) {}\n",
              "third_party/croaring/tests/toplevel_unit.c": ""}
     _, tests = changed(monkeypatch, tmp_path, files, units)
     assert tests == {"gtest:serenedb-tests:Plain.Works", "gtest:serenedb-tests:Each/Param.Runs/0",
-                     "gtest:serenedb-tests:Typed/1.Holds", "duckdb:cpp:Test a thing",
-                     "gtest:re2-tests:Search.Literal", "croaring:toplevel_unit"}
+                     "gtest:serenedb-tests:Typed/1.Holds", "gtest:re2-tests:Search.Literal",
+                     "croaring:toplevel_unit"}
     picked, _ = changed(monkeypatch, tmp_path, files, units, compiled=False)
     assert picked == []
 
@@ -187,7 +180,7 @@ def test_a_build_makes_only_the_binaries_of_the_suites_it_tests(config, args, ta
 def test_the_bugfix_check_fails_a_changed_test_that_did_not_run():
     sched = scheduler.Scheduler.__new__(scheduler.Scheduler)
     sched.results = [Result("a", "sqllogic", PASSED, 1, 0, 0), Result("b", "sqllogic", FAILED, 1, 0, 0),
-                     Result("c", "duckdb", SKIPPED, 0, 0, 0, "no result: the batch timed out"),
+                     Result("c", "gtest", SKIPPED, 0, 0, 0, "no result: the batch timed out"),
                      Result("d", "sqllogic", FAILED, 1, 0, 0)]
     sched.invert({"a", "b", "c"})
     assert [r.status for r in sched.results] == [FAILED, PASSED, FAILED, SKIPPED]
@@ -196,7 +189,7 @@ def test_the_bugfix_check_fails_a_changed_test_that_did_not_run():
 def test_a_unit_joins_the_shard_that_starts_its_fixture_unless_that_shard_is_far_ahead():
     def plan(plain_cost):
         units = [unit("plain:0", cost=plain_cost), unit("plain:1", cost=650.0),
-                 *(unit(f"iceberg:{i}", fixtures=("duckdb:iceberg",), cost=50.0) for i in range(2))]
+                 *(unit(f"iceberg:{i}", fixtures=("svc:iceberg",), cost=50.0) for i in range(2))]
         shards = [{u.id for u in cli.shard(units, i, 2, lambda f: 600.0)} for i in range(2)]
         assert shards[0] | shards[1] == {u.id for u in units} and not shards[0] & shards[1]
         return [sorted(s & {"iceberg:0", "iceberg:1"}) for s in shards]
@@ -251,38 +244,6 @@ def test_a_failure_after_the_run_was_interrupted_is_not_a_failure():
 def test_test_durations_below_the_clock_resolution_are_not_zero():
     results, _ = gtest.parse_log("[ RUN      ] A.b\n[       OK ] A.b (0 ms)\n")
     assert results["A.b"][1] > 0
-    members = [("/w/third_party/duckdb_inet/test/sql/a.test", "test/sql/a.test")]
-    out, _, _ = duckdb._parse_events(
-        "[1/1] (100%): /w/third_party/duckdb_inet/test/sql/a.test took 0.000s\n"
-        '[TEST_EVENT] {"event":"end","name":"/w/third_party/duckdb_inet/test/sql/a.test","status":"ok"}\n',
-        members, "duckdb:inet")
-    assert out["duckdb:inet:test/sql/a.test"][0] == PASSED
-    assert out["duckdb:inet:test/sql/a.test"][1] > 0
-
-
-def test_a_failing_catch_test_whose_name_wraps_is_the_one_that_failed():
-    name = "A whole file is mapped from its minimum size up and read below it, with the file's bytes either way"
-    other = "A short test"
-    rule = "-" * 79
-    log = "\n".join([
-        rule,
-        "A whole file is mapped from its minimum size up and read below it, with the",
-        "file's bytes either way",
-        rule,
-        "test/common/test_row_ranges.cpp:1643",
-        "." * 79,
-        "",
-        "test/common/test_row_ranges.cpp:1643: FAILED:",
-        "due to unexpected exception with message:",
-        "  Assertion triggered: size > 0",
-        "",
-        f"[1/2] (50%): {name} took 0.073s",
-        f"[2/2] (100%): {other} took 0.001s",
-    ])
-    out, _ = duckdb._parse_catch(log, [(name, "a"), (other, "b")], "duckdb:cpp")
-    assert out["duckdb:cpp:a"][0] == FAILED
-    assert out["duckdb:cpp:a"][2].startswith("test/common/test_row_ranges.cpp:1643: FAILED:")
-    assert out["duckdb:cpp:b"][0] == PASSED
 
 
 def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
@@ -372,13 +333,6 @@ def test_a_python_driver_test_that_reads_the_test_resources_checks_them_out_firs
         "drivers:python:test_plain": ("driver-servers",)}
 
 
-def test_extension_test_ids_do_not_depend_on_the_checkout():
-    ctx = SimpleNamespace(root=Path("/somewhere/serenedb"))
-    assert duckdb._relative(ctx, "inet", "/somewhere/serenedb/third_party/duckdb_inet/test/sql/a.test") \
-        == "test/sql/a.test"
-    assert duckdb._relative(ctx, "inet", "test/sql/a.test") == "test/sql/a.test"
-
-
 def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatch, tmp_path):
     units = [unit("postgres:pg-wire-simple:pg/a.test"), unit("postgres:pg-wire-simple:pg/b.test"),
              unit("sqllogic:pg-wire-simple:sdb/c.test"), unit("recovery:recovery/d.test"),
@@ -436,7 +390,7 @@ def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monk
                         outcome=lambda res: Outcome(PASSED, ""))
     assert units[0].run(r).status == PASSED
     assert calls == [(["slt", "duck/any/a.test", "--engine", "duckdb", "--jobs", "1", "--label", "duckdb",
-                       "--shutdown-timeout", "60"], duckdb.THREADS, base)]
+                       "--shutdown-timeout", "60"], sqllogic.THREADS, base)]
     monkeypatch.delenv("DUCKDB_LIB_DIR")
     with pytest.raises(SystemExit, match="DUCKDB_LIB_DIR"):
         sqllogic.duck_units(ctx, args, [])

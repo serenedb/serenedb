@@ -106,7 +106,8 @@ size_t ColumnPart(const duckdb::CatalogEntry& relation,
                   const duckdb::vector<duckdb::Identifier>& names) {
   const duckdb::BindingAlias binding{relation.Cast<duckdb::StandardEntry>()};
   for (auto table = names.size() - 1; table-- > 0;) {
-    if (names[table] != relation.name || !HasColumn(relation, names[table + 1])) {
+    if (names[table] != relation.name ||
+        !HasColumn(relation, names[table + 1])) {
       continue;
     }
     for (const auto& qualification :
@@ -118,7 +119,6 @@ size_t ColumnPart(const duckdb::CatalogEntry& relation,
   }
   return 0;
 }
-
 
 enum class Part : uint8_t {
   Whole,
@@ -2171,8 +2171,7 @@ bool Unqualify(const duckdb::CatalogEntry& relation,
     relation.ParentCatalog().IsCaseSensitive()};
   auto& names =
     expression->Cast<duckdb::ColumnRefExpression>().ColumnNamesMutable();
-  names.erase(names.begin(),
-              names.begin() + ColumnPart(relation, names));
+  names.erase(names.begin(), names.begin() + ColumnPart(relation, names));
   const bool renamed = rename && equals(names.front(), rename->from);
   if (renamed) {
     names.front() = rename->to;

@@ -21,6 +21,7 @@
 #include "catalog/boot.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/strip.h>
 
 #include <algorithm>
 #include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
@@ -40,6 +41,7 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/store/storage.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -77,6 +79,7 @@ constexpr std::string_view kWalDir = "wal";
 constexpr std::string_view kTempDir = "temp";
 constexpr std::string_view kSnapshotFile = "snapshot";
 constexpr std::string_view kBackupsDir = "backups";
+constexpr std::string_view kFirstStart = "first start";
 
 std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
                                         const ServerDirectory& layout) {
@@ -115,21 +118,26 @@ void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
   }
 }
 
+std::string WalOwner(const UniqueId& server_id, const UniqueId& wal_id,
+                     bool first_start) {
+  return absl::StrCat(server_id.Bytes(), wal_id.Bytes(),
+                      first_start ? kFirstStart : std::string_view{});
+}
+
 UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
-                  const UniqueId& server_id) {
+                  const UniqueId& server_id, bool created) {
   if (owner.content.empty()) {
     const auto wal_id = UniqueId::New();
-    WriteOwner(owner, absl::StrCat(server_id.Bytes(), wal_id.Bytes()));
+    WriteOwner(owner, WalOwner(server_id, wal_id, created));
     return wal_id;
   }
-  const auto server = UniqueId::FromBytes(
-    std::string_view{owner.content}.substr(0, UniqueId::kBytes));
-  const auto wal =
-    owner.content.size() == 2 * UniqueId::kBytes
-      ? UniqueId::FromBytes(
-          std::string_view{owner.content}.substr(UniqueId::kBytes))
-      : std::nullopt;
-  if (server && owner.content.size() == UniqueId::kBytes) {
+  std::string_view content = owner.content;
+  const bool first_start = absl::ConsumeSuffix(&content, kFirstStart);
+  const auto server = UniqueId::FromBytes(content.substr(0, UniqueId::kBytes));
+  const auto wal = content.size() == 2 * UniqueId::kBytes
+                     ? UniqueId::FromBytes(content.substr(UniqueId::kBytes))
+                     : std::nullopt;
+  if (content.size() == UniqueId::kBytes) {
     SDB_FATAL(STARTUP, "'", owner.path,
               "' names a server and no WAL directory, as the ", kOwnerFile,
               " of a tablespace location or a temporary directory does: "
@@ -139,9 +147,17 @@ UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
     SDB_FATAL(STARTUP, "'", owner.path, "' is damaged");
   }
   if (*server != server_id) {
-    SDB_FATAL(STARTUP, "the WAL directory '", layout.wal,
-              "' belongs to the server ", server->Hex(), ", and '",
-              layout.directory, "' holds the server ", server_id.Hex());
+    if (!first_start || !created) {
+      SDB_FATAL(STARTUP, "the WAL directory '", layout.wal,
+                "' belongs to the server ", server->Hex(), ", and '",
+                layout.directory, "' holds the server ", server_id.Hex());
+    }
+    SDB_INFO(STARTUP, "taking the WAL directory '", layout.wal,
+             "' from the server ", server->Hex(),
+             ", whose first start wrote no snapshot");
+  }
+  if (*server != server_id || first_start != created) {
+    WriteOwner(owner, WalOwner(server_id, *wal, created));
   }
   return *wal;
 }
@@ -301,8 +317,8 @@ ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
   opened.identity = opened.created ? NewIdentity() : stored->identity;
   try {
     if (start.wal_owner) {
-      opened.wal_id =
-        ClaimWal(*start.wal_owner, layout, opened.identity.server_id);
+      opened.wal_id = ClaimWal(*start.wal_owner, layout,
+                               opened.identity.server_id, opened.created);
     }
     if (start.temp_owner) {
       ClaimTemp(*start.temp_owner, layout, opened.identity.server_id);
@@ -595,6 +611,9 @@ void InitCatalog(const CatalogStart& start) {
       SDB_FATAL(STARTUP, "cannot write the first snapshot of '",
                 layout.directory, "': ", status.message());
     }
+    SDB_ASSERT(start.wal_owner);
+    WriteOwner(*start.wal_owner,
+               WalOwner(opened.identity.server_id, opened.wal_id, false));
   }
   const auto attached =
     SereneDBDatabases(duckdb::DatabaseManager::Get(instance));

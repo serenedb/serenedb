@@ -15,7 +15,12 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from serened import listens_on, reserve_port  # type: ignore[import-untyped]
+from procutil import no_core_dumps  # type: ignore[import-untyped]
+from serened import (  # type: ignore[import-untyped]
+    PLANNED_CRASH_EXIT,
+    listens_on,
+    reserve_port,
+)
 
 SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
@@ -163,6 +168,56 @@ def test_terminate_while_starting(tmp_path: Path) -> None:
     assert server.proc.wait(timeout=60) == 0, server.output()
     assert "SIGTERM received" not in server.output(), server.output()
     assert "SereneDB is shut down" in server.output(), server.output()
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize(("fault", "taken"), [
+    ("crash_before_catalog_commit", True),
+    ("crash_before_log_truncate", False),
+])
+def test_a_first_start_that_crashed_starts_again(tmp_path: Path, fault: str,
+                                                 taken: bool) -> None:
+    datadir = tmp_path / "data"
+    with no_core_dumps():
+        crashed = _Server(datadir, env={"SDB_FAULTS": fault})
+    try:
+        assert crashed.proc.wait(timeout=60) == PLANNED_CRASH_EXIT, (
+            crashed.output())
+    finally:
+        crashed.stop()
+
+    wal = datadir / "wal"
+    other = tmp_path / "other"
+    _run_until_ready(other)
+    refused = _Server(other, args=(f"--wal_directory={wal}",))
+    try:
+        assert refused.proc.wait(timeout=60) != 0, refused.output()
+        assert (f"the WAL directory '{wal}' belongs to the server "
+                in refused.output()), refused.output()
+    finally:
+        refused.stop()
+
+    started = _Server(datadir)
+    try:
+        assert started.wait_ready(), started.output()
+        with psycopg.connect(host="127.0.0.1", port=started.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            conn.execute("CREATE TABLE t (a INT)")
+            conn.execute("INSERT INTO t VALUES (1)")
+    finally:
+        started.stop()
+    assert ("whose first start wrote no snapshot"
+            in started.output()) == taken, started.output()
+
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with psycopg.connect(host="127.0.0.1", port=again.port,
+                             user="postgres", dbname="postgres") as conn:
+            assert conn.execute("SELECT count(*) FROM t").fetchone() == (1,)
+    finally:
+        again.stop()
 
 
 def test_second_instance_on_the_same_datadir(tmp_path: Path) -> None:

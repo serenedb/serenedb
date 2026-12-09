@@ -1,3 +1,4 @@
+import contextlib
 import os
 import resource
 import signal
@@ -142,6 +143,16 @@ def enable_core_dumps():
         return hard
     except (ValueError, OSError):
         return None
+
+
+@contextlib.contextmanager
+def no_core_dumps():
+    limits = resource.getrlimit(resource.RLIMIT_CORE)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, limits[1]))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_CORE, limits)
 
 
 def wait_until(predicate, timeout, interval=0.2):

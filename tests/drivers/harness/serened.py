@@ -18,6 +18,7 @@ SANITIZER_RE = re.compile(
 
 PROTO_V3 = 196608
 DEFAULT_START_TIMEOUT = 120.0
+PLANNED_CRASH_EXIT = 75
 
 
 def reserve_port():

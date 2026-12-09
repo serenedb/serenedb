@@ -4,7 +4,9 @@ The snapshot and the segments live in the bucket; the WAL and the temporary
 files stay on a local disk. `OWNER` in the bucket names the WAL directory that
 owns the server until a handover stop removes it, so a server starts from
 another WAL directory only after such a stop, and a start without `OWNER`
-refuses a WAL directory that holds commits past the snapshot. The WAL and
+refuses a WAL directory that holds commits past the snapshot. A first start
+that crashed before its first snapshot starts again with its WAL directory,
+and only with it. The WAL and
 temporary directories keep an `OWNER` of their own, locked while the server
 runs; the copies of evicted segment blocks stay in the temporary directory for
 the next start of the same server, and its spill files go at every start. The
@@ -29,7 +31,11 @@ from pathlib import Path
 import psycopg
 import pytest
 from fake_s3 import FakeS3
-from serened import reserve_port  # type: ignore[import-untyped]
+from procutil import no_core_dumps  # type: ignore[import-untyped]
+from serened import (  # type: ignore[import-untyped]
+    PLANNED_CRASH_EXIT,
+    reserve_port,
+)
 
 SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
@@ -349,6 +355,53 @@ def test_a_wal_directory_of_another_server_is_refused(tmp_path: Path) -> None:
         finally:
             other.kill()
         assert {p.name: p.read_bytes() for p in wal.iterdir()} == before
+
+
+@pytest.mark.faults
+def test_a_first_start_that_crashed_keeps_the_server_for_its_wal_directory(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"first-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        with no_core_dumps():
+            crashed = _Server(url, tmp_path / "a", {
+                **env, "SDB_FAULTS": "crash_before_catalog_commit"})
+        try:
+            assert crashed.proc.wait(timeout=60) == PLANNED_CRASH_EXIT, \
+                crashed.output()
+        finally:
+            crashed.kill()
+        owner = fake.objects[("bucket", f"{prefix}/OWNER")].data
+        assert f"{prefix}/snapshot" not in fake.keys("bucket", prefix)
+
+        other = _Server(url, tmp_path / "b", env)
+        try:
+            assert not other.wait_ready(timeout=30)
+            assert other.proc.wait(timeout=30) != 0
+            assert f"belongs to the WAL directory {owner.hex()}" in \
+                other.output()
+        finally:
+            other.kill()
+
+        started = _Server(url, tmp_path / "a", env)
+        try:
+            assert started.wait_ready(), started.output()
+            with started.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t VALUES (1)")
+        finally:
+            assert started.stop() == 0, started.output()
+        assert _wal_owner(tmp_path / "a")[1] == owner
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == owner
+
+        again = _Server(url, tmp_path / "a", env, "--require_existing")
+        try:
+            assert again.wait_ready(), again.output()
+            assert _count(again) == 1
+        finally:
+            assert again.stop() == 0, again.output()
 
 
 def test_a_temporary_directory_keeps_the_copies_of_its_server_only(

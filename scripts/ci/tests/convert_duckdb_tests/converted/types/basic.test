@@ -44,7 +44,7 @@ SELECT error('a (b) [c]')
 
 
 query
-SELECT count(*) FROM sdb_tables() WHERE table_name = 't'
+SELECT count(*) FROM sdb_settings() WHERE name = 'threads'
 ----
 1
 

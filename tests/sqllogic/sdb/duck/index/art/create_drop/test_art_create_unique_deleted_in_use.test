@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -56,10 +55,9 @@ SELECT payload FROM pk WHERE id = 1 ORDER BY payload;
 duplicate
 first
 
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
 statement error
 INSERT INTO pk VALUES (1, 'again');
-----
-<REGEX>:.*Duplicate key.*
 
 
 connection old

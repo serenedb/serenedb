@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -85,10 +84,9 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# DUCKDB_ERROR: <REGEX>:.*Cannot drop entry "child" because there are entries that depend on it.*
 statement error
 DROP SCHEMA parent.child;
-----
-<REGEX>:.*Cannot drop entry "child" because there are entries that depend on it.*
 
 
 # cascade dropping the whole top-level subtree, checkpoint, and verify after restart

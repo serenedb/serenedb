@@ -228,15 +228,15 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
 
 std::unique_ptr<ColumnReader> HotColumnReader::Make(
   duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats) {
-  duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
+  std::unique_ptr<duckdb::DistinctStatistics> distinct;
   if (stats && column.distinct != DistinctStats::None) {
-    distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    distinct = std::make_unique<duckdb::DistinctStatistics>();
     for (const auto& chunk : column.chunks) {
       stats->MergeDistinct(column.distinct, chunk, *distinct);
     }
   }
   auto reader = Build(db, std::move(column), stats);
-  reader->_distinct = std::move(distinct);
+  reader->AdoptDistinct(std::move(distinct));
   return reader;
 }
 
@@ -286,10 +286,10 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       }
     }
   };
-  duckdb::shared_ptr<duckdb::DistinctStatistics> merged;
+  std::unique_ptr<duckdb::DistinctStatistics> merged;
   duckdb::Vector hashes{duckdb::LogicalType::HASH, nullptr};
   if (distinct != DistinctStats::None) {
-    merged = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    merged = std::make_unique<duckdb::DistinctStatistics>();
   }
   for (const auto& part : parts) {
     if (!part.column) {
@@ -350,7 +350,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
   flush();
   SDB_ASSERT(left == 0);
   auto reader = Build(db, std::move(column), &stats);
-  reader->_distinct = std::move(merged);
+  reader->AdoptDistinct(std::move(merged));
   return reader;
 }
 
@@ -409,8 +409,8 @@ HotColumnReader::HotColumnReader(
   field_id id, duckdb::LogicalType type, std::vector<ColumnBlockMeta> blocks,
   std::vector<WriteChunk> chunks,
   std::vector<std::unique_ptr<ColumnReader>> children)
-  : ColumnReader{id, std::move(type), std::move(blocks), nullptr,
-                 std::move(children)},
+  : ColumnReader{id, std::move(type), blocks, nullptr, std::move(children)},
+    _blocks{std::move(blocks)},
     _chunks{std::move(chunks)} {
   _in_memory = true;
   _starts.reserve(_chunks.size() + 1);

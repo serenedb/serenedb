@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: Test that we revert the global storage correctly after a constraint violation
@@ -34,8 +33,15 @@ statement ok
 COMMIT;
 
 # con2 fails to commit because of the conflict
+onlyif duckdb
 connection con2
 statement error PRIMARY KEY or UNIQUE constraint violation
+COMMIT;
+
+# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation
+skipif duckdb
+connection con2
+statement error
 COMMIT;
 
 statement ok

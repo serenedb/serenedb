@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3061
 show-column-names false
 
 control substitution on
@@ -82,6 +81,7 @@ FROM to_arrow_ipc((FROM compressible), compression_level := 9, compression := '$
 endloop
 
 # Option errors, reported while binding
+onlyif duckdb
 statement error
 FROM to_arrow_ipc((FROM compressible), compression := 'snappy');
 ----
@@ -91,6 +91,13 @@ LINE 1: FROM to_arrow_ipc((FROM compressible), compression := 'snappy');
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
+# DUCKDB_ERROR: Binder Error: Unsupported compression type "snappy" for Arrow IPC, expected one of 'uncompressed', 'zstd' or 'lz4'\n\nLINE 1: FROM to_arrow_ipc((FROM compressible), compression := 'snappy');\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+skipif duckdb
+statement error
+FROM to_arrow_ipc((FROM compressible), compression := 'snappy');
+
+
+onlyif duckdb
 statement error
 FROM to_arrow_ipc((FROM compressible), compression_level := 3);
 ----
@@ -98,6 +105,12 @@ Binder Error: COMPRESSION_LEVEL requires COMPRESSION to be set to 'zstd' or 'lz4
 
 LINE 1: FROM to_arrow_ipc((FROM compressible), compression_level := 3);
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+# DUCKDB_ERROR: Binder Error: COMPRESSION_LEVEL requires COMPRESSION to be set to 'zstd' or 'lz4'\n\nLINE 1: FROM to_arrow_ipc((FROM compressible), compression_level := 3);\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+skipif duckdb
+statement error
+FROM to_arrow_ipc((FROM compressible), compression_level := 3);
 
 
 statement error Compression level for lz4 must be between -65536 and 12

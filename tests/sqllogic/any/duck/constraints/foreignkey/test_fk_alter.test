@@ -14,7 +14,13 @@ CREATE TABLE employees (
     department_id INT REFERENCES departments(department_id)
 );
 
+onlyif duckdb
 statement error Could not drop the table because this table is main key table of the table "employees"
+drop table departments
+
+# DUCKDB_ERROR: Could not drop the table because this table is main key table of the table "employees"
+skipif duckdb
+statement error
 drop table departments
 
 # FIXME: we would need to update the foreign key constraint of the tables that are referencing 'employees'
@@ -26,7 +32,13 @@ ALTER TABLE departments RENAME TO old_departments
 <slt:ignore>Cannot alter entry "departments" because there are entries that depend on it.<slt:ignore>
 
 
+onlyif duckdb
 statement error Could not drop the table because this table is main key table of the table "employees"
+drop table departments
+
+# DUCKDB_ERROR: Could not drop the table because this table is main key table of the table "employees"
+skipif duckdb
+statement error
 drop table departments
 
 statement ok

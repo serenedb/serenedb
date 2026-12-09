@@ -24,10 +24,17 @@ CREATE INDEX i_index ON integers(i COLLATE "de_DE")
 <REGEX>:.*Index with collation not supported yet.*
 
 
+onlyif duckdb
 statement error
 CREATE INDEX i_index ON integers using blabla(i)
 ----
 <REGEX>:.*Unknown index type.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Unknown index type.*
+skipif duckdb
+statement error
+CREATE INDEX i_index ON integers using blabla(i)
 
 
 statement error

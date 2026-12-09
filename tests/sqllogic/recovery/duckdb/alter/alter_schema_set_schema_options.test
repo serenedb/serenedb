@@ -10,35 +10,30 @@ CREATE SCHEMA s1;
 statement ok
 set variable location='my/location/path';
 
+# DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA s1 SET ('foo'='baz', 'buzz'='wizz');
-----
-<REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA s1 SET (foo='baz', buzz='wizz');
-----
-<REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 
 
 # works with Functions
+# DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA s1 SET (foo=getvariable('location'));
-----
-<REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA s1 RESET ('foo', 'buzz');
-----
-<REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA s1 RESET (foo, buzz);
-----
-<REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
 
 
 statement error
@@ -86,10 +81,9 @@ statement ok
 ALTER SCHEMA IF EXISTS s2 RESET (foo);
 
 # IF EXISTS on a schema that exists still reaches the catalog
+# DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA IF EXISTS s1 SET (foo='baz');
-----
-<REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 
 
 # schema in another attached database
@@ -99,16 +93,14 @@ CREATE DATABASE other_db;
 statement ok
 CREATE SCHEMA other_db.s3
 
+# DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA other_db.s3 SET (foo='baz');
-----
-<REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA other_db.s3 RESET (foo);
-----
-<REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
 
 
 statement ok
@@ -121,10 +113,9 @@ CREATE SCHEMA s1.child
 statement ok
 CREATE SCHEMA s1.child.grandchild
 
+# DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA s1.child SET (foo='baz');
-----
-<REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 
 
 statement ok
@@ -133,10 +124,9 @@ CREATE SCHEMA other_db.s3.child
 statement ok
 CREATE SCHEMA other_db.s3.child.grandchild
 
+# DUCKDB_ERROR: <REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
 statement error
 ALTER SCHEMA other_db.s3.child.grandchild RESET (foo);
-----
-<REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
 
 
 statement error

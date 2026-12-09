@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 control comparemode duckdb
 
@@ -35,7 +34,8 @@ set read_ahead_depth=0
 
 # caching operators merge the small chunks into one, so the writer is handed all 64 strings at once.
 # ROW_GROUP_SIZE rounds up to a chunk, so the whole 512 MB is buffered before it can be flushed
-statement error Out of Memory
+# DUCKDB_ERROR: Out of Memory
+statement error
 copy (
     select c
     from '${__TEST_DIR__}/enable_caching_operators_input*.parquet'

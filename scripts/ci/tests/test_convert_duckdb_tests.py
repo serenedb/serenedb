@@ -39,11 +39,11 @@ def conv(tmp_path_factory):
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    duckdb = tmp_path_factory.mktemp("serened") / "duckdb"
-    for path, text in ((duckdb / "src" / "common" / "settings.json", json.dumps(SETTINGS)),
-                       (duckdb / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp", EXTENSION_ENTRIES),
-                       (duckdb / "extension" / "demo" / "demo_extension.cpp", CORE_EXTENSION),
-                       (duckdb.parent / "duckdb_fork" / "src" / "fork_extension.cpp", FORK_EXTENSION)):
+    duckdb = tmp_path_factory.mktemp("serened") / "iresearch"
+    for path, text in ((duckdb / "common" / "settings.json", json.dumps(SETTINGS)),
+                       (duckdb / "main" / "extension_entries.hpp", EXTENSION_ENTRIES),
+                       (duckdb / "demo" / "demo_extension.cpp", CORE_EXTENSION),
+                       (duckdb / "fork" / "s3" / "fork_extension.cpp", FORK_EXTENSION)):
         path.parent.mkdir(parents=True)
         path.write_text(text)
     module.SERENED_DUCKDB = duckdb
@@ -92,6 +92,9 @@ ENGINE_CASES = {
     "split.test": ("# description: a split\nstatement ok\nCREATE TABLE t(i INTEGER)\n\n# portable\nquery I\n"
                    "SELECT 1\n----\n1\n\n# neither\nquery I\nSELECT 4 -- fails on pg, fails on duck\n----\n4\n"),
     "own.test": "query I\nSELECT 5 -- fails on pg, fails on duck\n----\n5\n",
+    "listing.test": ("statement ok\nCREATE TABLE t(i INTEGER)\n\n# portable\nquery I\nSELECT 1\n----\n1\n\n"
+                     "# lists\nquery I\nSELECT count(*) FROM duckdb_tables()\n----\n1\n"),
+    "listing_only.test": "query I\nSELECT count(*) FROM duckdb_views()\n----\n0\n",
 }
 
 
@@ -109,6 +112,8 @@ def test_an_import_runs_both_references_and_places_each_file_by_the_rule(conv, t
                       "--fake duck", "--jobs", "2"]) == 0
     files = json.loads((root / "tests" / "resources" / "duckdb_import.json").read_text())["files"]
     assert {rel: [(p["dest"], p.get("lines")) for p in e["parts"]] for rel, e in files.items()} == {
+        "x/listing.test": [("pg", ["1-8"]), ("recovery", ["1-2", "10-14"])],
+        "x/listing_only.test": [("recovery", None)],
         "x/own.test": [("sdb", None)],
         "x/split.test": [("pg", ["1-9"]), ("sdb", ["1-3", "11-15"])],
         "x/whole_duck.test": [("duck", None)],
@@ -804,11 +809,18 @@ def test_a_dollar_quoted_body_is_not_substituted(conv, tmp_path):
     ("attach/attach.test", None),
     ("storage_version/version.test", "DuckDB's storage versions, the format of its database files"),
     ("extensions/load.test", "DuckDB's extension loading: serened links its extensions"),
+    ("storage/wal/wal_autocheckpoint_entries.test", "feature removed in #2983: DuckDB database files"),
 ])
 def test_duckdbs_storage_index_and_transactions_run_on_ours(conv, tmp_path, rel, dropped):
     out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\nquery I\nSELECT count(*) FROM t\n"
                                        "----\n0\n", rel)
     assert out.drop == dropped
+
+
+def test_a_test_of_the_fork_s_own_speed_runs_on_serened_only(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET max_execution_time=10000;\n\nquery I\nSELECT 1\n----\n1\n",
+                       "window/test_window_filtered_count.test_slow")
+    assert out.rule == "sdb" and not out.drop
 
 
 @pytest.mark.parametrize("text", ["# name: test/sql/x/t.test\n# group: [x]\n\n",
@@ -831,6 +843,56 @@ def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):
     assert conv.shorten_errors(text) == (
         f"# x\nstatement error\nSELECT 1\n----\n{long[:200]}<slt:ignore>{long[-50:]}\n"
         f"DETAIL: \"[\" must introduce dimensions.\n\nquery I\nSELECT 1\n----\n{long}\n")
+
+
+@pytest.mark.parametrize("expected, printed, tolerated", [
+    ("-10.686287021193193", "-10.686287021193195", True),
+    ("0.1\t2.0000000000000004", "0.1\t2.0", True),
+    ("400000", "399999.9999999977", True),
+    ("3.141593", "3.141592653589793", False),
+    ("-2147483648", "-2.1474836e+09", False),
+    ("1.0", "1", False),
+    ("10", "11", False),
+    ("inf", "Infinity", False),
+    ("0.5\ttrue", "0.5000000000000001\tt", False),
+])
+def test_a_query_whose_value_differs_from_duckdbs_by_float_noise_compares_as_duckdb_does(
+        conv, expected, printed, tolerated):
+    record = "statement ok\nSELECT 1\n\nquery {}\nSELECT gamma(-0.1)\n----\n{}\n\nquery I\nSELECT 2\n----\n2\n"
+    out = record.format("RI", printed)
+    wrapped = out.replace("query RI", "control comparemode duckdb\n\nquery RI").replace(
+        f"{printed}\n\n", f"{printed}\n\ncontrol comparemode exact\n\n")
+    assert conv.tolerate_float_noise(record.format("RI", expected), out) == (wrapped if tolerated else out)
+
+
+def test_neighbouring_queries_with_float_noise_share_one_tolerant_region(conv):
+    record = "query R\nSELECT lgamma(3)\n----\n{}\n\nquery R\nSELECT lgamma(10)\n----\n{}\n"
+    out = record.format("0.6931471805599453", "12.80182748008147")
+    assert conv.tolerate_float_noise(record.format("0.693147180559945", "12.801827480081467"), out) == \
+        f"control comparemode duckdb\n\n{out}\ncontrol comparemode exact\n"
+
+
+def test_a_reference_keeps_no_path_of_the_machine_that_printed_it(conv, tmp_path, monkeypatch):
+    monkeypatch.setattr(conv.Path, "home", lambda: Path("/home/someone"))
+    (tmp_path / "meta.json").write_text(json.dumps({"duckdb": "/src/duckdb"}))
+    work = str(tmp_path.resolve())
+    text = ("statement error\nSELECT * FROM read_csv(['x'])\n----\nBinder Error: list\n\n"
+            "LINE 1: SELECT * FROM read_csv(['/home/someone/w/core/resources/duckdb...\n"
+            "                      ^^^^^^^^\n\n\n"
+            "statement error\nSELECT * FROM t\n----\nCatalog Error: no t\n\nLINE 1: SELECT * FROM t\n"
+            "                      ^\n\n\n"
+            f"statement error\nSELECT 1\n----\nIO Error: Cannot open file \"{work}/x.csv\": gone\n\n\n"
+            "statement error\nLOAD postgres\n----\nIO Error: Extension \"/home/someone/ext/postgres.ext\" not found.\n\n\n"
+            "statement error\nSELECT 2\n----\nINTERNAL Error: boom\n\nStack Trace:\n\n"
+            "/home/someone/lib/libduckdb.so(f) [0x1]\n/lib/libc.so.6(+0x9c874) [0x2]\n\nThis error signals a bug\n")
+    assert conv.finalize_reference(text, text, tmp_path) == (
+        "statement error\nSELECT * FROM read_csv(['x'])\n----\nBinder Error: list\n\n<slt:ignore>\n\n\n"
+        "statement error\nSELECT * FROM t\n----\nCatalog Error: no t\n\nLINE 1: SELECT * FROM t\n"
+        "                      ^\n\n\n"
+        "statement error\nSELECT 1\n----\nIO Error: Cannot open file \"<slt:ignore>\": gone\n\n\n"
+        "statement error\nLOAD postgres\n----\nIO Error: Extension \"<slt:ignore>\" not found.\n\n\n"
+        "statement error\nSELECT 2\n----\nINTERNAL Error: boom\n\nStack Trace:\n\n<slt:ignore>\n\n"
+        "This error signals a bug\n")
 
 
 def test_server_wide_settings_are_the_global_ones_of_serened_duckdb(conv):
@@ -927,12 +989,57 @@ def test_a_failure_on_serened_gets_its_class(conv, outcome, want, got, names, cl
     ("CALL enable_logging('QueryLog')", "changes the logging"),
     ("CALL disable_logging()", "changes the logging"),
     ("CALL truncate_duckdb_logs()", "changes the logging"),
+    ("CREATE TABLE ids AS SELECT table_oid FROM duckdb_tables() WHERE table_name = 't'",
+     "lists every database's catalog"),
+    ("SELECT count(*) FROM sdb_constraints()", "lists every database's catalog"),
+    ("SELECT suggestion FROM sql_auto_complete('SELECT * FROM t')", "lists every database's catalog"),
+    ("CALL register_external_resource('mock@local', 'r1', MAP {'id': 'abc'})",
+     "uses the registry of external resources"),
+    ("SELECT count(*) FROM duckdb_external_resources()", "uses the registry of external resources"),
+    ("SELECT table_name FROM information_schema.tables WHERE table_name = 't'", None),
+    ("SELECT name FROM duckdb_settings()", None),
     ("SELECT 1", None),
 ])
-def test_a_file_that_changes_what_the_whole_server_shares_runs_on_a_server_of_its_own(conv, tmp_path, sql, isolation):
+def test_a_file_that_uses_what_the_whole_server_shares_runs_on_a_server_of_its_own(conv, tmp_path, sql, isolation):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
     assert out.isolated == bool(isolation)
     assert (out.isolation or "").startswith(isolation or "")
+
+
+LISTING = """statement ok
+CREATE TABLE t(i INTEGER)
+
+# portable
+query I
+SELECT count(*) FROM t
+----
+0
+
+# lists the catalog
+query I
+SELECT count(*) FROM duckdb_tables() WHERE table_name = 't'
+----
+1
+
+# portable again
+query I
+SELECT 2
+----
+2
+"""
+
+
+def test_a_section_that_lists_every_databases_catalog_runs_on_a_server_of_its_own(conv, tmp_path):
+    out = convert_text(conv, tmp_path, LISTING)
+    assert not out.isolated
+    listing = {i for i, o in enumerate(out.records) if "listing" in o.tags}
+    assert [out.records[i].sql for i in listing] == ["SELECT count(*) FROM sdb_tables() WHERE table_name = 't'"]
+    pg = {i: ("same", None) for i in range(len(out.records))}
+    split = conv.plan_split(out.records, ["pg", "duck"], {"pg": ({"complete": True}, pg)}, set(), listing)
+    assert split == {"pg": [0, 1, 3], "recovery": [0, 2]}
+    persistent = convert_text(conv, tmp_path, "load __TEST_DIR__/p.db\n\n" + LISTING +
+                              "\nrestart\n\nquery I\nSELECT count(*) FROM t\n----\n0\n", rel="x/persistent.test")
+    assert persistent.persistent and not any("listing" in o.tags for o in persistent.records)
 
 
 def test_a_secret_or_catalog_expected_to_fail_keeps_the_shared_server(conv, tmp_path):
@@ -980,7 +1087,7 @@ def test_an_extension_test_reads_duckdb_s_data_where_the_extension_lacks_it(sour
     for path in (core / "data" / "core.csv", tmp_path / "data" / "own.csv"):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("a\n1\n")
-    monkeypatch.setattr(conv, "SERENED_DUCKDB", core)
+    monkeypatch.setattr(conv, "CORE_DATA", core)
     out = convert_text(conv, tmp_path, "statement ok\nSELECT * FROM 'data/core.csv', 'data/own.csv'\n")
     assert sql_of(conv, out) == ["SELECT * FROM '${TEST_RESOURCES}/duckdb/data/core.csv', "
                                  "'${TEST_RESOURCES}/duckdb_httpfs/data/own.csv'"]
@@ -1081,3 +1188,173 @@ def test_a_require_with_a_stray_semicolon_names_the_extension(conv, tmp_path):
     out = convert_text(conv, tmp_path, "require json;\n\nquery I\nSELECT 1\n----\n1\n")
     assert not out.drop and "`require json;`: the `;` is a typo, which made DuckDB skip the file" in \
         [m for _, m in out.changes]
+
+
+def test_a_reference_runs_where_test_py_runs_the_placed_file(conv, tmp_path):
+    log = tmp_path / "log"
+    conv.run_one([sys.executable, "-c", "import os; print(os.getcwd())"], None, log, 30)
+    assert log.read_text().strip() == str(conv.ROOT / conv.SQLLOGIC)
+
+
+def test_a_reference_run_reads_the_data_of_the_checkout_the_work_dir_names_now(conv, tmp_path):
+    work, old, new = tmp_path / "work", tmp_path / "old", tmp_path / "new"
+    new.mkdir()
+    (work / "resources").mkdir(parents=True)
+    (work / "resources" / conv.SOURCE).symlink_to(old)
+    (work / "meta.json").write_text(json.dumps({"duckdb": str(new)}))
+    env = conv.runner_env(None, work)
+    assert env["TEST_RESOURCES"] == str(work / "resources")
+    assert (work / "resources" / conv.SOURCE).readlink() == new
+
+
+def test_an_attach_typed_by_a_variable_set_to_duckdb_becomes_our_database(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET VARIABLE db_type='DUCKDB'\n\nstatement ok\n"
+                                       "ATTACH ':memory:' AS db1 (TYPE getvariable('db_type'))\n\nstatement ok\n"
+                                       "SET VARIABLE db_type='UNKNOWN_TYPE'\n\nstatement error\n"
+                                       "ATTACH ':memory:' AS db2 (TYPE getvariable('db_type'))\n----\nunknown_type\n")
+    assert sql_of(conv, out) == ["SET VARIABLE db_type='DUCKDB'", "CREATE DATABASE db1;",
+                                 "SET VARIABLE db_type='UNKNOWN_TYPE'",
+                                 "ATTACH ':memory:' AS db2 (TYPE getvariable('db_type'))"]
+    assert out.isolated
+
+
+def test_an_in_memory_attach_duckdb_skips_becomes_our_database_too(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "query I\nSELECT 1\n----\n1\n\nmode skip\n\nstatement ok\n"
+                                       "ATTACH ':memory:' AS db1\n\nstatement ok\nCOPY FROM DATABASE memory TO db1\n\n"
+                                       "mode unskip\n")
+    skipped = next(o for o in out.records if o.kind == "skip")
+    assert "CREATE DATABASE db1;" in skipped.sql and ":memory:" not in skipped.sql
+    assert out.isolated
+
+
+RELAX_IN = """statement ok
+CREATE TABLE t(i INTEGER PRIMARY KEY)
+
+statement error
+INSERT INTO t VALUES (NULL)
+----
+<REGEX>:.*violates.*
+
+
+statement error
+INSERT INTO t VALUES (1), (1)
+----
+PRIMARY KEY or UNIQUE constraint violation
+
+
+statement error PRIMARY KEY
+INSERT INTO t VALUES (2), (2)
+
+query I
+SELECT count(*) FROM t
+----
+0
+
+statement error
+INSERT INTO t VALUES (3), (3)
+----
+PRIMARY KEY or UNIQUE constraint violation
+"""
+
+RELAX_RAN = """statement ok
+CREATE TABLE t(i INTEGER PRIMARY KEY)
+
+statement error
+INSERT INTO t VALUES (NULL)
+----
+<REGEX>:.*violates.*
+
+
+statement error
+INSERT INTO t VALUES (1), (1)
+----
+duplicate key value violates unique constraint "t_pkey"
+
+
+statement error
+INSERT INTO t VALUES (2), (2)
+----
+duplicate key value violates unique constraint "t_pkey"
+
+
+query I
+SELECT count(*) FROM t
+----
+2
+
+statement error
+INSERT INTO t VALUES (3), (3)
+----
+duplicate key value violates unique constraint "t_pkey"
+"""
+
+RELAXED = {("INSERT INTO t VALUES (1), (1)", "PRIMARY KEY or UNIQUE constraint violation"),
+           ("INSERT INTO t VALUES (2), (2)", "PRIMARY KEY")}
+
+
+def test_only_errors_serened_words_otherwise_before_the_first_other_failure_are_relaxed(conv):
+    assert conv.error_mismatches(RELAX_IN, RELAX_RAN) == RELAXED
+    lost = RELAX_RAN.replace('(1), (1)\n----\nduplicate key value violates unique constraint "t_pkey"',
+                             "(1), (1)\n----\ndb error: connection closed")
+    assert conv.error_mismatches(RELAX_IN, lost) == set()
+    assert conv.error_mismatches(RELAX_IN, RELAX_RAN, {4}) == set()
+
+
+def test_a_relaxed_record_of_a_duckdb_and_serened_file_keeps_duckdb_s_text_for_duckdb(conv):
+    text, applied = conv.relax_errors(RELAX_IN, RELAXED, duck=True)
+    assert applied == RELAXED
+    assert ("onlyif duckdb\nstatement error\nINSERT INTO t VALUES (1), (1)\n----\n"
+            "PRIMARY KEY or UNIQUE constraint violation\n\n\n"
+            "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nskipif duckdb\nstatement error\n"
+            "INSERT INTO t VALUES (1), (1)\n\n\n") in text
+    assert ("onlyif duckdb\nstatement error PRIMARY KEY\nINSERT INTO t VALUES (2), (2)\n\n"
+            "# DUCKDB_ERROR: PRIMARY KEY\nskipif duckdb\nstatement error\nINSERT INTO t VALUES (2), (2)\n\n"
+            "query I") in text
+    assert "statement error\nINSERT INTO t VALUES (NULL)\n----\n<REGEX>:.*violates.*\n" in text
+    assert text.endswith("statement error\nINSERT INTO t VALUES (3), (3)\n----\n"
+                         "PRIMARY KEY or UNIQUE constraint violation\n")
+    assert conv.relax_errors(text, RELAXED, duck=True) == (text, set())
+
+
+def test_a_relaxed_record_of_a_serened_file_checks_only_that_the_statement_fails(conv):
+    text, _ = conv.relax_errors(RELAX_IN, RELAXED, duck=False)
+    assert ("# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n"
+            "INSERT INTO t VALUES (1), (1)\n\n\n# DUCKDB_ERROR: PRIMARY KEY\nstatement error\n"
+            "INSERT INTO t VALUES (2), (2)\n\nquery I") in text
+    assert [r.kind for r in conv.parse_slt(text)] == [r.kind for r in conv.parse_slt(RELAX_IN)]
+
+
+def test_relaxed_records_survive_a_reinstall_and_an_upstream_merge(conv, tmp_path):
+    upstream = tmp_path / "duckdb"
+    (upstream / "test" / "sql" / "x").mkdir(parents=True)
+    (upstream / "test" / "sql" / "x" / "e.test").write_text(RELAX_IN)
+    git(upstream, "init", "-q")
+    git(upstream, "add", "-A")
+    git(upstream, "commit", "-q", "-m", "first")
+    root = tmp_path / "root"
+    conv.main(["import", "--duckdb", str(upstream), "--work", str(tmp_path / "w1"), "--root", str(root)])
+    record = root / "tests" / "resources" / "duckdb_import.json"
+    manifest = json.loads(record.read_text())
+    placed = manifest["files"]["x/e.test"]["parts"][0]["path"]
+    file = root / SQLLOGIC / placed
+    file.write_text("mode skip https://github.com/serenedb/serenedb/issues/1\n" + file.read_text())
+    ran = conv.relax_files(manifest, root, {placed: (file.read_text().split("\n", 1)[1].replace(
+        "PRIMARY KEY or UNIQUE constraint violation", "duplicate key value violates unique constraint", 1), set())})
+    record.write_text(json.dumps(manifest))
+    assert ran == 1 and manifest["files"]["x/e.test"]["relaxed"] == [
+        {"sql": "INSERT INTO t VALUES (1), (1)", "error": "PRIMARY KEY or UNIQUE constraint violation"}]
+    relaxed = file.read_text()
+    assert relaxed.startswith("mode skip https://") and \
+        "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n" in relaxed
+
+    conv.main(["install", "--work", str(tmp_path / "w1"), "--root", str(root)])
+    assert "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\n" in file.read_text()
+    assert json.loads(record.read_text())["files"]["x/e.test"]["relaxed"] == manifest["files"]["x/e.test"]["relaxed"]
+
+    edit(upstream / "test" / "sql" / "x" / "e.test", "SELECT count(*) FROM t\n----\n0", "SELECT count(*) FROM t\n----\n1")
+    git(upstream, "commit", "-q", "-am", "second")
+    conv.main(["update", "--duckdb", str(upstream), "--work", str(tmp_path / "w2"), "--root", str(root)])
+    merged = file.read_text()
+    assert "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n" in merged
+    assert "SELECT count(*) FROM t\n----\n1\n" in merged
+    assert json.loads(record.read_text())["files"]["x/e.test"]["relaxed"] == manifest["files"]["x/e.test"]["relaxed"]

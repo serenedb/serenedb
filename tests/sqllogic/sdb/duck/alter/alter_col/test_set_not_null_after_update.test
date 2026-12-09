@@ -37,7 +37,8 @@ BEGIN TRANSACTION
 statement ok
 UPDATE u SET j = NULL WHERE i = 2500
 
-statement error NOT NULL constraint failed
+# DUCKDB_ERROR: NOT NULL constraint failed
+statement error
 ALTER TABLE u ALTER COLUMN j SET NOT NULL
 
 statement ok
@@ -49,7 +50,8 @@ BEGIN TRANSACTION
 statement ok
 UPDATE u SET j = NULL WHERE i = 0
 
-statement error NOT NULL constraint failed
+# DUCKDB_ERROR: NOT NULL constraint failed
+statement error
 ALTER TABLE u ALTER COLUMN j SET NOT NULL
 
 statement ok
@@ -96,7 +98,8 @@ BEGIN TRANSACTION
 statement ok
 UPDATE u SET j = -1 WHERE i = 2500
 
-statement error CHECK constraint failed
+# DUCKDB_ERROR: CHECK constraint failed
+statement error
 ALTER TABLE u ADD CHECK (j >= 0)
 
 statement ok
@@ -105,7 +108,8 @@ ROLLBACK
 statement ok
 UPDATE u SET j = -1 WHERE i = 2500
 
-statement error CHECK constraint failed
+# DUCKDB_ERROR: CHECK constraint failed
+statement error
 ALTER TABLE u ADD CHECK (j >= 0)
 
 statement ok
@@ -132,7 +136,8 @@ UPDATE u SET s = repeat('x', 30)
 statement ok
 UPDATE u SET s = repeat('y', 29) WHERE i = 2999
 
-statement error CHECK constraint failed
+# DUCKDB_ERROR: CHECK constraint failed
+statement error
 ALTER TABLE u ADD CHECK (length(s) = 30)
 
 statement ok

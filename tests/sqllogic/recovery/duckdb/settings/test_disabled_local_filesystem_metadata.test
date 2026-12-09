@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 control comparemode duckdb
 
@@ -17,5 +16,6 @@ statement ok
 SELECT * FROM sdb_secrets();
 
 # duckdb_extensions() scans the local extension directory, so it fails
-statement error File system LocalFileSystem has been disabled by configuration
+# DUCKDB_ERROR: File system LocalFileSystem has been disabled by configuration
+statement error
 SELECT * FROM duckdb_extensions();

@@ -46,7 +46,8 @@ insert into my_datalake.default_${__DATABASE__}.rename_table VALUES (
 statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
 ALTER TABLE my_datalake.default_${__DATABASE__}.rename_table RENAME TO renamed_table
 
-statement error Table with name renamed_table does not exist!
+# DUCKDB_ERROR: Table with name renamed_table does not exist!
+statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table
 
 # Transaction invalidated, needs to be separate statements
@@ -64,7 +65,8 @@ insert into my_datalake.default_${__DATABASE__}.rename_table VALUES (
 	'test', true
 )
 
-statement error Table with name renamed_table does not exist!
+# DUCKDB_ERROR: Table with name renamed_table does not exist!
+statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table
 
 statement ok

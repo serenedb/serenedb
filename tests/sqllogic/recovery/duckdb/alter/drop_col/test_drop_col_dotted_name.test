@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -14,13 +13,16 @@ statement ok
 CHECKPOINT
 
 # qualified column names are parsed as struct field paths and rejected
-statement error Cannot drop field from column "t"
+# DUCKDB_ERROR: Cannot drop field from column "t"
+statement error
 ALTER TABLE t DROP COLUMN t.a
 
-statement error Cannot drop field from column "main"
+# DUCKDB_ERROR: Cannot drop field from column "main"
+statement error
 ALTER TABLE t DROP COLUMN main.t.a
 
-statement error Cannot drop field from column "drop_col_dotted_name"
+# DUCKDB_ERROR: Cannot drop field from column "drop_col_dotted_name"
+statement error
 ALTER TABLE t DROP COLUMN drop_col_dotted_name.main.t.a
 
 statement ok

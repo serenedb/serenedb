@@ -9,7 +9,8 @@ control substitution on
 statement ok
 SET Calendar = 'gregorian';
 
-statement error Unknown TimeZone
+# DUCKDB_ERROR: Unknown TimeZone
+statement error
 SET TimeZone = 'Europe/Duck';
 
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: ART coverage tests with different key types
@@ -14,10 +13,17 @@ INSERT INTO duplicate_id SELECT range, range FROM range (0, 2048, 1);
 statement ok
 INSERT INTO duplicate_id VALUES (2047, 2047);
 
+onlyif duckdb
 statement error
 CREATE UNIQUE INDEX idx ON duplicate_id(id, id2);
 ----
 <slt:ignore>Data contains duplicates on indexed column(s)<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Data contains duplicates on indexed column(s)<slt:ignore>
+skipif duckdb
+statement error
+CREATE UNIQUE INDEX idx ON duplicate_id(id, id2);
 
 
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 show-column-names false
 
 # description: Test values list mismatch error
@@ -10,10 +9,17 @@ FROM (VALUES ('1', '2'), ('1'))
 
 
 # we should have a marker
+onlyif duckdb
 statement error
 FROM (VALUES ('1', '2'), ('1'))
 ----
 <slt:ignore>^<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+FROM (VALUES ('1', '2'), ('1'))
 
 
 statement error

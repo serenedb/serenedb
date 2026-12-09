@@ -27,8 +27,8 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_extract.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>

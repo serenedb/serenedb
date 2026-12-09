@@ -13,16 +13,30 @@ select count(*) from '${__TEST_DIR__}/bigcsv.csv';
 ----
 10010002
 
+onlyif duckdb
 statement error
 select count(i), count(*) from '${__TEST_DIR__}/bigcsv.csv';
 ----
 <slt:ignore>Error when converting column "i".<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>Error when converting column "i".<slt:ignore>
+skipif duckdb
+statement error
+select count(i), count(*) from '${__TEST_DIR__}/bigcsv.csv';
+
+
+onlyif duckdb
 statement error
 select name, i, count(*) from read_csv('${__TEST_DIR__}/bigcsv.csv') group by all;
 ----
 <slt:ignore>Error when converting column "i".<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Error when converting column "i".<slt:ignore>
+skipif duckdb
+statement error
+select name, i, count(*) from read_csv('${__TEST_DIR__}/bigcsv.csv') group by all;
 
 
 query

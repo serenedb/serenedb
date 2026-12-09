@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -131,12 +130,20 @@ FROM read_csv('${__TEST_DIR__}/one_long_row.csv', columns={'a': 'VARCHAR', 'b': 
 ----
 39	760	11700
 
+onlyif duckdb
 statement error
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/one_long_row.csv', columns={'a': 'VARCHAR', 'b': 'INTEGER'}, comment=';',
                               buffer_size=1024, auto_detect=false, header=false);
 ----
 <slt:ignore>Not implemented Error: The Parallel CSV Reader currently does not support a full read on this file.
 To correctly parse this file, please run with the single threaded error (i.e.<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Not implemented Error: The Parallel CSV Reader currently does not support a full read on this file.\nTo correctly parse this file, please run with the single threaded error (i.e.<slt:ignore>
+skipif duckdb
+statement error
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/one_long_row.csv', columns={'a': 'VARCHAR', 'b': 'INTEGER'}, comment=';',
+                              buffer_size=1024, auto_detect=false, header=false);
 
 
 statement ok

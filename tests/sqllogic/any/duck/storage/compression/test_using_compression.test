@@ -1,16 +1,32 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 
 # Can't use CHIMP because it's deprecated
+onlyif duckdb
 statement error Can't compress using user-provided compression type 'Chimp', that type is deprecated and only has decompress support
 CREATE OR REPLACE TABLE t(
 	x VARCHAR USING COMPRESSION chimp
 );
 
+# DUCKDB_ERROR: Can't compress using user-provided compression type 'Chimp', that type is deprecated and only has decompress support
+skipif duckdb
+statement error
+CREATE OR REPLACE TABLE t(
+	x VARCHAR USING COMPRESSION chimp
+);
+
 # Can't use Dictionary because the column is not VARCHAR
+onlyif duckdb
 statement error
 CREATE OR REPLACE TABLE t(
 	x BIGINT USING COMPRESSION Dictionary
 );
 ----
 <slt:ignore>Can't compress column "x" with type 'BIGINT' (physical: INT64) using compression type 'Dictionary'<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Can't compress column "x" with type 'BIGINT' (physical: INT64) using compression type 'Dictionary'<slt:ignore>
+skipif duckdb
+statement error
+CREATE OR REPLACE TABLE t(
+	x BIGINT USING COMPRESSION Dictionary
+);

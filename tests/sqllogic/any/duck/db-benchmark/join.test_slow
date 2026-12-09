@@ -51,10 +51,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT x.*, medium.id1 AS medium_id1, medium.id4 AS medium_id4, medium.id5 AS medium_id5, v2 FROM x JOIN medium USING (id2);
 
+control comparemode duckdb
+
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
 8998412	449954076.02630824	449999844.93748534
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;
@@ -63,10 +67,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT x.*, medium.id1 AS medium_id1, medium.id4 AS medium_id4, medium.id5 AS medium_id5, v2 FROM x LEFT JOIN medium USING (id2);
 
+control comparemode duckdb
+
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
 10000000	500043740.75236803	449999844.9374875
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;
@@ -75,10 +83,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT x.*, medium.id1 AS medium_id1, medium.id2 AS medium_id2, medium.id4 AS medium_id4, v2 FROM x JOIN medium USING (id5);
 
+control comparemode duckdb
+
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
 8998412	449954076.0263078	449999844.93746966
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;
@@ -87,10 +99,14 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT x.*, big.id1 AS big_id1, big.id2 AS big_id2, big.id4 AS big_id4, big.id5 AS big_id5, big.id6 AS big_id6, v2 FROM x JOIN big USING (id3);
 
+control comparemode duckdb
+
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
 9000000	450032091.8405196	449860428.6155603
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -27,10 +26,9 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# DUCKDB_ERROR: <REGEX>:.*Violates foreign key constraint.*
 statement error
 INSERT INTO fk_integers VALUES (4);
-----
-<REGEX>:.*Violates foreign key constraint.*
 
 
 statement ok
@@ -45,10 +43,9 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# DUCKDB_ERROR: <REGEX>:.*Violates foreign key constraint.*
 statement error
 DELETE FROM pk_integers WHERE i = 3;
-----
-<REGEX>:.*Violates foreign key constraint.*
 
 
 statement ok
@@ -66,22 +63,19 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# DUCKDB_ERROR: <REGEX>:.*Violates foreign key constraint.*
 statement error
 UPDATE pk_integers SET i = 5 WHERE i = 2;
-----
-<REGEX>:.*Violates foreign key constraint.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*Violates foreign key constraint.*
 statement error
 UPDATE fk_integers SET j = 4 WHERE j = 2;
-----
-<REGEX>:.*Violates foreign key constraint.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*Violates foreign key constraint.*
 statement error
 UPDATE fk_integers SET j = 4 WHERE j = 2;
-----
-<REGEX>:.*Violates foreign key constraint.*
 
 
 statement ok
@@ -93,10 +87,9 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# DUCKDB_ERROR: <REGEX>:.*table is main key table of the table.*
 statement error
 DROP TABLE pk_integers;
-----
-<REGEX>:.*table is main key table of the table.*
 
 
 statement ok

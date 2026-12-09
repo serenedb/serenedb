@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: Issue #5984 (25): C/C++ API missing backslash interpretation

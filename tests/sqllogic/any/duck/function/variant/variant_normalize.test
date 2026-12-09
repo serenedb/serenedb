@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 control substitution on
@@ -15,6 +14,7 @@ SELECT
 ----
 t	t	t
 
+onlyif duckdb
 statement error
 WITH RECURSIVE t(d, v) AS (
     SELECT 0, [1]::VARIANT
@@ -24,6 +24,17 @@ WITH RECURSIVE t(d, v) AS (
 SELECT variant_normalize(v) FROM t WHERE d = 128;
 ----
 the duckdb engine prints no VARIANT values: SereneDB sends none it could match
+
+
+# DUCKDB_ERROR: the duckdb engine prints no VARIANT values: SereneDB sends none it could match
+skipif duckdb
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, [1]::VARIANT
+    UNION ALL
+    SELECT d + 1, [v]::VARIANT FROM t WHERE d < 128
+)
+SELECT variant_normalize(v) FROM t WHERE d = 128;
 
 
 # Root depth is zero: 127 containers plus a scalar fit, one more does not.
@@ -39,6 +50,7 @@ SELECT variant_normalize(v) IS NOT NULL FROM t WHERE d = 127;
 ----
 t
 
+onlyif duckdb
 statement error
 WITH RECURSIVE t(d, v) AS (
     SELECT 0, 1::VARIANT
@@ -48,6 +60,17 @@ WITH RECURSIVE t(d, v) AS (
 SELECT variant_normalize(v) FROM t WHERE d = 128;
 ----
 the duckdb engine prints no VARIANT values: SereneDB sends none it could match
+
+
+# DUCKDB_ERROR: the duckdb engine prints no VARIANT values: SereneDB sends none it could match
+skipif duckdb
+statement error
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, 1::VARIANT
+    UNION ALL
+    SELECT d + 1, ${wrapper}::VARIANT FROM t WHERE d < 128
+)
+SELECT variant_normalize(v) FROM t WHERE d = 128;
 
 
 # A failure must not affect the next traversal.

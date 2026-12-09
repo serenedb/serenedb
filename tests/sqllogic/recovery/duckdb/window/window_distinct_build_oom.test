@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 show-column-names false
 control comparemode duckdb
 
@@ -16,7 +15,8 @@ CREATE TABLE t AS
 statement ok
 SET memory_limit = '1GB';
 
-statement error Out of Memory
+# DUCKDB_ERROR: Out of Memory
+statement error
 SELECT sum(length(x))
 FROM (
 	SELECT string_agg(DISTINCT s, '|') OVER (PARTITION BY p ORDER BY j ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS x

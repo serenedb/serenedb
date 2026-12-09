@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test UPSERT, then ROLLBACK due to a constraint violation.
@@ -21,6 +20,7 @@ connection con1
 statement ok
 INSERT INTO tbl_rollback VALUES (2, ['second payload']);
 
+onlyif duckdb
 connection con1
 statement error
 INSERT INTO tbl_rollback VALUES (2, ['second payload']);
@@ -28,11 +28,26 @@ INSERT INTO tbl_rollback VALUES (2, ['second payload']);
 <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+skipif duckdb
+connection con1
+statement error
+INSERT INTO tbl_rollback VALUES (2, ['second payload']);
+
+
+onlyif duckdb
 connection con1
 statement error
 SELECT 42;
 ----
 TransactionContext Error: Current transaction is aborted (please ROLLBACK)
+
+
+# DUCKDB_ERROR: TransactionContext Error: Current transaction is aborted (please ROLLBACK)
+skipif duckdb
+connection con1
+statement error
+SELECT 42;
 
 
 connection con1

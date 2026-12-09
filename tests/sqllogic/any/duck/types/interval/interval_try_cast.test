@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test interval try cast
@@ -113,7 +112,14 @@ SELECT
 ----
 NULL	NULL	NULL
 
+onlyif duckdb
 statement error
 SELECT CAST('2147483648 days' AS INTERVAL);
 ----
 Invalid Input Error: Type INT64 with value 2147483648 can't be cast because the value is out of range for the destination type INT32
+
+
+# DUCKDB_ERROR: Invalid Input Error: Type INT64 with value 2147483648 can't be cast because the value is out of range for the destination type INT32
+skipif duckdb
+statement error
+SELECT CAST('2147483648 days' AS INTERVAL);

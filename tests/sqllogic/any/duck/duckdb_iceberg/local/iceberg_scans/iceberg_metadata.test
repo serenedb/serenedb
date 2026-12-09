@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
 
 show-column-names false
 
@@ -149,6 +148,7 @@ lineitem_iceberg_gz/metadata/23f9dbea-1e7f-4694-a82c-dc3c9a94953e-m0.avro	0	DATA
 statement ok
 create table t1 as select range a from range(10);
 
+onlyif duckdb
 statement error
 select * from iceberg_metadata('${__DATABASE__}.public.t1');
 ----
@@ -156,3 +156,9 @@ Invalid Configuration Error: Could not guess Iceberg table version using 'none' 
 
 LINE 1: select * from iceberg_metadata('memory.public.t1');
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+# DUCKDB_ERROR: Invalid Configuration Error: Could not guess Iceberg table version using 'none' compression and format(s): 'v%s%s.metadata.json,%s%s.metadata.json'\n\nLINE 1: select * from iceberg_metadata('memory.public.t1');\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+skipif duckdb
+statement error
+select * from iceberg_metadata('${__DATABASE__}.public.t1');

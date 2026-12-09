@@ -29,13 +29,13 @@
 #include <iresearch/common/random_engine.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/index/column_extract.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/hit_batcher.hpp>
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/filter/table_filter_functions.hpp>

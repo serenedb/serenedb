@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -18,10 +17,9 @@ CREATE UNIQUE INDEX idx ON tbl ((slashed(lower(tbl.s))));
 statement ok
 INSERT INTO tbl VALUES (1, 'Ab'), (2, 'Cd');
 
+# DUCKDB_ERROR: <slt:ignore>Duplicate key "slashed(lower(s)): ab/ab" violates unique constraint.<slt:ignore>
 statement error
 INSERT INTO tbl VALUES (3, 'aB');
-----
-<slt:ignore>Duplicate key "slashed(lower(s)): ab/ab" violates unique constraint.<slt:ignore>
 
 
 statement ok
@@ -33,10 +31,9 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# DUCKDB_ERROR: <slt:ignore>Duplicate key "slashed(lower(s)): ab/ab" violates unique constraint.<slt:ignore>
 statement error
 INSERT INTO tbl VALUES (4, 'AB');
-----
-<slt:ignore>Duplicate key "slashed(lower(s)): ab/ab" violates unique constraint.<slt:ignore>
 
 
 query

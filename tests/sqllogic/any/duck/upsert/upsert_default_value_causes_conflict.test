@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3050
 show-column-names false
 
 statement ok
@@ -16,7 +15,13 @@ select * from tbl;
 5	10
 
 # The default expression is a constant, can't be inserted twice
+onlyif duckdb
 statement error Duplicate key "a: 5" violates primary key constraint
+insert into tbl(b) VALUES (10);
+
+# DUCKDB_ERROR: Duplicate key "a: 5" violates primary key constraint
+skipif duckdb
+statement error
 insert into tbl(b) VALUES (10);
 
 # We can ignore the error

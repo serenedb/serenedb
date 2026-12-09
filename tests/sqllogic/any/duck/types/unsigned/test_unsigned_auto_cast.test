@@ -14,10 +14,14 @@ SELECT 200::UTINYINT + 0.5
 ----
 200.5
 
+control comparemode duckdb
+
 query
 SELECT COS(100::UTINYINT)
 ----
 0.8623188722876839
+
+control comparemode exact
 
 # test auto cast of UTINYINT -> VARCHAR
 query
@@ -37,10 +41,14 @@ SELECT 100::USMALLINT + 0.5
 ----
 100.5
 
+control comparemode duckdb
+
 query
 SELECT COS(100::USMALLINT)
 ----
 0.8623188722876839
+
+control comparemode exact
 
 # test auto cast of USMALLINT -> VARCHAR
 query
@@ -60,10 +68,14 @@ SELECT 100::UINTEGER + 0.5
 ----
 100.5
 
+control comparemode duckdb
+
 query
 SELECT COS(100::UINTEGER)
 ----
 0.8623188722876839
+
+control comparemode exact
 
 # test auto cast of UINTEGER -> VARCHAR
 query
@@ -83,10 +95,14 @@ SELECT 100::UBIGINT + 0.5
 ----
 100.5
 
+control comparemode duckdb
+
 query
 SELECT COS(100::UBIGINT)
 ----
 0.8623188722876839
+
+control comparemode exact
 
 # test auto cast of UBIGINT -> VARCHAR
 query

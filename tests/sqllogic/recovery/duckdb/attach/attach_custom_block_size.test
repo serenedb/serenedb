@@ -9,13 +9,15 @@ control substitution on
 statement error must be a power of two
 CREATE DATABASE not_pow_of_two WITH (BLOCK_SIZE = 123456);
 
-statement error the block size must be lesser or equal than the maximum block size
+# DUCKDB_ERROR: the block size must be lesser or equal than the maximum block size
+statement error
 CREATE DATABASE exceeds_maximum WITH (BLOCK_SIZE = 2147483648);
 
 statement ok
 CREATE DATABASE not_default WITH (BLOCK_SIZE = 16384);
 
-statement error must be greater or equal than the minimum
+# DUCKDB_ERROR: must be greater or equal than the minimum
+statement error
 CREATE DATABASE too_small WITH (BLOCK_SIZE = 128);
 
 # default block allocation size works

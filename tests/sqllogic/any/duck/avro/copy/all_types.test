@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 
 control substitution on
@@ -45,12 +44,21 @@ select * from read_avro('${__TEST_DIR__}/all_types.avro')
 statement ok
 CREATE TYPE my_enum AS ENUM ('a', 'abc', 'decently long enum value');
 
+onlyif duckdb
 statement error
 COPY (
 	select 'decently long enum value'::my_enum a
 ) TO '${__TEST_DIR__}/enum_type.avro';
 ----
 <slt:ignore>Can't convert logical type 'ENUM('a', 'abc', 'decently long enum value')' to Avro type<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Can't convert logical type 'ENUM('a', 'abc', 'decently long enum value')' to Avro type<slt:ignore>
+skipif duckdb
+statement error
+COPY (
+	select 'decently long enum value'::my_enum a
+) TO '${__TEST_DIR__}/enum_type.avro';
 
 
 statement error

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3033
 show-column-names false
 
 # description: RESET LOCAL is implemented, and rejected outside a transaction block
@@ -13,10 +12,17 @@ COMMIT
 statement ok
 BEGIN
 
+onlyif duckdb
 statement error
 RESET LOCAL allowed_paths
 ----
 Not implemented Error: RESET LOCAL is not implemented.
+
+
+# DUCKDB_ERROR: Not implemented Error: RESET LOCAL is not implemented.
+skipif duckdb
+statement error
+RESET LOCAL allowed_paths
 
 
 statement ok

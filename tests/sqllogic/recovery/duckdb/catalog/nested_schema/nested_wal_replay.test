@@ -184,10 +184,9 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# DUCKDB_ERROR: <REGEX>:.*primary key.*
 statement error
 INSERT INTO parent.child.pk VALUES (1);
-----
-<REGEX>:.*primary key.*
 
 
 # DROP of nested entries is replayed

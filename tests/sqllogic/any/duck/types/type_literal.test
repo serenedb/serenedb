@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test type literals with type modifiers
@@ -52,7 +51,15 @@ statement ok
 CREATE TABLE Produce AS
   SELECT 'Kale' AS product, 51 AS sales, 'Q1' AS quarter, 2020 AS year;
 
+onlyif duckdb
 statement error Type with name Q3 does not exist
+SELECT * FROM Produce
+PIVOT(SUM(sales) FOR quarter IN ('Q1', 'Q2', Q3', $Q4'))
+ORDER BY ALL;
+
+# DUCKDB_ERROR: Type with name Q3 does not exist
+skipif duckdb
+statement error
 SELECT * FROM Produce
 PIVOT(SUM(sales) FOR quarter IN ('Q1', 'Q2', Q3', $Q4'))
 ORDER BY ALL;

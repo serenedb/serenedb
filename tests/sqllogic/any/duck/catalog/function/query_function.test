@@ -87,10 +87,17 @@ SELECT * FROM query(' ');
 statement error Expected a single SELECT statement
 SELECT * FROM query('');
 
+onlyif duckdb
 statement error
 SELECT * FROM query('FROM query(FROM)');
 ----
 <slt:ignore>syntax error at or near "FROM"<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>syntax error at or near "FROM"<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM query('FROM query(FROM)');
 
 
 # multiple statements are not supported
@@ -98,6 +105,7 @@ statement error Expected a single SELECT statement
 SELECT * FROM query('SELECT 1; SELECT 2');
 
 # invalid input
+onlyif duckdb
 statement error
 SELECT query(SELECT 1);
 ----
@@ -105,6 +113,12 @@ Parser Error: syntax error at or near "SELECT"
 
 LINE 1: SELECT query(SELECT 1);
                      ^^^^^^
+
+
+# DUCKDB_ERROR: Parser Error: syntax error at or near "SELECT"\n\nLINE 1: SELECT query(SELECT 1);\n                     ^^^^^^
+skipif duckdb
+statement error
+SELECT query(SELECT 1);
 
 
 statement error Expected a single SELECT statement

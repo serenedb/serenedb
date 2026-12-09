@@ -1,17 +1,24 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 
 # description: Test PRAGMA parsing
 
 # Almost pragma but not quite
 # Result depends on either PostgreSQL parser or PEG Parser used. 
+onlyif duckdb
 statement error
 PRAG
 ----
 <REGEX>:(.*Parser Error.*syntax error at or near "PRAG".*|.*Catalog Error: Table with name PRAG does not exist!.*)
 
 
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near "PRAG".*|.*Catalog Error: Table with name PRAG does not exist!.*)
+skipif duckdb
+statement error
+PRAG
+
+
 # Pragma without a keyword
+onlyif duckdb
 statement error
 PRAGMA 
 ----
@@ -19,6 +26,12 @@ Parser Error: syntax error at or near "PRAGMA"
 
 LINE 1: PRAGMA 
         ^^^^^^
+
+
+# DUCKDB_ERROR: Parser Error: syntax error at or near "PRAGMA"\n\nLINE 1: PRAGMA \n        ^^^^^^
+skipif duckdb
+statement error
+PRAGMA 
 
 
 # Unknown pragma error

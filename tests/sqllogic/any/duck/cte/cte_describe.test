@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 
 # description: Test CTE describe
@@ -27,13 +26,27 @@ query rowsort summarize
 with cte as (select 42 AS a) FROM (SUMMARIZE TABLE cte)
 ----
 
+onlyif duckdb
 statement error
 with cte as (select 42 AS a) (DESCRIBE TABLE cte)
 ----
 <REGEX>:(.*Parser Error: exprLocation NOT IMPLEMENTED.*|.*Parser Error.*DESCRIBE with CTE not allowed - wrap the statement in a subquery instead.*)
 
 
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error: exprLocation NOT IMPLEMENTED.*|.*Parser Error.*DESCRIBE with CTE not allowed - wrap the statement in a subquery instead.*)
+skipif duckdb
+statement error
+with cte as (select 42 AS a) (DESCRIBE TABLE cte)
+
+
+onlyif duckdb
 statement error
 (DESCRIBE TABLE cte) ORDER BY 1
 ----
 <REGEX>:(.*Parser Error: exprLocation NOT IMPLEMENTED.*|.*Parser Error.*DESCRIBE with ORDER BY not allowed - wrap the statement in a subquery instead.*)
+
+
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error: exprLocation NOT IMPLEMENTED.*|.*Parser Error.*DESCRIBE with ORDER BY not allowed - wrap the statement in a subquery instead.*)
+skipif duckdb
+statement error
+(DESCRIBE TABLE cte) ORDER BY 1

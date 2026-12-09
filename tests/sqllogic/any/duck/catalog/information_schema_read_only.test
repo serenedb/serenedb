@@ -1,13 +1,24 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test that information schema/pg_catalog are read only
 
+onlyif duckdb
 statement error Cannot create entry in system catalog
+CREATE TABLE system.information_schema.tbl(i INT)
+
+# DUCKDB_ERROR: Cannot create entry in system catalog
+skipif duckdb
+statement error
 CREATE TABLE system.information_schema.tbl(i INT)
 
 statement error
 CREATE TABLE information_schema.tbl(i INT)
 
+onlyif duckdb
 statement error Cannot create entry in system catalog
+CREATE TABLE pg_catalog.tbl(i INT)
+
+# DUCKDB_ERROR: Cannot create entry in system catalog
+skipif duckdb
+statement error
 CREATE TABLE pg_catalog.tbl(i INT)

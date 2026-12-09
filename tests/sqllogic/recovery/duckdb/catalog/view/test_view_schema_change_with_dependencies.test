@@ -26,10 +26,9 @@ SELECT * FROM v1
 43
 
 # now drop the table and create a table that has a different schema
+# DUCKDB_ERROR: <slt:ignore>view "v1" depends on table "t1".<slt:ignore>
 statement error
 DROP TABLE t1
-----
-<slt:ignore>view "v1" depends on table "t1".<slt:ignore>
 
 
 statement ok

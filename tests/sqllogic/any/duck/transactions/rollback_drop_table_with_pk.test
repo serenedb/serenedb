@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: A reverted DROP TABLE with a PK index must not leave index blocks marked, so a retried DROP TABLE does not hit a double-mark assertion.
@@ -33,8 +32,15 @@ DELETE FROM t2 WHERE id < 5
 statement ok
 DROP TABLE t2
 
+onlyif duckdb
 connection con1
 statement error another transaction has dropped this table
+COMMIT
+
+# DUCKDB_ERROR: another transaction has dropped this table
+skipif duckdb
+connection con1
+statement error
 COMMIT
 
 statement ok

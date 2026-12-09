@@ -4,107 +4,212 @@ show-column-names false
 # description: Test reporting error location of casts
 
 # unimplemented cast
+onlyif duckdb
 statement error
 SELECT 1::STRUCT(i INTEGER)
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT 1::STRUCT(i INTEGER)
+
+
 # out of range integer cast
+onlyif duckdb
 statement error
 SELECT 1000::utinyint
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT 1000::utinyint
+
+
 # string cast
+onlyif duckdb
 statement error
 SELECT 'hello'::int
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT 'hello'::int
+
+
 # numeric -> decimal cast
+onlyif duckdb
 statement error
 SELECT 1000::decimal(2,1)
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT 1000::decimal(2,1)
+
+
 # decimal -> decimal cast
+onlyif duckdb
 statement error
 SELECT 1000.0::decimal(5,1)::decimal(2,1)
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT 1000.0::decimal(5,1)::decimal(2,1)
+
+
 # list cast
+onlyif duckdb
 statement error
 SELECT [1000]::utinyint[]
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT [1000]::utinyint[]
+
+
 # struct cast
+onlyif duckdb
 statement error
 SELECT {'x': 1000}::row(x tinyint)
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT {'x': 1000}::row(x tinyint)
+
+
 # double -> float
+onlyif duckdb
 statement error
 select 1e308::float
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+select 1e308::float
+
+
 # double -> hugeint
+onlyif duckdb
 statement error
 select 1e308::hugeint
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+select 1e308::hugeint
+
+
 # hugeint -> int
+onlyif duckdb
 statement error
 select 1000000000000000000000000000000::hugeint::int
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+select 1000000000000000000000000000000::hugeint::int
+
+
 # automatically added cast
+onlyif duckdb
 statement error
 select nth_value(42, 'hello') over ()
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+select nth_value(42, 'hello') over ()
+
+
 # dates
+onlyif duckdb
 statement error
 select '1900'::date
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+select '1900'::date
+
+
+onlyif duckdb
 statement error
 select 42::utinyint + 'hello'
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+select 42::utinyint + 'hello'
+
+
 # bit
+onlyif duckdb
 statement error
 SELECT bitstring('1', 9)::BOOL;
 ----
 <slt:ignore>^<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT bitstring('1', 9)::BOOL;
+
+
 # array
+onlyif duckdb
 statement error
 SELECT [1,2,3]::INT[2]
 ----
 <slt:ignore>^<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
+skipif duckdb
+statement error
+SELECT [1,2,3]::INT[2]
 
 
 # blob

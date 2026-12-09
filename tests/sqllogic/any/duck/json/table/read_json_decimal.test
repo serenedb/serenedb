@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -27,11 +26,18 @@ SELECT d FROM read_json('${__TEST_DIR__}/decimals.ndjson', columns={'d': 'DECIMA
 statement ok
 COPY (SELECT '{"d": 12345}' AS line) TO '${__TEST_DIR__}/decimal_overflow.ndjson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
+onlyif duckdb
 statement error
 SELECT d FROM read_json('${__TEST_DIR__}/decimal_overflow.ndjson', columns={'d': 'DECIMAL(4,1)'});
 ----
 Invalid Input Error: JSON transform error in file "<slt:ignore>/decimal_overflow.ndjson", in line 1: Failed to cast value to decimal: 12345
 Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+# DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/decimal_overflow.ndjson", in line 1: Failed to cast value to decimal: 12345\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+skipif duckdb
+statement error
+SELECT d FROM read_json('${__TEST_DIR__}/decimal_overflow.ndjson', columns={'d': 'DECIMAL(4,1)'});
 
 
 query

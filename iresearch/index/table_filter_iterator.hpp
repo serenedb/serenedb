@@ -38,9 +38,9 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
@@ -303,7 +303,7 @@ class ColFilterChain {
  private:
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
-  const irs::SegmentColumns* _col_reader = nullptr;
+  const irs::SegmentReader* _col_reader = nullptr;
   // The one walk behind `FilterMask` and `CountMask`: `Keep` writes the
   // survivors to `out`, otherwise the words are left zeroed.
   template<bool Keep>

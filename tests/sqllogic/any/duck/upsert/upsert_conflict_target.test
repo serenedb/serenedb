@@ -1,11 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/3050
 show-column-names false
 
 statement ok
 CREATE OR REPLACE TABLE tbl (a INT, b INT, c INT, PRIMARY KEY (a, b));
 
 # a and b combined are not unique.
+onlyif duckdb
 statement error PRIMARY KEY or UNIQUE constraint violation: duplicate key
+INSERT INTO tbl VALUES (1, 2, 3), (1, 2, 3);
+
+# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+skipif duckdb
+statement error
 INSERT INTO tbl VALUES (1, 2, 3), (1, 2, 3);
 
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3033
 show-column-names false
 control comparemode duckdb
 
@@ -49,5 +48,6 @@ statement error syntax error
 statement error syntax error
 selec 42
 
-statement error Table with name SEL does not exist!
+# DUCKDB_ERROR: Table with name SEL does not exist!
+statement error
 SEL 

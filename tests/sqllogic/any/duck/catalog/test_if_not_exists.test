@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test IF NOT EXISTS
@@ -19,10 +18,17 @@ CREATE TABLE IF NOT EXISTS integers2 AS SELECT 42
 statement ok
 CREATE VIEW IF NOT EXISTS integers2 AS SELECT 42
 
+onlyif duckdb
 statement error
 DROP VIEW IF EXISTS integers
 ----
 <REGEX>:.*trying to drop type View.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*trying to drop type View.*
+skipif duckdb
+statement error
+DROP VIEW IF EXISTS integers
 
 
 statement ok

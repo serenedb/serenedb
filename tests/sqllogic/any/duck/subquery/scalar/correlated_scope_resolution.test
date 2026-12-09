@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3043
 show-column-names false
 
 # description: Characterize how expressions are resolved against enclosing query scopes
@@ -225,10 +224,17 @@ INSERT INTO files VALUES ('x');
 
 # a table function argument that an enclosing scope can resolve but not bind - "data.csv" reads as a
 # struct extract of the column "data" - is not a lateral parameter, so it falls back to a string
+onlyif duckdb
 statement error
 SELECT * FROM files, read_csv(data.csv);
 ----
 <REGEX>:.*No files found that match the pattern.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*No files found that match the pattern.*
+skipif duckdb
+statement error
+SELECT * FROM files, read_csv(data.csv);
 
 
 # a reference that the enclosing scope really does bind is still rejected

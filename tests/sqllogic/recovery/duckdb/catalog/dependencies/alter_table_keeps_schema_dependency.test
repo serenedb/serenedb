@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -25,7 +24,8 @@ statement ok
 ALTER TABLE s.t ALTER COLUMN k SET DEFAULT 42
 
 # the schema still knows about the (altered) table
-statement error Cannot drop entry "s" because there are entries that depend on it
+# DUCKDB_ERROR: Cannot drop entry "s" because there are entries that depend on it
+statement error
 DROP SCHEMA s
 
 query

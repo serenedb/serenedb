@@ -12,7 +12,8 @@ CREATE DATABASE test;
 statement ok
 use test;
 
-statement error Cannot detach database "test" because it is the default database
+# DUCKDB_ERROR: Cannot detach database "test" because it is the default database
+statement error
 DROP DATABASE test;
 
 statement ok

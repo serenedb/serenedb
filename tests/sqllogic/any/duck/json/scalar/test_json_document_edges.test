@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: JSON documents: byte order marks, numbers past the double range and very deep nesting
@@ -49,6 +48,7 @@ SELECT length(json_object('k', (repeat('{"a":', 200000) || '1' || repeat('}', 20
 ----
 1200007
 
+onlyif duckdb
 statement error
 SELECT '{"a": tru}'::JSON;
 ----
@@ -58,6 +58,13 @@ LINE 1: SELECT '{"a": tru}'::JSON;
                            ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 6 of input: invalid literal.  Input: "{"a": tru}"\n\nLINE 1: SELECT '{"a": tru}'::JSON;\n                           ^^^^^^
+skipif duckdb
+statement error
+SELECT '{"a": tru}'::JSON;
+
+
+onlyif duckdb
 statement error
 SELECT '[fals]'::JSON;
 ----
@@ -67,6 +74,13 @@ LINE 1: SELECT '[fals]'::JSON;
                        ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 1 of input: invalid literal.  Input: "[fals]"\n\nLINE 1: SELECT '[fals]'::JSON;\n                       ^^^^^^
+skipif duckdb
+statement error
+SELECT '[fals]'::JSON;
+
+
+onlyif duckdb
 statement error
 SELECT '{"a": [1, nul]}'::JSON;
 ----
@@ -74,3 +88,9 @@ Conversion Error: Malformed JSON at byte 10 of input: invalid literal.  Input: "
 
 LINE 1: SELECT '{"a": [1, nul]}'::JSON;
                                 ^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 10 of input: invalid literal.  Input: "{"a": [1, nul]}"\n\nLINE 1: SELECT '{"a": [1, nul]}'::JSON;\n                                ^^^^^^
+skipif duckdb
+statement error
+SELECT '{"a": [1, nul]}'::JSON;

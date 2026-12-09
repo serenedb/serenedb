@@ -27,6 +27,7 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <memory>
 #include <span>
@@ -43,7 +44,7 @@ class Store;
 class StoreReplay {
  public:
   struct Segment {
-    LoggedSegment logged;
+    irs::SegmentEntry logged;
     irs::DocumentMaskBuilder deleted;
     std::vector<irs::FieldPatch> patches;
     irs::WrittenSegment opened;
@@ -63,7 +64,7 @@ class StoreReplay {
   };
 
   void Drop(std::span<const uint64_t> segments, uint64_t memory_below);
-  void Add(const LoggedSegment& segment);
+  void Add(const irs::SegmentEntry& segment);
   void Append(duckdb::Catalog& catalog, uint64_t first,
               std::shared_ptr<const std::vector<connector::ColumnId>> columns,
               duckdb::unique_ptr<duckdb::DataChunk> rows);

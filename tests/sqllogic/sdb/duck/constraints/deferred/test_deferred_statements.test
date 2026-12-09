@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -19,13 +18,15 @@ SELECT count(*) FROM composite WHERE i = 1 AND s = 'a';
 ----
 2
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 COMMIT;
 
 statement ok
 INSERT INTO composite VALUES (1, 'a'), (1, 'b'), (2, 'a'), (1, 'a long string that is not inlined');
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 INSERT INTO composite VALUES (1, 'a long string that is not inlined');
 
 query
@@ -43,7 +44,8 @@ INSERT INTO nulls VALUES (NULL), (NULL), (1);
 statement ok
 INSERT INTO nulls VALUES (NULL);
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 INSERT INTO nulls VALUES (NULL), (1);
 
 query
@@ -67,7 +69,8 @@ DELETE FROM temp_t WHERE rowid = (SELECT min(rowid) FROM temp_t);
 statement ok
 COMMIT;
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 INSERT INTO temp_t VALUES (1);
 
 # RETURNING and prepared statements
@@ -98,7 +101,8 @@ UPDATE t SET i = 2 WHERE j = 20 RETURNING i, j;
 statement ok
 COMMIT;
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 EXECUTE insert_t(2, 30);
 
 query rowsort
@@ -135,7 +139,8 @@ SELECT i, j FROM t;
 3	10
 4	40
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 MERGE INTO t USING (VALUES (5, 50)) s(i, j) ON t.i = s.i
 WHEN NOT MATCHED THEN INSERT VALUES (3, s.j);
 
@@ -187,10 +192,12 @@ SELECT count(*) FROM both_timings;
 ----
 1
 
-statement error still referenced by a foreign key
+# DUCKDB_ERROR: still referenced by a foreign key
+statement error
 DELETE FROM both_timings WHERE i = 1;
 
-statement error does not exist in the referenced table
+# DUCKDB_ERROR: does not exist in the referenced table
+statement error
 INSERT INTO both_child VALUES (2);
 
 # a self-referencing foreign key cannot reference a deferred primary key

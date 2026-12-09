@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -90,8 +89,16 @@ FROM read_text('${__TEST_DIR__}/json_partition_date_dir/*/*.json') ORDER BY file
 ----
 <slt:ignore>/json_partition_date_dir/d=2024%2F01%2F02/data_0.json	{"v":42}
 
+onlyif duckdb
 statement error
 COPY (SELECT 1 AS a, 2 AS b)
 TO '${__TEST_DIR__}/json_partition_bad_wpc' (FORMAT JSON, PARTITION_BY (a), WRITE_PARTITION_COLUMNS (true, false));
 ----
 Invalid Input Error: Copy option "write_partition_columns" did not expect a list as argument
+
+
+# DUCKDB_ERROR: Invalid Input Error: Copy option "write_partition_columns" did not expect a list as argument
+skipif duckdb
+statement error
+COPY (SELECT 1 AS a, 2 AS b)
+TO '${__TEST_DIR__}/json_partition_bad_wpc' (FORMAT JSON, PARTITION_BY (a), WRITE_PARTITION_COLUMNS (true, false));

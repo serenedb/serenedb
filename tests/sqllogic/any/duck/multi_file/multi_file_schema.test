@@ -73,8 +73,7 @@ SELECT * FROM read_csv('${__TEST_DIR__}/schema_*.csv', union_by_name=true, schem
 ----
 Binder Error: 'schema' cannot be combined with union_by_name=true
 
-LINE 1: SELECT * FROM read_csv('<slt:ignore>/schema_*.csv', union_by_name=true...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
 
 
 statement error 'schema' expects a value of type MAP, not INTEGER

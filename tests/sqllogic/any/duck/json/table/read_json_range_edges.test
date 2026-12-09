@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -28,16 +27,30 @@ COPY (
 	ORDER BY i
 ) TO '${__TEST_DIR__}/two_bad.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+onlyif duckdb
 statement error
 SELECT sum(id) FROM read_ndjson('${__TEST_DIR__}/two_bad.ndjson', columns := {id: 'BIGINT', pad: 'VARCHAR'});
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/two_bad.ndjson", at byte 7 in line 18392: invalid literal.
 
 
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/two_bad.ndjson", at byte 7 in line 18392: invalid literal.
+skipif duckdb
+statement error
+SELECT sum(id) FROM read_ndjson('${__TEST_DIR__}/two_bad.ndjson', columns := {id: 'BIGINT', pad: 'VARCHAR'});
+
+
+onlyif duckdb
 statement error
 SELECT count(*) FROM read_ndjson_objects('${__TEST_DIR__}/two_bad.ndjson');
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/two_bad.ndjson", at byte 7 in line 18392: invalid literal.
+
+
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/two_bad.ndjson", at byte 7 in line 18392: invalid literal.
+skipif duckdb
+statement error
+SELECT count(*) FROM read_ndjson_objects('${__TEST_DIR__}/two_bad.ndjson');
 
 
 query

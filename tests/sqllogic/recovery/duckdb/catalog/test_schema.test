@@ -17,11 +17,10 @@ connection con1
 statement ok
 CREATE TABLE test.hello(i INTEGER);
 
+# DUCKDB_ERROR: <slt:ignore>table "hello" depends on schema "test".<slt:ignore>
 connection con1
 statement error
 CREATE OR REPLACE SCHEMA test;
-----
-<slt:ignore>table "hello" depends on schema "test".<slt:ignore>
 
 
 # in one transaction drop the table and then the schema (without cascade)

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 control substitution on
@@ -57,10 +56,17 @@ endloop
 statement ok
 SET Calendar='chinese';
 
+onlyif duckdb
 statement error
 SELECT date_part(['decade','timezone'], '294247-01-10 04:00:54.775806+00'::TIMESTAMPTZ);
 ----
 <REGEX>:.*(Conversion|out of range|Out of Range).*
+
+
+# DUCKDB_ERROR: <REGEX>:.*(Conversion|out of range|Out of Range).*
+skipif duckdb
+statement error
+SELECT date_part(['decade','timezone'], '294247-01-10 04:00:54.775806+00'::TIMESTAMPTZ);
 
 
 # the connection is still usable afterwards

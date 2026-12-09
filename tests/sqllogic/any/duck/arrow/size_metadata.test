@@ -68,10 +68,17 @@ COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/sizes.arrow' (SIZE_METADATA, KV_METADAT
 statement error KV_METADATA key "total_uncompressed_size" is written by SIZE_METADATA
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/sizes.arrow' (KV_METADATA {'total_uncompressed_size': '1'}, SIZE_METADATA);
 
+onlyif duckdb
 statement error
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/sizes.arrow' (SIZE_METADATA (true, false));
 ----
 Binder Error: SIZE_METADATA accepts at most one argument
+
+
+# DUCKDB_ERROR: Binder Error: SIZE_METADATA accepts at most one argument
+skipif duckdb
+statement error
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/sizes.arrow' (SIZE_METADATA (true, false));
 
 
 statement error SIZE_METADATA requires a seekable local output

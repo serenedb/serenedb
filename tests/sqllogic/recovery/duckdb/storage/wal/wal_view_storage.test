@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -29,10 +28,9 @@ PRAGMA table_info('test.v')
 1	b	INTEGER	f	NULL	f
 
 # Try to drop the table
+# DUCKDB_ERROR: <slt:ignore>view "v" depends on table "t".<slt:ignore>
 statement error
 drop table test.t;
-----
-<slt:ignore>view "v" depends on table "t".<slt:ignore>
 
 
 # Now with CASCADE
@@ -88,10 +86,9 @@ PRAGMA table_info('test.v')
 1	b	INTEGER	f	NULL	f
 
 # Try to drop the table
+# DUCKDB_ERROR: <slt:ignore>view "v" depends on table "t".<slt:ignore>
 statement error
 drop table test.t;
-----
-<slt:ignore>view "v" depends on table "t".<slt:ignore>
 
 
 # Now with CASCADE

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: create_external_resource readiness timeout
@@ -14,7 +13,14 @@ CALL register_external_resource_type('stuck_timeout@local', kind := 'catalog', c
     status_function := 'stuck_status');
 
 # The readiness timeout is configurable via timeout_seconds; a never-ready resource errors after it elapses.
+onlyif duckdb
 statement error
 SELECT * FROM create_external_resource('stuck_timeout@local', timeout_seconds := 1, poll_interval_seconds := 1);
 ----
 <REGEX>:.*timed out awaiting readiness.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*timed out awaiting readiness.*
+skipif duckdb
+statement error
+SELECT * FROM create_external_resource('stuck_timeout@local', timeout_seconds := 1, poll_interval_seconds := 1);

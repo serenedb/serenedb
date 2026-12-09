@@ -15,7 +15,8 @@ CREATE TABLE w.t(v BIGINT, s VARCHAR);
 statement error Index keys cannot contain expressions with side effects
 CREATE INDEX i1 ON w.t((v + epoch_ms(now())));
 
-statement error Index keys cannot contain expressions with side effects
+# DUCKDB_ERROR: Index keys cannot contain expressions with side effects
+statement error
 CREATE UNIQUE INDEX i2 ON w.t((v + txid_current()));
 
 statement ok

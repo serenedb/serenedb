@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 control comparemode duckdb
 
@@ -79,7 +78,8 @@ SELECT list(id ORDER BY id) FROM d;
 statement ok
 INSERT INTO d SELECT range FROM range(5);
 
-statement error Duplicate key "id: 7" violates primary key constraint
+# DUCKDB_ERROR: Duplicate key "id: 7" violates primary key constraint
+statement error
 INSERT INTO d VALUES (7);
 
 query

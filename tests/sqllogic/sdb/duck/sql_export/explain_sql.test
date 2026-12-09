@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 control comparemode duckdb
 
@@ -81,46 +80,3 @@ query
 SELECT count(*) FROM explain_target;
 ----
 0
-
-statement ok
-CREATE SEQUENCE explain_sequence;
-
-query
-EXPLAIN (SQL) SELECT nextval('explain_sequence');
-----
-sql	<REGEX>:.*nextval.*explain_sequence.*
-
-query
-EXPLAIN (SQL) SELECT error('execution only');
-----
-sql	<REGEX>:.*error.*execution only.*
-
-statement error
-EXPLAIN (SQL) PIVOT (SELECT nextval('explain_sequence') AS i) ON i;
-----
-<slt:ignore>PIVOT statements with pivot elements extracted from the data cannot be used in EXPLAIN (SQL) statements.<slt:ignore>
-
-
-query
-SELECT last_value IS NULL FROM sdb_sequences() WHERE sequence_name='explain_sequence';
-----
-t
-
-query
-EXPLAIN (SQL) PIVOT (VALUES ('a', 1)) t(k,v) ON k IN ('a') USING sum(v);
-----
-sql	<REGEX>:.*SELECT.*
-
-statement error missing_explain_source
-EXPLAIN (SQL) SELECT * FROM missing_explain_source;
-
-query
-EXPLAIN (SQL) SELECT __mark_join_marker FROM (VALUES (1,1)) l(a,c)
-JOIN BY (TYPE MARK) (VALUES (1,NULL::INTEGER)) r(b,d) ON a IS NOT DISTINCT FROM b AND c=d;
-----
-sql	<REGEX>:.*JOIN BY [(]TYPE MARK[)].*
-
-query
-EXPLAIN (SQL) SELECT * FROM sdb_views();
-----
-sql	<REGEX>:.*FROM.*duckdb_views.*

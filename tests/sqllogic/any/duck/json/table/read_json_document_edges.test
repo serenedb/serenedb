@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -8,22 +7,35 @@ control substitution on
 statement ok
 COPY (SELECT from_hex('7B2261223A2022636166E9227D')::BLOB) TO '${__TEST_DIR__}/latin1.json' (FORMAT BLOB);
 
+onlyif duckdb
 statement error
 SELECT * FROM read_json_objects('${__TEST_DIR__}/latin1.json');
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/latin1.json", at byte 11 in record/value 2: invalid UTF-8 encoding in string.
 
 
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/latin1.json", at byte 11 in record/value 2: invalid UTF-8 encoding in string.
+skipif duckdb
+statement error
+SELECT * FROM read_json_objects('${__TEST_DIR__}/latin1.json');
+
+
 statement ok
 COPY (SELECT '+1' AS line) TO '${__TEST_DIR__}/plus.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+onlyif duckdb
 statement error
 SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/plus.ndjson', strict := true);
 ----
 Binder Error: Invalid named parameter "strict" for function read_ndjson_objects
 
-LINE 1: ... read_ndjson_objects('<slt:ignore>/plus.ndjson', strict := true);
-                                                                         ^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Binder Error: Invalid named parameter "strict" for function read_ndjson_objects\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/plus.ndjson', strict := true);
 
 
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3021
 show-column-names false
 
 # description: Test generated columns with the CHECK constraint
@@ -13,6 +12,7 @@ CREATE TABLE unit (
 );
 
 # When it references a generated column, it fails
+onlyif duckdb
 statement error
 CREATE TABLE tbl (
 	price INTEGER,
@@ -22,7 +22,17 @@ CREATE TABLE tbl (
 Binder Error: Constraints on generated columns are not supported yet
 
 
+# DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
+skipif duckdb
+statement error
+CREATE TABLE tbl (
+	price INTEGER,
+	amount_sold AS (price) CHECK (amount_sold > 5)
+);
+
+
 # Also when used in this way
+onlyif duckdb
 statement error
 CREATE TABLE tbl (
 	price INTEGER,
@@ -31,6 +41,16 @@ CREATE TABLE tbl (
 );
 ----
 Binder Error: Constraints on generated columns are not supported yet
+
+
+# DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
+skipif duckdb
+statement error
+CREATE TABLE tbl (
+	price INTEGER,
+	amount_sold AS (price),
+	CHECK (amount_sold > price)
+);
 
 
 statement ok

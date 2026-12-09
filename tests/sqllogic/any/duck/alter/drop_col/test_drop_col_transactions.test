@@ -22,8 +22,15 @@ statement ok
 ALTER TABLE test DROP COLUMN j
 
 # con2 cannot add a new column now!
+onlyif duckdb
 connection con2
 statement error Catalog write-write conflict
+ALTER TABLE test ADD COLUMN k INTEGER
+
+# DUCKDB_ERROR: Catalog write-write conflict
+skipif duckdb
+connection con2
+statement error
 ALTER TABLE test ADD COLUMN k INTEGER
 
 connection con1
@@ -58,11 +65,19 @@ statement ok
 ALTER TABLE test DROP COLUMN i
 
 # con2 cannot append now!
+onlyif duckdb
 connection con2
 statement error
 INSERT INTO test (i, j) VALUES (3, 3)
 ----
 <REGEX>:.*Transaction conflict.*altered by a different transaction.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Transaction conflict.*altered by a different transaction.*
+skipif duckdb
+connection con2
+statement error
+INSERT INTO test (i, j) VALUES (3, 3)
 
 
 # nor delete

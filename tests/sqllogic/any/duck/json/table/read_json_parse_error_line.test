@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -10,13 +9,19 @@ COPY (
 	SELECT line FROM (VALUES (1, '{"a": 1}'), (2, '{"a": tru}'), (3, '{"a": 3}')) t(i, line) ORDER BY i
 ) TO '${__TEST_DIR__}/bad_second.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+onlyif duckdb
 statement error
 SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_second.ndjson', columns := {a: 'INTEGER'});
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_second.ndjson", at byte 7 in line 3: invalid literal. 
 
-LINE 1: SELECT * FROM read_ndjson('<slt:ignore>/bad_second.ndjson', columns...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_second.ndjson", at byte 7 in line 3: invalid literal. \n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_second.ndjson', columns := {a: 'INTEGER'});
 
 
 query
@@ -29,37 +34,55 @@ NULL
 statement ok
 COPY (SELECT '{"a": fals}' AS line) TO '${__TEST_DIR__}/bad_first.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+onlyif duckdb
 statement error
 SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_first.ndjson', columns := {a: 'BOOLEAN'});
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_first.ndjson", at byte 7 in line 2: invalid literal. 
 
-LINE 1: SELECT * FROM read_ndjson('<slt:ignore>/bad_first.ndjson', columns...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_first.ndjson", at byte 7 in line 2: invalid literal. \n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_first.ndjson', columns := {a: 'BOOLEAN'});
 
 
 statement ok
 COPY (SELECT '[{"a": 1}, {"a": nul}]' AS line) TO '${__TEST_DIR__}/bad_element.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+onlyif duckdb
 statement error
 SELECT * FROM read_json('${__TEST_DIR__}/bad_element.json', format := 'array', columns := {a: 'INTEGER'});
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_element.json", at byte 7 in record/value 3: invalid literal. 
 
-LINE 1: SELECT * FROM read_json('<slt:ignore>/bad_element.json', format :=...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/bad_element.json", at byte 7 in record/value 3: invalid literal. \n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/bad_element.json', format := 'array', columns := {a: 'INTEGER'});
 
 
 statement ok
 COPY (SELECT '[{"a": 1} {"a": 2}]' AS line) TO '${__TEST_DIR__}/missing_comma.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
+onlyif duckdb
 statement error
 SELECT * FROM read_json('${__TEST_DIR__}/missing_comma.json', format := 'array', columns := {a: 'INTEGER'});
 ----
 Invalid Input Error: Malformed JSON in file "<slt:ignore>/missing_comma.json", at byte 9 in record/value 3: unexpected character. 
 
-LINE 1: SELECT * FROM read_json('<slt:ignore>/missing_comma.json', format ...
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/missing_comma.json", at byte 9 in record/value 3: unexpected character. \n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/missing_comma.json', format := 'array', columns := {a: 'INTEGER'});
 
 
 statement error unexpected character

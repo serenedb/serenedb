@@ -97,10 +97,14 @@ SELECT fdiv(12.3456789, 5)
 ----
 2
 
+control comparemode duckdb
+
 query
 SELECT fmod(3, 2.1)
 ----
 0.8999999999999999
+
+control comparemode exact
 
 query
 SELECT fdiv(3, 2.1)

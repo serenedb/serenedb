@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-
 show-column-names false
 
 # description: Test that invalid ca_cert_file causes SSL connection to fail
@@ -55,4 +53,4 @@ SET ca_cert_file = 'README.md';
 statement error
 FROM read_blob('https://duckdb.org/')
 ----
-IO Error: Cannot open file "/home/mbkkt/interim/move-tests-logs/README.md": No such file or directory
+<REGEX>:.*SSL.*

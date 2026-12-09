@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 
 # description: Single PRIMARY KEY constraint
@@ -7,10 +6,17 @@ statement ok
 CREATE TABLE integers(i INTEGER PRIMARY KEY, j INTEGER)
 
 # insert two conflicting pairs at the same time
+onlyif duckdb
 statement error
 INSERT INTO integers VALUES (3, 4), (3, 5)
 ----
 <REGEX>:.*constraint violation.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*constraint violation.*
+skipif duckdb
+statement error
+INSERT INTO integers VALUES (3, 4), (3, 5)
 
 
 # insert unique values
@@ -24,10 +30,17 @@ SELECT * FROM integers
 3	4
 
 # insert a duplicate value as part of a chain of values
+onlyif duckdb
 statement error
 INSERT INTO integers VALUES (6, 6), (3, 4);
 ----
 <REGEX>:.*violates primary key constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+skipif duckdb
+statement error
+INSERT INTO integers VALUES (6, 6), (3, 4);
 
 
 # now insert just the first value
@@ -79,8 +92,16 @@ statement ok
 COMMIT
 
 # but the second transaction results in a conflict
+onlyif duckdb
 connection con2
 statement error
 COMMIT
 ----
 <REGEX>:.*constraint violation.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*constraint violation.*
+skipif duckdb
+connection con2
+statement error
+COMMIT

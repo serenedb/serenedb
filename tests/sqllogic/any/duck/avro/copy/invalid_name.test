@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 
 control substitution on
@@ -15,7 +14,14 @@ COPY (SELECT 1 AS "1col") TO '${__TEST_DIR__}/tmp.avro';
 <slt:ignore>Invalid Avro identifier<slt:ignore>
 
 
+onlyif duckdb
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/tmp.avro' (ROOT_NAME '');
 ----
 Invalid Input Error: Invalid Avro identifier
+
+
+# DUCKDB_ERROR: Invalid Input Error: Invalid Avro identifier
+skipif duckdb
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/tmp.avro' (ROOT_NAME '');

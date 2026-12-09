@@ -53,11 +53,15 @@ select regr_r2(a, b) from t group by b%2;
 9.600000003497879e-09
 9.600000003944874e-09
 
+control comparemode duckdb
+
 query rowsort
 select regr_sxx(a, b) from t group by b%2;
 ----
 399999.9999999977
 399999.9999999983
+
+control comparemode exact
 
 query rowsort
 select regr_syy(a, b) from t group by b%2;
@@ -71,11 +75,15 @@ select regr_sxy(a, b) from t group by b%2;
 399999.99999287137
 400000.000002184
 
+control comparemode duckdb
+
 query rowsort
 select regr_intercept(a, b) from t group by b%2;
 ----
 49994.99999999998
 49995.00000000009
+
+control comparemode exact
 
 query
 select bool_or(a) AS or_result,

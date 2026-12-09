@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 
 control substitution on
@@ -8,61 +7,91 @@ control substitution on
 statement ok
 COPY (SELECT 'Obj'::BLOB) TO '${__TEST_DIR__}/header_three_bytes.avro' (FORMAT BLOB)
 
+onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_three_bytes.avro')
 ----
 Invalid Input Error: Cannot read 4 bytes from memory buffer
 
-LINE 1: FROM read_avro('<slt:ignore>/header_three_bytes.avro')
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Cannot read 4 bytes from memory buffer\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_three_bytes.avro')
 
 
 statement ok
 COPY (SELECT from_hex('4F626A018080808080808080808000')::BLOB) TO '${__TEST_DIR__}/header_long_number.avro' (FORMAT BLOB)
 
+onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_long_number.avro')
 ----
 Invalid Input Error: Cannot read file header: Cannot read map block count: Varint too long
 
-LINE 1: FROM read_avro('<slt:ignore>/header_long_number.avro')
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map block count: Varint too long\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_long_number.avro')
 
 
 statement ok
 COPY (SELECT from_hex('4F626A01FFFFFFFFFFFFFFFFFF01')::BLOB) TO '${__TEST_DIR__}/header_min_count.avro' (FORMAT BLOB)
 
+onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_min_count.avro')
 ----
 Invalid Input Error: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: Varint too long
 
-LINE 1: FROM read_avro('<slt:ignore>/header_min_count.avro')
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: Varint too long\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_min_count.avro')
 
 
 statement ok
 COPY (SELECT from_hex('4F626A010201')::BLOB) TO '${__TEST_DIR__}/header_negative_length.avro' (FORMAT BLOB)
 
+onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_negative_length.avro')
 ----
 Invalid Input Error: Cannot read file header: Cannot read map key: Cannot allocate buffer for string value
 
-LINE 1: FROM read_avro('<slt:ignore>/header_negative_length.avro')
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map key: Cannot allocate buffer for string value\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_negative_length.avro')
 
 
 statement ok
 COPY (SELECT from_hex('4F626A0102146176726F2E636F646563086E756C6C005D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB) TO '${__TEST_DIR__}/header_no_schema.avro' (FORMAT BLOB)
 
+onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_no_schema.avro')
 ----
 <slt:ignore>Invalid Input Error: File header doesn't contain a schema
 
-LINE 1: FROM read_avro('<slt:ignore>/header_no_schema.avro')
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: File header doesn't contain a schema\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_no_schema.avro')
 
 
 statement ok

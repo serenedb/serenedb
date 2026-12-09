@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 control comparemode duckdb
 
@@ -201,22 +200,19 @@ SELECT count(*) OVER (ORDER BY x RANGE BETWEEN INTERVAL '1 month' PRECEDING AND 
 3
 3
 
+# DUCKDB_ERROR: <REGEX>:Out\ of\ Range\ Error:\ Invalid\ RANGE\ PRECEDING\ value.*
 statement error
 SELECT sum(x) OVER (ORDER BY x RANGE BETWEEN -1 PRECEDING AND CURRENT ROW) FROM (VALUES (1),(2)) t(x);
-----
-<REGEX>:Out\ of\ Range\ Error:\ Invalid\ RANGE\ PRECEDING\ value.*
 
 
+# DUCKDB_ERROR: <REGEX>:Out\ of\ Range\ Error:\ Invalid\ RANGE\ FOLLOWING\ value.*
 statement error
 SELECT sum(x) OVER (ORDER BY x DESC RANGE BETWEEN CURRENT ROW AND -1 FOLLOWING) FROM (VALUES (1),(2)) t(x);
-----
-<REGEX>:Out\ of\ Range\ Error:\ Invalid\ RANGE\ FOLLOWING\ value.*
 
 
+# DUCKDB_ERROR: <REGEX>:Out\ of\ Range\ Error:\ Overflow\ in\ addition\ of\ INT32\ \(2147483647\ \+\ 1\)!.*
 statement error
 SELECT sum(x) OVER (ORDER BY x RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING) FROM (VALUES (2147483647::INTEGER),(2147483646)) t(x);
-----
-<REGEX>:Out\ of\ Range\ Error:\ Overflow\ in\ addition\ of\ INT32\ \(2147483647\ \+\ 1\)!.*
 
 
 query rowsort

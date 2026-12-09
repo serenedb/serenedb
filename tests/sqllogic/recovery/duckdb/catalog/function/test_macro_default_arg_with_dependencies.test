@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -73,10 +72,9 @@ select my_macro2(84)
 ----
 89
 
+# DUCKDB_ERROR: <slt:ignore>macro function "my_macro2" depends on table "integers".<slt:ignore>
 statement error
 drop table integers;
-----
-<slt:ignore>macro function "my_macro2" depends on table "integers".<slt:ignore>
 
 
 statement ok

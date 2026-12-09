@@ -14,10 +14,14 @@ SELECT 100::HUGEINT + 0.5
 ----
 100.5
 
+control comparemode duckdb
+
 query
 SELECT COS(100::HUGEINT)
 ----
 0.8623188722876839
+
+control comparemode exact
 
 # test auto cast of HUGEINT -> VARCHAR
 query

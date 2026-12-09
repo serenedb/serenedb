@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -109,10 +108,9 @@ db2	s2	very gezellige index 2
 statement error Invalid column reference: col1
 COMMENT ON COLUMN col1 IS 'no bueno'
 
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*Invalid column reference.*'galaxy.db."schema"."table".col1', too many dots.*|Parser Error.*Too many qualifications found.*)
 statement error
 COMMENT ON COLUMN galaxy.db.schema.table.col1 IS 'no bueno'
-----
-<REGEX>:(.*Parser Error.*Invalid column reference.*'galaxy.db."schema"."table".col1', too many dots.*|Parser Error.*Too many qualifications found.*)
 
 
 statement error Table with name table_blablabla does not exist!

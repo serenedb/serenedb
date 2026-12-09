@@ -35,13 +35,16 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -165,7 +168,8 @@ const std::vector<duckdb::Vector>& Batches(size_t layout) {
   return batches;
 }
 
-Built Build(irs::FileTracker& tracker, size_t layout) {
+Built Build(irs::FileTracker& tracker, size_t layout,
+            irs::SegmentMeta* meta = nullptr) {
   const auto& batches = Batches(layout);
   irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(kField, duckdb::LogicalType::INTEGER,
@@ -190,11 +194,19 @@ Built Build(irs::FileTracker& tracker, size_t layout) {
       out.roaring_blocks += block.codec->type == COMPRESSION_ROARING;
     }
   }
+  if (meta) {
+    *meta =
+      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker, [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, *reader);
+                              })));
+  }
   return out;
 }
 
 struct Seg {
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
   Built built;
 };
@@ -211,12 +223,16 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     std::filesystem::create_directories(root);
     irs::FileTracker tracker{fs, root.string(), kSeg};
     SetArm(arm);
-    slot->built = Build(tracker, layout);
+    irs::SegmentMeta meta;
+    slot->built = Build(tracker, layout, &meta);
     SetArm(Arm::Auto);
-    slot->reader = std::make_unique<irs::SegmentColumns>(
-      CsDb(), fs, root.string(), kSeg,
-      tracker.Files()[irs::KindIndex(irs::kColFile)],
-      duckdb::MappedFileAccess::RANDOM);
+    slot->reader = std::make_unique<irs::SegmentReader>(
+      CsDb(),
+      irs::format_utils::OpenInput(fs, root.string(),
+                                   irs::FileName(kSeg, irs::kColFile),
+                                   tracker.Written(0).Size(irs::kColFile),
+                                   duckdb::MappedFileAccess::RANDOM),
+      std::move(meta));
     slot->col = slot->reader->Column(kField);
     if (!slot->col) {
       std::fprintf(stderr, "validity_codecs: column missing\n");

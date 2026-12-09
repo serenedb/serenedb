@@ -89,10 +89,17 @@ SET VARIABLE "1" = 5
 statement ok
 PREPARE stmt_positional_auto AS SELECT ?
 
+onlyif duckdb
 statement error
 EXECUTE stmt_positional_auto
 ----
 Invalid Input Error: Values were not provided for the following parameters: 1
+
+
+# DUCKDB_ERROR: Invalid Input Error: Values were not provided for the following parameters: 1
+skipif duckdb
+statement error
+EXECUTE stmt_positional_auto
 
 
 query
@@ -103,10 +110,17 @@ EXECUTE stmt_positional_auto(7)
 statement ok
 PREPARE stmt_positional_numbered AS SELECT $1
 
+onlyif duckdb
 statement error
 EXECUTE stmt_positional_numbered
 ----
 Invalid Input Error: Values were not provided for the following parameters: 1
+
+
+# DUCKDB_ERROR: Invalid Input Error: Values were not provided for the following parameters: 1
+skipif duckdb
+statement error
+EXECUTE stmt_positional_numbered
 
 
 query

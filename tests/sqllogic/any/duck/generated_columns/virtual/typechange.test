@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3021
 show-column-names false
 
 # description: Change the type of a generated column
@@ -19,10 +18,17 @@ SELECT total_profit FROM unit;
 20
 
 # Typechange is not supported yet
+onlyif duckdb
 statement error
 ALTER TABLE unit ALTER COLUMN total_profit TYPE BOOLEAN;
 ----
 <REGEX>:.*generated columns in alter statement.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*generated columns in alter statement.*
+skipif duckdb
+statement error
+ALTER TABLE unit ALTER COLUMN total_profit TYPE BOOLEAN;
 
 
 statement ok

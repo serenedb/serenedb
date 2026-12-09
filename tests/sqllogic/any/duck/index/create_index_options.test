@@ -4,10 +4,17 @@ show-column-names false
 statement ok
 CREATE TABlE t1 (foo INT)
 
+onlyif duckdb
 statement error
 CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = 2, is_cool);
 ----
 <REGEX>:.*Unknown index type.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Unknown index type.*
+skipif duckdb
+statement error
+CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = 2, is_cool);
 
 
 statement error

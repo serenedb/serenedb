@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -30,7 +29,6 @@ ALTER TABLE test ADD PRIMARY KEY (i)
 <REGEX>:.*table "test" can have only one primary key.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key "j: 1" violates primary key constraint.*
 statement error
 INSERT INTO test VALUES (2, 1)
-----
-<REGEX>:.*Duplicate key "j: 1" violates primary key constraint.*

@@ -390,8 +390,9 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
       arrays.Append(a, STANDARD_VECTOR_SIZE);
     }
     writer.Commit(0);
+    dir.Seal("seg", *writer.TakeReader());
   }
-  const irs::SegmentColumns reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
   const auto* plain = reader.Column(kPlain);
   ASSERT_NE(nullptr, plain);
   ASSERT_TRUE(plain->HasValidity());
@@ -480,6 +481,7 @@ void WriteMixedColumn(const tests::IndexDir& dir, irs::field_id id,
     plain.Append(p, STANDARD_VECTOR_SIZE);
   }
   writer.Commit(0);
+  dir.Seal("seg", *writer.TakeReader());
 }
 
 TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
@@ -489,7 +491,7 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   auto& store = tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   WriteMixedColumn(dir, kPlain, kRgSize, kRows);
-  const irs::SegmentColumns reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kPlain);
   ASSERT_NE(nullptr, column);
   const auto blocks = column->DataBlocks();
@@ -521,7 +523,7 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   constexpr size_t kChildren = 256;
   auto& store = tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
-  uint64_t root_size = 0;
+  irs::IvfMeta meta{.d = kDim, .metric = irs::VectorMetric::L2Sqr, .level = 1};
   {
     irs::CentroidsNode root{1, kDim};
     root.size = kNodes;
@@ -540,21 +542,16 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
                   static_cast<float>(i) / kChildren);
     }
     auto out = dir.Create("centroids");
-    irs::IVFHeader{.metric = irs::VectorMetric::L2Sqr, .d = kDim}.Serialize(
-      *out);
-    out->Write<uint64_t>(root.level);
     root.Serialize(*out);
-    root_size = out->Position();
+    meta.size = out->Position();
     leaves.Serialize(*out);
     out->Close();
   }
-  ASSERT_LT(root_size, kBlock);
+  ASSERT_LT(meta.size, kBlock);
   const auto file = dir.Open("centroids", duckdb::MappedFileAccess::NORMAL);
   ASSERT_LT(kNodes * kBlock, file->GetSize());
-  const auto tree = [&] {
-    duckdb::InputFileReader in{*file};
-    return irs::CentroidsTree::Deserialize(in, root_size);
-  }();
+  const irs::CentroidsTree tree{meta, 0, *file};
+  ASSERT_EQ(kNodes, tree.Root().size);
   DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
   store.ResetRequests();
   duckdb::InputFileReader in{*file};
@@ -572,7 +569,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
   tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   WriteMixedColumn(dir, kPlain, kRgSize, kRows);
-  const irs::SegmentColumns reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kPlain);
   ASSERT_NE(nullptr, column);
   const auto blocks = column->DataBlocks();
@@ -634,8 +631,9 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
       variants.Append(variant, count);
     }
     writer.Commit(0);
+    dir.Seal("seg", *writer.TakeReader());
   }
-  const irs::SegmentColumns reader = irs::tests::OpenColReader(dir, "seg");
+  const irs::SegmentReader reader = irs::tests::OpenColReader(dir, "seg");
   const auto* column = reader.Column(kVariant);
   ASSERT_NE(nullptr, column);
 

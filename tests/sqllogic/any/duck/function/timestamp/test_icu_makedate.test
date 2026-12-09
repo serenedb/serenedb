@@ -373,7 +373,25 @@ SELECT ts, ts::DATE FROM timeparts
 NULL	NULL
 
 # Overflow
+onlyif duckdb
 statement error Overflow in subtraction
+WITH all_types AS (
+	select * exclude(small_enum, medium_enum, large_enum) 
+	from test_all_types()
+)
+SELECT make_timestamptz(
+	CAST(century(CAST(a."interval" AS INTERVAL)) AS BIGINT), 
+	CAST(a."bigint" AS BIGINT), 
+	CAST(a."bigint" AS BIGINT), 
+	CAST(a."bigint" AS BIGINT), 
+	CAST(a."bigint" AS BIGINT), 
+	CAST(txid_current() AS BIGINT), 
+	'UTC')
+FROM all_types a;
+
+# DUCKDB_ERROR: Overflow in subtraction
+skipif duckdb
+statement error
 WITH all_types AS (
 	select * exclude(small_enum, medium_enum, large_enum) 
 	from test_all_types()

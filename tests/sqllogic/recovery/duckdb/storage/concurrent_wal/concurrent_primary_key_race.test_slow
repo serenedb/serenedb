@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -41,10 +40,9 @@ SELECT COUNT(*) FROM db.t WHERE id < 0 OR id >= 200
 0
 
 # the primary key is still enforced
+# DUCKDB_ERROR: <REGEX>:.*violates primary key.*
 statement error
 INSERT INTO db.t VALUES (0, 99)
-----
-<REGEX>:.*violates primary key.*
 
 
 statement ok
@@ -62,7 +60,6 @@ SELECT COUNT(*), COUNT(DISTINCT id) FROM db.t
 200	200
 
 # still enforced after replay
+# DUCKDB_ERROR: <REGEX>:.*violates primary key.*
 statement error
 INSERT INTO db.t VALUES (100, 99)
-----
-<REGEX>:.*violates primary key.*

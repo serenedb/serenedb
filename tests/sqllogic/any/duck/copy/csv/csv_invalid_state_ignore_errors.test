@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -36,11 +35,18 @@ SELECT a, d FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.cs
 <slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SELECT a, d FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, null_padding=true, ignore_errors=true) ORDER BY ALL
 ----
 <slt:ignore>The parallel scanner does not support null_padding in conjunction with quoted new lines. Please disable the parallel csv reader with parallel=false
   file = <slt:ignore>data/csv/block_scan_cr_lf.<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>The parallel scanner does not support null_padding in conjunction with quoted new lines. Please disable the parallel csv reader with parallel=false\n  file = <slt:ignore>data/csv/block_scan_cr_lf.<slt:ignore>
+skipif duckdb
+statement error
+SELECT a, d FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/block_scan_cr_lf.csv', delim=',', quote='"', escape='"', header=false, new_line='\r', auto_detect=false, columns={'a':'INTEGER','b':'VARCHAR','c':'VARCHAR','d':'INTEGER'}, null_padding=true, ignore_errors=true) ORDER BY ALL
 
 
 statement error

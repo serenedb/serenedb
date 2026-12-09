@@ -33,10 +33,14 @@ statement error Date and time not in timestamp range
 select timestamp '294247-01-10 04:00:54.775806' + interval (1) year
 
 # functions on limits
+control comparemode duckdb
+
 query
 select epoch(timestamp '294247-01-10 04:00:54.775806'), epoch(timestamp '290309-12-22 (BC) 00:00:00')
 ----
 9223372036854.775	-9223372022400
+
+control comparemode exact
 
 query
 select year(timestamp '294247-01-10 04:00:54.775806'), year(timestamp '290309-12-22 (BC) 00:00:00')

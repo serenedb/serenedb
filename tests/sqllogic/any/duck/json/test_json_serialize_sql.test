@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # Example with simple query
@@ -119,25 +118,46 @@ SELECT json_deserialize_sql('{"statements":[{"node":{}}]}');
 <slt:ignore>Expected but did not find property 'type' in json object: '{}'<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SELECT json_deserialize_sql('{"statements":[{"node":{"type":42}}]}');
 ----
 Parser Error: property 'type' expected type 'string', but got type: 'uint'
 
 
+# DUCKDB_ERROR: Parser Error: property 'type' expected type 'string', but got type: 'uint'
+skipif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":42}}]}');
+
+
+onlyif duckdb
 statement error
 SELECT json_deserialize_sql('{"statements":[{"node":42}]}');
 ----
 Parser Error: property 'node' expected type 'object', but got type: 'uint'
 
 
+# DUCKDB_ERROR: Parser Error: property 'node' expected type 'object', but got type: 'uint'
+skipif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":42}]}');
+
+
 statement error property 'modifiers' expected type 'array', but got type: 'object'
 SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","modifiers":{}}}]}');
 
+onlyif duckdb
 statement error
 SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","modifiers":[42]}}]}');
 ----
 Parser Error: Sequence expect child of type 'object', but got type: uint
+
+
+# DUCKDB_ERROR: Parser Error: Sequence expect child of type 'object', but got type: uint
+skipif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","modifiers":[42]}}]}');
 
 
 # json_deserialize_sql can throw and should not be pushed down before the JSON shape guard

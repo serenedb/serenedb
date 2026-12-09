@@ -23,10 +23,14 @@ select jaro_winkler_similarity('00', '00')
 ----
 1
 
+control comparemode duckdb
+
 query
 select jaro_winkler_similarity('0', '00')
 ----
 0.8500000000000001
+
+control comparemode exact
 
 query
 select jaro_winkler_similarity('00000000000000000000000000000000000000000000000000000000000000000', '00000000000000000000000000000000000000000000000000000000000000000')

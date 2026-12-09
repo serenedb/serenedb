@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 
 control substitution on
@@ -121,6 +120,7 @@ statement error
 SELECT count(*) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', no_such_parameter := true);
 
 # filename names no other column: a column name is a binder error, never a cast of the name to BOOLEAN
+onlyif duckdb
 statement error
 SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := 'col');
 ----
@@ -130,6 +130,13 @@ LINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');
                                                                       ^^^^^
 
 
+# DUCKDB_ERROR: Invalid Input Error: Could not cast value 'col' to named parameter "filename" of type BOOLEAN: Could not convert string 'col' to BOOL\n\nLINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');\n                                                                      ^^^^^
+skipif duckdb
+statement error
+SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := 'col');
+
+
+onlyif duckdb
 statement error
 SELECT * FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := 'col');
 ----
@@ -137,6 +144,12 @@ Invalid Input Error: Could not cast value 'col' to named parameter "filename" of
 
 LINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');
                                                                       ^^^^^
+
+
+# DUCKDB_ERROR: Invalid Input Error: Could not cast value 'col' to named parameter "filename" of type BOOLEAN: Could not convert string 'col' to BOOL\n\nLINE 1: ...rces/duckdb/data/markdown/markdown/simple.md', filename := 'col');\n                                                                      ^^^^^
+skipif duckdb
+statement error
+SELECT * FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', filename := 'col');
 
 
 query

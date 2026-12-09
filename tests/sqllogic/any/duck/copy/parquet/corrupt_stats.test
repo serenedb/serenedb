@@ -1,14 +1,20 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
 
 # description: Issue #14430: group by a timestamp column in a parquet file can cause the process to crash
 
+onlyif duckdb
 statement error
 SELECT a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY a;
 ----
 Data Corruption Error: Perfect hash aggregate: aggregate group 28800000001 exceeded total groups 4.
+
+
+# DUCKDB_ERROR: Data Corruption Error: Perfect hash aggregate: aggregate group 28800000001 exceeded total groups 4.
+skipif duckdb
+statement error
+SELECT a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY a;
 
 
 statement ok

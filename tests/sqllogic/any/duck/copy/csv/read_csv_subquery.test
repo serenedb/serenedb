@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 # description: Issue #7599 - read_json/auto with SELECT output as source parameter raises INTERNAL Error
@@ -16,7 +15,14 @@ statement error Table function cannot contain window functions
 SELECT *
 FROM read_csv_auto(sum(a) over ())
 
+onlyif duckdb
 statement error Table function cannot contain aggregates
+SELECT *
+FROM read_csv_auto(sum(a))
+
+# DUCKDB_ERROR: Table function cannot contain aggregates
+skipif duckdb
+statement error
 SELECT *
 FROM read_csv_auto(sum(a))
 

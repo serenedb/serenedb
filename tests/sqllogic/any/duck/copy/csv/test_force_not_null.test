@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -34,10 +33,17 @@ SELECT * FROM test ORDER BY 1;
 8	test	tea
 
 # FORCE_NOT_NULL is only supported in COPY ... FROM ...
+onlyif duckdb
 statement error
 COPY test TO '${__TEST_DIR__}/force_not_null.csv' (FORCE_NOT_NULL (col_b), NULL 'test', HEADER 0);
 ----
 <REGEX>:.*Option (FORCE_NOT_NULL|"force_not_null") is not supported for writing.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Option (FORCE_NOT_NULL|"force_not_null") is not supported for writing.*
+skipif duckdb
+statement error
+COPY test TO '${__TEST_DIR__}/force_not_null.csv' (FORCE_NOT_NULL (col_b), NULL 'test', HEADER 0);
 
 
 # FORCE_NOT_NULL must not be empty and must have the correct parameter type

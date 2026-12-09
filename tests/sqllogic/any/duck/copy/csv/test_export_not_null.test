@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -28,7 +27,13 @@ statement ok
 IMPORT DATABASE '${__TEST_DIR__}/broken_empty_string';
 
 # Force not null can't be used explicitly
+onlyif duckdb
 statement error "force_not_null" is not supported for writing - only for reading
+EXPORT DATABASE '${__TEST_DIR__}/broken_empty_string_2' (FORCE_NOT_NULL ['A']);
+
+# DUCKDB_ERROR: "force_not_null" is not supported for writing - only for reading
+skipif duckdb
+statement error
 EXPORT DATABASE '${__TEST_DIR__}/broken_empty_string_2' (FORCE_NOT_NULL ['A']);
 
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 
 # description: PRIMARY KEY and update/delete on multiple columns
@@ -29,16 +28,30 @@ SELECT * FROM test ORDER BY ALL;
 15	pandas
 16	pandas
 
+onlyif duckdb
 statement error
 UPDATE test SET a = 15 WHERE a = 14;
 ----
 <REGEX>:.*violates primary key constraint.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+skipif duckdb
+statement error
+UPDATE test SET a = 15 WHERE a = 14;
+
+
+onlyif duckdb
 statement error
 UPDATE test SET a = 4;
 ----
 <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+skipif duckdb
+statement error
+UPDATE test SET a = 4;
 
 
 query
@@ -77,10 +90,17 @@ SELECT * FROM test ORDER BY a;
 12	pandas
 13	pandas
 
+onlyif duckdb
 statement error
 INSERT INTO test VALUES (12, 'pandas');
 ----
 <REGEX>:.*violates primary key constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+skipif duckdb
+statement error
+INSERT INTO test VALUES (12, 'pandas');
 
 
 statement ok

@@ -16,10 +16,9 @@ CREATE TABLE hello(i INTEGER);
 statement ok
 CREATE TABLE db1.test(a INTEGER);
 
+# DUCKDB_ERROR: <slt:ignore>Did you mean "db1.test"<slt:ignore>
 statement error
 SELECT * FROM test;
-----
-<slt:ignore>Did you mean "db1.test"<slt:ignore>
 
 
 statement ok
@@ -28,10 +27,9 @@ CREATE SCHEMA db1.myschema
 statement ok
 CREATE TABLE db1.myschema.blablabla(i INTEGER)
 
+# DUCKDB_ERROR: <slt:ignore>Did you mean "db1.myschema.blablabla"<slt:ignore>
 statement error
 SELECT * FROM blablabla;
-----
-<slt:ignore>Did you mean "db1.myschema.blablabla"<slt:ignore>
 
 
 statement ok
@@ -60,10 +58,9 @@ SELECT * FROM blablabla
 statement ok
 SELECT * FROM myschema.blablabla
 
+# DUCKDB_ERROR: <slt:ignore>Did you mean "memory.hello"<slt:ignore>
 statement error
 SELECT * FROM hello;
-----
-<slt:ignore>Did you mean "memory.hello"<slt:ignore>
 
 
 statement ok
@@ -82,7 +79,6 @@ SELECT * FROM test;
 statement ok
 SELECT * FROM db1.public.test
 
+# DUCKDB_ERROR: <slt:ignore>Did you mean "memory.hello"<slt:ignore>
 statement error
 SELECT * FROM hello;
-----
-<slt:ignore>Did you mean "memory.hello"<slt:ignore>

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: regex search test
@@ -91,10 +90,17 @@ SELECT regexp_matches('foobarbequebaz', '(bar)(beque)')
 t
 
 # postgres says throw error on invalid regex
+onlyif duckdb
 statement error
 SELECT regexp_matches('', '\X')
 ----
 Invalid Input Error: invalid escape sequence: \X
+
+
+# DUCKDB_ERROR: Invalid Input Error: invalid escape sequence: \X
+skipif duckdb
+statement error
+SELECT regexp_matches('', '\X')
 
 
 statement ok

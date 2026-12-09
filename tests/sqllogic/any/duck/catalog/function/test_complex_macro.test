@@ -232,6 +232,8 @@ SET df = (
     GROUP BY termid
 )
 
+control comparemode duckdb
+
 query
 WITH ppterms AS (
     SELECT unnest(string_split_regex(regexp_replace(lower(strip_accents('QUÁCK BÁRK')), '[^a-z]', ' ', 'g'), '\s+')) AS term
@@ -287,6 +289,8 @@ LIMIT 1000
 ----
 doc2	0.3754363455046031
 doc1	0.36835264087244074
+
+control comparemode exact
 
 statement ok
 CREATE MACRO fts_match(docname, query_string) AS docname IN (

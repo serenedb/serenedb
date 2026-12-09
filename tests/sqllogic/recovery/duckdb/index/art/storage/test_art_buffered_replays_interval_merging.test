@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -91,7 +90,6 @@ SELECT i FROM tbl WHERE i = 24500;
 ----
 24500
 
+# DUCKDB_ERROR: <slt:ignore>Duplicate key "i: 60000" violates unique constraint.<slt:ignore>
 statement error
 INSERT INTO tbl VALUES (60000);
-----
-<slt:ignore>Duplicate key "i: 60000" violates unique constraint.<slt:ignore>

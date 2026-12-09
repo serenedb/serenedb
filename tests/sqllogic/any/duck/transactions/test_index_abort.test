@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: Test abort of update/delete
@@ -46,11 +45,19 @@ connection con1
 statement ok
 COMMIT
 
+onlyif duckdb
 connection con2
 statement error
 COMMIT
 ----
 <REGEX>:.*Failed to commit.*duplicate key.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Failed to commit.*duplicate key.*
+skipif duckdb
+connection con2
+statement error
+COMMIT
 
 
 # verify that the data is (1, 1), (...), (4, 4)

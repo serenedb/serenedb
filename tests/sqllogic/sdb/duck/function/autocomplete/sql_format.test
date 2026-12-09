@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -191,11 +190,13 @@ WHERE x = 1$$
 t
 
 # ── keyword_case: invalid value raises an error ───────────────────────────────
-statement error duckdb_format_sql: keyword_case must be 'upper', 'lower', or 'preserve'
+# DUCKDB_ERROR: duckdb_format_sql: keyword_case must be 'upper', 'lower', or 'preserve'
+statement error
 SELECT sdb_format_sql('select 1', MAP {'keyword_case': 'mixed'})
 
 # ── FormatterConfig: unknown key raises an error ──────────────────────────────
-statement error duckdb_format_sql: unknown config key 'bad_key'
+# DUCKDB_ERROR: duckdb_format_sql: unknown config key 'bad_key'
+statement error
 SELECT sdb_format_sql('select 1', MAP {'bad_key': 'x'})
 
 # ══ CREATE TABLE / DDL ════════════════════════════════════════════════════════

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: Test adding the same PRIMARY KEY in two different transactions.
@@ -20,11 +19,19 @@ BEGIN TRANSACTION
 
 # We trigger a Catalog write-write conflict.
 
+onlyif duckdb
 connection tran2
 statement error
 ALTER TABLE test ADD PRIMARY KEY (j)
 ----
 <REGEX>:.*cannot add an index to a table that has been altered.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*cannot add an index to a table that has been altered.*
+skipif duckdb
+connection tran2
+statement error
+ALTER TABLE test ADD PRIMARY KEY (j)
 
 
 connection tran3
@@ -47,7 +54,14 @@ connection tran3
 statement ok
 COMMIT
 
+onlyif duckdb
 statement error
 INSERT INTO test VALUES (1, 1), (1, 1)
 ----
 <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+skipif duckdb
+statement error
+INSERT INTO test VALUES (1, 1), (1, 1)

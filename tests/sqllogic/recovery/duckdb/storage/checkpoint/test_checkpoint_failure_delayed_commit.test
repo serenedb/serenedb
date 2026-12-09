@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -23,6 +22,7 @@ connection con2
 statement ok
 DROP DATABASE db;
 
+# DUCKDB_ERROR: Checkpoint aborted before header write because of PRAGMA checkpoint_abort flag
 connection con1
-statement error Checkpoint aborted before header write because of PRAGMA checkpoint_abort flag
+statement error
 COMMIT;

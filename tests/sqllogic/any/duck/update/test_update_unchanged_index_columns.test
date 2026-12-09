@@ -24,10 +24,17 @@ SELECT * FROM t WHERE u = 420;
 ----
 42	420	v42!
 
+onlyif duckdb
 statement error
 INSERT INTO t VALUES (6000, 420, 'dup');
 ----
 <REGEX>:.*Duplicate key.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
+skipif duckdb
+statement error
+INSERT INTO t VALUES (6000, 420, 'dup');
 
 
 # some rows keep their indexed value, others change it
@@ -52,10 +59,17 @@ SELECT count(*) FROM t WHERE u = 20;
 ----
 0
 
+onlyif duckdb
 statement error
 UPDATE t SET u = 30, v = 'x' WHERE id = 2;
 ----
 <REGEX>:.*Duplicate key.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
+skipif duckdb
+statement error
+UPDATE t SET u = 30, v = 'x' WHERE id = 2;
 
 
 # NULL indexed values

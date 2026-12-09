@@ -47,9 +47,10 @@ namespace sdb::catalog {
 namespace {
 
 const duckdb::CatalogEntry* SkipOthersPending(duckdb::CatalogEntry* head,
+                                              duckdb::transaction_t own,
                                               duckdb::idx_t oid) {
   while (head && head->timestamp >= duckdb::TRANSACTION_ID_START &&
-         head->oid != oid) {
+         head->timestamp != own && head->oid != oid) {
     head = head->HasChild() ? &head->Child() : nullptr;
   }
   return head;
@@ -536,9 +537,9 @@ void OidIndex::CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
   }
 }
 
-void OidIndex::CheckExists(duckdb::idx_t oid) {
+void OidIndex::CheckExists(duckdb::transaction_t own, duckdb::idx_t oid) {
   VisitNewest(oid, [&](EntrySet& set, const duckdb::Identifier& name) {
-    set.CheckSubjectExists(name, oid);
+    set.CheckSubjectExists(own, name, oid);
   });
 }
 
@@ -604,12 +605,14 @@ EntrySet::~EntrySet() {
   _oids.Forget(*this, indexed);
 }
 
-void EntrySet::CheckSubjectExists(const duckdb::Identifier& name,
+void EntrySet::CheckSubjectExists(duckdb::transaction_t own,
+                                  const duckdb::Identifier& name,
                                   duckdb::idx_t oid) {
   absl::ReaderMutexLock lock{&_mutex};
   const auto it = _entries.find(name);
-  const auto* head =
-    it == _entries.end() ? nullptr : SkipOthersPending(it->second.get(), oid);
+  const auto* head = it == _entries.end()
+                       ? nullptr
+                       : SkipOthersPending(it->second.get(), own, oid);
   if (head && head->timestamp >= duckdb::TRANSACTION_ID_START) {
     return;
   }
@@ -623,7 +626,9 @@ void EntrySet::CheckSubjectLive(const duckdb::SnapshotView& view,
   absl::ReaderMutexLock lock{&_mutex};
   const auto it = _entries.find(name);
   const auto* head =
-    it == _entries.end() ? nullptr : SkipOthersPending(it->second.get(), oid);
+    it == _entries.end()
+      ? nullptr
+      : SkipOthersPending(it->second.get(), view.transaction_id, oid);
   if (head && head->timestamp >= duckdb::TRANSACTION_ID_START) {
     return;
   }

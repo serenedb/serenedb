@@ -130,7 +130,7 @@ void CheckDependencies(SessionTransaction& transaction) {
     for (const auto container :
          {subject.ParentSchemaOid(), change.set->Owner()}) {
       if (container && containers.emplace(&oids, container).second) {
-        oids.CheckExists(container);
+        oids.CheckExists(view.transaction_id, container);
       }
     }
     switch (change.kind) {

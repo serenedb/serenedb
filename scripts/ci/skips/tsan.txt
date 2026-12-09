@@ -94,10 +94,10 @@ recovery:recovery/duckdb/transactions/statement-preprocessor/copy_from_database_
 sqllogic:*:sdb/duck/any/window/test_quantile_window.test_slow	slow	takes 4 min under tsan; dev runs it
 recovery:recovery/duckdb/window/test_window_distinct.test_slow	slow	takes 4 min under tsan; dev runs it
 sqllogic:*:sdb/duck/any/window/test_window_sort.test_slow	slow	takes 11 min under tsan; dev runs it
-*duckdb_httpfs/copy/s3/glob_s3_parallel_s3.test_slow	slow	takes 4 min under tsan; dev runs it
-*duckdb_iceberg/local/iceberg_scans/scan_order_limit_pruning.test	slow	takes 8 min under tsan; dev runs it
-*duckdb_iceberg/local/scan_tasks_execution.test	slow	takes 5 min under tsan; dev runs it
-*duckdb_spatial/join/spatial_join_outer.test_slow	slow	takes 5 min under tsan; dev runs it
+recovery:recovery/duckdb_httpfs/copy/s3/glob_s3_parallel_s3.test_slow	slow	takes 4 min under tsan; dev runs it
+recovery:recovery/duckdb_iceberg/local/iceberg_scans/scan_order_limit_pruning.test	slow	takes 8 min under tsan; dev runs it
+recovery:recovery/duckdb_iceberg/local/scan_tasks_execution.test	slow	takes 5 min under tsan; dev runs it
+sqllogic:*:sdb/duck/duckdb_spatial/join/spatial_join_outer.test_slow	slow	takes 5 min under tsan; dev runs it
 gtest:iresearch-tests:Families/TokenizerFuzzLoad.ManyValues/nearest_neighbors_0	slow	takes 7 min under tsan; dev runs it
 gtest:iresearch-tests:Families/TokenizerFuzzLoad.ManyValues/nearest_neighbors_1	slow	takes 10 min under tsan; dev runs it
 gtest:iresearch-tests:Families/TokenizerFuzzLoad.ManyValues/nearest_neighbors_3	slow	takes 4 min under tsan; dev runs it

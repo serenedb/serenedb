@@ -27,29 +27,3 @@ query
 SELECT typeof(NULL::DECIMAL('12', '3'));
 ----
 DECIMAL(12,3)
-
-# a type that takes no modifiers reports that, rather than listing an empty overload
-
-statement ok
-CREATE TYPE no_modifiers AS INTEGER;
-
-# every type exposes its constructors through duckdb_types()
-
-query
-SELECT DISTINCT parameters, parameter_types, varargs FROM sdb_types()
-WHERE type_name = 'decimal' ORDER BY 1;
-----
-{}	{}	NULL
-{width,scale}	{UTINYINT,UTINYINT}	NULL
-
-query
-SELECT DISTINCT parameters, parameter_types, varargs FROM sdb_types()
-WHERE type_name = 'struct';
-----
-{}	{}	TYPE
-
-query
-SELECT DISTINCT parameters, parameter_types, varargs FROM sdb_types()
-WHERE type_name = 'integer';
-----
-{}	{}	NULL

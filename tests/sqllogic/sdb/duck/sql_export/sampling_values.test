@@ -14,13 +14,19 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 31 (reservoir,42);
-----
+endloop
 
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
 
 endloop
 
@@ -36,13 +42,19 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 31 (reservoir,42);
-----
+endloop
 
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
 
 endloop
 
@@ -58,13 +70,19 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 31 (reservoir,42);
-----
+endloop
 
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
 
 endloop
 
@@ -80,13 +98,19 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 20% (reservoir,42);
-----
+endloop
 
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
 
 endloop
 
@@ -102,13 +126,19 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 20% (reservoir,42);
-----
+endloop
 
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
 
 endloop
 
@@ -124,13 +154,19 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 20% (reservoir,42);
-----
+endloop
 
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
 
 endloop
 
@@ -146,13 +182,19 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 50% (bernoulli,42);
-----
+endloop
 
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
 
 endloop
 
@@ -168,13 +210,19 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 50% (bernoulli,42);
-----
+endloop
 
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
+reset label sample_result
+
+reset label sample_result_effects
+
+foreach mode none explain_sql_strict
+
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
 
 endloop
 
@@ -190,14 +238,6 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 50% (bernoulli,42);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
 endloop
 
 reset label sample_result
@@ -212,190 +252,6 @@ DROP SEQUENCE IF EXISTS seq;
 statement ok
 CREATE SEQUENCE seq;
 
-query rowsort sample_result
-SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 50% (system,42);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-query rowsort sample_result
-SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 50% (system,42);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-query rowsort sample_result
-SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 50% (system,42);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-query rowsort sample_result
-SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 80% (system,1);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-query rowsort sample_result
-SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 80% (system,1);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-query rowsort sample_result
-SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 80% (system,1);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-query rowsort sample_result
-SELECT * FROM (SELECT i,CASE WHEN i%5=0 THEN NULL ELSE i%3 END v FROM range(10000)t(i) WHERE i%2=0) USING SAMPLE 0 (reservoir,42);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-query rowsort sample_result
-SELECT * FROM (SELECT i,nextval('seq') v FROM range(10000)t(i)) USING SAMPLE 0 (reservoir,42);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-query rowsort sample_result
-SELECT * FROM (SELECT i,i v FROM range(0)t(i)) USING SAMPLE 0 (reservoir,42);
-----
-
-query rowsort sample_result_effects
-SELECT last_value FROM sdb_sequences() WHERE sequence_name='seq';
-----
-
 endloop
 
 reset label sample_result
@@ -405,10 +261,6 @@ reset label sample_result_effects
 endloop
 
 foreach mode none explain_sql_strict
-
-query rowsort sample_37
-SELECT * FROM range(10000) USING SAMPLE 31 (system,42);
-----
 
 endloop
 

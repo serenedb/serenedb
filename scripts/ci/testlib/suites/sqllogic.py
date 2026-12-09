@@ -6,7 +6,6 @@ from pathlib import Path
 
 import services
 
-from .. import reports
 from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import Skip, plan, skipped
@@ -188,15 +187,23 @@ def service_factories(biglake):
 
 
 def _runner_failure(log):
-    text = reports.tail(log, 60000)
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if line.strip() == "Caused by:":
-            what = next((ln.strip() for ln in lines[i + 1:] if ln.strip()), "")
-            where = next((ln.strip() for ln in lines[i + 1:] if ln.strip().startswith("at ")), "")
-            return f"{what.rstrip(':')} {where}".strip()[:300]
-    tail = [ln for ln in lines if ln.strip()]
-    return tail[-1][:300] if tail else ""
+    what, last = None, ""
+    try:
+        with open(log, errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                last = line
+                if what is None:
+                    what = "" if line == "Caused by:" else None
+                elif not what:
+                    what = line.rstrip(":")
+                elif line.startswith("at "):
+                    return f"{what} {line}"[:300]
+    except OSError:
+        return ""
+    return (last if what is None else what)[:300]
 
 
 def _runner_args(ctx, args, rel, engine, server, env, part=None, label="serenedb"):

@@ -396,6 +396,17 @@ def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monk
         sqllogic.duck_units(ctx, args, [])
 
 
+def test_a_runner_failure_names_its_kind_and_record_however_long_the_diff(tmp_path):
+    log = tmp_path / "log.txt"
+    diff = "".join(f"    +   pg_catalog\tpg_proc\t{i}\tNOT NULL\n" for i in range(5000))
+    log.write_text(f"[FAILED] a.test\n\nCaused by:\n    query result mismatch:\n{diff}    ... 564 more lines\n"
+                   "    at a.test:37\n\n\nError: some test cases failed:\n[\n    \"a.test\",\n]\n")
+    assert sqllogic._runner_failure(log) == "query result mismatch at a.test:37"
+    log.write_text("thread 'main' panicked\nconnection refused\n\n")
+    assert sqllogic._runner_failure(log) == "connection refused"
+    assert sqllogic._runner_failure(tmp_path / "missing.txt") == ""
+
+
 def test_a_file_that_starts_with_mode_skip_is_skipped_with_its_reason_and_never_run(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "sqllogic"
     issue = "https://github.com/serenedb/serenedb/issues/1"

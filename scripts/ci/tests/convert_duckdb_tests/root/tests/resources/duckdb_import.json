@@ -82,7 +82,7 @@
   },
   "types/basic.test": {
    "area": "*",
-   "blob": "7bd66aee67f5644b85f82eb864050992ddadf7b9",
+   "blob": "07a6e8895cbe7d57f288e05bd2450c0b24ad33ad",
    "edits": [
     "line 5: `require parquet`: serened links parquet, dropped",
     "line 7: `require vector_size 512`: holds for 2048, dropped",

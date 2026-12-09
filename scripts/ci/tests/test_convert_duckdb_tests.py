@@ -92,6 +92,9 @@ ENGINE_CASES = {
     "split.test": ("# description: a split\nstatement ok\nCREATE TABLE t(i INTEGER)\n\n# portable\nquery I\n"
                    "SELECT 1\n----\n1\n\n# neither\nquery I\nSELECT 4 -- fails on pg, fails on duck\n----\n4\n"),
     "own.test": "query I\nSELECT 5 -- fails on pg, fails on duck\n----\n5\n",
+    "listing.test": ("statement ok\nCREATE TABLE t(i INTEGER)\n\n# portable\nquery I\nSELECT 1\n----\n1\n\n"
+                     "# lists\nquery I\nSELECT count(*) FROM duckdb_tables()\n----\n1\n"),
+    "listing_only.test": "query I\nSELECT count(*) FROM duckdb_views()\n----\n0\n",
 }
 
 
@@ -109,6 +112,8 @@ def test_an_import_runs_both_references_and_places_each_file_by_the_rule(conv, t
                       "--fake duck", "--jobs", "2"]) == 0
     files = json.loads((root / "tests" / "resources" / "duckdb_import.json").read_text())["files"]
     assert {rel: [(p["dest"], p.get("lines")) for p in e["parts"]] for rel, e in files.items()} == {
+        "x/listing.test": [("pg", ["1-8"]), ("recovery", ["1-2", "10-14"])],
+        "x/listing_only.test": [("recovery", None)],
         "x/own.test": [("sdb", None)],
         "x/split.test": [("pg", ["1-9"]), ("sdb", ["1-3", "11-15"])],
         "x/whole_duck.test": [("duck", None)],
@@ -927,12 +932,57 @@ def test_a_failure_on_serened_gets_its_class(conv, outcome, want, got, names, cl
     ("CALL enable_logging('QueryLog')", "changes the logging"),
     ("CALL disable_logging()", "changes the logging"),
     ("CALL truncate_duckdb_logs()", "changes the logging"),
+    ("CREATE TABLE ids AS SELECT table_oid FROM duckdb_tables() WHERE table_name = 't'",
+     "lists every database's catalog"),
+    ("SELECT count(*) FROM sdb_constraints()", "lists every database's catalog"),
+    ("SELECT suggestion FROM sql_auto_complete('SELECT * FROM t')", "lists every database's catalog"),
+    ("CALL register_external_resource('mock@local', 'r1', MAP {'id': 'abc'})",
+     "uses the registry of external resources"),
+    ("SELECT count(*) FROM duckdb_external_resources()", "uses the registry of external resources"),
+    ("SELECT table_name FROM information_schema.tables WHERE table_name = 't'", None),
+    ("SELECT name FROM duckdb_settings()", None),
     ("SELECT 1", None),
 ])
-def test_a_file_that_changes_what_the_whole_server_shares_runs_on_a_server_of_its_own(conv, tmp_path, sql, isolation):
+def test_a_file_that_uses_what_the_whole_server_shares_runs_on_a_server_of_its_own(conv, tmp_path, sql, isolation):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
     assert out.isolated == bool(isolation)
     assert (out.isolation or "").startswith(isolation or "")
+
+
+LISTING = """statement ok
+CREATE TABLE t(i INTEGER)
+
+# portable
+query I
+SELECT count(*) FROM t
+----
+0
+
+# lists the catalog
+query I
+SELECT count(*) FROM duckdb_tables() WHERE table_name = 't'
+----
+1
+
+# portable again
+query I
+SELECT 2
+----
+2
+"""
+
+
+def test_a_section_that_lists_every_databases_catalog_runs_on_a_server_of_its_own(conv, tmp_path):
+    out = convert_text(conv, tmp_path, LISTING)
+    assert not out.isolated
+    listing = {i for i, o in enumerate(out.records) if "listing" in o.tags}
+    assert [out.records[i].sql for i in listing] == ["SELECT count(*) FROM sdb_tables() WHERE table_name = 't'"]
+    pg = {i: ("same", None) for i in range(len(out.records))}
+    split = conv.plan_split(out.records, ["pg", "duck"], {"pg": ({"complete": True}, pg)}, set(), listing)
+    assert split == {"pg": [0, 1, 3], "recovery": [0, 2]}
+    persistent = convert_text(conv, tmp_path, "load __TEST_DIR__/p.db\n\n" + LISTING +
+                              "\nrestart\n\nquery I\nSELECT count(*) FROM t\n----\n0\n", rel="x/persistent.test")
+    assert persistent.persistent and not any("listing" in o.tags for o in persistent.records)
 
 
 def test_a_secret_or_catalog_expected_to_fail_keeps_the_shared_server(conv, tmp_path):

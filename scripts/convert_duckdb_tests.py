@@ -203,6 +203,10 @@ S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", 
 FOREIGN_ATTACH = re.compile(r"^\s*ATTACH\b[^;]*\bTYPE\s+'?(?!DUCKDB\b)\w+", re.I | re.S)
 CREATE_SECRET = re.compile(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:PERSISTENT|TEMPORARY)\s+)?SECRET\b", re.I)
 LOGGING_CONTROL = re.compile(r"\b(?:enable_logging|disable_logging|truncate_\w+_logs)\s*\(", re.I)
+CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|indexes|constraints|schemas|databases|"
+                             r"sequences|types|functions|dependencies|triggers)|sql_auto_complete)\s*\(", re.I)
+EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource|(?:duckdb|sdb)_external_resources)\s*\(", re.I)
+LISTING = "lists every database's catalog"
 VECTOR_SIZE = 2048
 BLOCK_SIZE = 262144
 REQUIRE_ALWAYS = {
@@ -886,19 +890,26 @@ class Converter:
     def isolate_server_wide(self):
         if self.out.isolated:
             return
-        for o in self.out.records:
-            if o.kind not in RUNNABLE or "service" in o.tags or "duck-only" in o.tags or \
-                    o.header.startswith(("statement error", "query error")):
-                continue
+        records = [o for o in self.out.records if o.kind in RUNNABLE and not {"service", "duck-only"} & o.tags
+                   and not o.header.startswith(("statement error", "query error"))]
+        listing = [] if self.out.persistent else [o for o in records if CATALOG_LISTING.search(o.sql)]
+        for o in records:
             what = "attaches a catalog" if FOREIGN_ATTACH.search(o.sql) else \
                 "creates a secret" if CREATE_SECRET.search(o.sql) else \
-                "changes the logging" if LOGGING_CONTROL.search(o.sql) else None
+                "changes the logging" if LOGGING_CONTROL.search(o.sql) else \
+                "uses the registry of external resources" if EXTERNAL_RESOURCES.search(o.sql) else \
+                LISTING if "setup" in o.tags and any(o is x for x in listing) else None
             if what:
                 self.out.isolated = True
                 self.out.isolation = f"{what}, which is server-wide in serened: a server of its own"
                 self.change(o.src, f"{self.out.isolation[:-len(': a server of its own')]}: the file runs on a "
                                    f"server of its own")
                 return
+        for o in listing:
+            o.tags.add("listing")
+        if listing:
+            self.change(listing[0].src, f"{LISTING}, which is server-wide in serened: the sections that list run "
+                                        f"on a server of their own")
 
     def service_setup(self):
         order = [n for n in ("iceberg", "azurite", "postgres", "s3") if n in self.needs]
@@ -2481,6 +2492,7 @@ def place(args):
                 refs[engine] = (ref, by_record(ref, emitted))
         allowed = [d for d in entry["rule"].split() if d in ("pg", "duck")]
         explain = {i for i, o in enumerate(outs) if "explain" in o.tags}
+        listing = {i for i, o in enumerate(outs) if "listing" in o.tags}
         runnable = [i for i, o in enumerate(outs) if o.kind in RUNNABLE]
         duck_map = refs.get("duck", (None, {}))[1]
         result = {"parts": [], "differences": {}}
@@ -2492,7 +2504,7 @@ def place(args):
                 "changes a server-wide setting: a server of its own"
             placement[rel] = result
             continue
-        whole = next((d for d in allowed if d in refs and refs[d][0]["complete"] and not explain
+        whole = next((d for d in allowed if d in refs and refs[d][0]["complete"] and not explain | listing
                       and supported(refs[d][1], runnable)), None)
         if whole:
             text = finalize_reference(refs[whole][0]["out_text"], work)
@@ -2503,7 +2515,7 @@ def place(args):
             result["differences"][whole] = differences(outs, refs[whole][1], whole == "pg")
             placement[rel] = result
             continue
-        split = plan_split(outs, allowed, refs, explain)
+        split = plan_split(outs, allowed, refs, explain, listing)
         if split:
             pending[rel] = (outs, split, refs, result, out_rel)
             for dest, indices in split.items():
@@ -2514,8 +2526,9 @@ def place(args):
                     write_text(path, text)
                     verify.append((dest, rel, path, emitted, indices))
             continue
-        result["parts"].append(write_part(work, "sdb", out_rel, sdb_values(outs, duck_map)))
-        result["why"] = why_sdb(entry, refs, allowed, explain)
+        result["parts"].append(write_part(work, "recovery" if listing else "sdb", out_rel, sdb_values(outs, duck_map)))
+        result["why"] = f"{LISTING}, which is server-wide in serened: a server of its own" if listing else \
+            why_sdb(entry, refs, allowed, explain)
         placement[rel] = result
     verified = {}
     for dest in ("pg", "duck"):
@@ -2548,14 +2561,15 @@ def place(args):
                 else:
                     part = sdb_values([outs[i] for i in indices],
                                       {indices.index(k): v for k, v in duck_map.items() if k in indices})
-                    written = write_part(work, "sdb", out_rel, described(outs, indices, part))
+                    written = write_part(work, dest, out_rel, described(outs, indices, part))
                     written["lines"] = line_ranges(outs, indices)
                     result["parts"].append(written)
             result["why"] = "split: " + ", ".join(f"{d} {len(i)} records" for d, i in split.items())
         else:
             failed = [d for d in split if not verified.get((d, rel), True)]
-            result["parts"].append(write_part(work, "sdb", out_rel, sdb_values(outs, duck_map)))
-            result["why"] = "a split part fails on its reference (" + ", ".join(failed) + "): whole file in sdb"
+            dest = "recovery" if "recovery" in split else "sdb"
+            result["parts"].append(write_part(work, dest, out_rel, sdb_values(outs, duck_map)))
+            result["why"] = f"a split part fails on its reference ({', '.join(failed)}): whole file in {dest}"
         placement[rel] = result
     save_json(work / "placement.json", placement)
     counts = collections.Counter("+".join(sorted(p["dest"] for p in r["parts"])) for r in placement.values())
@@ -2610,15 +2624,15 @@ def why_sdb(entry, refs, allowed, explain):
     return "; ".join(reasons) + "; no good split"
 
 
-def plan_split(outs, allowed, refs, explain):
+def plan_split(outs, allowed, refs, explain, listing=frozenset()):
     parts = sections(outs)
     if len(parts) < 2:
         return None
     assign = []
     for indices in parts:
         runnable = [i for i in indices if outs[i].kind in RUNNABLE]
-        dest = "sdb"
-        if not explain & set(indices):
+        dest = "recovery" if listing & set(indices) else "sdb"
+        if dest == "sdb" and not explain & set(indices):
             for d in allowed:
                 if d in refs and refs[d][0]["complete"] and supported(refs[d][1], runnable):
                     dest = d
@@ -2636,7 +2650,8 @@ def plan_split(outs, allowed, refs, explain):
                 continue
             for i in indices:
                 setup = "setup" in outs[i].tags or outs[i].kind == "directive"
-                if setup and (dest == "sdb" or outs[i].kind == "directive" or supported(refs[dest][1], [i])):
+                if setup and (dest in ("sdb", "recovery") or outs[i].kind == "directive" or
+                              supported(refs[dest][1], [i])):
                     chosen.append(i)
         if checks(outs, own) == 0:
             return None

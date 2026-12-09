@@ -37,6 +37,16 @@ score	body_bytes	bodies	raw_bytes
 
 
 query
+EXPLAIN (FORMAT compact) SELECT sum(octet_length(body)) AS body_bytes, count(octet_length(body)) AS bodies,
+       sum(octet_length(raw)) AS raw_bytes
+FROM ibl_idx;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=100) Index: ibl_idx; Lookup: search; Projections: octet_length(body), octet_length(raw)
+
+
+query
 SELECT sum(octet_length(body)) AS body_bytes FROM ibl WHERE body > 'quick é';
 ----
 body_bytes
@@ -93,6 +103,16 @@ field_bytes	name_bytes
 150	140
 
 
+query
+EXPLAIN (FORMAT compact) SELECT sum(octet_length((st).f)) AS field_bytes, sum(octet_length(name)) AS name_bytes
+FROM ibl_struct_idx;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
+  PROJECTION (est=50) Projections: octet_length(st), name
+    IRESEARCH_SCAN (est=50) Index: ibl_struct_idx; Lookup: search; Projections: st.f, octet_length(name)
+
+
 statement ok
 CREATE TABLE ibl_hnsw (pk INTEGER PRIMARY KEY, emb FLOAT[8], url VARCHAR, note VARCHAR)
 
@@ -128,6 +148,14 @@ pk
 997
 996
 995
+
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM ibl_hnsw_idx WHERE octet_length(url) = 25
+  ORDER BY emb <-> [2500.3, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Index: ibl_hnsw_idx; Lookup: search; Score: l2_distance(emb, FLOAT[8]); Top: 5; Projections: pk; Column Filter: (octet_length(url) = 25)
 
 
 query

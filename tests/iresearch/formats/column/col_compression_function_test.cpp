@@ -836,8 +836,7 @@ TEST_F(ColCompressionFunctionTest,
                                   STANDARD_VECTOR_SIZE;
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   const auto empty_blocks = [&](duckdb::CompressionType method) {
-    duckdb::MemoryStream out;
-    irs::WriteContext ctx{_db.instance->GetBufferManager(), out};
+    tests::WriteScratch scratch{*_db.instance, TestEnv::MemoryRoot()};
     uint64_t empty = 0;
     const auto flush = [&](const irs::codecs::Codec& codec,
                            duckdb::BaseStatistics stats, uint64_t,
@@ -851,7 +850,7 @@ TEST_F(ColCompressionFunctionTest,
     };
     ColumnDataCheckpointData data{
       .type = type,
-      .ctx = &ctx,
+      .ctx = &scratch.Ctx(),
       .flush = flush,
       .params = {.tier = irs::WriteTier::Flush},
       .tuning = _tuning,

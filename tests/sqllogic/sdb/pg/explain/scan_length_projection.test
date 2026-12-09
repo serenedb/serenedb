@@ -490,6 +490,8 @@ EXPLAIN (FORMAT compact)
 SELECT sum(length(p)), sum(char_length(u)) FROM slk_codes WHERE p IS NOT NULL AND u IS NOT NULL;
 ----
 QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=4000) Table: slk_codes; Projections: length(p), char_length(u); Column Filter: (p IS NOT NULL), (u IS NOT NULL)
 
 
 query

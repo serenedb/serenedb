@@ -142,9 +142,8 @@ struct PlainScan final : SegmentScanState {
                  const auto from = static_cast<uint32_t>(start + first);
                  entries.Empties(
                    from, static_cast<uint32_t>(start + end),
-                   [out, i, from](uint32_t e, bool empty) IRS_FORCE_INLINE {
-                     out[i + (e - from)] = !empty;
-                   });
+                   [out, i, from](uint32_t e, bool empty)
+                     IRS_FORCE_INLINE { out[i + (e - from)] = !empty; });
                });
   }
 

@@ -784,9 +784,8 @@ struct DictionaryScan final : SegmentScanState {
     const uint32_t n = entries.header.entry_count;
     uint32_t found = n;
     entries.Empties(kFirstEntry, n,
-                    [&](uint32_t e, bool entry_empty) IRS_FORCE_INLINE {
-                      found = entry_empty ? e : found;
-                    });
+                    [&](uint32_t e, bool entry_empty)
+                      IRS_FORCE_INLINE { found = entry_empty ? e : found; });
     AcceptRanges(empty ? EntryRanges{{found, std::min(found + 1, n)}}
                        : EntryRanges{{kFirstEntry, found}, {found + 1, n}});
   }

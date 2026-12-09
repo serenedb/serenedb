@@ -355,9 +355,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   if (s->prefix_row_bytes == 0) {
     first_bytes = BytesToRead(*file, block, *s);
     if (first_bytes != first.byte_size) {
-      s->prefix_row_bytes = std::max<uint64_t>(
-        1, (first_bytes << kPrefixRowBits) /
-             std::max<uint64_t>(1, first.tuple_count));
+      s->prefix_row_bytes =
+        std::max<uint64_t>(1, (first_bytes << kPrefixRowBits) /
+                                std::max<uint64_t>(1, first.tuple_count));
     }
   }
   const bool sequential = block != 0 && s->opened_block + 1 == block;

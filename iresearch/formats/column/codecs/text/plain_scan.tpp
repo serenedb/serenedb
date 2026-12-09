@@ -77,6 +77,7 @@ struct PlainScan final : SegmentScanState {
   static constexpr bool kDecodesWhole = Sorted(kCodec);
   static constexpr bool kStoredSizes = Leaf::kStoredSizes;
   static constexpr auto kValidity = CompressionValidity::RequiresValidity;
+  static constexpr uint64_t kWalkedPerRow = 4;
 
   PlainScan(const ColumnSegment& segment, duckdb::BufferHandle handle,
             const OutputSpec& output)
@@ -133,6 +134,22 @@ struct PlainScan final : SegmentScanState {
         visit);
     } else {
       ForEachRun(rows, count, Contiguous, visit);
+    }
+  }
+
+  bool WalksPastRows(idx_t start, const duckdb::SelectionVector& rows,
+                     idx_t count) {
+    if constexpr (Leaf::kWalksGroups) {
+      uint64_t walked = 0;
+      ForEachSelectedRun(
+        start, rows, count,
+        [&](idx_t, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
+          walked +=
+            start + end - (start + first) / kChainRestart * kChainRestart;
+        });
+      return walked > kWalkedPerRow * count;
+    } else {
+      return false;
     }
   }
 
@@ -213,21 +230,18 @@ struct PlainScan final : SegmentScanState {
   }
 
   template<ColumnOutput O>
-  void Select(ColumnScanState& state, duckdb::Vector& result,
-              idx_t result_offset, idx_t start, idx_t span,
-              const duckdb::SelectionVector& rows, idx_t count,
-              duckdb::ScanVectorType) {
+  void Select(ColumnScanState&, duckdb::Vector& result, idx_t result_offset,
+              idx_t start, idx_t span, const duckdb::SelectionVector& rows,
+              idx_t count, duckdb::ScanVectorType) {
     if constexpr (O == ColumnOutput::Values) {
       SelectValues(result, result_offset, start, span, rows, count);
     } else if constexpr (O == ColumnOutput::Utf8Length && Leaf::kWalksGroups) {
-      auto& values = Scratch(state.values, entries.type);
-      SelectValues(values, 0, start, span, rows, count);
-      const auto* data = duckdb::FlatVector::GetData<string_t>(values);
-      auto* out =
-        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
-      for (idx_t i = 0; i < count; ++i) {
-        out[i] = Output<O>::Of(data[i]);
-      }
+      entries.Allocate();
+      entries.leaf->SelectChars(
+        entries,
+        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset,
+        count, [start, &rows](idx_t i) { return start + rows.get_index(i); },
+        static_cast<uint32_t>(start), static_cast<uint32_t>(start + span));
     } else if constexpr (kLengthOutput<O>) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
@@ -240,24 +254,27 @@ struct PlainScan final : SegmentScanState {
                              out[i + (e - from)] = static_cast<int64_t>(n);
                            });
         });
-    } else if constexpr (O == ColumnOutput::Substring &&
-                         !Leaf::kDecodesPrefixes) {
+    } else if constexpr (O == ColumnOutput::Substring) {
+      if constexpr (Leaf::kDecodesPrefixes) {
+        if (!WalksPastRows(start, rows, count)) {
+          auto* out = duckdb::FlatVector::GetDataMutable<string_t>(result) +
+                      result_offset;
+          ForEachSelectedRun(
+            start, rows, count, [&](idx_t i, idx_t, idx_t first, idx_t end) {
+              auto k = i;
+              Slices(result, static_cast<uint32_t>(start + first),
+                     static_cast<uint32_t>(start + end),
+                     [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
+                       if (e == start + rows.get_index(k)) {
+                         out[k++] = slice();
+                       }
+                     });
+            });
+          return;
+        }
+      }
       SelectValues(result, result_offset, start, span, rows, count);
       SliceInPlace(result, result_offset, count);
-    } else if constexpr (O == ColumnOutput::Substring) {
-      auto* out =
-        duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
-      ForEachSelectedRun(start, rows, count,
-                         [&](idx_t i, idx_t, idx_t first, idx_t end) {
-                           auto k = i;
-                           Slices(result, static_cast<uint32_t>(start + first),
-                                  static_cast<uint32_t>(start + end),
-                                  [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
-                                    if (e == start + rows.get_index(k)) {
-                                      out[k++] = slice();
-                                    }
-                                  });
-                         });
     } else {
       static_assert(false, "PlainScan::Select: unhandled ColumnOutput");
     }

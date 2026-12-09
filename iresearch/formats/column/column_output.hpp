@@ -127,8 +127,13 @@ struct Output<ColumnOutput::OctetLength> {
 
 template<>
 struct Output<ColumnOutput::Utf8Length> {
+  IRS_FORCE_INLINE static int64_t Of(std::string_view value) noexcept {
+    return static_cast<int64_t>(
+      duckdb::Utf8CharacterCount(value.data(), value.size()));
+  }
+
   IRS_FORCE_INLINE static int64_t Of(duckdb::string_t value) noexcept {
-    return duckdb::Length<duckdb::string_t, int64_t>(value);
+    return Of(value.AsView());
   }
 };
 

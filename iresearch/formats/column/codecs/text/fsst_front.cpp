@@ -785,7 +785,28 @@ struct Scan {
               uint32_t window_end) {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
-    auto& arena = duckdb::StringVector::GetStringAllocator(result);
+    if (SelectEach(s, duckdb::StringVector::GetStringAllocator(result), count,
+                   entry_at, window_first, window_end,
+                   [&writer](const auto& value)
+                     IRS_FORCE_INLINE { writer.WriteStringRef(value); })) {
+      s.ReferenceHeap(result);
+    }
+  }
+
+  template<typename Frames, typename Entry>
+  void SelectChars(Frames& s, int64_t* out, duckdb::idx_t count, Entry entry_at,
+                   uint32_t window_first, uint32_t window_end) {
+    rows_arena.Reset();
+    SelectEach(s, rows_arena, count, entry_at, window_first, window_end,
+               [&out](const auto& value) IRS_FORCE_INLINE {
+                 *out++ = Output<ColumnOutput::Utf8Length>::Of(value);
+               });
+  }
+
+  template<typename Frames, typename Entry, typename Emit>
+  bool SelectEach(Frames& s, duckdb::ArenaAllocator& arena, duckdb::idx_t count,
+                  Entry entry_at, uint32_t window_first, uint32_t window_end,
+                  Emit&& emit) {
     bool referenced = false;
     auto f = group_frame;
     for (duckdb::idx_t i = 0; i < count;) {
@@ -838,9 +859,9 @@ struct Scan {
               }
               rows |= uint32_t{1} << at % kChainRestart;
             }
-            DecodeRows(
-              s, f, group, rows, 0, arena,
-              [&](uint32_t, std::string_view v) { writer.WriteStringRef(v); });
+            DecodeRows(s, f, group, rows, 0, arena,
+                       [&](uint32_t, std::string_view v)
+                         IRS_FORCE_INLINE { emit(v); });
           }
           continue;
         }
@@ -848,13 +869,11 @@ struct Scan {
       }
       referenced = true;
       for (; i < j; ++i) {
-        writer.WriteStringRef(s.values[entry_at(i)]);
+        emit(s.values[entry_at(i)]);
       }
     }
     group_frame = f;
-    if (referenced) {
-      s.ReferenceHeap(result);
-    }
+    return referenced;
   }
 
   template<typename Frames>
@@ -1111,6 +1130,7 @@ struct Scan {
   uint32_t group_frame = kNoFrame;
   std::string probe;
   std::string chain;
+  duckdb::ArenaAllocator rows_arena{duckdb::Allocator::DefaultAllocator()};
 };
 
 template<typename Impl>

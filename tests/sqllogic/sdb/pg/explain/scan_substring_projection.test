@@ -340,10 +340,12 @@ SELECT (SELECT md5(string_agg(left(d, 28) || left(f, 28) || left(q, 28) || left(
        (SELECT md5(string_agg(substring(d, 3, 25) || substring(f, 3, 25) || substring(q, 3, 25) || substring(o, 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 5 = 0 OR i >= 20000)
      = (SELECT md5(string_agg(substring(d || '', 3, 25) || substring(f || '', 3, 25) || substring(q || '', 3, 25) || substring(o || '', 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 5 = 0 OR i >= 20000) AS dict_mixed,
        (SELECT md5(string_agg(substring(p, 3, 25) || substring(t, 3, 25) || substring(u, 3, 25) || substring(n, 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3)
-     = (SELECT md5(string_agg(substring(p || '', 3, 25) || substring(t || '', 3, 25) || substring(u || '', 3, 25) || substring(n || '', 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS plain_runs;
+     = (SELECT md5(string_agg(substring(p || '', 3, 25) || substring(t || '', 3, 25) || substring(u || '', 3, 25) || substring(n || '', 3, 25), ',' ORDER BY i)) FROM ssp WHERE i % 8 < 3) AS plain_runs,
+       (SELECT md5(string_agg(substring(p, 3, 25) || substring(t, 3, 25) || left(u, 9) || left(n, 9), ',' ORDER BY i)) FROM ssp WHERE i % 7 = 0)
+     = (SELECT md5(string_agg(substring(p || '', 3, 25) || substring(t || '', 3, 25) || left(u || '', 9) || left(n || '', 9), ',' ORDER BY i)) FROM ssp WHERE i % 7 = 0) AS plain_scattered;
 ----
-dict_sparse	plain_sparse	dict_mixed	plain_runs
-t	t	t	t
+dict_sparse	plain_sparse	dict_mixed	plain_runs	plain_scattered
+t	t	t	t	t
 
 
 query

@@ -41,6 +41,7 @@ ROLES = {
     "drv_login_nologin": f"NOLOGIN PASSWORD '{PASSWORD}'",
     "drv_login_ldap": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_unlisted": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_samehost": f"LOGIN PASSWORD '{PASSWORD}'",
 }
 
 RULES = """
@@ -57,6 +58,7 @@ host all drv_login_expired 127.0.0.1/32 scram-sha-256
 host all drv_login_expired_trust 127.0.0.1/32 trust
 host all drv_login_nologin 127.0.0.1/32 trust
 host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope ldapbasedn=dc=x
+host all drv_login_samehost samehost scram-sha-256
 """
 
 
@@ -119,6 +121,8 @@ def _psql_login(server: Serened, role: str, password: str) -> bool:
     ("drv_login_nologin", PASSWORD, False),
     ("drv_login_ldap", PASSWORD, False),
     ("drv_login_unlisted", PASSWORD, False),
+    ("drv_login_samehost", PASSWORD, True),
+    ("drv_login_samehost", "wrong", False),
     ("postgres", "", True),
 ])
 def test_a_basic_login_is_decided_as_a_psql_login(server, role, password,

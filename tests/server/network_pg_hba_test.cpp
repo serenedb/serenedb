@@ -310,6 +310,20 @@ TEST(HbaMatch, V4MappedRuleMatchesV4Client) {
             Method::Reject);
 }
 
+TEST(HbaMatch, ResolveHostLooksUpWhatRulesNeed) {
+  HostLookup host;
+  ResolveHost(MustParse("host all all 0.0.0.0/0 trust\n"), Ip("127.0.0.1"),
+              host);
+  EXPECT_FALSE(host.named);
+  EXPECT_TRUE(host.interfaces.empty());
+  ResolveHost(MustParse("host all all samenet trust\n"), Ip("127.0.0.1"), host);
+  EXPECT_FALSE(host.named);
+  EXPECT_FALSE(host.interfaces.empty());
+  ResolveHost(MustParse("host all all db.example.com trust\n"), Ip("127.0.0.1"),
+              host);
+  EXPECT_TRUE(host.named);
+}
+
 TEST(HbaMatch, CanonicalClientAddress) {
   EXPECT_EQ(Canonical(Ip("::ffff:10.0.0.1")).to_string(), "10.0.0.1");
   EXPECT_EQ(Canonical(Ip("fe80::1%1")).to_string(), "fe80::1");

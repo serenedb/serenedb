@@ -55,7 +55,6 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <magic_enum/magic_enum.hpp>
-#include <yaclib/coro/await_on.hpp>
 
 #include "catalog/cluster.h"
 #include "network/pg/bind_decoder.h"
@@ -75,7 +74,6 @@
 #include "pg/input_error.h"
 #include "pg/serialize.h"
 #include "query/config.h"
-#include "runtime/runtime.h"
 #include "server/utils/lifecycle.h"
 #include "server/utils/metrics.h"
 
@@ -928,7 +926,7 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
     return DecideLogin(*ruleset, peer, UserName(), DatabaseName(), _host);
   };
   const auto decision = ruleset->resolves_host && !peer.is_local
-                          ? co_await OffIo(decide)
+                          ? co_await this->OffIo(decide)
                           : decide();
   const auto method = decision.method;
   if (method == hba::Method::ImplicitReject || method == hba::Method::Reject) {
@@ -1008,14 +1006,6 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
     _system_user = absl::StrCat(hba::MethodName(method), ":", authn_id);
   }
   co_return true;
-}
-
-template<SocketKind Kind>
-template<typename Func>
-yaclib::Task<std::invoke_result_t<Func>> PgWireSession<Kind>::OffIo(Func func) {
-  auto future = Runtime::Get().Run(std::move(func));
-  co_await yaclib::AwaitOn(*this->_ioexec, future);
-  co_return co_await std::move(future);
 }
 
 template<SocketKind Kind>
@@ -1150,8 +1140,8 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePeer(
       SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
       co_return AuthFailed(hba::Method::Peer);
     }
-    authn_id =
-      co_await OffIo([uid = credentials.uid] { return LocalUserName(uid); });
+    authn_id = co_await this->OffIo(
+      [uid = credentials.uid] { return LocalUserName(uid); });
     if (!authn_id.empty() &&
         hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
       co_return true;
@@ -1226,7 +1216,8 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateOauth(
                     ERR_MSG("unsupported SASL mechanism: ", initial.mechanism));
   }
   const auto auth = ParseOauthBearer(initial.data);
-  authn_id = co_await OffIo([&] { return ValidateBearer(rule.oauth, auth); });
+  authn_id =
+    co_await this->OffIo([&] { return ValidateBearer(rule.oauth, auth); });
   if (!authn_id.empty() &&
       hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
     co_return true;

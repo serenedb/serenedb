@@ -661,6 +661,21 @@ bool HostnameMatches(std::string_view pattern, std::string_view hostname) {
                                   : absl::EqualsIgnoreCase(pattern, hostname);
 }
 
+const std::string& HostName(HostLookup& host, const ip::address& client) {
+  if (!host.named) {
+    host.name = LookupHostname(client);
+    host.named = true;
+  }
+  return host.name;
+}
+
+const std::vector<Subnet>& Interfaces(HostLookup& host) {
+  if (host.interfaces.empty()) {
+    host.interfaces = LocalInterfaces();
+  }
+  return host.interfaces;
+}
+
 bool AddressMatches(const AddrMatcher& matcher, const ip::address& client,
                     HostLookup& host) {
   switch (matcher.kind) {
@@ -668,18 +683,13 @@ bool AddressMatches(const AddrMatcher& matcher, const ip::address& client,
       return true;
     case AddrMatcher::Kind::Mask:
       return Contains(matcher.subnet, client);
-    case AddrMatcher::Kind::Hostname:
-      if (!host.named) {
-        host.name = LookupHostname(client);
-        host.named = true;
-      }
-      return !host.name.empty() && HostnameMatches(matcher.hostname, host.name);
+    case AddrMatcher::Kind::Hostname: {
+      const auto& name = HostName(host, client);
+      return !name.empty() && HostnameMatches(matcher.hostname, name);
+    }
     case AddrMatcher::Kind::SameHost:
     case AddrMatcher::Kind::SameNet:
-      if (host.interfaces.empty()) {
-        host.interfaces = LocalInterfaces();
-      }
-      return absl::c_any_of(host.interfaces, [&](const Subnet& local) {
+      return absl::c_any_of(Interfaces(host), [&](const Subnet& local) {
         return matcher.kind == AddrMatcher::Kind::SameNet
                  ? Contains(local, client)
                  : Bytes(local.address) == Bytes(client);
@@ -882,6 +892,18 @@ bool RoleMatches(const AuthToken& token, std::string_view role,
     return re2::RE2::PartialMatch(role, *token.regex);
   }
   return token.value == role;
+}
+
+void ResolveHost(const Ruleset& ruleset, const ip::address& client,
+                 HostLookup& host) {
+  for (const auto& rule : ruleset.rules) {
+    if (rule.address.kind == AddrMatcher::Kind::Hostname) {
+      HostName(host, client);
+    } else if (rule.address.kind == AddrMatcher::Kind::SameHost ||
+               rule.address.kind == AddrMatcher::Kind::SameNet) {
+      Interfaces(host);
+    }
+  }
 }
 
 Decision Decide(std::span<const Rule> rules, const ClientInfo& client,

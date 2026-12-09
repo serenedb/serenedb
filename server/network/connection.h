@@ -37,8 +37,10 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/await.hpp>
+#include <yaclib/coro/await_on.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
@@ -52,6 +54,7 @@
 #include "network/send_gate.h"
 #include "network/socket.h"
 #include "pg/progress_registry.h"
+#include "runtime/runtime.h"
 #include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 
@@ -148,6 +151,13 @@ class Transport : public TransportBase {
   }
 
  protected:
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> OffIo(Func func) {
+    auto future = Runtime::Get().Run(std::move(func));
+    co_await yaclib::AwaitOn(*_ioexec, future);
+    co_return co_await std::move(future);
+  }
+
   void ReleaseWriters() {
     if (!_send_gate.Blocked()) {
       return;

@@ -308,8 +308,6 @@ class PgWireSession
   void AfterTxnStatement();
 
   yaclib::Task<bool> Authenticate();
-  template<typename Func>
-  yaclib::Task<std::invoke_result_t<Func>> OffIo(Func func);
   bool AuthFailed(hba::Method method);
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);

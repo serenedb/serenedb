@@ -485,6 +485,12 @@ yaclib::Task<> HttpSession<Kind>::Run() {
   yaclib::Future<> cpu;
   if (co_await Negotiate()) {
     _peer = this->Peer();
+    if (const auto ruleset = pg::hba::GetHbaRuleset();
+        _login && _auth.Enabled() && !_peer.is_local &&
+        ruleset->resolves_host) {
+      co_await this->OffIo(
+        [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
+    }
     cpu = SessionMain();
     _handed_off = true;
     _task->Start();

@@ -117,24 +117,33 @@ void RequireLog(const ReplicationLsnEntry& entry) {
 
 void CheckDependencies(SessionTransaction& transaction) {
   const auto view = transaction.View();
+  const OidIndex* checked_index = nullptr;
+  duckdb::idx_t checked_schema = 0;
   for (const auto& change : transaction.Changes()) {
     auto& subject = change.Subject();
     auto& database = subject.ParentCatalog().GetAttached();
     if (database.IsReadOnly()) {
       continue;
     }
+    auto& oids = change.set->Oids();
+    if (const auto schema = subject.ParentSchemaOid();
+        schema && (schema != checked_schema || &oids != checked_index)) {
+      oids.CheckLive(view, schema, false);
+      checked_index = &oids;
+      checked_schema = schema;
+    }
     switch (change.kind) {
       case ChangeKind::Create:
       case ChangeKind::Alter:
         if (change.set->Members() && !change.version->HasParent()) {
-          change.set->Oids().CheckCreated(view, *change.version);
+          oids.CheckCreated(view, *change.version);
         }
         if (change.kind == ChangeKind::Alter) {
-          change.set->Oids().CheckChangedParts(view, *change.version);
+          oids.CheckChangedParts(view, *change.version);
         }
         break;
       case ChangeKind::Drop:
-        change.set->Oids().CheckDropped(
+        oids.CheckDropped(
           view, {
                   .oid = subject.oid,
                   .name = subject.name.GetIdentifierName(),
@@ -143,12 +152,11 @@ void CheckDependencies(SessionTransaction& transaction) {
         break;
       case ChangeKind::Rename:
         if (subject.type != duckdb::CatalogType::ROLE_ENTRY) {
-          change.set->Oids().CheckDropped(
-            view, {
-                    .oid = subject.oid,
-                    .name = subject.name.GetIdentifierName(),
-                    .change = "ALTER",
-                  });
+          oids.CheckDropped(view, {
+                                    .oid = subject.oid,
+                                    .name = subject.name.GetIdentifierName(),
+                                    .change = "ALTER",
+                                  });
         }
         break;
     }

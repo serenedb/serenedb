@@ -89,6 +89,68 @@ db error: ERROR: Failed to commit: Could not commit DROP of "cids_s3" because a 
 
 
 statement ok
+CREATE SCHEMA cids_s4;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_s4.t (x INT);
+
+
+connection b
+statement ok
+DROP SCHEMA cids_s4 CASCADE;
+
+
+connection a
+statement ok
+DROP TABLE cids_s4.t;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s4" has been deleted
+
+
+statement ok
+CREATE SCHEMA cids_s5;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_s5.t (x INT);
+
+
+connection a
+statement ok
+ALTER TABLE cids_s5.t RENAME TO u;
+
+
+connection b
+statement ok
+DROP SCHEMA cids_s5 CASCADE;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s5" has been deleted
+
+
+statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
 

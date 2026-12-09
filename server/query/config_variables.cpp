@@ -256,18 +256,18 @@ void StackTraceTimeout(duckdb::ClientContext& context, duckdb::SetScope scope,
   }
 }
 
-constexpr uint64_t kMaxCompactionThreads = 1024;
+constexpr uint32_t kMaxCompactionThreads = 1024;
 
 void CompactionThreads(duckdb::ClientContext&, duckdb::SetScope,
                        duckdb::Value& value) {
-  if (value.GetValue<uint64_t>() > kMaxCompactionThreads) {
+  const auto threads = value.GetValue<uint32_t>();
+  if (threads > kMaxCompactionThreads) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"compaction_threads\": \"",
-              value.ToString(), "\": it must be at most ",
-              kMaxCompactionThreads));
+      ERR_MSG("invalid value for parameter \"compaction_threads\": \"", threads,
+              "\": it must be at most ", kMaxCompactionThreads));
   }
-  search::SearchEngine::SetConcurrentCompactions(value.GetValue<uint32_t>());
+  search::SearchEngine::SetConcurrentCompactions(threads);
 }
 
 template<irs::utils::detail::FixedString Name>

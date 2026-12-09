@@ -831,13 +831,23 @@ std::optional<Transactions::Checkpoint> Transactions::Capture(
   std::vector<search::TableSnapshot>& tables, bool changed_only,
   duckdb::ClientContext* context) {
   Checkpoint checkpoint;
+  Lsn logged = 0;
+  if (!changed_only) {
+    duckdb::transaction_t reserved = 0;
+    {
+      absl::MutexLock sequence{&_sequence_mutex};
+      reserved = _reserved_commit;
+      logged = _log->End();
+    }
+    AwaitPublished(reserved);
+  }
   {
     const CommittedView view;
     const auto end = CommitEnd(view.Snapshot());
     if (changed_only && (!end || *end <= _log->Covered())) {
       return std::nullopt;
     }
-    checkpoint.covered = std::max(end.value_or(0), _log->Covered());
+    checkpoint.covered = std::max({end.value_or(0), logged, _log->Covered()});
     SDB_PARK_ONCE_ON_FAILURE("pause_cover_before_collect");
     tables = search::CaptureSnapshot(view);
   }
@@ -861,12 +871,7 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
     }
   }
   std::vector<search::TableSnapshot> tables;
-  auto checkpoint = Capture(tables, false, nullptr);
-  if (checkpoint) {
-    checkpoint->covered = std::max(checkpoint->covered, _log->End());
-    _log->Sync(checkpoint->covered);
-  }
-  return checkpoint;
+  return Capture(tables, false, nullptr);
 }
 
 bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {

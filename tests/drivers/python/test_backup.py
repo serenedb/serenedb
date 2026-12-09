@@ -710,6 +710,36 @@ def test_backup_keeps_a_table_dropped_during_the_backup(tmp_path: Path) -> None:
             restored.stop()
 
 
+def test_a_restored_sequence_hands_out_no_value_twice(tmp_path: Path) -> None:
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    restored = None
+    try:
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("CREATE SEQUENCE handed")
+            issued = [conn.execute("SELECT nextval('handed')").fetchone()[0]
+                      for _ in range(2)]
+
+        copy = tmp_path / "copy"
+        with _connect(source) as backup:
+            backup.execute("SELECT pg_backup_start('sequence')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = backup.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        source.stop()
+
+        (copy / "backup_label").write_text(label)
+        restored = Serened(SERENED_BIN, datadir=str(copy),
+                           log_path=str(tmp_path / "restored.log"))
+        restored.start()
+        with _connect(restored) as conn:
+            assert conn.execute("SELECT nextval('handed')").fetchone()[0] > max(issued)
+    finally:
+        source.stop()
+        if restored is not None:
+            restored.stop()
+
+
 def _subscription_enabled(server: Serened) -> bool:
     with _connect(server) as conn:
         (enabled,) = conn.execute(

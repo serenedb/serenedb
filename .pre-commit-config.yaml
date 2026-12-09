@@ -13,7 +13,7 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
-        exclude: ^tests/sqllogic/any/duck/copy/csv/bug_10283\.test_slow$
+        exclude: ^tests/sqllogic/(any/duck/copy/csv/bug_10283|sdb/duck/duckdb_postgres/scanner/decimals_pgscan)\.test_slow$
       - id: check-ast
       - id: check-case-conflict
       - id: check-executables-have-shebangs

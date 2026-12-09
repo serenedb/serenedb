@@ -858,6 +858,13 @@ def test_a_query_whose_value_differs_from_duckdbs_by_float_noise_compares_as_duc
     assert conv.tolerate_float_noise(record.format("RI", expected), out) == (wrapped if tolerated else out)
 
 
+def test_neighbouring_queries_with_float_noise_share_one_tolerant_region(conv):
+    record = "query R\nSELECT lgamma(3)\n----\n{}\n\nquery R\nSELECT lgamma(10)\n----\n{}\n"
+    out = record.format("0.6931471805599453", "12.80182748008147")
+    assert conv.tolerate_float_noise(record.format("0.693147180559945", "12.801827480081467"), out) == \
+        f"control comparemode duckdb\n\n{out}\ncontrol comparemode exact\n"
+
+
 def test_a_reference_keeps_no_path_of_the_machine_that_printed_it(conv, tmp_path, monkeypatch):
     monkeypatch.setattr(conv.Path, "home", lambda: Path("/home/someone"))
     (tmp_path / "meta.json").write_text(json.dumps({"duckdb": "/src/duckdb"}))
@@ -1272,6 +1279,9 @@ RELAXED = {("INSERT INTO t VALUES (1), (1)", "PRIMARY KEY or UNIQUE constraint v
 
 def test_only_errors_serened_words_otherwise_before_the_first_other_failure_are_relaxed(conv):
     assert conv.error_mismatches(RELAX_IN, RELAX_RAN) == RELAXED
+    lost = RELAX_RAN.replace('(1), (1)\n----\nduplicate key value violates unique constraint "t_pkey"',
+                             "(1), (1)\n----\ndb error: connection closed")
+    assert conv.error_mismatches(RELAX_IN, lost) == set()
 
 
 def test_a_relaxed_record_of_a_duckdb_and_serened_file_keeps_duckdb_s_text_for_duckdb(conv):

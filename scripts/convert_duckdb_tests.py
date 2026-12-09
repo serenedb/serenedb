@@ -213,6 +213,8 @@ EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource|(?:duck
 LISTING = "lists every database's catalog"
 RELAXED_ERROR = "# DUCKDB_ERROR: "
 ISSUE_SKIP = re.compile(r"mode skip https://\S+\n")
+CONNECTION_LOST = re.compile(r"connection closed|server closed the connection|connection refused|terminating connection|"
+                             r"broken pipe|timed out|canceling statement due to", re.I)
 FLOAT_NOISE_ULPS = 1024
 STACK_TRACE = re.compile(r"^(Stack Trace:\n\n)(?:[^\n]+\n)+", re.M)
 VECTOR_SIZE = 2048
@@ -1838,7 +1840,8 @@ def error_mismatches(in_text, out_text):
         if a.kind not in RUNNABLE or (a.header, a.pre, a.sql, a.results) == (b.header, b.pre, b.sql, b.results):
             continue
         error = expected_error(a)
-        if not error or outcome_class(b) != "error" or (a.pre, a.sql) != (b.pre, b.sql):
+        if not error or outcome_class(b) != "error" or (a.pre, a.sql) != (b.pre, b.sql) or \
+                CONNECTION_LOST.search(error_text(b)):
             break
         found.add((a.sql, error))
     return found
@@ -2570,7 +2573,7 @@ def tolerate_float_noise(in_text, out_text):
         if want.kind == "query" and got.kind == "query" and float_noise(want.results, got.results):
             lines[got.end:got.end] = ["", "control comparemode exact"]
             lines[got.start - 1:got.start - 1] = ["control comparemode duckdb", ""]
-    return "\n".join(lines)
+    return "\n".join(lines).replace("control comparemode exact\n\ncontrol comparemode duckdb\n\n", "")
 
 
 LONG_ERROR_LINE = 1000
@@ -3206,7 +3209,11 @@ def relax(args):
             write_text(root / SQLLOGIC / p, split_skip(text)[1])
         with open(work / "relax" / "test.log", "w") as log:
             subprocess.run(cmd, cwd=root, stdout=log, stderr=subprocess.STDOUT)
-        ran = {p: read_text(root / SQLLOGIC / p) for p in targets}
+        statuses = {}
+        for line in read_text(out / "results.jsonl").splitlines():
+            r = json.loads(line)
+            statuses.setdefault(r["unit"], r["status"])
+        ran = {p: read_text(root / SQLLOGIC / p) for p in targets if statuses.get(unit_of(p)) in ("passed", "failed")}
     finally:
         for p, text in saved.items():
             write_text(root / SQLLOGIC / p, text)

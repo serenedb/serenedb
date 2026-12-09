@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 
 show-column-names false
 
@@ -24,10 +23,17 @@ EXECUTE boaz_bug
 statement ok
 DEALLOCATE boaz_bug
 
+onlyif duckdb
 statement error
 EXECUTE boaz_bug
 ----
 Binder Error: Prepared statement "boaz_bug" does not exist
+
+
+# DUCKDB_ERROR: Binder Error: Prepared statement "boaz_bug" does not exist
+skipif duckdb
+statement error
+EXECUTE boaz_bug
 
 
 # Recreate prepared statement with different file

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -26,7 +25,8 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error Duplicate key "i: 1" violates unique constraint
+# DUCKDB_ERROR: Duplicate key "i: 1" violates unique constraint
+statement error
 INSERT INTO test VALUES (1,101),(2,201);
 
 statement ok
@@ -63,5 +63,6 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error Duplicate key "ordernumber: 1" violates unique constraint
+# DUCKDB_ERROR: Duplicate key "ordernumber: 1" violates unique constraint
+statement error
 INSERT INTO unique_index_test VALUES (1,101),(2,201);

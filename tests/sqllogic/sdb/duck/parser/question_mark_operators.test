@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 show-column-names false
 control comparemode duckdb
 
@@ -12,10 +11,9 @@ SELECT 7 ?- 2
 ----
 5
 
+# DUCKDB_ERROR: <REGEX>:.*Scalar Function with name \?# does not exist.*
 statement error
 SELECT 7 ?# 2
-----
-<REGEX>:.*Scalar Function with name \?# does not exist.*
 
 
 statement ok

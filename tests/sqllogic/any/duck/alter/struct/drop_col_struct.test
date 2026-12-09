@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: Test ALTER TABLE DROP COLUMN: drop column from a struct
@@ -35,7 +34,13 @@ statement error Cannot drop field from column "s" - not a nested type
 ALTER TABLE test DROP COLUMN s.j.a
 
 # field does not exist
+onlyif duckdb
 statement error does not exist
+ALTER TABLE test DROP COLUMN z.j
+
+# DUCKDB_ERROR: does not exist
+skipif duckdb
+statement error
 ALTER TABLE test DROP COLUMN z.j
 
 # nested column does not exist

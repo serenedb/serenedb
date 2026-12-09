@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3016
 show-column-names false
 
 # description: Test lineitem errors
@@ -21,6 +20,7 @@ statement error "l_extendedprice
 select * from lineitem where lineitem.l_extendedpric=5;
 
 # check long multi-line errors
+onlyif duckdb
 statement error
 SELECT
       l_returnflag,
@@ -47,6 +47,33 @@ SELECT
 <REGEX>:.*LINE 15:[^\n]+timestamp.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*LINE 15:[^\n]+timestamp.*
+skipif duckdb
+statement error
+SELECT
+      l_returnflag,
+      l_linestatus,
+      sum(l_quantity) AS sum_qty,
+      sum(l_extendedprice) AS sum_base_price,
+      sum(l_extendedprice * (1 - l_discount)) AS sum_disc_price,
+      sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge,
+      avg(l_quantity) AS avg_qty,
+      avg(l_extendedprice) AS avg_price,
+      avg(l_discount) AS avg_disc,
+      count(*) AS count_order
+  FROM
+      lineitem
+  WHERE
+      l_shipdate <= CAST('1998-09-02' AS date) + timestamp '2020-01-01'
+  GROUP BY
+      l_returnflag,
+      l_linestatus
+  ORDER BY
+      l_returnflag,
+      l_linestatus;
+
+
+onlyif duckdb
 statement error
 SELECT
       l_returnflag,
@@ -73,8 +100,41 @@ SELECT
 <REGEX>:.*LINE 15:[^\n]+timestamp.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*LINE 15:[^\n]+timestamp.*
+skipif duckdb
+statement error
+SELECT
+      l_returnflag,
+      l_linestatus,
+      sum(l_quantity) AS sum_qty,
+      sum(l_extendedprice) AS sum_base_price,
+      sum(l_extendedprice * (1 - l_discount)) AS sum_disc_price,
+      sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge,
+      avg(l_quantity) AS avg_qty,
+      avg(l_extendedprice) AS avg_price,
+      avg(l_discount) AS avg_disc,
+      count(*) AS count_order
+  FROM
+      lineitem
+  WHERE
+      l_shipdate <= CAST('1998-09-02' AS date) + timestamp '2020-01-01' -- this has a really long comment that ends up requiring truncation in the error message
+  GROUP BY
+      l_returnflag,
+      l_linestatus
+  ORDER BY
+      l_returnflag,
+      l_linestatus;
+
+
 # long single-line
+onlyif duckdb
 statement error
 SELECT l_returnflag, l_linestatus, sum(l_quantity) AS sum_qty, sum(l_extendedprice) AS sum_base_price, sum(l_extendedprice * (1 - l_discount)) AS sum_disc_price, sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge, avg(l_quantity) AS avg_qty, avg(l_extendedprice) AS avg_price, avg(l_discount) AS avg_disc, count(*) AS count_order FROM lineitem WHERE l_shipdate <= CAST('1998-09-02' AS date) + timestamp '2020-01-01' GROUP BY l_returnflag, l_linestatus ORDER BY l_returnflag, l_linestatus;
 ----
 <REGEX>:.*LINE 1:[^\n]+timestamp.*l_linestatus.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*LINE 1:[^\n]+timestamp.*l_linestatus.*
+skipif duckdb
+statement error
+SELECT l_returnflag, l_linestatus, sum(l_quantity) AS sum_qty, sum(l_extendedprice) AS sum_base_price, sum(l_extendedprice * (1 - l_discount)) AS sum_disc_price, sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge, avg(l_quantity) AS avg_qty, avg(l_extendedprice) AS avg_price, avg(l_discount) AS avg_disc, count(*) AS count_order FROM lineitem WHERE l_shipdate <= CAST('1998-09-02' AS date) + timestamp '2020-01-01' GROUP BY l_returnflag, l_linestatus ORDER BY l_returnflag, l_linestatus;

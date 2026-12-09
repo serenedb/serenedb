@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -127,10 +126,9 @@ CS	PhD	1
 Math	NULL	1
 Math	Masters	1
 
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near.*|.*Parser Error.*CUBE or ROLLUP column list cannot be empty.*)
 statement error
 select course, count(*) from students group by rollup () order by 1, 2;
-----
-<REGEX>:(.*Parser Error.*syntax error at or near.*|.*Parser Error.*CUBE or ROLLUP column list cannot be empty.*)
 
 
 statement error Scalar Function with name rollup does not exist

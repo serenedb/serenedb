@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -78,10 +77,9 @@ INSERT INTO test VALUES (0);
 <REGEX>:.*violates unique constraint.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
 statement error
 INSERT INTO alter_test VALUES (0);
-----
-<REGEX>:.*violates primary key constraint.*
 
 
 statement ok

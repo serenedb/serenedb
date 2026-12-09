@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3033
 show-column-names false
 
 # description: Test alter statements in peg parser
@@ -75,7 +74,13 @@ ALTER TABLE integers ALTER j TYPE BIGINT;
 statement error Table with name data does not exist!
 ALTER TABLE data ALTER COLUMN value SET NOT NULL;
 
+onlyif duckdb
 statement error Table with name T_1 does not exist!
+ALTER TABLE T_1 ADD COLUMN b INTEGER DEFAULT 2;
+
+# DUCKDB_ERROR: Table with name T_1 does not exist!
+skipif duckdb
+statement error
 ALTER TABLE T_1 ADD COLUMN b INTEGER DEFAULT 2;
 
 statement error Table with name alter_test does not exist!

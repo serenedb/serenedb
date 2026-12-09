@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 control comparemode duckdb
 
@@ -153,16 +152,14 @@ CREATE MACRO slice_shadow.array_slice(a,b,c) AS [99];
 statement ok
 SET search_path = slice_shadow, main;
 
+# DUCKDB_ERROR: <REGEX>:.*array_slice is not a scalar function.*
 statement error
 SELECT b[:] FROM slice_input ORDER BY id;
-----
-<REGEX>:.*array_slice is not a scalar function.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*array_slice is not a scalar function.*
 statement error
 EXPLAIN (SQL) SELECT b[:] FROM slice_input ORDER BY id;
-----
-<REGEX>:.*array_slice is not a scalar function.*
 
 
 statement ok

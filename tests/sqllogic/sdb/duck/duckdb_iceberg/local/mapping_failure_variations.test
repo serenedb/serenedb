@@ -7,22 +7,19 @@ control substitution on
 
 # struct_to_list
 
+# DUCKDB_ERROR: <slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_list', version='1')
-----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_list', version='1')
-----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_list', version='1') WHERE payload IS NOT NULL
-----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 query

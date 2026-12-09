@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -11,7 +10,8 @@ statement ok
 INSERT INTO t VALUES (1, 10), (2, 20);
 
 # the UPDATE deletes both rows and inserts key 1 twice
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 UPDATE t SET i = 1;
 
 query rowsort
@@ -29,7 +29,8 @@ DELETE FROM t WHERE i = 1;
 statement ok
 INSERT INTO t VALUES (1, 11), (1, 12);
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 COMMIT;
 
 # the key is inserted again in separate statements
@@ -45,7 +46,8 @@ INSERT INTO t VALUES (1, 11);
 statement ok
 INSERT INTO t VALUES (1, 12);
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 COMMIT;
 
 # the database is still usable, and the failed commits left no index entries behind

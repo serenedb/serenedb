@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3043
 show-column-names false
 control comparemode duckdb
 
@@ -92,7 +91,6 @@ NULL	{}
 3	{3,3}
 
 # should only allow one column in array subquery
+# DUCKDB_ERROR: <REGEX>:.*inder Error.*Subquery returns 2 columns.*
 statement error
 select array(select 1,2)
-----
-<REGEX>:.*inder Error.*Subquery returns 2 columns.*

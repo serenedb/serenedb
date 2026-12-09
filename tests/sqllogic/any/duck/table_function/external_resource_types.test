@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: register_external_resource_type + duckdb_external_resource_types (append-only registry)
@@ -62,16 +61,30 @@ CALL register_external_resource_type('q@x', kind := 'catalog', create_function :
 
 
 # Empty catalog/schema components.
+onlyif duckdb
 statement error
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'a..b');
 ----
 Invalid Input Error: external resource type "q@x": 'create_function' is not a valid function name: Zero-length identifier in qualified name! (input: a..b)
 
 
+# DUCKDB_ERROR: Invalid Input Error: external resource type "q@x": 'create_function' is not a valid function name: Zero-length identifier in qualified name! (input: a..b)
+skipif duckdb
+statement error
+CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'a..b');
+
+
+onlyif duckdb
 statement error
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := '.foo');
 ----
 Invalid Input Error: external resource type "q@x": 'create_function' is not a valid function name: Zero-length identifier in qualified name! (input: .foo)
+
+
+# DUCKDB_ERROR: Invalid Input Error: external resource type "q@x": 'create_function' is not a valid function name: Zero-length identifier in qualified name! (input: .foo)
+skipif duckdb
+statement error
+CALL register_external_resource_type('q@x', kind := 'catalog', create_function := '.foo');
 
 
 # The optional callbacks are validated the same way when set.
@@ -81,13 +94,27 @@ CALL register_external_resource_type('q@x', kind := 'catalog', create_function :
 <REGEX>:.*'status_function' is not a valid function name.*
 
 
+onlyif duckdb
 statement error
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'c', destroy_function := 'a..b');
 ----
 Invalid Input Error: external resource type "q@x": 'destroy_function' is not a valid function name: Zero-length identifier in qualified name! (input: a..b)
 
 
+# DUCKDB_ERROR: Invalid Input Error: external resource type "q@x": 'destroy_function' is not a valid function name: Zero-length identifier in qualified name! (input: a..b)
+skipif duckdb
+statement error
+CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'c', destroy_function := 'a..b');
+
+
+onlyif duckdb
 statement error
 CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'c', resolve_function := '.foo');
 ----
 Invalid Input Error: external resource type "q@x": 'resolve_function' is not a valid function name: Zero-length identifier in qualified name! (input: .foo)
+
+
+# DUCKDB_ERROR: Invalid Input Error: external resource type "q@x": 'resolve_function' is not a valid function name: Zero-length identifier in qualified name! (input: .foo)
+skipif duckdb
+statement error
+CALL register_external_resource_type('q@x', kind := 'catalog', create_function := 'c', resolve_function := '.foo');

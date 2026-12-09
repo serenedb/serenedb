@@ -1,14 +1,20 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
 
 # description: Test that invalid COPY option values produce clean Binder Errors
 
+onlyif duckdb
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_use_tmp_file.csv' (FORMAT CSV, use_tmp_file NULL);
 ----
 <REGEX>:.*NULL is not supported as a valid option for COPY option "use_tmp_file".*
+
+
+# DUCKDB_ERROR: <REGEX>:.*NULL is not supported as a valid option for COPY option "use_tmp_file".*
+skipif duckdb
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_use_tmp_file.csv' (FORMAT CSV, use_tmp_file NULL);
 
 
 statement error
@@ -35,10 +41,17 @@ COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_timestamp_format.json' (FORMA
 <REGEX>:.*timestamp_format.*cannot be NULL.*
 
 
+onlyif duckdb
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_array.json' (FORMAT JSON, array NULL);
 ----
 Binder Error: COPY (FORMAT JSON) parameter "array" cannot be NULL.
+
+
+# DUCKDB_ERROR: Binder Error: COPY (FORMAT JSON) parameter "array" cannot be NULL.
+skipif duckdb
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/test_null_array.json' (FORMAT JSON, array NULL);
 
 
 statement error

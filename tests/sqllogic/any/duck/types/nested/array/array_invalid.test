@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # Should not be able to create an array with 0 elements
@@ -11,10 +10,17 @@ CREATE TABLE t1(a INT, b INT[0]);
 # Should not be able to create an array above limit
 # this is more than the postgres parser allows
 # PEG parser does not have such an upper limit
+onlyif duckdb
 statement error
 CREATE TABLE t1(a INT, b INT[4294967299]);
 ----
 <REGEX>:(.*Parser Error.*syntax error at or near "4294967299".*|.*Binder Error.* ARRAY type size must be at most 100000.*)
+
+
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near "4294967299".*|.*Binder Error.* ARRAY type size must be at most 100000.*)
+skipif duckdb
+statement error
+CREATE TABLE t1(a INT, b INT[4294967299]);
 
 
 # Should not be able to create an array above limit
@@ -33,17 +39,31 @@ SELECT array_value();
 
 
 # Should not be able to create an array with a negative number of elements
+onlyif duckdb
 statement error
 CREATE TABLE t1(a INT, b INT[-1]);
 ----
 <REGEX>:(.*Parser Error.*syntax error at or near "-".*|Parser Error: Array size must be greater than 0.*)
 
 
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near "-".*|Parser Error: Array size must be greater than 0.*)
+skipif duckdb
+statement error
+CREATE TABLE t1(a INT, b INT[-1]);
+
+
 # Should not be able to create an array with a non-integer number of elements
+onlyif duckdb
 statement error
 CREATE TABLE t1(a INT, b INT['foobar']);
 ----
 <REGEX>:(.*Parser Error.*syntax error at or near "'foobar'".*|Binder Error.*Expected an integer as array bound instead of foobar.*)
+
+
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near "'foobar'".*|Binder Error.*Expected an integer as array bound instead of foobar.*)
+skipif duckdb
+statement error
+CREATE TABLE t1(a INT, b INT['foobar']);
 
 
 # Should not be able to cast array to 0 elements
@@ -54,21 +74,42 @@ SELECT ([1,2,3]::INTEGER[3])::INTEGER[0];
 
 
 # Should not be able to cast array to a negative number of elements
+onlyif duckdb
 statement error
 SELECT ([1,2,3]::INTEGER[3])::INTEGER[-1];
 ----
 <REGEX>:(.*Parser Error.*syntax error at or near "-".*|Parser Error: Array size must be greater than 0.*)
 
 
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near "-".*|Parser Error: Array size must be greater than 0.*)
+skipif duckdb
+statement error
+SELECT ([1,2,3]::INTEGER[3])::INTEGER[-1];
+
+
 # Should not be able to cast array to a non-integer number of elements
+onlyif duckdb
 statement error
 SELECT ([1,2,3]::INTEGER[3])::INTEGER[1.5];
 ----
 <REGEX>:(.*Parser Error.*syntax error at or near.*|Binder Error.*Expected an integer as array bound instead of.*)
 
 
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near.*|Binder Error.*Expected an integer as array bound instead of.*)
+skipif duckdb
+statement error
+SELECT ([1,2,3]::INTEGER[3])::INTEGER[1.5];
+
+
 # Should not be able to cast array to a non-integer number of elements
+onlyif duckdb
 statement error
 SELECT ([1,2,3]::INTEGER[3])::INTEGER['foobar'];
 ----
 <REGEX>:(.*Parser Error.*syntax error at or near "'foobar'".*|Binder Error.*Expected an integer as array bound instead of foobar.*)
+
+
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near "'foobar'".*|Binder Error.*Expected an integer as array bound instead of foobar.*)
+skipif duckdb
+statement error
+SELECT ([1,2,3]::INTEGER[3])::INTEGER['foobar'];

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 # description: JSON documents: a malformed document is refused with what is wrong and where it is
@@ -31,6 +30,7 @@ SELECT '"a" 1'::JSON;
 statement error Malformed JSON at byte 4 of input: unexpected content after document
 SELECT '[1] 2'::JSON;
 
+onlyif duckdb
 statement error
 SELECT 'truex'::JSON;
 ----
@@ -40,6 +40,13 @@ LINE 1: SELECT 'truex'::JSON;
                       ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 4 of input: unexpected content after document.  Input: "truex"\n\nLINE 1: SELECT 'truex'::JSON;\n                      ^^^^^^
+skipif duckdb
+statement error
+SELECT 'truex'::JSON;
+
+
+onlyif duckdb
 statement error
 SELECT 'trux'::JSON;
 ----
@@ -49,6 +56,13 @@ LINE 1: SELECT 'trux'::JSON;
                      ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 0 of input: invalid literal.  Input: "trux"\n\nLINE 1: SELECT 'trux'::JSON;\n                     ^^^^^^
+skipif duckdb
+statement error
+SELECT 'trux'::JSON;
+
+
+onlyif duckdb
 statement error
 SELECT ' falsey'::JSON;
 ----
@@ -56,6 +70,12 @@ Conversion Error: Malformed JSON at byte 6 of input: unexpected content after do
 
 LINE 1: SELECT ' falsey'::JSON;
                         ^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 6 of input: unexpected content after document.  Input: " falsey"\n\nLINE 1: SELECT ' falsey'::JSON;\n                        ^^^^^^
+skipif duckdb
+statement error
+SELECT ' falsey'::JSON;
 
 
 statement error Malformed JSON at byte 3 of input: unexpected character
@@ -79,6 +99,7 @@ SELECT '{"padding": "0123456789abcdef", "a": "unclosed}'::JSON;
 statement error Malformed JSON at byte 8 of input: invalid escaped sequence in string
 SELECT '["ok", "\u12"]'::JSON;
 
+onlyif duckdb
 statement error
 SELECT '["ok\n", "\uD800"]'::JSON;
 ----
@@ -88,6 +109,13 @@ LINE 1: SELECT '["ok\n", "\uD800"]'::JSON;
                                    ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 16 of input: no low surrogate in string.  Input: "["ok\n", "\uD800"]"\n\nLINE 1: SELECT '["ok\n", "\uD800"]'::JSON;\n                                   ^^^^^^
+skipif duckdb
+statement error
+SELECT '["ok\n", "\uD800"]'::JSON;
+
+
+onlyif duckdb
 statement error
 SELECT ('["ok\n", "' || chr(92) || 'uD800' || chr(92) || 'u0041"]')::JSON;
 ----
@@ -97,6 +125,13 @@ LINE 1: ... ('["ok\n", "' || chr(92) || 'uD800' || chr(92) || 'u0041"]')::JSON;
                                                                         ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 16 of input: invalid low surrogate in string.  Input: "["ok\n", "\uD800\u0041"]"\n\nLINE 1: ... ('["ok\n", "' || chr(92) || 'uD800' || chr(92) || 'u0041"]')::JSON;\n                                                                        ^^^^^^
+skipif duckdb
+statement error
+SELECT ('["ok\n", "' || chr(92) || 'uD800' || chr(92) || 'u0041"]')::JSON;
+
+
+onlyif duckdb
 statement error
 SELECT ('["ok\n", "' || chr(92) || 'uD800A"]')::JSON;
 ----
@@ -106,9 +141,16 @@ LINE 1: SELECT ('["ok\n", "' || chr(92) || 'uD800A"]')::JSON;
                                                       ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 16 of input: no low surrogate in string.  Input: "["ok\n", "\uD800A"]"\n\nLINE 1: SELECT ('["ok\n", "' || chr(92) || 'uD800A"]')::JSON;\n                                                      ^^^^^^
+skipif duckdb
+statement error
+SELECT ('["ok\n", "' || chr(92) || 'uD800A"]')::JSON;
+
+
 statement error Malformed JSON at byte 1 of input: invalid high surrogate in string
 SELECT '"\uDC00"'::JSON;
 
+onlyif duckdb
 statement error
 SELECT replace('["a~"b", "~b~f~r~t", "~u0041~uE000", "~x"]', '~', chr(92))::JSON;
 ----
@@ -118,9 +160,16 @@ LINE 1: ...('["a~"b", "~b~f~r~t", "~u0041~uE000", "~x"]', '~', chr(92))::JSON;
                                                                        ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 39 of input: invalid escaped character in string.  Input: "["a\"b", "\b\f\r\t", "\u0041\uE000", "\x"]"\n\nLINE 1: ...('["a~"b", "~b~f~r~t", "~u0041~uE000", "~x"]', '~', chr(92))::JSON;\n                                                                       ^^^^^^
+skipif duckdb
+statement error
+SELECT replace('["a~"b", "~b~f~r~t", "~u0041~uE000", "~x"]', '~', chr(92))::JSON;
+
+
 statement error Malformed JSON at byte 2 of input: invalid escaped sequence in string
 SELECT replace('["~uZZZZ"]', '~', chr(92))::JSON;
 
+onlyif duckdb
 statement error
 SELECT replace('["~uD800~uE000"]', '~', chr(92))::JSON;
 ----
@@ -130,6 +179,13 @@ LINE 1: SELECT replace('["~uD800~uE000"]', '~', chr(92))::JSON;
                                                         ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 8 of input: invalid low surrogate in string.  Input: "["\uD800\uE000"]"\n\nLINE 1: SELECT replace('["~uD800~uE000"]', '~', chr(92))::JSON;\n                                                        ^^^^^^
+skipif duckdb
+statement error
+SELECT replace('["~uD800~uE000"]', '~', chr(92))::JSON;
+
+
+onlyif duckdb
 statement error
 SELECT replace('["~uDBFF~uDFFF", "~q"]', '~', chr(92))::JSON;
 ----
@@ -139,6 +195,13 @@ LINE 1: SELECT replace('["~uDBFF~uDFFF", "~q"]', '~', chr(92))::JSON;
                                                               ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 19 of input: invalid escaped character in string.  Input: "["\uDBFF\uDFFF", "\q"]"\n\nLINE 1: SELECT replace('["~uDBFF~uDFFF", "~q"]', '~', chr(92))::JSON;\n                                                              ^^^^^^
+skipif duckdb
+statement error
+SELECT replace('["~uDBFF~uDFFF", "~q"]', '~', chr(92))::JSON;
+
+
+onlyif duckdb
 statement error
 SELECT ('["\\", "\/", "' || chr(92) || 'uD83D' || chr(92) || 'uDE00", "\z"]')::JSON;
 ----
@@ -148,9 +211,16 @@ LINE 1: ..., "\/", "' || chr(92) || 'uD83D' || chr(92) || 'uDE00", "\z"]')::JSON
                                                                           ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 31 of input: invalid escaped character in string.  Input: "["\\", "\/", "\uD83D\uDE00", "\z"]"\n\nLINE 1: ..., "\/", "' || chr(92) || 'uD83D' || chr(92) || 'uDE00", "\z"]')::JSON;\n                                                                          ^^^^^^
+skipif duckdb
+statement error
+SELECT ('["\\", "\/", "' || chr(92) || 'uD83D' || chr(92) || 'uDE00", "\z"]')::JSON;
+
+
 statement error Malformed JSON at byte 11 of input: unexpected control character in string
 SELECT ('{"key": "ab' || chr(10) || 'c"}')::JSON;
 
+onlyif duckdb
 statement error
 SELECT '{"a\q": 1}'::JSON;
 ----
@@ -160,12 +230,19 @@ LINE 1: SELECT '{"a\q": 1}'::JSON;
                            ^^^^^^
 
 
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 4 of input: invalid escaped character in string.  Input: "{"a\q": 1}"\n\nLINE 1: SELECT '{"a\q": 1}'::JSON;\n                           ^^^^^^
+skipif duckdb
+statement error
+SELECT '{"a\q": 1}'::JSON;
+
+
 statement error Malformed JSON at byte 2 of input: unexpected control character in string
 SELECT ('"a' || chr(1) || '"')::JSON;
 
 statement error Malformed JSON at byte 0 of input: unexpected character
 SELECT '+1'::JSON;
 
+onlyif duckdb
 statement error
 SELECT 'tru'::JSON;
 ----
@@ -173,6 +250,12 @@ Conversion Error: Malformed JSON at byte 3 of input: unexpected end of data.  In
 
 LINE 1: SELECT 'tru'::JSON;
                     ^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 3 of input: unexpected end of data.  Input: "tru"\n\nLINE 1: SELECT 'tru'::JSON;\n                    ^^^^^^
+skipif duckdb
+statement error
+SELECT 'tru'::JSON;
 
 
 statement error Malformed JSON at byte 5 of input: unexpected content after document
@@ -196,6 +279,7 @@ SELECT ('[1]' || chr(10) || '2')::JSON;
 statement error Malformed JSON at byte 4 of input: unexpected content after document
 SELECT ('[1]' || chr(13) || '2')::JSON;
 
+onlyif duckdb
 statement error
 SELECT '{"a":1]'::JSON;
 ----
@@ -203,6 +287,12 @@ Conversion Error: Malformed JSON at byte 6 of input: unexpected character.  Inpu
 
 LINE 1: SELECT '{"a":1]'::JSON;
                         ^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 6 of input: unexpected character.  Input: "{"a":1]"\n\nLINE 1: SELECT '{"a":1]'::JSON;\n                        ^^^^^^
+skipif duckdb
+statement error
+SELECT '{"a":1]'::JSON;
 
 
 statement error

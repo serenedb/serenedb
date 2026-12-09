@@ -100,13 +100,13 @@ SELECT from_hex('6141FF7A')::BLOB, octet_length(from_hex('6141FF7A')::BLOB)
 ----
 \\x6141ff7a	4
 
-statement error unterminated escape code at end of blob
+# DUCKDB_ERROR: unterminated escape code at end of blob
+statement error
 SELECT 'ab\x4'::BLOB
 
+# DUCKDB_ERROR: <slt:ignore>Invalid hex escape code encountered in string -> blob conversion of string "a\xZZ": \xZZ<slt:ignore>
 statement error
 SELECT 'a\xZZ'::BLOB
-----
-<slt:ignore>Invalid hex escape code encountered in string -> blob conversion of string "a\xZZ": \xZZ<slt:ignore>
 
 
 query

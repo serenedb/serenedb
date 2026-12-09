@@ -21,10 +21,9 @@ CREATE MACRO nohandle_list(opts) AS TABLE SELECT 'ext-1' AS reference, 'running'
 statement ok
 CALL register_external_resource_type('nohandle@disc', kind := 'catalog', create_function := 'noop_create', list_function := 'nohandle_list');
 
+# DUCKDB_ERROR: <REGEX>:.*list callback "nohandle_list" did not return a "handle" column.*
 statement error
 SELECT * FROM sdb_external_resources(discover := true);
-----
-<REGEX>:.*list callback "nohandle_list" did not return a "handle" column.*
 
 
 statement ok
@@ -37,10 +36,9 @@ CREATE MACRO badtype_list(opts) AS TABLE SELECT 42 AS handle;
 statement ok
 CALL register_external_resource_type('badtype@disc', kind := 'catalog', create_function := 'noop_create', list_function := 'badtype_list');
 
+# DUCKDB_ERROR: <REGEX>:.*must return a MAP in its 'handle' column.*
 statement error
 SELECT * FROM sdb_external_resources(discover := true);
-----
-<REGEX>:.*must return a MAP in its 'handle' column.*
 
 
 statement ok
@@ -51,10 +49,9 @@ CREATE OR REPLACE MACRO badtype_list(opts) AS TABLE SELECT MAP {'id': 'b'} AS ha
 statement ok
 CALL register_external_resource_type('broken@disc', kind := 'catalog', create_function := 'noop_create', list_function := 'no_such_list_fn');
 
+# DUCKDB_ERROR: <REGEX>:.*list callback "no_such_list_fn" failed.*
 statement error
 SELECT * FROM sdb_external_resources(discover := true);
-----
-<REGEX>:.*list callback "no_such_list_fn" failed.*
 
 
 # With every callback repaired/resolvable, discovery succeeds again (broken@disc still unresolved, so define

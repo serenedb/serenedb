@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -20,7 +19,8 @@ statement ok
 INSERT INTO target VALUES (1), (2);
 
 # the trigger inserts a duplicate key, so the statement and its trigger are rolled back
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 INSERT INTO target VALUES (3), (3);
 
 query

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3035
 show-column-names false
 
 # description: Test top-level pivot syntax
@@ -118,10 +117,17 @@ SELECT * FROM pivoted_sales ORDER BY empid DESC;
 2	39500	90700	12000	5300
 1	10400	8000	11000	18000
 
+onlyif duckdb
 statement error
 CREATE VIEW v1 AS PIVOT monthly_sales ON MONTH USING SUM(AMOUNT)
 ----
 <slt:ignore>PIVOT ... ON "MONTH" IN (val1, val2, ...)<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>PIVOT ... ON "MONTH" IN (val1, val2, ...)<slt:ignore>
+skipif duckdb
+statement error
+CREATE VIEW v1 AS PIVOT monthly_sales ON MONTH USING SUM(AMOUNT)
 
 
 statement ok

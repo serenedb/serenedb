@@ -1,8 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 
 control substitution on
 
+onlyif duckdb
 statement error
 COPY (
 	select 42 a
@@ -14,6 +14,18 @@ COPY (
 Invalid Configuration Error: The following option(s) are not recognized: key: "not_recognized"
 
 
+# DUCKDB_ERROR: Invalid Configuration Error: The following option(s) are not recognized: key: "not_recognized"
+skipif duckdb
+statement error
+COPY (
+	select 42 a
+) TO '${__TEST_DIR__}/test2.avro' (
+	NOT_RECOGNIZED,
+	ROOT_NAME 'test'
+);
+
+
+onlyif duckdb
 statement error
 COPY (
 	select 42 a
@@ -23,3 +35,14 @@ COPY (
 );
 ----
 Invalid Configuration Error: The following option(s) are not recognized: key: "not_recognized" with value: 'with_value'
+
+
+# DUCKDB_ERROR: Invalid Configuration Error: The following option(s) are not recognized: key: "not_recognized" with value: 'with_value'
+skipif duckdb
+statement error
+COPY (
+	select 42 a
+) TO '${__TEST_DIR__}/test3.avro' (
+	NOT_RECOGNIZED 'with_value',
+	ROOT_NAME 'test'
+);

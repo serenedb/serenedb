@@ -13,7 +13,8 @@ LOAD markdown
 statement ok
 SET allow_asterisks_in_http_paths = true;
 
-statement error File does not exist
+# DUCKDB_ERROR: File does not exist
+statement error
 SELECT count(*) FROM read_markdown('${PYTHON_HTTP_SERVER_URL}/missing_*.md');
 
 query

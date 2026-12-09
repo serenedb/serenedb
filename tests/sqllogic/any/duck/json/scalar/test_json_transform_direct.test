@@ -54,31 +54,59 @@ SELECT r.a, r.b FROM (SELECT from_json('{"b": 2}', '{"a": "INTEGER", "b": "INTEG
 ----
 NULL	2
 
+onlyif duckdb
 statement error
 SELECT from_json('{"a": 1, "b": tru}', '{"a": "INTEGER"}');
 ----
 Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "b": tru}"
 
 
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "b": tru}"
+skipif duckdb
+statement error
+SELECT from_json('{"a": 1, "b": tru}', '{"a": "INTEGER"}');
+
+
 statement error Malformed JSON at byte 17
 SELECT from_json('{"a": 1, "b": [1,}', '{"a": "INTEGER"}');
 
+onlyif duckdb
 statement error
 SELECT from_json('{"a": 1, "b": tru}', '{"a": "INTEGER", "b": "BOOLEAN"}');
 ----
 Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "b": tru}"
 
 
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "b": tru}"
+skipif duckdb
+statement error
+SELECT from_json('{"a": 1, "b": tru}', '{"a": "INTEGER", "b": "BOOLEAN"}');
+
+
+onlyif duckdb
 statement error
 SELECT from_json('{"a": 1, "a": tru}', '{"a": "INTEGER"}');
 ----
 Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "a": tru}"
 
 
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON at byte 14 of input: invalid literal.  Input: "{"a": 1, "a": tru}"
+skipif duckdb
+statement error
+SELECT from_json('{"a": 1, "a": tru}', '{"a": "INTEGER"}');
+
+
+onlyif duckdb
 statement error
 SELECT from_json('{"a": 1, "b": [1, nul]}', '{"a": "INTEGER", "b": ["INTEGER"]}');
 ----
 Invalid Input Error: Malformed JSON at byte 18 of input: invalid literal.  Input: "{"a": 1, "b": [1, nul]}"
+
+
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON at byte 18 of input: invalid literal.  Input: "{"a": 1, "b": [1, nul]}"
+skipif duckdb
+statement error
+SELECT from_json('{"a": 1, "b": [1, nul]}', '{"a": "INTEGER", "b": ["INTEGER"]}');
 
 
 query

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Schema dependencies
@@ -18,11 +17,19 @@ SELECT * FROM s1.integers
 ----
 
 # can't drop: dependency
+onlyif duckdb
 connection con1
 statement error
 DROP SCHEMA s1
 ----
 <slt:ignore>table "integers" depends on schema "s1".<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>table "integers" depends on schema "s1".<slt:ignore>
+skipif duckdb
+connection con1
+statement error
+DROP SCHEMA s1
 
 
 connection con1
@@ -67,11 +74,19 @@ statement ok
 DROP TABLE s1.integers
 
 # we can't drop the schema from con2 because the table still exists for con2!
+onlyif duckdb
 connection con2
 statement error
 DROP SCHEMA s1
 ----
 <slt:ignore>table "integers" depends on schema "s1".<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>table "integers" depends on schema "s1".<slt:ignore>
+skipif duckdb
+connection con2
+statement error
+DROP SCHEMA s1
 
 
 # now rollback the table drop

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: regex extract test
@@ -538,6 +537,7 @@ FROM (
 ----
 03-123-4567	{123,456}	{}	{03,123,4567}	{03,12,3,45,67}	{03,"",12,3,"",45,67,""}
 
+onlyif duckdb
 statement error
 SELECT str, 
   REGEXP_EXTRACT_ALL(str,'ab++') AS m1_long, 
@@ -546,6 +546,16 @@ FROM (
 ) AS t(str)
 ----
 <slt:ignore>id Input Error: bad repetition operator: ++<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>id Input Error: bad repetition operator: ++<slt:ignore>
+skipif duckdb
+statement error
+SELECT str, 
+  REGEXP_EXTRACT_ALL(str,'ab++') AS m1_long, 
+FROM (
+  VALUES ('acd'), ('abcd'), ('abbcd'), ('abbbcd')
+) AS t(str)
 
 
 query

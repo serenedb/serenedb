@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3021
 show-column-names false
 
 # description: Test generated columns with the FOREIGN KEY constraint
@@ -74,7 +73,14 @@ statement ok
 INSERT INTO a VALUES (5);
 
 # Violates primary key constraint
+onlyif duckdb
 statement error
 INSERT INTO a VALUES (5);
 ----
 <REGEX>:.*Duplicate key.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
+skipif duckdb
+statement error
+INSERT INTO a VALUES (5);

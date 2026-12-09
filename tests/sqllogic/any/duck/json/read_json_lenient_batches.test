@@ -18,6 +18,7 @@ SELECT count(*) FROM read_json('${__TEST_DIR__}/lenient_late.json', columns = {'
 ----
 1167
 
+onlyif duckdb
 statement error
 SELECT count(*) FROM read_json('${__TEST_DIR__}/lenient_late.json', columns = {'id': 'BIGINT', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'}, strict = true)
 ----
@@ -25,6 +26,12 @@ Binder Error: Invalid named parameter "strict" for function read_json
 
 LINE 1: ...', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'}, strict = true)
                                                                         ^^^^
+
+
+# DUCKDB_ERROR: Binder Error: Invalid named parameter "strict" for function read_json\n\nLINE 1: ...', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'}, strict = true)\n                                                                        ^^^^
+skipif duckdb
+statement error
+SELECT count(*) FROM read_json('${__TEST_DIR__}/lenient_late.json', columns = {'id': 'BIGINT', 'x': 'DOUBLE', 's': 'VARCHAR', 'l': 'BIGINT[]'}, strict = true)
 
 
 query

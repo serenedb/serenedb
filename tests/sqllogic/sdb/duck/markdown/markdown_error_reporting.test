@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 control comparemode duckdb
 
@@ -10,10 +9,9 @@ onlyif duckdb
 statement ok
 LOAD markdown
 
+# DUCKDB_ERROR: <slt:ignore>Error reading Markdown file data/markdown/md/invalid_utf8.md<slt:ignore>
 statement error
 SELECT content FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/md/invalid_utf8.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md']);
-----
-<slt:ignore>Error reading Markdown file data/markdown/md/invalid_utf8.md<slt:ignore>
 
 
 query

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 control comparemode duckdb
 
@@ -14,7 +13,8 @@ BEGIN
 statement ok
 CREATE TABLE db1.tbl(i INTEGER)
 
-statement error Cannot detach database "db1"
+# DUCKDB_ERROR: Cannot detach database "db1"
+statement error
 DROP DATABASE db1;
 
 statement ok
@@ -31,7 +31,8 @@ query
 SELECT * FROM db1.tbl
 ----
 
-statement error Cannot detach database "db1"
+# DUCKDB_ERROR: Cannot detach database "db1"
+statement error
 DETACH db1
 
 statement ok

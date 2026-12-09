@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -52,18 +51,37 @@ SELECT * FROM test2
 8	test	tea
 
 # test using a column in FORCE_QUOTE that is not set as output, but that is a column of the table
+onlyif duckdb
 statement error "force_quote" expected to find col_c, but it was not found in the table
 COPY test (col_b, col_a) TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE (col_c, col_b));
 
+# DUCKDB_ERROR: "force_quote" expected to find col_c, but it was not found in the table
+skipif duckdb
+statement error
+COPY test (col_b, col_a) TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE (col_c, col_b));
+
 # test using a column in FORCE_QUOTE that is not a column of the table
+onlyif duckdb
 statement error "force_quote" expected to find col_d, but it was not found in the table
 COPY test TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE (col_c, col_d));
 
+# DUCKDB_ERROR: "force_quote" expected to find col_d, but it was not found in the table
+skipif duckdb
+statement error
+COPY test TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE (col_c, col_d));
+
 # FORCE_QUOTE is only supported in COPY ... TO ...
+onlyif duckdb
 statement error
 COPY test FROM '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE (col_c, col_d));
 ----
 <REGEX>:.*Option "(FORCE_QUOTE|force_quote)" is not supported for reading.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Option "(FORCE_QUOTE|force_quote)" is not supported for reading.*
+skipif duckdb
+statement error
+COPY test FROM '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE (col_c, col_d));
 
 
 # FORCE_QUOTE must not be empty and must have the correct parameter type
@@ -73,5 +91,11 @@ COPY test TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE);
 <slt:ignore>"force_quote" expects a column list or * as parameter<slt:ignore>
 
 
+onlyif duckdb
 statement error "force_quote" expected to find 42, but it was not found in the table
+COPY test TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE 42);
+
+# DUCKDB_ERROR: "force_quote" expected to find 42, but it was not found in the table
+skipif duckdb
+statement error
 COPY test TO '${__TEST_DIR__}/test_reorder.csv' (FORCE_QUOTE 42);

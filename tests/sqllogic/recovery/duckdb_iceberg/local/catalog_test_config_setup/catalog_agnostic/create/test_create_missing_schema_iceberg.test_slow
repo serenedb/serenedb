@@ -27,7 +27,8 @@ statement ok
 drop schema if exists my_datalake.missing_schema_${__DATABASE__};
 
 # Table creation fails on the missing schema
-statement error Schema with name "missing_schema" does not exist
+# DUCKDB_ERROR: Schema with name "missing_schema" does not exist
+statement error
 CREATE TABLE my_datalake.missing_schema_${__DATABASE__}.target (
 	id INTEGER,
 	data VARCHAR

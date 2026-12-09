@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
 
 show-column-names false
 control comparemode duckdb
@@ -69,7 +68,6 @@ COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.comment_table.missing IS '
 
 # Nested struct fields are not supported by COMMENT ON COLUMN yet. The parser
 # only supports relation qualification plus a single column identifier.
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error.*Too many qualifications found.*|.*Parser Error.*Invalid column reference.*)
 statement error
 COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.comment_table.payload.city IS 'nested city';
-----
-<REGEX>:(.*Parser Error.*Too many qualifications found.*|.*Parser Error.*Invalid column reference.*)

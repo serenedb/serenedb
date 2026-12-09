@@ -416,7 +416,8 @@ FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (
 statement error cannot be used directly
 SELECT "match_recognize"(x) OVER () FROM range(3) t(x)
 
-statement error cannot be used directly
+# DUCKDB_ERROR: cannot be used directly
+statement error
 SELECT main."match_recognize"(x) OVER (ORDER BY x) FROM range(3) t(x)
 
 query

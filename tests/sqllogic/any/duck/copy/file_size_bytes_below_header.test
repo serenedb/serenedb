@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -45,7 +44,14 @@ SELECT count(*) FROM read_arrow('${__TEST_DIR__}/below_header_arrow/*.arrow')
 ----
 10000
 
+onlyif duckdb
 statement error
 COPY (SELECT i AS a FROM range(10000) t(i)) TO '${__TEST_DIR__}/zero_row_groups_per_file' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 0)
 ----
 Binder Error: BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be a positive number
+
+
+# DUCKDB_ERROR: Binder Error: BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be a positive number
+skipif duckdb
+statement error
+COPY (SELECT i AS a FROM range(10000) t(i)) TO '${__TEST_DIR__}/zero_row_groups_per_file' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 0)

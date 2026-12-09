@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3047
 show-column-names false
 control comparemode duckdb
 
@@ -62,10 +61,9 @@ statement ok
 USE triggerdb;
 
 # the body dependency on `log` must still be tracked after reload
+# DUCKDB_ERROR: <REGEX>:.*trigger "tr" on table "t" depends on table "log".*
 statement error
 DROP TABLE log RESTRICT;
-----
-<REGEX>:.*trigger "tr" on table "t" depends on table "log".*
 
 
 # the trigger's own table is still not blocked (non-blocking dependency survives reload too)
@@ -87,10 +85,9 @@ DROP TRIGGER same ON a;
 statement ok
 DROP TABLE log_a RESTRICT;
 
+# DUCKDB_ERROR: <REGEX>:.*trigger "same" on table "b".*
 statement error
 DROP TABLE log_b RESTRICT;
-----
-<REGEX>:.*trigger "same" on table "b".*
 
 
 statement ok

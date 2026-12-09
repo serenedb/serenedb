@@ -41,11 +41,19 @@ SELECT i, j, k FROM tbl ORDER BY ALL;
 3	30	2
 
 # Cannot update to the same PK value as another column.
+onlyif duckdb
 statement error
 INSERT INTO tbl VALUES (3, 30, 2)
 ON CONFLICT (i) DO UPDATE SET i = i - 2;
 ----
 <REGEX>:.*violates primary key constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+skipif duckdb
+statement error
+INSERT INTO tbl VALUES (3, 30, 2)
+ON CONFLICT (i) DO UPDATE SET i = i - 2;
 
 
 # 'excluded' refers to the VALUES list, turning this into:

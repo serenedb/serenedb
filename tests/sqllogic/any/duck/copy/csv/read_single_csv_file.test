@@ -15,6 +15,7 @@ SELECT count(*) FROM read_single_csv_file('${TEST_RESOURCES}/duckdb/data/csv/tpc
 statement error
 SELECT * FROM read_single_csv_file('${TEST_RESOURCES}/duckdb/data/csv/glob/a1/*.csv')
 
+onlyif duckdb
 statement error
 SELECT * FROM read_single_csv_file(['${TEST_RESOURCES}/duckdb/data/csv/glob/a1/a1.csv'])
 ----
@@ -22,6 +23,12 @@ Binder Error: "read_single_csv_file" reads a single file - given as a VARCHAR pa
 
 LINE 1: SELECT * FROM read_single_csv_file(['<slt:ignore>
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+# DUCKDB_ERROR: Binder Error: "read_single_csv_file" reads a single file - given as a VARCHAR path or as a file struct, not as VARCHAR[]\n\nLINE 1: SELECT * FROM read_single_csv_file(['<slt:ignore>\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+skipif duckdb
+statement error
+SELECT * FROM read_single_csv_file(['${TEST_RESOURCES}/duckdb/data/csv/glob/a1/a1.csv'])
 
 
 # projection pushdown - the columns come out in the order they are requested

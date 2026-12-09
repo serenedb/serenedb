@@ -21,7 +21,8 @@ SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', columns = {'l': 'INTEGER
 {1,2}	t	2024-01-02
 {3}	f	2024-03-04
 
-statement error The postgres rendering needs PostgreSQL's input functions, which this database does not provide
+# DUCKDB_ERROR: The postgres rendering needs PostgreSQL's input functions, which this database does not provide
+statement error
 SELECT * FROM read_csv('${__TEST_DIR__}/rendering.csv', columns = {'l': 'INTEGER[]', 'b': 'BOOLEAN', 'd': 'DATE'}, rendering = 'postgres')
 
 statement error rendering must be 'duckdb' or 'postgres', got 'sql'

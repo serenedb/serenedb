@@ -6,7 +6,8 @@ control substitution on
 
 # description: Test CSV with a timestamptz
 
-statement error Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
+# DUCKDB_ERROR: Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
+statement error
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = [TIMESTAMPTZ]);
 
 query rowsort

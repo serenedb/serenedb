@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: tests for regexp_extract_all struct multi-match variant
@@ -330,10 +329,17 @@ SELECT regexp_extract_all('abc', '(a)', ['g1', NULL::VARCHAR]);
 statement error Duplicate group name 'dup' in regexp_extract_all
 SELECT regexp_extract_all('abc', '(a)', ['dup','dup']);
 
+onlyif duckdb
 statement error
 SELECT regexp_extract_all('abc', '(', ['g1']);
 ----
 <slt:ignore>inder Error: Pattern failed to parse: missing )<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>inder Error: Pattern failed to parse: missing )<slt:ignore>
+skipif duckdb
+statement error
+SELECT regexp_extract_all('abc', '(', ['g1']);
 
 
 statement error Not enough capturing groups

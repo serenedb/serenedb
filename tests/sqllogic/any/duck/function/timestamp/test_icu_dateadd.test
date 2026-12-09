@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test ICU date + interval functionality
@@ -174,10 +173,17 @@ select '2000-04-09 17:00:00-07'::timestamptz - interval 2400 hours
 ----
 1999-12-31 16:00:00-08
 
+onlyif duckdb
 statement error
 select 'epoch'::timestamptz - '9223372022400001001 microseconds'::interval
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+select 'epoch'::timestamptz - '9223372022400001001 microseconds'::interval
 
 
 # Before the epoch
@@ -240,75 +246,152 @@ SELECT ts + (INTERVAL (-1) day) FROM limits WHERE label = 'tsmin';
 statement error ICU date overflows timestamp range
 SELECT ts + (INTERVAL (-40) day) FROM limits WHERE label = 'tsmin';
 
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-1) hour) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) hour) FROM limits WHERE label = 'tsmin';
+
+
 statement error ICU date overflows timestamp range
 SELECT ts + (INTERVAL (-14) hour) FROM limits WHERE label = 'tsmin';
 
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-1) minute) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) minute) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-72) minute) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-72) minute) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-1) second) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) second) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-118) second) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-118) second) FROM limits WHERE label = 'tsmin';
+
+
 # a millisecond below the smallest instant, which used to succeed only because a millisecond
 # was below the precision that a double has at that end of the range
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-1) millisecond) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) millisecond) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-150) millisecond) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-150) millisecond) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-1) microsecond) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) microsecond) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL (-485) microsecond) FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-485) microsecond) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
 statement error
 SELECT ts + INTERVAL (-150) millisecond FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + INTERVAL (-150) millisecond FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
 statement error
 SELECT ts + INTERVAL (-485) microsecond FROM limits WHERE label = 'tsmin';
 ----
 Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + INTERVAL (-485) microsecond FROM limits WHERE label = 'tsmin';
 
 
 # Backward from the maximum. These used to be off by a millisecond, because a double loses
@@ -396,10 +479,17 @@ SELECT ts + (INTERVAL 910 millisecond) FROM limits WHERE label = 'tsmax';
 statement error ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 microsecond) FROM limits WHERE label = 'tsmax';
 
+onlyif duckdb
 statement error
 SELECT ts + (INTERVAL 612 microsecond) FROM limits WHERE label = 'tsmax';
 ----
 Conversion Error: ICU date overflows timestamp range
+
+
+# DUCKDB_ERROR: Conversion Error: ICU date overflows timestamp range
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL 612 microsecond) FROM limits WHERE label = 'tsmax';
 
 
 statement error Interval micros value out of range

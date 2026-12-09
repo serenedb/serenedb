@@ -14,10 +14,9 @@ statement ok
 CREATE TRIGGER tr AFTER INSERT ON t FOR EACH STATEMENT INSERT INTO log VALUES (1);
 
 # DROP TABLE log RESTRICT must fail because the trigger body depends on it
+# DUCKDB_ERROR: <REGEX>:.*trigger "tr" on table "t" depends on table "log".*
 statement error
 DROP TABLE log RESTRICT;
-----
-<REGEX>:.*trigger "tr" on table "t" depends on table "log".*
 
 
 # CASCADE succeeds and removes the dependent trigger
@@ -48,10 +47,9 @@ CREATE TABLE log1b(i INT);
 statement ok
 CREATE TRIGGER tr1b AFTER INSERT ON t1b FOR EACH STATEMENT INSERT INTO log1b VALUES (1);
 
+# DUCKDB_ERROR: <REGEX>:.*trigger "tr1b" on table "t1b" depends on table "log1b".*
 statement error
 DROP TABLE log1b;
-----
-<REGEX>:.*trigger "tr1b" on table "t1b" depends on table "log1b".*
 
 
 statement ok
@@ -135,10 +133,9 @@ statement ok
 DROP TABLE log_a RESTRICT;
 
 # b's trigger still exists, so its dependency must still block
+# DUCKDB_ERROR: <REGEX>:.*trigger "same" on table "b".*
 statement error
 DROP TABLE log_b RESTRICT;
-----
-<REGEX>:.*trigger "same" on table "b".*
 
 
 statement ok

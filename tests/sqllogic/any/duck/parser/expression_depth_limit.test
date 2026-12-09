@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 show-column-names false
 
 # description: Test that an expression nested deeper than the stack fails cleanly
@@ -6,6 +5,7 @@ show-column-names false
 statement ok
 SELECT (1+(1+(1+(1+(1+(1+(1+1)))))));
 
+onlyif duckdb
 statement error
 FROM query('SELECT ' || repeat('(1+', 300000) || '1' || repeat(')', 300000))
 ----
@@ -13,6 +13,12 @@ Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expressi
 
 LINE 1: FROM query('SELECT ' || repeat('(1+', 300000) || '1' || repeat...
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+# DUCKDB_ERROR: Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.\n\nLINE 1: FROM query('SELECT ' || repeat('(1+', 300000) || '1' || repeat...\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+skipif duckdb
+statement error
+FROM query('SELECT ' || repeat('(1+', 300000) || '1' || repeat(')', 300000))
 
 
 statement ok

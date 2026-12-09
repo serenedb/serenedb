@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: Simple table creation transaction tests
@@ -24,11 +23,19 @@ SELECT * FROM integers
 ----
 
 # connection two should not be able to
+onlyif duckdb
 connection con2
 statement error
 SELECT * FROM integers
 ----
 <REGEX>:.*Table.*not exist.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Table.*not exist.*
+skipif duckdb
+connection con2
+statement error
+SELECT * FROM integers
 
 
 # if we rollback, nobody should be able to query the table
@@ -36,6 +43,7 @@ connection con1
 statement ok
 ROLLBACK
 
+onlyif duckdb
 connection con1
 statement error
 SELECT * FROM integers
@@ -43,11 +51,26 @@ SELECT * FROM integers
 <REGEX>:.*Table.*not exist.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*Table.*not exist.*
+skipif duckdb
+connection con1
+statement error
+SELECT * FROM integers
+
+
+onlyif duckdb
 connection con2
 statement error
 SELECT * FROM integers
 ----
 <REGEX>:.*Table.*not exist.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Table.*not exist.*
+skipif duckdb
+connection con2
+statement error
+SELECT * FROM integers
 
 
 # now if we commit the table
@@ -65,11 +88,19 @@ COMMIT
 
 # con two STILL should not see it because it was started before the
 # transaction committed
+onlyif duckdb
 connection con2
 statement error
 SELECT * FROM integers
 ----
 <REGEX>:.*Table.*not exist.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Table.*not exist.*
+skipif duckdb
+connection con2
+statement error
+SELECT * FROM integers
 
 
 # but if we rollback and start a new transaction it should see it
@@ -98,8 +129,16 @@ statement ok
 CREATE TABLE integers2(i INTEGER)
 
 # create a table on connection two with the same name
+onlyif duckdb
 connection con1
 statement error
 CREATE TABLE integers2(i INTEGER)
 ----
 <REGEX>:.*Table.*already exists.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Table.*already exists.*
+skipif duckdb
+connection con1
+statement error
+CREATE TABLE integers2(i INTEGER)

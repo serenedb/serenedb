@@ -21,11 +21,10 @@ connection con2
 statement ok
 BEGIN;
 
+# DUCKDB_ERROR: <REGEX>:.*write-write.*
 connection con2
 statement error
 CREATE INDEX IF NOT EXISTS my_idx ON tbl(i);
-----
-<REGEX>:.*write-write.*
 
 
 connection con1

@@ -64,10 +64,17 @@ CREATE TABLE t_leak (c1 INT);
 statement ok
 INSERT INTO t_leak VALUES (2), (1), (1), (540000);
 
+onlyif duckdb
 statement error
 CREATE UNIQUE INDEX i_leak ON t_leak (c1);
 ----
 <slt:ignore>Data contains duplicates on indexed column(s)<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Data contains duplicates on indexed column(s)<slt:ignore>
+skipif duckdb
+statement error
+CREATE UNIQUE INDEX i_leak ON t_leak (c1);
 
 
 # issue 5984, number 22

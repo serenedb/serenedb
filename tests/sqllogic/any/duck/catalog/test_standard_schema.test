@@ -1,13 +1,19 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Schema creation/deletion
 
 # cannot drop MAIN schema
+onlyif duckdb
 statement error
 DROP SCHEMA main CASCADE;
 ----
 <REGEX>:.*Cannot drop entry.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Cannot drop entry.*
+skipif duckdb
+statement error
+DROP SCHEMA main CASCADE;
 
 
 # create and drop an empty schema
@@ -64,10 +70,17 @@ SELECT * FROM test.hello
 4
 
 # drop schema with dependencies should fail
+onlyif duckdb
 statement error
 DROP SCHEMA test;
 ----
 <REGEX>:.*Cannot drop entry.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Cannot drop entry.*
+skipif duckdb
+statement error
+DROP SCHEMA test;
 
 
 # unless we use cascade to drop

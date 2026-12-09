@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -11,10 +10,17 @@ copy (select 42 as a) to '${__TEST_DIR__}/conversion_error1.parquet';
 statement ok
 copy (select blob 'hello world' as a) to '${__TEST_DIR__}/conversion_error2.parquet';
 
+onlyif duckdb
 statement error
 SELECT * FROM read_parquet(['${__TEST_DIR__}/conversion_error1.parquet', '${__TEST_DIR__}/conversion_error2.parquet'])
 ----
 <slt:ignore>failed to cast column "a" from type BLOB to INTEGER: : Unimplemented type for cast (BLOB -> INTEGER)<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>failed to cast column "a" from type BLOB to INTEGER: : Unimplemented type for cast (BLOB -> INTEGER)<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_parquet(['${__TEST_DIR__}/conversion_error1.parquet', '${__TEST_DIR__}/conversion_error2.parquet'])
 
 
 statement ok

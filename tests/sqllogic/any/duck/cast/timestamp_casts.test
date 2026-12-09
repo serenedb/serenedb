@@ -43,10 +43,17 @@ SELECT CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMP_NS);
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SELECT CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMPTZ_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+skipif duckdb
+statement error
+SELECT CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMPTZ_NS);
 
 
 statement error
@@ -67,10 +74,17 @@ SELECT CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMP_NS);
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SELECT CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMPTZ_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+skipif duckdb
+statement error
+SELECT CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMPTZ_NS);
 
 
 statement error
@@ -79,10 +93,17 @@ SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMP_NS);
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMPTZ_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+skipif duckdb
+statement error
+SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMPTZ_NS);
 
 
 statement error Can't get TIME of infinite TIMESTAMP

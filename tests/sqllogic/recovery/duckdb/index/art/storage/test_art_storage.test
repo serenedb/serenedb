@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -121,7 +120,6 @@ CREATE UNIQUE INDEX idx_m on tbl_m (m(tbl_m.x));
 statement ok
 insert into tbl_m VALUES (10, 'hello');
 
+# DUCKDB_ERROR: <slt:ignore>Duplicate key "(x + 7): 17" violates unique constraint.<slt:ignore>
 statement error
 insert into tbl_m VALUES (10, 'world');
-----
-<slt:ignore>Duplicate key "(x + 7): 17" violates unique constraint.<slt:ignore>

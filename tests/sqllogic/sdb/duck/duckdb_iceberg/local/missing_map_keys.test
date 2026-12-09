@@ -7,22 +7,19 @@ control substitution on
 
 # Unmappable key in a map.
 
+# DUCKDB_ERROR: <slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/map', version='1')
-----
-<slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/map', version='1')
-----
-<slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/map', version='1') WHERE payload IS NOT NULL
-----
-<slt:ignore>Field "key" (field id 3) is missing from the file schema and has no default expression<slt:ignore>
 
 
 query

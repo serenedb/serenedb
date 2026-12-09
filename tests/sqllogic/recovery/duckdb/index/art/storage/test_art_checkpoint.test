@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -25,10 +24,9 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # Trigger a constraint violation.
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
 statement error
 INSERT INTO integers VALUES (1);
-----
-<REGEX>:.*violates primary key constraint.*
 
 
 # Ensure partial blocks for serializing small ARTs.

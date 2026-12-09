@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
 # description: Test unique ART creation
@@ -24,7 +23,14 @@ INSERT INTO merge_violation SELECT range + 10000 FROM range(2048);
 statement ok
 INSERT INTO merge_violation VALUES (2047);
 
+onlyif duckdb
 statement error
 CREATE UNIQUE INDEX idx ON merge_violation(id);
 ----
 <REGEX>:.*contains duplicates on indexed column.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*contains duplicates on indexed column.*
+skipif duckdb
+statement error
+CREATE UNIQUE INDEX idx ON merge_violation(id);

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3011
 show-column-names false
 
 # description: Test tables in different schemas with the same name
@@ -145,16 +144,30 @@ SELECT * FROM tbl, s1.tbl, s2.tbl, s3.tbl
 ----
 1	10	100	1000
 
+onlyif duckdb
 statement error
 SELECT tbl.col FROM s1.tbl, s2.tbl
 ----
 <slt:ignore>s1.tbl or s2.TBL<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>s1.tbl or s2.TBL<slt:ignore>
+skipif duckdb
+statement error
+SELECT tbl.col FROM s1.tbl, s2.tbl
+
+
+onlyif duckdb
 statement error
 SELECT tbl.col FROM s1.tbl, s2.tbl, s3.tbl
 ----
 <slt:ignore>s1.tbl, s2.TBL or s3.Tbl<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>s1.tbl, s2.TBL or s3.Tbl<slt:ignore>
+skipif duckdb
+statement error
+SELECT tbl.col FROM s1.tbl, s2.tbl, s3.tbl
 
 
 # struct pack

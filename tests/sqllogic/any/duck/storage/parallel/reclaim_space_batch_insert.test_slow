@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 
 control substitution on
@@ -17,10 +16,17 @@ CREATE TABLE integers2 (i INTEGER PRIMARY KEY);
 statement ok
 INSERT INTO integers2 VALUES (9999999);
 
+onlyif duckdb
 statement error
 INSERT INTO integers2 SELECT * FROM integers;
 ----
 <REGEX>:.*violates primary key constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+skipif duckdb
+statement error
+INSERT INTO integers2 SELECT * FROM integers;
 
 
 statement ok
@@ -28,10 +34,17 @@ CREATE TABLE block_count (count INT);
 
 loop i 0 20
 
+onlyif duckdb
 statement error
 INSERT INTO integers2 SELECT * FROM integers;
 ----
 <REGEX>:.*violates primary key constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+skipif duckdb
+statement error
+INSERT INTO integers2 SELECT * FROM integers;
 
 
 statement ok
@@ -40,10 +53,17 @@ BEGIN;
 statement ok
 INSERT INTO integers2 VALUES (9999998);
 
+onlyif duckdb
 statement error
 INSERT INTO integers2 SELECT * FROM integers WHERE i <= 9999998;
 ----
 <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+skipif duckdb
+statement error
+INSERT INTO integers2 SELECT * FROM integers WHERE i <= 9999998;
 
 
 statement ok

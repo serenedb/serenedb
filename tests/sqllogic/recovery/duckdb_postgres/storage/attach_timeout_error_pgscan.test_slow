@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
 
 show-column-names false
 control comparemode duckdb
@@ -19,7 +18,8 @@ DETACH pg_admin_${__DATABASE__};
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__} sslmode=allow options=''-c statement_timeout=1000''' AS s (TYPE POSTGRES, READ_ONLY);
 
-statement error canceling statement due to statement timeout
+# DUCKDB_ERROR: canceling statement due to statement timeout
+statement error
 SELECT * FROM postgres_query('s', 'select count(*) from tpch.lineitem, tpch.lineitem t2, tpch.lineitem t3');
 
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 # description: Issue 1248: Segmentation fault on subselects with "recursive"

@@ -16,10 +16,17 @@ select from_json_strict('42', '"UBIGINT"')
 ----
 42
 
+onlyif duckdb
 statement error
 select from_json_strict('42', '"DATE"')
 ----
 Invalid Input Error: Unable to cast '42' to DATE
+
+
+# DUCKDB_ERROR: Invalid Input Error: Unable to cast '42' to DATE
+skipif duckdb
+statement error
+select from_json_strict('42', '"DATE"')
 
 
 # singletons
@@ -98,6 +105,7 @@ select json_transform('{"a": 42}', '{"a":"NULL"}')
 ----
 ()
 
+onlyif duckdb
 statement error
 select json_transform('{"a": 42}', '{"a":"ARRAY"}')
 ----
@@ -108,6 +116,12 @@ Possible examples as suggestions:
 * REAL
 * BINARY,
 * INTERVAL
+
+
+# DUCKDB_ERROR: Invalid Input Error: Value "ARRAY" can not be converted to a DuckDB Type.\nPossible examples as suggestions: \n* VARCHAR\n* VARBINARY\n* REAL\n* BINARY,\n* INTERVAL
+skipif duckdb
+statement error
+select json_transform('{"a": 42}', '{"a":"ARRAY"}')
 
 
 # arrays
@@ -293,10 +307,17 @@ select json_transform('-42', '"UINTEGER"')
 ----
 NULL
 
+onlyif duckdb
 statement error
 select json_transform_strict('-42', '"UINTEGER"')
 ----
 Invalid Input Error: Failed to cast value to numerical: -42
+
+
+# DUCKDB_ERROR: Invalid Input Error: Failed to cast value to numerical: -42
+skipif duckdb
+statement error
+select json_transform_strict('-42', '"UINTEGER"')
 
 
 # varchar

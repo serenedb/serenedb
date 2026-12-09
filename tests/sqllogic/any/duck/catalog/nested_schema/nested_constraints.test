@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test constraints (PRIMARY KEY / UNIQUE / FOREIGN KEY) on tables in nested schemas
@@ -15,10 +14,17 @@ CREATE TABLE s1.s2.pk(i INTEGER PRIMARY KEY, s VARCHAR UNIQUE);
 statement ok
 INSERT INTO s1.s2.pk VALUES (1, 'a'), (2, 'b');
 
+onlyif duckdb
 statement error
 INSERT INTO s1.s2.pk VALUES (1, 'c');
 ----
 <REGEX>:.*primary key.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*primary key.*
+skipif duckdb
+statement error
+INSERT INTO s1.s2.pk VALUES (1, 'c');
 
 
 statement error

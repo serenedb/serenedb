@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 
 control substitution on
@@ -12,20 +11,34 @@ statement ok
 CREATE TABLE target (id BIGINT, name VARCHAR, pair BIGINT[]);
 
 # an option only COPY ... TO uses is refused on read, as Parquet's are
+onlyif duckdb
 statement error
 COPY target FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro, ROOT_NAME 'r');
 ----
 Not implemented Error: COPY FROM is not supported for FORMAT "avro"
 
 
+# DUCKDB_ERROR: Not implemented Error: COPY FROM is not supported for FORMAT "avro"
+skipif duckdb
+statement error
+COPY target FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro, ROOT_NAME 'r');
+
+
 # columns are matched by position, as for every format COPY ... FROM reads
 statement ok
 CREATE TABLE narrow (name VARCHAR, id BIGINT);
 
+onlyif duckdb
 statement error
 COPY narrow FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro);
 ----
 Not implemented Error: COPY FROM is not supported for FORMAT "avro"
+
+
+# DUCKDB_ERROR: Not implemented Error: COPY FROM is not supported for FORMAT "avro"
+skipif duckdb
+statement error
+COPY narrow FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro);
 
 
 statement ok

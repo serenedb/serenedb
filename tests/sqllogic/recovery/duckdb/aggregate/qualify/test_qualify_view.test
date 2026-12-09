@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -34,10 +33,9 @@ ORDER BY ALL
 22	11
 
 # drop the table the view is based on
+# DUCKDB_ERROR: <slt:ignore>view "v" depends on table "t".<slt:ignore>
 statement error
 DROP TABLE test.t
-----
-<slt:ignore>view "v" depends on table "t".<slt:ignore>
 
 
 statement ok

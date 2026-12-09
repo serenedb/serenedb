@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
 
 show-column-names false
 control comparemode duckdb
@@ -98,6 +97,7 @@ statement ok
 drop table IF EXISTS my_datalake.new_schema_1_${__DATABASE__}.supported_types;
 
 # you can create tables with types that can be promoted to iceberg types
+# DUCKDB_ERROR: <REGEX>:.*Invalid Input.*Column type UINTEGER is not a valid Iceberg Type.*
 statement error
 create table my_datalake.new_schema_1_${__DATABASE__}.not_supported_types (
 unsigned_int UINTEGER,
@@ -106,8 +106,6 @@ smallint_type smallint,
 utinyint_type utinyint,
 usmallint_type usmallint
 );
-----
-<REGEX>:.*Invalid Input.*Column type UINTEGER is not a valid Iceberg Type.*
 
 
 statement error

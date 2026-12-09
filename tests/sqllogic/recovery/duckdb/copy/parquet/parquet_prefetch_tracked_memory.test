@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -27,7 +26,8 @@ select count(*), sum(i) from '${__TEST_DIR__}/prefetch_tracked_big.parquet';
 statement ok
 set cache_local_files=true;
 
-statement error Out of Memory
+# DUCKDB_ERROR: Out of Memory
+statement error
 select count(*), sum(i) from '${__TEST_DIR__}/prefetch_tracked_big.parquet';
 
 # start from a clean buffer pool so nothing the failed query still holds is counted against the sync reads

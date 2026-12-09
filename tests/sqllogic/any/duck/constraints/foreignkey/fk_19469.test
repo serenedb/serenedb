@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 
 # description: Issue #19469 and #19990: Error in constraint violation message when checking foreign key constraints.
@@ -25,7 +24,17 @@ INSERT INTO B (b1, b2) VALUES
 (2, 3),
 (6, 7);
 
+onlyif duckdb
 statement error Violates foreign key constraint because key "b1: 4, b2: 5" does not exist in the referenced table
+INSERT INTO A (a1, a2, a3, a4, a5, a6) VALUES
+('x', 'y', 'z', 'u', 1, 2),
+('y', 'z', 'x', 'v', 1, 2),
+('x', 'x', 'y', 'y', 2, 3),
+('z', 'z', 'v', 'x', 4, 5);
+
+# DUCKDB_ERROR: Violates foreign key constraint because key "b1: 4, b2: 5" does not exist in the referenced table
+skipif duckdb
+statement error
 INSERT INTO A (a1, a2, a3, a4, a5, a6) VALUES
 ('x', 'y', 'z', 'u', 1, 2),
 ('y', 'z', 'x', 'v', 1, 2),
@@ -65,11 +74,25 @@ INSERT INTO D VALUES
 (1, 0, 'a', 'c', 20),
 (2, 2, 'd', 'e', 30);
 
+onlyif duckdb
 statement error Violates foreign key constraint because key "c1: 9, c2: 9" does not exist in the referenced table
 INSERT INTO D VALUES
 (9, 9, 'a', 'b', 40);
 
+# DUCKDB_ERROR: Violates foreign key constraint because key "c1: 9, c2: 9" does not exist in the referenced table
+skipif duckdb
+statement error
+INSERT INTO D VALUES
+(9, 9, 'a', 'b', 40);
+
+onlyif duckdb
 statement error Violates foreign key constraint because key "c3: x, c4: y" does not exist in the referenced table
+INSERT INTO D VALUES
+(0, 1, 'x', 'y', 50);
+
+# DUCKDB_ERROR: Violates foreign key constraint because key "c3: x, c4: y" does not exist in the referenced table
+skipif duckdb
+statement error
 INSERT INTO D VALUES
 (0, 1, 'x', 'y', 50);
 
@@ -93,7 +116,15 @@ CREATE TABLE fk_19990_temp_data AS
     SELECT *
     FROM (VALUES (1, 1), (2, 3)) AS t(data_id, reference_id);
 
+onlyif duckdb
 statement error Violates foreign key constraint because key "reference_id: 3" does not exist in the referenced table
+INSERT INTO fk_19990_data BY NAME
+    SELECT *
+    FROM fk_19990_temp_data;
+
+# DUCKDB_ERROR: Violates foreign key constraint because key "reference_id: 3" does not exist in the referenced table
+skipif duckdb
+statement error
 INSERT INTO fk_19990_data BY NAME
     SELECT *
     FROM fk_19990_temp_data;
@@ -110,7 +141,13 @@ BEGIN;
 statement ok
 INSERT INTO fk_local_p VALUES (10), (20);
 
+onlyif duckdb
 statement error Violates foreign key constraint because key "id: 30" does not exist in the referenced table
+INSERT INTO fk_local_c VALUES (10), (30), (20);
+
+# DUCKDB_ERROR: Violates foreign key constraint because key "id: 30" does not exist in the referenced table
+skipif duckdb
+statement error
 INSERT INTO fk_local_c VALUES (10), (30), (20);
 
 statement ok

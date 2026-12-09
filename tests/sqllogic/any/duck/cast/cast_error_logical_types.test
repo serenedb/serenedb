@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3012
 show-column-names false
 
 # description: Cast error messages should report the logical type, not the physical storage type
@@ -12,25 +11,46 @@ SELECT 'abc'::BIGNUM;
 statement ok
 CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
 
+onlyif duckdb
 statement error
 SELECT 'nope'::mood;
 ----
 <slt:ignore>Could not convert string 'nope' to ENUM('sad', 'ok', 'happy')<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>Could not convert string 'nope' to ENUM('sad', 'ok', 'happy')<slt:ignore>
+skipif duckdb
+statement error
+SELECT 'nope'::mood;
+
+
 statement ok
 CREATE TYPE empty_enum AS ENUM ();
 
+onlyif duckdb
 statement error
 SELECT ''::empty_enum;
 ----
 <slt:ignore>Could not convert string '' to ENUM()<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>Could not convert string '' to ENUM()<slt:ignore>
+skipif duckdb
+statement error
+SELECT ''::empty_enum;
+
+
 statement ok
 CREATE TYPE ab AS ENUM ('a', 'b');
 
+onlyif duckdb
 statement error
 SELECT 'sad'::mood::ab;
 ----
 <slt:ignore>Type ENUM('sad', 'ok', 'happy') with value sad can't be cast to the destination type ENUM('a', 'b')<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Type ENUM('sad', 'ok', 'happy') with value sad can't be cast to the destination type ENUM('a', 'b')<slt:ignore>
+skipif duckdb
+statement error
+SELECT 'sad'::mood::ab;

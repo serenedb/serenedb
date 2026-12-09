@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 
 show-column-names false
 
@@ -16,16 +15,30 @@ FROM 'hf://file.parquet'
 <slt:ignore>Failed to parse 'hf://file.parquet'. Please format url like: 'hf://datasets/my-username/my-dataset/path/to/file.parquet'<slt:ignore>
 
 
+onlyif duckdb
 statement error
 FROM 'hf://yepthisdoesntwork/file.parquet'
 ----
 <slt:ignore>Failed to parse: 'hf://yepthisdoesntwork/file.parquet'. Currently DuckDB only supports querying datasets, spaces, or buckets, so the url should start with 'hf://datasets', 'hf://spaces', or 'hf://buckets'<slt:ignore>
 
 
+# DUCKDB_ERROR: <slt:ignore>Failed to parse: 'hf://yepthisdoesntwork/file.parquet'. Currently DuckDB only supports querying datasets, spaces, or buckets, so the url should start with 'hf://datasets', 'hf://spaces', or 'hf://buckets'<slt:ignore>
+skipif duckdb
+statement error
+FROM 'hf://yepthisdoesntwork/file.parquet'
+
+
+onlyif duckdb
 statement error
 FROM 'hf://stil/not/file.parquet'
 ----
 <slt:ignore>Failed to parse: 'hf://stil/not/file.parquet'. Currently DuckDB only supports querying datasets, spaces, or buckets, so the url should start with 'hf://datasets', 'hf://spaces', or 'hf://buckets'<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Failed to parse: 'hf://stil/not/file.parquet'. Currently DuckDB only supports querying datasets, spaces, or buckets, so the url should start with 'hf://datasets', 'hf://spaces', or 'hf://buckets'<slt:ignore>
+skipif duckdb
+statement error
+FROM 'hf://stil/not/file.parquet'
 
 
 statement error

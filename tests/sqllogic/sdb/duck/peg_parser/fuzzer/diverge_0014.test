@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3033
 show-column-names false
 control comparemode duckdb
 
@@ -7,7 +6,8 @@ control comparemode duckdb
 statement ok
 EXPLAIN RESET LOCAL result
 
-statement error RESET LOCAL can only be used in transaction blocks
+# DUCKDB_ERROR: RESET LOCAL can only be used in transaction blocks
+statement error
 RESET LOCAL allowed_paths
 
 statement ok

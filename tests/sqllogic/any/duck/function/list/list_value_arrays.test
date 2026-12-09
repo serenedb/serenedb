@@ -156,6 +156,7 @@ SELECT list_value(a, b, c) FROM nested_array_table;
 # errors
 # ----------------------------------------------------------------------------------------
 
+onlyif duckdb
 statement error
 SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);
 ----
@@ -163,6 +164,12 @@ Conversion Error: Cannot cast array of size 2 to array of size 3
 
 LINE 1: SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);
                                 ^^^^^^^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Cannot cast array of size 2 to array of size 3\n\nLINE 1: SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);\n                                ^^^^^^^^^^^^
+skipif duckdb
+statement error
+SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);
 
 
 statement ok

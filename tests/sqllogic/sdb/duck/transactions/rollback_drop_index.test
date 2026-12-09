@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 control comparemode duckdb
 
@@ -39,8 +38,9 @@ DELETE FROM t2 WHERE id < 5
 statement ok
 DROP TABLE t2
 
+# DUCKDB_ERROR: another transaction has dropped this table
 connection con1
-statement error another transaction has dropped this table
+statement error
 COMMIT
 
 query

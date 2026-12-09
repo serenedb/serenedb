@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: A reverted DROP TABLE must leave the PK index intact so that concurrent index scans keep returning correct rows.
@@ -43,8 +42,15 @@ connection con2
 statement ok
 CREATE TABLE t2 (id INTEGER PRIMARY KEY, val INTEGER)
 
+onlyif duckdb
 connection con1
 statement error another transaction has dropped this table
+COMMIT
+
+# DUCKDB_ERROR: another transaction has dropped this table
+skipif duckdb
+connection con1
+statement error
 COMMIT
 
 query
@@ -57,7 +63,13 @@ SELECT id, val FROM t1 WHERE id = 42
 ----
 42	420
 
+onlyif duckdb
 statement error Duplicate key
+INSERT INTO t1 VALUES (42, 999)
+
+# DUCKDB_ERROR: Duplicate key
+skipif duckdb
+statement error
 INSERT INTO t1 VALUES (42, 999)
 
 query

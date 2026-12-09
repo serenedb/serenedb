@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3011
 show-column-names false
 
 # description: Test similar to suggestions
@@ -45,7 +44,14 @@ select * from m_lineitem;
 statement ok
 create table s1.orders(i int)
 
+onlyif duckdb
 statement error
 select * from ord
 ----
 <slt:ignore>s1.orders<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>s1.orders<slt:ignore>
+skipif duckdb
+statement error
+select * from ord

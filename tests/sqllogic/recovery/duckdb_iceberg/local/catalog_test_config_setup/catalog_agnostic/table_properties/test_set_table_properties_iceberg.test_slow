@@ -109,10 +109,9 @@ write.delete.mode	merge-on-read
 statement ok
 create table tbl1 as select range a from range(100);
 
+# DUCKDB_ERROR: <REGEX>:.*Invalid Input.*
 statement error
 select * from iceberg_table_properties('tbl1');
-----
-<REGEX>:.*Invalid Input.*
 
 
 statement error

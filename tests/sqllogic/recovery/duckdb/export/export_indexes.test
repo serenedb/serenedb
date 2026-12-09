@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3074
 show-column-names false
 control comparemode duckdb
 
@@ -47,7 +46,6 @@ SELECT elaborate_macro(28, y := 5)
 statement ok
 insert into tbl VALUES (10, 'hello');
 
+# DUCKDB_ERROR: <slt:ignore>Duplicate key "(x + 7): 17" violates unique constraint.<slt:ignore>
 statement error
 insert into tbl VALUES (10, 'world');
-----
-<slt:ignore>Duplicate key "(x + 7): 17" violates unique constraint.<slt:ignore>

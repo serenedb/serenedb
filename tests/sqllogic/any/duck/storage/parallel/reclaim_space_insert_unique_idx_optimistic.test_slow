@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 
 # description: Test space reclamation of optimistic writing with a UNIQUE constraint violation.
@@ -34,10 +33,17 @@ INSERT INTO integers2 VALUES (999_998);
 
 # Invalidate the transaction.
 
+onlyif duckdb
 statement error
 INSERT INTO integers2 SELECT * FROM integers WHERE i <= 999_998;
 ----
 <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
+skipif duckdb
+statement error
+INSERT INTO integers2 SELECT * FROM integers WHERE i <= 999_998;
 
 
 statement ok

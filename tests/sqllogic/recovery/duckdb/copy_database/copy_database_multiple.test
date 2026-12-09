@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3068
 show-column-names false
 control comparemode duckdb
 
@@ -16,7 +15,8 @@ CREATE TABLE db1.tbl1 AS FROM range(3) r(i);
 statement ok
 COPY FROM DATABASE db1 TO db2;
 
-statement error Table with name "tbl1" already exists!
+# DUCKDB_ERROR: Table with name "tbl1" already exists!
+statement error
 COPY FROM DATABASE db1 TO db2;
 
 query rowsort

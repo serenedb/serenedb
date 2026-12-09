@@ -3,10 +3,17 @@ show-column-names false
 
 # description: Issue #10008 - DuckDB SIGSEGV when creating table with DEFAULT ?
 
+onlyif duckdb
 statement error
 CREATE TABLE t0 ( c1 INT DEFAULT ? );
 ----
 Binder Error: DEFAULT values cannot contain parameters
+
+
+# DUCKDB_ERROR: Binder Error: DEFAULT values cannot contain parameters
+skipif duckdb
+statement error
+CREATE TABLE t0 ( c1 INT DEFAULT ? );
 
 
 # error messages for `enable_verification`=(false|true)

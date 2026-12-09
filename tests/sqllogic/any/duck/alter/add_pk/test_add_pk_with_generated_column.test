@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: Test adding a PRIMARY KEY to a table with a generated column.
@@ -32,7 +31,14 @@ ALTER TABLE test ADD PRIMARY KEY (b, c);
 statement ok
 ALTER TABLE test ADD PRIMARY KEY (c);
 
+onlyif duckdb
 statement error
 INSERT INTO test VALUES (1, 4);
 ----
 <REGEX>:.*violates primary key constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+skipif duckdb
+statement error
+INSERT INTO test VALUES (1, 4);

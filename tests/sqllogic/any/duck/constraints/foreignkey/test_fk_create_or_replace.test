@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 
 # description: Test replacing tables with foreign key constraints
@@ -13,10 +12,17 @@ statement ok
 CREATE TABLE child (fk INTEGER REFERENCES parent(id))
 
 # a table that is still referenced by a foreign key cannot be replaced
+onlyif duckdb
 statement error
 CREATE OR REPLACE TABLE parent (id INTEGER PRIMARY KEY)
 ----
 <REGEX>:.*table is main key table of the table.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*table is main key table of the table.*
+skipif duckdb
+statement error
+CREATE OR REPLACE TABLE parent (id INTEGER PRIMARY KEY)
 
 
 # rolling back the replace restores the foreign key reference in the parent table
@@ -29,10 +35,17 @@ CREATE OR REPLACE TABLE child (fk INTEGER)
 statement ok
 ROLLBACK
 
+onlyif duckdb
 statement error
 DROP TABLE parent
 ----
 <REGEX>:.*table is main key table of the table.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*table is main key table of the table.*
+skipif duckdb
+statement error
+DROP TABLE parent
 
 
 # replacing the child removes the foreign key reference from the parent table
@@ -58,10 +71,17 @@ CREATE TABLE child (fk INTEGER REFERENCES parent(id))
 statement ok
 CREATE OR REPLACE TABLE child (fk INTEGER REFERENCES parent(id))
 
+onlyif duckdb
 statement error
 DROP TABLE parent
 ----
 <REGEX>:.*table is main key table of the table.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*table is main key table of the table.*
+skipif duckdb
+statement error
+DROP TABLE parent
 
 
 statement ok

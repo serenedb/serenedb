@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3021
 show-column-names false
 
 # description: Test generated columns with the UNIQUE constraint
@@ -6,6 +5,7 @@ show-column-names false
 #Unique constraint not supported yet (SQLite supports it, so it is planned)
 
 # Not supported appended to the column definition
+onlyif duckdb
 statement error
 CREATE TABLE unit (
 	price INTEGER,
@@ -15,7 +15,17 @@ CREATE TABLE unit (
 Binder Error: Constraints on generated columns are not supported yet
 
 
+# DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
+skipif duckdb
+statement error
+CREATE TABLE unit (
+	price INTEGER,
+	amount_sold AS (price) UNIQUE,
+);
+
+
 # Also not as a column list
+onlyif duckdb
 statement error
 CREATE TABLE unit (
 	price INTEGER,
@@ -24,6 +34,16 @@ CREATE TABLE unit (
 );
 ----
 Binder Error: Constraints on generated columns are not supported yet
+
+
+# DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
+skipif duckdb
+statement error
+CREATE TABLE unit (
+	price INTEGER,
+	amount_sold AS (price),
+	UNIQUE (amount_sold),
+);
 
 
 # Show that proper UNIQUE constraints still work when mixed in when generated columns
@@ -38,7 +58,14 @@ statement ok
 INSERT INTO tbl VALUES (5);
 
 # Violates unique constraint
+onlyif duckdb
 statement error
 INSERT INTO tbl VALUES (5);
 ----
 <REGEX>:.*Duplicate key.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
+skipif duckdb
+statement error
+INSERT INTO tbl VALUES (5);

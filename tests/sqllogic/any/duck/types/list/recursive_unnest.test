@@ -109,11 +109,18 @@ SELECT UNNEST();
 
 # the second argument is a second unnest target (PostgreSQL), not DuckDB's `recursive` flag, so it is
 # rejected for not being a list -- PostgreSQL rejects it too, as unnest(integer[], unknown)
+onlyif duckdb
 statement error
 SELECT UNNEST([1, 2, 3], 'hello');
 ----
 <slt:ignore>UNNEST([1, 2, 3], 'hello');
                ^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>UNNEST([1, 2, 3], 'hello');\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+skipif duckdb
+statement error
+SELECT UNNEST([1, 2, 3], 'hello');
 
 
 statement error Could not convert string

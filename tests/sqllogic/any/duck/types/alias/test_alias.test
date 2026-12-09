@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: ALIAS tests
@@ -7,10 +6,17 @@ statement ok
 CREATE TYPE alias AS VARCHAR;
 
 #Enums with the same name shouldn't work
+onlyif duckdb
 statement error
 CREATE TYPE alias AS INTEGER;
 ----
 <REGEX>:.*Type with name.*already exists!.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Type with name.*already exists!.*
+skipif duckdb
+statement error
+CREATE TYPE alias AS INTEGER;
 
 
 # Delete ALIASs

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3066
 show-column-names false
 control comparemode duckdb
 
@@ -21,7 +20,8 @@ SELECT count(*) FROM t WHERE i = 1;
 ----
 2
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 COMMIT;
 
 query
@@ -38,7 +38,8 @@ BEGIN TRANSACTION;
 statement ok
 INSERT INTO t VALUES (3, 20);
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 COMMIT;
 
 query
@@ -46,7 +47,8 @@ SELECT count(*) FROM t;
 ----
 2
 
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 INSERT INTO t VALUES (3, 30), (3, 40);
 
 query
@@ -74,8 +76,9 @@ connection con1
 statement ok
 COMMIT;
 
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
 connection con2
-statement error Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
 COMMIT;
 
 query

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3094
 show-column-names false
 control comparemode duckdb
 
@@ -9,10 +8,9 @@ control comparemode duckdb
 statement ok
 CREATE TABLE lineitem_invalid(a BIGINT, b BIGINT);
 
+# DUCKDB_ERROR: <REGEX>:.*TPC-H table.*lineitem_invalid.*incompatible schema.*
 statement error
 CALL dbgen(sf=0.01, suffix='_invalid');
-----
-<REGEX>:.*TPC-H table.*lineitem_invalid.*incompatible schema.*
 
 
 statement ok
@@ -21,7 +19,6 @@ SET memory_limit = '100MB';
 statement ok
 SET temp_directory = '.unrecognized_folder/folder2'
 
+# DUCKDB_ERROR: <REGEX>:.*Failed to create directory.*
 statement error
 CALL dbgen(sf=1);
-----
-<REGEX>:.*Failed to create directory.*

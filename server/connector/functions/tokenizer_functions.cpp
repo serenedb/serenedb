@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
+#include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/catalog/permissions.hpp>
 #include <duckdb/catalog/role_graph.hpp>
@@ -48,7 +49,6 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/client_context_state.hpp>
 #include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/expression/cast_expression.hpp>
 #include <duckdb/parser/expression/columnref_expression.hpp>
 #include <duckdb/parser/expression/constant_expression.hpp>
@@ -784,9 +784,7 @@ void QualifyType(duckdb::ClientContext& context,
     entry->Cast<duckdb::StandardEntry>().GetQualifiedName(entry->name);
   const auto home =
     context.registered_state->Get<DictionaryHome>(DictionaryHomeKey());
-  if (entry->ParentCatalog().GetName() ==
-        (home ? home->catalog
-              : duckdb::DatabaseManager::GetDefaultDatabase(context)) &&
+  if (home && entry->ParentCatalog().GetName() == home->catalog &&
       entry->ParentSchemaPath().size() == 1) {
     name.StripCatalog();
   }
@@ -1635,8 +1633,12 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("text search dictionary \"", spelled, "\" does not exist"));
     }
-    if (entry->ParentCatalog().GetName() !=
-        duckdb::DatabaseManager::GetDefaultDatabase(context)) {
+    auto home =
+      binder.EntryRetriever().GetSearchPath().GetDefault().GetCatalog();
+    if (duckdb::IsInvalidCatalog(home)) {
+      home = binder.EntryRetriever().DefaultCatalog();
+    }
+    if (entry->ParentCatalog().GetName() != home) {
       catalog::ThrowCrossDatabaseReference(context, *entry);
     }
     auto stored = duckdb::Binder::CreateBinder(context, &binder);

@@ -75,7 +75,9 @@ class LazyPointer {
     return _value;
   }
 
- protected:
+  void Reset() noexcept { _value = nullptr; }
+
+ private:
   mutable BlockingOnce _once;
   mutable P _value;
 };

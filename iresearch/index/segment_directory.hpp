@@ -22,6 +22,7 @@
 
 #include <array>
 #include <atomic>
+#include <bit>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <memory>
@@ -33,6 +34,7 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 
 namespace irs {
 
@@ -70,31 +72,36 @@ class SegmentDirectory {
   bool _pack;
 };
 
-class SegmentFileSet {
+class SegmentFileUsers {
  public:
-  SegmentFileSet(std::shared_ptr<const SegmentDirectory> directory,
-                 uint64_t number) noexcept
-    : _directory{std::move(directory)}, _number{number} {}
-  SegmentFileSet(const SegmentFileSet&) = delete;
-  SegmentFileSet& operator=(const SegmentFileSet&) = delete;
+  explicit SegmentFileUsers(uint8_t parts) noexcept
+    : _parts{static_cast<uint32_t>(std::popcount(parts))} {
+    ForEachSetBit(parts, [&](uint32_t part) {
+      _users[part].store(1, std::memory_order_relaxed);
+    });
+  }
+  SegmentFileUsers(const SegmentFileUsers&) = delete;
+  SegmentFileUsers& operator=(const SegmentFileUsers&) = delete;
 
-  const SegmentDirectory& Directory() const noexcept { return *_directory; }
-  uint64_t Number() const noexcept { return _number; }
-
-  void Add(size_t part, uint8_t kinds) noexcept;
   void Hold(size_t part) noexcept {
     [[maybe_unused]] const auto users =
       _users[part].fetch_add(1, std::memory_order_relaxed);
     SDB_ASSERT(users != 0);
   }
-  void Release(size_t part) noexcept;
+
+  [[nodiscard]] bool Release(size_t part) noexcept {
+    if (_users[part].fetch_sub(1, std::memory_order_acq_rel) != 1) {
+      return false;
+    }
+    if (_parts.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+      delete this;
+    }
+    return true;
+  }
 
  private:
-  std::shared_ptr<const SegmentDirectory> _directory;
-  uint64_t _number;
-  std::array<uint8_t, kFileParts.size()> _kinds{};
   std::array<std::atomic<uint32_t>, kFileParts.size()> _users{};
-  std::atomic<uint32_t> _parts{0};
+  std::atomic<uint32_t> _parts;
 };
 
 }  // namespace irs

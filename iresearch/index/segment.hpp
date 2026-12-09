@@ -24,6 +24,7 @@
 #include <duckdb_versions/storage_version.hpp>
 #include <memory>
 #include <span>
+#include <utility>
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment_directory.hpp"
@@ -59,15 +60,19 @@ class Segment {
   };
 
  public:
-  using Parts = std::array<SegmentFileSet*, kFileParts.size()>;
+  using Parts = std::array<SegmentFileUsers*, kFileParts.size()>;
 
   Segment(const std::shared_ptr<const SegmentDirectory>& directory,
           const SegmentEntry& entry);
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentReader>&& reader);
-  Segment(Private, const Parts& parts, const SegmentEntry& entry,
+  Segment(Private, std::shared_ptr<const SegmentDirectory> directory,
+          const Parts& parts, const SegmentEntry& entry,
           uint64_t bytes) noexcept
-    : _parts{parts}, _entry{entry}, _bytes{bytes} {}
+    : _directory{std::move(directory)},
+      _parts{parts},
+      _entry{entry},
+      _bytes{bytes} {}
   Segment(const Segment&) = delete;
   Segment& operator=(const Segment&) = delete;
   ~Segment();
@@ -79,10 +84,8 @@ class Segment {
   const SegmentFiles& Files() const noexcept { return _entry.files; }
   const SegmentEntry& Entry() const noexcept { return _entry; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  bool InMemory() const noexcept { return !_parts.parts.front(); }
-  const SegmentDirectory& Directory() const noexcept {
-    return _parts.parts.front()->Directory();
-  }
+  bool InMemory() const noexcept { return !_directory; }
+  const SegmentDirectory& Directory() const noexcept { return *_directory; }
 
   const SegmentReader& Reader() const;
   bool Opened() const noexcept { return _reader.Done(); }
@@ -106,16 +109,8 @@ class Segment {
     FileTracker& tracker, uint64_t id, doc_id_t docs,
     std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);
 
-  struct HeldParts {
-    explicit HeldParts(const Parts& held) noexcept : parts{held} {}
-    HeldParts(const HeldParts&) = delete;
-    HeldParts& operator=(const HeldParts&) = delete;
-    ~HeldParts();
-
-    Parts parts;
-  };
-
-  HeldParts _parts;
+  std::shared_ptr<const SegmentDirectory> _directory;
+  Parts _parts;
   SegmentEntry _entry;
   uint64_t _bytes;
   Lazy<std::shared_ptr<const SegmentReader>> _reader;

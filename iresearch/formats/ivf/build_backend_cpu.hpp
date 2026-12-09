@@ -26,6 +26,8 @@ namespace irs {
 
 class CpuIvfBuildBackend final : public IvfBuildBackend {
  public:
+  ClusteringAlgo Clustering() const final { return ClusteringAlgo::Auto; }
+
   void TrainKMeans(faiss::Clustering& clustering, size_t n,
                    const float* rows) final;
 

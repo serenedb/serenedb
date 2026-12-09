@@ -31,8 +31,7 @@ namespace irs {
 std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(
   [[maybe_unused]] const AnnInfo& info, [[maybe_unused]] uint32_t d) {
 #ifdef SDB_IVF_BUILD_CUDA
-  if (info.metric == VectorMetric::InnerProduct &&
-      info.quant.kind == VectorQuantization::None &&
+  if (info.quant.kind == VectorQuantization::None &&
       CudaIvfBuildBackend::Available()) {
     return std::make_unique<CudaIvfBuildBackend>(d);
   }

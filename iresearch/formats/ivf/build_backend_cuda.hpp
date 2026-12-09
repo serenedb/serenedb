@@ -34,6 +34,8 @@ class CudaIvfBuildBackend final : public IvfBuildBackend {
 
   static bool Available();
 
+  ClusteringAlgo Clustering() const final { return ClusteringAlgo::Lloyd; }
+
   void TrainKMeans(faiss::Clustering& clustering, size_t n,
                    const float* rows) final;
 

@@ -43,12 +43,6 @@ std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
 
 void KeepTrainableRows(std::vector<float>& rows, size_t d);
 
-enum class ClusteringAlgo {
-  Auto,
-  Lloyd,
-  FlatSuperKMeans,
-};
-
 std::vector<float> MakeRotation(uint32_t d, uint32_t seed);
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,

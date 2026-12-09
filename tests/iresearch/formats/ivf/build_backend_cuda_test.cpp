@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <cuda_runtime_api.h>
 
 #include <algorithm>
@@ -27,8 +28,11 @@
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/ivf/build_backend_cpu.hpp>
 #include <iresearch/formats/ivf/build_backend_cuda.hpp>
+#include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
+#include <iresearch/index/vector_distance.hpp>
+#include <iresearch/utils/dispatch.hpp>
 #include <numeric>
 #include <random>
 #include <span>
@@ -48,14 +52,6 @@ std::vector<float> MakeRows(uint32_t d, size_t n, uint32_t seed) {
     v = nd(rng);
   }
   return rows;
-}
-
-float Dot(const float* a, const float* b, uint32_t d) {
-  float sum = 0.f;
-  for (uint32_t i = 0; i < d; ++i) {
-    sum += a[i] * b[i];
-  }
-  return sum;
 }
 
 std::vector<float> Payload(duckdb::MemoryStream& file) {
@@ -126,7 +122,91 @@ cudaMemoryType MemoryType(const void* data) {
   return attributes.type;
 }
 
+std::vector<float> MakeMetricRows(VectorMetric metric, uint32_t d, size_t n,
+                                  uint32_t seed) {
+  auto rows = MakeRows(d, n, seed);
+  if (metric == VectorMetric::Cosine) {
+    NormalizeRows(rows.data(), n, d);
+  }
+  return rows;
+}
+
+void ExpectNearest(VectorMetric metric, std::span<const float> rows,
+                   std::span<const float> centroids, uint32_t d,
+                   std::span<const uint32_t> want,
+                   std::span<const uint32_t> got) {
+  ASSERT_EQ(want.size(), rows.size() / d);
+  ASSERT_EQ(got.size(), want.size());
+  for (size_t i = 0; i < want.size(); ++i) {
+    if (want[i] == got[i]) {
+      continue;
+    }
+    const float* row = rows.data() + i * d;
+    const auto score = [&](uint32_t c) {
+      return Resolve(metric, [&]<VectorMetric Metric>() {
+        return ComputeDistance<Metric>(row, centroids.data() + size_t{c} * d,
+                                       d);
+      });
+    };
+    const float best = score(want[i]);
+    EXPECT_NEAR(best, score(got[i]), 1e-4f * (1.f + std::fabs(best)))
+      << "row " << i;
+  }
+}
+
+class TrainedK final : public IvfBuildBackend {
+ public:
+  explicit TrainedK(IvfBuildBackend& backend) : _backend{backend} {}
+
+  const std::vector<size_t>& Ks() const noexcept { return _ks; }
+
+  ClusteringAlgo Clustering() const final { return _backend.Clustering(); }
+
+  void TrainKMeans(faiss::Clustering& clustering, size_t n,
+                   const float* rows) final {
+    _ks.push_back(clustering.k);
+    _backend.TrainKMeans(clustering, n, rows);
+  }
+
+  void FindNearestCentroids(VectorMetric metric,
+                            std::span<const float> centroids, size_t d,
+                            std::span<const float> rows,
+                            std::vector<uint32_t>& out) final {
+    _backend.FindNearestCentroids(metric, centroids, d, rows, out);
+  }
+
+  void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
+                     const float* rows, size_t n) final {
+    _backend.EncodePayload(qw, out, rows, n);
+  }
+
+  std::unique_ptr<IvfVectorCache> MakeVectorCache(size_t rows) final {
+    return _backend.MakeVectorCache(rows);
+  }
+
+  void RegisterTransferBuffer(std::span<float> buffer) final {
+    _backend.RegisterTransferBuffer(buffer);
+  }
+
+  void UnregisterTransferBuffer(std::span<float> buffer) noexcept final {
+    _backend.UnregisterTransferBuffer(buffer);
+  }
+
+ private:
+  IvfBuildBackend& _backend;
+  std::vector<size_t> _ks;
+};
+
 class ivf_cuda_build_backend_test : public ::testing::Test {
+ protected:
+  void SetUp() final {
+    if (!CudaIvfBuildBackend::Available()) {
+      GTEST_SKIP() << "no CUDA device";
+    }
+  }
+};
+
+class ivf_cuda_metric_test : public ::testing::TestWithParam<VectorMetric> {
  protected:
   void SetUp() final {
     if (!CudaIvfBuildBackend::Available()) {
@@ -137,57 +217,79 @@ class ivf_cuda_build_backend_test : public ::testing::Test {
 
 }  // namespace
 
-TEST_F(ivf_cuda_build_backend_test, assigns_like_the_cpu) {
+TEST_P(ivf_cuda_metric_test, assigns_like_the_cpu) {
   constexpr uint32_t d = 64;
   constexpr size_t n = 5000;
   constexpr size_t k = 100;
-  const auto rows = MakeRows(d, n, 1);
-  const auto centroids = MakeRows(d, k, 2);
+  const auto metric = GetParam();
+  const auto rows = MakeMetricRows(metric, d, n, 1);
+  const auto centroids = MakeMetricRows(metric, d, k, 2);
   CpuIvfBuildBackend cpu;
   CudaIvfBuildBackend cuda{d};
   std::vector<uint32_t> want;
   std::vector<uint32_t> got;
   for (int round = 0; round < 2; ++round) {
-    cpu.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                             want);
-    cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                              got);
-    ASSERT_EQ(want.size(), n);
-    ASSERT_EQ(got.size(), n);
-    for (size_t i = 0; i < n; ++i) {
-      if (want[i] == got[i]) {
-        continue;
-      }
-      const float* row = rows.data() + i * d;
-      const float best = Dot(row, centroids.data() + size_t{want[i]} * d, d);
-      const float other = Dot(row, centroids.data() + size_t{got[i]} * d, d);
-      EXPECT_NEAR(best, other, 1e-4f * (1.f + std::fabs(best))) << "row " << i;
-    }
+    cpu.FindNearestCentroids(metric, centroids, d, rows, want);
+    cuda.FindNearestCentroids(metric, centroids, d, rows, got);
+    ExpectNearest(metric, rows, centroids, d, want, got);
   }
 
-  cuda.FindNearestCentroids(VectorMetric::InnerProduct,
-                            std::span{centroids}.first(d), d, rows, got);
+  cuda.FindNearestCentroids(metric, std::span{centroids}.first(d), d, rows,
+                            got);
   EXPECT_EQ(got, std::vector<uint32_t>(n, 0));
 }
 
-TEST_F(ivf_cuda_build_backend_test, trains_like_the_cpu) {
+TEST_P(ivf_cuda_metric_test, trains_like_the_cpu) {
   constexpr uint32_t d = 64;
   constexpr size_t n = 4000;
   constexpr uint32_t k = 32;
-  const auto rows = MakeRows(d, n, 3);
+  const auto metric = GetParam();
+  const auto rows = MakeMetricRows(metric, d, n, 3);
   CpuIvfBuildBackend cpu;
   CudaIvfBuildBackend cuda{d};
-  const auto want = TrainCentroids(cpu, VectorMetric::InnerProduct, rows.data(),
-                                   n, k, d, /*seed=*/11, /*niter=*/10,
-                                   /*nredo=*/1, ClusteringAlgo::Lloyd);
-  const auto got = TrainCentroids(cuda, VectorMetric::InnerProduct, rows.data(),
-                                  n, k, d, /*seed=*/11, /*niter=*/10,
-                                  /*nredo=*/1, ClusteringAlgo::Lloyd);
+  const auto train = [&](IvfBuildBackend& backend) {
+    return TrainCentroids(backend, metric, rows.data(), n, k, d, /*seed=*/11,
+                          /*niter=*/10, /*nredo=*/1, ClusteringAlgo::Lloyd);
+  };
+  const auto want = train(cpu);
+  const auto got = train(cuda);
   ASSERT_EQ(want.size(), size_t{k} * d);
   ASSERT_EQ(got.size(), want.size());
   for (size_t i = 0; i < want.size(); ++i) {
     EXPECT_NEAR(want[i], got[i], 1e-4f) << "value " << i;
   }
+
+  std::vector<uint32_t> want_ids;
+  std::vector<uint32_t> got_ids;
+  cpu.FindNearestCentroids(metric, want, d, rows, want_ids);
+  cuda.FindNearestCentroids(metric, want, d, rows, got_ids);
+  ExpectNearest(metric, rows, want, d, want_ids, got_ids);
+  EXPECT_EQ(train(cuda), got);
+}
+
+INSTANTIATE_TEST_SUITE_P(metrics, ivf_cuda_metric_test,
+                         ::testing::Values(VectorMetric::InnerProduct,
+                                           VectorMetric::Cosine,
+                                           VectorMetric::L2Sqr,
+                                           VectorMetric::L1));
+
+TEST_F(ivf_cuda_build_backend_test,
+       trains_lloyd_where_the_cpu_trains_superkmeans) {
+  constexpr uint32_t d = 32;
+  constexpr size_t n = 2048;
+  constexpr size_t k = 512;
+  ASSERT_TRUE(UsesSuperKMeans(VectorMetric::L2Sqr, n, k, d));
+  const auto rows = MakeRows(d, n, 5);
+  const auto trained = [&](IvfBuildBackend& backend) {
+    TrainedK recorder{backend};
+    CentroidsBuilder::CreateFromSample(recorder, rows, d, VectorMetric::L2Sqr,
+                                       {.posting_size = n / k});
+    return absl::c_linear_search(recorder.Ks(), k);
+  };
+  CpuIvfBuildBackend cpu;
+  CudaIvfBuildBackend cuda{d};
+  EXPECT_FALSE(trained(cpu));
+  EXPECT_TRUE(trained(cuda));
 }
 
 TEST_F(ivf_cuda_build_backend_test, encodes_like_the_cpu) {

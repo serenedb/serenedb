@@ -206,7 +206,7 @@ auto BuildAndSplit(IvfBuildBackend& backend, std::span<float> data, size_t d,
     backend, metric, data.data(), data.size() / d,
     static_cast<uint32_t>(n_clusters), static_cast<uint32_t>(d), kTrainSeed,
     static_cast<uint32_t>(niter), static_cast<uint32_t>(kClusterRedos),
-    ClusteringAlgo::Auto, rotation);
+    backend.Clustering(), rotation);
   AssignNearestGrouped(backend, metric, centroids, d, data, ids);
   RemoveEmptyCentroids(centroids, ids, d);
   return centroids;
@@ -230,7 +230,7 @@ void Build(IvfBuildBackend& backend, std::vector<CentroidsBuilder::Node>& nodes,
   std::vector<float> rotation;
   const auto rotation_for = [&](size_t n, size_t k) -> const float* {
     if (!UsesSuperKMeans(settings.metric, n, static_cast<uint32_t>(k),
-                         static_cast<uint32_t>(d))) {
+                         static_cast<uint32_t>(d), backend.Clustering())) {
       return nullptr;
     }
     if (rotation.empty()) {

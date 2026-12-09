@@ -50,7 +50,6 @@ cuda::FlatSearch& CudaIvfBuildBackend::Search() {
 
 void CudaIvfBuildBackend::TrainKMeans(faiss::Clustering& clustering, size_t n,
                                       const float* rows) {
-  SDB_ASSERT(clustering.spherical);
   SDB_ASSERT(clustering.d == _d);
   Search().Train(clustering, n, rows);
 }
@@ -60,7 +59,6 @@ void CudaIvfBuildBackend::FindNearestCentroids(VectorMetric metric,
                                                size_t d,
                                                std::span<const float> rows,
                                                std::vector<uint32_t>& out) {
-  SDB_ASSERT(metric == VectorMetric::InnerProduct);
   SDB_ASSERT(d == _d);
   const auto n = rows.size() / d;
   const auto k = centroids.size() / d;
@@ -68,7 +66,7 @@ void CudaIvfBuildBackend::FindNearestCentroids(VectorMetric metric,
   if (k <= 1) {
     return;
   }
-  Search().Assign(k, centroids.data(), n, rows.data(), out);
+  Search().Assign(metric, k, centroids.data(), n, rows.data(), out);
 }
 
 void CudaIvfBuildBackend::EncodePayload(QuantizerWriter& qw,

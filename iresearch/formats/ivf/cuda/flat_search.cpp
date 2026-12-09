@@ -23,6 +23,8 @@
 #include <absl/cleanup/cleanup.h>
 #include <faiss/gpu/utils/DeviceUtils.h>
 
+#include "iresearch/formats/ivf/ivf_reader.hpp"
+
 namespace irs::cuda {
 namespace {
 
@@ -30,6 +32,13 @@ constexpr size_t kMiB = size_t{1} << 20;
 constexpr size_t kSearchTempMemory = 64 * kMiB;
 constexpr size_t kSearchPinnedMemory = 16 * kMiB;
 constexpr size_t kSampleFreeMemoryShare = 2;
+
+faiss::MetricType FaissMetric(VectorMetric metric) {
+  if (VectorMetricIsAngular(metric)) {
+    return faiss::METRIC_INNER_PRODUCT;
+  }
+  return metric == VectorMetric::L1 ? faiss::METRIC_L1 : faiss::METRIC_L2;
+}
 
 DeviceRows AllocateLargeSample(size_t bytes) {
   size_t free = 0;
@@ -48,12 +57,14 @@ FlatSearch::FlatSearch(uint32_t d)
 
 FlatSearch::FlatSearch(uint32_t d,
                        std::shared_ptr<faiss::gpu::GpuResources> resources)
-  : GpuIndexFlatIP{resources, static_cast<int>(d)},
+  : GpuIndexFlat{resources, static_cast<int>(d), faiss::METRIC_L2},
     _resources{std::move(resources)} {}
 
 void FlatSearch::Train(faiss::Clustering& clustering, size_t n,
                        const float* rows) {
   reset();
+  metric_type =
+    clustering.spherical ? faiss::METRIC_INNER_PRODUCT : faiss::METRIC_L2;
   _training = rows;
   _training_rows = static_cast<faiss::idx_t>(n);
   absl::Cleanup end = [&] noexcept {
@@ -67,9 +78,11 @@ void FlatSearch::Train(faiss::Clustering& clustering, size_t n,
   clustering.train(static_cast<faiss::idx_t>(n), rows, *this);
 }
 
-void FlatSearch::Assign(size_t k, const float* centroids, size_t n,
-                        const float* rows, std::vector<uint32_t>& out) {
+void FlatSearch::Assign(VectorMetric metric, size_t k, const float* centroids,
+                        size_t n, const float* rows,
+                        std::vector<uint32_t>& out) {
   reset();
+  metric_type = FaissMetric(metric);
   add(static_cast<faiss::idx_t>(k), centroids);
   _labels.resize(n);
   _distances.resize(n);
@@ -83,7 +96,7 @@ void FlatSearch::Assign(size_t k, const float* centroids, size_t n,
 void FlatSearch::search(faiss::idx_t n, const float* x, faiss::idx_t k,
                         float* distances, faiss::idx_t* labels,
                         const faiss::SearchParameters* params) const {
-  GpuIndexFlatIP::search(n, Vectors(n, x), k, distances, labels, params);
+  GpuIndexFlat::search(n, Vectors(n, x), k, distances, labels, params);
 }
 
 const float* FlatSearch::Vectors(faiss::idx_t n, const float* x) const {

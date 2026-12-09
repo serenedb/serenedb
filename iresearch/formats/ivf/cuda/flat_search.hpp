@@ -29,17 +29,18 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
+#include "iresearch/index/column_info.hpp"
 
 namespace irs::cuda {
 
-class FlatSearch final : public faiss::gpu::GpuIndexFlatIP {
+class FlatSearch final : public faiss::gpu::GpuIndexFlat {
  public:
   explicit FlatSearch(uint32_t d);
 
   void Train(faiss::Clustering& clustering, size_t n, const float* rows);
 
-  void Assign(size_t k, const float* centroids, size_t n, const float* rows,
-              std::vector<uint32_t>& out);
+  void Assign(VectorMetric metric, size_t k, const float* centroids, size_t n,
+              const float* rows, std::vector<uint32_t>& out);
 
   void search(faiss::idx_t n, const float* x, faiss::idx_t k, float* distances,
               faiss::idx_t* labels,

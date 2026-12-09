@@ -34,6 +34,12 @@
 
 namespace irs {
 
+enum class ClusteringAlgo : uint8_t {
+  Auto,
+  Lloyd,
+  FlatSuperKMeans,
+};
+
 class IvfVectorCache {
  public:
   virtual ~IvfVectorCache() = default;
@@ -49,6 +55,8 @@ class IvfVectorCache {
 class IvfBuildBackend {
  public:
   virtual ~IvfBuildBackend() = default;
+
+  virtual ClusteringAlgo Clustering() const = 0;
 
   virtual void TrainKMeans(faiss::Clustering& clustering, size_t n,
                            const float* rows) = 0;

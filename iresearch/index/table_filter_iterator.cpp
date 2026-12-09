@@ -293,7 +293,8 @@ void ColFilterChain::FinishBind() {
       c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
     if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
         !c.row_gather && !c.extract && c.output_slots.empty() &&
-        c.null_check == NullCheckKind::None) {
+        c.null_check == NullCheckKind::None &&
+        c.scan.reads == irs::ScanReads::Values) {
       _dense = executor.get();
     }
   }
@@ -602,16 +603,20 @@ detail::PointRead ColFilterChain::ClassifyPointReads() const noexcept {
 bool ColFilterChain::AdmitRow(uint64_t row) {
   SDB_ASSERT(_col_reader);
   for (auto& f : _cols) {
+    const auto& cmp = f.scan.length_filter;
     if (!f.point) {
+      const auto output = cmp.output == irs::ColumnOutput::Invalid
+                            ? irs::kValuesOutput
+                            : irs::OutputSpec{.output = cmp.output};
+      const auto type = irs::OutputType(output.output, f.reader->Type());
       f.point = std::make_unique<irs::ColumnReader::PointReader>(
-        *_col_reader, *f.reader, true);
-      f.point_scratch =
-        std::make_unique<irs::codecs::VectorScratch>(f.reader->Type());
-      f.point_heap =
-        !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
+        *_col_reader, *f.reader, true, output);
+      f.point_scratch = std::make_unique<irs::codecs::VectorScratch>(type);
+      f.point_heap = !duckdb::TypeIsConstantSize(type.InternalType());
       auto& executor =
         f.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
-      if (executor && executor->FiltersValues()) {
+      if (executor && executor->FiltersValues() &&
+          output.output == irs::ColumnOutput::Values) {
         f.point_filter = executor.get();
       }
     }
@@ -621,6 +626,14 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
       value = &f.point_scratch->Reset();
     }
     const bool valid = f.point->FetchRow(row, *value, 0);
+    if (irs::IsLength(f.point->Output().output)) {
+      const auto length = duckdb::FlatVector::GetData<int64_t>(*value)[0];
+      if (!valid ||
+          !cmp.Resolve([length](auto pass) { return pass(length); })) {
+        return false;
+      }
+      continue;
+    }
     if (f.point_filter) {
       if (!f.point_filter->FilterValue(duckdb::FlatVector::GetData(*value),
                                        valid)) {

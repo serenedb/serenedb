@@ -10,6 +10,7 @@ add_executable(
     client_context_await_test.cpp
     database_directory_test.cpp
     drain_gate_test.cpp
+    driver_loader_test.cpp
     docs_search_test.cpp
     fd_table_test.cpp
     duckdb_detach_test.cpp
@@ -109,3 +110,19 @@ if(SDB_EMBEDDED_DOCS)
     add_dependencies(serenedb-tests serenedb)
     sdb_embed_docs_index(serenedb-tests serenedb)
 endif()
+
+foreach(abi 1 2)
+    add_library(sdb-test-driver-v${abi} SHARED driver_fixture/test_driver.cpp)
+    target_compile_definitions(
+        sdb-test-driver-v${abi}
+        PRIVATE SDB_TEST_DRIVER_ABI=${abi}
+    )
+    set_target_properties(
+        sdb-test-driver-v${abi}
+        PROPERTIES
+            OUTPUT_NAME sdb_test_driver_v${abi}
+            POSITION_INDEPENDENT_CODE ON
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+    )
+    add_dependencies(serenedb-tests sdb-test-driver-v${abi})
+endforeach()

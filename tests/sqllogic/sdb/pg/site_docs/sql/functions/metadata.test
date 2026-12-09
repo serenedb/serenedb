@@ -366,3 +366,13 @@ statement ok
 SELECT tid, thread_name, len(frames) AS depth
 FROM sdb_stack_trace()
 ORDER BY depth DESC;
+
+# DOCS_TEST: example_033
+
+# DOCS_TEST_BODY
+
+query
+SELECT driver_name, path, version, initialized
+FROM sdb_loaded_drivers();
+----
+driver_name	path	version	initialized

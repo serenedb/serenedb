@@ -465,11 +465,11 @@ void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
   if constexpr (Scan::kShape == Shape::Plain) {
     if (state.spec.emptiness &&
         state.spec.output == ColumnOutput::OctetLength) {
-      scan.ScanEmpties(
-        result,
-        scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR ? 0
-                                                                : result_offset,
-        state.GetPositionInSegment(), scan_count);
+      scan.ScanEmpties(result,
+                       scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR
+                         ? 0
+                         : result_offset,
+                       state.GetPositionInSegment(), scan_count);
       return;
     }
   }

@@ -33,6 +33,7 @@
 #include <string_view>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 namespace {
@@ -462,6 +463,10 @@ class TextRuns {
 };
 
 }  // namespace
+
+HtmlStripTokenizer::HtmlStripTokenizer(TrackedAllocator<> alloc,
+                                       Options opts) noexcept
+  : TypedTokenizer{alloc, kTraits}, _options{opts}, _word{Scratch()} {}
 
 template<TokenLayout Layout>
 bool HtmlStripTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {

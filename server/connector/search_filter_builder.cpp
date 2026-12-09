@@ -29,6 +29,7 @@
 #include <duckdb/catalog/permissions.hpp>
 #include <duckdb/common/extension_type_info.hpp>
 #include <duckdb/common/value_operations/value_operations.hpp>
+#include <duckdb/function/cast/default_casts.hpp>
 #include <duckdb/function/scalar/regexp.hpp>
 #include <duckdb/planner/expression/bound_between_expression.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
@@ -2752,6 +2753,13 @@ bool IsLosslessWidening(const duckdb::LogicalType& from,
          (!target->is_signed && target->bits == source->bits);
 }
 
+bool KeepsValue(const duckdb::Expression& cast) {
+  const auto& bound = duckdb::BoundCastExpression::GetBoundCast(
+    cast.Cast<duckdb::BoundFunctionExpression>());
+  return bound.UsesFunction(duckdb::DefaultCasts::NopCast) ||
+         bound.UsesFunction(duckdb::DefaultCasts::ReinterpretCast);
+}
+
 }  // namespace
 
 const SearchColumnInfo* FindColumnInfoForExpr(const FilterContext& ctx,
@@ -2809,6 +2817,8 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
       } else if (cast_type.id() != duckdb::LogicalTypeId::BLOB) {
         return nullptr;
       }
+    } else if (!irs::IsJson(info->layout) && !KeepsValue(expr)) {
+      return nullptr;
     }
   }
 

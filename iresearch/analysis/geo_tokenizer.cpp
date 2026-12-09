@@ -30,6 +30,7 @@
 #include <string>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/search/filters/geo_filter.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"

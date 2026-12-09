@@ -45,8 +45,7 @@ class KeywordTokenizer : public analysis::TypedTokenizer<KeywordTokenizer>,
     return MakeTrackedObject<KeywordTokenizer>(ctx.alloc);
   }
 
-  explicit KeywordTokenizer(TrackedAllocator<> alloc) noexcept
-    : TypedTokenizer{alloc, kTraits} {}
+  explicit KeywordTokenizer(TrackedAllocator<> alloc) noexcept;
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, TokenSink& sink) {

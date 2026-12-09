@@ -704,13 +704,13 @@ void Writes::RewriteOwn(
   }
 }
 
-void Writes::TakeIndexedPatches(
+void Writes::TakePatches(
   duckdb::ClientContext& context, Store& store,
+  absl::FunctionRef<bool(const SegmentPatch&)> take,
   absl::FunctionRef<void(const StoreVersion&, size_t, const irs::DocumentMask&)>
     feed) {
   auto* w = FindStoreWrites(store.GetId());
-  const auto config = store.Config();
-  if (!w || !config) {
+  if (!w) {
     return;
   }
   const auto& pin = EnsurePin(context, *w);
@@ -720,7 +720,7 @@ void Writes::TakeIndexedPatches(
     auto& patches = w->changes.patches;
     const auto kept =
       absl::c_stable_partition(patches, [&](const SegmentPatch& patch) {
-        return Owned(*w, patch.segment) || !ReadsPatchedColumn(*config, patch);
+        return Owned(*w, patch.segment) || !take(patch);
       });
     taken.assign(std::make_move_iterator(kept),
                  std::make_move_iterator(patches.end()));

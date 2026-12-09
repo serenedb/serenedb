@@ -28,7 +28,7 @@
 
 namespace irs::analysis {
 
-class TextTokenizer : private util::Noncopyable {
+class TextTokenizer {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "split_text";
@@ -57,8 +57,6 @@ class TextTokenizer : private util::Noncopyable {
             .keeps_ascii = true};
   }
   static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
-
-  virtual ~TextTokenizer() = default;
 };
 
 }  // namespace irs::analysis

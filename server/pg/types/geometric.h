@@ -65,6 +65,8 @@ duckdb::LogicalType CIRCLE();
 
 std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type);
 
+char ArrayDelimiter(const duckdb::LogicalType& element);
+
 struct GeometricAxis : irs::EnumAxis<Geometric> {
   template<typename Visit>
   static decltype(auto) Dispatch(Geometric kind, Visit&& visit) {

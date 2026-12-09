@@ -8260,7 +8260,7 @@ TEST_F(ColumnReaderTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
         std::pair<uint64_t, uint64_t>{kRows - 1, kRows - 1}}) {
     SCOPED_TRACE(absl::StrCat("rows ", first, "..", last));
     irs::TrackedVector<duckdb::FileRange> ranges{TestAlloc()};
-    col.CollectBlocks(first, last, ranges);
+    const auto end = col.CollectBlocks(first, last, ranges);
     std::vector<size_t> read;
     for (size_t b = 0; b != blocks.size(); ++b) {
       const auto begin = col.DataBlockFirstRow(b);
@@ -8269,6 +8269,8 @@ TEST_F(ColumnReaderTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
       }
     }
     ASSERT_FALSE(read.empty());
+    EXPECT_EQ(end, col.DataBlockFirstRow(read.back()) +
+                     blocks[read.back()].tuple_count);
     size_t tables = 0;
     for (const auto b : read) {
       const auto& block = blocks[b];

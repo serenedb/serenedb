@@ -53,10 +53,7 @@ class SplitByNonAlphaTokenizer final
             .keeps_ascii = true};
   }
 
-  static ptr Make(const Options& opts, const MakeContext& ctx);
-
-  SplitByNonAlphaTokenizer(TrackedAllocator<> alloc, Options opts) noexcept
-    : TypedTokenizer{alloc, ResolveTraits(opts)}, _options{opts} {}
+  SplitByNonAlphaTokenizer(TrackedAllocator<> alloc, Options opts) noexcept;
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;
@@ -79,6 +76,8 @@ class SplitByNonAlphaTokenizer final
  private:
   Options _options;
 };
+
+extern template class TypedTokenizer<SplitByNonAlphaTokenizer>;
 
 }  // namespace irs::analysis
 namespace magic_enum {

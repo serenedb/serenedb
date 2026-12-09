@@ -27,6 +27,7 @@
 #include <iresearch/analysis/numeric_terms.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <span>
 

@@ -41,6 +41,20 @@ duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
   return id;
 }
 
+Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
+                               duckdb::SharedObjectCache& cache,
+                               TrackedAllocator<> alloc) {
+  SDB_ENSURE(bound.term_type != duckdb::LogicalTypeId::INVALID);
+  const MakeContext ctx{.input = bound.input, .cache = cache, .alloc = alloc};
+  return std::visit(
+    [&]<typename Options>(const Options& options) -> Tokenizer::ptr {
+      auto tokenizer = Options::Owner::Make(options, ctx);
+      SDB_ASSERT(!tokenizer || tokenizer->Traits() == ResolveTraits(options));
+      return tokenizer;
+    },
+    bound.config);
+}
+
 namespace {
 
 template<typename Options>

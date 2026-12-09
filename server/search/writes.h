@@ -261,10 +261,11 @@ class Writes {
                   absl::FunctionRef<void(const irs::SegmentView&,
                                          connector::SearchSinkInsertBaseImpl&)>
                     feed);
-  void TakeIndexedPatches(duckdb::ClientContext& context, Store& store,
-                          absl::FunctionRef<void(const StoreVersion&, size_t,
-                                                 const irs::DocumentMask&)>
-                            feed);
+  void TakePatches(duckdb::ClientContext& context, Store& store,
+                   absl::FunctionRef<bool(const SegmentPatch&)> take,
+                   absl::FunctionRef<void(const StoreVersion&, size_t,
+                                          const irs::DocumentMask&)>
+                     feed);
 
   void Adopting(const std::shared_ptr<Store>& store);
   void Rebuilt(const std::shared_ptr<Store>& store,

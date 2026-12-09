@@ -1,5 +1,6 @@
 ---
-title: Geospatial Search
+title: Geospatial Indexing
+sidebar_label: Geospatial Search
 sidebar_position: 9
 split: headings
 ---

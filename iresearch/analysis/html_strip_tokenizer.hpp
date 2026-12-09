@@ -40,8 +40,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
     return "strip_html";
   }
 
-  HtmlStripTokenizer(TrackedAllocator<> alloc, Options opts) noexcept
-    : TypedTokenizer{alloc, kTraits}, _options{opts}, _word{Scratch()} {}
+  HtmlStripTokenizer(TrackedAllocator<> alloc, Options opts) noexcept;
 
   size_t MemoryUsage() const noexcept final { return _word.capacity(); }
 
@@ -52,5 +51,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
   Options _options;
   TrackedScratchVector<char> _word;
 };
+
+extern template class TypedTokenizer<HtmlStripTokenizer>;
 
 }  // namespace irs::analysis

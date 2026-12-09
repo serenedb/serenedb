@@ -20,7 +20,12 @@
 
 #include "keyword_tokenizer.hpp"
 
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+
 namespace irs {
+
+KeywordTokenizer::KeywordTokenizer(TrackedAllocator<> alloc) noexcept
+  : TypedTokenizer{alloc, kTraits} {}
 
 template class analysis::TypedTokenizer<KeywordTokenizer>;
 

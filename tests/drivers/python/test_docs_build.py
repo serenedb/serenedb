@@ -400,6 +400,28 @@ def test_docs_generation_reports_the_embedded_text(tmp_path: Path) -> None:
     assert 0 < int(match.group(1)) < out.stat().st_size
 
 
+def test_docs_generation_rejects_a_title_two_pages_share(
+        tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    for folder, title in (("csv", "Overview"), ("json", "overview")):
+        (docs / folder).mkdir(parents=True)
+        (docs / folder / "overview.md").write_text(
+            f"---\ntitle: {title}\nsplit: page\n---\nText.\n",
+            encoding="utf-8")
+    (docs / "draft.md").write_text(
+        "---\ntitle: Overview\ndraft: true\nsplit: page\n---\nText.\n",
+        encoding="utf-8")
+    out = tmp_path / "docs_data.cpp"
+    r = _run(str(SCRIPTS / "generate_docs.py"), str(docs), str(out),
+             "--tests-dir", str(REPO / "tests" / "sqllogic"))
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.stderr.strip().splitlines() == [
+        "json/overview.md: title 'overview' is the title of csv/overview.md "
+        "too; search results name a page by its title, so give each page its "
+        "own"]
+    assert not out.exists()
+
+
 def test_docs_generation_keeps_code_that_starts_with_import_or_export(
         tmp_path: Path) -> None:
     docs = tmp_path / "docs"

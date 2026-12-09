@@ -22,6 +22,7 @@
 
 #include "iresearch/analysis/text/dict/stopwords_loader.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 

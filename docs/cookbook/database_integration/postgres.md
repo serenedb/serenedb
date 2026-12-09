@@ -1,12 +1,13 @@
 ---
-title: PostgreSQL
+title: Reading and Writing PostgreSQL Tables
+sidebar_label: PostgreSQL
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-# PostgreSQL
+# Reading and Writing PostgreSQL Tables
 
 SereneDB can work with a running PostgreSQL database directly — attach it and read **and write** its tables alongside your local data in the same SQL, with no export or copy step.
 

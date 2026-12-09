@@ -21,13 +21,13 @@
 #include "split_by_non_alpha_tokenizer.hpp"
 
 #include "iresearch/analysis/text/words/split_fill.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 
-Tokenizer::ptr SplitByNonAlphaTokenizer::Make(const Options& opts,
-                                              const MakeContext& ctx) {
-  return MakeTrackedObject<SplitByNonAlphaTokenizer>(ctx.alloc, opts);
-}
+SplitByNonAlphaTokenizer::SplitByNonAlphaTokenizer(TrackedAllocator<> alloc,
+                                                   Options opts) noexcept
+  : TypedTokenizer{alloc, ResolveTraits(opts)}, _options{opts} {}
 
 bool SplitByNonAlphaTokenizer::Scan(const duckdb::string_t& value,
                                     ScanSink& sink, BlockTraits known) {

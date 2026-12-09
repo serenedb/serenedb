@@ -968,21 +968,31 @@ bool TermDictIndexable(const duckdb::LogicalType& type) {
   return type.id() != GEOMETRY && term_dict::IsIndexable(type);
 }
 
-// An opclass names a dictionary of the index's own schema first -- the index
-// and its dictionary are created together and that schema need not be on the
-// reader's search path -- and otherwise resolves like any other name. A
+// An opclass's bare name names a dictionary of the index's own schema first,
+// whatever schemas the session may look up -- the index and its dictionary are
+// created together and that schema need not be on the reader's search path --
+// and otherwise resolves like any other name. A
 // temporary schema holds no dictionaries: its indexes use the session
 // database's.
 duckdb::optional_ptr<TokenizerCatalogEntry> ResolveOpclassTokenizer(
   duckdb::ClientContext& context, duckdb::SchemaCatalogEntry& schema,
   std::string_view name) {
-  duckdb::CatalogEntryRetriever retriever{context};
-  retriever.SetSearchPath({{schema.ParentCatalog().GetName(), schema.name}});
-  auto dict = retriever.GetEntry(
-    duckdb::AclMode::NoRights,
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
-                            duckdb::QualifiedName::Parse(name)},
-    duckdb::OnEntryNotFound::RETURN_NULL);
+  auto qualified = duckdb::QualifiedName::Parse(name);
+  duckdb::optional_ptr<duckdb::CatalogEntry> dict;
+  if (qualified.Schema().empty()) {
+    dict =
+      schema.GetEntry(schema.ParentCatalog().GetCatalogTransaction(context),
+                      duckdb::CatalogType::TOKENIZER_ENTRY, qualified.Name());
+  }
+  if (!dict) {
+    duckdb::CatalogEntryRetriever retriever{context};
+    retriever.SetSearchPath({{schema.ParentCatalog().GetName(), schema.name}});
+    dict = retriever.GetEntry(
+      duckdb::AclMode::NoRights,
+      duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
+                              std::move(qualified)},
+      duckdb::OnEntryNotFound::RETURN_NULL);
+  }
   if (!dict) {
     return nullptr;
   }

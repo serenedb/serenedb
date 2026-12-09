@@ -2,19 +2,22 @@
 
 # not enough params
 statement error
-EXECUTE s1(43)
+EXECUTE ps1(43)
 
 # too many
 statement error
-EXECUTE s1(43, 'asdf', 42)
+EXECUTE ps1(43, 'asdf', 42)
 
 # deallocating a non-existing statement is an error
-statement error prepared statement "s2" does not exist
-DEALLOCATE s2
+statement error
+DEALLOCATE ps2
+----
+db error: ERROR: prepared statement "ps2" does not exist
+
 
 # now its gone
 statement error
-EXECUTE s1(42, 'dpfkg')
+EXECUTE ps1(42, 'dpfkg')
 
 # prepare a statement that cannot be prepared
 statement error syntax error at or near "SELECT"
@@ -28,10 +31,10 @@ SELECT * FROM a;
 
 # these types default to varchar
 statement ok
-PREPARE s1 AS SELECT $1
+PREPARE ps1 AS SELECT $1
 
 statement ok
-PREPARE s2 AS SELECT (SELECT $1)
+PREPARE ps2 AS SELECT (SELECT $1)
 
 statement ok
-PREPARE s3 AS SELECT $1=$2
+PREPARE ps3 AS SELECT $1=$2

@@ -10,7 +10,7 @@ statement ok
 INSERT INTO b VALUES (1), (2), (3), (4), (5)
 
 statement ok
-PREPARE s1 AS DELETE FROM b WHERE i=$1
+PREPARE ps1 AS DELETE FROM b WHERE i=$1
 
 query
 SELECT * FROM b ORDER BY 1
@@ -22,7 +22,7 @@ SELECT * FROM b ORDER BY 1
 5
 
 statement ok
-EXECUTE s1(3)
+EXECUTE ps1(3)
 
 query
 SELECT * FROM b ORDER BY 1
@@ -43,10 +43,10 @@ statement ok
 INSERT INTO b VALUES (1), (2), (3), (4), (5)
 
 statement ok
-DEALLOCATE s1
+DEALLOCATE ps1
 
 statement ok
-PREPARE s1 AS UPDATE b SET i=$1 WHERE i=$2
+PREPARE ps1 AS UPDATE b SET i=$1 WHERE i=$2
 
 query
 SELECT * FROM b ORDER BY 1
@@ -58,7 +58,7 @@ SELECT * FROM b ORDER BY 1
 5
 
 statement ok
-EXECUTE s1(6, 3)
+EXECUTE ps1(6, 3)
 
 query
 SELECT * FROM b ORDER BY 1

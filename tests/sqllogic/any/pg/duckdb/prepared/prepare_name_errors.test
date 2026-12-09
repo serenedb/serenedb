@@ -1,13 +1,16 @@
 # description: PREPARE, EXECUTE and DEALLOCATE errors on prepared statement names
 
 statement ok
-PREPARE s1 AS SELECT 1
+PREPARE ps1 AS SELECT 1
 
-statement error prepared statement "s1" already exists
-PREPARE s1 AS SELECT 2
+statement error
+PREPARE ps1 AS SELECT 2
+----
+db error: ERROR: prepared statement "ps1" already exists
+
 
 query
-EXECUTE s1
+EXECUTE ps1
 ----
 ?column?
 1
@@ -19,16 +22,24 @@ statement error prepared statement "nope" does not exist
 DEALLOCATE nope
 
 statement ok
-PREPARE s2(INTEGER, INTEGER) AS SELECT $1 + $2
+PREPARE ps2(INTEGER, INTEGER) AS SELECT $1 + $2
 
-statement error wrong number of parameters for prepared statement "s2"
-EXECUTE s2(1)
+statement error
+EXECUTE ps2(1)
+----
+db error: ERROR: wrong number of parameters for prepared statement "ps2"
+DETAIL: Expected 2 parameters but got 1.
 
-statement error wrong number of parameters for prepared statement "s2"
-EXECUTE s2(1, 2, 3)
+
+statement error
+EXECUTE ps2(1, 2, 3)
+----
+db error: ERROR: wrong number of parameters for prepared statement "ps2"
+DETAIL: Expected 2 parameters but got 3.
+
 
 query
-EXECUTE s2(1, 2)
+EXECUTE ps2(1, 2)
 ----
 ?column?
 3
@@ -36,14 +47,17 @@ EXECUTE s2(1, 2)
 statement ok
 DEALLOCATE ALL
 
-statement error prepared statement "s1" does not exist
-EXECUTE s1
+statement error
+EXECUTE ps1
+----
+db error: ERROR: prepared statement "ps1" does not exist
+
 
 statement ok
-PREPARE s1 AS SELECT 3
+PREPARE ps1 AS SELECT 3
 
 query
-EXECUTE s1
+EXECUTE ps1
 ----
 ?column?
 3

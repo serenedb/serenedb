@@ -32,15 +32,15 @@ loop x 0 100
 
 onlyif threadid>0
 statement maybe does not exist
-DEALLOCATE s1
+DEALLOCATE ps1
 
 onlyif threadid>0
 statement maybe does not exist
-PREPARE s1 AS SELECT SUM(i) FROM integers
+PREPARE ps1 AS SELECT SUM(i) FROM integers
 
 onlyif threadid>0
 statement maybe does not exist
-EXECUTE s1
+EXECUTE ps1
 
 endloop
 

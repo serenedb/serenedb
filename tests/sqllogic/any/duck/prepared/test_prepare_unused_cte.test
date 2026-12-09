@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE "user" (name string);
 
 statement ok
-PREPARE s2965 AS
+PREPARE ps2965 AS
 WITH temp_first AS (
     SELECT * FROM "user"
     WHERE "name" = ?
@@ -17,7 +17,7 @@ WITH temp_first AS (
 SELECT * FROM temp_second;
 
 statement ok
-EXECUTE s2965('val1', 'val2')
+EXECUTE ps2965('val1', 'val2')
 
 statement ok
-DEALLOCATE s2965
+DEALLOCATE ps2965

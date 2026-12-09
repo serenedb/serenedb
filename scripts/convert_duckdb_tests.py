@@ -200,6 +200,7 @@ DOLLAR_VAR = re.compile(r"\$(?!\{)[A-Za-z_]")
 DOLLAR_QUOTE = re.compile(r"\$(?:[A-Za-z_]\w*)?\$")
 VARIABLE_REF = re.compile(r"(?<!\$)\$\{[A-Za-z_]\w*(?::-[^}]*)?\}")
 STATEMENT_WORD = re.compile(r"[^\W\d][\w$]*")
+PREPARED_NAME = re.compile(r"\b(PREPARE|EXECUTE|DEALLOCATE(?:\s+PREPARE)?)(\s+)(s\d+)\b", re.I)
 NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 INTEGER = re.compile(r"[+-]?\d+")
 INTERVAL = re.compile(r"-?\d+ (?:years?|months?|days?)\b.*|-?\d{2}:\d{2}:\d{2}(?:\.\d+)?")
@@ -572,7 +573,7 @@ class Converter:
         return value
 
     def convert(self, records):
-        records = [part for r in records for part in self.one_statement_each(r)]
+        records = [self.rename_prepared(part) for r in records for part in self.one_statement_each(r)]
         statements = [r for r in records if r.kind in RUNNABLE]
         if statements and all(TEST_CONFIGS.match(r.sql) for r in statements):
             self.keep_settings = True
@@ -648,6 +649,14 @@ class Converter:
             return
         self.hash_threshold()
         self.explain_shape()
+
+    def rename_prepared(self, r):
+        sql = PREPARED_NAME.sub(r"\1\2p\3", r.sql) if r.kind in ("statement", "query") else r.sql
+        if sql == r.sql:
+            return r
+        self.change(r.line, "a prepared statement named s<digits> is p<name>: the driver names its own statements "
+                            "s0, s1, ... in the same namespace")
+        return replace(r, sql=sql)
 
     def one_statement_each(self, r):
         parts = split_statements(r.sql) if r.kind in ("statement", "query") else []

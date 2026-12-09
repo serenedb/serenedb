@@ -731,6 +731,15 @@ def test_a_record_of_several_statements_is_one_record_each(conv, tmp_path):
         ("query", "SELECT count(*) FROM t;", ["1"])]
 
 
+def test_a_prepared_statement_named_like_the_drivers_is_renamed(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE s1(i INTEGER)\n\n"
+                                       "statement ok\nPREPARE s1 AS SELECT * FROM s1\n\n"
+                                       "query I\nEXECUTE S1\n----\n\nstatement ok\nDEALLOCATE PREPARE s1\n\n"
+                                       "statement ok\nPREPARE s1x AS SELECT 1\n")
+    assert sql_of(conv, out) == ["CREATE TABLE s1(i INTEGER)", "PREPARE ps1 AS SELECT * FROM s1", "EXECUTE pS1",
+                                 "DEALLOCATE PREPARE ps1", "PREPARE s1x AS SELECT 1"]
+
+
 def test_a_dollar_quoted_body_is_not_substituted(conv, tmp_path):
     out = convert_text(conv, tmp_path, "query I\nSELECT count(*) FROM read_csv('{DATA_DIR}/a.csv')\n----\n1\n\n"
                                        "query I\nSELECT $${'a'=1}$$\n----\n{'a'=1}\n")

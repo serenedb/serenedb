@@ -6,10 +6,10 @@ statement ok
 CREATE TABLE b (i TINYINT)
 
 statement ok
-PREPARE s1 AS INSERT INTO b VALUES ($1)
+PREPARE ps1 AS INSERT INTO b VALUES ($1)
 
 statement ok
-EXECUTE s1 (NULL)
+EXECUTE ps1 (NULL)
 
 query
 SELECT i FROM b
@@ -17,10 +17,10 @@ SELECT i FROM b
 NULL
 
 statement ok
-PREPARE s2 AS UPDATE b SET i=$1
+PREPARE ps2 AS UPDATE b SET i=$1
 
 statement ok
-EXECUTE s2 (NULL)
+EXECUTE ps2 (NULL)
 
 query
 SELECT i FROM b
@@ -28,10 +28,10 @@ SELECT i FROM b
 NULL
 
 statement ok
-PREPARE s3 AS DELETE FROM b WHERE i=$1
+PREPARE ps3 AS DELETE FROM b WHERE i=$1
 
 statement ok
-EXECUTE s3 (NULL)
+EXECUTE ps3 (NULL)
 
 query
 SELECT i FROM b

@@ -1108,6 +1108,7 @@ yaclib::Task<bool> PgWireSession<Kind>::ReadCleartextPassword(
 template<SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePassword(
   hba::Method method) {
+  const bool expired = ReadRoleLogin(UserName()).password_expired;
   const auto credential =
     _credentials ? _credentials->LookupCredential(UserName()) : std::nullopt;
   bool ok = false;
@@ -1117,14 +1118,14 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePassword(
   } else if (method == hba::Method::Md5 && credential && credential->md5) {
     ok = co_await AuthenticateMd5(*credential->md5);
   } else if (credential && credential->scram) {
-    ok = co_await AuthenticateScram(*credential->scram, false);
+    ok = co_await AuthenticateScram(*credential->scram, expired);
   } else {
     ok = co_await AuthenticateScram(_credentials
                                       ? _credentials->MockScram(UserName())
                                       : MockScramVerifier(UserName(), {}),
                                     true);
   }
-  if (ok && ReadRoleLogin(UserName()).password_expired) {
+  if (ok && expired) {
     co_return AuthFailed(method);
   }
   co_return ok;

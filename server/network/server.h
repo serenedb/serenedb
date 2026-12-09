@@ -48,6 +48,8 @@ class Server final {
   Server(network::IoThreadPool& pool, ServerConfig config);
   ~Server();
 
+  void Reload();
+
  private:
   void StartListeners();
   void SetupAuth();

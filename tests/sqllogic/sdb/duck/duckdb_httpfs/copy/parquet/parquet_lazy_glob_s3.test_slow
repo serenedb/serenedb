@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 

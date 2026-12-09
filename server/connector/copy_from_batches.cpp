@@ -756,7 +756,7 @@ void LookupCopyFrom(duckdb::ClientContext& context,
     rows = parse(output);
     if (!l.filters.Empty() && rows != 0) {
       keep(0, rows);
-      while (!parser.Exhausted()) {
+      while (parser.Lines() < l.lookup_starts.size()) {
         if (l.lookup_walk.ColumnCount() == 0) {
           l.lookup_walk.Initialize(context, output.GetTypes());
         } else {

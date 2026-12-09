@@ -678,7 +678,6 @@ void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {
         ERR_MSG("database \"", name.GetIdentifierName(), "\" does not exist"));
     }
   }
-  CommitVariables();
   if (meta.ModifiedDatabase() || !written.empty()) {
     if (!_commit_pass) {
       _commit_pass = backup::CommitGate().Enter(*this);
@@ -701,6 +700,7 @@ void ConnectionContext::OnTransactionCommit(duckdb::MetaTransaction& meta) {
   if (std::exchange(_query_in_transaction, false)) {
     _progress->xact_commit.fetch_add(1, std::memory_order_relaxed);
   }
+  CommitVariables();
   EndTransaction();
   RefreshCatalogEpoch();
 }

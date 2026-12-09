@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import subprocess
@@ -15,7 +16,7 @@ sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "
 
 import ci  # noqa: E402
 import generated  # noqa: E402
-from testlib import cli, proc, scheduler  # noqa: E402
+from testlib import cli, proc, report, scheduler  # noqa: E402
 from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
                                Unit)
 from testlib.suites import drivers, gtest, sqllogic  # noqa: E402
@@ -33,8 +34,7 @@ def changed(monkeypatch, tmp_path, files, units, compiled=True):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     monkeypatch.setattr(cli, "ROOT", tmp_path)
-    monkeypatch.setattr(cli, "changed_files", lambda base: sorted(files))
-    return cli.changed_units(units, "origin/main", compiled)
+    return cli.changed_units(units, cli.ChangedTests(sorted(files), compiled))
 
 
 def test_a_changed_test_picks_its_units_in_every_suite(monkeypatch, tmp_path):
@@ -394,6 +394,66 @@ def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monk
     monkeypatch.delenv("DUCKDB_LIB_DIR")
     with pytest.raises(SystemExit, match="DUCKDB_LIB_DIR"):
         sqllogic.duck_units(ctx, args, [])
+
+
+def test_a_file_that_starts_with_mode_skip_is_skipped_with_its_reason_and_never_run(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    issue = "https://github.com/serenedb/serenedb/issues/1"
+    body = "statement ok\nSELECT 1\n"
+    for rel, text in (("sdb/skipped.test", f"mode skip {issue}\n{body}\nmode skip\n{body}\nmode unskip\n"),
+                      ("sdb/commented.test", f"# a comment\n\nmode skip\n{body}"),
+                      ("sdb/region.test", f"mode skip {issue}\n{body}\nmode unskip\n\n{body}"),
+                      ("sdb/later.test", f"{body}\nmode skip {issue}\n{body}"),
+                      ("recovery/skipped.test", f"mode skip {issue}\n{body}"),
+                      ("duck/skipped.test", f"mode skip {issue}\n{body}"),
+                      ("pg/skipped.test", f"mode skip {issue}\n{body}")):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(text)
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
+    units = [*sqllogic.sqllogic_units(ctx, args, []), *sqllogic.recovery_units(ctx, args, []),
+             *sqllogic.duck_units(ctx, args, []), *sqllogic.postgres_units(ctx, args, [])]
+    assert sorted(u.id for u in units) == [f"sqllogic:{e}:sdb/{f}.test" for e in sorted(sqllogic.ENGINES)
+                                           for f in ("later", "region")]
+    assert {uid: f"{s.kind}: {s.reason}" for uid, s in ctx.skips} == {
+        **{f"sqllogic:{e}:sdb/skipped.test": f"mode skip: {issue}" for e in sqllogic.ENGINES},
+        **{f"sqllogic:{e}:sdb/commented.test": "mode skip: no reason given" for e in sqllogic.ENGINES},
+        "recovery:recovery/skipped.test": f"mode skip: {issue}",
+        "duck:duckdb:duck/skipped.test": f"mode skip: {issue}",
+        **{f"postgres:{e}:pg/skipped.test": f"mode skip: {issue}" for e in sqllogic.ENGINES}}
+    meta = {"config": "dev", "arch": "x86_64", "shard": "1/1", "started": 0.0, "duration": 1.0,
+            "sha": "", "pr": "", "branch": "", "run": "", "check": ""}
+    report.write(tmp_path, meta, [], ctx.skips)
+    rows = [json.loads(line) for line in (tmp_path / "results.jsonl").read_text().splitlines()]
+    assert [(r["status"], r["detail"]) for r in rows] == [(SKIPPED, f"{s.kind}: {s.reason}") for _, s in ctx.skips]
+    assert (tmp_path / "summary.txt").read_text().startswith(
+        "dev/x86_64 shard 1/1: 0 passed, 0 failed, 0 flaky, 0 stuck, 0 crashed, 8 skipped")
+
+
+def test_a_skip_is_reported_only_where_its_unit_would_have_run(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    for rel in ("sdb/a.test", "sdb/b.test", "duck/c.test", "duck/d.test"):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text("mode skip https://github.com/serenedb/serenedb/issues/1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False,
+                           test=["sqllogic:*:sdb/a.test", "duck:*"], exclude=["duck:duckdb:duck/d.test"])
+    assert cli.build_units(ctx, args, ["sqllogic", "duck"], []) == []
+    assert sorted(uid for uid, _ in ctx.skips) == ["duck:duckdb:duck/c.test", "sqllogic:pg-wire-extended:sdb/a.test",
+                                                   "sqllogic:pg-wire-simple:sdb/a.test"]
+    skips = [(uid, None) for uid in ("duck:duckdb:duck/c.test", "duck:duckdb:duck/d.test",
+                                     "sqllogic:pg-wire-simple:sdb/b.test")]
+    diff = cli.ChangedTests(["tests/sqllogic/duck/c.test"], True)
+    assert [uid for uid, _ in cli.changed_skips(skips, diff, False, {"duck"})] == [
+        "duck:duckdb:duck/c.test", "sqllogic:pg-wire-simple:sdb/b.test"]
+    assert [uid for uid, _ in cli.changed_skips(skips, diff, True, set())] == ["duck:duckdb:duck/c.test"]
 
 
 @pytest.mark.parametrize("postgres,duck,expected", [

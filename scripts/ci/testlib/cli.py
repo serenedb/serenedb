@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import report
 from .config import CONFIGS, Build, cpu_count, memory_gb
-from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, install_signal_handlers
+from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, Unit, install_signal_handlers
 from .suites import load_skips
 from .suites import bench, drivers, fuzz, gtest, pg_regress, sqllogic
 from .timing import Timing
@@ -204,8 +204,10 @@ def build_units(ctx, args, suites, skips):
     if args.test:
         units = [u for u in units if any(fnmatch.fnmatchcase(u.id, p) for p in args.test)
                  or any(fnmatch.fnmatchcase(m, p) for m in u.members for p in args.test)]
+        ctx.skips = [s for s in ctx.skips if any(fnmatch.fnmatchcase(s[0], p) for p in args.test)]
     if args.exclude:
         units = [u for u in units if not any(fnmatch.fnmatchcase(u.id, p) for p in args.exclude)]
+        ctx.skips = [s for s in ctx.skips if not any(fnmatch.fnmatchcase(s[0], p) for p in args.exclude)]
     return units
 
 
@@ -299,8 +301,7 @@ def generated_sources(units):
             and (source := _GENERATED.match(u.id.split(":", 2)[-1].split("#", 1)[0]))}
 
 
-def changed_units(units, base, compiled=True):
-    changed = ChangedTests(changed_files(base), compiled)
+def changed_units(units, changed):
     picked = []
     tests = set()
     for u in units:
@@ -319,6 +320,13 @@ def keep_changed(units, changed, suites):
     picked = {u.id for u in changed}
     return [u for u in units if u.suite not in suites or u.id in picked
             or u.id.startswith(pg_regress.POSTGRES_UNITS)]
+
+
+def changed_skips(skips, changed, only_changed, suites):
+    pseudo = [Unit(uid, uid.split(":")[0], None) for uid, _ in skips]
+    picked = changed_units(pseudo, changed)[0] if changed else []
+    kept = {u.id for u in (picked if only_changed else keep_changed(pseudo, picked, suites))}
+    return [s for s in skips if s[0] in kept]
 
 
 def shard(units, index, count, startup=lambda fixture: 0.0):
@@ -442,8 +450,8 @@ def main(argv):
     units = build_units(ctx, args, suites, skips)
     if (args.expect_fail or changed_only(args)) and not args.changed:
         raise SystemExit("--expect-fail, --postgres changed and --duck changed need --changed")
-    changed, changed_tests = (changed_units(units, args.changed, compiled=not args.expect_fail)
-                              if args.changed else ([], set()))
+    diff = ChangedTests(changed_files(args.changed), not args.expect_fail) if args.changed else None
+    changed, changed_tests = changed_units(units, diff) if diff else ([], set())
     if args.expect_fail and not changed:
         raise SystemExit("the diff changes no test that can fail on the merge base: the bugfix check "
                          "runs the changed sqllogic, recovery and driver tests, while gtest, re2 "
@@ -452,6 +460,8 @@ def main(argv):
         units = changed
     elif changed_only(args):
         units = keep_changed(units, changed, changed_only(args))
+    if args.only_changed or changed_only(args):
+        ctx.skips = changed_skips(ctx.skips, diff, args.only_changed, changed_only(args))
     plan =hashlib.sha256("".join(sorted(f"{u.id}\t{u.cost!r}\n" for u in units)).encode()).hexdigest()
     if args.plan and args.plan != plan:
         raise SystemExit(f"this shard planned other units than the build job (plan {plan[:12]}, "

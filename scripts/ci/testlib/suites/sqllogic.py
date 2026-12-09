@@ -9,7 +9,7 @@ import services
 from .. import reports
 from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
-from . import plan, skipped
+from . import Skip, plan, skipped
 
 ENGINES = ("pg-wire-simple", "pg-wire-extended")
 DUCK_ENGINE = "duckdb"
@@ -61,6 +61,23 @@ def generated_tests(ctx, command, only=None, engine="serenedb"):
         target = base / rel.with_suffix(".gen.test")
         subprocess.run(["python3", str(base / "generated.py"), command, str(generator), str(target),
                         engine], check=True)
+
+
+def file_skip(path):
+    with open(path, errors="replace") as fh:
+        records = (line.split() for line in fh if not line.startswith("#"))
+        first = next((words for words in records if words), [])
+        if first[:2] != ["mode", "skip"]:
+            return None
+        depth = 1
+        for words in records:
+            if words[:2] == ["mode", "skip"]:
+                depth += 1
+            elif words == ["mode", "unskip"]:
+                depth -= 1
+                if depth == 0:
+                    return None
+    return Skip(str(path), "mode skip", " ".join(first[2:]) or "no reason given")
 
 
 def find_tests(root, fast):
@@ -252,9 +269,10 @@ def sqllogic_units(ctx, args, skips):
             continue
         if args.biglake and "svc:biglake" not in fixtures:
             continue
+        own = file_skip(path)
         for engine in engines(args):
             uid = f"sqllogic:{engine}:{rel}"
-            skip = skipped(skips, uid)
+            skip = own or skipped(skips, uid)
             if skip:
                 ctx.skips.append((uid, skip))
                 continue
@@ -293,9 +311,10 @@ def postgres_units(ctx, args, skips):
             fixtures = service_fixture_names(path, False)
         except ValueError as e:
             raise SystemExit(str(e))
+        own = file_skip(path)
         for engine in engines(args):
             uid = f"postgres:{engine}:{rel}"
-            skip = skipped(skips, uid)
+            skip = own or skipped(skips, uid)
             if skip:
                 ctx.skips.append((uid, skip))
                 continue
@@ -318,7 +337,7 @@ def duck_units(ctx, args, skips):
     for path in find_tests(base / "duck", args.fast):
         rel = str(path.relative_to(base))
         uid = f"duck:{DUCK_ENGINE}:{rel}"
-        skip = skipped(skips, uid)
+        skip = file_skip(path) or skipped(skips, uid)
         if skip:
             ctx.skips.append((uid, skip))
             continue
@@ -414,7 +433,7 @@ def recovery_units(ctx, args, skips):
                              or "svc:biglake" not in fixtures):
             continue
         uid = f"recovery:{rel}"
-        skip = skipped(skips, uid)
+        skip = file_skip(path) or skipped(skips, uid)
         if skip:
             ctx.skips.append((uid, skip))
             continue

@@ -1134,15 +1134,13 @@ template<SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePeer(
   const hba::Rule& rule, std::string& authn_id) {
   if constexpr (Kind == SocketKind::Unix) {
-    ucred credentials{};
-    socklen_t length = sizeof(credentials);
-    if (getsockopt(this->_socket.Lowest().native_handle(), SOL_SOCKET,
-                   SO_PEERCRED, &credentials, &length) != 0) {
+    const auto uid = PeerUid(this->_socket.Lowest().native_handle());
+    if (!uid) {
       SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
       co_return AuthFailed(hba::Method::Peer);
     }
-    authn_id = co_await this->OffIo(
-      [uid = credentials.uid] { return LocalUserName(uid); });
+    authn_id =
+      co_await this->OffIo([uid = *uid] { return LocalUserName(uid); });
     if (!authn_id.empty() &&
         hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
       co_return true;

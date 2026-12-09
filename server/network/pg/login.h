@@ -23,6 +23,7 @@
 #include <openssl/ssl.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,6 +42,8 @@ struct LoginPeer {
 };
 
 bool IsRoleMember(std::string_view member, std::string_view group);
+
+std::optional<uint32_t> PeerUid(int fd);
 
 std::string LocalUserName(uint32_t uid);
 

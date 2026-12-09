@@ -150,10 +150,6 @@ ColFileWriter::Finished ColFileWriter::Finish(
   uint64_t tail = 0;
   {
     absl::MutexLock lock{&_mutex};
-    if (!Idle()) {
-      const duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition(this, &ColFileWriter::Idle));
-    }
     ThrowIfFailed();
     SDB_ASSERT(Settled());
     end = _end;
@@ -315,7 +311,7 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
 
 void ColFileWriter::TakeReady(std::vector<Chunk>& batch) {
   SDB_ASSERT(batch.empty());
-  while (!_chunks.empty() && _chunks.front().copying == 0 &&
+  while (!_error && !_chunks.empty() && _chunks.front().copying == 0 &&
          _end - _base >= kChunkSize) {
     batch.push_back(std::move(_chunks.front()));
     _chunks.pop_front();
@@ -326,8 +322,9 @@ void ColFileWriter::TakeReady(std::vector<Chunk>& batch) {
 
 void ColFileWriter::Fail(std::exception_ptr error) noexcept {
   absl::MutexLock lock{&_mutex};
-  _writing = false;
-  _error = std::move(error);
+  if (!_error) {
+    _error = std::move(error);
+  }
 }
 
 void ColFileWriter::ThrowIfFailed() const {

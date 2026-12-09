@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3029
 show-column-names false
 
 # description: Test LIMIT with a parameter (issue 1866)

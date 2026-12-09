@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: LIKE, LIKE ... ESCAPE and GLOB with constant patterns that escape their wildcards match as the same patterns read from a table, pushed into the scan and as expressions

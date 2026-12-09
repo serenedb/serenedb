@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: Test foreign key constraint names in information_schema

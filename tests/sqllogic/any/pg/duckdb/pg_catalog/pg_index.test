@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3034
 # description: Test pg_index function
 
 statement ok

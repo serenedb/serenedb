@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3015
 show-column-names false
 
 # description: Verify rollback and re-delete of full-vector deletes

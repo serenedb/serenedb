@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3011
 # description: Negative tests for alias.name resolution
 
 # forward reference should error

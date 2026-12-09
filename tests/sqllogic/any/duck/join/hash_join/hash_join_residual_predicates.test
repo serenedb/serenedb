@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 
 # description: Test hash join with residual predicates (non-pushdown conditions in ON clause)

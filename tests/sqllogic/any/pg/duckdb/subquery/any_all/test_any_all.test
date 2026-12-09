@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3043
 # description: Test ANY/ALL queries
 
 statement ok

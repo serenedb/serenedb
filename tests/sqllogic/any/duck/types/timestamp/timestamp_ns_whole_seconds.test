@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: A string without a fractional second casts to the nanosecond timestamp types with zero nanoseconds

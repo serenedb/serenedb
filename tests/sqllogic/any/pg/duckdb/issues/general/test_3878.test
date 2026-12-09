@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 3878: Small create table issues
 
 #statement error

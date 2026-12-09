@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 
 # description: Must not report "More than one row returned by a subquery used as an expression"

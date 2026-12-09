@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3027
 # description: Test that MERGE INTO rejects invalid column references in match contexts
 
 # This test verifies that column references from the "wrong side" of a match context

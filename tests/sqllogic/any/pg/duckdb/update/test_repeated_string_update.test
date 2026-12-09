@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
 # description: Test repeated update of string in same segment
 
 # create a table

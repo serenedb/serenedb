@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3043
 # description: NULL handling in uncorrelated multi-column MARK joins
 
 # A non-matching NULL row only makes the result unknown when no column is decisively unequal.

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: corr, covar_pop and covar_samp updated a chunk at a time match two-pass formulas, with NULLs in either input

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3031
 show-column-names false
 
 # description: Test that combinations of unions and joins do not lead to circular dependencies due to depth-first

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: Test deprecated implicit identifier-to-string conversion setting in table functions

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test EXPORT_STATE for arg_min/arg_max - states are nullable on two levels

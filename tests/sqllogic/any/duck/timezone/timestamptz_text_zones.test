@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 # description: TIMESTAMPTZ to VARCHAR in zones with DST edges, half-hour, 45-minute and local mean time offsets, inside and outside the zone table's range

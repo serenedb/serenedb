@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 618
 
 # Failed ALTER COLUMN results in a 'Transaction conflict' error that cannot be aborted

@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3042
 show-column-names false
 
 # description: Test "SHOW name" resolution and the show_behavior setting

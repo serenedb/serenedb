@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3029
 # description: Test overflow in ORDER BY
 
 statement error

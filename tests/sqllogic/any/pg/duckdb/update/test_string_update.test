@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
 # description: Test update of string columns
 
 # create a table

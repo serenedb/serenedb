@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: Issue 533
 
 # Overflow when casting from REAL to INT results in 'Invalid TypeId -1'

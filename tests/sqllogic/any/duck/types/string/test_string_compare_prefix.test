@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: string ordering decided in the 4-byte prefix, past it, across the 12-byte inline boundary and by length

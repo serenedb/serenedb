@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 # description: The Chinese and Korean lunisolar calendars

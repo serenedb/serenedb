@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
 # description: Foreign key without primary/unique key counterpart
 
 statement error

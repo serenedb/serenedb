@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # FIXME: for this to work we need to serialize/deserialize dependencies

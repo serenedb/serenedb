@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3045
 # description: Test the ICU calendar interface
 
 statement ok

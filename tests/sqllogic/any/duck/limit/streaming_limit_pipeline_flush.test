@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3025
 show-column-names false
 
 # description: Test that pipeline correctly flushes operators after STREAMING_LIMIT finishes

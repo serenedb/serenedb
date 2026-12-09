@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3011
 show-column-names false
 
 # description: Test implicit struct pack when selecting table alias

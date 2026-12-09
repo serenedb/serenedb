@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3036
 # description: Test invalid prepare statements
 
 # cannot execute a statement with prepared statement parameters

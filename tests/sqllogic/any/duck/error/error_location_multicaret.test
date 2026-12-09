@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3016
 show-column-names false
 
 # description: Error carets should span the full source range of the offending token

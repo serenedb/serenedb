@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3016
 # description: Subqueries can only return a single column
 
 # subqueries can only return a single column

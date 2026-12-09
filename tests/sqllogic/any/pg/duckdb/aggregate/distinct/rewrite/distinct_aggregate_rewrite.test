@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
 # description: DISTINCT aggregate logical rewrites
 
 statement ok

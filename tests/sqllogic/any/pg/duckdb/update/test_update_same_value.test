@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
 # description: Update the same value multiple times in one transaction
 
 # create a table

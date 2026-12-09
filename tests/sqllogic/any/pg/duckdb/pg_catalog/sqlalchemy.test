@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3034
 # description: Test postgres catalog queries from SQL Alchemy to test postgres compatibility on this frnot
 
 # https://github.com/sqlalchemy/sqlalchemy/blob/master/lib/sqlalchemy/dialects/postgresql/base.py

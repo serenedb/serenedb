@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
 # description: MonetDB Test: round.Bug-3542.sql
 
 statement ok

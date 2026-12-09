@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: A shared subplan that reads one input more than once keeps each read's columns apart

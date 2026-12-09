@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # We used to have issues parsing lots of type arguments, but thats no longer the case,

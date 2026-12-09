@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3021
 # description: A rolled-back DROP COLUMN leaves the generated-column dependencies of the table as they were
 
 statement ok

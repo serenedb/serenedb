@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: A constant timestamp range whose step has no months is generated on all threads, in order

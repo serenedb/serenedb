@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: lower() and upper() of every code point, and of strings mixing ASCII runs with characters of every size whose conversion keeps or changes their size

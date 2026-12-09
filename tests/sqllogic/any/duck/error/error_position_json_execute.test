@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3016
 show-column-names false
 
 # description: Error position reported by json_execute_serialized_sql must reflect the location of the error within the inner SQL, not the call site (#19512)

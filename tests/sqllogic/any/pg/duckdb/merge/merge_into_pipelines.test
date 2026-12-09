@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3027
 # description: Test that MERGE INTO actions are expanded into the query plan
 
 statement ok

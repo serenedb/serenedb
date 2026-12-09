@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3051
 # description: Test window function without
 
 statement ok

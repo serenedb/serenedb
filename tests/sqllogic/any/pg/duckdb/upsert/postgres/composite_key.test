@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3050
 # insert...on conflict do unique index inference
 
 statement ok

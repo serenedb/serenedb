@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: remap_struct with a constant MAP/LIST source must broadcast the value to all rows

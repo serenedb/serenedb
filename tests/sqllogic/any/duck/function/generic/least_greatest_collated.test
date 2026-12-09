@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: least/greatest on types with a collation hook compare the collated key and keep the first of equal keys

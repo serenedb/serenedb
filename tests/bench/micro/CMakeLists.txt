@@ -22,6 +22,21 @@ target_include_directories(
     PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
+        ${CMAKE_SOURCE_DIR}/third_party/zstd/lib/common
+)
+target_sources(
+    serenedb-bench-micro
+    PRIVATE
+        codec_x_leaves.cpp
+        codec_x_int.cpp
+        codec_x_text.cpp
+        codec_x_float.cpp
+        codec_x_gather.cpp
+        codec_x_rlz.cpp
+)
+target_link_libraries(
+    serenedb-bench-micro
+    PRIVATE zstd::zstd lz4_static brotlienc brotlidec brotlicommon
 )
 
 function(add_bench name)
@@ -42,6 +57,7 @@ endfunction()
 add_bench(bm25_byte_norm)
 add_bench(col_codecs)
 add_bench(col_codecs_real)
+add_bench(codec_lab)
 add_bench(numeric_term_encoding)
 add_bench(ascii_probe)
 add_bench(vector_access)

@@ -366,9 +366,10 @@ Codec::Match Codec::Longest(const char* rest, size_t left) const {
   return {_ids.find(std::string_view{rest, 1})->second, 1};
 }
 
-void Codec::Train(std::span<const duckdb::string_t> entries, uint64_t raw) {
+void Codec::Train(std::span<const duckdb::string_t> entries, uint64_t raw,
+                  uint8_t bits) {
   Reset();
-  const uint32_t cap = uint32_t{1} << kDictionaryBits;
+  const uint32_t cap = uint32_t{1} << bits;
   const uint64_t budget = std::min(
     raw, std::max<uint64_t>(
            static_cast<uint64_t>(static_cast<double>(raw) * kTrainFraction),

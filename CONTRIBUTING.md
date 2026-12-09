@@ -123,7 +123,7 @@ Connect via psql: `psql -h localhost -p 7890 -U postgres`
 Everything else has a page of its own under `.claude/rules/`. Claude Code loads a page when it opens a file the page covers, and "Branching, commits, PRs" in every session.
 
 - [Branching, commits, PRs](.claude/rules/pull-requests.md), forks included.
-- [C++](.claude/rules/cpp.md): what all our C++ shares, performance included, and the pages for [our code](.claude/rules/cpp-serenedb.md), [the DuckDB family](.claude/rules/cpp-duckdb.md) and [the other submodules](.claude/rules/cpp-third-party.md).
+- [C++](.claude/rules/cpp.md): what all our C++ shares, performance included, and the pages for [our code](.claude/rules/cpp-serenedb.md), [the code from DuckDB](.claude/rules/cpp-duckdb.md) and [the submodules](.claude/rules/cpp-third-party.md).
 - [Tests](.claude/rules/testing.md) and [writing sqllogic tests](.claude/rules/sqllogic.md).
 - [CI](.claude/rules/ci.md).
 - [Documentation](.claude/rules/docs.md).

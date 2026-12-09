@@ -71,8 +71,7 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
     ngram_collector->Field(ctx.thread).Collect(*field);
   }
 
-  const std::span metas{ctx.memory.Allocate<PostingMeta>(terms_count),
-                        terms_count};
+  const std::span metas = ctx.memory.Span<PostingMeta>(terms_count);
   size_t present = 0;
   size_t term_idx = 0;
   auto local = ArenaAllocator{ctx.memory.Account()};

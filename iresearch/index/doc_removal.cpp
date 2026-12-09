@@ -139,7 +139,7 @@ DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
   for (const auto& part : parts) {
     total += part._slots.size();
   }
-  const std::span<Part> all{arena.Allocate<Part>(total), total};
+  const std::span<Part> all = arena.Span<Part>(total);
   size_t at = 0;
   for (auto& part : parts) {
     for (const auto& slot : part._slots) {
@@ -149,8 +149,8 @@ DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
   absl::c_stable_sort(all, [](const Part& lhs, const Part& rhs) {
     return lhs.index < rhs.index;
   });
-  const std::span<DocumentMaskBuilder*> builders{
-    arena.Allocate<DocumentMaskBuilder*>(total), total};
+  const std::span<DocumentMaskBuilder*> builders =
+    arena.Span<DocumentMaskBuilder*>(total);
   ArenaAppender<size_t> starts{arena};
   for (size_t i = 0; i != total; ++i) {
     builders[i] = all[i].docs;

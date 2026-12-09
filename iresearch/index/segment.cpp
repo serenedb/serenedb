@@ -54,8 +54,7 @@ void SyncBatch(GroupCommit<SyncFiles>::Batch batch) {
     duckdb::vector<std::string> paths;
     for (auto files = first; files != batch.end(); ++files) {
       if ((*files)->fs == fs) {
-        paths.insert(paths.end(), (*files)->paths.begin(),
-                     (*files)->paths.end());
+        paths.append_range((*files)->paths);
       }
     }
     fs->SyncFiles(paths);

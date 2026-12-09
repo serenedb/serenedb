@@ -178,8 +178,8 @@ class RuneSet {
 
   void PushJoined(Runes head, Runes tail) {
     const auto begin = _runes.size();
-    _runes.insert(_runes.end(), head.begin(), head.end());
-    _runes.insert(_runes.end(), tail.begin(), tail.end());
+    _runes.append_range(head);
+    _runes.append_range(tail);
     _items.push_back({
       .begin = static_cast<uint32_t>(begin),
       .size = static_cast<uint32_t>(head.size() + tail.size()),

@@ -112,14 +112,14 @@ void LayoutSlop(ArenaAllocator& arena, CompiledPhrase& phrase) {
   const auto& slots = phrase.slots;
   auto& slop = phrase.slop;
   const auto n = static_cast<uint32_t>(slots.size());
-  const std::span offsets{arena.Allocate<int64_t>(n), n};
+  const std::span offsets = arena.Span<int64_t>(n);
   offsets[0] = 0;
   for (uint32_t i = 1; i != n; ++i) {
     offsets[i] = offsets[i - 1] + slots[i].offs_max;
   }
   slop.offsets = offsets;
 
-  const std::span groups{arena.Allocate<uint32_t>(n), n};
+  const std::span groups = arena.Span<uint32_t>(n);
   absl::c_iota(groups, uint32_t{0});
   const auto find = [&](uint32_t x) {
     return detail::slop::FindGroup(
@@ -149,8 +149,7 @@ void LayoutSlop(ArenaAllocator& arena, CompiledPhrase& phrase) {
 
 void LayoutAutomaton(ArenaAllocator& arena, CompiledPhrase& phrase) {
   const auto n = phrase.slots.size();
-  const std::span extras{arena.Allocate<CompiledPhrase::Automaton::Extra>(n),
-                         n};
+  const std::span extras = arena.Span<CompiledPhrase::Automaton::Extra>(n);
   size_t extra = 0;
   CompiledPhrase::Automaton layout;
   uint64_t bit = 0;
@@ -216,7 +215,7 @@ void IndexTerms(ArenaAllocator& arena, CompiledPhrase& phrase,
   for (const auto& term : terms) {
     ++accept[term].mask;
   }
-  const std::span listed{arena.Allocate<uint32_t>(terms.size()), terms.size()};
+  const std::span listed = arena.Span<uint32_t>(terms.size());
   size_t offset = 0;
   accept.ForEachMapped([&](CompiledPhrase::Accept& entry) {
     entry.slots = {listed.data() + offset, 0};
@@ -277,7 +276,7 @@ bool IsAnchored(const ByPhraseOptions& phrase) noexcept {
 std::span<PhraseWordStat> NoWordStats(ArenaAllocator& arena,
                                       const ByPhraseOptions& phrase) {
   const auto n = WordCount(phrase);
-  const std::span words{arena.Allocate<PhraseWordStat>(n), n};
+  const std::span words = arena.Span<PhraseWordStat>(n);
   absl::c_fill(words, PhraseWordStat{});
   return words;
 }
@@ -349,9 +348,9 @@ CompiledPhrase::CompiledPhrase(ArenaAllocator& arena,
   const auto n = static_cast<uint32_t>(WordCount(phrase));
   slots = containers::Fixed<Slot>{arena, n};
   const auto count = TermCount(phrase, expanded);
-  const std::span owned_terms{arena.Allocate<duckdb::string_t>(count), count};
-  const std::span term_slots{arena.Allocate<uint32_t>(count), count};
-  const std::span patterns{arena.Allocate<uint32_t>(n), n};
+  const std::span owned_terms = arena.Span<duckdb::string_t>(count);
+  const std::span term_slots = arena.Span<uint32_t>(count);
+  const std::span patterns = arena.Span<uint32_t>(n);
   size_t term = 0;
   size_t pattern = 0;
   uint32_t slot = 0;

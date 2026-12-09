@@ -48,7 +48,7 @@ template<typename T>
 T* Grow(ArenaAllocator& arena, std::span<T>& buffer, size_t size) {
   if (buffer.size() < size) {
     const auto grown = std::max(size, 2 * buffer.size());
-    buffer = {arena.Allocate<T>(grown), grown};
+    buffer = arena.Span<T>(grown);
   }
   return buffer.data();
 }
@@ -61,7 +61,7 @@ class SuffixFilter {
     : _arena{&arena},
       _required{required},
       _exempt{exempt},
-      _words{arena.Allocate<uint64_t>(required.size()), required.size()} {
+      _words{arena.Span<uint64_t>(required.size())} {
     SDB_ASSERT(!required.empty());
     SDB_ASSERT(required.size() <= std::numeric_limits<uint8_t>::max());
     for (size_t i = 0; const auto& required_suffix : required) {

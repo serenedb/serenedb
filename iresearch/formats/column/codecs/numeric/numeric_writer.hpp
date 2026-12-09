@@ -311,7 +311,7 @@ class SegmentWriter {
       const auto& stored = samples->bytes[_sample++];
       if (!stored.empty()) {
         m.frame.raw_len = raw_len;
-        _out.insert(_out.end(), stored.begin(), stored.end());
+        _out.append_range(stored);
         m.frame.comp_len = static_cast<uint32_t>(stored.size());
         return;
       }
@@ -322,7 +322,7 @@ class SegmentWriter {
     if (compressible) {
       const auto stored = CompressLeaf(store.leaf, data, bytes);
       if (stored.size() < bytes.size()) {
-        _out.insert(_out.end(), stored.begin(), stored.end());
+        _out.append_range(stored);
         m.frame.comp_len = static_cast<uint32_t>(stored.size());
         return;
       }

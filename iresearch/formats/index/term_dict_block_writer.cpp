@@ -330,8 +330,7 @@ void AppendEntry(VarColumns& columns, bool restart, size_t lcp,
   columns.lens.push_back(len);
   columns.suffix_bytes += suffix.size();
   if (coded) {
-    columns.suffixes.insert(columns.suffixes.end(), suffix.begin(),
-                            suffix.end());
+    columns.suffixes.append_range(suffix);
   }
 }
 
@@ -543,7 +542,7 @@ void BlockEncoder::TrainFsst() {
         const auto suffix =
           run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
         if (!suffix.empty()) {
-          arena.insert(arena.end(), suffix.begin(), suffix.end());
+          arena.append_range(suffix);
           lengths.push_back(suffix.size());
         }
       }
@@ -667,8 +666,8 @@ bool BlockEncoder::Append(bytes_view prefix, bytes_view term, uint64_t records,
                           bool codes) {
   auto& block = _block;
   const auto at = block.keys.size();
-  block.keys.insert(block.keys.end(), prefix.begin(), prefix.end());
-  block.keys.insert(block.keys.end(), term.begin(), term.end());
+  block.keys.append_range(prefix);
+  block.keys.append_range(term);
   const bytes_view key{block.keys.data() + at, block.keys.size() - at};
   const bool fixed =
     _width != 0 &&

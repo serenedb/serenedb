@@ -322,8 +322,7 @@ void FieldWriter::Cut() {
   if (_blocks != 0) {
     const auto separator = first.substr(
       0, CommonPrefixLength(bytes_view{_last.data(), _last.size()}, first) + 1);
-    _separators.arena.insert(_separators.arena.end(), separator.begin(),
-                             separator.end());
+    _separators.arena.append_range(separator);
     _separators.offsets.push_back(
       static_cast<uint32_t>(_separators.arena.size()));
   }
@@ -460,11 +459,11 @@ void FieldWriter::end() {
       if (blocks == 1) {
         return;
       }
-      const auto& sections = GatesTerms(head.member, head.width)
-                               ? _sections[gated++]
-                               : DictSections{};
       section.Rewind();
       auto keys = ArenaAllocator{_scratch.Account()};
+      DictSections ungated{.draft = TrieDraft{keys}};
+      auto& sections =
+        GatesTerms(head.member, head.width) ? _sections[gated++] : ungated;
       DictIndex{head, prefix.View(), blocks, separators, sections, keys}.Write(
         section);
       head.index = ArenaString(

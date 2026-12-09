@@ -44,7 +44,7 @@ void ReleasedSegmentList::Push(containers::OwnedString name, uint8_t kinds) {
 }
 
 void ReleasedSegmentList::Append(ReleasedSegmentList&& other) {
-  _kinds.insert(_kinds.end(), other._kinds.begin(), other._kinds.end());
+  _kinds.append_range(other._kinds);
   absl::Cleanup undo = [&] noexcept { _kinds.resize(_names.size()); };
   _names.Append(std::move(other._names));
   std::move(undo).Cancel();

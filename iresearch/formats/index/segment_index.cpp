@@ -234,9 +234,8 @@ void SegmentIndex::Adopt(IndexInputs inputs, HnswBases& hnsw) {
     const uint32_t own = ordinal++;
     std::span<const term_dict::TermReaderImpl*> levels;
     if (!head.levels.empty()) {
-      levels = {
-        _arena.Allocate<const term_dict::TermReaderImpl*>(head.levels.size()),
-        head.levels.size()};
+      levels =
+        _arena.Span<const term_dict::TermReaderImpl*>(head.levels.size());
     }
     for (size_t i = 0; i != levels.size(); ++i) {
       const auto& level = head.levels[i];
@@ -313,7 +312,7 @@ void SegmentIndex::AddPiece(FieldMeta meta, uint32_t width,
   AddDict(id, std::move(reader));
 }
 
-size_t SegmentIndex::PieceBytes() const noexcept {
+size_t SegmentIndex::ReaderBytes() const noexcept {
   return _dicts.capacity() * sizeof(const TermReader*) +
          _arena.AllocationSize() + _piece_bytes;
 }

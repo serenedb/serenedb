@@ -63,7 +63,7 @@ struct DictSections {
 class DictIndex {
  public:
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            SeparatorsView separators, const DictSections& sections,
+            SeparatorsView separators, DictSections& sections,
             ArenaAllocator& keys);
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
             duckdb::ReadStream& in, ArenaAllocator& keys);

@@ -1367,7 +1367,7 @@ bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& out = wide.out;
   if (wide.narrow) {
     out.resize(sizeof(WideHeader));
-    out.insert(out.end(), low.begin(), low.end());
+    out.append_range(low);
   } else {
     if (!CompressPart(kInner, codec, *wide.high)) {
       return false;
@@ -1377,7 +1377,7 @@ bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
                '\0');
     std::memcpy(out.data() + sizeof(WideHeader), low.data(), low.size());
     const auto high = wide.high->bytes;
-    out.insert(out.end(), high.begin(), high.end());
+    out.append_range(high);
   }
   std::memcpy(out.data(), &header, sizeof(WideHeader));
   data.flush(codec, wide.Stats(data.type), data.rows.count,

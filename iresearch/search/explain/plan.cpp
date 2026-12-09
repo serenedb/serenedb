@@ -90,13 +90,13 @@ std::span<const PhrasePosition> WordsOf(ArenaAllocator& arena,
                                         const TermNames& names) {
   const auto& state = query.state;
   SDB_ASSERT(state.reader);
-  const std::span<PhrasePosition> words{
-    arena.Allocate<PhrasePosition>(state.Slots()), state.Slots()};
+  const std::span<PhrasePosition> words =
+    arena.Span<PhrasePosition>(state.Slots());
   for (size_t i = 0; i != words.size(); ++i) {
     const auto first = state.offsets[i];
     const size_t count = state.offsets[i + 1] - first;
-    const std::span<duckdb::string_t> terms{
-      arena.Allocate<duckdb::string_t>(count), count};
+    const std::span<duckdb::string_t> terms =
+      arena.Span<duckdb::string_t>(count);
     for (size_t j = 0; j != count; ++j) {
       const auto* name = names.Find(*state.reader, state.metas[first + j]);
       if (!name) {

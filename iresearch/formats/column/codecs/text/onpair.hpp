@@ -32,6 +32,7 @@
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -166,8 +167,9 @@ class Codec {
   static constexpr size_t kPairLengths = size_t{1} << 16;
 
   ArenaAllocator _arena;
-  containers::TrackedFlatHashMap<duckdb::string_t, uint32_t, StringKeyHash,
-                                 StringKeyEq>
+  containers::TrackedFlatHashMap<duckdb::string_t, uint32_t,
+                                 containers::StringKeyHash,
+                                 containers::StringKeyEq>
     _ids;
   TrackedVector<uint16_t> _lengths;
   TrackedVector<duckdb::string_t> _tokens;

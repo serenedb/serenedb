@@ -99,8 +99,7 @@ GeoTerms PlanTerms(ArenaAllocator& arena,
                    const Cells& cells, std::string_view prefix) {
   size_t count = 0;
   geo_terms::VisitCells(options, cells, [&](S2CellId, bool) { ++count; });
-  std::span<duckdb::string_t> terms{arena.Allocate<duckdb::string_t>(count),
-                                    count};
+  std::span<duckdb::string_t> terms = arena.Span<duckdb::string_t>(count);
   auto* term = terms.data();
   const char marker = options.marker_character();
   std::array<char, duckdb::string_t::INLINE_LENGTH> inlined;
@@ -117,8 +116,7 @@ GeoTerms PlanTerms(ArenaAllocator& arena,
 
 std::span<const duckdb::string_t> PathOf(
   ArenaAllocator& arena, const containers::TrackedStrings& path) {
-  std::span<duckdb::string_t> out{arena.Allocate<duckdb::string_t>(path.size()),
-                                  path.size()};
+  std::span<duckdb::string_t> out = arena.Span<duckdb::string_t>(path.size());
   absl::c_transform(path, out.begin(), [&](const duckdb::string_t& part) {
     return ArenaString(arena, part.AsView());
   });
@@ -140,8 +138,8 @@ QueryBuilder::ptr PrepareCells(const SegmentView& segment,
   SDB_ASSERT(!geo_terms.empty());
 
   auto local = ArenaAllocator{ctx.memory.Account()};
-  std::span<std::string_view> sorted_terms{
-    local.Allocate<std::string_view>(geo_terms.size()), geo_terms.size()};
+  std::span<std::string_view> sorted_terms =
+    local.Span<std::string_view>(geo_terms.size());
   absl::c_transform(geo_terms, sorted_terms.begin(),
                     [](const duckdb::string_t& term) { return term.AsView(); });
   absl::c_sort(sorted_terms);

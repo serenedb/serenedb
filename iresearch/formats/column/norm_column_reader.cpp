@@ -112,13 +112,11 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
   }
   const auto region_count = meta.regions.size();
   _pins.reserve(2 * region_count);
-  const std::span<NormRegion> regions{arena.Allocate<NormRegion>(region_count),
-                                      region_count};
+  const std::span<NormRegion> regions = arena.Span<NormRegion>(region_count);
   std::uninitialized_value_construct(regions.begin(), regions.end());
-  const std::span<NormStats> stats{arena.Allocate<NormStats>(region_count),
-                                   region_count};
-  const std::span<std::span<const byte_type>> windows{
-    arena.Allocate<std::span<const byte_type>>(window_count), window_count};
+  const std::span<NormStats> stats = arena.Span<NormStats>(region_count);
+  const std::span<std::span<const byte_type>> windows =
+    arena.Span<std::span<const byte_type>>(window_count);
   size_t window = 0;
   auto first = doc_limits::min();
   for (size_t i = 0; i != region_count; ++i) {

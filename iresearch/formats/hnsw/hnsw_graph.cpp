@@ -80,7 +80,7 @@ compression::Frames WritePacked(duckdb::WriteStream& out,
                                 std::span<byte_type> slots,
                                 ArenaAllocator& arena, Parallel parallel) {
   const auto count = compression::FrameCount(raw.size(), frame_bytes);
-  const std::span<uint32_t> sizes{arena.Allocate<uint32_t>(count), count};
+  const std::span<uint32_t> sizes = arena.Span<uint32_t>(count);
   const auto batch = PackBatchBytes(raw, frame_bytes);
   for (uint64_t at = 0; at < raw.size(); at += batch) {
     const auto piece = raw.substr(at, batch);

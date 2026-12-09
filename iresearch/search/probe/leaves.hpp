@@ -314,8 +314,7 @@ class BoostLeaves {
   ScoreFunction PrepareScore(PlanMemory& memory, ScoreMergeType inner,
                              ScoreFunction required, score_t absorbed) {
     auto local = ArenaAllocator{memory.Account()};
-    const std::span probed{local.Allocate<ScoreFunction>(_leaves.size()),
-                           _leaves.size()};
+    const std::span probed = local.Span<ScoreFunction>(_leaves.size());
     for (size_t i = 0; i != _leaves.size(); ++i) {
       probed[i] = _leaves[i].PrepareScore();
     }

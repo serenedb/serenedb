@@ -49,7 +49,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
       _columns{&columns},
       _prefilter{std::move(prefilter)},
       _codes{std::move(codes)},
-      _query{memory.Allocate<float>(query.size()), query.size()},
+      _query{memory.Span<float>(query.size())},
       _metric{metric},
       _boost{boost},
       _threshold{threshold},

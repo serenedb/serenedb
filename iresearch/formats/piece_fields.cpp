@@ -341,7 +341,7 @@ void PieceFieldWriter::Add(bytes_view term, const PostingMeta& posting) {
   _entries.push_back({.begin = static_cast<uint32_t>(_terms.size()),
                       .size = static_cast<uint32_t>(term.size()),
                       .meta = posting});
-  _terms.insert(_terms.end(), term.begin(), term.end());
+  _terms.append_range(term);
 }
 
 void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {

@@ -488,8 +488,7 @@ Result MakeBitsetNode(PlanMemory& memory, BitsetBuckets&& buckets,
 template<typename Term>
 Clauses ClausesOf(ArenaAllocator& arena, std::span<const Term> terms,
                   const TermReader* field) {
-  std::span<PostingClause> clause{arena.Allocate<PostingClause>(terms.size()),
-                                  terms.size()};
+  std::span<PostingClause> clause = arena.Span<PostingClause>(terms.size());
   for (size_t i = 0; i != terms.size(); ++i) {
     clause[i] = ClauseOf(terms[i], field);
   }

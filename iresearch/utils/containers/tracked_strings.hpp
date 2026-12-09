@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -34,9 +35,40 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::containers {
+
+struct StringKeyHash {
+  using is_transparent = void;
+
+  size_t operator()(std::string_view value) const noexcept {
+    return absl::HashOf(value);
+  }
+  size_t operator()(bytes_view value) const noexcept {
+    return absl::HashOf(ViewCast<char>(value));
+  }
+  size_t operator()(const duckdb::string_t& value) const noexcept {
+    return absl::HashOf(value.AsView());
+  }
+};
+
+struct StringKeyEq {
+  using is_transparent = void;
+
+  bool operator()(const duckdb::string_t& lhs,
+                  const duckdb::string_t& rhs) const noexcept {
+    return lhs == rhs;
+  }
+  bool operator()(const duckdb::string_t& lhs,
+                  std::string_view rhs) const noexcept {
+    return lhs.AsView() == rhs;
+  }
+  bool operator()(const duckdb::string_t& lhs, bytes_view rhs) const noexcept {
+    return lhs.AsView() == ViewCast<char>(rhs);
+  }
+};
 
 inline duckdb::string_t CopyString(TrackedAllocator<> alloc,
                                    std::string_view value) {
@@ -257,7 +289,7 @@ class TrackedStrings {
 
   void Append(TrackedStrings&& other) {
     SDB_ASSERT(get_allocator() == other.get_allocator());
-    _items.insert(_items.end(), other._items.begin(), other._items.end());
+    _items.append_range(other._items);
     other._items.clear();
   }
 

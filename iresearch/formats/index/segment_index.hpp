@@ -87,7 +87,7 @@ class SegmentIndex final {
                 TrackedScratchVector<byte_type>&& terms,
                 TrackedVector<PieceTermReader::Entry>&& entries, uint64_t docs,
                 uint64_t total_freq);
-  size_t PieceBytes() const noexcept;
+  size_t ReaderBytes() const noexcept;
   void OpenPostings(PostingsInputs postings) {
     _postings.Open(std::move(postings));
   }

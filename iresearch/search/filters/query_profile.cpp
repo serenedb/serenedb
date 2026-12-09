@@ -305,10 +305,9 @@ QueryProfile::QueryProfile(TrackedAllocator<> account,
                            std::span<const Filter* const> filters, bool nested)
   : _budget{account},
     _arena{_budget},
-    _nodes{_arena.Allocate<Prepared>(filters.size()), filters.size()},
+    _nodes{_arena.Span<Prepared>(filters.size())},
     _executed{
-      _arena.Allocate<containers::TrackedBuffer<Executed*>>(filters.size()),
-      filters.size()},
+      _arena.Span<containers::TrackedBuffer<Executed*>>(filters.size())},
     _size{static_cast<uint32_t>(filters.size())} {
   _ids.reserve(filters.size());
   for (uint32_t i = 0; i != _size; ++i) {

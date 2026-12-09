@@ -672,7 +672,7 @@ struct WideEntries final : State {
       codes.get_allocator(), {codes.data(), codes.size()},
       [&](duckdb::CompressionType codec, std::string_view bytes) {
         header.codes = codec;
-        out.insert(out.end(), bytes.begin(), bytes.end());
+        out.append_range(bytes);
       });
     SDB_ASSERT(CodesCodec(header.codes));
     std::memcpy(out.data(), &header, sizeof(WideHeader));

@@ -96,7 +96,7 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
     const auto size = terms.size() + filters.size();
     auto scratch = ArenaAllocator{ctx.memory.Account()};
     containers::Fixed<UnionMember::ptr> members{scratch, size};
-    const std::span costs{scratch.Allocate<uint32_t>(size), size};
+    const std::span costs = scratch.Span<uint32_t>(size);
     uint64_t postings = 0;
     for (size_t i = 0; i != terms.size(); ++i) {
       const auto posting =

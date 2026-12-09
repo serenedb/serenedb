@@ -185,8 +185,7 @@ class TiedTermsSelector : private util::Noncopyable {
 
   TiedTermsSelector(size_t size, ArenaAllocator& arena)
     : _arena{&arena},
-      _keys{arena.Allocate<key_type>(std::max(size_t{1}, size)),
-            std::max(size_t{1}, size)},
+      _keys{arena.Span<key_type>(std::max(size_t{1}, size))},
       _compact_at{2 * _keys.size()} {}
 
   void Prepare(const SegmentView& segment, const TermReader& field,

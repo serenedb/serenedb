@@ -101,8 +101,7 @@ struct TopTermsVisitor final : FilterVisitor {
   }
 
   field_visitor ToVisitor(ArenaAllocator& arena) {
-    const std::span terms{arena.Allocate<const TopTerm<score_t>*>(_size),
-                          _size};
+    const std::span terms = arena.Span<const TopTerm<score_t>*>(_size);
     size_t count = 0;
     _impl.Visit([&](const TopTerm<score_t>& term) {
       SDB_ASSERT(count < terms.size());
@@ -480,7 +479,7 @@ void ApplyTermGroups(const ByPhraseOptions& options, ExpandedTerms part_terms,
 
 template<typename T>
 std::span<T> Zeroed(ArenaAllocator& arena, size_t n) {
-  const std::span values{arena.Allocate<T>(n), n};
+  const std::span values = arena.Span<T>(n);
   absl::c_fill(values, T{});
   return values;
 }
@@ -575,8 +574,8 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   if (counts.expanded != 0) {
     expand_visitors.reserve(counts.expanded);
     top_terms_visitors.reserve(counts.expanded);
-    const std::span all_terms_visitors{
-      scratch.Allocate<field_visitor*>(counts.expanded), counts.expanded};
+    const std::span all_terms_visitors =
+      scratch.Span<field_visitor*>(counts.expanded);
     const GetVisitor get{.separator = options.word_separator(),
                          .arena = &scratch};
     for (const auto& word : options) {
@@ -600,9 +599,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
     }
 
     if (options.slop() != 0 || column) {
-      part_terms = {
-        scratch.Allocate<std::span<const duckdb::string_t>>(phrase_size),
-        phrase_size};
+      part_terms = scratch.Span<std::span<const duckdb::string_t>>(phrase_size);
       absl::c_fill(part_terms, std::span<const duckdb::string_t>{});
     }
   }
@@ -614,8 +611,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   if (boosted) {
     collected.boosts.reserve(counts.terms);
   }
-  const std::span offsets{state_arena.Allocate<uint32_t>(phrase_size + 1),
-                          phrase_size + 1};
+  const std::span offsets = state_arena.Span<uint32_t>(phrase_size + 1);
   offsets[0] = 0;
   ArenaAppender<duckdb::string_t> visited{scratch};
   auto& visited_bytes = column ? ctx.memory : scratch;

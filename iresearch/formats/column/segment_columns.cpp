@@ -144,9 +144,8 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
   for (auto& meta : footer.columns) {
     MoveDataBlocks(meta, _arena);
   }
-  const std::span<uint64_t> starts{
-    _arena.Allocate<uint64_t>(footer.row_group_starts.size()),
-    footer.row_group_starts.size()};
+  const std::span<uint64_t> starts =
+    _arena.Span<uint64_t>(footer.row_group_starts.size());
   absl::c_copy(footer.row_group_starts, starts.begin());
   footer.row_group_starts = starts;
   Adopt(footer);
@@ -170,8 +169,8 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db, Build build)
 
 void SegmentColumns::Index(Readers readers) {
   _readers = std::move(readers);
-  const std::span<const ColumnReader*> columns{
-    _arena.Allocate<const ColumnReader*>(_readers.size()), _readers.size()};
+  const std::span<const ColumnReader*> columns =
+    _arena.Span<const ColumnReader*>(_readers.size());
   _by_id.reserve(columns.size());
   for (size_t i = 0; i != columns.size(); ++i) {
     const auto* column = _readers[i].get();

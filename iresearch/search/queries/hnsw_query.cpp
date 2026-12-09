@@ -612,7 +612,7 @@ HnswQuery::HnswQuery(QueryMemory& memory, const SegmentView& segment,
         ? FoldPostings(*_index_part, static_cast<doc_id_t>(segment.Docs()))
         : segment.Docs() - segment.LiveDocs()},
     _exact{segment.Column(opts.column_id)},
-    _query{memory.Allocate<float>(opts.query.size()), opts.query.size()},
+    _query{memory.Span<float>(opts.query.size())},
     _metric{opts.metric},
     _d{static_cast<uint32_t>(opts.query.size())},
     _record_size{record_size},

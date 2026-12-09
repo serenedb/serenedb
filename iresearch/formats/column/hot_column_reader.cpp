@@ -444,8 +444,7 @@ HotColumnReader::HotColumnReader(ArenaAllocator& arena, field_id id,
                  nullptr,         std::move(children)},
     _chunks{std::move(chunks)} {
   _in_memory = true;
-  const std::span<uint64_t> starts{arena.Allocate<uint64_t>(_chunks.size() + 1),
-                                   _chunks.size() + 1};
+  const std::span<uint64_t> starts = arena.Span<uint64_t>(_chunks.size() + 1);
   uint64_t rows = 0;
   starts[0] = rows;
   for (size_t i = 0; i != _chunks.size(); ++i) {

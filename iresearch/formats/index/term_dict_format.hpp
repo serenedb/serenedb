@@ -74,7 +74,7 @@ std::span<T> ReadSpan(duckdb::ReadStream& in, ArenaAllocator& arena) {
   if (size == 0) {
     return {};
   }
-  const std::span<T> values{arena.Allocate<T>(size), size};
+  const std::span<T> values = arena.Span<T>(size);
   in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(values.data()),
               size * sizeof(T));
   return values;

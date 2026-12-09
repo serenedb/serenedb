@@ -100,7 +100,7 @@ void DictIndex::Write(duckdb::WriteStream& out) const {
 }
 
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                     SeparatorsView separators, const DictSections& sections,
+                     SeparatorsView separators, DictSections& sections,
                      ArenaAllocator& keys)
   : DictIndex{head, prefix, blocks, keys} {
   if (blocks == 1) {
@@ -108,15 +108,14 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
   }
   SDB_ASSERT(size_t{head.first_block} + blocks <= separators.offsets.size());
   const auto slice = Slice(separators, head.first_block, blocks - 1);
-  const TrieDraft::Node root{.flags = kTrieTerm | kTrieOpen};
-  const auto draft = _gated ? sections.draft
-                            : TrieDraft{
-                                .chain = MinTerm().substr(
-                                  0, CommonPrefixLength(MinTerm(), MaxTerm())),
-                                .nodes = {&root, 1},
-                              };
+  TrieDraft single{keys};
+  if (!_gated) {
+    single.chain =
+      MinTerm().substr(0, CommonPrefixLength(MinTerm(), MaxTerm()));
+    single.nodes.push_back({.flags = kTrieTerm | kTrieOpen});
+  }
   _trie = PrefixTrie{
-    draft, blocks - 1,
+    _gated ? std::move(sections.draft) : std::move(single), blocks - 1,
     [&](uint32_t i) { return SeparatorAt(slice, i).substr(prefix.size()); },
     keys};
   SDB_ASSERT(!_trie.Empty());
@@ -202,9 +201,9 @@ void DictIndexBuilder::FinishMasks(DictSections& sections,
   if (kept.empty()) {
     return;
   }
-  auto* selected = arena.Allocate<byte_type>(kept.size());
-  absl::c_copy(kept, selected);
-  auto* masks = arena.Allocate<uint64_t>(_seen.size());
+  const auto selected = arena.Span<byte_type>(kept.size());
+  absl::c_copy(kept, selected.begin());
+  const auto masks = arena.Span<uint64_t>(_seen.size());
   for (size_t block = 0; block != _seen.size(); ++block) {
     uint64_t mask = 0;
     for (size_t bit = 0; bit != kept.size(); ++bit) {
@@ -214,8 +213,8 @@ void DictIndexBuilder::FinishMasks(DictSections& sections,
     }
     masks[block] = mask;
   }
-  sections.selected = {selected, kept.size()};
-  sections.masks = {masks, _seen.size()};
+  sections.selected = selected;
+  sections.masks = masks;
 }
 
 DictSections DictIndexBuilder::Finish(ArenaAllocator& arena) {

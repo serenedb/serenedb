@@ -619,7 +619,10 @@ TEST(TrackedTest, ArenaStringsCopyOnlyWhatTheyCannotInline) {
 TEST(TrackedTest, ArenaMapOverStringsKeepsOneCopyOfAKey) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
-  irs::ArenaFlatHashMap<duckdb::string_t, uint32_t> ids{arena};
+  irs::ArenaFlatHashMap<duckdb::string_t, uint32_t,
+                        irs::containers::StringKeyHash,
+                        irs::containers::StringKeyEq>
+    ids{arena};
   const std::string key(40, 'k');
   EXPECT_TRUE(irs::EmplaceString(ids, arena, std::string_view{key}, 1U).second);
   const auto stored = arena.SizeInBytes();

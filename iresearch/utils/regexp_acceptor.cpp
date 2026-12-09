@@ -422,8 +422,8 @@ std::span<const RegexpAcceptor::ExemptKey> Stored(
   if (keys.empty()) {
     return {};
   }
-  std::span<RegexpAcceptor::ExemptKey> stored{
-    arena.Allocate<RegexpAcceptor::ExemptKey>(keys.size()), keys.size()};
+  std::span<RegexpAcceptor::ExemptKey> stored =
+    arena.Span<RegexpAcceptor::ExemptKey>(keys.size());
   for (size_t i = 0; i != keys.size(); ++i) {
     stored[i] = {
       .key = ArenaString(arena, keys[i].key.AsView()),

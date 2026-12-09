@@ -47,7 +47,7 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
                          std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted) {
-  uint64_t bytes = tracker.Bytes() + index->PieceBytes();
+  uint64_t bytes = tracker.Bytes() + index->ReaderBytes();
   for (const auto* column : columns->Columns()) {
     bytes += utils::downCast<HotColumnReader>(*column).Bytes();
   }

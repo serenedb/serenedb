@@ -43,7 +43,7 @@ class TopKHeap : private util::Noncopyable {
  public:
   TopKHeap(size_t capacity, ArenaAllocator& arena, Less less = {})
     : _less{std::move(less)},
-      _items{arena.Allocate<T>(2 * capacity), 2 * capacity},
+      _items{arena.Span<T>(2 * capacity)},
       _capacity{capacity} {
     SDB_ASSERT(capacity != 0);
     std::ranges::uninitialized_value_construct(_items);

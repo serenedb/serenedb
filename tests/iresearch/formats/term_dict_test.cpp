@@ -4191,14 +4191,13 @@ std::unique_ptr<Prefixed> MakePrefixed(std::vector<irs::bstring> terms,
   head.min = irs::ViewCast<char>(irs::bytes_view{out->terms.front()});
   head.max = irs::ViewCast<char>(irs::bytes_view{out->terms.back()});
   constexpr auto kAll = ~uint64_t{0};
+  irs::term_dict::DictSections sections{
+    .draft = builder.Finish(out->keys),
+    .held = {.words = {kAll, kAll, kAll, kAll}},
+  };
   out->index = std::make_unique<irs::term_dict::DictIndex>(
     head, key_prefix, out->blocks.back() + 1,
-    irs::term_dict::Slice(out->separators),
-    irs::term_dict::DictSections{
-      .draft = builder.Finish(out->keys),
-      .held = {.words = {kAll, kAll, kAll, kAll}},
-    },
-    out->keys);
+    irs::term_dict::Slice(out->separators), sections, out->keys);
   return out;
 }
 
@@ -4503,8 +4502,10 @@ void AssertSeparatorRouting(std::vector<irs::bstring> separators,
   const auto blocks = static_cast<uint32_t>(views.size() + 1);
   irs::LocalBudget budget{TestAlloc()};
   irs::ArenaAllocator keys{budget};
+  irs::term_dict::DictSections sections{.draft =
+                                          irs::term_dict::TrieDraft{keys}};
   const irs::term_dict::DictIndex written{
-    head, {}, blocks, irs::term_dict::Slice(owned), {}, keys};
+    head, {}, blocks, irs::term_dict::Slice(owned), sections, keys};
   duckdb::MemoryStream stream;
   written.Write(stream);
   const auto size = stream.GetPosition();
@@ -4696,10 +4697,10 @@ std::unique_ptr<MaskedIndex> IndexBlocks(
   head.term_count = terms;
   head.min = irs::ViewCast<char>(irs::bytes_view{blocks.front().front()});
   head.max = irs::ViewCast<char>(irs::bytes_view{blocks.back().back()});
+  auto sections = builder.Finish(out->keys);
   out->index = std::make_unique<irs::term_dict::DictIndex>(
     head, irs::bytes_view{}, static_cast<uint32_t>(blocks.size()),
-    irs::term_dict::Slice(out->separators), builder.Finish(out->keys),
-    out->keys);
+    irs::term_dict::Slice(out->separators), sections, out->keys);
   return out;
 }
 

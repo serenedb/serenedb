@@ -78,7 +78,7 @@ struct ValueWindow {
     if (dense) {
       const auto ordinals =
         std::views::iota(dense_pos + 1, dense_pos + 1 + count);
-      pos.insert(pos.end(), ordinals.begin(), ordinals.end());
+      pos.append_range(ordinals);
       dense_pos += count;
     } else {
       pos.insert(pos.end(), batch.pos, batch.pos + count);

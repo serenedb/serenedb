@@ -26,6 +26,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
@@ -43,20 +44,15 @@ constexpr uint32_t kAnchorMinSeparators = 2;
 constexpr uint32_t kRootAnchor = kNoNode - 1;
 
 template<typename T>
-std::span<T> Placed(ArenaAllocator& arena, size_t count) {
-  return {arena.Allocate<T>(count), count};
-}
-
-template<typename T>
 std::span<T> Zeroed(ArenaAllocator& arena, size_t count) {
-  const auto values = Placed<T>(arena, count);
+  const auto values = arena.Span<T>(count);
   absl::c_fill(values, T{});
   return values;
 }
 
 template<typename T>
 std::span<const T> Copied(ArenaAllocator& arena, std::span<const T> from) {
-  const auto values = Placed<T>(arena, from.size());
+  const auto values = arena.Span<T>(from.size());
   absl::c_copy(from, values.begin());
   return values;
 }
@@ -109,17 +105,15 @@ void SetBit(TrackedVector<uint64_t>& bits, uint32_t at) noexcept {
   bits[at / 64] |= uint64_t{1} << (at % 64);
 }
 
-struct Draft {
-  bytes_view chain;
-  TrackedBstring edges;
-  TrackedVector<TrieDraft::Node> nodes;
-};
-
-void MergeSeparators(Draft& draft, uint32_t count,
-                     absl::FunctionRef<bytes_view(uint32_t)> separator) {
-  auto& nodes = draft.nodes;
+void MergeSeparators(TrieDraft& draft, uint32_t count,
+                     absl::FunctionRef<bytes_view(uint32_t)> separator,
+                     TrackedAllocator<> alloc) {
+  auto& appender = draft.nodes;
+  const auto at = [&](uint32_t node) -> TrieDraft::Node& {
+    return appender.View()[node];
+  };
   const bytes_view chain = draft.chain;
-  TrackedVector<uint32_t> path(1, 0, nodes.get_allocator());
+  TrackedVector<uint32_t> path(1, 0, alloc);
   bytes_view previous;
   for (uint32_t i = 0; i != count; ++i) {
     const auto full = separator(i);
@@ -132,36 +126,37 @@ void MergeSeparators(Draft& draft, uint32_t count,
       const uint32_t parent = path[depth];
       const byte_type label = term[depth];
       uint32_t before = kNoNode;
-      uint32_t child = nodes[parent].child;
-      while (child != kNoNode && nodes[child].label < label) {
+      uint32_t child = at(parent).child;
+      while (child != kNoNode && at(child).label < label) {
         before = child;
-        child = nodes[child].next;
+        child = at(child).next;
       }
-      if (child == kNoNode || nodes[child].label != label) {
-        SDB_ASSERT((nodes[parent].flags & kTrieOpen) != 0 ||
-                   nodes[parent].child == kNoNode);
-        const auto created = static_cast<uint32_t>(nodes.size());
-        nodes.push_back({.next = child, .label = label, .flags = kTrieOpen});
+      if (child == kNoNode || at(child).label != label) {
+        SDB_ASSERT((at(parent).flags & kTrieOpen) != 0 ||
+                   at(parent).child == kNoNode);
+        const auto created = static_cast<uint32_t>(appender.size());
+        appender.push_back({.next = child, .label = label, .flags = kTrieOpen});
         if (before == kNoNode) {
-          nodes[parent].child = created;
+          at(parent).child = created;
         } else {
-          nodes[before].next = created;
+          at(before).next = created;
         }
-        nodes[parent].flags |= kTrieOpen;
+        at(parent).flags |= kTrieOpen;
         child = created;
       }
       path.push_back(child);
     }
-    nodes[path.back()].flags |= kTrieSeparator;
+    at(path.back()).flags |= kTrieSeparator;
     previous = term;
   }
 }
 
-void CountSeparators(Draft& draft, [[maybe_unused]] uint32_t count) {
-  auto& nodes = draft.nodes;
+void CountSeparators(TrieDraft& draft, [[maybe_unused]] uint32_t count,
+                     TrackedAllocator<> alloc) {
+  const auto nodes = draft.nodes.View();
   uint32_t seps = 0;
-  TrackedVector<uint32_t> stack(1, 0, nodes.get_allocator());
-  TrackedVector<uint32_t> children{nodes.get_allocator()};
+  TrackedVector<uint32_t> stack(1, 0, alloc);
+  TrackedVector<uint32_t> children{alloc};
   while (!stack.empty()) {
     const auto node = stack.back();
     stack.pop_back();
@@ -174,14 +169,14 @@ void CountSeparators(Draft& draft, [[maybe_unused]] uint32_t count) {
          child = nodes[child].next) {
       children.push_back(child);
     }
-    stack.insert(stack.end(), children.rbegin(), children.rend());
+    stack.append_range(children | std::views::reverse);
   }
   SDB_ASSERT(seps == count);
 }
 
-void CompressEdges(Draft& draft) {
-  auto& nodes = draft.nodes;
-  TrackedVector<uint32_t> stack(1, 0, nodes.get_allocator());
+void CompressEdges(TrieDraft& draft, TrackedAllocator<> alloc) {
+  const auto nodes = draft.nodes.View();
+  TrackedVector<uint32_t> stack(1, 0, alloc);
   while (!stack.empty()) {
     const auto node = stack.back();
     stack.pop_back();
@@ -222,24 +217,19 @@ void WriteUnpacked(duckdb::WriteStream& out, std::span<const Word> words,
 
 }  // namespace
 
-PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
+PrefixTrie::PrefixTrie(TrieDraft&& draft, uint32_t separators,
                        absl::FunctionRef<bytes_view(uint32_t)> separator,
                        ArenaAllocator& arena) {
   SDB_ASSERT(!draft.nodes.empty());
   const auto alloc = arena.Account();
-  Draft work{
-    .chain = draft.chain,
-    .edges = TrackedBstring{alloc},
-    .nodes = TrackedVector<TrieDraft::Node>(draft.nodes.begin(),
-                                            draft.nodes.end(), alloc),
-  };
-  MergeSeparators(work, separators, separator);
-  CountSeparators(work, separators);
-  CompressEdges(work);
+  MergeSeparators(draft, separators, separator, alloc);
+  CountSeparators(draft, separators, alloc);
+  CompressEdges(draft, alloc);
   _chain = draft.chain;
   _separators = separators;
 
-  const auto& nodes = work.nodes;
+  const auto nodes = draft.nodes.View();
+  const auto edges = draft.edges.View();
   TrackedVector<uint32_t> order(1, 0, alloc);
   TrackedVector<uint32_t> levels(1, 0, alloc);
   TrackedVector<uint32_t> first{alloc};
@@ -274,7 +264,7 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
   _nodes = count;
   _dense = dense;
   const auto dense_words = Zeroed<uint64_t>(arena, 4 * size_t{dense});
-  const auto dense_first = Placed<uint32_t>(arena, dense);
+  const auto dense_first = arena.Span<uint32_t>(dense);
   for (uint32_t node = 0; node != dense; ++node) {
     dense_first[node] = first[node];
     auto* words = dense_words.data() + 4 * size_t{node};
@@ -331,8 +321,7 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
     }
   }
   const size_t route_words = size_t{routes} / 64 + 1;
-  const std::span route_ends{arena.Allocate<byte_type>(size_t{routes} + 2),
-                             size_t{routes} + 2};
+  const auto route_ends = arena.Span<byte_type>(size_t{routes} + 2);
   size_t route_count = 0;
   route_ends[route_count++] = 0;
   bits.wide.assign(route_words, 0);
@@ -340,7 +329,8 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
   bits.edged.assign(route_words, 0);
   TrackedVector<uint32_t> wide_ends{alloc};
   TrackedVector<uint32_t> edge_offsets(1, 0, alloc);
-  TrackedBstring edge_bytes{alloc};
+  const auto edge_bytes = arena.Span<byte_type>(edges.size());
+  size_t edge_end = 0;
   for (uint32_t node = 0; node != count; ++node) {
     const auto& n = nodes[order[node]];
     if ((n.flags & kTrieTerminal) != 0) {
@@ -365,8 +355,10 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
     }
     if (n.edge_size != 0) {
       SetBit(bits.edged, route);
-      edge_bytes.append(bytes_view{work.edges}.substr(n.edge, n.edge_size));
-      edge_offsets.push_back(static_cast<uint32_t>(edge_bytes.size()));
+      absl::c_copy(edges.subspan(n.edge, n.edge_size),
+                   edge_bytes.begin() + edge_end);
+      edge_end += n.edge_size;
+      edge_offsets.push_back(static_cast<uint32_t>(edge_end));
     }
   }
   route_ends[route_count++] = 0;
@@ -374,7 +366,8 @@ PrefixTrie::PrefixTrie(const TrieDraft& draft, uint32_t separators,
   _ends = route_ends;
   _wide_ends = Copied<uint32_t>(arena, wide_ends);
   _edge_offsets = Copied<uint32_t>(arena, edge_offsets);
-  _edge_bytes = Copied<byte_type>(arena, edge_bytes);
+  SDB_ASSERT(edge_end == edge_bytes.size());
+  _edge_bytes = edge_bytes;
   SDB_ASSERT(Valid(bits));
   Pack(bits, arena);
   BuildAnchors(arena);
@@ -388,7 +381,7 @@ void PrefixTrie::Pack(const Bitmaps& bits, ArenaAllocator& arena) {
       inner[node / 64] |= uint64_t{1} << (node % 64);
     }
   }
-  const auto node_words = Placed<NodeWord>(arena, bits.routes.size());
+  const auto node_words = arena.Span<NodeWord>(bits.routes.size());
   uint32_t rank = 0;
   uint32_t inner_rank = 0;
   for (size_t at = 0; at != bits.routes.size(); ++at) {
@@ -404,7 +397,7 @@ void PrefixTrie::Pack(const Bitmaps& bits, ArenaAllocator& arena) {
     rank += static_cast<uint32_t>(std::popcount(bits.routes[at]));
   }
   _node_words = node_words;
-  const auto route_words = Placed<RouteWord>(arena, bits.separator.size());
+  const auto route_words = arena.Span<RouteWord>(bits.separator.size());
   uint32_t edge_rank = 0;
   uint32_t wide_rank = 0;
   for (size_t at = 0; at != bits.separator.size(); ++at) {
@@ -630,8 +623,7 @@ void PrefixTrie::BuildAnchors(ArenaAllocator& arena) {
   if (found.empty()) {
     return;
   }
-  const auto anchors =
-    Placed<Anchor>(arena, found.size() + found.size() / 2 + 1);
+  const auto anchors = arena.Span<Anchor>(found.size() + found.size() / 2 + 1);
   absl::c_fill(
     anchors,
     Anchor{.chunk = 0, .parent = 0, .link = kNoNode, .seps = 0, .end = 0});
@@ -1007,11 +999,13 @@ void PrefixTrieBuilder::Add(bytes_view term) {
 }
 
 TrieDraft PrefixTrieBuilder::Finish(ArenaAllocator& arena) {
+  TrieDraft draft{arena};
   if (_nodes.empty()) {
-    return {};
+    return draft;
   }
   const auto chain =
     Copied<byte_type>(arena, bytes_view{_first.data(), _origin});
+  draft.chain = {chain.data(), chain.size()};
   uint32_t root = 0;
   for (const auto label : chain) {
     root = _nodes[root].first;
@@ -1024,7 +1018,7 @@ TrieDraft PrefixTrieBuilder::Finish(ArenaAllocator& arena) {
            (depth < kTrieFull ||
             (node.count > kTrieSpan && depth < kTrieDepth));
   };
-  ArenaAppender<TrieDraft::Node> nodes{arena};
+  auto& nodes = draft.nodes;
   nodes.emplace_back();
   struct Pending {
     uint32_t from;
@@ -1062,10 +1056,6 @@ TrieDraft PrefixTrieBuilder::Finish(ArenaAllocator& arena) {
       stack.push_back({.from = child, .to = id});
     }
   }
-  TrieDraft draft{
-    .chain = {chain.data(), chain.size()},
-    .nodes = nodes.Finish(),
-  };
   Reset();
   return draft;
 }

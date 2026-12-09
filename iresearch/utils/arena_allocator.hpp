@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -117,6 +118,11 @@ class ArenaAllocator {
     } else {
       return static_cast<T*>(AllocateAligned(count * sizeof(T), alignof(T)));
     }
+  }
+
+  template<typename T>
+  std::span<T> Span(size_t count) {
+    return {Allocate<T>(count), count};
   }
 
   void Deallocate(const void* p, size_t bytes) noexcept { Shrink(p, bytes, 0); }
@@ -407,62 +413,20 @@ class ArenaAppender {
   ArenaAllocator* _arena;
 };
 
-struct StringKeyHash {
-  using is_transparent = void;
-
-  size_t operator()(std::string_view value) const noexcept {
-    return absl::HashOf(value);
-  }
-  size_t operator()(bytes_view value) const noexcept {
-    return absl::HashOf(ViewCast<char>(value));
-  }
-  size_t operator()(const duckdb::string_t& value) const noexcept {
-    return absl::HashOf(value.AsView());
-  }
-};
-
-struct StringKeyEq {
-  using is_transparent = void;
-
-  bool operator()(const duckdb::string_t& lhs,
-                  const duckdb::string_t& rhs) const noexcept {
-    return lhs == rhs;
-  }
-  bool operator()(const duckdb::string_t& lhs,
-                  std::string_view rhs) const noexcept {
-    return lhs.AsView() == rhs;
-  }
-  bool operator()(const duckdb::string_t& lhs, bytes_view rhs) const noexcept {
-    return lhs.AsView() == ViewCast<char>(rhs);
-  }
-};
-
-template<typename K>
-struct ArenaHashEq {
-  using Hash = absl::Hash<K>;
-  using Eq = std::equal_to<K>;
-};
-
-template<>
-struct ArenaHashEq<duckdb::string_t> {
-  using Hash = StringKeyHash;
-  using Eq = StringKeyEq;
-};
-
-template<typename K, typename V, typename Hash = typename ArenaHashEq<K>::Hash,
-         typename Eq = typename ArenaHashEq<K>::Eq>
+template<typename K, typename V, typename Hash = absl::Hash<K>,
+         typename Eq = std::equal_to<K>>
 using ArenaFlatHashMap =
   containers::FlatHashMap<K, V, Hash, Eq,
                           ArenaStlAllocator<std::pair<const K, V>>>;
 
-template<typename K, typename V, typename Hash = typename ArenaHashEq<K>::Hash,
-         typename Eq = typename ArenaHashEq<K>::Eq>
+template<typename K, typename V, typename Hash = absl::Hash<K>,
+         typename Eq = std::equal_to<K>>
 using ArenaNodeHashMap =
   containers::NodeHashMap<K, V, Hash, Eq,
                           ArenaStlAllocator<std::pair<const K, V>>>;
 
-template<typename T, typename Hash = typename ArenaHashEq<T>::Hash,
-         typename Eq = typename ArenaHashEq<T>::Eq>
+template<typename T, typename Hash = absl::Hash<T>,
+         typename Eq = std::equal_to<T>>
 using ArenaFlatHashSet =
   containers::FlatHashSet<T, Hash, Eq, ArenaStlAllocator<T>>;
 

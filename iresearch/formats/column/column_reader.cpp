@@ -237,11 +237,10 @@ ColumnReader::ColumnReader(ArenaAllocator& arena, field_id id,
                   : 0},
     _id{id},
     _segments{std::move(segments)},
-    _touched{arena.Allocate<std::atomic<bool>>(_segments.size()),
-             _segments.size()} {
+    _touched{arena.Span<std::atomic<bool>>(_segments.size())} {
   std::uninitialized_value_construct(_touched.begin(), _touched.end());
-  const std::span<uint64_t> offsets{
-    arena.Allocate<uint64_t>(_segments.size() + 1), _segments.size() + 1};
+  const std::span<uint64_t> offsets =
+    arena.Span<uint64_t>(_segments.size() + 1);
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   offsets[0] = 0;

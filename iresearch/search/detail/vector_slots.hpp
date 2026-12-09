@@ -364,7 +364,7 @@ class VectorCluster {
     _setting = _quantizer->BlockSetting();
     SDB_ASSERT(_setting.group_size != 0);
     const auto cache = 2 * size_t{_setting.group_size};
-    _cache = {memory.Allocate<score_t>(cache), cache};
+    _cache = memory.Span<score_t>(cache);
     absl::c_fill(_cache, score_t{0});
     SDB_ASSERT(_lane < std::max<uint32_t>(1, _setting.group_size));
     _end = _lane + _total;

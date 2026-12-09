@@ -596,8 +596,7 @@ void Codec::Export(TrackedScratchVector<char>& table) const {
                         ((_tokens[t].GetSize() - 1) << (4 * (t % 2))));
   }
   for (const auto& token : _tokens) {
-    const auto bytes = token.AsView();
-    table.insert(table.end(), bytes.begin(), bytes.end());
+    table.append_range(token.AsView());
   }
 }
 

@@ -426,7 +426,7 @@ void CompressionState<Rows>::FinalizeCompress() {
   for (const auto end : _ends) {
     AppendU32(_side, end);
   }
-  _side.insert(_side.end(), _prefixes.begin(), _prefixes.end());
+  _side.append_range(_prefixes);
   _ids.resize(
     duckdb::BitpackingPrimitives::RoundUpToAlgorithmGroupSize(EntryCount(rows)),
     0);
@@ -518,7 +518,7 @@ void CompressionState<Rows>::Cleave(uint32_t first_entry) {
     }
     const auto id = static_cast<uint32_t>(_ends.size()) + 1;
     const auto shared = _codes[first].substr(0, _lcp[mid]);
-    _prefixes.insert(_prefixes.end(), shared.begin(), shared.end());
+    _prefixes.append_range(shared);
     _ends.push_back(static_cast<uint32_t>(_prefixes.size()));
     for (auto i = first; i <= last; ++i) {
       _shared[i] = _lcp[mid];

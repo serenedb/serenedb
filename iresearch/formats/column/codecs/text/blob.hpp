@@ -337,7 +337,7 @@ class CompressionState {
     _frame.clear();
     for (size_t i = 0; i < rows.entries.size() && _frame.size() < frame; ++i) {
       const auto entry = rows.entries[i].AsView();
-      _frame.insert(_frame.end(), entry.begin(), entry.end());
+      _frame.append_range(entry);
     }
     AddSample(hist, {_frame.data(), _frame.size()});
     _frame.clear();
@@ -507,7 +507,7 @@ inline void ConcatEntries(const Profile& p, size_t first, size_t end,
                           TrackedScratchVector<char>& out) {
   for (auto k = first; k < end; ++k) {
     const auto entry = EntryOf(p, k).AsView();
-    out.insert(out.end(), entry.begin(), entry.end());
+    out.append_range(entry);
   }
 }
 

@@ -190,25 +190,22 @@ IRS_FORCE_INLINE inline size_t TableOf(std::string_view word) noexcept {
                                             : kTableOf<Key<3>>;
 }
 
-struct WordRefHash {
-  using is_transparent = void;
+struct WordRefHash : containers::StringKeyHash {
+  using containers::StringKeyHash::operator();
 
-  size_t operator()(std::string_view word) const noexcept {
-    return absl::HashOf(word);
-  }
   size_t operator()(const WordRef& word) const noexcept {
-    return absl::HashOf(word.chars.AsView());
+    return (*this)(word.chars);
   }
 };
 
-struct WordRefEq {
-  using is_transparent = void;
+struct WordRefEq : containers::StringKeyEq {
+  using containers::StringKeyEq::operator();
 
   bool operator()(const WordRef& lhs, const WordRef& rhs) const noexcept {
-    return lhs == rhs;
+    return (*this)(lhs.chars, rhs.chars);
   }
   bool operator()(const WordRef& lhs, std::string_view rhs) const noexcept {
-    return lhs.chars.AsView() == rhs;
+    return (*this)(lhs.chars, rhs);
   }
 };
 

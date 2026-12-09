@@ -68,8 +68,12 @@ struct TrieDraft {
     byte_type flags = 0;
   };
 
+  explicit TrieDraft(ArenaAllocator& arena) noexcept
+    : nodes{arena}, edges{arena} {}
+
   bytes_view chain;
-  std::span<const Node> nodes;
+  ArenaAppender<Node> nodes;
+  ArenaAppender<byte_type> edges;
 };
 
 class PrefixTrie {
@@ -143,7 +147,7 @@ class PrefixTrie {
   };
 
   PrefixTrie() = default;
-  PrefixTrie(const TrieDraft& draft, uint32_t separators,
+  PrefixTrie(TrieDraft&& draft, uint32_t separators,
              absl::FunctionRef<bytes_view(uint32_t)> separator,
              ArenaAllocator& arena);
   PrefixTrie(duckdb::ReadStream& in, ArenaAllocator& arena);

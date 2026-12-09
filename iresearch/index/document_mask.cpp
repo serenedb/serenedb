@@ -661,8 +661,8 @@ void DocumentMaskBuilder::Union(std::span<DocumentMaskBuilder* const> builders,
       total += static_cast<size_t>(part->_set.high_low_container.size);
     }
   }
-  const std::span<Entry> entries{arena.Allocate<Entry>(total), total};
-  const std::span<Run> all_runs{arena.Allocate<Run>(total), total};
+  const std::span<Entry> entries = arena.Span<Entry>(total);
+  const std::span<Run> all_runs = arena.Span<Run>(total);
   size_t count = 0;
   size_t runs_count = 0;
   for (size_t g = 0; g != groups; ++g) {

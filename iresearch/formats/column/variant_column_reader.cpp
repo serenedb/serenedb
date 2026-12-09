@@ -40,8 +40,7 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
                                          ArenaAllocator& arena)
   : ColumnReader{arena, id, std::move(type), {}, std::move(validity), {}},
     _variant_rgs{arena, rgs.size()} {
-  const std::span<uint64_t> offsets{arena.Allocate<uint64_t>(rgs.size() + 1),
-                                    rgs.size() + 1};
+  const std::span<uint64_t> offsets = arena.Span<uint64_t>(rgs.size() + 1);
   offsets[0] = 0;
   ArenaAppender<SubColumn> sub_columns{arena};
   auto stats = duckdb::VariantStats::CreateEmpty(_type);

@@ -395,8 +395,7 @@ void RangeWriter::Release(size_t level) {
       posting.meta);
     posting.docs_count = posting.meta.docs_count;
   }
-  range.starts.insert(range.starts.end(), posting.key.begin(),
-                      posting.key.end());
+  range.starts.append_range(posting.key);
   range.metas.emplace_back(posting.meta);
   ++range.count;
   if (level + 1 != kMaxRangeLevels) {

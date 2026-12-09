@@ -148,3 +148,75 @@ SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING NOT (opt @@ 'p') ORDER B
 ----
 opt	n
 q	1
+
+# A repeated claim on a target the first claim left empty is still pushed down.
+
+query
+WITH c AS MATERIALIZED (SELECT opt, count(*) AS n FROM rp_t GROUP BY opt)
+SELECT * FROM c WHERE opt = 'p' UNION ALL SELECT * FROM c WHERE opt = 'q' ORDER BY opt
+----
+opt	n
+p	2
+q	1
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT opt, count(*) AS n FROM rp_t GROUP BY opt)
+SELECT * FROM c WHERE opt = 'p' UNION ALL SELECT * FROM c WHERE opt = 'q'
+----
+QUERY PLAN
+CTE (est=2) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=1) Projections: opt, CAST(#1 AS BIGINT)
+    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+      FILTER (est=1) Expression: ((sdb_inverted_index_term$opt = 'p') OR (sdb_inverted_index_term$opt = 'q'))
+        FILTER (est=1) Expression: optional: ((sdb_inverted_index_term$opt = 'p') OR (sdb_inverted_index_term$opt = 'q'))
+          IRESEARCH_SCAN (est=1) Table: rp_t; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
+            Index Filter:
+              Or
+                Terms {Field: opt(string); Values: 'p', 'q'}
+  UNION
+    FILTER (est=1) Expression: (opt = 'p')
+      CTE_SCAN (est=1) CTE Index: 0
+    FILTER (est=1) Expression: (opt = 'q')
+      CTE_SCAN (est=1) CTE Index: 0
+
+statement ok
+CREATE TABLE rp_gs(id INT PRIMARY KEY, brand VARCHAR NOT NULL, color VARCHAR)
+
+statement ok
+CREATE INDEX rp_gs_idx ON rp_gs USING inverted(brand, color)
+
+statement ok
+INSERT INTO rp_gs VALUES (1, 'acme', 'red'), (2, 'acme', 'blue'), (3, 'zeta', 'red'), (4, 'acme', 'green')
+
+query
+WITH c AS (SELECT brand, color, count(*) AS n FROM rp_gs WHERE brand = 'acme' GROUP BY GROUPING SETS ((brand), (color)))
+SELECT * FROM c WHERE color = 'red' UNION ALL SELECT * FROM c WHERE color = 'blue' ORDER BY color
+----
+brand	color	n
+NULL	blue	1
+NULL	red	1
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT brand, color, count(*) AS n FROM rp_gs WHERE brand = 'acme' GROUP BY GROUPING SETS ((brand), (color)))
+SELECT * FROM c WHERE color = 'red' UNION ALL SELECT * FROM c WHERE color = 'blue'
+----
+QUERY PLAN
+CTE (est=2) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=1) Projections: brand, color, CAST(#2 AS BIGINT)
+    HASH_GROUP_BY (est=1) Groups: #0, #1; Aggregates: sum(#2)
+      PROJECTION (est=1) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$color, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)
+        FILTER (est=1) Expression: ((sdb_inverted_index_term$color = 'red') OR (sdb_inverted_index_term$color = 'blue'))
+          FILTER (est=2) Expression: optional: ((sdb_inverted_index_term$color = 'red') OR (sdb_inverted_index_term$color = 'blue'))
+            IRESEARCH_SCAN (est=2) Table: rp_gs; TsDict: brand, color; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$color, sdb_inverted_index_term_count$color
+              Index Filter:
+                Term {Field: brand(string); Value: acme}
+              Index Filter(brand):
+                Term {Field: brand(string); Value: acme}
+              Index Filter(color):
+                Or
+                  Terms {Field: color(string); Values: 'blue', 'red'}
+  UNION
+    FILTER (est=1) Expression: (color = 'red')
+      CTE_SCAN (est=1) CTE Index: 0
+    FILTER (est=1) Expression: (color = 'blue')
+      CTE_SCAN (est=1) CTE Index: 0

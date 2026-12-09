@@ -555,6 +555,57 @@ TEST(ColFileWriterWriteErrorTest, AFailedWriteFailsEveryLaterOneAndWritesNoMore)
   EXPECT_EQ(0U, committed.size());
 }
 
+TEST(ColFileWriterWriteErrorTest, AFailedAllocationFailsEveryLaterOne) {
+  constexpr std::string_view kPoint = "irs::ColFileWriter::Allocate";
+  constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  irs::ColFileWriter file{dir.Create(kFile)};
+  EXPECT_EQ(0U, file.Append("abc"));
+  if (!duckdb::FaultPoints::Arm(kPoint)) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  {
+    const absl::Cleanup disarm = [&] { duckdb::FaultPoints::Disarm(kPoint); };
+    EXPECT_THROW(file.Append(Content(0, 0, kChunk + 10)), std::bad_alloc);
+  }
+  EXPECT_THROW(file.Append("xyz"), std::bad_alloc);
+  EXPECT_THROW(file.Finish(kNoFooter), std::bad_alloc);
+}
+
+TEST(ColFileWriterWriteErrorTest,
+     AFailedAllocationWhileTheWriterIsHeldFailsEveryLaterOne) {
+  constexpr std::string_view kWrite = "irs::ColFileWriter::Write";
+  constexpr std::string_view kAllocate = "irs::ColFileWriter::Allocate";
+  if (!duckdb::FaultPoints::Arm(kWrite)) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  const auto parked = absl::StrCat(kWrite, ":parked");
+  constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  irs::ColFileWriter file{dir.Create(kFile)};
+  std::thread writer{
+    [&] { EXPECT_EQ(0U, file.Append(Content(0, 0, kChunk))); }};
+  absl::Cleanup release = [&] {
+    duckdb::FaultPoints::Arm(absl::StrCat(kWrite, ":release"));
+    writer.join();
+    duckdb::FaultPoints::Disarm(kWrite);
+    duckdb::FaultPoints::Disarm(parked);
+  };
+  ASSERT_TRUE(WaitFor([&] { return duckdb::FaultPoints::Armed(parked); }));
+  {
+    duckdb::FaultPoints::Arm(kAllocate);
+    const absl::Cleanup disarm = [&] {
+      duckdb::FaultPoints::Disarm(kAllocate);
+    };
+    EXPECT_THROW(file.Append(Content(1, 0, kChunk + 10)), std::bad_alloc);
+  }
+  EXPECT_THROW(file.Append("late"), std::bad_alloc);
+  std::move(release).Invoke();
+  EXPECT_THROW(file.Finish(kNoFooter), std::bad_alloc);
+}
+
 TEST(ColFileWriterWriterTest, AppendsInsideTheOpenChunkDoNotWrite) {
   constexpr std::string_view kPoint = "irs::ColFileWriter::Write";
   if (!duckdb::FaultPoints::Arm("irs::ColFileWriter::Write")) {

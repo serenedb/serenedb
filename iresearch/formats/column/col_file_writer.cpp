@@ -29,6 +29,7 @@
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <exception>
 #include <limits>
+#include <new>
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
@@ -115,6 +116,13 @@ void WriteChunks(duckdb::BufferedFileWriter& out, WriteBytes& bytes, uint64_t n,
 
 }  // namespace
 
+ColFileWriter::Buffer::ptr ColFileWriter::Buffer::make() {
+  SDB_IF_FAILURE("irs::ColFileWriter::Allocate") {
+    throw std::bad_alloc{};
+  }
+  return std::make_unique_for_overwrite<Buffer>();
+}
+
 ColFileWriter::ColFileWriter(Output out)
   : _out{std::move(out)}, _base{_out->Position()}, _end{_base} {}
 
@@ -185,89 +193,89 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
   byte_type* tail = nullptr;
   absl::InlinedVector<byte_type*, 4> chunks;
   std::vector<Chunk> batch;
-  {
-    absl::MutexLock lock{&_mutex};
-    if (!HasRoom()) {
-      const duckdb::TaskScheduler::BlockingScope blocking;
-      _mutex.Await(absl::Condition(this, &ColFileWriter::HasRoom));
+  try {
+    {
+      absl::MutexLock lock{&_mutex};
+      if (!HasRoom()) {
+        const duckdb::TaskScheduler::BlockingScope blocking;
+        _mutex.Await(absl::Condition(this, &ColFileWriter::HasRoom));
+      }
+      ThrowIfFailed();
+      start = _end;
+      offset = start + (alignment - start % alignment) % alignment;
+      end = offset + size;
+      if (end == start) {
+        return offset;
+      }
+      base = _base;
+      const auto from = (start - _base) / kChunkSize;
+      const auto to = (end - 1 - _base) / kChunkSize;
+      if (Idle() && end - _base >= kChunkSize) {
+        SDB_ASSERT(Settled());
+        if (!_chunks.empty()) {
+          head = std::move(_chunks.front().data);
+          _chunks.pop_front();
+        }
+        aligned = _base + (end - _base) / kChunkSize * kChunkSize;
+        _base = aligned;
+        _end = end;
+        _queued = end - aligned;
+        if (end != aligned) {
+          tail = _chunks.emplace_back(_pool.emplace()).data->bytes.data();
+        }
+        _writing = true;
+        direct = true;
+      } else if (from == to && end - start <= kLockedCopyMax) {
+        while (_chunks.size() <= from) {
+          _chunks.emplace_back(_pool.emplace());
+        }
+        byte_type* const chunk = _chunks[from].data->bytes.data();
+        WriteBytes{offset - start, parts}.CopyTo(
+          chunk + (start - _base - from * kChunkSize), end - start);
+        _end = end;
+        _queued += end - start;
+        if (!_writing) {
+          TakeReady(batch);
+        }
+      } else {
+        while (_chunks.size() <= to) {
+          _chunks.emplace_back(_pool.emplace());
+        }
+        chunks.reserve(to - from + 1);
+        for (auto i = from; i <= to; ++i) {
+          chunks.push_back(_chunks[i].data->bytes.data());
+          ++_chunks[i].copying;
+        }
+        first = _base + from * kChunkSize;
+        _end = end;
+        _queued += end - start;
+        ++_copying;
+      }
     }
-    ThrowIfFailed();
-    start = _end;
-    offset = start + (alignment - start % alignment) % alignment;
-    end = offset + size;
-    if (end == start) {
-      return offset;
-    }
-    base = _base;
-    const auto from = (start - _base) / kChunkSize;
-    const auto to = (end - 1 - _base) / kChunkSize;
-    if (Idle() && end - _base >= kChunkSize) {
-      SDB_ASSERT(Settled());
-      if (!_chunks.empty()) {
-        head = std::move(_chunks.front().data);
-        _chunks.pop_front();
+    WriteBytes bytes{offset - start, parts};
+    if (!chunks.empty()) {
+      CopyInto(chunks, start - first, bytes, end - start);
+      absl::MutexLock lock{&_mutex};
+      const auto from = (first - _base) / kChunkSize;
+      for (size_t i = 0; i != chunks.size(); ++i) {
+        --_chunks[from + i].copying;
       }
-      aligned = _base + (end - _base) / kChunkSize * kChunkSize;
-      _base = aligned;
-      _end = end;
-      _queued = end - aligned;
-      if (end != aligned) {
-        tail = _chunks.emplace_back(_pool.emplace()).data->bytes.data();
-      }
-      _writing = true;
-      direct = true;
-    } else if (from == to && end - start <= kLockedCopyMax) {
-      while (_chunks.size() <= from) {
-        _chunks.emplace_back(_pool.emplace());
-      }
-      byte_type* const chunk = _chunks[from].data->bytes.data();
-      WriteBytes{offset - start, parts}.CopyTo(
-        chunk + (start - _base - from * kChunkSize), end - start);
-      _end = end;
-      _queued += end - start;
+      --_copying;
+      ThrowIfFailed();
       if (!_writing) {
         TakeReady(batch);
       }
-    } else {
-      while (_chunks.size() <= to) {
-        _chunks.emplace_back(_pool.emplace());
+    }
+    const auto head_size = head ? base + kChunkSize - start : 0;
+    if (direct) {
+      if (head) {
+        bytes.CopyTo(head->bytes.data() + (start - base), head_size);
       }
-      chunks.reserve(to - from + 1);
-      for (auto i = from; i <= to; ++i) {
-        chunks.push_back(_chunks[i].data->bytes.data());
-        ++_chunks[i].copying;
-      }
-      first = _base + from * kChunkSize;
-      _end = end;
-      _queued += end - start;
-      ++_copying;
+    } else if (batch.empty()) {
+      return offset;
     }
-  }
-  WriteBytes bytes{offset - start, parts};
-  if (!chunks.empty()) {
-    CopyInto(chunks, start - first, bytes, end - start);
-    absl::MutexLock lock{&_mutex};
-    const auto from = (first - _base) / kChunkSize;
-    for (size_t i = 0; i != chunks.size(); ++i) {
-      --_chunks[from + i].copying;
-    }
-    --_copying;
-    ThrowIfFailed();
-    if (!_writing) {
-      TakeReady(batch);
-    }
-  }
-  const auto head_size = head ? base + kChunkSize - start : 0;
-  if (direct) {
-    if (head) {
-      bytes.CopyTo(head->bytes.data() + (start - base), head_size);
-    }
-  } else if (batch.empty()) {
-    return offset;
-  }
-  const duckdb::TaskScheduler::BlockingScope blocking;
-  if (direct) {
-    try {
+    const duckdb::TaskScheduler::BlockingScope blocking;
+    if (direct) {
       SDB_PARK_ONCE_ON_FAILURE("irs::ColFileWriter::Write");
       SDB_ASSERT(_out->Position() == base);
       if (head) {
@@ -279,33 +287,28 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
         }
         return head->bytes.data();
       });
-    } catch (...) {
-      Fail(std::current_exception());
-      throw;
+      SDB_ASSERT(_out->Position() == aligned);
+      if (tail) {
+        bytes.CopyTo(tail, end - aligned);
+      }
+      head.reset();
+      absl::MutexLock lock{&_mutex};
+      TakeReady(batch);
     }
-    SDB_ASSERT(_out->Position() == aligned);
-    if (tail) {
-      bytes.CopyTo(tail, end - aligned);
-    }
-    head.reset();
-    absl::MutexLock lock{&_mutex};
-    TakeReady(batch);
-  }
-  while (!batch.empty()) {
-    try {
+    while (!batch.empty()) {
       SDB_PARK_ONCE_ON_FAILURE("irs::ColFileWriter::Write");
       for (const auto& chunk : batch) {
         _out->WriteData(chunk.data->bytes.data(), kChunkSize);
       }
-    } catch (...) {
-      Fail(std::current_exception());
-      throw;
+      const auto written = batch.size() * kChunkSize;
+      batch.clear();
+      absl::MutexLock lock{&_mutex};
+      _queued -= written;
+      TakeReady(batch);
     }
-    const auto written = batch.size() * kChunkSize;
-    batch.clear();
-    absl::MutexLock lock{&_mutex};
-    _queued -= written;
-    TakeReady(batch);
+  } catch (...) {
+    Fail(std::current_exception());
+    throw;
   }
   return offset;
 }

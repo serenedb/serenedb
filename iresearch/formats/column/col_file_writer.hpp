@@ -67,7 +67,7 @@ class ColFileWriter final {
   struct Buffer {
     using ptr = std::unique_ptr<Buffer>;
 
-    static ptr make() { return std::make_unique_for_overwrite<Buffer>(); }
+    static ptr make();
 
     std::array<byte_type, kChunkSize> bytes;
   };

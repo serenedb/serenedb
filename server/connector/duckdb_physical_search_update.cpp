@@ -24,15 +24,15 @@
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/execution/operator/persistent/physical_update.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/planner/constraints/bound_not_null_constraint.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/storage/data_table.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/operator/persistent/physical_update.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/storage/data_table.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>

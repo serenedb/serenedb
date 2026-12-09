@@ -1,0 +1,265 @@
+#include "iresearch/function/scalar/sequence_functions.hpp"
+#include "iresearch/function/scalar/sequence_utils.hpp"
+
+#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
+#include "iresearch/catalog/permissions.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/transaction/duck_transaction.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/transaction/meta_transaction.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/main/settings.hpp"
+
+namespace duckdb {
+
+namespace {
+
+struct CurrentSequenceValueOperator {
+	static constexpr AclMode MODES = AclMode::Usage | AclMode::Select;
+
+	static int64_t Operation(optional_ptr<DuckTransaction>, SequenceSession &session, SequenceCatalogEntry &seq,
+	                         const int64_t, const bool) {
+		return seq.CurrentValue(session);
+	}
+};
+
+struct NextSequenceValueOperator {
+	static constexpr AclMode MODES = AclMode::Usage | AclMode::Update;
+
+	static int64_t Operation(optional_ptr<DuckTransaction> transaction, SequenceSession &session,
+	                         SequenceCatalogEntry &seq, const int64_t, const bool) {
+		return seq.NextValue(transaction, session);
+	}
+};
+
+struct SetValValueOperator {
+	static constexpr AclMode MODES = AclMode::Update;
+
+	static int64_t Operation(optional_ptr<DuckTransaction> transaction, SequenceSession &session,
+	                         SequenceCatalogEntry &seq, const int64_t value, const bool is_called) {
+		return seq.SetValue(transaction, session, value, is_called);
+	}
+};
+
+SequenceCatalogEntry &BindSequence(Binder &binder, const QualifiedName &name) {
+	// resolve the (possibly nested) catalog/schema qualification and fetch the sequence from the catalog
+	EntryLookupInfo sequence_lookup(CatalogType::SEQUENCE_ENTRY, Binder::BindTableName(binder.EntryRetriever(), name));
+	return binder.EntryRetriever().GetEntry(AclMode::NoRights, sequence_lookup)->Cast<SequenceCatalogEntry>();
+}
+
+SequenceCatalogEntry &BindSequenceFromContext(ClientContext &context, const QualifiedName &name) {
+	CatalogEntryRetriever retriever(context);
+	return Catalog::GetEntry<SequenceCatalogEntry>(context, Binder::BindTableName(retriever, name));
+}
+
+SequenceCatalogEntry &BindSequence(Binder &binder, const Identifier &name) {
+	return BindSequence(binder, QualifiedName::Parse(name.GetIdentifierName(),
+	                                                 Settings::Get<PreserveIdentifierCaseSetting>(binder.context)));
+}
+
+struct NextValLocalState : public FunctionLocalState {
+	NextValLocalState(optional_ptr<DuckTransaction> transaction, SequenceSession &session,
+	                  SequenceCatalogEntry &sequence)
+	    : transaction(transaction), session(session), sequence(sequence) {
+	}
+
+	optional_ptr<DuckTransaction> transaction;
+	SequenceSession &session;
+	SequenceCatalogEntry &sequence;
+};
+
+template <class T>
+bool RowIsValid(const unique_ptr<VectorIterator<T>> &entries, idx_t i) {
+	return !entries || (*entries)[i].IsValid();
+}
+
+template <class OP>
+unique_ptr<FunctionLocalState> NextValLocalFunction(ExpressionState &state, const BoundFunctionExpression &expr,
+                                                    FunctionData *bind_data) {
+	if (!bind_data) {
+		return nullptr;
+	}
+	auto &context = state.GetContext();
+	auto &info = bind_data->Cast<NextvalBindData>();
+	auto &sequence = info.sequence;
+	Check<OP::MODES | AclMode::Any>(context, Role(context, expr.BoundRole()), sequence).Require();
+	optional_ptr<DuckTransaction> transaction;
+	if (sequence.catalog.IsDuckCatalog()) {
+		transaction = DuckTransaction::Get(context, sequence.catalog);
+	}
+	return make_uniq<NextValLocalState>(transaction, SequenceSession::Get(context), sequence);
+}
+
+template <class OP>
+void NextValFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
+	if (!func_expr.BindInfo()) {
+		// no bind info - return null
+		ConstantVector::SetNull(result, count_t(args.size()));
+		return;
+	}
+	auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<NextValLocalState>();
+	// sequence to use is hard coded
+	// increment the sequence
+	result.SetVectorType(VectorType::FLAT_VECTOR);
+
+	if constexpr (std::is_same_v<OP, NextSequenceValueOperator>) {
+		if (args.size() > 1) {
+			auto data = lstate.sequence.GetData();
+			if (!data.cycle) {
+				auto result_data = FlatVector::Writer<int64_t>(result, args.size());
+				SequenceRuns runs;
+				lstate.sequence.NextValues(lstate.transaction, lstate.session, args.size(), runs);
+				for (idx_t run = 0; run < runs.size; run++) {
+					for (idx_t i = 0; i < runs.count[run]; i++) {
+						result_data.WriteValue(runs.first[run] + NumericCast<int64_t>(i) * data.increment);
+					}
+				}
+				return;
+			}
+		}
+	}
+
+	unique_ptr<VectorIterator<int64_t>> new_val_entries;
+	unique_ptr<VectorIterator<bool>> is_called_entries;
+	if constexpr (std::is_same_v<OP, SetValValueOperator>) {
+		const auto &new_vals = args.data[1];
+		new_val_entries = make_uniq<VectorIterator<int64_t>>(new_vals.Values<int64_t>());
+
+		if (args.ColumnCount() == 3) {
+			const auto &is_called_val = args.data[2];
+			is_called_entries = make_uniq<VectorIterator<bool>>(is_called_val.Values<bool>());
+		}
+	}
+
+	auto result_data = FlatVector::Writer<int64_t>(result, args.size());
+	for (idx_t i = 0; i < args.size(); i++) {
+		if (!RowIsValid(new_val_entries, i) || !RowIsValid(is_called_entries, i)) {
+			result_data.WriteNull();
+			continue;
+		}
+
+		int64_t value = new_val_entries ? (*new_val_entries)[i].GetValue() : 0;
+		bool is_called = is_called_entries ? (*is_called_entries)[i].GetValue() : true;
+		// get the next value from the sequence
+		result_data.WriteValue(OP::Operation(lstate.transaction, lstate.session, lstate.sequence, value, is_called));
+	}
+}
+
+const Expression &SequenceNameArgument(const Expression &argument) {
+	reference<const Expression> current = argument;
+	while (BoundCastExpression::IsCast(current.get())) {
+		auto &cast = current.get().Cast<BoundFunctionExpression>();
+		auto &child = BoundCastExpression::Child(cast);
+		if (StringUtil::CIEquals(BoundCastExpression::TargetType(cast).GetAlias(), "regclass") &&
+		    child.GetReturnType().id() == LogicalTypeId::VARCHAR) {
+			return child;
+		}
+		current = child;
+	}
+	return argument;
+}
+
+unique_ptr<FunctionData> NextValBind(BindScalarFunctionInput &input) {
+	// parameter to nextval function is a foldable constant
+	// evaluate the constant and perform the catalog lookup already
+	auto &arguments = input.GetArguments();
+	auto &sequence_name = SequenceNameArgument(*arguments[0]);
+	if (&sequence_name != arguments[0].get()) {
+		arguments[0] = sequence_name.Copy();
+	}
+	const auto seqname = input.GetConstant(0);
+	if (seqname.IsNull()) {
+		return nullptr;
+	}
+	auto &binder = input.GetBinder();
+	auto &seq = BindSequence(binder, Identifier(seqname.ToString()));
+	return make_uniq<NextvalBindData>(seq);
+}
+
+void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data, const BoundScalarFunction &) {
+	auto &next_val_bind_data = bind_data->Cast<NextvalBindData>();
+	serializer.WritePropertyWithDefault(100, "sequence_create_info", next_val_bind_data.sequence.GetInfo());
+}
+
+unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &) {
+	auto create_info = deserializer.ReadPropertyWithExplicitDefault<unique_ptr<CreateInfo>>(100, "sequence_create_info",
+	                                                                                        unique_ptr<CreateInfo>());
+	if (!create_info) {
+		return nullptr;
+	}
+	auto &seq_info = create_info->Cast<CreateSequenceInfo>();
+	auto &context = deserializer.Get<ClientContext &>();
+	auto &sequence = BindSequenceFromContext(context, seq_info.GetQualifiedName());
+	return make_uniq<NextvalBindData>(sequence);
+}
+
+void NextValModifiedDatabases(ClientContext &context, FunctionModifiedDatabasesInput &input) {
+	if (!input.bind_data) {
+		return;
+	}
+	auto &seq = input.bind_data->Cast<NextvalBindData>();
+	input.properties.RegisterDBModify(seq.sequence.ParentCatalog(), context, DatabaseModificationType::SEQUENCE);
+}
+
+} // namespace
+
+ScalarFunction NextvalFun::GetFunction() {
+	ScalarFunction next_val("nextval", {}, LogicalType::BIGINT, NextValFunction<NextSequenceValueOperator>, nullptr,
+	                        nullptr);
+	next_val.GetSignature().AddParameter("sequence_name", LogicalType::VARCHAR);
+	next_val.SetBindCallback(NextValBind);
+	next_val.SetSerializeCallback(Serialize);
+	next_val.SetDeserializeCallback(Deserialize);
+	next_val.SetModifiedDatabasesCallback(NextValModifiedDatabases);
+	next_val.SetInitStateCallback(NextValLocalFunction<NextSequenceValueOperator>);
+	next_val.SetVolatile();
+	next_val.SetFallible();
+	next_val.SetRequiresOrderedExecution(true);
+	return next_val;
+}
+
+ScalarFunction CurrvalFun::GetFunction() {
+	ScalarFunction curr_val("currval", {}, LogicalType::BIGINT, NextValFunction<CurrentSequenceValueOperator>, nullptr,
+	                        nullptr);
+	curr_val.GetSignature().AddParameter("sequence_name", LogicalType::VARCHAR);
+	curr_val.SetBindCallback(NextValBind);
+	curr_val.SetSerializeCallback(Serialize);
+	curr_val.SetDeserializeCallback(Deserialize);
+	curr_val.SetInitStateCallback(NextValLocalFunction<CurrentSequenceValueOperator>);
+	curr_val.SetVolatile();
+	curr_val.SetFallible();
+	return curr_val;
+}
+
+ScalarFunctionSet SetvalFun::GetFunctions() {
+	ScalarFunction set_val("setval", {}, LogicalType::BIGINT, NextValFunction<SetValValueOperator>, nullptr, nullptr);
+	set_val.GetSignature()
+	    .AddParameter("sequence_name", LogicalType::VARCHAR)
+	    .AddParameter("value", LogicalType::BIGINT);
+	set_val.SetBindCallback(NextValBind);
+	set_val.SetSerializeCallback(Serialize);
+	set_val.SetDeserializeCallback(Deserialize);
+	set_val.SetModifiedDatabasesCallback(NextValModifiedDatabases);
+	set_val.SetInitStateCallback(NextValLocalFunction<SetValValueOperator>);
+	set_val.SetVolatile();
+	set_val.SetFallible();
+	set_val.SetRequiresOrderedExecution(true);
+
+	ScalarFunctionSet set_val_set;
+	set_val_set.AddFunction(set_val);
+
+	// Add an overload that takes an additional boolean parameter
+	set_val.GetSignature().AddParameter("is_called", LogicalType::BOOLEAN);
+	set_val_set.AddFunction(set_val);
+
+	return set_val_set;
+}
+
+} // namespace duckdb

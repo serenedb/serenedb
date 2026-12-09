@@ -42,11 +42,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/compression_function.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>

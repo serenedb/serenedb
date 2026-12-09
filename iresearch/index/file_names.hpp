@@ -27,7 +27,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <duckdb_versions/storage_version.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <string>
 #include <vector>
 

@@ -1,0 +1,43 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/parser/keyword_helper.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/common.hpp"
+#include "iresearch/parser/simplified_token.hpp"
+
+namespace duckdb {
+
+class KeywordHelper {
+public:
+	//! Returns true if the given text matches a keyword of the parser
+	static bool IsKeyword(std::string_view text, KeywordCategory category = KeywordCategory::KEYWORD_NONE);
+
+	static KeywordCategory KeywordCategoryType(std::string_view text);
+
+	[[deprecated("This function has been deprecated due to it having confusing syntax, use SQLString instead for "
+	             "literals, or SQLIdentifier/SQLQuotedIdentifier for identifiers")]] static string
+	EscapeQuotes(const string &text, char quote = '"');
+
+	//! Returns true if the given string needs to be quoted when written as an identifier
+	static bool RequiresQuotes(std::string_view text, bool allow_caps = true);
+
+	//! Writes a string that is quoted
+	[[deprecated("This function has been deprecated due to it having confusing syntax, use SQLString instead for "
+	             "literals, or SQLIdentifier/SQLQuotedIdentifier for identifiers")]] static string
+	WriteQuoted(std::string_view text, char quote = '\'');
+
+	//! Writes a string that is optionally quoted + escaped so it can be used as an identifier
+	[[deprecated("This function has been deprecated due to it having confusing syntax, use "
+	             "SQLIdentifier/SQLQuotedIdentifier instead for identifiers, or SQLString for literals")]] static string
+	WriteOptionallyQuoted(const string &text, char quote = '"', bool allow_caps = true);
+
+	static string WriteQuotedAndEscaped(std::string_view text, char quote);
+};
+
+} // namespace duckdb

@@ -29,11 +29,11 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>

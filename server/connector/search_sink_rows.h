@@ -23,11 +23,11 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <span>
 #include <vector>

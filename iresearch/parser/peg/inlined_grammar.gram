@@ -1,0 +1,2601 @@
+Program <- TopLevelStatement*
+
+TopLevelStatement <- Statement? (';'+ / EndOfInput)
+
+Statement <-
+	ExternalResourceStatement /
+	ExtensionRepositoryStatement /
+	CreateDatabaseStatement /
+	DropDatabaseStatement /
+	CreateTSDictionaryStatement /
+	DropTSDictionaryStatement /
+	CreateServerStatement /
+	DropServerStatement /
+	CreateTablespaceStatement /
+	DropTablespaceStatement /
+	AlterTablespaceStatement /
+	DropSubscriptionStatement /
+	AlterSubscriptionStatement /
+	CreateRoleStatement /
+	DropRoleStatement /
+	ReassignOwnedStatement /
+	DropOwnedStatement /
+	CreatePolicyStatement /
+	AlterPolicyStatement /
+	DropPolicyStatement /
+	AlterTableRowSecurityStatement /
+	AlterOwnerStatement /
+	AlterDefaultPrivilegesStatement /
+	AlterRoleStatement /
+	AlterGroupStatement /
+	GrantStatement /
+	RevokeStatement /
+	CreateStatement /
+	SelectStatement /
+	SetStatement /
+	PragmaStatement /
+	CallStatement /
+	InsertStatement /
+	DropStatement /
+	CopyStatement /
+	ExplainStatement /
+	UpdateStatement /
+	PrepareStatement /
+	ExecuteJobStatement /
+	ExecuteStatement /
+	AlterStatement /
+	TransactionStatement /
+	DeleteStatement /
+	AttachStatement /
+	UseStatement /
+	DetachStatement /
+	CheckpointStatement /
+	VacuumStatement /
+	ReindexStatement /
+	ResetStatement /
+	ExportStatement /
+	ImportStatement /
+	CommentRoutineStatement /
+	CommentStatement /
+	DeallocateStatement /
+	DiscardStatement /
+	TruncateStatement /
+	LoadStatement /
+	InstallStatement /
+	UpdateExtensionsStatement /
+	AnalyzeStatement /
+	MergeIntoStatement /
+	ConnectStatement /
+	DisconnectStatement /
+	CreatePublicationStatement /
+	CreateSubscriptionStatement /
+	ListenStatement /
+	NotifyStatement /
+	UnlistenStatement /
+	ExpressionStatement
+
+AnalyzeKeyword <- 'ANALYZE' / 'ANALYSE'
+
+ExpressionStatement <- List(ExpressionAlias)
+ExpressionAlias <- ColIdExpression / ExpressionAsCollabel / Expression
+
+CatalogName <- Identifier
+SchemaName <- Identifier
+ReservedSchemaName <- Identifier
+TableName <- Identifier
+ReservedTableName <- Identifier
+ReservedIdentifier <- Identifier
+ColumnName <- Identifier
+ReservedColumnName <- Identifier
+IndexName <- Identifier
+ReservedIndexName <- Identifier
+SettingName <- Identifier
+SettingPath <- SettingName DotIdentifier*
+PragmaName <- Identifier
+FunctionName <- Identifier
+ReservedFunctionName <- Identifier
+ReservedTypeName <- Identifier
+TableFunctionName <- Identifier
+ConstraintName <- ColIdOrString
+SequenceName <- Identifier
+CollationName <- Identifier
+CopyOptionName <- ColLabel
+
+NumberLiteral <- < [+-]?[0-9]*([.][0-9]*)? >
+StringLiteral <- '\'' [^\']* '\''
+
+Type <- TypeVariations ArrayBounds*
+TypeVariations <- TimeType / IntervalType / BitType / RowType / VariantType / MapType / TupleType / GeometryType / UnionType / NumericType / SimpleType
+SimpleType <- CharacterSimpleType / QualifiedSimpleType
+CharacterSimpleType <- CharacterType TypeModifiers?
+QualifiedSimpleType <- QualifiedTypeName TypeModifiers?
+CharacterType <- ('CHARACTER' 'VARYING'?) /
+                 ('CHAR' 'VARYING'?) /
+                 ('NATIONAL' 'CHARACTER' 'VARYING'?) /
+                 ('NATIONAL' 'CHAR' 'VARYING'?) /
+                 ('NCHAR' 'VARYING'?) /
+                 'VARCHAR'
+
+IntervalType <- IntervalInterval / IntervalNumber
+IntervalInterval <- IntervalWithSpecifier / IntervalWithoutSpecifier
+IntervalWithSpecifier <- IntervalWithRangeSpecifier / IntervalWithSimpleSpecifier
+IntervalWithRangeSpecifier <- 'INTERVAL' IntervalToIntervalAsType
+IntervalWithSimpleSpecifier <- 'INTERVAL' Interval
+IntervalWithoutSpecifier <- 'INTERVAL'
+
+IntervalToIntervalAsType <- (YearKeyword 'TO' MonthKeyword) /
+    (DayKeyword 'TO' HourKeyword) /
+    (DayKeyword 'TO' MinuteKeyword) /
+    (DayKeyword 'TO' SecondKeyword) /
+    (HourKeyword 'TO' MinuteKeyword) /
+    (HourKeyword 'TO' SecondKeyword) /
+    (MinuteKeyword 'TO' SecondKeyword)
+IntervalNumber <- 'INTERVAL' Parens(NumberLiteral)
+
+YearKeyword         <- 'YEAR' / 'YEARS'
+MonthKeyword        <- 'MONTH' / 'MONTHS'
+DayKeyword          <- 'DAY' / 'DAYS'
+HourKeyword         <- 'HOUR' / 'HOURS'
+MinuteKeyword       <- 'MINUTE' / 'MINUTES'
+SecondKeyword       <- 'SECOND' / 'SECONDS'
+MillisecondKeyword  <- 'MILLISECOND' / 'MILLISECONDS'
+MicrosecondKeyword  <- 'MICROSECOND' / 'MICROSECONDS'
+WeekKeyword         <- 'WEEK' / 'WEEKS'
+QuarterKeyword      <- 'QUARTER' / 'QUARTERS'
+DecadeKeyword       <- 'DECADE' / 'DECADES'
+CenturyKeyword      <- 'CENTURY' / 'CENTURIES'
+MillenniumKeyword   <- 'MILLENNIUM' / 'MILLENNIA'
+
+Interval <- IntervalToInterval /
+    YearKeyword /
+    MonthKeyword /
+    DayKeyword /
+    HourKeyword /
+    MinuteKeyword /
+    SecondKeyword /
+    MillisecondKeyword /
+    MicrosecondKeyword /
+    WeekKeyword /
+    QuarterKeyword /
+    DecadeKeyword /
+    CenturyKeyword /
+    MillenniumKeyword
+
+IntervalToInterval <- YearToMonth /
+    DayToHour /
+    DayToMinute /
+    DayToSecond /
+    HourToMinute /
+    HourToSecond /
+    MinuteToSecond
+YearToMonth <- YearKeyword 'TO' MonthKeyword
+DayToHour <- DayKeyword 'TO' HourKeyword
+DayToMinute <- DayKeyword 'TO' MinuteKeyword
+DayToSecond <- DayKeyword 'TO' SecondKeyword
+HourToMinute <- HourKeyword 'TO' MinuteKeyword
+HourToSecond <- HourKeyword 'TO' SecondKeyword
+MinuteToSecond <- MinuteKeyword 'TO' SecondKeyword
+
+BitType <- 'BIT' 'VARYING'? Parens(List(Expression))?
+GeometryType <- 'GEOMETRY' Parens(Expression)?
+VariantType <- 'VARIANT'
+
+NumericType <- SimpleNumericType / DecimalNumericType
+SimpleNumericType <- IntType / IntegerType / SmallintType /
+                BigintType / RealType / BooleanType / DoubleType
+DecimalNumericType <- FloatType / DecimalType / DecType / NumericModType
+
+IntType <- 'INT'
+IntegerType <- 'INTEGER'
+SmallintType <- 'SMALLINT'
+BigintType <- 'BIGINT'
+RealType <- 'REAL'
+BooleanType <- 'BOOLEAN'
+DoubleType <- ('DOUBLE' 'PRECISION')
+
+FloatType <- 'FLOAT' Parens(NumberLiteral)?
+DecimalType <- 'DECIMAL' TypeModifiers?
+DecType <- 'DEC' TypeModifiers?
+NumericModType <- 'NUMERIC' TypeModifiers?
+
+QualifiedTypeName <- CatalogReservedSchemaTypeName / SchemaReservedTypeName / TypeNameAsQualifiedName
+TypeNameAsQualifiedName <- TypeName
+CatalogReservedSchemaTypeName <- CatalogQualification ReservedSchemaQualification+ ReservedTypeName
+SchemaReservedTypeName <- SchemaQualification ReservedTypeName
+TypeModifiers <- Parens(List(Expression)?)
+RowType <- RowOrStruct ColIdTypeList?
+SetofType <- 'SETOF' Type
+UnionType <- 'UNION' ColIdTypeList
+ColIdTypeList <- Parens(List(ColIdType))
+MapType <- 'MAP' Parens(List(Type))?
+TupleType <- 'TUPLE' Parens(List(Type))
+ColIdType <- ColId Type
+ArrayBounds <- ArrayKeywordWithBounds / SquareBracketsArray / ArrayKeyword
+ArrayKeyword <- 'ARRAY'
+ArrayKeywordWithBounds <- 'ARRAY' SquareBracketsArray
+SquareBracketsArray <- '[' Expression? ']'
+TimeType <- TimeOrTimestamp TypeModifiers? TimeZone?
+TimeOrTimestamp <- TimeTypeId / TimestampTypeId
+TimeTypeId <- 'TIME'
+TimestampTypeId <- 'TIMESTAMP'
+TimeZone <- WithOrWithout 'TIME' 'ZONE'
+WithOrWithout <- WithRule / WithoutRule
+WithRule <- 'WITH'
+WithoutRule <- 'WITHOUT'
+
+RowOrStruct <- 'ROW' / 'STRUCT'
+
+# internal definitions
+%whitespace <- [ \t\n\r]*
+List(D) <- D (',' D)* ','?
+Parens(D) <- '(' D ')'
+
+ColumnNameKeyword <- 'BETWEEN' /
+'BIGINT' /
+'BIT' /
+'BOOLEAN' /
+'CHAR' /
+'CHARACTER' /
+'COALESCE' /
+'COLUMNS' /
+'DEC' /
+'DECIMAL' /
+'EXISTS' /
+'EXTRACT' /
+'FLOAT' /
+'GENERATED' /
+'GROUPING' /
+'GROUPING_ID' /
+'INOUT' /
+'INT' /
+'INTEGER' /
+'INTERVAL' /
+'MAP' /
+'NATIONAL' /
+'NCHAR' /
+'NONE' /
+'NULLIF' /
+'NUMERIC' /
+'OUT' /
+'OVERLAY' /
+'POSITION' /
+'PRECISION' /
+'REAL' /
+'ROW' /
+'SETOF' /
+'SMALLINT' /
+'SUBSTRING' /
+'STRUCT' /
+'TIME' /
+'TIMESTAMP' /
+'TREAT' /
+'TRIM' /
+'TRY_CAST' /
+'TUPLE' /
+'VALUES' /
+'VARCHAR' /
+'XMLATTRIBUTES' /
+'XMLCONCAT' /
+'XMLELEMENT' /
+'XMLEXISTS' /
+'XMLFOREST' /
+'XMLNAMESPACES' /
+'XMLPARSE' /
+'XMLPI' /
+'XMLROOT' /
+'XMLSERIALIZE' /
+'XMLTABLE'
+FuncNameKeyword <- 'ASOF' /
+'AUTHORIZATION' /
+'BINARY' /
+'COLLATION' /
+'CONCURRENTLY' /
+'CROSS' /
+'FREEZE' /
+'FULL' /
+'GENERATED' /
+'GLOB' /
+'ILIKE' /
+'INNER' /
+'IS' /
+'ISNULL' /
+'JOIN' /
+'LEFT' /
+'LIKE' /
+'MAP' /
+'NATURAL' /
+'NOTNULL' /
+'OUTER' /
+'OVERLAPS' /
+'POSITIONAL' /
+'RIGHT' /
+'SIMILAR' /
+'STRUCT' /
+'TABLESAMPLE' /
+'TUPLE' /
+'VERBOSE'
+ReservedKeyword <- 'ALL' /
+'ANALYSE' /
+'ANALYZE' /
+'AND' /
+'ANY' /
+'ARRAY' /
+'AS' /
+'ASC' /
+'ASYMMETRIC' /
+'BOTH' /
+'CASE' /
+'CAST' /
+'CHECK' /
+'COLLATE' /
+'COLUMN' /
+'CONSTRAINT' /
+'CREATE' /
+'DEFAULT' /
+'DEFERRABLE' /
+'DESC' /
+'DESCRIBE' /
+'DISTINCT' /
+'DO' /
+'ELSE' /
+'END' /
+'EXCEPT' /
+'FALSE' /
+'FETCH' /
+'FOR' /
+'FOREIGN' /
+'FROM' /
+'GROUP' /
+'HAVING' /
+'IN' /
+'INITIALLY' /
+'INTERSECT' /
+'INTO' /
+'LAMBDA' /
+'LATERAL' /
+'LEADING' /
+'LIMIT' /
+'MATCH_RECOGNIZE' /
+'NOT' /
+'NULL' /
+'OFFSET' /
+'ON' /
+'ONLY' /
+'OR' /
+'ORDER' /
+'PIVOT' /
+'PIVOT_LONGER' /
+'PIVOT_WIDER' /
+'PLACING' /
+'PRIMARY' /
+'QUALIFY' /
+'REFERENCES' /
+'RETURNING' /
+'SELECT' /
+'SHOW' /
+'SOME' /
+'SUMMARIZE' /
+'SYMMETRIC' /
+'TABLE' /
+'THEN' /
+'TO' /
+'TRAILING' /
+'TRUE' /
+'UNION' /
+'UNIQUE' /
+'UNPIVOT' /
+'USING' /
+'VARIADIC' /
+'WHEN' /
+'WHERE' /
+'WINDOW' /
+'WITH'
+TypeNameKeyword <- 'ASOF' /
+'AUTHORIZATION' /
+'BINARY' /
+'BY' /
+'COLLATION' /
+'COLUMNS' /
+'CONCURRENTLY' /
+'CROSS' /
+'FREEZE' /
+'FULL' /
+'GLOB' /
+'ILIKE' /
+'INNER' /
+'IS' /
+'ISNULL' /
+'JOIN' /
+'LEFT' /
+'LIKE' /
+'NATURAL' /
+'NOTNULL' /
+'OUTER' /
+'OVERLAPS' /
+'POSITIONAL' /
+'RIGHT' /
+'UNPACK' /
+'SIMILAR' /
+'TABLESAMPLE' /
+'TRY_CAST' /
+'VERBOSE' /
+'SEMI' /
+'ANTI'
+UnreservedKeyword <- 'ABORT' /
+'ABSOLUTE' /
+'ACCESS' /
+'ACTION' /
+'ADD' /
+'ADMIN' /
+'AFTER' /
+'AGGREGATE' /
+'ALSO' /
+'ALTER' /
+'ALWAYS' /
+'APPROX' /
+'ASSERTION' /
+'ASSIGNMENT' /
+'AT' /
+'ATOMIC' /
+'ATTACH' /
+'ATTRIBUTE' /
+'AUTO' /
+'BACKWARD' /
+'BEFORE' /
+'BEGIN' /
+'CACHE' /
+'CALL' /
+'CALLED' /
+'CASCADE' /
+'CASCADED' /
+'CATALOG' /
+'CENTURIES' /
+'CENTURY' /
+'CHAIN' /
+'CHARACTERISTICS' /
+'CHECKPOINT' /
+'CLASS' /
+'CLOSE' /
+'CLUSTER' /
+'COMMENT' /
+'COMMENTS' /
+'COMMIT' /
+'COMMITTED' /
+'COMPRESSION' /
+'CONFIGURATION' /
+'CONFLICT' /
+'CONNECT' /
+'CONNECTION' /
+'CONSTRAINTS' /
+'CONTENT' /
+'CONTINUE' /
+'CONVERSION' /
+'COPY' /
+'COST' /
+'CSV' /
+'CUBE' /
+'CURRENT' /
+'CURSOR' /
+'CYCLE' /
+'DATA' /
+'DATABASE' /
+'DAY' /
+'DAYS' /
+'DEALLOCATE' /
+'DECADE' /
+'DECADES' /
+'DECLARE' /
+'DEFAULTS' /
+'DEFERRED' /
+'DEFINER' /
+'DEFINES' /
+'DELETE' /
+'DELIMITER' /
+'DELIMITERS' /
+'DEPENDS' /
+'DESTROY' /
+'DETACH' /
+'DICTIONARY' /
+'DISABLE' /
+'DISCARD' /
+'DISCONNECT' /
+'DISTANCE' /
+'DOCUMENT' /
+'DOMAIN' /
+'DOUBLE' /
+'DROP' /
+'EACH' /
+'ENABLE' /
+'ENCODING' /
+'ENCRYPTED' /
+'ENUM' /
+'ERROR' /
+'ESCAPE' /
+'EVENT' /
+'EXACT' /
+'EXCLUDE' /
+'EXCLUDING' /
+'EXCLUSIVE' /
+'EXECUTE' /
+'EXPLAIN' /
+'EXPORT' /
+'EXPORT_STATE' /
+'EXTENSION' /
+'EXTENSIONS' /
+'EXTERNAL' /
+'FAMILY' /
+'FILTER' /
+'FIRST' /
+'FOLLOWING' /
+'FORCE' /
+'FORWARD' /
+'FUNCTION' /
+'FUNCTIONS' /
+'GLOBAL' /
+'GRANT' /
+'GRANTED' /
+'GROUPS' /
+'HANDLER' /
+'HEADER' /
+'HOLD' /
+'HOUR' /
+'HOURS' /
+'IDENTITY' /
+'IF' /
+'IGNORE' /
+'IMMEDIATE' /
+'IMMUTABLE' /
+'IMPLICIT' /
+'IMPORT' /
+'INCLUDE' /
+'INCLUDING' /
+'INCREMENT' /
+'INDEX' /
+'INDEXES' /
+'INHERIT' /
+'INHERITS' /
+'INLINE' /
+'INPUT' /
+'INSENSITIVE' /
+'INSERT' /
+'INSTALL' /
+'INSTEAD' /
+'INVOKER' /
+'ISOLATION' /
+'JSON' /
+'KEY' /
+'LABEL' /
+'LANGUAGE' /
+'LARGE' /
+'LAST' /
+'LEAKPROOF' /
+'LEVEL' /
+'LISTEN' /
+'LOAD' /
+'LOCAL' /
+'LOCATION' /
+'LOCK' /
+'LOCKED' /
+'LOGGED' /
+'MACRO' /
+'MAPPING' /
+'MATCH' /
+'MATCHED' /
+'MATERIALIZED' /
+'MAXVALUE' /
+'MERGE' /
+'METHOD' /
+'MICROSECOND' /
+'MICROSECONDS' /
+'MILLENNIA' /
+'MILLENNIUM' /
+'MILLISECOND' /
+'MILLISECONDS' /
+'MINUTE' /
+'MINUTES' /
+'MINVALUE' /
+'MODE' /
+'MONTH' /
+'MONTHS' /
+'MOVE' /
+'NAME' /
+'NAMES' /
+'NEAREST' /
+'NEW' /
+'NEXT' /
+'NO' /
+'NOTHING' /
+'NOTIFY' /
+'NOWAIT' /
+'NULLS' /
+'OBJECT' /
+'OF' /
+'OFF' /
+'OIDS' /
+'OLD' /
+'OPERATOR' /
+'OPTION' /
+'OPTIONS' /
+'ORDINALITY' /
+'OTHERS' /
+'OVER' /
+'OVERRIDING' /
+'OWNED' /
+'OWNER' /
+'PARALLEL' /
+'PARSER' /
+'PARTIAL' /
+'PARTITION' /
+'PARTITIONED' /
+'PASSING' /
+'PASSWORD' /
+'PERCENT' /
+'PERSISTENT' /
+'PLANS' /
+'POLICY' /
+'PRAGMA' /
+'PRECEDING' /
+'PREPARE' /
+'PREPARED' /
+'PRESERVE' /
+'PRIOR' /
+'PRIVILEGES' /
+'PROCEDURAL' /
+'PROCEDURE' /
+'PROGRAM' /
+'PUBLICATION' /
+'QUARTER' /
+'QUARTERS' /
+'QUOTE' /
+'RANGE' /
+'READ' /
+'REASSIGN' /
+'RECHECK' /
+'RECURSIVE' /
+'REF' /
+'REFERENCING' /
+'REFRESH' /
+'REGISTER' /
+'REINDEX' /
+'RELATIVE' /
+'RELEASE' /
+'RENAME' /
+'REPEATABLE' /
+'REPLACE' /
+'REPLICA' /
+'RESET' /
+'RESOURCE' /
+'RESOURCES' /
+'RESPECT' /
+'RESTART' /
+'RESTRICT' /
+'RETURN' /
+'RETURNS' /
+'REVOKE' /
+'ROLE' /
+'ROLLBACK' /
+'ROLLUP' /
+'ROWS' /
+'RULE' /
+'SAMPLE' /
+'SAVEPOINT' /
+'SCHEMA' /
+'SCHEMAS' /
+'SCOPE' /
+'SCROLL' /
+'SEARCH' /
+'SECOND' /
+'SECONDS' /
+'SECRET' /
+'SECURE' /
+'SECURITY' /
+'SEQUENCE' /
+'SEQUENCES' /
+'SERIALIZABLE' /
+'SERVER' /
+'SESSION' /
+'SET' /
+'SETS' /
+'SHARE' /
+'SIMILARITY' /
+'SIMPLE' /
+'SKIP' /
+'SNAPSHOT' /
+'SORTED' /
+'SOURCE' /
+'SQL' /
+'STABLE' /
+'STANDALONE' /
+'START' /
+'STATEMENT' /
+'STATISTICS' /
+'STDIN' /
+'STDOUT' /
+'STORAGE' /
+'STORED' /
+'STRICT' /
+'STRIP' /
+'SUBSCRIPTION' /
+'SUBSET' /
+'SYSID' /
+'SYSTEM' /
+'TABLES' /
+'TABLESPACE' /
+'TARGET' /
+'TEMP' /
+'TEMPLATE' /
+'TEMPORARY' /
+'TEXT' /
+'TIES' /
+'TRANSACTION' /
+'TRANSFORM' /
+'TRIGGER' /
+'TRUNCATE' /
+'TRUSTED' /
+'TYPE' /
+'TYPES' /
+'UNBOUNDED' /
+'UNCOMMITTED' /
+'UNENCRYPTED' /
+'UNKNOWN' /
+'UNLISTEN' /
+'UNLOGGED' /
+'UNTIL' /
+'UPDATE' /
+'USE' /
+'USER' /
+'VACUUM' /
+'VALID' /
+'VALIDATE' /
+'VALIDATOR' /
+'VALUE' /
+'VARIABLE' /
+'VARYING' /
+'VERSION' /
+'VIEW' /
+'VIEWS' /
+'VIRTUAL' /
+'VOLATILE' /
+'WEEK' /
+'WEEKS' /
+'WHITESPACE' /
+'WITHIN' /
+'WITHOUT' /
+'WORK' /
+'WRAPPER' /
+'WRITE' /
+'XML' /
+'YEAR' /
+'YEARS' /
+'YES' /
+'ZONE'
+AlterStatement <- 'ALTER' AlterOptions
+
+AlterOptions <- AlterSetSchemaStmt / AlterRoutineSetSchemaStmt / AlterTableStmt / AlterViewStmt / AlterIndexStmt / AlterFunctionStmt / AlterFunctionAttributesStmt / AlterSequenceStmt / AlterDatabaseStmt / AlterDatabaseConfigStmt / AlterDatabaseOptionsStmt / AlterSchemaStmt / AlterJobStmt
+
+AlterSetSchemaStmt <- SetSchemaEntryType IfExists? BaseTableName 'SET' 'SCHEMA' ColId
+SetSchemaEntryType <- CommentTable / CommentView / CommentSequence / CommentType / CommentMacroTable / CommentMacro /
+        SetSchemaDictionary
+SetSchemaDictionary <- 'TEXT' 'SEARCH' 'DICTIONARY'
+AlterRoutineSetSchemaStmt <- GrantRoutineKind IfExists? QualifiedName FuncArgSignature? 'SET' 'SCHEMA' ColId
+
+AlterJobStmt <- 'JOB' IfExists? QualifiedName AlterJobAction
+AlterJobAction <- AlterJobRename / AlterJobSuspend / AlterJobResume / AlterJobSetSchedule
+AlterJobRename <- 'RENAME' 'TO' ColId
+AlterJobSuspend <- 'SUSPEND'
+AlterJobResume <- 'RESUME'
+AlterJobSetSchedule <- 'SET' 'SCHEDULE' JobSchedule
+
+AlterIndexStmt <- 'INDEX' IfExists? BaseTableName AlterIndexAlter
+AlterIndexAlter <- RenameAlter / SetTablespace / SetOptions / ResetOptions
+AlterFunctionStmt <- GrantRoutineKind IfExists? QualifiedName FuncArgSignature? RenameAlter
+AlterFunctionAttributesStmt <- GrantRoutineKind QualifiedName FuncArgSignature? FunctionDecorator+ 'RESTRICT'?
+
+AlterTableStmt <- 'TABLE' IfExists? 'ONLY'? BaseTableName List(AlterTableOptions)
+AlterSchemaStmt <- 'SCHEMA' IfExists? QualifiedName AlterSchemaOptions
+AlterSchemaOptions <- RenameAlter / SetOptions / ResetOptions
+
+AlterTableOptions <- AddColumn / DropConstraint / DropColumn / AlterColumn / AddConstraint / ChangeNullability /
+        RenameConstraint / RenameColumn / RenameAlter / SetPartitionedBy / ResetPartitionedBy / SetSortedBy / ResetSortedBy / SetTablespace / SetOptions / ResetOptions /
+        EnableTrigger / DisableTrigger
+
+AddConstraint <- 'ADD' TopLevelConstraint
+EnableTrigger <- 'ENABLE' TriggerFireMode? 'TRIGGER' TriggerTarget
+DisableTrigger <- 'DISABLE' 'TRIGGER' TriggerTarget
+TriggerFireMode <- ReplicaFireMode / AlwaysFireMode
+ReplicaFireMode <- 'REPLICA'
+AlwaysFireMode <- 'ALWAYS'
+TriggerTarget <- AllTriggers / UserTriggers / ColId
+AllTriggers <- 'ALL'
+UserTriggers <- 'USER'
+DropConstraint <- 'DROP' 'CONSTRAINT' IfExists? ConstraintName DropBehavior?
+RenameConstraint <- 'RENAME' 'CONSTRAINT' ConstraintName 'TO' ConstraintName
+AddColumn <- 'ADD' 'COLUMN'? IfNotExists? AddColumnEntry
+AddColumnEntry <- DottedIdentifier Type? GeneratedColumn? ColumnConstraint*
+DropColumn <- 'DROP' 'COLUMN'? IfExists? NestedColumnName DropBehavior?
+AlterColumn <- 'ALTER' 'COLUMN'? NestedColumnName AlterColumnEntry
+RenameColumn <- 'RENAME' 'COLUMN'? NestedColumnName 'TO' ColIdOrString
+NestedColumnName <- IdentifierDot* ColumnName
+IdentifierDot <- Identifier '.'
+RenameAlter <- 'RENAME' 'TO' ColIdOrString
+SetPartitionedBy <- 'SET' 'PARTITIONED' 'BY' Parens(List(Expression))
+ResetPartitionedBy <- 'RESET' 'PARTITIONED' 'BY'
+SetSortedBy <- 'SET' 'SORTED' 'BY' Parens(OrderByExpressions)
+ResetSortedBy <- 'RESET' 'SORTED' 'BY'
+SetTablespace <- 'SET' 'TABLESPACE' ColId
+SetOptions <- 'SET' RelOptionList
+ResetOptions <- 'RESET' RelOptionList
+
+AlterColumnEntry <- AddOrDropDefault / ChangeNullability / AlterType / SetCompressionDefault / SetCompressionCodec
+
+SetCompressionDefault <- 'SET' 'COMPRESSION' 'DEFAULT'
+SetCompressionCodec <- 'SET' 'COMPRESSION' ColIdOrString Parens(List(Expression))?
+
+AddOrDropDefault <- AddDefault / DropDefault
+AddDefault <- 'SET' 'DEFAULT' Expression
+DropDefault <- 'DROP' 'DEFAULT'
+
+ChangeNullability <- DropOrSet 'NOT' 'NULL'
+DropOrSet <- DropNullability / SetNullability
+DropNullability <- 'DROP'
+SetNullability <- 'SET'
+
+AlterType <- SetData? 'TYPE' Type? ColumnCollation? UsingExpression?
+SetData <- 'SET' 'DATA'?
+UsingExpression <- 'USING' Expression
+
+AlterViewStmt <- 'VIEW' IfExists? BaseTableName RenameAlter
+
+AlterSequenceStmt <- 'SEQUENCE' IfExists? QualifiedSequenceName AlterSequenceOptions
+
+QualifiedSequenceName <- CatalogQualification? SchemaQualification? SequenceName
+
+AlterSequenceOptions <- RenameAlterSequenceOptions / SetSequenceOption
+RenameAlterSequenceOptions <- RenameAlter
+SetSequenceOption <- AlterSequenceOption+
+AlterSequenceOption <- SeqRestart / SequenceOption
+SeqRestart <- 'RESTART' SeqRestartValue?
+SeqRestartValue <- 'WITH'? Expression
+
+AlterDatabaseStmt <- 'DATABASE' IfExists? Identifier 'SET' 'ALIAS' 'TO' Identifier
+AlterDatabaseConfigStmt <- 'DATABASE' ColId AlterRoleConfig
+AlterDatabaseOptionsStmt <- 'DATABASE' ColId 'WITH'? DatabaseOption+
+
+AnalyzeStatement <- AnalyzeKeyword AnalyzeVerbose? AnalyzeTarget?
+AnalyzeTarget <- BaseTableName NameList?
+AnalyzeVerbose <- 'VERBOSE'
+
+AttachStatement <- 'ATTACH' OrReplace? IfNotExists? Database? DatabasePath AttachAlias? AttachOptions?
+
+Database <- 'DATABASE'
+DatabasePath <- Expression
+AttachAlias <- 'AS' ColId
+AttachOptions <- GenericCopyOptionList
+
+CallStatement <- 'CALL' QualifiedTableFunction TableFunctionArguments
+
+CheckpointStatement <- CheckpointForce? 'CHECKPOINT' CatalogName?
+CheckpointForce <- 'FORCE'
+
+CommentStatement <- 'COMMENT' 'ON' CommentOnType CommentTarget 'IS' CommentValue
+CommentRoutineStatement <- 'COMMENT' 'ON' GrantRoutineKind RoutineSignature 'IS' CommentValue
+
+CommentTarget <- DottedIdentifier / CommentStringLiteralIdentifier
+CommentStringLiteralIdentifier <- StringLiteralIdentifier
+
+CommentOnType <-    CommentTable / CommentSequence / CommentMacroTable / CommentMacro /
+                    CommentView / CommentDatabase / CommentIndex / CommentSchema / CommentType / CommentColumn /
+                    CommentRole
+
+CommentTable <- 'TABLE'
+CommentSequence <- 'SEQUENCE'
+CommentMacroTable <- 'MACRO' 'TABLE'
+CommentMacro <- 'MACRO'
+CommentView <- 'VIEW'
+CommentDatabase <- 'DATABASE'
+CommentIndex <- 'INDEX'
+CommentSchema <- 'SCHEMA'
+CommentType <- 'TYPE'
+CommentColumn <- 'COLUMN'
+CommentRole <- 'ROLE'
+
+CommentValue <- NullLiteral / StringLiteralValue
+StringLiteralValue <- StringLiteral
+
+ConnectStatement <- 'CONNECT' SessionTarget?
+DisconnectStatement <- 'DISCONNECT'
+SessionTarget <- LocalSessionTarget / StringSessionTarget / CatalogSessionTarget
+LocalSessionTarget <- 'LOCAL'
+StringSessionTarget <- StringLiteral GenericCopyOptionList?
+CatalogSessionTarget <- CatalogName
+
+CopyStatement <- 'COPY' CopyVariations
+CopyVariations <- CopyTable / CopySelect / CopyFromDatabase
+
+CopyTable <- BaseTableName InsertColumnList? FromOrTo CopyFileName CopyOptions? WhereClause?
+FromOrTo <- CopyFrom / CopyTo
+CopyFrom <- 'FROM'
+CopyTo <- 'TO'
+
+CopySelect <- Parens(SelectStatementInternal) 'TO' CopyFileName CopyOptions?
+
+CopyFileName <- CopyFileNameExpression / CopyFileNameStringLiteral / CopyFileNameIdentifierColId / CopyFileNameIdentifier
+CopyFileNameExpression <- Parameter / ParensExpression
+CopyFileNameStringLiteral <- StringLiteral
+CopyFileNameIdentifier <- Identifier
+CopyFileNameIdentifierColId <- IdentifierColId
+IdentifierColId <- Identifier CopyFileNameSuffix+
+CopyFileNameSuffix <- '.' ColId
+CopyOptions <- 'WITH'? CopyOptionList
+CopyOptionList <- CopyGenericOptionList / SpecializedOptionList
+SpecializedOptionList <- SpecializedOption SpecializedOptionTail*
+SpecializedOptionTail <- ','? SpecializedOption
+SpecializedOption <- SingleOption / NullAsOption / DelimiterAsOption / EscapeAsOption /
+	EncodingOption / QuoteAsOption / ForceQuoteOption / PartitionByOption / ForceNullOption
+
+SingleOption <- BinaryOption / FreezeOption / OidsOption / CsvOption / HeaderOption
+BinaryOption <- 'BINARY'
+FreezeOption <- 'FREEZE'
+OidsOption <- 'OIDS'
+CsvOption <- 'CSV'
+HeaderOption <- 'HEADER'
+NullAsOption <- 'NULL' 'AS'? StringLiteral
+DelimiterAsOption <- 'DELIMITER' 'AS'? StringLiteral
+QuoteAsOption <- 'QUOTE' 'AS'? StringLiteral
+EscapeAsOption <- 'ESCAPE' 'AS'? StringLiteral
+EncodingOption <- 'ENCODING' StringLiteral
+ForceQuoteOption <- ForceQuote? 'QUOTE' StarSymbolColumnList
+StarSymbolColumnList <- StarSymbol / ColumnList
+ForceQuote <- 'FORCE'
+PartitionByOption <- ('PARTITION' / 'PARTITIONED') 'BY' PartitionByColumnList
+PartitionByColumnList <- StarPartitionByColumnList / ParenthesizedPartitionByColumnList / SinglePartitionByColumnList
+StarPartitionByColumnList <- StarSymbol
+ParenthesizedPartitionByColumnList <- Parens(ColumnList)
+SinglePartitionByColumnList <- ColId
+ForceNullOption <- 'FORCE' ForceNotNull? 'NULL' ColumnList
+ForceNotNull <- 'NOT'
+StarSymbol <- '*'
+
+CopyGenericOptionList <- Parens(List(CopyGenericOption))
+CopyGenericOption <- OrderByCopyOption / PartitionedByCopyOption / GenericCopyOption
+OrderByCopyOption <- 'ORDER' 'BY' GenericCopyOptionValue?
+PartitionedByCopyOption <- ('PARTITION' / 'PARTITIONED') 'BY' GenericCopyOptionValue?
+GenericCopyOptionList <- Parens(List(GenericCopyOption))
+GenericCopyOption <- CopyOptionName GenericCopyOptionValue?
+GenericCopyOptionValue <- GenericCopyOptionOrderList / CopyFormatKeyword / CopyBooleanKeyword / CopyVerboseKeyword / GenericCopyOptionExpression
+GenericCopyOptionOrderList <- GenericCopyOptionParenthesizedExpressionList
+GenericCopyOptionExpression <- Expression
+GenericCopyOptionParenthesizedExpressionList <- Parens(OrderByExpressionList)
+# BINARY is a reserved keyword, so unquoted (FORMAT binary) cannot parse as a
+# value Expression; accept it explicitly (the transform maps it to "binary").
+CopyFormatKeyword <- 'BINARY'
+# ON is a reserved keyword, so (HEADER ON) cannot parse as a value Expression;
+# accept it explicitly (the transform maps it to "on", which the binder casts to
+# boolean true). OFF/TRUE/FALSE are not reserved and already parse as Expression.
+CopyBooleanKeyword <- 'ON'
+CopyVerboseKeyword <- 'VERBOSE'
+
+CopyFromDatabase <- CopyFromDatabaseWithFlag / CopyFromDatabaseWithoutFlag
+CopyFromDatabaseWithFlag <- 'FROM' 'DATABASE' ColId 'TO' ColId CopyDatabaseFlag
+CopyFromDatabaseWithoutFlag <- 'FROM' 'DATABASE' ColId 'TO' ColId
+
+CopyDatabaseFlag <- Parens(SchemaOrData)
+SchemaOrData <- CopySchema / CopyData
+CopySchema <- 'SCHEMA'
+CopyData <- 'DATA'
+
+CreateDatabaseStatement <- 'CREATE' 'DATABASE' IfNotExists? CatalogName CreateDatabaseOptions? WithList? DatabaseTablespace?
+CreateDatabaseOptions <- 'WITH'? CreateDatabaseOption+
+CreateDatabaseOption <- CreateDatabaseOwner / DatabaseOption
+CreateDatabaseOwner <- 'OWNER' DatabaseOwnerName
+DatabaseOwnerName <- '='? ColId
+DatabaseOption <- DatabaseConnectionLimit / DatabaseAllowConnections
+DatabaseConnectionLimit <- 'CONNECTION' 'LIMIT' '='? '-'? NumberLiteral
+DatabaseAllowConnections <- 'ALLOW_CONNECTIONS' '='? OptionBool
+DropDatabaseStatement <- 'DROP' 'DATABASE' IfExists? CatalogName DropDatabaseForce? DropBehavior?
+DropDatabaseForce <- '(' 'FORCE' ')'
+
+CreateIndexStmt <- UniqueIndex? 'INDEX' IfNotExists? IndexName? 'ON' BaseTableName IndexType? IndexColumns WithList? TablespaceClause? WhereClause?
+
+IndexColumns <- IndexKeyColumns / IncludeClause
+IndexKeyColumns <- Parens(List(IndexElement)) IncludeClause?
+IncludeClause <- 'INCLUDE' Parens(List(IncludedColumn))
+IncludedColumn <- ColId IndexOpclass?
+
+WithList <- 'WITH' RelOptionOrOids
+RelOptionOrOids <- RelOptionList / Oids
+RelOptionList <- Parens(List(RelOption))
+Oids <- WithOrWithoutOids 'OIDS'
+WithOrWithoutOids <- WithOids / WithoutOids
+WithOids <- 'WITH'
+WithoutOids <- 'WITHOUT'
+IndexElement <- Expression IndexOpclass? DescOrAsc? NullsFirstOrLast?
+IndexOpclass <- Identifier DotColLabel? IndexOpclassOptions?
+IndexOpclassOptions <- Parens(List(IndexOpclassOption)?)
+IndexOpclassOption <- ColLabel ('=' DefArg)?
+UniqueIndex <- 'UNIQUE'
+IndexType <- 'USING' Identifier
+RelOption <- RelOptionName RelOptionArgumentOpt?
+RelOptionName <- DottedColLabel / StringLiteral
+DottedColLabel <- ColLabel DotColLabel*
+RelOptionArgumentOpt <- '=' DefArg
+DefArg <- DefArgNull / DefArgStringLiteral / NumberLiteral / NoneLiteral / Expression / DefArgKeyword
+DefArgNull <- NullLiteral
+DefArgKeyword <- ReservedKeyword
+DefArgStringLiteral <- StringLiteral
+NoneLiteral <- 'NONE'
+
+CreateJobStmt <- 'JOB' IfNotExists? QualifiedName JobSchedule JobSuspended? 'AS' JobBody
+
+JobBody <- JobScript / Statement
+JobScript <- StringLiteral
+
+JobSchedule <- JobEvery / JobAfter
+JobEvery <- 'EVERY' JobInterval JobOffset? JobRandomize? JobConcurrent?
+JobAfter <- 'AFTER' JobInterval JobRandomize?
+JobOffset <- 'OFFSET' JobInterval
+JobRandomize <- 'RANDOMIZE' 'FOR' JobInterval
+JobInterval <- IntervalLiteral / JobIntervalShort / JobIntervalExpression
+JobIntervalShort <- JobIntervalUnit+
+JobIntervalUnit <- NumberLiteral Interval
+JobIntervalExpression <- Parens(Expression)
+JobConcurrent <- 'CONCURRENT'
+JobSuspended <- 'SUSPENDED'
+
+CreateMacroStmt <- MacroOrFunction IfNotExists? QualifiedName List(MacroDefinition)
+
+MacroOrFunction <- MacroKeyword / FunctionKeyword / ProcedureKeyword
+MacroKeyword <- 'MACRO'
+FunctionKeyword <- 'FUNCTION'
+ProcedureKeyword <- 'PROCEDURE'
+
+MacroDefinition <- Parens(MacroParameters?) FunctionDecorator* (AsMacroBody / AtomicMacroBody / ReturnMacroBody) FunctionDecorator*
+
+AsMacroBody <- 'AS' MacroDefinitionBody
+AtomicMacroBody <- 'BEGIN' 'ATOMIC' SelectStatementInternal ';'? 'END'
+ReturnMacroBody <- 'RETURN' Expression
+MacroDefinitionBody <- TableMacroDefinition / ScalarMacroDefinition
+
+MacroParameters <- List(MacroParameter)
+MacroParameter <- NamedParameter / DefaultParameter / ModeParameter / SimpleParameter
+DefaultParameter <- ParameterSignature ParameterDefault Expression
+ParameterSignature <- ModeParameter / SimpleParameter
+ParameterDefault <- 'DEFAULT' / '='
+ModeParameter <- FuncArgMode TypeFuncName Type?
+SimpleParameter <- TypeFuncName Type?
+
+ScalarMacroDefinition <- Expression
+TableMacroDefinition <- 'TABLE' SelectStatementInternal
+
+FunctionDecorator <- ReturnsClause / VolatilityKeyword / StrictClause / LanguageClause / SecurityClause / CostClause / RowsClause / ParallelClause / LeakproofClause / AlterRoleConfig
+
+ReturnsClause <- 'RETURNS' (ReturnsTable / ReturnsNull / SetofType / Type)
+ReturnsTable <- 'TABLE' Parens(List(ColIdType))
+ReturnsNull <- 'NULL' 'ON' 'NULL' 'INPUT'
+VolatilityKeyword <- 'IMMUTABLE' / 'STABLE' / 'VOLATILE'
+StrictClause <- 'STRICT' / ('CALLED' 'ON' 'NULL' 'INPUT')
+LanguageClause <- 'LANGUAGE' Identifier
+SecurityClause <- 'EXTERNAL'? 'SECURITY' ('DEFINER' / 'INVOKER')
+CostClause <- 'COST' NumberLiteral
+RowsClause <- 'ROWS' NumberLiteral
+ParallelClause <- 'PARALLEL' Identifier
+LeakproofClause <- 'NOT'? 'LEAKPROOF'
+
+CreatePublicationStatement <- 'CREATE' 'PUBLICATION' Identifier PublicationFor?
+PublicationFor <- 'FOR' (PublicationForAllTables / PublicationForTable)
+PublicationForAllTables <- 'ALL' 'TABLES'
+PublicationForTable <- 'TABLE' List(BaseTableName)
+
+CreateSchemaStmt <- 'SCHEMA' IfNotExists? QualifiedName? SchemaAuthorization? WithOptionList?
+
+SchemaAuthorization <- 'AUTHORIZATION' OwnerRoleSpec
+
+WithOptionList <- 'WITH' RelOptionList
+
+CreateSecretStmt <- 'SECRET' IfNotExists? SecretName? SecretStorageSpecifier? GenericCopyOptionList
+
+SecretStorageSpecifier <- 'IN' Identifier
+SecretName <- ColId
+
+CreateSequenceStmt <- 'SEQUENCE' IfNotExists? QualifiedName SequenceOption*
+
+SequenceOption <-
+	SeqSetCycle /
+	SeqSetIncrement /
+	SeqSetMinMax /
+	SeqNoMinMax /
+	SeqStartWith /
+	SeqCache /
+	SeqAsType /
+	SeqOwnedBy
+
+SeqSetCycle <- SeqCycle / SeqNoCycle
+SeqCycle <- 'CYCLE'
+SeqNoCycle <- 'NO' 'CYCLE'
+SeqSetIncrement <- 'INCREMENT' 'BY'? Expression
+SeqSetMinMax <- SeqMinOrMax Expression
+SeqNoMinMax <- 'NO' SeqMinOrMax
+SeqStartWith <- 'START' 'WITH'? Expression
+SeqCache <- 'CACHE' Expression
+SeqAsType <- 'AS' Type
+SeqOwnedBy <- 'OWNED' 'BY' SeqOwner
+SeqOwner <- SeqOwnerNone / QualifiedName
+SeqOwnerNone <- 'NONE'
+
+SeqMinOrMax <- MinValue / MaxValue
+MinValue <- 'MINVALUE'
+MaxValue <- 'MAXVALUE'
+
+CreateServerStatement <- 'CREATE' 'SERVER' IfNotExists? ColId 'FOREIGN' 'DATA' 'WRAPPER' Identifier ServerOptions?
+DropServerStatement <- 'DROP' 'SERVER' IfExists? List(ColId) DropBehavior?
+
+ServerOptions <- 'OPTIONS' Parens(List(ServerOption))
+ServerOption <- ColLabel StringLiteral
+
+CreateSubscriptionStatement <- 'CREATE' 'SUBSCRIPTION' ColId 'CONNECTION' StringLiteral 'PUBLICATION' List(ColId) SubscriptionWith?
+DropSubscriptionStatement <- 'DROP' 'SUBSCRIPTION' IfExists? ColId DropBehavior?
+AlterSubscriptionStatement <- 'ALTER' 'SUBSCRIPTION' ColId SubscriptionAlterAction
+
+SubscriptionWith <- 'WITH' Parens(List(SubscriptionOption))
+SubscriptionOption <- ColLabel SubscriptionOptionArg?
+SubscriptionOptionArg <- '=' DefArg
+
+SubscriptionAlterAction <- SubscriptionEnableAction / SubscriptionConnectionAction / SubscriptionPublicationAction / SubscriptionRefreshAction / SubscriptionSkipAction / SubscriptionRenameAction / SubscriptionOwnerAction / SubscriptionSetOptions
+SubscriptionEnableAction <- 'ENABLE' / 'DISABLE'
+SubscriptionConnectionAction <- 'CONNECTION' StringLiteral
+SubscriptionPublicationAction <- SubscriptionPublicationMode 'PUBLICATION' List(ColId) SubscriptionWith?
+SubscriptionPublicationMode <- 'SET' / 'ADD' / 'DROP'
+SubscriptionRefreshAction <- 'REFRESH' 'PUBLICATION' SubscriptionWith?
+SubscriptionSkipAction <- 'SKIP' Parens(SubscriptionOption)
+SubscriptionRenameAction <- 'RENAME' 'TO' ColId
+SubscriptionOwnerAction <- 'OWNER' 'TO' OwnerRoleSpec
+SubscriptionSetOptions <- 'SET' Parens(List(SubscriptionOption))
+
+CreateStatement <- 'CREATE' OrReplace? Temporary? CreateStatementVariation
+CreateStatementVariation <- CreateTableStmt / CreateMacroStmt / CreateSequenceStmt / CreateTypeStmt / CreateSchemaStmt / CreateViewStmt / CreateIndexStmt / CreateSecretStmt / CreateTriggerStmt / CreateJobStmt
+OrReplace <- 'OR' 'REPLACE'
+Temporary <- Persistent / TempPersistent / TemporaryPersistent
+Persistent <- 'PERSISTENT'
+TempPersistent <- 'TEMP'
+TemporaryPersistent <- 'TEMPORARY'
+
+CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
+CreateTableDefinition <- CreateTableAs / CreateColumnList
+
+CreateTableAs <- IdentifierList? PartitionSortedOptions? WithList? TablespaceClause? 'AS' Statement WithData?
+PartitionSortedOptions <- PartitionOptSortedOptions / SortedOptPartitionOptions
+PartitionOptSortedOptions <- PartitionOptions SortedOptions?
+SortedOptPartitionOptions <- SortedOptions PartitionOptions?
+PartitionOptions <- 'PARTITIONED' 'BY' Parens(List(Expression))
+SortedOptions <- 'SORTED' 'BY' Parens(List(Expression))
+
+WithData <- WithDataOnly / WithNoData
+WithDataOnly <- 'WITH' 'DATA'
+WithNoData <- 'WITH' 'NO' 'DATA'
+IdentifierList <- Parens(List(Identifier))
+CreateColumnList <- Parens(CreateTableColumnList?) PartitionSortedOptions? WithList?
+IfNotExists <- 'IF' 'NOT' 'EXISTS'
+QualifiedName <- CatalogReservedSchemaIdentifier / SchemaReservedIdentifierOrStringLiteral / IdentifierOrStringLiteral
+SchemaReservedIdentifierOrStringLiteral <- SchemaQualification ReservedIdentifierOrStringLiteral
+CatalogReservedSchemaIdentifier <- CatalogQualification ReservedSchemaQualification+ ReservedIdentifierOrStringLiteral
+IdentifierOrStringLiteral <- Identifier / StringLiteral
+ReservedIdentifierOrStringLiteral <- ReservedIdentifier / StringLiteral
+CatalogQualification <- CatalogName '.'
+SchemaQualification <- SchemaName '.'
+ReservedSchemaQualification <- ReservedSchemaName '.'
+TableQualification <- TableName '.'
+ReservedTableQualification <- ReservedTableName '.'
+
+CreateTableColumnList <- List(CreateTableColumnElement)
+CreateTableColumnElement <- CreateTableColumnDefinition / CreateTableConstraint
+CreateTableColumnDefinition <- ColumnDefinition
+CreateTableConstraint <- TopLevelConstraint
+ColumnDefinition <- Identifier Type? GeneratedColumn? ColumnConstraint*
+ColumnConstraint <- NamedColumnConstraint / ColumnConstraintElement / ColumnCollation
+NamedColumnConstraint <- ConstraintNameClause ColumnConstraintElement
+ColumnConstraintElement <- NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression
+NotNullConstraint <- NullConstraint / NotNullColumnConstraint
+NullConstraint <- 'NULL'
+NotNullColumnConstraint <- 'NOT' 'NULL'
+UniqueConstraint <- 'UNIQUE' ConstraintTiming?
+PrimaryKeyConstraint <- 'PRIMARY' 'KEY' ConstraintTiming?
+ConstraintTiming <- ImmediateConstraint / DeferredConstraint
+ImmediateConstraint <- 'IMMEDIATE'
+DeferredConstraint <- 'DEFERRED'
+DefaultValue <- 'DEFAULT' ColumnDefaultExpr
+CheckConstraint <- 'CHECK' Parens(Expression)
+ForeignKeyConstraint <- 'REFERENCES' BaseTableName Parens(ColumnList)? KeyActions?
+ColumnCollation <- 'COLLATE' DottedIdentifier
+ColumnCompression <- 'USING' 'COMPRESSION' ColIdOrString Parens(List(Expression))?
+
+KeyActions <- UpdateFirstKeyActions / DeleteFirstKeyActions
+UpdateFirstKeyActions <- UpdateAction DeleteAction?
+DeleteFirstKeyActions <- DeleteAction UpdateAction?
+UpdateAction <- 'ON' 'UPDATE' KeyAction
+DeleteAction <- 'ON' 'DELETE' KeyAction
+KeyAction <- NoKeyAction / RestrictKeyAction / CascadeKeyAction / SetNullKeyAction / SetDefaultKeyAction
+NoKeyAction <- 'NO' 'ACTION'
+RestrictKeyAction <- 'RESTRICT'
+CascadeKeyAction <- 'CASCADE'
+SetNullKeyAction <- 'SET' 'NULL'
+SetDefaultKeyAction <- 'SET' 'DEFAULT'
+
+TopLevelConstraint <- ConstraintNameClause? TopLevelConstraintList
+TopLevelConstraintList <- TopPrimaryKeyConstraint / TopCheckConstraint / TopUniqueConstraint / TopForeignKeyConstraint
+ConstraintNameClause <- 'CONSTRAINT' ConstraintName
+TopCheckConstraint <- CheckConstraint
+TopPrimaryKeyConstraint <- 'PRIMARY' 'KEY' ColumnIdList ConstraintTiming?
+TopUniqueConstraint <- 'UNIQUE' ColumnIdList ConstraintTiming?
+TopForeignKeyConstraint <- 'FOREIGN' 'KEY' ColumnIdList ForeignKeyConstraint
+ColumnIdList <- Parens(List(ColId))
+
+PlainIdentifier <- !ReservedKeyword <[a-z_]i[a-z0-9_]i*>
+QuotedIdentifier <- '"' [^"]* '"'
+DottedIdentifier <- Identifier DotColLabel*
+DotColLabel <- '.' ColLabel
+Identifier <- QuotedIdentifier / PlainIdentifier
+
+ColId <- UnreservedKeyword / ColumnNameKeyword / Identifier
+ColIdOrString <- ColId / StringLiteralIdentifier
+TypeFuncName <- UnreservedKeyword / TypeFuncKeyword / Identifier
+TypeFuncKeyword <- TypeNameKeyword / FuncNameKeyword
+TypeName <- UnreservedKeyword / TypeNameKeyword / Identifier
+ColLabel <- ReservedKeyword / UnreservedKeyword / ColumnNameKeyword / FuncNameKeyword / TypeNameKeyword / Identifier
+ColLabelOrString <- ColLabelIdentifier / StringLiteralIdentifier
+ColLabelIdentifier <- ColLabel
+StringLiteralIdentifier <- StringLiteral
+GeneratedColumn <- Generated? 'AS' Parens(Expression) GeneratedColumnType?
+
+Generated <- GeneratedAlways / GeneratedByDefault
+GeneratedAlways <- 'GENERATED' 'ALWAYS'
+GeneratedByDefault <- 'GENERATED' 'BY' 'DEFAULT'
+GeneratedColumnType <- VirtualGeneratedColumn / StoredGeneratedColumn
+
+CommitAction <- 'ON' 'COMMIT' PreserveOrDelete 'ROWS'
+PreserveOrDelete <- PreserveRows / DeleteRows
+PreserveRows <- 'PRESERVE'
+DeleteRows <- 'DELETE'
+VirtualGeneratedColumn <- 'VIRTUAL'
+StoredGeneratedColumn <- 'STORED'
+
+CreateTSDictionaryStatement <- 'CREATE' 'TEXT' 'SEARCH' 'DICTIONARY' IfNotExists? QualifiedName TSDictionaryExpression
+DropTSDictionaryStatement <- 'DROP' 'TEXT' 'SEARCH' 'DICTIONARY' IfExists? List(QualifiedName) DropBehavior?
+
+TSDictionaryExpression <- 'AS' Expression TSDictionaryWith?
+TSDictionaryWith <- 'WITH' TSDictionaryDefinition
+TSDictionaryDefinition <- Parens(List(TSDictionaryDefElement))
+TSDictionaryDefElement <- ColLabel TSDictionaryDefArg?
+TSDictionaryDefArg <- '=' DefArg
+
+CreateTriggerStmt <- 'TRIGGER' IfNotExists? TriggerName TriggerTiming TriggerEvent 'ON' BaseTableName ReferencingClause? ForEachClause? TriggerBody
+
+TriggerBody <- InsertStatement / UpdateStatement / DeleteStatement / MergeIntoStatement
+TriggerName <- Identifier
+
+ReferencingClause <- 'REFERENCING' ReferencingItem ReferencingItem?
+ReferencingItem <- ReferencingNewTableAs / ReferencingOldTableAs
+ReferencingNewTableAs <- 'NEW' 'TABLE' 'AS' ColId
+ReferencingOldTableAs <- 'OLD' 'TABLE' 'AS' ColId
+
+TriggerTiming <- TriggerBefore / TriggerAfter / TriggerInsteadOf
+TriggerBefore <- 'BEFORE'
+TriggerAfter <- 'AFTER'
+TriggerInsteadOf <- 'INSTEAD' 'OF'
+
+TriggerEvent <- TriggerEventUpdateOf / TriggerEventInsert / TriggerEventDelete / TriggerEventUpdate
+TriggerEventInsert <- 'INSERT'
+TriggerEventDelete <- 'DELETE'
+TriggerEventUpdate <- 'UPDATE'
+TriggerEventUpdateOf <- 'UPDATE' 'OF' TriggerColumnList
+
+TriggerColumnList <- List(ColId)
+
+ForEachClause <- ForEachRow / ForEachStatement
+ForEachRow <- 'FOR' 'EACH' 'ROW'
+ForEachStatement <- 'FOR' 'EACH' 'STATEMENT'
+
+CreateTypeStmt <- 'TYPE' IfNotExists? QualifiedName 'AS' CreateType
+CreateType <- EnumSelectType / EnumStringLiteralList / CreateTypeComposite / CreateTypeFromType
+CreateTypeComposite <- ColIdTypeList
+CreateTypeFromType <- Type
+EnumSelectType <- 'ENUM' Parens(SelectStatementInternal)
+EnumStringLiteralList <- 'ENUM' Parens(List(StringLiteral)?)
+
+CreateViewStmt <- CreateSecure? CreateRecursive? 'VIEW' IfNotExists? QualifiedName InsertColumnList? WithList? 'AS' SelectStatementInternal
+CreateRecursive <- 'RECURSIVE'
+CreateSecure <- 'SECURE'
+
+DeallocateStatement <- 'DEALLOCATE' DeallocatePrepare? DeallocateTarget
+DeallocatePrepare <- 'PREPARE'
+# PG accepts both DEALLOCATE <name> and DEALLOCATE [PREPARE] ALL.
+# The ALL form drops every prepared statement on the session.
+DeallocateTarget <- DeallocateAll / ColIdOrString
+DeallocateAll <- 'ALL'
+
+DiscardStatement <- 'DISCARD' DiscardTarget
+DiscardTarget <- DiscardAll / DiscardPlans / DiscardSequences / DiscardTemp
+DiscardAll <- 'ALL'
+DiscardPlans <- 'PLANS'
+DiscardSequences <- 'SEQUENCES'
+DiscardTemp <- 'TEMPORARY' / 'TEMP'
+
+DeleteStatement <- WithClause? 'DELETE' 'FROM' TargetOptAlias DeleteUsingClause? WhereClause? ReturningClause?
+TruncateStatement <- 'TRUNCATE' 'TABLE'? List(TruncateTarget) TruncateIdentityClause? DropBehavior?
+TruncateTarget <- TruncateOnly? BaseTableName TruncateStar?
+TruncateOnly <- 'ONLY'
+TruncateStar <- '*'
+TruncateIdentityClause <- TruncateRestart / TruncateContinue
+TruncateRestart <- 'RESTART' 'IDENTITY'
+TruncateContinue <- 'CONTINUE' 'IDENTITY'
+TargetOptAlias <- BaseTableName TargetAlias?
+TargetAlias <- 'AS'? ColId
+DeleteUsingClause <- 'USING' List(TableRef)
+
+DescribeStatement <- ShowTables / ShowDeprecatedSelect / DescribeSelect / ShowAllTables / ShowAliasedSetting / ShowAllSettings / ShowByName / DescribeByName
+
+# "DESCRIBE (query)" and "SUMMARIZE (query)" describe the query's columns. "SHOW (query)" does too but is deprecated,
+# so ShowDeprecatedSelect is parsed yet suppressed from autocomplete (matcher_factory.cpp) - SHOW won't offer to complete a query.
+ShowDeprecatedSelect <- ShowRule SelectStatementInternal
+DescribeSelect <- DescribeOrSummarize SelectStatementInternal
+ShowAllTables <- ShowOrDescribe 'ALL' 'TABLES'
+ShowAllSettings <- ShowOrDescribe 'ALL'
+ShowTables <- ShowOrDescribe 'TABLES' 'FROM' QualifiedName
+
+# "SHOW name" is settings-first, so its target autocompletes setting names (and the special MySQL forms), not
+# arbitrary tables. "DESCRIBE"/"SUMMARIZE" describe a relation, so their target autocompletes table names.
+ShowByName <- ShowRule ShowTarget?
+DescribeByName <- DescribeOrSummarize DescribeTarget?
+DescribeOrSummarize <- DescribeRule / Summarize
+
+# SHOW's own forms (a settings-first name and the special MySQL forms) plus the describe-style targets it still
+# tolerates for the deprecated "describe via SHOW". Only settings and the special forms are autocompleted after SHOW;
+# a qualified table is parsed but its suggestions are suppressed (see matcher.cpp).
+ShowTarget <- ShowDeprecatedQualifiedTableName / ShowSettingName / DescribeStringLiteral / ShowSpecialForm
+# "SHOW cat.tbl" still describes a table (deprecated), but is suppressed from autocomplete (see matcher.cpp) so SHOW
+# does not complete qualified tables (unlike DESCRIBE, which does). Wraps the generic QualifiedTableName (select.gram).
+ShowDeprecatedQualifiedTableName <- QualifiedTableName
+# A bare identifier is suggested as a setting name (SettingName is overridden to SUGGEST_SETTING_NAME).
+ShowSettingName <- SettingName
+# The special MySQL forms are only here so autocomplete suggests these keywords after SHOW; parsing of e.g.
+# "SHOW databases" resolves through ShowSettingName (the identifier) above, which the transformer special-cases.
+ShowSpecialForm <- 'DATABASES' / 'SCHEMAS' / 'TABLES' / 'VARIABLES'
+
+DescribeTarget <- DescribeBaseTableName / DescribeStringLiteral
+DescribeBaseTableName <- BaseTableName
+DescribeStringLiteral <- StringLiteral
+
+ShowAliasedSetting <- ShowRule ShowSettingAlias
+ShowSettingAlias <- ('TRANSACTION' 'ISOLATION' 'LEVEL') / ('SESSION' 'AUTHORIZATION') / ('TIME' 'ZONE')
+
+Summarize <- SummarizeRule
+SummarizeRule <- 'SUMMARIZE'
+ShowOrDescribe <- ShowRule / DescribeRule
+ShowRule <- 'SHOW'
+DescribeRule <- DescribeLongRule / DescRule
+DescribeLongRule <- 'DESCRIBE'
+DescRule <- 'DESC'
+
+DetachStatement <- 'DETACH' Database? IfExists? CatalogName
+
+DropStatement <- 'DROP' DropEntries DropBehavior?
+
+DropEntries <-
+	DropTable /
+	DropTableFunction /
+	DropFunction /
+	DropSchema /
+	DropIndex /
+	DropSequence /
+	DropCollation /
+	DropType /
+	DropSecret /
+	DropTrigger /
+	DropJob
+
+DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
+DropJob <- 'JOB' IfExists? List(QualifiedName)
+
+DropTable <- TableOrView IfExists? List(BaseTableName)
+DropTableFunction <- CommentMacroTable IfExists? List(QualifiedName)
+DropFunction <- FunctionTypeMacro IfExists? List(DropFunctionItem)
+DropFunctionItem <- FunctionIdentifier FuncArgSignature?
+DropSchema <- 'SCHEMA' IfExists? List(QualifiedName)
+DropIndex <- 'INDEX' IfExists? List(QualifiedIndexName)
+QualifiedIndexName <- CatalogReservedSchemaIndex / SchemaReservedIndex / QualifiedIndexNameString
+QualifiedIndexNameString <- IndexName
+SchemaReservedIndex <- SchemaQualification ReservedIndexName
+CatalogReservedSchemaIndex <- CatalogQualification ReservedSchemaQualification ReservedIndexName
+DropSequence <- 'SEQUENCE' IfExists? List(QualifiedSequenceName)
+DropCollation <- 'COLLATION' IfExists? List(CollationName)
+DropType <- 'TYPE' IfExists? List(QualifiedTypeName)
+DropSecret <- Temporary? 'SECRET' IfExists? SecretName DropSecretStorage?
+
+TableOrView <- CommentTable / CommentView / MaterializedViewEntry
+MaterializedViewEntry <- 'MATERIALIZED' 'VIEW'
+FunctionTypeMacro <- FunctionTypeMacroKeyword / FunctionTypeFunction / FunctionTypeProcedure / FunctionTypeRoutine
+FunctionTypeMacroKeyword <- 'MACRO'
+FunctionTypeFunction <- 'FUNCTION'
+FunctionTypeProcedure <- 'PROCEDURE'
+FunctionTypeRoutine <- 'ROUTINE'
+
+DropBehavior <- CascadeDropBehavior / RestrictDropBehavior
+CascadeDropBehavior <- 'CASCADE'
+RestrictDropBehavior <- 'RESTRICT'
+
+IfExists <- 'IF' 'EXISTS'
+
+DropSecretStorage <- 'FROM' Identifier
+
+ExecuteStatement <- 'EXECUTE' ColIdOrString TableFunctionArguments?
+ExecuteJobStatement <- 'EXECUTE' 'JOB' QualifiedName
+
+ExplainStatement <- 'EXPLAIN' AnalyzeKeyword? ExplainOptionList? ExplainableStatements
+ExplainOptionList <- Parens(List(ExplainOption))
+ExplainOption <- ExplainOptionName Expression?
+ExplainOptionName <- AnalyzeKeyword / ColId / FuncNameKeyword / TypeNameKeyword
+
+ExplainSelectStatement <- SelectStatementInternal
+
+ExplainableStatements <-
+    AlterStatement /
+    AnalyzeStatement /
+    CallStatement /
+    CheckpointStatement /
+    CopyStatement /
+    CreateStatement /
+    DeallocateStatement /
+    DeleteStatement /
+    TruncateStatement /
+    DropStatement /
+    ExecuteStatement /
+    InsertStatement /
+    LoadStatement /
+    MergeIntoStatement /
+    PragmaStatement /
+    PrepareStatement /
+    ExplainSelectStatement /
+    TransactionStatement /
+    UpdateStatement /
+    VacuumStatement /
+    SetStatement /
+    ResetStatement
+
+ExportStatement <- 'EXPORT' 'DATABASE' ExportSource? StringLiteral GenericCopyOptionList?
+ExportSource <- CatalogName 'TO'
+ImportStatement <- 'IMPORT' 'DATABASE' StringLiteral
+
+ColumnReference <- NestedSchemaTableColumnName / CatalogReservedSchemaTableColumnName / SchemaReservedTableColumnName / TableReservedColumnName / NestedColumnName
+# a column of a table in a nested schema chain - five or more components, where the qualification is deeper than
+# catalog + schema and it is no longer positional which components are schemas and which is the table
+NestedSchemaTableColumnName <- CatalogQualification ReservedSchemaQualification ReservedSchemaQualification ReservedSchemaQualification+ ReservedColumnName
+CatalogReservedSchemaTableColumnName <- CatalogQualification ReservedSchemaQualification ReservedTableQualification ReservedColumnName
+SchemaReservedTableColumnName <- SchemaQualification ReservedTableQualification ReservedColumnName
+TableReservedColumnName <- TableQualification ReservedColumnName
+FunctionExpression <- FunctionIdentifier FunctionExpressionArguments WithinGroupClause? FilterClause? ExportClause? OverClause?
+FunctionExpressionArguments <- Parens(FunctionExpressionArgumentList)
+FunctionExpressionArgumentList <- DistinctOrAll? FunctionArgumentList? OrderByClause? IgnoreOrRespectNulls?
+FunctionArgumentList <- List(FunctionArgument)
+
+FunctionIdentifier <- CatalogReservedSchemaFunctionName / SchemaReservedFunctionName / FunctionNameAsQualifiedName
+FunctionNameAsQualifiedName <- FunctionName
+CatalogReservedSchemaFunctionName <- CatalogQualification ReservedSchemaQualification* ReservedFunctionName
+SchemaReservedFunctionName <- SchemaQualification ReservedFunctionName
+
+DistinctOrAll <- DistinctKeyword / AllKeyword
+DistinctKeyword <- 'DISTINCT'
+AllKeyword <- 'ALL'
+ExportClause <- 'EXPORT_STATE'
+WithinGroupClause <- 'WITHIN' 'GROUP' Parens(OrderByClause)
+FilterClause <- 'FILTER' FilterClauseExpression
+FilterClauseExpression <- Parens(FilterClauseContents)
+FilterClauseContents <- 'WHERE'? Expression
+IgnoreOrRespectNulls <- IgnoreNulls / RespectNulls
+IgnoreNulls <- 'IGNORE' 'NULLS'
+RespectNulls <- 'RESPECT' 'NULLS'
+
+ParenthesisExpression <- Parens(List(Expression)?) OverlapsTail?
+LiteralExpression <- StringLiteral / NumberLiteral / ConstantLiteral
+ConstantLiteral <- NullLiteral / TrueLiteral / FalseLiteral
+NullLiteral <- 'NULL'
+TrueLiteral <- 'TRUE'
+FalseLiteral <- 'FALSE'
+CastExpression <- CastOrTryCast Parens(CastArguments)
+CastArguments <- Expression 'AS' Type
+CastOrTryCast <- CastKeyword / TryCastKeyword
+CastKeyword <- 'CAST'
+TryCastKeyword <- 'TRY_CAST'
+ColIdDot <- ColId '.'
+StarExpression <- StarQualifierList? '*' ExcludeList? ReplaceList? RenameList?
+StarQualifierList <- ColIdDot+
+ExcludeList <- ExcludeOrExcept ExcludeNames
+ExcludeOrExcept <- 'EXCLUDE' / 'EXCEPT'
+ExcludeNames <- ExcludeNameList / ExcludeNameSingle
+ExcludeNameList <- Parens(List(ExcludeName))
+ExcludeNameSingle <- ExcludeName
+ExcludeName <- ExcludeDottedName / ExcludeColumnName
+ExcludeDottedName <- DottedIdentifier
+ExcludeColumnName <- ColIdOrString
+ReplaceList <- 'REPLACE' ReplaceEntries
+ReplaceEntries <- ReplaceEntrySingle / ReplaceEntryList
+ReplaceEntrySingle <- ReplaceEntry
+ReplaceEntryList <- Parens(List(ReplaceEntry))
+ReplaceEntry <- Expression 'AS' ColumnReference
+RenameList <- 'RENAME' RenameEntries
+RenameEntries <- RenameEntryList / SingleRenameEntry
+RenameEntryList <- Parens(List(RenameEntry))
+SingleRenameEntry <- RenameEntry
+RenameEntry <- ExcludeName 'AS' Identifier
+SubqueryExpression <- SubqueryNot? SubqueryExists? SubqueryReference
+SubqueryNot <- 'NOT'
+SubqueryExists <- 'EXISTS'
+CaseExpression <- 'CASE' Expression? CaseWhenThen+ CaseElse? 'END'
+CaseWhenThen <- 'WHEN' Expression 'THEN' Expression
+CaseElse <- 'ELSE' Expression
+TypeLiteral <- Type StringLiteral
+IntervalLiteral <- 'INTERVAL' IntervalParameter Interval?
+IntervalParameter <- IntervalStringParameter / NumberLiteral / ParensExpression
+IntervalStringParameter <- StringLiteral
+FrameClause <- Framing FrameExtent WindowExcludeClause?
+Framing <- RowsFraming / RangeFraming / GroupsFraming
+RowsFraming <- 'ROWS'
+RangeFraming <- 'RANGE'
+GroupsFraming <- 'GROUPS'
+FrameExtent <- BetweenFrameExtent / SingleFrameExtent
+SingleFrameExtent <- FrameBound
+BetweenFrameExtent <- 'BETWEEN' FrameBound 'AND' FrameBound
+FrameBound <- FrameUnbounded / FrameCurrentRow / FrameExpression
+FrameUnbounded <- 'UNBOUNDED' PrecedingOrFollowing
+FrameExpression <- Expression PrecedingOrFollowing
+FrameCurrentRow <- 'CURRENT' 'ROW'
+PrecedingOrFollowing <- PrecedingFrame / FollowingFrame
+PrecedingFrame <- 'PRECEDING'
+FollowingFrame <- 'FOLLOWING'
+WindowExcludeClause <- 'EXCLUDE' WindowExcludeElement
+WindowExcludeElement <- ExcludeCurrentRow / ExcludeGroup / ExcludeTies / ExcludeNoOthers
+ExcludeCurrentRow <- 'CURRENT' 'ROW'
+ExcludeGroup <- 'GROUP'
+ExcludeTies <- 'TIES'
+ExcludeNoOthers <- 'NO' 'OTHERS'
+OverClause <- 'OVER' WindowFrame
+WindowFrame <- ParensIdentifier / WindowFrameDefinition / IdentifierWindowFrame
+IdentifierWindowFrame <- Identifier
+ParensIdentifier <- Parens(Identifier)
+WindowFrameDefinition <- WindowFrameNameContentsParens / WindowFrameContentsParens
+WindowFrameNameContentsParens <- Parens(WindowFrameNameContents)
+WindowFrameNameContents <- BaseWindowName? WindowFrameContents
+WindowFrameContentsParens <- Parens(WindowFrameContents)
+WindowFrameContents <- WindowPartition? OrderByClause? FrameClause?
+BaseWindowName <- Identifier
+WindowPartition <- 'PARTITION' 'BY' List(Expression)
+ListExpression <- ArrayBoundedListExpression / ArrayParensSelect
+ArrayBoundedListExpression <- 'ARRAY'? BoundedListExpression
+ArrayParensSelect <- 'ARRAY' Parens(SelectStatementInternal)
+BoundedListExpression <- '[' List(Expression)? ']'
+StructExpression <- '{' List(StructField)? '}'
+StructField <- ColIdOrString ':' Expression
+MapExpression <- 'MAP' MapStructExpression
+MapStructExpression <- '{' List(MapStructField)? '}'
+MapStructField <- Expression ':' Expression
+
+GroupingExpression <- GroupingOrGroupingId Parens(List(Expression)?)
+GroupingOrGroupingId <- GroupingKeyword / GroupingIdKeyword
+GroupingKeyword <- 'GROUPING'
+GroupingIdKeyword <- 'GROUPING_ID'
+Parameter <- QuestionMarkNumberedParameter / AnonymousParameter / NumberedParameter / ColLabelParameter
+QuestionMarkNumberedParameter <- '?' NumberLiteral
+AnonymousParameter <- '?'
+NumberedParameter <- '$' NumberLiteral
+ColLabelParameter <- '$' ColLabel
+PositionalExpression <- '#' NumberLiteral
+DefaultExpression <- 'DEFAULT'
+
+ListComprehensionExpression <- '[' Expression 'FOR' List(ColIdOrString) 'IN' Expression ListComprehensionFilter? ']'
+ListComprehensionFilter <- 'IF' Expression
+
+ParensExpression <- Parens(Expression)
+
+OverlapsTail <- 'OVERLAPS' OverlapsRow
+OverlapsRow <- OverlapsRowExpression / OverlapsParenthesisExpression
+OverlapsRowExpression <- 'ROW' Parens(List(Expression)?)
+OverlapsParenthesisExpression <- Parens(List(Expression)?)
+
+# RUNNING and FINAL say how much of a MATCH_RECOGNIZE match the call below them reads. They are only
+# meaningful in MEASURES, which is where the binder checks for them.
+MeasureSemanticsExpression <- MeasureSemantics FunctionExpression
+
+SingleExpression <-
+    ParensExpression /
+	LiteralExpression /
+	Parameter /
+    SubqueryExpression /
+    SpecialFunctionExpression /
+    ParenthesisExpression /
+    IntervalLiteral /
+    TypeLiteral /
+    CaseExpression /
+    StarExpression /
+    CastExpression /
+    GroupingExpression /
+    MapExpression /
+    MeasureSemanticsExpression /
+    FunctionExpression /
+    ColumnReference /
+    ListComprehensionExpression /
+    ListExpression /
+    StructExpression /
+    PositionalExpression /
+    DefaultExpression
+
+# LEVEL 1 (Lowest)
+Expression <- LambdaArrowExpression
+ColumnDefaultExpr <- ColDefOrExpr
+# LEVEL 1.5
+LambdaArrowExpression <- LogicalOrExpression SingleArrowPair*
+SingleArrowPair <- '->' LogicalOrExpression
+LogicalOrExpression <- LogicalAndExpression LogicalOrExpressionTail*
+LogicalOrExpressionTail <- 'OR' LogicalAndExpression
+ColDefOrExpr <- ColDefAndExpr ColDefOrExpressionTail*
+ColDefOrExpressionTail <- 'OR' ColDefAndExpr
+# LEVEL 2
+LogicalAndExpression <- LogicalNotExpression LogicalAndExpressionTail*
+LogicalAndExpressionTail <- 'AND' LogicalNotExpression
+ColDefAndExpr <- IsDistinctFromExpression ColDefAndExpressionTail*
+ColDefAndExpressionTail <- 'AND' IsDistinctFromExpression
+# LEVEL 3
+LogicalNotExpression <- NotExpression? IsExpression
+NotExpression <- NotKeyword+
+NotKeyword <- 'NOT'
+# LEVEL 4
+IsExpression <- IsDistinctFromExpression IsExpressionContinuation?
+IsExpressionContinuation <- IsTest IsExpressionTail*
+IsExpressionTail <- IsTestTail / IsDistinctTail / IsComparisonTail / IsOtherOperatorTail
+IsTestTail <- IsTest
+IsDistinctTail <- IsDistinctFromTail
+IsComparisonTail <- ComparisonExpressionTail
+IsOtherOperatorTail <- OtherOperatorTail
+IsTest <- IsLiteral / IsDocument / NotNull / IsNull
+IsLiteral <- 'IS' 'NOT'? IsLiteralValue
+IsDocument <- 'IS' 'NOT'? 'DOCUMENT'
+IsLiteralValue <- TrueLiteral / FalseLiteral / NullLiteral / UnknownLiteral
+UnknownLiteral <- 'UNKNOWN'
+NotNull <- NotNullKeyword / NotNullOperator
+NotNullKeyword <- 'NOT' 'NULL'
+NotNullOperator <- 'NOTNULL'
+IsNull <- IsNullOperator
+IsNullOperator <- 'ISNULL'
+# LEVEL 5 (IS DISTINCT FROM retains the comparison binding)
+IsDistinctFromExpression <- ComparisonExpression IsDistinctFromTail*
+IsDistinctFromTail <- IsDistinctFromOp ComparisonExpression
+IsDistinctFromOp <- 'IS' 'NOT'? 'DISTINCT' 'FROM'
+# LEVEL 6
+ComparisonExpression <- BetweenInLikeExpression ComparisonExpressionTail*
+ComparisonExpressionTail <- ComparisonOperator NotExpression? BetweenInLikeExpression
+ComparisonOperator <-
+    OperatorEqual /
+    OperatorNotEqual /
+    OperatorLessThan /
+    OperatorGreaterThan /
+    OperatorLessThanEquals /
+    OperatorGreaterThanEquals
+
+OperatorEqual <- '=' / '=='
+OperatorNotEqual <- '!=' / '<>'
+OperatorLessThan <- '<'
+OperatorGreaterThan <- '>'
+OperatorLessThanEquals <- '<='
+OperatorGreaterThanEquals <- '>='
+# LEVEL 7
+BetweenInLikeExpression <- OtherOperatorExpression InPredicate* BetweenLikeOp?
+InPredicate <- 'NOT'? InClause
+BetweenLikeOp <- 'NOT'? BetweenLikeOpExpression
+BetweenLikeOpExpression <- BetweenClause / LikeClause
+LikeClause <- LikeVariations OtherOperatorExpression EscapeClause?
+EscapeClause <- 'ESCAPE' OtherOperatorExpression
+
+LikeVariations <- SimilarToToken / RegexInsensitiveMatchToken / RegexMatchToken / ILikeToken / LikeToken / GlobToken / NotILikeOp / NotLikeOp / NotRegexInsensitiveMatchOp / NotSimilarToOp
+LikeToken      <- 'LIKE' / '~~'
+ILikeToken     <- 'ILIKE' / '~~*'
+GlobToken      <- 'GLOB' / '~~~'
+SimilarToToken <- 'SIMILAR' 'TO'
+RegexMatchToken <- '~'
+RegexInsensitiveMatchToken <- '~*'
+NotILikeOp     <- '!~~*'
+NotLikeOp      <- '!~~'
+NotRegexInsensitiveMatchOp <- '!~*'
+NotSimilarToOp <- '!~'
+
+InClause <- 'IN' InExpression
+InExpression <- InExpressionList / InSelectStatement / InContainsExpression
+InContainsExpression <- OtherOperatorExpression
+InExpressionList <- Parens(List(Expression))
+InSelectStatement <- Parens(SelectStatementInternal)
+BetweenClause <- 'BETWEEN' BetweenSymmetry? OtherOperatorExpression 'AND' OtherOperatorExpression
+BetweenSymmetry <- BetweenSymmetric / BetweenAsymmetric
+BetweenSymmetric <- 'SYMMETRIC'
+BetweenAsymmetric <- 'ASYMMETRIC'
+# LEVEL 8
+OtherOperatorExpression <- InfixOtherOperatorExpression / CustomPrefixExpression
+InfixOtherOperatorExpression <- BitwiseExpression OtherOperatorTail*
+CustomPrefixExpression <- OperatorLiteral OtherOperatorExpression
+OtherOperatorTail <- OtherOperator BitwiseExpression
+OtherOperator <-
+    AnyAllParsedOperator / NamedOtherOperator
+AnyAllParsedOperator <- AnyAllOperator
+NamedOtherOperator <-
+    QualifiedOperator / OperatorLiteral / QuestionMarkOperator
+QuestionMarkOperator <- '?' AnyOperatorLiteral
+OperatorLiteral <- Identifier
+AnyOperatorLiteral <- Identifier
+AnyAllOperator <- AnyOperatorLiteral AnyOrAll
+AnyOrAll <- SubqueryAny / SubqueryAll
+SubqueryAny <- 'ANY' / 'SOME'
+SubqueryAll <- 'ALL'
+QualifiedOperator <- 'OPERATOR' Parens(QualifiedOperatorContents)
+QualifiedOperatorContents <- ColIdDot* AnyOperatorLiteral
+# LEVEL 9
+BitwiseExpression <- TildeExpression BitwiseExpressionTail*
+BitwiseExpressionTail <- BitOperator TildeExpression
+BitOperator <- '&' / '|' / '<<' / '>>'
+# LEVEL 9.5
+TildeExpression <- TildePrefixOperator* AdditiveExpression
+# LEVEL 10
+AdditiveExpression <- MultiplicativeExpression AdditiveExpressionTail*
+AdditiveExpressionTail <- Term MultiplicativeExpression
+Term <- '+' / '-'
+# LEVEL 11
+MultiplicativeExpression <- ExponentiationExpression MultiplicativeExpressionTail*
+MultiplicativeExpressionTail <- Factor ExponentiationExpression
+Factor <- '*' / '/' / '//' / '%'
+# LEVEL 12
+ExponentiationExpression <- CollateExpression ExponentiationExpressionTail*
+ExponentiationExpressionTail <- ExponentOperator CollateExpression
+ExponentOperator <- '^' / '**'
+# LEVEL 13
+CollateExpression <- AtTimeZoneExpression CollateExpressionTail*
+CollateExpressionTail <- CollateOperator AtTimeZoneExpression
+CollateOperator <- 'COLLATE'
+# LEVEL 14
+AtTimeZoneExpression <- PrefixExpression AtTimeZoneExpressionTail*
+AtTimeZoneExpressionTail <- AtTimeZoneOperator PrefixExpression
+AtTimeZoneOperator <- 'AT' 'TIME' 'ZONE'
+# LEVEL 15
+PrefixExpression <- PrefixOperator* BaseExpression
+PrefixOperator <- QualifiedOperator / MinusPrefixOperator / PlusPrefixOperator / DoubleNotPrefixOperator / QuestionMarkPrefixOperator
+QuestionMarkPrefixOperator <- '?' '|'
+MinusPrefixOperator <- '-'
+PlusPrefixOperator <- '+'
+TildePrefixOperator <- '~'
+DoubleNotPrefixOperator <- '!!'
+# LEVEL 16 (Highest)
+BaseExpression <- SingleExpression IndirectionList?
+IndirectionList <- Indirection+
+
+Indirection <- CastOperator / DotOperator / SliceExpression / PostfixOperator
+CastOperator <- '::' Type
+DotOperator <- DotMethodOperator / DotColumnOperator / DotStarOperator
+DotMethodOperator <- '.' MethodExpression
+DotColumnOperator <- '.' ColLabel
+DotStarOperator <- '.' '*'
+MethodExpression <- ColLabel MethodExpressionArguments
+MethodExpressionArguments <- Parens(MethodExpressionArgumentList)
+MethodExpressionArgumentList <- DistinctOrAll? MethodFunctionArguments? OrderByClause? IgnoreOrRespectNulls?
+MethodFunctionArguments <- List(FunctionArgument)
+SliceExpression <- '[' SliceBound ']'
+SliceBound <- Expression? EndSliceBound? StepSliceBound?
+EndSliceBound <- ':' EndSliceValue?
+EndSliceValue <- Expression / EndSliceMinus
+EndSliceMinus <- '-'
+StepSliceBound <- ':' Expression?
+PostfixOperator <- '!'
+
+
+SpecialFunctionExpression <- CoalesceExpression / UnpackExpression / TryExpression / ColumnsExpression / ExtractExpression / LambdaExpression / NullIfExpression / PositionExpression / RowExpression / SubstringSimilarExpression / SubstringExpression / TrimExpression / OverlayExpression / XmlConcatExpression
+CoalesceExpression <- 'COALESCE' Parens(List(Expression))
+XmlConcatExpression <- 'XMLCONCAT' Parens(List(Expression))
+UnpackExpression <- 'UNPACK' Parens(Expression)
+TryExpression <- 'TRY' Parens(Expression)
+ColumnsExpression <- StarSymbol? 'COLUMNS' Parens(Expression)
+ExtractExpression <- 'EXTRACT' Parens(ExtractArguments)
+ExtractArguments <- ExtractArgument 'FROM' Expression
+LambdaExpression <- 'LAMBDA' List(ColIdOrString) ':' Expression
+NullIfExpression <- 'NULLIF' Parens(NullIfArguments)
+NullIfArguments <- Expression ',' Expression
+PositionExpression <- 'POSITION' Parens(PositionArguments)
+PositionArguments <- OtherOperatorExpression 'IN' Expression
+RowExpression <- 'ROW' Parens(List(Expression)?) OverlapsTail?
+SubstringExpression <- 'SUBSTRING' Parens(SubstringArguments)
+SubstringArguments <- SubstringParameters / SubstringExpressionList
+SubstringExpressionList <- List(Expression)
+SubstringParameters <- Expression SubstringFromFor
+SubstringFromFor <- SubstringFromOptionalFor / SubstringFor
+SubstringFromOptionalFor <- FromExpression ForExpression?
+SubstringFor <- ForExpression
+SubstringSimilarExpression <- 'SUBSTRING' Parens(SubstringSimilar)
+SubstringSimilar <- Expression 'SIMILAR' Expression 'ESCAPE' Expression
+TrimExpression <- 'TRIM' Parens(TrimArguments)
+TrimArguments <- TrimDirection? TrimSource? List(Expression)
+TrimDirection <- TrimBoth / TrimLeading / TrimTrailing
+TrimBoth <- 'BOTH'
+TrimLeading <- 'LEADING'
+TrimTrailing <- 'TRAILING'
+TrimSource <- Expression? 'FROM'
+OverlayExpression <- 'OVERLAY' Parens(OverlayArguments)
+OverlayArguments <- OverlayParameters / OverlayExpressionList
+OverlayParameters <- Expression 'PLACING' Expression FromExpression ForExpression?
+FromExpression <- 'FROM' Expression
+ForExpression <- 'FOR' Expression
+OverlayExpressionList <- List(Expression)
+
+ExtractArgument <- ExtractDatePartArgument / ExtractIdentifierArgument / ExtractStringArgument
+ExtractDatePartArgument <- ExtractDatePart
+ExtractIdentifierArgument <- Identifier
+ExtractStringArgument <- StringLiteral
+ExtractDatePart <-
+    YearKeyword / MonthKeyword / DayKeyword / HourKeyword / MinuteKeyword / SecondKeyword /
+    MillisecondKeyword / MicrosecondKeyword / WeekKeyword / QuarterKeyword / DecadeKeyword /
+    CenturyKeyword / MillenniumKeyword
+
+# Every statement about external resources, so the top-level Statement choice carries one entry
+# rather than one per form.
+ExternalResourceStatement <- CreateExternalResourceStmt / RegisterExternalResourceStmt / DestroyExternalResourceStmt / ShowExternalResourcesStmt / AttachToExternalResource / ConnectToExternalResource
+
+CreateExternalResourceStmt <- 'CREATE' ExternalResourceKeyword StringLiteral AttachAlias? ExternalResourceCreationOptions?
+RegisterExternalResourceStmt <- 'REGISTER' ExternalResourceKeyword StringLiteral AttachAlias? 'FROM' Expression
+DestroyExternalResourceStmt <- 'DESTROY' ExternalResourceKeyword ColId
+ShowExternalResourcesStmt <- 'SHOW' ShowAllModifier? 'EXTERNAL' 'RESOURCES'
+ShowAllModifier <- 'ALL'
+
+# Syntax only: the keyword pair every singular form repeats. The plural in SHOW cannot share it.
+ExternalResourceKeyword <- 'EXTERNAL' 'RESOURCE'
+
+# The recipe's create params. Its own rule rather than AttachOptions: the two option bags are
+# distinct, and a statement can carry both.
+ExternalResourceCreationOptions <- GenericCopyOptionList
+
+# The attach alias is mandatory: it separates the recipe's create params, which precede it, from the
+# attachment's own options, which follow. Without it a single option list would be ambiguous.
+# CONNECT has no such separator. Borrowing a registered resource has no create params to be confused
+# with, so a list there is the connection's; provisioning does, and the transformer rejects the second
+# list rather than let position decide.
+AttachToExternalResource <- 'ATTACH' 'TO' ExternalResourceSource AttachAlias AttachOptions?
+ConnectToExternalResource <- 'CONNECT' 'TO' ExternalResourceSource AttachOptions?
+ExternalResourceSource <- ExternalResourceCreateClause / ExternalResourceReferenceClause
+ExternalResourceCreateClause <- 'NEW' 'TEMPORARY' ExternalResourceKeyword StringLiteral ExternalResourceCreationOptions?
+ExternalResourceReferenceClause <- ExternalResourceKeyword ColId
+
+InsertStatement <- WithClause? 'INSERT' OrAction? 'INTO' InsertTarget ByNameOrPosition? InsertColumnList? OverridingClause? InsertValues OnConflictClause? ReturningClause?
+
+OrAction <- InsertOrReplace / InsertOrIgnore
+InsertOrReplace <- 'OR' 'REPLACE'
+InsertOrIgnore <- 'OR' 'IGNORE'
+ByNameOrPosition <- InsertByNameOrder / InsertByPositionOrder
+InsertByNameOrder <- 'BY' InsertByName
+InsertByPositionOrder <- 'BY' InsertByPosition
+InsertByName <- 'NAME'
+InsertByPosition <- 'POSITION'
+
+InsertTarget <- BaseTableName InsertAlias?
+InsertAlias <- 'AS' Identifier
+
+ColumnList <- List(ColId)
+InsertColumnList <- Parens(ColumnList)
+
+OverridingClause <- 'OVERRIDING' OverridingKind 'VALUE'
+OverridingKind <- OverridingSystem / OverridingUser
+OverridingSystem <- 'SYSTEM'
+OverridingUser <- 'USER'
+
+InsertValues <- SelectInsertValues / DefaultValues
+SelectInsertValues <- SelectStatementInternal
+DefaultValues <- 'DEFAULT' 'VALUES'
+
+OnConflictClause <- 'ON' 'CONFLICT' OnConflictTarget? OnConflictAction
+
+OnConflictTarget <- OnConflictExpressionTarget / OnConflictIndexTarget
+OnConflictExpressionTarget <- ColumnIdList WhereClause?
+OnConflictIndexTarget <- 'ON' 'CONSTRAINT' ConstraintName
+
+
+OnConflictAction <- OnConflictUpdate / OnConflictNothing
+
+OnConflictUpdate <- 'DO' 'UPDATE' 'SET' UpdateSetClause WhereClause?
+OnConflictNothing <- 'DO' 'NOTHING'
+
+ReturningClause <- 'RETURNING' TargetList
+
+LoadStatement <- 'LOAD' ColIdOrString FromSource? ExtensionAlias?
+ExtensionAlias <- 'AS' Identifier
+InstallStatement <- 'FORCE'? 'INSTALL' InstallAndLoad? IdentifierOrStringLiteral FromSource? VersionNumber?
+InstallAndLoad <- 'AND' 'LOAD'
+UpdateExtensionsStatement <- 'UPDATE' 'EXTENSIONS' Parens(List(Identifier))?
+FromSource <- FromSourceIdentifier / FromSourceString
+FromSourceIdentifier <- 'FROM' Identifier
+FromSourceString <- 'FROM' StringLiteral
+VersionNumber <- 'VERSION' IdentifierOrStringLiteral
+
+ExtensionRepositoryStatement <- CreateExtensionRepositoryStmt / DropExtensionRepositoryStmt
+CreateExtensionRepositoryStmt <- 'CREATE' OrReplace? 'EXTENSION' 'REPOSITORY' IfNotExists? ColIdOrString RepositoryPrefix RepositoryPublicKey?
+RepositoryPrefix <- 'WITH'? 'PREFIX' StringLiteral
+RepositoryPublicKey <- 'USING'? 'PUBLIC' ('KEYS' / 'KEY') List(StringLiteral)
+DropExtensionRepositoryStmt <- 'DROP' 'EXTENSION' 'REPOSITORY' IfExists? ColIdOrString
+
+TableMatchRecognizeClause <- 'MATCH_RECOGNIZE' Parens(MatchRecognizeBody) TableAlias?
+MatchRecognizeBody <- MatchRecognizeClause+
+MatchRecognizeClause <- MRPartition / MROrderBy / MRMeasures / MRRows / MRSkip / MRPattern / MRSubset / MRDefineAuto / MRDefine
+MRPartition <- WindowPartition
+MROrderBy <- OrderByClause
+MRMeasures <- MeasuresClause
+MRRows <- RowsPerMatch
+MRSkip <- AfterMatchSkip
+MRPattern <- PatternClause
+MRSubset <- SubsetClause
+MRDefineAuto <- ('DEFINE' / 'DEFINES') 'AUTO'
+MRDefine <- DefineClause
+
+MeasuresClause <- 'MEASURES' List(MeasuresElement)
+MeasuresElement <- Expression 'AS' ColLabelOrString
+MeasureSemantics <- RunningSemantics / FinalSemantics
+RunningSemantics <- 'RUNNING'
+FinalSemantics <- 'FINAL'
+
+RowsPerMatch <- OneRowPerMatch / AllRowsPerMatch
+OneRowPerMatch <- 'ONE' 'ROW' 'PER' 'MATCH'
+AllRowsPerMatch <- 'ALL' 'ROWS' 'PER' 'MATCH' AllRowsEmptyMatches?
+AllRowsEmptyMatches <- ShowEmptyMatches / OmitEmptyMatches / WithUnmatchedRows
+ShowEmptyMatches <- 'SHOW' 'EMPTY' 'MATCHES'
+OmitEmptyMatches <- 'OMIT' 'EMPTY' 'MATCHES'
+WithUnmatchedRows <- 'WITH' 'UNMATCHED' 'ROWS'
+
+AfterMatchSkip <- 'AFTER' 'MATCH' 'SKIP' AfterMatchSkipTarget
+AfterMatchSkipTarget <- SkipToNextRow / SkipPastLastRow / SkipToFirstVar / SkipToLastVar / SkipToVar
+SkipToNextRow <- 'TO' 'NEXT' 'ROW'
+SkipPastLastRow <- 'PAST' 'LAST' 'ROW'
+SkipToFirstVar <- 'TO' 'FIRST' ColLabelOrString
+SkipToLastVar <- 'TO' 'LAST' ColLabelOrString
+# naming a variable without saying which of its rows means its last one
+SkipToVar <- 'TO' ColLabelOrString
+
+PatternClause <- 'PATTERN' Parens(RowPattern)
+
+# alternation binds loosest, then concatenation, then quantifiers
+RowPattern <- RowPatternTerm RowPatternAlternative*
+RowPatternAlternative <- '|' RowPatternTerm
+RowPatternTerm <- RowPatternFactor+
+RowPatternFactor <- RowPatternPrimary RowPatternQuantifier?
+# PERMUTE has to be tried before a plain label, which would otherwise consume the keyword
+RowPatternPrimary <- RowPatternPermute / RowPatternExclusion / RowPatternEmpty / RowPatternGroup / RowPatternAnchor / RowPatternLabel
+RowPatternPermute <- 'PERMUTE' Parens(List(RowPattern))
+# ^ and $ hold at the ends of the partition without taking a row
+RowPatternAnchor <- PatternStart / PatternEnd
+PatternStart <- '^'
+PatternEnd <- '$'
+RowPatternGroup <- Parens(RowPattern)
+# () matches where it stands without taking a row
+RowPatternEmpty <- '(' ')'
+RowPatternExclusion <- '{' '-' RowPattern '-' '}'
+RowPatternLabel <- ColLabelOrString
+
+# a trailing ? makes the quantifier reluctant: it prefers the fewest repetitions rather than the most
+RowPatternQuantifier <- RowPatternQuantifierKind QuantifierReluctant?
+RowPatternQuantifierKind <- QuantifierStar / QuantifierPlus / QuantifierOptional / QuantifierRange
+QuantifierReluctant <- '?'
+QuantifierStar <- '*'
+QuantifierPlus <- '+'
+QuantifierOptional <- '?'
+QuantifierRange <- '{' QuantifierBounds '}'
+QuantifierBounds <- QuantifierMinMax / QuantifierMin / QuantifierMax / QuantifierExact
+QuantifierMinMax <- NumberLiteral ',' NumberLiteral
+QuantifierMin <- NumberLiteral ','
+QuantifierMax <- ',' NumberLiteral
+QuantifierExact <- NumberLiteral
+
+SubsetClause <- 'SUBSET' List(SubsetElement)
+SubsetElement <- ColLabelOrString '=' Parens(List(ColLabelOrString))
+
+DefineClause <- ('DEFINE' / 'DEFINES') List(DefineElement)
+DefineElement <- ColLabelOrString 'AS' Expression
+
+MergeIntoStatement <- WithClause? 'MERGE' 'INTO' TargetOptAlias MergeIntoUsingClause JoinQualifier MergeMatch+ ReturningClause?
+MergeIntoUsingClause <- 'USING' TableRef
+MergeMatch <- MatchedClause / NotMatchedClause
+MatchedClause <- 'WHEN' 'MATCHED' AndExpression? 'THEN' MatchedClauseAction
+MatchedClauseAction <- UpdateMatchClause / DeleteMatchClause / InsertMatchClause / DoNothingMatchClause / ErrorMatchClause
+UpdateMatchClause <- 'UPDATE' UpdateMatchInfo?
+UpdateMatchInfo <- UpdateMatchSetAction / UpdateByNameOrPosition
+UpdateMatchSetAction <- UpdateMatchSetClause
+UpdateByNameOrPosition <- ByNameOrPosition
+DeleteMatchClause <- 'DELETE'
+InsertMatchClause <- 'INSERT' InsertMatchInfo?
+InsertMatchInfo <- InsertValuesList / InsertDefaultValues / InsertByNameOrPosition
+InsertDefaultValues <- 'DEFAULT' 'VALUES'
+InsertByNameOrPosition <- ByNameOrPosition? '*'?
+InsertValuesList <- InsertColumnList? 'VALUES' Parens(List(Expression))
+DoNothingMatchClause <- 'DO' 'NOTHING'
+ErrorMatchClause <- 'ERROR' Expression?
+UpdateMatchSetClause <- 'SET' UpdateMatchSetInfo
+UpdateMatchSetInfo <- UpdateSetClause / StarSymbol
+AndExpression <- 'AND' Expression
+NotMatchedClause <- 'WHEN' 'NOT' 'MATCHED' BySourceOrTarget? AndExpression? 'THEN' MatchedClauseAction
+BySourceOrTarget <- BySource / ByTarget
+BySource <- 'BY' 'SOURCE'
+ByTarget <- 'BY' 'TARGET'
+
+
+
+
+ListenStatement <- 'LISTEN' Identifier
+NotifyStatement <- 'NOTIFY' Identifier (',' StringLiteral)?
+UnlistenStatement <- 'UNLISTEN' (Identifier / '*')
+
+PivotStatement <- PivotKeyword TableRef PivotOn? PivotUsing? PivotGroupByList?
+
+PivotOn <- 'ON' PivotColumnList
+PivotUsing <- 'USING' TargetList
+PivotColumnList <- List(PivotColumnEntry)
+PivotColumnEntry <- PivotColumnSubquery / PivotValueList / PivotColumnExpression
+PivotColumnExpression <- Expression
+PivotColumnSubquery <- BaseExpression 'IN' Parens(SelectStatementInternal)
+
+PivotKeyword <- 'PIVOT' / 'PIVOT_WIDER'
+UnpivotKeyword <- 'UNPIVOT' / 'PIVOT_LONGER'
+
+UnpivotStatement <- UnpivotKeyword TableRef 'ON' TargetList IntoNameValues?
+
+IntoNameValues <- 'INTO' 'NAME' ColIdOrString ValueOrValues OptionalParensNameList
+
+ValueOrValues <- 'VALUE' / 'VALUES'
+
+OptionalParensNameList <- ParenthesizedNameList / BareNameList
+ParenthesizedNameList <- Parens(List(ColIdOrString))
+BareNameList <- List(ColIdOrString)
+
+IncludeOrExcludeNulls <- IncludeNulls / ExcludeNulls
+IncludeNulls <- 'INCLUDE' 'NULLS'
+ExcludeNulls <- 'EXCLUDE' 'NULLS'
+UnpivotHeader <- UnpivotHeaderSingle / UnpivotHeaderList
+UnpivotHeaderSingle <- ColIdOrString
+UnpivotHeaderList <- Parens(List(ColIdOrString))
+
+PragmaStatement <- 'PRAGMA' PragmaAssignOrFunction
+PragmaAssignOrFunction <- PragmaAssign / PragmaFunction
+
+PragmaAssign <- SettingName '=' VariableList
+PragmaFunction <- PragmaName PragmaParameters?
+PragmaParameters <- Parens(List(Expression))
+
+PrepareStatement <- 'PREPARE' ColIdOrString TypeList? 'AS' Statement
+
+TypeList <- Parens(List(Type))
+
+# RBAC statements -> serenedb_* pragmas (mirrors CREATE TEXT SEARCH DICTIONARY).
+# USER is an alias for ROLE. Names use ColId/QualifiedName directly: Transform
+# dispatches by rule name, so a wrapper rule would need its own transformer.
+
+CreateRoleStatement <- 'CREATE' RoleOrUser OwnerRoleSpec 'WITH'? CreateRoleClause*
+CreateRoleClause <- RoleOption / RoleMembershipClause
+RoleMembershipClause <- InRoleClause / RoleMembersClause / AdminClause
+InRoleClause      <- 'IN' ('ROLE' / 'GROUP') List(OwnerRoleSpec)
+RoleMembersClause <- ('ROLE' / 'USER') List(OwnerRoleSpec)
+AdminClause       <- 'ADMIN' List(OwnerRoleSpec)
+DropRoleStatement   <- 'DROP' RoleOrUser IfExists? List(OwnerRoleSpec)
+# RENAME TO is tried before the per-role GUC and attribute-option lists so
+# 'RENAME'/'SET'/'RESET' are not eaten by the wrong alternative.
+AlterRoleStatement  <- 'ALTER' RoleOrUser AlterRoleTarget (AlterRoleRename / AlterRoleInDatabase / AlterRoleConfig / AlterRoleOptionList)
+AlterGroupStatement <- 'ALTER' 'GROUP' OwnerRoleSpec AlterGroupAction 'USER' List(OwnerRoleSpec)
+AlterGroupAction    <- 'ADD' / 'DROP'
+AlterRoleTarget     <- AlterRoleAll / OwnerRoleSpec
+AlterRoleAll        <- 'ALL'
+AlterRoleInDatabase <- 'IN' 'DATABASE' ColId AlterRoleConfig
+AlterRoleRename     <- 'RENAME' 'TO' OwnerRoleSpec
+# ALTER ROLE name SET guc (= | TO) value ... | SET guc FROM CURRENT | RESET guc
+# | RESET ALL  -> per-role GUC settings (pg_db_role_setting / rolconfig).
+AlterRoleConfig     <- AlterRoleSet / AlterRoleReset
+AlterRoleSet        <- 'SET' SettingPath (SetAssignment / AlterRoleSetFromCurrent)
+AlterRoleSetFromCurrent <- 'FROM' 'CURRENT'
+AlterRoleReset      <- 'RESET' (AlterRoleResetAll / SettingPath)
+AlterRoleResetAll   <- 'ALL'
+AlterRoleOptionList <- 'WITH'? AlterRoleOption+
+# PasswordNullOption before PasswordOption so 'PASSWORD NULL' is matched first.
+AlterRoleOption     <- LoginOption / SuperuserOption / CreateDbOption / CreateRoleOption / InheritOption / ReplicationOption / BypassRlsOption / ConnLimitOption / ValidUntilOption / PasswordNullOption / PasswordOption
+CreateDbOption      <- 'CREATEDB' / 'NOCREATEDB'
+CreateRoleOption    <- 'CREATEROLE' / 'NOCREATEROLE'
+ReplicationOption   <- 'REPLICATION' / 'NOREPLICATION'
+BypassRlsOption     <- 'BYPASSRLS' / 'NOBYPASSRLS'
+ConnLimitOption     <- 'CONNECTION' 'LIMIT' '-'? NumberLiteral
+ValidUntilOption    <- 'VALID' 'UNTIL' StringLiteral
+PasswordNullOption  <- 'PASSWORD' 'NULL'
+
+# ALTER <objtype> name OWNER TO role -> serenedb_alter_owner pragma. Registered
+# before the native AlterStatement so OWNER TO is intercepted (DuckDB's alter
+# binder does not support ownership changes).
+AlterOwnerStatement <- 'ALTER' OwnerTarget 'OWNER' 'TO' OwnerRoleSpec
+OwnerTarget <- OwnerRoutineTarget / OwnerUnqualifiedTarget / OwnerNamedTarget
+OwnerRoutineTarget <- GrantRoutineKind RoutineSignature
+OwnerUnqualifiedTarget <- OwnerUnqualifiedObjType ColId
+OwnerUnqualifiedObjType <- 'SERVER' / 'DATABASE' / 'TABLESPACE'
+OwnerNamedTarget <- OwnerObjectType IfExists? QualifiedName
+OwnerObjectType <- TextSearchDictionaryObjType / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'JOB'
+TextSearchDictionaryObjType <- 'TEXT' 'SEARCH' 'DICTIONARY'
+OwnerRoleSpec <- 'CURRENT_USER' / 'SESSION_USER' / 'CURRENT_ROLE' / ColId
+ReassignOwnedStatement <- 'REASSIGN' 'OWNED' 'BY' List(OwnerRoleSpec) 'TO' OwnerRoleSpec
+DropOwnedStatement <- 'DROP' 'OWNED' 'BY' List(OwnerRoleSpec) DropBehavior?
+
+# ALTER DEFAULT PRIVILEGES [FOR ROLE r,...] [IN SCHEMA s,...] (GRANT|REVOKE) ...
+#   -> serenedb_alter_default_privileges pragma (pg_default_acl rows).
+AlterDefaultPrivilegesStatement <- 'ALTER' 'DEFAULT' 'PRIVILEGES' DefaultPrivForRole? DefaultPrivInSchema? DefaultPrivAction
+DefaultPrivForRole <- 'FOR' RoleOrUser List(OwnerRoleSpec)
+DefaultPrivInSchema <- 'IN' 'SCHEMA' List(QualifiedName)
+DefaultPrivAction <- DefaultPrivGrant / DefaultPrivRevoke
+DefaultPrivGrant <- 'GRANT' PrivilegeList 'ON' DefaultPrivObjType 'TO' List(Grantee) WithGrantOption?
+DefaultPrivRevoke <- 'REVOKE' DefaultPrivRevokeGrantOpt? PrivilegeList 'ON' DefaultPrivObjType 'FROM' List(Grantee) DropBehavior?
+DefaultPrivRevokeGrantOpt <- 'GRANT' 'OPTION' 'FOR'
+DefaultPrivObjType <- 'TABLES' / 'SEQUENCES' / 'FUNCTIONS' / 'ROUTINES' / 'TYPES' / 'SCHEMAS'
+
+# Table form (with 'ON') is tried before the bare 'GRANT role TO member' form.
+# The 'OPTION FOR' downgrade forms are tried first in REVOKE so 'GRANT'/'ADMIN'
+# is not consumed by the plain privilege/membership forms.
+GrantStatement  <- 'GRANT'  (GrantTablePrivilege  / GrantRoleMembership)
+RevokeStatement <- 'REVOKE' (RevokeGrantOptionFor / RevokeAdminOptionFor / RevokeTablePrivilege / RevokeRoleMembership)
+
+GrantTablePrivilege   <- PrivilegeList 'ON' GrantTarget 'TO'   List(Grantee) WithGrantOption? GrantedBy?
+RevokeTablePrivilege  <- PrivilegeList 'ON' GrantTarget 'FROM' List(Grantee) GrantedBy? DropBehavior?
+GrantRoleMembership   <- List(ColId) 'TO'   List(OwnerRoleSpec) MemberOptionList? GrantedBy?
+RevokeRoleMembership  <- List(ColId) 'FROM' List(OwnerRoleSpec) GrantedBy? DropBehavior?
+
+# REVOKE [GRANT OPTION FOR <priv> ... | ADMIN OPTION FOR <role> ...]: strip only
+# the grant/admin option, keeping the underlying privilege / membership edge.
+RevokeGrantOptionFor  <- 'GRANT' 'OPTION' 'FOR' PrivilegeList 'ON' GrantTarget 'FROM' List(Grantee) GrantedBy? DropBehavior?
+RevokeAdminOptionFor  <- MemberOptionName 'OPTION' 'FOR' List(ColId) 'FROM' List(OwnerRoleSpec) GrantedBy? DropBehavior?
+MemberOptionName <- 'ADMIN' / 'INHERIT' / 'SET'
+
+# The object(s) a privilege is granted on. ALL ... IN SCHEMA (bulk) is tried
+# first so 'ALL' is not mistaken for a relation name. A FUNCTION/ROUTINE target
+# may carry an argument-type signature -- fn(int) -- to pick a specific
+# overload; PROCEDURE is accepted as a routine synonym too.
+GrantTarget <- GrantAllInSchema / GrantFunctionTarget / GrantUnqualifiedTarget / GrantNamedTarget
+GrantAllInSchema <- 'ALL' GrantObjTypePlural 'IN' 'SCHEMA' List(QualifiedName)
+GrantObjTypePlural <- 'TABLES' / 'SEQUENCES' / 'FUNCTIONS' / 'ROUTINES' / 'PROCEDURES'
+GrantFunctionTarget <- GrantRoutineKind List(RoutineSignature)
+RoutineSignature <- QualifiedName FuncArgSignature?
+GrantRoutineKind <- 'FUNCTION' / 'ROUTINE' / 'PROCEDURE'
+FuncArgSignature <- Parens(List(FuncArg)?)
+FuncArg <- (FuncArgMode? FunctionName Type) / (FuncArgMode? Type)
+FuncArgMode <- InArgMode / OutArgMode / InoutArgMode / VariadicArgMode
+InArgMode <- 'IN'
+OutArgMode <- 'OUT'
+InoutArgMode <- 'INOUT'
+VariadicArgMode <- 'VARIADIC'
+GrantUnqualifiedTarget <- GrantUnqualifiedObjType List(ColId)
+GrantNamedTarget <- GrantObjType? List(QualifiedName)
+
+# Optional WITH GRANT OPTION suffix on a table GRANT: the grantee may re-grant.
+WithGrantOption <- 'WITH' 'GRANT' 'OPTION'
+# Optional GRANTED BY <role>: names the grantor of the privilege/membership.
+GrantedBy <- 'GRANTED' 'BY' OwnerRoleSpec
+
+# Per-edge options on GRANT role TO member (PG16): admin/inherit/set. The bare
+# 'WITH ADMIN OPTION' form is the legacy spelling for admin=true. Uses the List
+# combinator so the transformer flattens it with ExtractParseResultsFromList.
+MemberOptionList <- 'WITH' List(MemberOption)
+MemberOption     <- AdminOption / InheritMemberOption / SetMemberOption
+AdminOption         <- 'ADMIN'   OptionBool? 'OPTION'?
+InheritMemberOption <- 'INHERIT' OptionBool?
+SetMemberOption     <- 'SET'     OptionBool?
+OptionBool <- 'TRUE' / 'FALSE'
+
+RoleOrUser <- 'ROLE' / 'USER' / 'GROUP'
+# Object class for GRANT/REVOKE ... ON <type> name. Absent defaults to TABLE.
+GrantObjType <- 'TABLE' / 'SEQUENCE' / 'FUNCTION' / 'SCHEMA' / 'TYPE' / 'DOMAIN'
+GrantUnqualifiedObjType <- ForeignServerObjType / ForeignDataWrapperObjType / 'DATABASE' / 'TABLESPACE'
+ForeignServerObjType <- 'FOREIGN' 'SERVER'
+ForeignDataWrapperObjType <- 'FOREIGN' 'DATA' 'WRAPPER'
+# PUBLIC is the pseudo-role; otherwise a normal role identifier.
+Grantee <- 'PUBLIC' / GroupGrantee / OwnerRoleSpec
+GroupGrantee <- 'GROUP' OwnerRoleSpec
+
+RoleOptionList <- RoleOption+
+RoleOption <- LoginOption / SuperuserOption / CreateDbOption / CreateRoleOption / InheritOption / ReplicationOption / BypassRlsOption / ConnLimitOption / ValidUntilOption / SysIdOption / PasswordNullOption / PasswordOption
+LoginOption     <- 'LOGIN' / 'NOLOGIN'
+SuperuserOption <- 'SUPERUSER' / 'NOSUPERUSER'
+InheritOption   <- 'INHERIT' / 'NOINHERIT'
+SysIdOption     <- 'SYSID' NumberLiteral
+PasswordOption  <- ('ENCRYPTED' / 'UNENCRYPTED')? 'PASSWORD' StringLiteral
+
+# Row-Level Security. CREATE/ALTER/DROP POLICY -> serenedb_*_policy pragmas;
+# ALTER TABLE ... ROW LEVEL SECURITY -> sdb_alter_table_row_security. The
+# USING/WITH CHECK predicate is rendered to text in the transformer (a pragma
+# arg cannot carry a live column-referencing expression) and re-parsed at
+# enforcement time. Registered before the native Create/Alter statements.
+CreatePolicyStatement <- 'CREATE' 'POLICY' ColId 'ON' QualifiedName PolicyPermissive? PolicyForCmd? PolicyToRoles? PolicyUsing? PolicyCheck?
+AlterPolicyStatement  <- 'ALTER' 'POLICY' ColId 'ON' QualifiedName (PolicyRename / PolicyAlterClauses)
+DropPolicyStatement   <- 'DROP' 'POLICY' IfExists? ColId 'ON' QualifiedName DropBehavior?
+AlterTableRowSecurityStatement <- 'ALTER' 'TABLE' IfExists? QualifiedName RowSecurityAction
+
+PolicyRename       <- 'RENAME' 'TO' ColId
+PolicyAlterClauses <- PolicyToRoles? PolicyUsing? PolicyCheck?
+PolicyPermissive   <- 'AS' ('PERMISSIVE' / 'RESTRICTIVE')
+PolicyForCmd       <- 'FOR' ('ALL' / 'SELECT' / 'INSERT' / 'UPDATE' / 'DELETE')
+PolicyToRoles      <- 'TO' List(PolicyRole)
+PolicyRole         <- 'PUBLIC' / OwnerRoleSpec
+PolicyUsing        <- 'USING' Parens(Expression)
+PolicyCheck        <- 'WITH' 'CHECK' Parens(Expression)
+RowSecurityAction  <- RowSecurityVerb 'ROW' 'LEVEL' 'SECURITY'
+RowSecurityVerb    <- 'ENABLE' / 'DISABLE' / ('NO' 'FORCE') / 'FORCE'
+
+PrivilegeList <- AllPrivileges / List(Privilege)
+AllPrivileges <- 'ALL' 'PRIVILEGES'? PrivilegeColumns?
+# The privilege keyword is matched against the fixed set; an unknown word is a
+# parser syntax error (unlike PG, which accepts any identifier and rejects it
+# semantically). TEMPORARY before TEMP so the PEG ordered-choice matches the
+# longer word greedily. An optional (col, ...) list turns it into a column
+# privilege (GRANT SELECT (a, b) ON t). The keyword's validity for the target
+# object class (e.g. EXECUTE on a table) is still checked in the command layer.
+Privilege <- PrivilegeKeyword PrivilegeColumns?
+PrivilegeKeyword <- 'SELECT' / 'INSERT' / 'UPDATE' / 'DELETE' / 'TRUNCATE' / 'REFERENCES' / 'TRIGGER' / 'MAINTAIN' / 'USAGE' / 'EXECUTE' / 'CONNECT' / 'TEMPORARY' / 'TEMP' / 'CREATE'
+PrivilegeColumns <- Parens(List(ColId))
+
+ReindexStatement <- 'REINDEX' ReindexKind ReindexConcurrently? BaseTableName
+ReindexKind <- 'INDEX'
+ReindexConcurrently <- 'CONCURRENTLY'
+
+SelectStatement <- SelectStatementInternal
+SelectStatementInternal <- WithClause? SelectSetOpChain ResultModifiers?
+SelectSetOpChain <- IntersectChain SelectSetOpChainTail*
+SelectSetOpChainTail <- SetopClause IntersectChain
+IntersectChain <- SelectAtom IntersectChainTail*
+IntersectChainTail <- SetIntersectClause SelectAtom
+SetIntersectClause <- 'INTERSECT' DistinctOrAll?
+SelectAtom <- SelectParens / SelectStatementType
+
+SelectParens <- Parens(SelectStatementInternal)
+
+SetopClause <- SetopType DistinctOrAll? ByName?
+SetopType <- SetopUnion / SetopExcept
+SetopUnion <- 'UNION'
+SetopExcept <- 'EXCEPT'
+ByName <- 'BY' 'NAME'
+
+SelectStatementType <- OptionalParensSimpleSelect / ValuesClause / DescribeStatement / TableStatement / PivotStatement / UnpivotStatement
+ResultModifiers <- OrderByClause? LimitOffset?
+LimitOffset <- LimitOffsetClause / OffsetFetchClause / OffsetLimitClause / FetchOffsetClause / FetchOnlyClause
+LimitOffsetClause <- LimitClause OffsetClause?
+OffsetLimitClause <- OffsetClause LimitClause?
+OffsetFetchClause <- OffsetClause FetchClause
+FetchOffsetClause <- FetchClause OffsetClause
+FetchOnlyClause <- FetchClause
+TableStatement <- 'TABLE' BaseTableName
+OptionalParensSimpleSelect <- SimpleSelectParens / SimpleSelect
+SimpleSelectParens <- Parens(SimpleSelect)
+SimpleSelect <- SelectFrom WhereClause? GroupByClause? HavingClause? WindowClause? QualifyClause? SampleClause?
+
+SelectFrom <- SelectFromClause / FromSelectClause
+SelectFromClause <- SelectClause FromClause?
+FromSelectClause <- FromClause SelectClause?
+WithStatement <- ColIdOrString ColumnAliases? UsingKey? 'AS' Materialized? CTEBody
+CTEBody <- CTESelectBody / CTEDMLBody
+CTESelectBody <- Parens(SelectStatementInternal)
+CTEDMLBody <- Parens(Statement)
+UsingKey <- 'USING' 'KEY' Parens(TargetList)
+Materialized <- 'NOT'? 'MATERIALIZED'
+WithClause <- 'WITH' Recursive? List(WithStatement)
+Recursive <- 'RECURSIVE'
+SelectClause <- 'SELECT' DistinctClause? TargetList? SelectIntoClause?
+SelectIntoClause <- 'INTO' BaseTableName
+TargetList <- List(AliasedExpression)
+ColumnAliases <- Parens(List(ColIdOrString))
+
+DistinctClause <- DistinctOn / DistinctAll
+DistinctAll <- 'ALL'
+DistinctOn <- 'DISTINCT' DistinctOnTargets?
+DistinctOnTargets <- 'ON' Parens(List(Expression))
+
+InnerTableRef <- ValuesRef / TableFunction / TableSubquery / BaseTableRef / ParensTableRef
+
+TableRef <- InnerTableRef JoinOrPivot*
+TableSubquery <- TableAliasColon? Lateral? SubqueryReference TableAlias?
+# AT '(' must win over TableAlias when the bare token after the table is AT:
+# AT is unreserved (serenedb), so Identifier would otherwise consume it as
+# alias, leaving AtClause? with nothing to match. AtClause requires `(`
+# after AT, so trying it FIRST cannot accidentally win on a bare AT alias
+# (e.g. `tbl at ORDER BY at.x`) because the `(` won't match.
+BaseTableRef <- TableAliasColon? BaseTableName AtClause? TableAlias? AtClause? SampleClause?
+TableAliasColon <- ColIdOrString ':'
+ValuesRef <- TableAliasColon? ValuesClause TableAlias?
+ParensTableRef <- TableAliasColon? Parens(TableRef) TableAlias? SampleClause?
+
+JoinOrPivot <- JoinClause / TablePivotClause / TableUnpivotClause / TableMatchRecognizeClause
+
+TablePivotClause <- 'PIVOT' Parens(TablePivotClauseBody) TableAlias?
+TablePivotClauseBody <- TargetList 'FOR' PivotValueList+ PivotGroupByList?
+PivotGroupByList <- 'GROUP' 'BY' OptionalParensNameList
+TableUnpivotClause <- 'UNPIVOT' IncludeOrExcludeNulls? Parens(TableUnpivotClauseBody) TableAlias?
+TableUnpivotClauseBody <- UnpivotHeader 'FOR' UnpivotValueList+
+
+PivotHeader <- BaseExpression
+PivotValueList <- PivotHeader 'IN' PivotValueTarget
+PivotValueTarget <- PivotEnumTarget / PivotListTarget
+PivotEnumTarget <- Identifier
+PivotListTarget <- PivotTargetList
+UnpivotValueList <- UnpivotHeader 'IN' UnpivotTargetList
+PivotTargetList <- Parens(TargetList)
+UnpivotTargetList <- Parens(TargetList)
+
+Lateral <- 'LATERAL'
+
+BaseTableName <- QualifiedTableName / UnqualifiedBaseTableName
+UnqualifiedBaseTableName <- TableName
+QualifiedTableName <- CatalogReservedSchemaTable / SchemaReservedTable
+SchemaReservedTable <- SchemaQualification ReservedTableName
+CatalogReservedSchemaTable <- CatalogQualification ReservedSchemaQualification+ ReservedTableName
+
+TableFunction <- TableFunctionLateralOpt / TableFunctionAliasColon
+TableFunctionLateralOpt <- Lateral? QualifiedTableFunction TableFunctionArguments WithOrdinality? TableAlias?
+TableFunctionAliasColon <- TableAliasColon QualifiedTableFunction TableFunctionArguments WithOrdinality? SampleClause?
+WithOrdinality <- 'WITH' 'ORDINALITY'
+QualifiedTableFunction <- CatalogQualification? SchemaQualification* TableFunctionName
+TableFunctionArguments <- Parens(List(FunctionArgument)?)
+FunctionArgument <- NamedFunctionArgument / PositionalFunctionArgument
+NamedFunctionArgument <- NamedParameter
+PositionalFunctionArgument <- Expression
+NamedParameter <- NamedParameterName Type? NamedParameterAssignment Expression
+NamedParameterName <- ReservedKeyword / UnreservedKeyword / ColumnNameKeyword / FuncNameKeyword / TypeNameKeyword / Identifier
+NamedParameterAssignment <- ':=' / '=>'
+
+TableAlias <- TableAliasAs / TableAliasWithoutAs
+TableAliasAs <- 'AS' IdentifierOrStringLiteral ColumnAliases?
+TableAliasWithoutAs <- Identifier ColumnAliases?
+
+AtClause <- 'AT' Parens(AtSpecifier)
+AtSpecifier <- AtUnit '=>' Expression
+AtUnit <- VersionAtUnit / TimestampAtUnit
+VersionAtUnit <- 'VERSION'
+TimestampAtUnit <- 'TIMESTAMP'
+
+JoinClause <- JoinByClause / RegularJoinClause / JoinWithoutOnClause / NearestJoinClause
+# NEAREST BY has two alternatives so PEG can backtrack: the bare form uses alias-less target mirrors (tried
+# first, so an unaliased target does not greedily consume NEAREST/APPROX/EXACT as an alias), and the aliased
+# form falls back to a full TableRef when a real alias identifier follows the target.
+NearestJoinClause <- NearestJoinBare / NearestJoinAliased
+NearestJoinAliased <- JoinType? 'JOIN' TableRef ApproxOrExact? 'NEAREST' NumberLiteral? 'BY' DistanceOrSimilarity Expression
+NearestJoinBare <- JoinType? 'JOIN' NearestBareTableRef ApproxOrExact? 'NEAREST' NumberLiteral? 'BY' DistanceOrSimilarity Expression
+NearestBareTableRef <- NearestValuesRef / NearestTableFunction / NearestTableSubquery / NearestBaseTableRef / NearestParensTableRef
+NearestValuesRef <- ValuesClause
+NearestTableFunction <- Lateral? QualifiedTableFunction TableFunctionArguments WithOrdinality?
+NearestTableSubquery <- Lateral? SubqueryReference
+NearestBaseTableRef <- BaseTableName AtClause? SampleClause?
+NearestParensTableRef <- Parens(TableRef) SampleClause?
+ApproxOrExact <- NearestApprox / NearestExact
+NearestApprox <- 'APPROX'
+NearestExact <- 'EXACT'
+DistanceOrSimilarity <- NearestDistance / NearestSimilarity
+NearestDistance <- 'DISTANCE'
+NearestSimilarity <- 'SIMILARITY'
+RegularJoinClause <- Asof? JoinType? 'JOIN' TableRef JoinQualifier
+JoinByClause <- 'JOIN' 'BY' Parens('TYPE' ColLabel) TableRef JoinQualifier
+Asof <- 'ASOF'
+JoinWithoutOnClause <- JoinPrefix 'JOIN' InnerTableRef
+JoinQualifier <- OnClause / UsingClause
+OnClause <- 'ON' Expression
+UsingClause <- 'USING' Parens(List(UsingColumnName))
+UsingColumnName <- ColumnName / StringLiteralIdentifier
+
+JoinType <- FullJoin / LeftJoin / RightJoin / SemiJoin / AntiJoin / InnerJoin
+JoinPrefix <- CrossJoinPrefix / NaturalJoinPrefix / PositionalJoinPrefix
+CrossJoinPrefix <- 'CROSS'
+NaturalJoinPrefix <- 'NATURAL' JoinType?
+PositionalJoinPrefix <- 'POSITIONAL'
+FullJoin <- 'FULL' 'OUTER'?
+LeftJoin <- 'LEFT' 'OUTER'?
+RightJoin <- 'RIGHT' 'OUTER'?
+SemiJoin <- 'SEMI'
+AntiJoin <- 'ANTI'
+InnerJoin <- 'INNER'
+
+FromClause <- 'FROM' List(TableRef)
+WhereClause <- 'WHERE' Expression
+GroupByClause <- 'GROUP' 'BY' GroupByExpressions
+HavingClause <- 'HAVING' Expression
+QualifyClause <- 'QUALIFY' Expression
+SampleClause <- (TableSample / UsingSample) SampleEntry
+UsingSample <- 'USING' 'SAMPLE'
+TableSample <- 'TABLESAMPLE'
+WindowClause <- 'WINDOW' List(WindowDefinition)
+WindowDefinition <- Identifier 'AS' WindowFrameDefinition
+
+SampleEntry <- SampleEntryFunction / SampleEntryCount
+SampleEntryCount <- SampleCount Parens(SampleProperties)?
+SampleEntryFunction <- SampleFunction? Parens(SampleCount) RepeatableSample?
+SampleFunction <- ColId
+SampleProperties <- ColId (',' SampleSeed)?
+RepeatableSample <- 'REPEATABLE' Parens(SampleSeed)
+
+SampleSeed <- NumberLiteral
+
+SampleCount <- SampleValue SampleUnit?
+SampleValue <- NumberLiteral / Parameter
+SampleUnit <- SamplePercentage / SampleRows
+SamplePercentage <- '%' / 'PERCENT'
+SampleRows <- 'ROWS'
+
+GroupByExpressions <- GroupByList / GroupByAll
+GroupByAll <- 'ALL'
+GroupByList <- List(GroupByExpression)
+GroupByExpression <- EmptyGroupingItem / CubeOrRollupClause / GroupingSetsClause / GroupByBaseExpression
+GroupByBaseExpression <- Expression
+EmptyGroupingItem <- '(' ')'
+CubeOrRollupClause <- CubeOrRollup Parens(List(Expression)?)
+CubeOrRollup <- CubeKeyword / RollupKeyword
+CubeKeyword <- 'CUBE'
+RollupKeyword <- 'ROLLUP'
+GroupingSetsClause <- 'GROUPING' 'SETS' Parens(List(GroupByExpression))
+
+SubqueryReference <- Parens(SelectStatementInternal)
+
+OrderByExpression <- Expression DescOrAsc? NullsFirstOrLast?
+DescOrAsc <- DescendingOrder / AscendingOrder
+DescendingOrder <- 'DESC' / 'DESCENDING'
+AscendingOrder <- 'ASC' / 'ASCENDING'
+NullsFirstOrLast <- NullsFirst / NullsLast
+NullsFirst <- 'NULLS' 'FIRST'
+NullsLast <- 'NULLS' 'LAST'
+OrderByClause <- 'ORDER' 'BY' OrderByExpressions
+OrderByExpressions <- OrderByAll / OrderByExpressionList
+OrderByExpressionList <- List(OrderByExpression)
+OrderByAll <- 'ALL' DescOrAsc? NullsFirstOrLast?
+
+LimitClause <- 'LIMIT' LimitValue
+OffsetClause <- 'OFFSET' OffsetValue
+OffsetValue <- Expression RowOrRows?
+RowOrRows <- 'ROW' / 'ROWS'
+LimitValue <- LimitAll / LimitLiteralPercent / LimitExpression
+LimitAll <- 'ALL'
+LimitLiteralPercent <- NumberLiteral 'PERCENT'
+LimitExpression <- Expression '%'?
+FetchClause <- FetchClauseWithoutValue / FetchClauseWithValue
+FetchClauseWithoutValue <- 'FETCH' FirstOrNext RowOrRows 'ONLY'
+FetchClauseWithValue <- 'FETCH' FirstOrNext FetchValue RowOrRows 'ONLY'
+FirstOrNext <- 'FIRST' / 'NEXT'
+FetchValue <- Expression
+
+AliasedExpression <- ColIdExpression / ExpressionAsCollabel / ExpressionOptIdentifier
+ColIdExpression <- ColId ':' Expression
+ExpressionAsCollabel <- Expression 'AS' ColLabelOrString
+ExpressionOptIdentifier <- Expression Identifier?
+
+ValuesClause <- 'VALUES' List(ValuesExpressions)
+ValuesExpressions <- Parens(List(Expression))
+
+SetStatement <- 'SET' SetAssignmentOrTimeZone
+SetAssignmentOrTimeZone <- SetSessionCharacteristics / SetScopedSessionAuthorization / SetSessionAuthorization / SetTransactionIsolation / SetRole / SetSchema / StandardAssignment / SetTimeZone
+
+ResetStatement <- 'RESET' ResetTarget
+ResetTarget <- ResetAll / ResetAliasedSetting / SetVariableOrSetting
+SetSchema <- 'SCHEMA' StringLiteral
+# PG-compat: RESET ALL and RESET LOCAL ALL both reset every user-set option.
+# The LOCAL variant only differs at execution time (transaction-bound).
+ResetAll <- ('LOCAL' 'ALL') / 'ALL'
+# PG-compat: RESET takes the same multi-word aliases as SHOW. Tried before
+# the generic identifier-style branches so the keywords aren't snatched by
+# SetSetting / SetVariable.
+ResetAliasedSetting <- ('TRANSACTION' 'ISOLATION' 'LEVEL') / ('SESSION' 'AUTHORIZATION') / ('TIME' 'ZONE')
+StandardAssignment <- SetVariableOrSetting SetAssignment
+SetVariableOrSetting <- SetVariable / SetSetting
+SetTimeZone <- 'TIME' 'ZONE' ZoneValue
+SetTransactionIsolation <- 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
+SetSessionCharacteristics <- 'SESSION' 'CHARACTERISTICS' 'AS' 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
+# PG: SET ROLE / SESSION AUTHORIZATION accept NonReservedWord_or_Sconst or DEFAULT.
+# RoleSpec reuses the Zone* leaf rules (DEFAULT -> DefaultExpression, string /
+# identifier -> string-typed ConstantExpression) so the choice auto-forwards.
+SetRole <- RoleScope? 'ROLE' RoleSpec
+RoleScope <- LocalScope / SessionScope
+SetSessionAuthorization <- 'SESSION' 'AUTHORIZATION' RoleSpec
+SetScopedSessionAuthorization <- RoleScope 'SESSION' 'AUTHORIZATION' RoleSpec
+RoleSpec <- ZoneDefault / ZoneStringLiteral / ZoneIdentifier
+
+ZoneValue <- ZoneIntervalWithPrecision / ZoneIntervalWithInterval / ZoneLocal / ZoneDefault / ZoneStringLiteral / ZoneIdentifier / ZoneNumber
+ZoneNumber <- ZoneSign? NumberLiteral
+ZoneSign <- '+' / '-'
+ZoneLocal <- 'LOCAL'
+ZoneDefault <- 'DEFAULT'
+ZoneStringLiteral <- StringLiteral
+ZoneIdentifier <- Identifier
+ZoneIntervalWithInterval <- 'INTERVAL' StringLiteral ZoneIntervalField?
+ZoneIntervalField <- IntervalToIntervalAsType / Interval
+ZoneIntervalWithPrecision <- 'INTERVAL' Parens(NumberLiteral) StringLiteral
+
+SetSetting <- SettingScope? SettingPath
+SetVariable <- VariableScope Identifier
+VariableScope <- 'VARIABLE'
+
+SettingScope <- LocalScope / SessionScope / GlobalScope
+LocalScope <- 'LOCAL'
+SessionScope <- 'SESSION'
+GlobalScope <- 'GLOBAL'
+
+SetAssignment <- VariableAssign VariableList
+
+VariableAssign <- '=' / 'TO'
+VariableList <- List(SetValue)
+# PG accepts the bare keywords ON/OFF as boolean SET values (e.g.
+# SET standard_conforming_strings = on). ON is reserved, so it cannot reach the
+# Expression branch as an identifier; the SetValueOn / SetValueOff leaf rules
+# emit the lowercased keyword as a string constant so the BOOLEAN cast and SHOW
+# round-trip behave like libpq.
+SetValue <- SetValueOn / SetValueOff / Expression
+SetValueOn <- 'ON'
+SetValueOff <- 'OFF'
+
+CreateTablespaceStatement <- 'CREATE' 'TABLESPACE' ColId TablespaceOwner? 'LOCATION' StringLiteral
+TablespaceOwner <- 'OWNER' OwnerRoleSpec
+DropTablespaceStatement <- 'DROP' 'TABLESPACE' IfExists? ColId
+AlterTablespaceStatement <- 'ALTER' 'TABLESPACE' ColId 'RENAME' 'TO' ColId
+TablespaceClause <- 'TABLESPACE' ColId
+DatabaseTablespace <- 'WITH'? 'TABLESPACE' '='? ColId
+
+TransactionStatement <- BeginTransaction / RollbackTransaction / CommitTransaction
+
+BeginTransaction <- StartOrBegin Transaction? IsolationLevelClause? ReadOrWrite? DeferrableClause?
+RollbackTransaction <- AbortOrRollback Transaction? ChainClause?
+CommitTransaction <- CommitOrEnd Transaction? ChainClause?
+
+StartOrBegin <- 'START' / 'BEGIN'
+Transaction <- 'WORK' / 'TRANSACTION'
+ReadOrWrite <- 'READ' ReadOnlyOrReadWrite
+ReadOnlyOrReadWrite <- ReadOnly / ReadWrite
+ReadOnly <- 'ONLY'
+ReadWrite <- 'WRITE'
+IsolationLevelClause <- 'ISOLATION' 'LEVEL' IsolationLevel
+IsolationLevel <- ReadCommitted / ReadUncommitted / RepeatableRead / Serializable
+ReadCommitted <- 'READ' 'COMMITTED'
+ReadUncommitted <- 'READ' 'UNCOMMITTED'
+RepeatableRead <- 'REPEATABLE' 'READ'
+Serializable <- 'SERIALIZABLE'
+AbortOrRollback <- 'ABORT' / 'ROLLBACK'
+CommitOrEnd <- 'COMMIT' / 'END'
+# PG: COMMIT/ROLLBACK [WORK | TRANSACTION] AND [NO] CHAIN. AND CHAIN should
+# immediately re-enter a new transaction with the same characteristics. We
+# parse-accept the keywords -- serenedb commits/rollbacks happily without
+# re-opening; the subsequent commit/rollback on the empty session merely
+# warns "no transaction is active" (matches PG semantics for callers that
+# don't rely on the chained txn).
+ChainClause <- 'AND' NoChain? 'CHAIN'
+NoChain <- 'NO'
+# PG: [NOT] DEFERRABLE transaction mode (only meaningful for SERIALIZABLE
+# READ ONLY, which serenedb rejects upfront, so this is a parse-only no-op).
+DeferrableClause <- NotDeferrable / Deferrable
+Deferrable <- 'DEFERRABLE'
+NotDeferrable <- 'NOT' 'DEFERRABLE'
+UpdateStatement <- WithClause? 'UPDATE' UpdateTarget UpdateSetClause FromClause? WhereClause? ReturningClause?
+
+UpdateTarget <- BaseTableSet / BaseTableAliasSet
+BaseTableSet <- BaseTableName 'SET'
+BaseTableAliasSet <- BaseTableName UpdateAlias? 'SET'
+UpdateAlias <- 'AS'? ColId
+UpdateSetClause <- UpdateSetElementList / UpdateSetTuple
+UpdateSetTuple <- Parens(List(ColumnName)) '=' Expression
+UpdateSetElementList <- List(UpdateSetElement)
+UpdateSetElement <- UpdateSetColumnTarget '=' Expression
+UpdateSetColumnTarget <- ColumnName DotIdentifier*
+
+UseStatement <- 'USE' UseTarget
+
+UseTarget <- UseTargetCatalogSchema / SchemaNameAsUseTarget / CatalogNameAsUseTarget
+SchemaNameAsUseTarget <- SchemaName
+CatalogNameAsUseTarget <- CatalogName
+UseTargetCatalogSchema <- CatalogName '.' ReservedSchemaName DotIdentifier*
+DotIdentifier <- '.' Identifier
+
+VacuumStatement <- 'VACUUM' VacuumOptions? AnalyzeTarget?
+VacuumOptions <- VacuumParensOptions / VacuumLegacyOptions
+
+VacuumParensOptions <- Parens(List(VacuumOption))
+VacuumLegacyOptions <- OptFull? OptFreeze? OptVerbose? OptAnalyze?
+VacuumOption <- OptAnalyze / OptFreeze / OptFull / OptVerbose / Identifier
+
+OptAnalyze <- AnalyzeKeyword
+OptFull <- 'FULL'
+OptFreeze <- 'FREEZE'
+OptVerbose <- 'VERBOSE'
+
+NameList <- Parens(List(ColIdOrString))
+

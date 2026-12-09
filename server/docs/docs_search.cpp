@@ -32,12 +32,10 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/object_cache.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
@@ -46,7 +44,9 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -55,6 +55,7 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -63,7 +64,6 @@
 #include <iresearch/utils/type_limits.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
-#include <markdown_utils.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>

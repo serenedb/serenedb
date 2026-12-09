@@ -23,8 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/main/database.hpp>
 #include <utility>
 #include <vector>
 

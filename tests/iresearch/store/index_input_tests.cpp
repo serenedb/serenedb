@@ -22,13 +22,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <chrono>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <future>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <thread>

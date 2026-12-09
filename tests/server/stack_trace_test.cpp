@@ -44,9 +44,9 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
-#include <duckdb.hpp>
-#include <duckdb/common/exception.hpp>
 #include <functional>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <span>
 #include <string>

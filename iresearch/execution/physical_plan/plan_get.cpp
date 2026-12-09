@@ -1,0 +1,284 @@
+#include "iresearch/execution/operator/scan/physical_expression_scan.hpp"
+#include "iresearch/execution/operator/scan/physical_dummy_scan.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
+#include "iresearch/execution/operator/projection/physical_tableinout_function.hpp"
+#include "iresearch/execution/operator/scan/physical_table_scan.hpp"
+#include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/function/scalar/lower_equality_to_ilike.hpp"
+#include "iresearch/function/table/table_scan.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/execution/operator/filter/physical_filter.hpp"
+
+namespace duckdb {
+
+unique_ptr<TableFilterSet> MoveTableFilters(TableFilterSet &table_filters) {
+	// create the table filter map
+	auto table_filter_set = make_uniq<TableFilterSet>();
+	for (auto &entry : table_filters) {
+		auto filter = entry.TakeFilter();
+		LowerEqualityToILike::Rewrite(ExpressionFilter::GetExpressionFilter(*filter, "MoveTableFilters").expr);
+		table_filter_set->SetFilterByColumnIndex(entry.GetIndex(), std::move(filter));
+	}
+	for (const auto &filter : table_filters.GetMultiColumnFilters()) {
+		const auto &expression_filter = ExpressionFilter::GetExpressionFilter(*filter, "MoveTableFilters");
+		auto copy = expression_filter.Copy();
+		LowerEqualityToILike::Rewrite(copy->expr);
+		table_filter_set->PushMultiColumnFilter(std::move(copy));
+	}
+	return table_filter_set;
+}
+
+PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
+	auto column_ids = op.GetColumnIds();
+	if (!op.children.empty()) {
+		reference<PhysicalOperator> child = ResolveAndPlan(std::move(op.children[0]));
+		auto &child_types = child.get().types;
+
+		// this is for table producing functions that consume subquery results
+		// push a projection node with casts if required
+		if (child_types.size() < op.input_table_types.size()) {
+			throw InternalException(
+			    "Mismatch between input table types and child node types - expected %llu but got %llu",
+			    op.input_table_types.size(), child_types.size());
+		}
+
+		vector<LogicalType> return_types;
+		vector<unique_ptr<Expression>> expressions;
+		bool any_cast_required = false;
+		for (idx_t proj_idx = 0; proj_idx < child_types.size(); proj_idx++) {
+			auto ref = make_uniq<BoundReferenceExpression>(child_types[proj_idx], proj_idx);
+			auto &target_type =
+			    proj_idx < op.input_table_types.size() ? op.input_table_types[proj_idx] : child_types[proj_idx];
+			if (child_types[proj_idx] != target_type) {
+				// cast is required - push a cast
+				any_cast_required = true;
+				auto cast = BoundCastExpression::AddCastToType(context, std::move(ref), target_type);
+				expressions.push_back(std::move(cast));
+			} else {
+				expressions.push_back(std::move(ref));
+			}
+			return_types.push_back(target_type);
+		}
+
+		if (any_cast_required) {
+			auto &proj = Make<PhysicalProjection>(std::move(return_types), std::move(expressions),
+			                                      child.get().estimated_cardinality);
+			proj.children.push_back(child);
+			child = proj;
+		}
+
+		unique_ptr<TableFilterSet> table_filters;
+		if (op.table_filters.HasFilters() || op.table_filters.HasMultiColumnFilters()) {
+			table_filters = MoveTableFilters(op.table_filters);
+		}
+		vector<idx_t> projection_indices;
+		for (auto &projection_id : op.projection_ids) {
+			projection_indices.push_back(projection_id);
+		}
+		optional_idx ordinality_idx;
+		if (op.ordinality_idx.IsValid()) {
+			auto output_count = projection_indices.empty() ? column_ids.size() : projection_indices.size();
+			for (idx_t output_idx = 0; output_idx < output_count; output_idx++) {
+				auto column_idx = projection_indices.empty() ? output_idx : projection_indices[output_idx];
+				if (column_ids[column_idx].GetPrimaryIndex() == op.ordinality_idx.GetIndex()) {
+					ordinality_idx = output_idx;
+					break;
+				}
+			}
+		}
+		auto &table_in_out = Make<PhysicalTableInOutFunction>(
+		    op.types, op.function, std::move(op.bind_data), column_ids, std::move(projection_indices),
+		    std::move(table_filters), op.estimated_cardinality, std::move(op.projected_input));
+		table_in_out.children.push_back(child);
+		auto &cast_table_in_out = table_in_out.Cast<PhysicalTableInOutFunction>();
+		cast_table_in_out.ordinality_idx = ordinality_idx;
+		cast_table_in_out.bound_role = op.bound_role;
+		return table_in_out;
+	}
+
+	if (!op.projected_input.empty()) {
+		throw InternalException("LogicalGet::project_input can only be set for table-in-out functions");
+	}
+
+	unique_ptr<TableFilterSet> table_filters;
+	if (op.table_filters.HasFilters() || op.table_filters.HasMultiColumnFilters()) {
+		table_filters = MoveTableFilters(op.table_filters);
+	}
+
+	if (op.function.dependency) {
+		op.function.dependency(dependencies, op.bind_data.get());
+	}
+
+	optional_ptr<PhysicalOperator> filter;
+	optional_ptr<PhysicalOperator> filter_projection;
+	auto &projection_ids = op.projection_ids;
+
+	if (table_filters && (op.function.supports_pushdown_filter || op.function.supports_pushdown_type)) {
+		vector<unique_ptr<Expression>> select_list;
+		unique_ptr<Expression> unsupported_filter;
+		unordered_set<ProjectionIndex> to_remove;
+
+		virtual_column_map_t virtual_columns;
+		if (op.function.get_virtual_columns) {
+			virtual_columns = op.function.get_virtual_columns(context, op.bind_data.get());
+		}
+		for (auto &entry : *table_filters) {
+			auto filter_idx = entry.GetIndex();
+			auto &filter_expr = entry.Filter();
+			auto &column_idx = op.GetColumnIndex(filter_idx);
+			auto column_id = column_idx.GetPrimaryIndex();
+			const auto pushdown =
+			    op.function.supports_pushdown_filter
+			        ? op.function.supports_pushdown_filter(*op.bind_data, column_id, filter_expr)
+			        : (op.function.supports_pushdown_type(*op.bind_data, column_id) ? TableFilterPushdown::BeforeLimit
+			                                                                        : TableFilterPushdown::Reject);
+			if (pushdown == TableFilterPushdown::Drop) {
+				// A redundant filter (e.g. the top-k collector's own score boundary that TOP_N pushed
+				// back into the scan): remove it entirely -- neither pushed into the scan nor rehosted
+				// as a Filter node above it.
+				to_remove.insert(filter_idx);
+				continue;
+			}
+			if (pushdown == TableFilterPushdown::Reject) {
+				// column_ids is already pruned to only the columns this scan reads -- the
+				// filter column plus the query's outputs (e.g. a delete/update row-id). An
+				// empty projection_ids means "emit all of them". Declining a filter appends
+				// its column to projection_ids below; leaving it empty would make that append
+				// narrow the output to only the filter column, dropping the row-id. Emit the
+				// pruned set explicitly first so every output survives (and so the Filter node
+				// built from projection_ids below gets its output types).
+				if (projection_ids.empty()) {
+					for (idx_t i = 0; i < column_ids.size(); i++) {
+						projection_ids.push_back(ProjectionIndex(i));
+					}
+				}
+				Identifier column_name;
+				LogicalType column_type;
+				if (IsVirtualColumn(column_id)) {
+					auto &column = virtual_columns.at(column_id);
+					column_name = column.name;
+					column_type = column.type;
+				} else {
+					column_name = op.names[column_id];
+					column_type = op.returned_types[column_id];
+				}
+				optional_idx column_id_filter;
+				for (idx_t i = 0; i < projection_ids.size(); i++) {
+					if (column_ids[projection_ids[i]] == column_idx) {
+						column_id_filter = i;
+						break;
+					}
+				}
+				if (!column_id_filter.IsValid()) {
+					projection_ids.push_back(filter_idx);
+					column_id_filter = projection_ids.size() - 1;
+				}
+				auto column =
+				    make_uniq<BoundReferenceExpression>(column_name, column_type, column_id_filter.GetIndex());
+				select_list.push_back(filter_expr.ToExpression(*column));
+				to_remove.insert(filter_idx);
+			}
+		}
+		for (auto &col : to_remove) {
+			table_filters->RemoveFilterByColumnIndex(col);
+		}
+
+		if (!select_list.empty()) {
+			vector<LogicalType> filter_types;
+			for (auto &c : projection_ids) {
+				auto column_id = column_ids[c].GetPrimaryIndex();
+				if (IsVirtualColumn(column_id)) {
+					auto &column = virtual_columns.at(column_id);
+					filter_types.push_back(column.type);
+				} else {
+					filter_types.push_back(op.returned_types[column_id]);
+				}
+			}
+			filter = Make<PhysicalFilter>(filter_types, std::move(select_list), op.estimated_cardinality);
+			if (filter_types.size() > op.types.size()) {
+				vector<unique_ptr<Expression>> planned_columns;
+				planned_columns.reserve(op.types.size());
+				for (idx_t i = 0; i < op.types.size(); i++) {
+					planned_columns.push_back(make_uniq<BoundReferenceExpression>(op.types[i], i));
+				}
+				filter_projection =
+				    Make<PhysicalProjection>(op.types, std::move(planned_columns), op.estimated_cardinality);
+				filter_projection->children.push_back(*filter);
+			}
+		}
+	}
+	op.ResolveOperatorTypes();
+	// create the table scan node
+	if (!op.function.projection_pushdown) {
+		// function does not support projection pushdown
+		auto &table_scan = Make<PhysicalTableScan>(
+		    op.returned_types, op.function, std::move(op.bind_data), op.returned_types, column_ids, vector<column_t>(),
+		    IdentifiersToStrings(op.names), std::move(table_filters), op.estimated_cardinality,
+		    std::move(op.extra_info), std::move(op.parameters), std::move(op.virtual_columns));
+		table_scan.Cast<PhysicalTableScan>().bound_role = op.bound_role;
+		// first check if an additional projection is necessary
+		if (column_ids.size() == op.returned_types.size()) {
+			bool projection_necessary = false;
+			for (idx_t i = 0; i < column_ids.size(); i++) {
+				if (column_ids[i].GetPrimaryIndex() != i) {
+					projection_necessary = true;
+					break;
+				}
+			}
+			if (!projection_necessary) {
+				// a projection is not necessary if all columns have been requested in-order
+				// in that case we just return the node
+				if (filter) {
+					filter->children.push_back(table_scan);
+					return *filter;
+				}
+				return table_scan;
+			}
+		}
+		// push a projection on top that does the projection
+		vector<LogicalType> types;
+		vector<unique_ptr<Expression>> expressions;
+		for (auto &column_id : column_ids) {
+			if (column_id.IsVirtualColumn()) {
+				throw NotImplementedException("Virtual columns require projection pushdown");
+			} else {
+				auto col_id = column_id.GetPrimaryIndex();
+				auto type = op.returned_types[col_id];
+				types.push_back(type);
+				expressions.push_back(make_uniq<BoundReferenceExpression>(type, col_id));
+			}
+		}
+		auto &proj = Make<PhysicalProjection>(std::move(types), std::move(expressions), op.estimated_cardinality);
+		if (filter) {
+			filter->children.push_back(table_scan);
+			proj.children.push_back(*filter);
+			return proj;
+		}
+		proj.children.push_back(table_scan);
+		return proj;
+	}
+	vector<idx_t> projection_indices;
+	for (auto &proj_id : op.projection_ids) {
+		projection_indices.push_back(proj_id);
+	}
+
+	auto &table_scan = Make<PhysicalTableScan>(
+	    op.types, op.function, std::move(op.bind_data), op.returned_types, column_ids, std::move(projection_indices),
+	    IdentifiersToStrings(op.names), std::move(table_filters), op.estimated_cardinality, std::move(op.extra_info),
+	    std::move(op.parameters), std::move(op.virtual_columns));
+	auto &cast_table_scan = table_scan.Cast<PhysicalTableScan>();
+	cast_table_scan.dynamic_filters = op.dynamic_filters;
+	cast_table_scan.bound_role = op.bound_role;
+	if (filter) {
+		filter->children.push_back(table_scan);
+		return filter_projection ? *filter_projection : *filter;
+	}
+	return table_scan;
+}
+
+} // namespace duckdb

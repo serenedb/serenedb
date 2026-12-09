@@ -19,8 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <atomic>
-#include <duckdb.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <span>
 #include <string>

@@ -22,14 +22,14 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/main/database_file_opener.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge_writer.hpp>
+#include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 

@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <span>
 
 #include "iresearch/formats/index/index_writer.hpp"

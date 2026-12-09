@@ -24,10 +24,10 @@
 
 #include <cstddef>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/main/database.hpp>
 #include <string>
 #include <string_view>
 #include <utility>

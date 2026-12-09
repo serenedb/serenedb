@@ -22,9 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <utility>
 #include <vector>
 

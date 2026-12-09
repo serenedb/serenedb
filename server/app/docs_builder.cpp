@@ -22,8 +22,8 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb/common/error_data.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 

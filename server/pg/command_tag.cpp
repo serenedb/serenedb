@@ -20,31 +20,31 @@
 
 #include "pg/command_tag.h"
 
-#include <duckdb/common/enums/catalog_type.hpp>
-#include <duckdb/common/enums/set_type.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_info.hpp>
-#include <duckdb/parser/parsed_data/alter_scalar_function_info.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_info.hpp>
-#include <duckdb/parser/parsed_data/create_macro_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
-#include <duckdb/parser/parsed_data/extra_drop_info.hpp>
-#include <duckdb/parser/statement/alter_statement.hpp>
-#include <duckdb/parser/statement/call_statement.hpp>
-#include <duckdb/parser/statement/create_statement.hpp>
-#include <duckdb/parser/statement/delete_statement.hpp>
-#include <duckdb/parser/statement/drop_statement.hpp>
-#include <duckdb/parser/statement/execute_statement.hpp>
-#include <duckdb/parser/statement/multi_statement.hpp>
-#include <duckdb/parser/statement/pragma_statement.hpp>
-#include <duckdb/parser/statement/set_statement.hpp>
-#include <duckdb/parser/statement/transaction_statement.hpp>
-#include <duckdb/parser/statement/vacuum_statement.hpp>
+#include <iresearch/common/enums/catalog_type.hpp>
+#include <iresearch/common/enums/set_type.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_info.hpp>
+#include <iresearch/parser/parsed_data/alter_scalar_function_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_info.hpp>
+#include <iresearch/parser/parsed_data/create_macro_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/parser/parsed_data/extra_drop_info.hpp>
+#include <iresearch/parser/statement/alter_statement.hpp>
+#include <iresearch/parser/statement/call_statement.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/parser/statement/delete_statement.hpp>
+#include <iresearch/parser/statement/drop_statement.hpp>
+#include <iresearch/parser/statement/execute_statement.hpp>
+#include <iresearch/parser/statement/multi_statement.hpp>
+#include <iresearch/parser/statement/pragma_statement.hpp>
+#include <iresearch/parser/statement/set_statement.hpp>
+#include <iresearch/parser/statement/transaction_statement.hpp>
+#include <iresearch/parser/statement/vacuum_statement.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 
 namespace sdb::pg {

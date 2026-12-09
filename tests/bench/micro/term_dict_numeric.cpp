@@ -27,9 +27,9 @@
 #include <unistd.h>
 
 #include <array>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/page_residency.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/page_residency.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/idx_footer.hpp>

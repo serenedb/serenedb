@@ -28,10 +28,10 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <functional>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <numeric>
 #include <pcg_random.hpp>

@@ -24,16 +24,6 @@
 #include <s2/s2latlng.h>
 
 #include <algorithm>
-#include <duckdb.hpp>
-#include <duckdb/inet/inet_ipaddress.hpp>
-#include <duckdb/optimizer/optimizer_extension.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/logical_operator.hpp>
-#include <duckdb/planner/operator/logical_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
 #include <functional>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
@@ -42,7 +32,17 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/inet/inet_ipaddress.hpp>
+#include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/logical_operator.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>

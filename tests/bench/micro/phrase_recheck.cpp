@@ -30,9 +30,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
@@ -41,6 +38,9 @@
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_session.hpp>

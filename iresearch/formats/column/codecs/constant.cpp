@@ -21,17 +21,17 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/uhugeint.hpp>
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/storage/compression/roaring/roaring.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/uhugeint.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/storage/compression/roaring/roaring.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/storage/table/column_segment.hpp>
 #include <span>
 #include <type_traits>
 

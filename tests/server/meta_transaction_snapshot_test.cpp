@@ -22,7 +22,7 @@
 
 #include <atomic>
 #include <chrono>
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <string>
 #include <thread>
 

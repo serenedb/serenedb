@@ -29,8 +29,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <mutex>
 #include <new>

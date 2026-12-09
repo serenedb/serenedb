@@ -22,9 +22,9 @@
 
 #include <algorithm>
 #include <cctype>
-#include <duckdb.hpp>
 #include <format>
 #include <iresearch/analysis/text/case/case.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <unordered_map>
 

@@ -21,7 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <memory>
 #include <thread>
 

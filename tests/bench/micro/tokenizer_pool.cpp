@@ -22,12 +22,12 @@
 #include <benchmark/benchmark.h>
 
 #include <atomic>
-#include <duckdb.hpp>
-#include <duckdb/storage/buffer/buffer_pool.hpp>
-#include <duckdb/storage/buffer/buffer_pool_reservation.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/object_pool.hpp>
 #include <memory>
 #include <type_traits>

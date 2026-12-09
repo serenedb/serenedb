@@ -64,14 +64,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/window.hpp>
 #include <iresearch/search/docs/make.hpp>

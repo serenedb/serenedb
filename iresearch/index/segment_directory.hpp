@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/main/database.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

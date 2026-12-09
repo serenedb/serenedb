@@ -22,21 +22,21 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb.hpp>
 #include <filesystem>
+#include <iresearch/duckdb.hpp>
 #include <map>
 #include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "duckdb/catalog/catalog.hpp"
-#include "duckdb/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "duckdb/main/client_context.hpp"
-#include "duckdb/main/database_manager.hpp"
-#include "duckdb/storage/data_table.hpp"
-#include "duckdb/storage/table/scan_state.hpp"
-#include "duckdb/transaction/duck_transaction.hpp"
+#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/main/database_manager.hpp"
+#include "iresearch/storage/data_table.hpp"
+#include "iresearch/storage/table/scan_state.hpp"
+#include "iresearch/transaction/duck_transaction.hpp"
 
 namespace {
 

@@ -21,8 +21,8 @@
 #include <benchmark/benchmark.h>
 
 #include <cstring>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <vector>
 

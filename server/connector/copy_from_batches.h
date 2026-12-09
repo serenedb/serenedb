@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/formats/row_input.hpp>
-#include <duckdb/function/copy_function.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/formats/row_input.hpp>
+#include <iresearch/function/copy_function.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
 

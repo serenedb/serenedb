@@ -22,7 +22,6 @@
 
 #include <array>
 #include <cstring>
-#include <duckdb.hpp>
 #include <functional>
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
@@ -49,6 +48,7 @@
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/inverter/columnar_flush.hpp>
 #include <iresearch/index/inverter/fields_inverter.hpp>
 #include <memory>

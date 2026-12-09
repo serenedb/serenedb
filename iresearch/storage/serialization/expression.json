@@ -1,0 +1,294 @@
+[
+  {
+    "class": "Expression",
+    "class_type": "expression_class",
+    "set_parameters": [
+      "type"
+    ],
+    "includes": [
+      "duckdb/planner/expression/list.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "expression_class",
+        "type": "ExpressionClass"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "ExpressionType"
+      },
+      {
+        "id": 102,
+        "name": "alias",
+        "type": "Identifier"
+      },
+      {
+        "id": 103,
+        "name": "query_location",
+        "type": "optional_idx",
+        "default": "optional_idx()"
+      },
+      {
+        "id": 104,
+        "name": "query_location_length",
+        "type": "uint32_t",
+        "property": "query_location.length",
+        "default": "0",
+        "equals_skip": true,
+        "hash_skip": true
+      },
+      {
+        "id": 105,
+        "name": "rewrite_guard",
+        "type": "RewriteGuard",
+        "default": "RewriteGuard::NONE",
+        "equals_skip": true,
+        "hash_skip": true
+      }
+    ]
+  },
+  {
+    "class": "BoundCaseExpression",
+    "base": "Expression",
+    "enum": "BOUND_CASE",
+    "members": [
+      {
+        "id": 200,
+        "name": "return_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "case_checks",
+        "type": "vector<BoundCaseCheck>"
+      },
+      {
+        "id": 202,
+        "name": "else_expr",
+        "type": "Expression*"
+      }
+    ],
+    "constructor": ["return_type"]
+  },
+  {
+    "class": "BoundColumnRefExpression",
+    "base": "Expression",
+    "enum": "BOUND_COLUMN_REF",
+    "members": [
+      {
+        "id": 200,
+        "name": "return_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "binding",
+        "type": "ColumnBinding"
+      },
+      {
+        "id": 202,
+        "name": "depth",
+        "type": "idx_t"
+      }
+    ],
+    "constructor": ["return_type", "binding", "depth"]
+  },
+  {
+    "class": "BoundConjunctionExpression",
+    "base": "Expression",
+    "enum": "BOUND_CONJUNCTION",
+    "members": [
+      {
+        "id": 200,
+        "name": "children",
+        "type": "vector<Expression*>"
+      }
+    ],
+    "constructor": ["type"]
+  },
+  {
+    "class": "BoundConstantExpression",
+    "base": "Expression",
+    "enum": "BOUND_CONSTANT",
+    "members": [
+      {
+        "id": 200,
+        "name": "value",
+        "type": "Value"
+      }
+    ],
+    "constructor": ["value"]
+  },
+  {
+    "class": "BoundDefaultExpression",
+    "base": "Expression",
+    "enum": "BOUND_DEFAULT",
+    "members": [
+      {
+        "id": 200,
+        "name": "return_type",
+        "type": "LogicalType"
+      }
+    ],
+    "constructor": ["return_type"]
+  },
+  {
+    "class": "BoundLambdaExpression",
+    "base": "Expression",
+    "enum": "BOUND_LAMBDA",
+    "members": [
+      {
+        "id": 200,
+        "name": "return_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "lambda_expr",
+        "type": "shared_ptr<Expression>"
+      },
+      {
+        "id": 202,
+        "name": "captures",
+        "type": "vector<Expression*>"
+      },
+      {
+        "id": 203,
+        "name": "parameter_count",
+        "type": "idx_t"
+      },
+      {
+        "id": 204,
+        "name": "parameter_names",
+        "type": "vector<Identifier>"
+      }
+    ],
+    "constructor": ["type", "return_type", "lambda_expr", "parameter_count"]
+  },
+  {
+    "class": "BoundLambdaRefExpression",
+    "base": "Expression",
+    "enum": "BOUND_LAMBDA_REF",
+    "members": [
+      {
+        "id": 200,
+        "name": "return_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "binding",
+        "type": "ColumnBinding"
+      },
+      {
+        "id": 202,
+        "name": "lambda_index",
+        "type": "idx_t",
+        "property": "lambda_idx"
+      },
+      {
+        "id": 203,
+        "name": "depth",
+        "type": "idx_t"
+      }
+    ],
+    "constructor": ["return_type", "binding", "lambda_index", "depth"]
+  },
+  {
+    "class": "BoundOperatorExpression",
+    "base": "Expression",
+    "enum": "BOUND_OPERATOR",
+    "members": [
+      {
+        "id": 200,
+        "name": "return_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "children",
+        "type": "vector<Expression*>"
+      }
+    ],
+    "constructor": ["type", "return_type"]
+  },
+  {
+    "class": "BoundParameterExpression",
+    "base": "Expression",
+    "enum": "BOUND_PARAMETER",
+    "members": [
+      {
+        "id": 200,
+        "name": "identifier",
+        "type": "duckdb::Identifier"
+      },
+      {
+        "id": 201,
+        "name": "return_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 202,
+        "name": "parameter_data",
+        "type": "shared_ptr<BoundParameterData>"
+      }
+    ],
+    "constructor": ["$bound_parameter_map_t", "identifier", "return_type", "parameter_data"]
+  },
+  {
+    "class": "BoundReferenceExpression",
+    "base": "Expression",
+    "enum": "BOUND_REF",
+    "members": [
+      {
+        "id": 200,
+        "name": "return_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "index",
+        "type": "idx_t"
+      }
+    ],
+    "constructor": ["return_type", "index"]
+  },
+  {
+    "class": "BoundUnnestExpression",
+    "base": "Expression",
+    "enum": "BOUND_UNNEST",
+    "members": [
+      {
+        "id": 200,
+        "name": "return_type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 201,
+        "name": "child",
+        "type": "Expression*"
+      }
+    ],
+    "constructor": ["return_type"]
+  },
+  {
+    "class": "BoundFunctionExpression",
+    "base": "Expression",
+    "enum": "BOUND_FUNCTION",
+    "custom_implementation": true
+  },
+  {
+    "class": "BoundAggregateExpression",
+    "base": "Expression",
+    "enum": "BOUND_AGGREGATE",
+    "custom_implementation": true
+  },
+  {
+    "class": "BoundWindowExpression",
+    "base": "Expression",
+    "enum": "BOUND_WINDOW",
+    "custom_implementation": true
+  }
+]

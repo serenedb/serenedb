@@ -24,14 +24,14 @@
 
 #include <algorithm>
 #include <compare>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/catalog/privileges.hpp>
-#include <duckdb/catalog/schema_info.hpp>
-#include <duckdb/common/types/hash.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/planner/table_filter_set.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/duck_catalog.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/catalog/privileges.hpp>
+#include <iresearch/catalog/schema_info.hpp>
+#include <iresearch/common/types/hash.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/utils/assert.hpp>
 
 #include "catalog/cluster.h"

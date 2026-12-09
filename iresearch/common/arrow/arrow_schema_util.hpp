@@ -1,0 +1,107 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/common/arrow/arrow_schema_util.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/arrow/arrow.hpp"
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/pair.hpp"
+
+namespace duckdb {
+
+using ArrowMetadataPairs = vector<pair<string, string>>;
+
+//! Makes out a schema node that owns its strings, children and dictionary; its children are allocated with a null
+//! release for the caller to fill, and releasing out releases every child and the dictionary that are set
+DUCKDB_API void ArrowSchemaInitOwned(ArrowSchema &out, string format, string name, idx_t n_children, int64_t flags = 0,
+                                     string metadata = string());
+//! Allocates the dictionary of an owned schema node, with a null release for the caller to fill
+DUCKDB_API ArrowSchema &ArrowSchemaAddDictionary(ArrowSchema &owned);
+//! Replaces the metadata of an owned schema node
+DUCKDB_API void ArrowSchemaSetMetadata(ArrowSchema &owned, string metadata);
+//! Replaces the name of an owned schema node
+DUCKDB_API void ArrowSchemaSetName(ArrowSchema &owned, string name);
+//! Copies a schema into an owned one
+DUCKDB_API void ArrowSchemaCopy(const ArrowSchema &source, ArrowSchema &out);
+//! Moves a schema, leaving the source released
+DUCKDB_API void ArrowSchemaMoveTo(ArrowSchema &source, ArrowSchema &out);
+
+//! The key-value pairs of the C data interface's metadata encoding, in order
+DUCKDB_API ArrowMetadataPairs ArrowMetadataRead(const char *metadata);
+inline idx_t ArrowMetadataReadLength(const char *&metadata) {
+	int32_t value;
+	memcpy(&value, metadata, sizeof(value));
+	metadata += sizeof(value);
+	if (value < 0) {
+		throw InvalidInputException("Arrow metadata has a negative length");
+	}
+	return static_cast<idx_t>(value);
+}
+template <class COUNT, class VISIT>
+const char *ArrowMetadataWalk(const char *metadata, COUNT &&on_count, VISIT &&visit) {
+	const auto count = ArrowMetadataReadLength(metadata);
+	on_count(count);
+	for (idx_t i = 0; i < count; i++) {
+		const auto key_size = ArrowMetadataReadLength(metadata);
+		const std::string_view key(metadata, key_size);
+		metadata += key_size;
+		const auto value_size = ArrowMetadataReadLength(metadata);
+		const std::string_view value(metadata, value_size);
+		metadata += value_size;
+		visit(key, value);
+	}
+	return metadata;
+}
+inline idx_t ArrowMetadataEntrySize(std::string_view key, std::string_view value) {
+	return 2 * sizeof(int32_t) + key.size() + value.size();
+}
+inline char *ArrowMetadataWriteLength(char *out, idx_t value) {
+	const auto encoded = NumericCast<int32_t>(value);
+	memcpy(out, &encoded, sizeof(encoded));
+	return out + sizeof(encoded);
+}
+inline char *ArrowMetadataWriteEntry(char *out, std::string_view key, std::string_view value) {
+	out = ArrowMetadataWriteLength(out, key.size());
+	memcpy(out, key.data(), key.size());
+	out = ArrowMetadataWriteLength(out + key.size(), value.size());
+	memcpy(out, value.data(), value.size());
+	return out + value.size();
+}
+template <class PAIRS>
+idx_t ArrowMetadataSize(const PAIRS &pairs) {
+	idx_t size = sizeof(int32_t);
+	for (auto &entry : pairs) {
+		size += ArrowMetadataEntrySize(entry.first, entry.second);
+	}
+	return size;
+}
+template <class PAIRS>
+char *ArrowMetadataWrite(const PAIRS &pairs, char *out) {
+	out = ArrowMetadataWriteLength(out, pairs.size());
+	for (auto &entry : pairs) {
+		out = ArrowMetadataWriteEntry(out, entry.first, entry.second);
+	}
+	return out;
+}
+template <class PAIRS>
+string ArrowMetadataEncode(const PAIRS &pairs) {
+	string result;
+	if (pairs.empty()) {
+		return result;
+	}
+	const auto size = ArrowMetadataSize(pairs);
+	result.resize_and_overwrite(size, [&](char *out, size_t) {
+		ArrowMetadataWrite(pairs, out);
+		return size;
+	});
+	return result;
+}
+
+} // namespace duckdb

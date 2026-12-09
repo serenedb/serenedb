@@ -30,9 +30,9 @@
 #include <bit>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/radix.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/radix.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/idx_footer.hpp>

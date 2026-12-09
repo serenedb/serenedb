@@ -22,8 +22,8 @@
 #include <absl/strings/str_format.h>
 
 #include <cstdio>
-#include <duckdb/main/connection.hpp>
 #include <functional>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <string>

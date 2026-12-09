@@ -20,12 +20,12 @@
 
 #include "iresearch/formats/column/variant_column_reader.hpp"
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/function/scalar/variant_utils.hpp>
-#include <duckdb/storage/statistics/variant_stats.hpp>
-#include <duckdb/storage/table/variant_column_data.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/function/scalar/variant_utils.hpp>
+#include <iresearch/storage/statistics/variant_stats.hpp>
+#include <iresearch/storage/table/variant_column_data.hpp>
 #include <memory>
 #include <utility>
 

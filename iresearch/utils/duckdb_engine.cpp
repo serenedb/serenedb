@@ -24,16 +24,16 @@
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
 
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/logging/log_manager.hpp>
-#include <duckdb/logging/logger.hpp>
-#include <duckdb/logging/logging.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/logging/log_manager.hpp>
+#include <iresearch/logging/logger.hpp>
+#include <iresearch/logging/logging.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"

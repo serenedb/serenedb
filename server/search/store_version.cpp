@@ -25,12 +25,12 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/type_util.hpp>
-#include <duckdb/common/types/hyperloglog.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/type_util.hpp>
+#include <iresearch/common/types/hyperloglog.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 

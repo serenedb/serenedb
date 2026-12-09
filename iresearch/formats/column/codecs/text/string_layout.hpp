@@ -24,9 +24,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/typedefs.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/typedefs.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"

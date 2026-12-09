@@ -52,7 +52,7 @@
 
 #include <benchmark/benchmark.h>
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

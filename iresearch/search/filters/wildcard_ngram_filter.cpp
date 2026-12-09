@@ -26,8 +26,8 @@
 #include <absl/base/internal/endian.h>
 #include <simdutf.h>
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <utf8proc_wrapper.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"

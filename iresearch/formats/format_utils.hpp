@@ -24,10 +24,10 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
-#include <duckdb/common/serializer/serialization_traits.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 
 #include "iresearch/formats/flush_state.hpp"
 

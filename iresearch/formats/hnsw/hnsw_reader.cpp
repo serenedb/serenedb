@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <span>
 #include <utility>

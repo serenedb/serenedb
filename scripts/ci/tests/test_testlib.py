@@ -172,12 +172,10 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
     ("perf", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game"),
     ("bench", [], "serenedb search-benchmark-game"),
     ("dev", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game "
-                "croaring-tests iresearch-load-tests iresearch-tests re2-tests serenedb-tests "
-                "unittest"),
+                "croaring-tests iresearch-load-tests iresearch-tests re2-tests serenedb-tests"),
     ("asan", ["--suite", "sqllogic", "--suite", "gtest", "--changed", "origin/main"],
      "serenedb serenedb-tests"),
-    ("tsan", ["--suite", "gtest", "--suite", "re2", "--suite", "duckdb", "--duckdb-suite", "cpp"],
-     "serenedb re2-tests serenedb-tests unittest"),
+    ("tsan", ["--suite", "gtest", "--suite", "re2", "--suite", "sqlsmith"], "serenedb re2-tests serenedb-tests"),
 ])
 def test_a_build_makes_only_the_binaries_of_the_suites_it_tests(config, args, targets):
     script = 'source scripts/ci/config.sh && sdb_config "$@" && echo "${TARGETS[*]}"'
@@ -451,28 +449,25 @@ def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monk
     ("all", "changed", "--postgres all --duck changed --changed origin/main")])
 def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, expected):
     ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
-                                         re2=False, croaring=False, duckdb_suites="", no_duckdb=False,
-                                         postgres=postgres, duck=duck))
+                                         re2=False, croaring=False, sqlsmith=False, postgres=postgres,
+                                         duck=duck))
     assert capsys.readouterr().out.strip() == expected
 
 
 @pytest.mark.parametrize("croaring", [False, True])
 def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
     ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
-                                         re2=False, croaring=croaring, duckdb_suites="", no_duckdb=False,
-                                         postgres=None, duck=None))
+                                         re2=False, croaring=croaring, sqlsmith=False, postgres=None,
+                                         duck=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
 
 
-@pytest.mark.parametrize("suites,no_duckdb,expected", [
-    ("cpp,interop", False, "--suite duckdb --duckdb-suite cpp --duckdb-suite interop --suite sqlsmith"),
-    ("cpp,interop", True, "--suite sqlsmith"), ("inet", False, "--suite duckdb --duckdb-suite inet")])
-def test_select_suites_fuzzes_with_sqlsmith_when_duckdb_itself_changes(capsys, suites, no_duckdb, expected):
+@pytest.mark.parametrize("sqlsmith", [False, True])
+def test_select_suites_fuzzes_with_sqlsmith_when_the_engine_changes(capsys, sqlsmith):
     ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
-                                         re2=False, croaring=False, duckdb_suites=suites, no_duckdb=no_duckdb,
-                                         postgres=None, duck=None))
+                                         re2=False, croaring=False, sqlsmith=sqlsmith, postgres=None, duck=None))
     base = "--suite sqllogic --suite recovery --suite cancellation --suite gtest --suite drivers --suite stress"
-    assert capsys.readouterr().out.strip() == f"{base} {expected}"
+    assert capsys.readouterr().out.strip() == base + (" --suite sqlsmith" if sqlsmith else "")
 
 
 def test_every_croaring_test_binary_is_a_unit_unless_skipped(tmp_path):

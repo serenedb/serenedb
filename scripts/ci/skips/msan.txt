@@ -48,32 +48,6 @@ recovery:recovery/duckdb/window/test_custom_spooling.test_slow	issue	temporary f
 recovery:recovery/duckdb/window/test_window_distinct.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/window/window_distinct_build_oom.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/window/window_partition_paging.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:A block that keeps a copy is written once while the copies have room, otherwise destroyed	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:A client's buffer manager registers, loads and discards blocks through the database's	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:A destroyed buffer is loaded anew from outside, and a discarded block loses its buffer and its copy	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache benchmark: concurrent reads of blocks evicted to temporary files	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache benchmark: pins that evict while the buffer pool is full	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache blocks of in-memory files spill to temporary files and are never dropped	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache concurrent pins and evictions return the right bytes	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache fetches evicted blocks again when the temporary files have no room or the file is local	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache gives memory back to the buffer pool	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache keeps evicted blocks of remote files in temporary files and reads them back	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache keeps external_file_cache_min_memory of remote blocks while operator blocks can spill	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache keeps the end of a fetched file in a buffer of its own size and fetches it again once it left memory	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache pins of an in-memory file return the right bytes while it grows and spills	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache reads an in-memory block while an eviction writes it to a temporary file	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache reads an in-memory block while another reader loads it back from its temporary file	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Instances sharing a temporary directory spill in-memory blocks to files of their own	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Many pins of blocks that keep being unloaded wait for each other's loads	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Memory files larger than the memory limit spill and read back	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Pins of a block another pin is loading wait for that load	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Pins of loaded blocks race with their eviction and reload	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Preserve input order when row ID hashes collide	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test appender_allocator_flush_threshold	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test buffer manager buffer re-use	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test evicted_data not double-decremented for variable-sized blocks	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test in-memory database initialization argument ""	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test in-memory database initialization argument ":memory:"	issue	temporary files hold buffer bytes nothing wrote (#1883)
 duckdb:httpfs:test/sql/copy/s3/hive_partitioned_write_s3.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 duckdb:httpfs:test/sql/storage/encryption/temp_files/encrypted_out_of_core.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 gtest:iresearch-tests:IndexInputTest.pins_outlive_evictions	issue	temporary files hold buffer bytes nothing wrote (#1883)
@@ -104,7 +78,6 @@ recovery:recovery/duckdb/storage/compression/alp/alp_tpcds.test_slow	issue	a tra
 recovery:recovery/duckdb/storage/compression/alprd/alprd_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/duckdb/storage/tpcds/tpcds_storage.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/duckdb/storage/types/variant/tpcds_sf001.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
-duckdb:cpp:Test TPC-DS dsdgen rollback after interrupted optimistic write	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/online_create_index_concurrent_dml.test	issue	the server closes every connection during an online CREATE INDEX parked mid-build (#2470)
 sqllogic:*:sdb/duck/any/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
 sqllogic:*:sdb/duck/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
@@ -141,8 +114,6 @@ recovery:recovery/duckdb/tpcds/tpcds_sf1_no_order.test_slow	slow	takes 4 min und
 recovery:recovery/duckdb/tpch/gzip_csv_auto_detect.test_slow	slow	takes 5 min under msan; dev runs it
 recovery:recovery/duckdb/tpch/test_tpch_options.test_slow	slow	takes 10 min under msan; dev runs it
 sqllogic:*:sdb/duck/any/window/test_window_sort.test_slow	slow	takes 6 min under msan; dev runs it
-duckdb:cpp:Ordering a long join chain greedily evaluates each pair once	slow	takes 11 min under msan; dev runs it
-duckdb:cpp:Test TPC-DS dsdgen parallel output matches sequential output	slow	takes 6 min under msan; dev runs it
 duckdb:spatial:test/sql/join/spatial_join_outer.test_slow	slow	takes 5 min under msan; dev runs it
 gtest:iresearch-tests:Families/TokenizerFuzzLoad.ManyValues/nearest_neighbors_1	slow	takes 3 min under msan; dev runs it
 gtest:iresearch-tests:Families/TokenizerInversionLoad.ManyDocuments/nearest_neighbors	slow	takes 4 min under msan; dev runs it

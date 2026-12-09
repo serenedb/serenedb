@@ -48,9 +48,6 @@ recovery:recovery/duckdb/tpch/gzip_csv_auto_detect.test_slow	slow	takes 5 min un
 recovery:recovery/duckdb/tpch/test_tpch_options.test_slow	slow	takes 10 min under asan; dev runs it
 sqllogic:*:sdb/duck/any/window/test_quantile_window.test_slow	slow	takes 4 min under asan; dev runs it
 sqllogic:*:sdb/duck/any/window/test_window_sort.test_slow	slow	takes 5 min under asan; dev runs it
-duckdb:cpp:Filters derived from a wide disjunction keep the plan shallow	slow	takes 5 min under asan; dev runs it
-duckdb:cpp:Ordering a long join chain greedily evaluates each pair once	slow	takes 10 min under asan; dev runs it
-duckdb:cpp:Test TPC-DS dsdgen parallel output matches sequential output	slow	takes 5 min under asan; dev runs it
 duckdb:httpfs:test/sql/copy/s3/glob_s3_parallel.test_slow	slow	takes 3 min under asan; dev runs it
 duckdb:httpfs:test/sql/storage/encryption/temp_files/encrypted_out_of_core.test_slow	slow	takes 3 min under asan; dev runs it
 duckdb:spatial:test/sql/join/spatial_join_outer.test_slow	slow	takes 5 min under asan; dev runs it

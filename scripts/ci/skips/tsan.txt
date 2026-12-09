@@ -94,10 +94,6 @@ recovery:recovery/duckdb/transactions/statement-preprocessor/copy_from_database_
 sqllogic:*:sdb/duck/any/window/test_quantile_window.test_slow	slow	takes 4 min under tsan; dev runs it
 recovery:recovery/duckdb/window/test_window_distinct.test_slow	slow	takes 4 min under tsan; dev runs it
 sqllogic:*:sdb/duck/any/window/test_window_sort.test_slow	slow	takes 11 min under tsan; dev runs it
-duckdb:cpp:Filters derived from a wide disjunction keep the plan shallow	slow	takes 6 min under tsan; dev runs it
-duckdb:cpp:Ordering a long join chain greedily evaluates each pair once	slow	takes 18 min under tsan; dev runs it
-duckdb:cpp:Test TPC-DS dsdgen parallel output matches sequential output	slow	takes 11 min under tsan; dev runs it
-duckdb:cpp:Test TPCH arrow roundtrip	slow	takes 5 min under tsan; dev runs it
 duckdb:httpfs:test/sql/copy/s3/glob_s3_parallel.test_slow	slow	takes 4 min under tsan; dev runs it
 duckdb:httpfs:test/sql/storage/encryption/temp_files/encrypted_out_of_core.test_slow	slow	takes 15 min under tsan; dev runs it
 duckdb:iceberg:test/sql/local/iceberg_scans/scan_order_limit_pruning.test	slow	takes 8 min under tsan; dev runs it

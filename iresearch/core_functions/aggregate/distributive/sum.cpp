@@ -69,7 +69,18 @@ struct ClusteredAddOp {
 
 	template <class STATE, class INPUT_TYPE>
 	static void ExecuteRun(STATE &local, const INPUT_TYPE *input, idx_t count) {
-		if constexpr (std::is_same<ADD_OP, AddToHugeint>::value && std::is_integral<INPUT_TYPE>::value) {
+		if constexpr (std::is_same<ADD_OP, RegularAdd>::value && std::is_integral<INPUT_TYPE>::value &&
+		              sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
+			constexpr idx_t BLOCK = 32768;
+			for (idx_t start = 0; start < count; start += BLOCK) {
+				const auto end = MinValue<idx_t>(count, start + BLOCK);
+				int32_t partial = 0;
+				for (idx_t i = start; i < end; i++) {
+					partial += input[i];
+				}
+				ADD_OP::template AddNumber<STATE, int32_t>(local, partial);
+			}
+		} else if constexpr (std::is_same<ADD_OP, AddToHugeint>::value && std::is_integral<INPUT_TYPE>::value) {
 			HugeintHalves halves;
 			for (idx_t i = 0; i < count; i++) {
 				halves.Add(static_cast<int64_t>(input[i]));

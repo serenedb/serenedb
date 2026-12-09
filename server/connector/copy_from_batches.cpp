@@ -31,6 +31,7 @@
 #include <cstring>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/multi_file/table_function_multi_file.hpp>
+#include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/execution/operator/csv_scanner/csv_buffer_manager.hpp>
 #include <duckdb/execution/operator/csv_scanner/csv_reader_options.hpp>
 #include <duckdb/formats/copy_from.hpp>
@@ -556,6 +557,7 @@ struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
   std::unique_ptr<duckdb::RowLookup> lookup;
   std::string lookup_bytes;
   std::vector<int64_t> lookup_starts;
+  duckdb::DataChunk lookup_walk;
   duckdb::PushedFilters filters;
   std::optional<formats::BinaryCopyDecoder> parser;
   BinaryRangeScan scan;
@@ -733,15 +735,49 @@ void LookupCopyFrom(duckdb::ClientContext& context,
   batch.AddView(l.lookup_bytes);
   auto& parser = Parser(context, g, l);
   parser.Start(batch, l.lookup_starts);
-  const auto rows = l.lookup_starts.empty() ? 0 : parser.Parse(output, 0);
-  if (parser.Failed()) {
-    formats::ThrowCopyRowError(g.target, parser.Error(),
-                               parser.Error().record + 1);
+  const auto parse = [&](duckdb::DataChunk& chunk) {
+    const auto kept = parser.Parse(chunk, 0);
+    if (parser.Failed()) {
+      formats::ThrowCopyRowError(g.target, parser.Error(),
+                                 parser.Error().record + 1);
+    }
+    return kept;
+  };
+  const auto keep = [&](duckdb::idx_t at, duckdb::idx_t kept) {
+    const auto& walked = l.filters.Rows();
+    const auto from = parser.WalkStart();
+    for (duckdb::idx_t i = 0; i < kept; ++i) {
+      input.pk_survivors[at + i] =
+        input.pk_survivors[from + walked.get_index(i)];
+    }
+  };
+  duckdb::idx_t rows = 0;
+  if (!l.lookup_starts.empty()) {
+    rows = parse(output);
+    if (!l.filters.Empty() && rows != 0) {
+      keep(0, rows);
+      while (!parser.Exhausted()) {
+        if (l.lookup_walk.ColumnCount() == 0) {
+          l.lookup_walk.Initialize(context, output.GetTypes());
+        } else {
+          l.lookup_walk.Reset();
+        }
+        const auto kept = parse(l.lookup_walk);
+        if (kept == 0) {
+          break;
+        }
+        output.SetChildCardinality(rows);
+        output.Flatten();
+        for (duckdb::idx_t c = 0; c < output.ColumnCount(); ++c) {
+          duckdb::VectorOperations::Copy(l.lookup_walk.data[c], output.data[c],
+                                         kept, 0, rows);
+        }
+        keep(rows, kept);
+        rows += kept;
+      }
+    }
   }
   parser.Stop();
-  if (!l.filters.Empty() && rows < l.lookup_starts.size()) {
-    l.filters.Remap(input.pk_survivors, rows);
-  }
   output.SetChildCardinality(rows);
 }
 

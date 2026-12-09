@@ -1,0 +1,82 @@
+statement ok
+CREATE TABLE ubn_t (k INT PRIMARY KEY, a INT, v TEXT);
+
+
+statement ok
+INSERT INTO ubn_t VALUES (1, 1, 'one');
+
+
+statement error
+INSERT INTO ubn_t BY NAME (k) SELECT 3 AS k, 'secret' AS v ON CONFLICT (k) DO UPDATE SET a = 5;
+----
+db error: ERROR: INSERT BY NAME cannot be combined with an explicit column list
+
+
+statement error
+INSERT INTO ubn_t BY NAME (k) SELECT 3 AS k, 'secret' AS v ON CONFLICT DO UPDATE SET a = 5;
+----
+db error: ERROR: INSERT BY NAME cannot be combined with an explicit column list
+
+
+statement error
+INSERT INTO ubn_t BY NAME (k) SELECT 1 AS k, 'secret' AS v ON CONFLICT (k) DO NOTHING;
+----
+db error: ERROR: INSERT BY NAME cannot be combined with an explicit column list
+
+
+statement error
+INSERT OR REPLACE INTO ubn_t BY NAME (k) SELECT 1 AS k, 'secret' AS v;
+----
+db error: ERROR: INSERT BY NAME cannot be combined with an explicit column list
+
+
+statement error
+INSERT INTO ubn_t BY NAME VALUES (3, 3, 'x') ON CONFLICT (k) DO UPDATE SET a = 5;
+----
+db error: ERROR: INSERT BY NAME can only be used when inserting from a SELECT statement
+
+
+statement ok
+CREATE ROLE ubn_w;
+
+
+statement ok
+GRANT INSERT (k), UPDATE (a), SELECT ON ubn_t TO ubn_w;
+
+
+statement ok
+SET ROLE ubn_w;
+
+
+statement error
+INSERT INTO ubn_t BY NAME SELECT 3 AS k, 'secret' AS v ON CONFLICT (k) DO UPDATE SET a = 5;
+----
+db error: ERROR: permission denied for table ubn_t
+
+
+statement ok
+INSERT INTO ubn_t BY NAME SELECT 1 AS k ON CONFLICT (k) DO UPDATE SET a = 5;
+
+
+statement ok
+INSERT INTO ubn_t BY NAME SELECT 4 AS k ON CONFLICT (k) DO UPDATE SET a = 5;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT k, a, v FROM ubn_t ORDER BY k;
+----
+k	a	v
+1	5	one
+4	NULL	NULL
+
+
+statement ok
+DROP TABLE ubn_t;
+
+
+statement ok
+DROP ROLE ubn_w;

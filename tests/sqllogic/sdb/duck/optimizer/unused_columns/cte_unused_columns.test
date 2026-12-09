@@ -1,0 +1,79 @@
+show-column-names false
+
+# description: Test that unused columns are removed from materialized CTEs
+
+statement ok
+CREATE TABLE o_order AS
+SELECT hash(range) col0,
+       hash(range) col1,
+       hash(range) col2,
+       hash(range) col3,
+       hash(range) col4,
+       hash(range) col5,
+       hash(range) col6,
+FROM range(10);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN
+WITH test AS MATERIALIZED (SELECT * FROM o_order)
+SELECT col0, col6 FROM test;
+----
+logical_opt	<!REGEX>:.*col[1-5].*
+
+query
+EXPLAIN
+WITH test AS MATERIALIZED (SELECT * FROM o_order)
+SELECT col0, col6, t2.* FROM test, (SELECT col1 FROM test) t2;
+----
+logical_opt	<!REGEX>:.*col[2-5].*
+
+statement ok
+CREATE TABLE cte_fanout(source_key INTEGER, unused_payload VARCHAR);
+
+statement ok
+INSERT INTO cte_fanout VALUES (1, 'wide'), (2, 'column');
+
+query
+EXPLAIN
+WITH c AS MATERIALIZED (SELECT * FROM cte_fanout)
+SELECT sum(source_key)
+FROM (
+    SELECT source_key FROM c
+    UNION ALL
+    SELECT source_key FROM c
+);
+----
+logical_opt	<!REGEX>:.*unused_payload.*
+
+query
+EXPLAIN
+WITH c AS MATERIALIZED (SELECT * FROM cte_fanout)
+SELECT sum(source_key)
+FROM (
+    SELECT source_key FROM c
+    UNION ALL
+    SELECT source_key FROM c
+    UNION ALL
+    SELECT source_key FROM c
+);
+----
+logical_opt	<!REGEX>:.*unused_payload.*
+
+query
+WITH c AS MATERIALIZED (SELECT * FROM cte_fanout)
+SELECT sum(source_key)
+FROM (
+    SELECT source_key FROM c
+    UNION ALL
+    SELECT source_key FROM c
+    UNION ALL
+    SELECT source_key FROM c
+);
+----
+9

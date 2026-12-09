@@ -136,7 +136,7 @@ def test_the_report_tells_where_each_file_went_and_how_it_runs_on_serened(conv, 
     (work / "check" / "results.json").write_text(json.dumps(results))
     conv.main(["report", "--work", str(work), "--root", str(root)])
     text = (work / "report.md").read_text()
-    for line in ("| sdb | 8 |", "| recovery | 4 |", "| dropped | 2 |",
+    for line in ("| sdb | 8 |", "| recovery | 5 |", "| dropped | 2 |",
                  "| `*` | pg duck | SQL semantics: PostgreSQL first, then DuckDB | 10 |",
                  "| sdb | 1 | 1 |", "| values | 1 | 1 |",
                  "- why: changes a server-wide setting: a server of its own; area `*`",
@@ -275,6 +275,40 @@ def test_an_update_runs_the_references_again_for_the_parts_that_need_them(conv, 
     placed = root / SQLLOGIC
     assert (placed / "any/pg/duckdb/x/whole_pg.test").read_text().endswith("query\nSELECT 6\n----\n6\n")
     assert "SELECT 7 -- fails on pg, answers 8 on duck\n----\n7\n" in (placed / "sdb/duck/x/split.test").read_text()
+
+
+def test_a_test_outside_test_sql_is_imported_under_its_directory(conv, tmp_path):
+    upstream = tmp_path / "duckdb"
+    for path, text in (("test/sql/types/a.test", "query I\nSELECT 1\n----\n1\n"),
+                       ("test/issues/b.test", "query I\nSELECT 2\n----\n2\n"),
+                       ("test/issues/notes.txt", "")):
+        (upstream / path).parent.mkdir(parents=True, exist_ok=True)
+        (upstream / path).write_text(text)
+    git(upstream, "init", "-q")
+    git(upstream, "add", "-A")
+    git(upstream, "commit", "-q", "-m", "first")
+    assert conv.all_rels(upstream) == ["issues/b.test", "types/a.test"]
+    assert conv.source_bytes(upstream, "issues/b.test") == b"query I\nSELECT 2\n----\n2\n"
+    assert conv.source_bytes(upstream, "types/a.test") == b"query I\nSELECT 1\n----\n1\n"
+
+    (upstream / "test" / "issues" / "c.test").write_text("query I\nSELECT 3\n----\n3\n")
+    git(upstream, "add", "-A")
+    git(upstream, "commit", "-q", "-m", "second")
+    assert conv.chosen_files(argparse.Namespace(files=None, range="HEAD~1.."), upstream, set()) == {"issues/c.test"}
+    named = argparse.Namespace(files=["test/sql/types/a.test", "test/issues/b.test", "types/a.test"], range=None)
+    assert conv.chosen_files(named, upstream, set()) == {"types/a.test", "issues/b.test"}
+
+    (upstream / "test" / "types").mkdir()
+    (upstream / "test" / "types" / "a.test").write_text("")
+    with pytest.raises(SystemExit, match="test/sql and test/ both hold types/a.test"):
+        conv.all_rels(upstream)
+
+
+@pytest.mark.parametrize("rel, rule", [("extension/load_extension.test", "drop"), ("sqlite/select1.test_slow", "drop"),
+                                       ("sqlite/tags/tags-1.test", "drop"), ("parquet/time_millis.test", "duck"),
+                                       ("geoparquet/roundtrip.test", "duck"), ("issues/general/x.test", "pg duck")])
+def test_duckdbs_tests_outside_test_sql_run_where_their_area_says(conv, rel, rule):
+    assert conv.area_rule(rel)[1] == rule
 
 
 def test_a_changed_split_file_keeps_each_record_in_its_part(conv, tmp_path):
@@ -673,6 +707,36 @@ def test_duckdbs_default_catalog_and_schema_are_ours(conv, tmp_path):
     assert sql_of(conv, out)[1:] == ["USE db1", "CREATE TABLE ${__DATABASE__}.public.t(i INTEGER)",
                                      "USE ${__DATABASE__}", "SELECT * FROM ${__DATABASE__}.t, db1.public.u"]
     assert "control substitution on" in conv.render(out.records)[0]
+
+
+@pytest.mark.parametrize("sql, parts", [
+    ("BEGIN; DELETE FROM t WHERE s = ';';\nSELECT 1", ["BEGIN;", "DELETE FROM t WHERE s = ';';", "SELECT 1"]),
+    ("SELECT 'a'';b', \"c;d\"; SELECT E'e\\';f'", ["SELECT 'a'';b', \"c;d\";", "SELECT E'e\\';f'"]),
+    ("SELECT $$a;b$$; SELECT $x$c;d$x$;", ["SELECT $$a;b$$;", "SELECT $x$c;d$x$;"]),
+    ("SELECT 1; -- a; b\n/* c; d */", ["SELECT 1;"]),
+    ("CREATE TABLE été(ü INT); SELECT ü FROM été", ["CREATE TABLE été(ü INT);", "SELECT ü FROM été"]),
+    ("CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; END; SELECT f()",
+     ["CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; END;",
+      "SELECT f()"]),
+])
+def test_a_records_sql_splits_into_its_statements(conv, sql, parts):
+    assert conv.split_statements(sql) == parts
+
+
+def test_a_record_of_several_statements_is_one_record_each(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\n"
+                                       "query I\nINSERT INTO t VALUES (1); SELECT count(*) FROM t;\n----\n1\n")
+    assert [(o.header, o.sql, o.results) for o in out.records if o.kind in conv.RUNNABLE] == [
+        ("statement ok", "CREATE TABLE t(i INTEGER)", None), ("statement ok", "INSERT INTO t VALUES (1);", None),
+        ("query", "SELECT count(*) FROM t;", ["1"])]
+
+
+def test_a_dollar_quoted_body_is_not_substituted(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "query I\nSELECT count(*) FROM read_csv('{DATA_DIR}/a.csv')\n----\n1\n\n"
+                                       "query I\nSELECT $${'a'=1}$$\n----\n{'a'=1}\n")
+    text = conv.render(out.records)[0]
+    assert "control substitution off\n\nquery\nSELECT $${'a'=1}$$\n" in text
+    assert conv.need_substitution("SELECT $${'a'=1}$$") is False and conv.need_substitution("SELECT ${i}") is True
 
 
 @pytest.mark.parametrize("rel, dropped", [

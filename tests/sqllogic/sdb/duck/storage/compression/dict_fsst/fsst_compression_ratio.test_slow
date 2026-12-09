@@ -22,6 +22,8 @@ checkpoint
 
 statement ok
 set variable min_ratio = 35.0;
+
+statement ok
 set variable max_ratio = 100;
 
 statement ok
@@ -41,6 +43,8 @@ checkpoint
 
 statement ok
 set variable min_ratio = 1.5;
+
+statement ok
 set variable max_ratio = 4;
 
 query

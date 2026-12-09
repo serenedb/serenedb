@@ -1,0 +1,60 @@
+show-column-names false
+
+# description: Test the CTE Inlining optimizer
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+create table a(i integer);
+
+statement ok
+insert into a values (42);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY
+
+# in alternative verify mode, CTEs may not be inlined
+# single reference to CTE, should be inlined
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain with cte1 as (Select i as j from a) select * from cte1;
+----
+logical_opt	<!REGEX>:.*CTE.*
+
+# multiple references to CTE, not inlined by default, but can be forced
+query
+explain with cte1 as NOT MATERIALIZED (Select i as j from a) select * from cte1;
+----
+logical_opt	<!REGEX>:.*CTE.*
+
+# Test chained CTEs
+query
+explain
+with
+  cte1 as (select i as j from a),
+  cte2 as (select * from cte1)
+select * from cte2;
+----
+logical_opt	<!REGEX>:.*cte1.*
+
+# Test complex case with both materialized and not materialized CTEs
+query
+explain
+with
+  cte1 as MATERIALIZED (select i as j from a),
+  cte2 as NOT MATERIALIZED (select * from cte1)
+select * from cte2;
+----
+logical_opt	<REGEX>:.*CTE.*
+
+# Test non-referenced CTE
+query
+explain
+with
+  cte1 as (select i as j from a)
+select * from a;
+----
+logical_opt	<!REGEX>:.*CTE.*

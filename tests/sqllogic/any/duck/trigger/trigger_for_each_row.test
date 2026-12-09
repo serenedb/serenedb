@@ -733,6 +733,8 @@ CREATE TABLE del_ref (id INTEGER);
 
 statement ok
 INSERT INTO del_src VALUES (10), (20), (30);
+
+statement ok
 INSERT INTO del_ref VALUES (10), (20), (30), (40);
 
 statement ok

@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: Issue 4612: Can't select by blob field
+
+statement ok
+CREATE TABLE blobs (b BYTEA);
+
+statement ok
+INSERT INTO blobs VALUES('\xaa\xff\xaa'), ('\xAA\xFF\xAA\xAA\xFF\xAA'), ('\xAA\xFF\xAA\xAA\xFF\xAA\xAA\xFF\xAA');
+
+query rowsort
+SELECT * FROM blobs;
+----
+\\xaaffaa
+\\xaaffaaaaffaa
+\\xaaffaaaaffaaaaffaa
+
+query
+SELECT * FROM blobs where b = '\xaa\xff\xaA';
+----
+\\xaaffaa
+
+query
+SELECT * FROM blobs where b = '\xAA\xFF\xAA';
+----
+\\xaaffaa

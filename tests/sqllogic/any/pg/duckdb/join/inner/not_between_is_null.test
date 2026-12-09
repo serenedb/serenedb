@@ -2,6 +2,8 @@
 
 statement ok
 CREATE TABLE t1(c0 INT);
+
+statement ok
 CREATE TABLE t2(c0 INT);
 
 statement ok

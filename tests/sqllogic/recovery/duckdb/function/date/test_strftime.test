@@ -57,6 +57,8 @@ SELECT strftime(DATE '1992-02-01', '%Y %Y %Y %Y');
 # test on a table
 statement ok
 CREATE TABLE dates(d DATE);
+
+statement ok
 INSERT INTO dates VALUES ('1992-01-01'), ('1993-03-20'), (NULL);
 
 query

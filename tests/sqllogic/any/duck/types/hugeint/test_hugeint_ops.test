@@ -53,6 +53,8 @@ SELECT COUNT(*) FROM hugeints WHERE h >= 42::HUGEINT
 # joins
 statement ok
 CREATE TABLE hugeints2(h HUGEINT);
+
+statement ok
 INSERT INTO hugeints2 VALUES (42::HUGEINT);
 
 query

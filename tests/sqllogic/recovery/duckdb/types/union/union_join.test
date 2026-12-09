@@ -59,10 +59,20 @@ SELECT t1.id FROM tbl1 as t1 JOIN tbl1 as t2 ON t1.a = t2.a ORDER BY ALL;
 
 statement ok
 DROP TABLE tbl1;
+
+statement ok
 DROP TABLE tbl2;
+
+statement ok
 CREATE TABLE tbl1(id INT, a UNION(num INT, str VARCHAR));
+
+statement ok
 CREATE TABLE tbl2(id INT, b UNION(num INT, str VARCHAR));
+
+statement ok
 INSERT INTO tbl1 VALUES (1, 1), (3, 'foo'), (2, 2), (4, 'bar'), (5, 1), (4, NULL);
+
+statement ok
 INSERT INTO tbl2 VALUES (1, 'foo'), (2, 'bar'), (3, 1), (4, 2), (5, 'qux');
 
 # more joins

@@ -21,9 +21,17 @@ statement ok
 CREATE TABLE tbl (
 	input STRUCT(a INTEGER, b INTEGER)[]
 );
+
+statement ok
 INSERT INTO tbl VALUES(NULL);
+
+statement ok
 INSERT INTO tbl VALUES([(5,3), (6,4), (7,3)]);
+
+statement ok
 INSERT INTO tbl VALUES([(5,3), (6,4), (7,3)]);
+
+statement ok
 INSERT INTO tbl VALUES([]);
 
 query rowsort

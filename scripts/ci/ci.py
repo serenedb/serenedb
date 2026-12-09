@@ -470,7 +470,7 @@ def cmd_select_suites(args):
             out += ["--suite", "duckdb"]
             for s in suites:
                 out += ["--duckdb-suite", s]
-        if "core" in suites:
+        if "cpp" in suites:
             out += ["--suite", "sqlsmith"]
     modes = [(suite, getattr(args, suite)) for suite in ("postgres", "duck")]
     for suite, mode in modes:
@@ -794,7 +794,7 @@ def main(argv):
     p.add_argument("--croaring", action="store_true")
     p.add_argument("--duckdb-suites", default="", help="comma-separated DuckDB suites")
     p.add_argument("--no-duckdb", action="store_true",
-                   help="leave out DuckDB's suites the diff opens (sqlsmith still follows core)")
+                   help="leave out DuckDB's suites the diff opens (sqlsmith still follows cpp)")
     p.add_argument("--postgres", choices=("all", "changed"),
                    help="also validate the pg/ and any/pg/ tests against PostgreSQL: all of them, or "
                         "those the diff against origin/main changes")

@@ -11,6 +11,8 @@ CREATE TABLE test (id VARCHAR, a HUGEINT);
 
 statement ok
 INSERT INTO test SELECT i::VARCHAR, i::HUGEINT FROM range(0, 16) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0, 16) tbl(i);
 
 statement ok
@@ -35,6 +37,8 @@ CREATE TABLE test (id VARCHAR, a HUGEINT);
 
 statement ok
 INSERT INTO test SELECT i::VARCHAR, i::HUGEINT + 3000000000 FROM range(0, 16) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0, 16) tbl(i);
 
 statement ok
@@ -59,6 +63,8 @@ CREATE TABLE test (id VARCHAR, a HUGEINT);
 
 statement ok
 INSERT INTO test SELECT i::VARCHAR, i::HUGEINT + 200000000000 FROM range(0, 16) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0, 16) tbl(i);
 
 statement ok
@@ -83,6 +89,8 @@ CREATE TABLE test (id VARCHAR, a HUGEINT);
 
 statement ok
 INSERT INTO test SELECT i::VARCHAR, i::HUGEINT + 10000000000000000000 FROM range(0, 16) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0, 16) tbl(i);
 
 statement ok
@@ -107,6 +115,8 @@ CREATE TABLE test (id VARCHAR, a HUGEINT);
 
 statement ok
 INSERT INTO test SELECT i::VARCHAR, i::HUGEINT + 500000000000000000000 FROM range(0, 16) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0, 16) tbl(i);
 
 statement ok
@@ -131,6 +141,8 @@ CREATE TABLE test (id VARCHAR, a HUGEINT);
 
 statement ok
 INSERT INTO test SELECT i::VARCHAR, i::HUGEINT + 50000000000000000000000000000 FROM range(0, 16) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0, 16) tbl(i);
 
 statement ok
@@ -155,6 +167,8 @@ CREATE TABLE test (id VARCHAR, a HUGEINT);
 
 statement ok
 INSERT INTO test SELECT i::VARCHAR, i::HUGEINT + 300000000000000000000000000000000 FROM range(0, 16) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0, 16) tbl(i);
 
 statement ok
@@ -179,6 +193,8 @@ CREATE TABLE test (id VARCHAR, a HUGEINT);
 
 statement ok
 INSERT INTO test SELECT i::VARCHAR, i::HUGEINT + 20000000000000000000000000000000000000 FROM range(0, 16) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0, 16) tbl(i);
 
 statement ok

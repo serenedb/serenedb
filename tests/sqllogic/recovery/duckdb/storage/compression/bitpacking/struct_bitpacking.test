@@ -12,8 +12,14 @@ CREATE TABLE test (s ROW(a INTEGER));
 
 statement ok
 INSERT INTO test SELECT {'a': i} FROM range(0, 10000) tbl(i);
+
+statement ok
 INSERT INTO test SELECT {'a': i} FROM range(22767, 32767) tbl(i);
+
+statement ok
 INSERT INTO test SELECT {'a': 1337} FROM range(2147473647, 2147483647) tbl(i);
+
+statement ok
 INSERT INTO test SELECT {'a': i} FROM range(2147473647, 2147483647) tbl(i);
 
 query

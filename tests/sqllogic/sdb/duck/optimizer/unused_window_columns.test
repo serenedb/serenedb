@@ -1,0 +1,185 @@
+show-column-names false
+
+# description: Prune unused window outputs and preserve live bindings and input dependencies
+
+statement ok
+SET explain_output = 'optimized_only';
+
+# Correlated UNNEST no longer needs the row number introduced for its domain.
+query
+WITH a AS MATERIALIZED (SELECT [1, 2] AS xs)
+SELECT sum(x) FROM a, LATERAL (SELECT unnest(a.xs) AS x) u;
+----
+3
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN WITH a AS MATERIALIZED (SELECT [1, 2] AS xs)
+SELECT sum(x) FROM a, LATERAL (SELECT unnest(a.xs) AS x) u;
+----
+logical_opt	<!REGEX>:(?i).*\bwindow\b.*
+
+query
+EXPLAIN WITH a AS MATERIALIZED (SELECT [1, 2] AS xs)
+SELECT sum(x) FROM a, unnest(a.xs) u(x);
+----
+logical_opt	<!REGEX>:(?i).*\bwindow\b.*
+
+query
+WITH a AS MATERIALIZED (
+    SELECT * FROM (VALUES ([1, 1]::INTEGER[]), ([1, 1]::INTEGER[]),
+        ([]::INTEGER[]), (NULL::INTEGER[]), ([NULL, 2]::INTEGER[])) t(xs)
+)
+SELECT x FROM a, LATERAL (SELECT unnest(a.xs) AS x) u ORDER BY x NULLS LAST;
+----
+1
+1
+1
+1
+2
+NULL
+
+# Removing every window must preserve cardinality, including empty input.
+query
+WITH a AS MATERIALIZED (SELECT i FROM range(3) t(i))
+SELECT count(*) FROM (SELECT row_number() OVER () AS rn, sum(i) OVER () AS s FROM a) t;
+----
+3
+
+query
+EXPLAIN WITH a AS MATERIALIZED (SELECT i FROM range(3) t(i))
+SELECT count(*) FROM (SELECT row_number() OVER () AS rn, sum(i) OVER () AS s FROM a) t;
+----
+logical_opt	<!REGEX>:(?i).*\bwindow\b.*
+
+query
+SELECT count(*) FROM (SELECT row_number() OVER () FROM range(0)) t;
+----
+0
+
+# Drop both leading and middle outputs, retaining reordered scalar and nested outputs.
+statement ok
+CREATE TABLE window_input AS SELECT i, i % 2 AS k FROM range(4) t(i);
+
+query rowsort
+SELECT s, i, n FROM (
+    SELECT i, row_number() OVER () AS unused_rn, sum(i) OVER () AS s,
+           rank() OVER (ORDER BY i) AS unused_rank,
+           lead(i) OVER (ORDER BY i) AS n
+    FROM window_input
+) t;
+----
+6	0	1
+6	1	2
+6	2	3
+6	3	NULL
+
+query
+EXPLAIN SELECT s, i, n FROM (
+    SELECT i, row_number() OVER () AS unused_rn, sum(i) OVER () AS s,
+           rank() OVER (ORDER BY i) AS unused_rank,
+           lead(i) OVER (ORDER BY i) AS n
+    FROM window_input
+) t;
+----
+logical_opt	<!REGEX>:.*(row_number|rank).*
+
+query rowsort
+SELECT v.a, v.b[1], i FROM (
+    SELECT i, row_number() OVER () AS unused_rn,
+           first_value({'a': i, 'b': [i, i + 10]}) OVER (ORDER BY i) AS v
+    FROM window_input
+) t;
+----
+0	0	0
+0	0	1
+0	0	2
+0	0	3
+
+# Partitioning, ordering and framing do not make an unused output live.
+query
+EXPLAIN SELECT i FROM (
+    SELECT i, sum(i) OVER (PARTITION BY k ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS s,
+           row_number(ORDER BY i DESC) OVER () AS rn
+    FROM window_input
+) t;
+----
+logical_opt	<!REGEX>:(?i).*\bwindow\b.*
+
+# Unused volatile windows must still evaluate their side effects.
+statement ok
+CREATE SEQUENCE unused_window_sequence;
+
+# Volatile ordering is rejected before the unused window could be pruned.
+statement ok
+CREATE SEQUENCE window_order_sequence;
+
+# Volatile partitioning is rejected as well.
+statement ok
+CREATE SEQUENCE window_partition_sequence;
+
+# Volatility in filter must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_filter_sequence;
+
+# Volatility in frame must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_frame_sequence;
+
+# Volatility in arg_order must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_arg_order_sequence;
+
+# Volatility in lambda must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_lambda_sequence;
+
+# Volatility in nested_lambda must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_nested_lambda_sequence;
+
+# A volatile output without readers still participates in index compaction.
+statement ok
+CREATE SEQUENCE mixed_window_sequence;
+
+# Separate volatile lambda occurrences must not be merged.
+statement ok
+CREATE SEQUENCE separate_lambda_sequence;
+
+statement ok
+SELECT sum(list_sum(list_transform([i], lambda x: nextval('separate_lambda_sequence')))) OVER (),
+       sum(list_sum(list_transform([i], lambda x: nextval('separate_lambda_sequence')))) OVER ()
+FROM range(3) t(i);
+
+# Volatility is local to the window expression, not propagated through column bindings.
+statement ok
+CREATE SEQUENCE indirect_window_sequence;
+
+query
+SELECT count(*) FROM (
+    SELECT row_number() OVER (ORDER BY k) AS rn
+    FROM (SELECT nextval('indirect_window_sequence') AS k FROM range(3)) t
+) q;
+----
+3
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'indirect_window_sequence';
+----
+3
+
+# A live window must keep the same input expression and its evaluation.
+query
+SELECT sum(rn) FROM (
+    SELECT row_number() OVER (ORDER BY k) AS rn
+    FROM (SELECT nextval('indirect_window_sequence') AS k FROM range(3)) t
+) q;
+----
+6
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'indirect_window_sequence';
+----
+6

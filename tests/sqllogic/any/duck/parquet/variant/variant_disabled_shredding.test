@@ -1,0 +1,58 @@
+show-column-names false
+
+control substitution on
+
+# description: Disabling Parquet VARIANT shredding preserves values without typed_value columns
+
+# SHREDDING requires a mapping from column names to types.
+foreach option NULL 'NULL' 'ANY' 'VARIANT' 42 true ['NULL']
+
+statement error SHREDDING value should be a STRUCT of column names to types
+COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/variant_invalid_shredding_option.parquet' (SHREDDING ${option});
+
+endloop
+
+# An untyped NULL is not a stringified type.
+foreach option NULL 42 true ['NULL']
+
+statement error SHREDDING value should be of type VARCHAR
+COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/variant_invalid_shredding_option.parquet' (SHREDDING {v: ${option}});
+
+endloop
+
+statement ok
+CREATE MACRO mixed_data() AS TABLE (
+	FROM (VALUES
+		({'a': 21::INTEGER, 'b': NULL}::VARIANT),
+		({'a': 42::INTEGER, 'd': 'test'}::VARIANT),
+		([]::VARIANT),
+		(NULL::VARIANT),
+		([{'b': True, 'c': 'test'}::VARIANT, 'test', 21, {'a': True}, [1::VARIANT, 2, True, 'false']]::VARIANT),
+		('this is a long string'::VARIANT),
+		('this is big enough to not be classified as a "short string" by parquet VARIANT'::VARIANT)
+	) t(v)
+)
+
+statement ok
+CREATE MACRO all_types_data() AS TABLE (
+	SELECT unnest([*COLUMNS(*)]) AS v FROM (
+		SELECT COLUMNS([
+			x FOR x IN (*) IF x NOT IN [
+				'utinyint', 'usmallint', 'uint', 'ubigint', 'hugeint', 'uhugeint',
+				'bignum', 'time_ns', 'timestamp_s', 'timestamp_ms', 'timestamp_tz',
+				'time_tz', 'interval', 'bit', 'dec_4_1', 'timestamp_tz_ns',
+				'blob', -- Parquet VARIANT reads blobs as base64.
+				'geometry' -- Not supported yet.
+			]
+		])::VARIANT FROM test_all_types()
+	)
+)
+
+statement ok
+CREATE MACRO partial_data() AS TABLE (
+	SELECT {
+		'field1': CASE WHEN i%2=0 THEN CONCAT('hello', i)::VARIANT ELSE i::VARIANT END,
+		'field2': i::INT
+	}::VARIANT AS v
+	FROM range(5) t(i)
+)

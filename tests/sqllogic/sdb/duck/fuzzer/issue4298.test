@@ -1,0 +1,13 @@
+show-column-names false
+
+statement error Cannot use NULL as argument for use_large_enum
+select * FROM test_all_types(use_large_bignum := -32768, use_large_enum := NULL);
+
+statement error Cannot use NULL as argument for use_large_bignum
+select * FROM test_all_types(use_large_bignum := NULL);
+
+statement error Cannot use NULL as argument for all_flat
+SELECT COUNT(n) FROM test_vector_types(NULL::INT, all_flat=NULL) t(n);
+
+statement error Cannot use NULL as argument for redact
+select * from sdb_secrets(redact=NULL);

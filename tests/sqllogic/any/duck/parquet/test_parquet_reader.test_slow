@@ -1,0 +1,1311 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Parquet Reader with files on $TEST_DATA_LOC/parquet-testing
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/manyrowgroups.parquet') limit 50;
+----
+42	
+42	
+43	
+44	
+45	
+46	
+47	
+48	
+49	
+50	
+51	
+52	
+53	
+54	
+55	
+56	
+57	
+58	
+59	
+60	
+61	
+62	
+63	
+64	
+65	
+66	
+67	
+68	
+69	
+70	
+71	
+72	
+73	
+74	
+75	
+76	
+77	
+78	
+79	
+80	
+81	
+82	
+83	
+84	
+85	
+86	
+87	
+88	
+89	
+90	
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/map.parquet') limit 50;
+----
+{"(Content-Encoding,gzip)","(Connection,keep-alive)","(Content-Type,application/javascript;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:43 GMT\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Content-Type-Options,nosniff)","(Last-Modified,\\"Tue, 26 Jan 2021 15:49:12 GMT\\")","(Content-Length,151)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Cascade,pass)","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:07 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"MISS from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,20)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Cascade,pass)","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:10 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"MISS from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,20)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Cascade,pass)","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:31 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"MISS from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,20)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Cascade,pass)","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:34 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"MISS from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,20)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Cascade,pass)","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:34 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"MISS from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,20)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Cascade,pass)","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:35 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"MISS from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,20)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Cascade,pass)","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:36 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"MISS from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,20)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:19:57 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,921)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:19:59 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,919)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:19:59 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,922)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:01 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,908)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:02 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,908)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:05 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,907)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:05 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,910)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:06 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,908)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:07 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,907)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:08 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,907)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:08 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,910)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:09 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,909)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:10 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,913)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:11 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,873)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:12 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,868)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:14 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,867)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:14 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,871)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:15 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,870)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:15 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,871)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:16 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,869)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:16 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,874)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:20 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,874)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:20 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,877)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:21 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,876)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:22 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,873)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:23 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,874)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:25 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,876)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:26 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,874)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:26 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,875)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:26 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,879)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:28 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,872)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:29 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,876)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:29 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,878)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:30 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,877)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:36 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,920)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:43 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,917)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:44 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,876)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:49 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,891)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:49 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,892)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:49 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,892)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:50 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,892)"}
+{"(Content-Encoding,gzip)","(X-Frame-Options,SAMEORIGIN)","(Connection,keep-alive)","(Via,\\"1.1 ip-10-1-1-216.ec2.internal (squid/4.10-20200322-r358ad2fdf)\\")","(X-Xss-Protection,\\"1; mode=block\\")","(Content-Type,text/html;charset=utf-8)","(Date,\\"Sat, 30 Jan 2021 16:20:53 GMT\\")","(X-Cache,\\"MISS from ip-10-1-1-216.ec2.internal\\")","(Vary,Accept-Encoding)","(Server,nginx/1.10.3)","(X-Cache-Lookup,\\"HIT from ip-10-1-1-216.ec2.internal:3128\\")","(X-Content-Type-Options,nosniff)","(Content-Length,891)"}
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/int32_decimal.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nonnullable.impala.parquet') limit 50;
+----
+8	{-1}	{{-1,-2},{}}	{"(k1,-1)"}	{{},{"(k1,1)"},{},{}}	(-1,{-1},"(""{{""""(-1,nonnullable)""""}}"")",{})
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug687_nulls.parquet') limit 50;
+----
+0	90	62	0	56	61	71	46	52	4
+0	90	7	66	62	78	62	5	11	9
+10	38	42	47	90	38	37	55	66	41
+10	72	87	6	66	55	38	62	55	56
+13	73	74	19	61	6	79	54	84	37
+16	98	73	66	20	57	49	53	36	3
+18	4	49	24	4	70	87	4	88	5
+20	49	15	13	3	70	33	74	74	1
+21	8	0	30	38	14	13	41	80	43
+23	99	9	79	58	40	60	37	47	53
+24	97	45	81	78	72	92	46	7	19
+27	24	70	65	91	44	83	70	69	5
+28	91	68	26	14	87	19	96	8	26
+29	64	60	5	32	10	71	41	19	72
+29	89	9	9	57	66	24	1	61	97
+3	51	50	87	86	16	64	45	93	18
+35	26	5	81	55	99	86	74	18	73
+35	34	50	81	56	13	1	94	69	44
+37	74	52	45	18	83	25	54	68	57
+39	43	91	50	64	78	60	70	13	26
+4	94	21	52	43	32	43	51	56	60
+4	96	70	34	83	91	49	23	30	72
+43	69	45	2	12	86	4	48	74	24
+49	92	59	47	49	48	59	18	70	73
+54	26	63	8	19	57	99	80	62	8
+55	58	29	39	58	3	16	80	2	70
+58	66	65	86	19	46	75	100	40	17
+62	25	17	69	20	75	66	33	95	91
+62	59	33	37	14	53	95	0	47	46
+63	96	53	42	1	45	98	11	19	3
+65	60	92	49	60	73	68	40	18	38
+70	87	100	82	29	95	44	59	69	48
+71	7	59	99	39	53	11	91	89	63
+74	60	84	27	16	39	29	30	35	13
+76	33	8	18	46	57	23	49	14	97
+80	47	84	25	100	92	95	43	20	45
+81	74	22	9	87	24	36	96	89	0
+83	60	94	14	38	31	48	67	27	93
+84	100	47	26	22	21	29	25	0	10
+86	15	56	13	65	97	80	80	71	95
+86	48	97	33	36	41	62	58	2	40
+88	42	6	30	39	51	26	35	71	3
+9	31	80	77	94	28	53	93	75	89
+9	67	20	44	89	3	47	16	39	15
+91	89	21	50	50	14	29	70	35	49
+93	53	57	66	40	69	47	91	59	46
+95	42	39	49	16	34	82	7	40	82
+97	71	84	88	99	50	26	45	82	34
+98	58	62	85	2	18	0	75	50	23
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1554.parquet') limit 50;
+----
+1584883:+5a8QvGHJXEKan6gTR3QC4P0O2kNi5s+AjDCJ5jIc1iM8Hwy3xCugdDCZkJZl/2DOlC1eZ7oN5nPDAKeMqaEZw==	f	NULL	200
+1584883:/9oNXa41L7LpkzrCFIx4msuCJm2s80n0wemNj9wtKDB6fMaeaq9irScjrQGRvSTrg5oB1Kku3vPZVnOaXzQECw==	t	NULL	200
+1584883:1PXA4U5vJpf8b9kR7CODrO1/WIGmZuFBvgHQ6UxOLLwnkFholO2Fn4lo2S9xnzBd/gbkKtC8FZA7VL4WFcP36w==	f	NULL	200
+1584883:1XO5nBvhK90bbcTrm0lp0EegFWY2cFOHErgnb5+Dj/JEE/BSmwptDDYMnZ18oGOFfAi78yBAaO7UvyRLSZAi9g==	t	NULL	200
+1584883:2RWYSn8ut9IWkiYUnGKBKYCOr3fO6SxVvG8zJoo+RyK3OLtOT00fGxiIdveFWCAigMwtCSdUdtXVs8LJYk3TLw==	t	NULL	200
+1584883:2kTbjxtsfe1D1nvFjGkoWJidTL/TgoIK+nH7RU6IkNQuSTB6otiTqWCqEuqVZz//j9JkIR2J0ok8vdqdg96rEQ==	f	NULL	200
+1584883:4Uuv0F+1c880igajW5a8afHH8yM1ykC22jjeVkReOVjnxrfc32nPyBsNYYMGx5GqtuS0em8sL9gKBKyBzccyhQ==	t	NULL	200
+1584883:5a+QZSuM5S9qyPAjF9XpdYNRLNyX2P0yhAMBrbZYThG2szIh6Be/GuVv746g1hT8f0hQiy49VCKlKqae9146Tg==	f	NULL	200
+1584883:6P5saT4xV+F+6Jl78lnHF27Gi0GWtMSHIztdqmJ3/8GbWYW4PDIU/LFjljGGpXIglWKaHrZQQZEOQdPfqxYTfQ==	f	NULL	200
+1584883:7ANjserj/Xp/vz4XFpL1wOC68SXgZ4LvfE5ggEiTrl1yjOtH4TWIezdNsg4TNakKE5TsYM06P4Qd9HQenS9ksA==	t	NULL	200
+1584883:7FpD1PaTyBxSYLgF5iSpCJ9k1M3gA5/X1O4m5Vy9M03TjNnVKagejLzOWm/Rg6mkm1gZKnmOxpKCb00e9pk21Q==	f	NULL	200
+1584883:8HxcllmeCZykPQL4onp9sngu5NyhldllG+uooFHx+ffrvD2JzuvZPXtgfJHTnVqixXqHy+qvvrKI5KRnITZybA==	f	NULL	200
+1584883:AmkI0OfE1E3ThllBN4Mzt6zo5knnh6qA6nd2YklzUrWqxOZgrX1RUO2Pbo9R9xmvHcz9CS9W0LbbRK7blIvnVA==	f	NULL	301
+1584883:CHC8pEvGofqoTO7ervysD6aQUxlKrtDKyvwl0ORgay6u7zbMEU4+ACWoQtCvqiVHyObJDM40f+PN04uweypN5w==	f	NULL	200
+1584883:F8cHJKmDG/cjx9lmaZxgIESDtisUUIVcNE3CCQaZjKxLAtahwAl00EeVIExemLCYtxMhU0hzpHPelp4pIUYa9w==	f	NULL	200
+1584883:FDyqOk9N9HQ5UWmp4UY/tO7s8p6eFXz9Acbm5OJrUa8BLU7Zu9j4wUlTAAh4NjQjpBA46+/XTdX6Ojt4RNCeHw==	f	NULL	200
+1584883:FSq0NM7FsCnVNlUTLv2EN5tiGAkWwvCx2VvggkpbyQJ0ErvXb3Kc+8OvaBsjptykB6RHgcQe89ePyEZRTqBJ/A==	f	NULL	200
+1584883:H2k0FSNL3EhhNiHsLMlQuiszT07pFjCeDg4Gjz6JlNNAPKOR/ylH43dRAK4OF890b1oDO4ODDW+idKpalci7ng==	t	NULL	200
+1584883:Hi9EQ0dC7sFD8uphsqx96y/QCPmVyHpE+0EhMfgIBpsWzinDKam6zdEw7rnV8IgI0DYAZZaKVoBrqoHywLVZig==	f	NULL	200
+1584883:K21CFjX22B2isdsK9aNrZYPVUYhI3wDEw4IpS4EYCCVk77CkxwZARxfuW5DEKz+RXyaItEa1akibR8bDDbrSeA==	f	NULL	301
+1584883:LAtKt9Q5MKeUG/zt00DD152KmBmZs5h5K1ymW8mCua+pJr9W2oW6JbPUL0e98O3i1nQQuYJy0HTNwWMFsbKYZA==	t	NULL	200
+1584883:LQNAJaeBQsgBNQj3iJrsCTp+B+2i/M4UdUw4yvaoi1re8kitqW32tzgs7z1+Zb/v9wRGYohDyXG8F34kX63G2w==	f	NULL	301
+1584883:LhIrARYOS0qN+fQ8dR75Wdby4mBhcg4dkwRJsChfQi3SXzczS/26T9owAGBRygTIiOHwTWJYy2sOK/JV3OVKzg==	f	NULL	200
+1584883:NWflFlh0KoHKTGAQ6G1GM3cs6HiRkJuWX+GAmgI0TSo6zxjXB9YuidjQfJNP8dNi5fuHf6gkY83x5RqJkWuqLw==	t	NULL	200
+1584883:RQGT0bRljTJkv8QFXVl9ysNKsgXYXaDrnbik9UaWpFp1w1mw18BkkhGuoHseoKC4VDQ4cOizNs/rnQoxtvWk8w==	t	NULL	200
+1584883:SO4F1QyovhE55GDmeT1yZ0liYdJBMwoEDGgq5G8oYAIhDoiIKLEvHLC+abQKm2pWnQS5HELmmrJXYUXcY9zmKg==	f	NULL	301
+1584883:SSuWRbZnFmIqCUBQYxk9+48fdIwywjfQUyfcKP+pbJhaqWS+UZh0Sua8VNJKlQpIlRzyWr57xyrqTh2ZgIQnxQ==	f	NULL	200
+1584883:VduFa/R/CL7CbbEUmdFKysh80R38hXdrfuDlFhsa5mU3G3vfUDiQdTR0H0LzJzWojUDGgUr+hKp55VRRXMxaaQ==	f	NULL	200
+1584883:VyPybZtYXa0YLSyUTxSvAdjCaMPCooat5jun5iO3s3pVahmr4iYMbo9WziXZp0ZWlbfWFeWyIx53JWKQ9K+z4w==	f	NULL	200
+1584883:Zw+6ZMtKV1TP2aHxwM6Wb+py63OTgS1z0hg23NZ6v6KOigrBuIQG5yDWZqq2xf3L/KlMTtYmm6B4NAOOCxYa+A==	f	NULL	200
+1584883:ZwQMNv9XpwPCZHPbFj6jcvs0bG14STM8IEA/HUR6GJeXdCEME4pGpOvU16uic8R7jg2No2PbiWR1WFI6dg91kA==	f	NULL	200
+1584883:ao/jijv+bA0HH/E213d9EWo9E61CEbz1nCXF0VobQ9cfDvWvVCiXVCBkj3luac2eXQ2oU71xicBidakQHwUpbQ==	t	NULL	200
+1584883:e3I5/mprON71/PKMu4VGLZvKSQqjHdpUsMd3mhtvyfq7FxsNtmq917uWZTsGhYa/aH/fKgNQwcO2Lz28enf2Cg==	f	NULL	200
+1584883:fQToEo+zxHPica3wgclvEvuOz8wz85sVGS0s28jwwsMiCKvweOihRgiLF/kOJVSRNrVh+Uy8S7rxf1BTk7Sa7A==	f	NULL	200
+1584883:jS4a83jeLln8kcT2C887EQNSHz4c0RFk7nYvHPWQnqheMPGsP4DOcZ15eV+7Ofc3vMm5PEI5OgSBo74TiYz+Cw==	f	NULL	200
+1584883:ksaReqttvBfQSW0TzmHiIMzT6sr3tSQRRgqOVU1stNPioK85uhqQm1qlpZWy8l3qY/27zmSlBKpgq1pSV5eqHA==	t	NULL	200
+1584883:lHNGzm9b7GvugJOfk7tpXVgbrbl2m8KvkO4/+4t7XnHOlePIvjBnFtDaid/j0SLQFscbl+1uE8vuuilMloGCzg==	t	NULL	200
+1584883:n/Bpv+w2E1VG36/a6fwm2zsLEAIHwsRmfW33wuSfwbrvOXCzMInLeNKpR+mioFw3W1smXcZFimjLRRsbQhEAUw==	t	NULL	200
+1584883:pD3KJW8KScd31AUq62Bx3dYytwgcFnGuVU4UFdZ4iwuRJ5gIIUtLVugQF7N6/n5IjyOT2lhmcrSSGxWGksk2iQ==	t	NULL	200
+1584883:rhINhrcakKvZaKnNhzMyXZf6ZFRmUtgKxO8JtWXrORiIvOuVoBL7hl1sxCVBHOTFUFKGFeJkCCLaWUv6NJFJUw==	t	NULL	200
+1584883:sV6uqASHK17GJVEXh2mxbbRIk08qivvqS561cy09Zn+SCUMHZL7J/BLRsx0/kYi1Uzkh52SsocpbQzuYeRT+lQ==	f	NULL	200
+1584883:sloC8+ntcmq+uA1T6fj6B3LnYBX+My+eP2z4HWe3UZWIVvmJU/65OHbxq9j8GJ9Cl19IW8640UhYJi+9K2myXw==	f	NULL	200
+1584883:splAiNNTxaloux0vAGrdLqYGYz439TGLsZQ4ajURDqegXD5NXHaTOS3KLZ1OTE3FANIRv3TK7sZezRKy6flZlg==	f	NULL	301
+1584883:tdIsoH3sq0orLbgMRYJdKYnAbys/EUQ54IdTbMtGecyiKP6favlnEN+tSHxwLIR+8KGND9ZJCUxob2T77fpg2Q==	f	NULL	200
+1584883:uYPae/Chl/gXIofH5stxoHHV/EU68uI28n6Ku+fq84928t5u1TSGN0lP+D97ToSzDun7lMfJivDpNa9ifwuJtg==	f	NULL	200
+1584883:uqcjRG00swnHtDfcbr1LaXrYZpTXww01FuKwVeYeg9lqe8wSVlH+uueRMlQbGi89xsE63A4qcqvvmT6kDQ+FWw==	f	NULL	200
+1584883:x+AyNGI2O7NqHQTHF9Oqe7nagU8YpCyP8XfSAMr7uRB/yVjriA/ygEX8h6hSRWobFbUmia7dPL4hXs+5PU0i0g==	f	NULL	200
+1584883:xJhnEy1F60+nrv2FMceSUXSVQj1yawmhOC9FlqTWBdXsVEQkJbNx3MpEzFObHQi2FwuADhpYH7avo3Xr4k1U8Q==	f	NULL	200
+1584883:xfPdqO/p0wq7M6VDb0dPNl5nVOHQzx+16a86zTwQ5a6H7gRG7zRCrbuZIkoeHCS3pzrPOXuszN+awLf9L8Pc7g==	f	NULL	200
+1584883:xigiEuwAT9hgD7sf+m7izWk4Fg+CSQzL4dA/a4Awmvibg67z2/TdFmEpv9ThDwmmATZLJljmMI/AYYlpUrCSZA==	f	NULL	200
+
+hash-threshold 249
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/apkwan.parquet') limit 50;
+----
+250 values hashing to aba802792b9a89ea58226eee6fdfe5a4
+
+hash-threshold 0
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nested_lists.snappy.parquet') limit 50;
+----
+{{{a,b},{c,d},{e}},{NULL,{f}}}	1
+{{{a,b},{c,d}},{NULL,{e}}}	1
+{{{a,b},{c}},{NULL,{d}}}	1
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nulls.snappy.parquet') limit 50;
+----
+()
+()
+()
+()
+()
+()
+()
+()
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/nan-float.parquet') limit 50;
+----
+-1	foo	t
+2.5	baz	t
+Infinity	bar	f
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/manyrowgroups2.parquet') limit 50;
+----
+42	
+42	
+43	
+44	
+45	
+46	
+47	
+48	
+49	
+50	
+51	
+52	
+53	
+54	
+55	
+56	
+57	
+58	
+59	
+60	
+61	
+62	
+63	
+64	
+65	
+66	
+67	
+68	
+69	
+70	
+71	
+72	
+73	
+74	
+75	
+76	
+77	
+78	
+79	
+80	
+81	
+82	
+83	
+84	
+85	
+86	
+87	
+88	
+89	
+90	
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/struct.parquet') limit 50;
+----
+(,1.23)
+(hello,)
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/byte_array_decimal.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/list_columns.parquet') limit 50;
+----
+{1,2,3}	{abc,efg,hij}
+{4}	{efg,NULL,hij,xyz}
+{NULL,1}	NULL
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp-ms.parquet') limit 50;
+----
+2020-10-05 17:21:49	
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_dictionary.parquet') limit 50;
+----
+0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
+1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/binary.parquet') limit 50;
+----
+\\x00
+\\x01
+\\x02
+\\x03
+\\x04
+\\x05
+\\x06
+\\x07
+\\x08
+\\x09
+\\x0a
+\\x0b
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nation.dict-malformed.parquet') limit 50;
+----
+0	\\x414c4745524941	0	\\x20686167676c652e206361726566756c6c792066696e616c206465706f736974732064657465637420736c796c792061676169
+1	\\x415247454e54494e41	1	\\x616c20666f7865732070726f6d69736520736c796c79206163636f7264696e6720746f2074686520726567756c6172206163636f756e74732e20626f6c6420726571756573747320616c6f6e
+10	\\x4952414e	4	\\x6566756c6c7920616c6f6e6773696465206f662074686520736c796c792066696e616c20646570656e64656e636965732e20
+11	\\x49524151	4	\\x6e6963206465706f7369747320626f6f73742061746f702074686520717569636b6c792066696e616c2072657175657374733f20717569636b6c7920726567756c61
+12	\\x4a4150414e	2	\\x6f75736c792e2066696e616c2c20657870726573732067696674732063616a6f6c652061
+13	\\x4a4f5244414e	4	\\x6963206465706f736974732061726520626c697468656c792061626f757420746865206361726566756c6c7920726567756c6172207061
+14	\\x4b454e5941	0	\\x2070656e64696e67206578637573657320686167676c6520667572696f75736c79206465706f736974732e2070656e64696e672c20657870726573732070696e746f206265616e732077616b6520666c756666696c7920706173742074
+15	\\x4d4f524f43434f	0	\\x726e732e20626c697468656c7920626f6c6420636f7572747320616d6f6e672074686520636c6f73656c7920726567756c6172207061636b616765732075736520667572696f75736c7920626f6c6420706c6174656c6574733f
+16	\\x4d4f5a414d4249515545	0	\\x732e2069726f6e69632c20756e757375616c206173796d70746f7465732077616b6520626c697468656c792072
+17	\\x50455255	1	\\x706c6174656c6574732e20626c697468656c792070656e64696e6720646570656e64656e636965732075736520666c756666696c79206163726f737320746865206576656e2070696e746f206265616e732e206361726566756c6c792073696c656e74206163636f756e
+18	\\x4348494e41	2	\\x6320646570656e64656e636965732e20667572696f75736c792065787072657373206e6f746f726e697320736c65657020736c796c7920726567756c6172206163636f756e74732e20696465617320736c6565702e206465706f73
+19	\\x524f4d414e4941	3	\\x756c6172206173796d70746f746573206172652061626f75742074686520667572696f7573206d756c7469706c696572732e206578707265737320646570656e64656e63696573206e61672061626f7665207468652069726f6e6963616c6c792069726f6e6963206163636f756e74
+2	\\x4252415a494c	1	\\x7920616c6f6e6773696465206f66207468652070656e64696e67206465706f736974732e206361726566756c6c79207370656369616c207061636b61676573206172652061626f7574207468652069726f6e696320666f726765732e20736c796c79207370656369616c20
+20	\\x534155444920415241424941	4	\\x74732e2073696c656e7420726571756573747320686167676c652e20636c6f73656c792065787072657373207061636b6167657320736c656570206163726f73732074686520626c697468656c79
+21	\\x564945544e414d	2	\\x68656c7920656e746963696e676c792065787072657373206163636f756e74732e206576656e2c2066696e616c20
+22	\\x525553534941	3	\\x20726571756573747320616761696e73742074686520706c6174656c65747320757365206e65766572206163636f7264696e6720746f2074686520717569636b6c7920726567756c61722070696e74
+23	\\x554e49544544204b494e47444f4d	3	\\x65616e7320626f6f7374206361726566756c6c79207370656369616c2072657175657374732e206163636f756e7473206172652e206361726566756c6c
+24	\\x554e4954454420535441544553	1	\\x792066696e616c207061636b616765732e20736c6f7720666f7865732063616a6f6c6520717569636b6c792e20717569636b6c792073696c656e7420706c6174656c657473206272656163682069726f6e6963206163636f756e74732e20756e757375616c2070696e746f206265
+3	\\x43414e414441	1	\\x6561732068616e672069726f6e69632c2073696c656e74207061636b616765732e20736c796c7920726567756c6172207061636b616765732061726520667572696f75736c79206f76657220746865207469746865732e20666c756666696c7920626f6c64
+4	\\x4547595054	4	\\x792061626f766520746865206361726566756c6c7920756e757375616c207468656f646f6c697465732e2066696e616c206475676f7574732061726520717569636b6c79206163726f73732074686520667572696f75736c7920726567756c61722064
+5	\\x455448494f504941	0	\\x76656e207061636b616765732077616b6520717569636b6c792e2072656775
+6	\\x4652414e4345	3	\\x726566756c6c792066696e616c2072657175657374732e20726567756c61722c2069726f6e69
+7	\\x4745524d414e59	3	\\x6c20706c6174656c6574732e20726567756c6172206163636f756e747320782d7261793a20756e757375616c2c20726567756c6172206163636f
+8	\\x494e444941	2	\\x737320657863757365732063616a6f6c6520736c796c79206163726f737320746865207061636b616765732e206465706f73697473207072696e742061726f756e
+9	\\x494e444f4e45534941	2	\\x20736c796c792065787072657373206173796d70746f7465732e20726567756c6172206465706f7369747320686167676c6520736c796c792e206361726566756c6c792069726f6e696320686f636b657920706c617965727320736c65657020626c697468656c792e206361726566756c6c
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet') limit 50;
+----
+1	155190	7706	1	17	21168.23	0.04	0.02	N	O	1996-03-13	1996-02-12	1996-03-22	DELIVER IN PERSON	TRUCK	egular courts above the
+1	15635	638	6	32	49620.16	0.07	0.02	N	O	1996-01-30	1996-02-07	1996-02-03	DELIVER IN PERSON	MAIL	arefully slyly ex
+1	2132	4633	4	28	28955.64	0.09	0.06	N	O	1996-04-21	1996-03-30	1996-05-16	NONE	AIR	lites. fluffily even de
+1	24027	1534	5	24	22824.48	0.1	0.04	N	O	1996-03-30	1996-03-14	1996-04-01	NONE	FOB	 pending foxes. slyly re
+1	63700	3701	3	8	13309.6	0.1	0.02	N	O	1996-01-29	1996-03-05	1996-01-31	TAKE BACK RETURN	REG AIR	riously. regular, express dep
+1	67310	7311	2	36	45983.16	0.09	0.06	N	O	1996-04-12	1996-02-28	1996-04-20	TAKE BACK RETURN	MAIL	ly final dependencies: slyly bold 
+2	106170	1191	1	38	44694.46	0	0.05	N	O	1997-01-28	1997-01-14	1997-02-02	TAKE BACK RETURN	RAIL	ven requests. deposits breach a
+3	128449	3474	3	27	39890.88	0.06	0.07	A	F	1994-01-16	1993-11-22	1994-01-23	DELIVER IN PERSON	SHIP	nal foxes wake. 
+3	183095	650	5	28	32986.52	0.04	0	R	F	1993-12-14	1994-01-10	1994-01-01	TAKE BACK RETURN	FOB	ages nag slyly pending
+3	19036	6540	2	49	46796.47	0.1	0	R	F	1993-11-09	1993-12-20	1993-11-24	TAKE BACK RETURN	RAIL	 unusual accounts. eve
+3	29380	1883	4	2	2618.76	0.01	0.06	A	F	1993-12-04	1994-01-07	1994-01-01	NONE	TRUCK	y. fluffily pending d
+3	4297	1798	1	45	54058.05	0.06	0	R	F	1994-02-02	1994-01-04	1994-02-23	NONE	AIR	ongside of the furiously brave acco
+3	62143	9662	6	26	28733.64	0.1	0.02	A	F	1993-10-29	1993-12-18	1993-11-04	TAKE BACK RETURN	RAIL	ges sleep after the caref
+32	11615	4117	6	6	9159.66	0.04	0.03	N	O	1995-07-21	1995-09-23	1995-07-25	COLLECT COD	RAIL	 gifts cajole carefully.
+32	197921	441	2	32	64605.44	0.02	0	N	O	1995-08-14	1995-10-07	1995-08-27	COLLECT COD	AIR	lithely regular deposits. fluffily 
+32	2743	7744	4	4	6582.96	0.09	0.03	N	O	1995-08-04	1995-10-01	1995-09-03	NONE	REG AIR	e slyly final pac
+32	44161	6666	3	2	2210.32	0.09	0.02	N	O	1995-08-07	1995-10-07	1995-08-23	DELIVER IN PERSON	AIR	 express accounts wake according to the
+32	82704	7721	1	28	47227.6	0.05	0.08	N	O	1995-10-23	1995-08-27	1995-10-26	TAKE BACK RETURN	TRUCK	sleep quickly. req
+32	85811	8320	5	44	79059.64	0.05	0.06	N	O	1995-08-28	1995-08-20	1995-09-14	DELIVER IN PERSON	AIR	symptotes nag according to the ironic depo
+33	137469	9983	3	5	7532.3	0.05	0.03	A	F	1993-12-09	1993-12-25	1993-12-23	TAKE BACK RETURN	AIR	. stealthily bold exc
+33	33918	3919	4	41	75928.31	0.09	0	R	F	1993-11-09	1994-01-24	1993-11-11	TAKE BACK RETURN	MAIL	unusual packages doubt caref
+33	60519	5532	2	32	47344.32	0.02	0.05	A	F	1993-12-09	1994-01-04	1993-12-28	COLLECT COD	MAIL	gular theodolites
+33	61336	8855	1	31	40217.23	0.09	0.04	A	F	1993-10-29	1993-12-19	1993-11-08	COLLECT COD	TRUCK	ng to the furiously ironic package
+34	169544	4577	3	6	9681.24	0.02	0.06	N	O	1998-10-30	1998-09-20	1998-11-05	NONE	FOB	ar foxes sleep 
+34	88362	871	1	13	17554.68	0	0.07	N	O	1998-10-23	1998-09-14	1998-11-06	NONE	REG AIR	nic accounts. deposits are alon
+34	89414	1923	2	22	30875.02	0.08	0.06	N	O	1998-10-09	1998-10-16	1998-10-12	NONE	FOB	thely slyly p
+35	119917	4940	5	34	65854.94	0.08	0.06	N	O	1995-11-08	1996-01-15	1995-11-26	COLLECT COD	MAIL	. silent, unusual deposits boost
+35	120896	8433	3	7	13418.23	0.06	0.04	N	O	1996-01-19	1995-12-22	1996-01-29	NONE	MAIL	 the carefully regular 
+35	161940	4457	2	34	68065.96	0.06	0.08	N	O	1996-01-22	1996-01-06	1996-01-27	DELIVER IN PERSON	RAIL	s are carefully against the f
+35	30762	3266	6	28	47397.28	0.03	0.02	N	O	1996-02-01	1995-12-24	1996-02-28	COLLECT COD	RAIL	ly alongside of 
+35	450	2951	1	24	32410.8	0.02	0	N	O	1996-02-21	1996-01-03	1996-03-18	TAKE BACK RETURN	FOB	, regular tithe
+35	85175	7684	4	25	29004.25	0.06	0.05	N	O	1995-11-26	1995-12-25	1995-12-21	DELIVER IN PERSON	SHIP	 quickly unti
+36	119767	9768	1	42	75043.92	0.09	0	N	O	1996-02-03	1996-01-21	1996-02-23	COLLECT COD	SHIP	 careful courts. special 
+37	126782	1807	2	39	70542.42	0.05	0.02	A	F	1992-07-02	1992-08-18	1992-07-28	TAKE BACK RETURN	RAIL	the final requests. ca
+37	12903	5405	3	43	78083.7	0.05	0.08	A	F	1992-07-10	1992-07-06	1992-08-02	DELIVER IN PERSON	TRUCK	iously ste
+37	22630	5133	1	40	62105.2	0.09	0.03	A	F	1992-07-21	1992-08-01	1992-08-15	NONE	REG AIR	luffily regular requests. slyly final acco
+38	175839	874	1	44	84252.52	0.04	0.02	N	O	1996-09-29	1996-11-17	1996-09-30	COLLECT COD	MAIL	s. blithely unusual theodolites am
+39	2320	9821	1	44	53782.08	0.09	0.06	N	O	1996-11-14	1996-12-15	1996-12-12	COLLECT COD	RAIL	eodolites. careful
+4	88035	5560	1	30	30690.9	0.03	0.08	N	O	1996-01-10	1995-12-14	1996-01-18	DELIVER IN PERSON	REG AIR	- quickly regular packages sleep. idly
+5	108570	8571	1	15	23678.55	0.02	0.04	R	F	1994-10-31	1994-08-31	1994-11-20	NONE	AIR	ts wake furiously 
+5	123927	3928	2	26	50723.92	0.07	0.08	R	F	1994-10-16	1994-09-25	1994-10-19	NONE	FOB	sts use slyly quickly special instruc
+5	37531	35	3	50	73426.5	0.08	0.03	A	F	1994-08-08	1994-10-13	1994-08-26	DELIVER IN PERSON	AIR	eodolites. fluffily unusual
+6	139636	2150	1	37	61998.31	0.08	0.03	A	F	1992-04-27	1992-05-15	1992-05-02	TAKE BACK RETURN	TRUCK	p furiously special foxes
+7	145243	7758	2	9	11594.16	0.08	0.08	N	O	1996-02-01	1996-03-02	1996-02-19	TAKE BACK RETURN	SHIP	es. instructions
+7	151894	9440	5	38	73943.82	0.08	0.01	N	O	1996-02-11	1996-02-24	1996-02-18	DELIVER IN PERSON	TRUCK	ns haggle carefully ironic deposits. bl
+7	157238	2269	7	5	6476.15	0.04	0.02	N	O	1996-02-10	1996-03-26	1996-02-13	NONE	FOB	ithely regula
+7	163073	3074	4	28	31809.96	0.03	0.04	N	O	1996-03-21	1996-04-08	1996-04-20	NONE	FOB	. slyly special requests haggl
+7	182052	9607	1	12	13608.6	0.07	0.03	N	O	1996-05-07	1996-03-13	1996-06-03	TAKE BACK RETURN	FOB	ss pinto beans wake against th
+7	79251	1759	6	35	43058.75	0.06	0.03	N	O	1996-01-16	1996-02-23	1996-01-22	TAKE BACK RETURN	FOB	jole. excuses wake carefully alongside of 
+7	94780	9799	3	46	81639.88	0.1	0.07	N	O	1996-01-15	1996-03-27	1996-02-03	COLLECT COD	MAIL	 unusual reques
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nested_maps.snappy.parquet') limit 50;
+----
+{"(a,\\"{\\"\\"(1,t)\\"\\",\\"\\"(2,f)\\"\\"}\\")"}	1	1
+{"(b,\\"{\\"\\"(1,t)\\"\\"}\\")"}	1	1
+{"(c,)"}	1	1
+{"(d,{})"}	1	1
+{"(e,\\"{\\"\\"(1,t)\\"\\"}\\")"}	1	1
+{"(f,\\"{\\"\\"(3,t)\\"\\",\\"\\"(4,f)\\"\\",\\"\\"(5,t)\\"\\"}\\")"}	1	1
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/dict-page-offset-zero.parquet') limit 50;
+----
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+1552	
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/silly-names.parquet') limit 50;
+----
+1	foo	t
+2	bar	f
+3	baz	t
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/zstd.parquet') limit 50;
+----
+-1	foo	t
+2.5	baz	t
+NULL	bar	f
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1618_struct_strings.parquet') limit 50;
+----
+(,1.23)
+(hello,)
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/single_nan.parquet') limit 50;
+----
+NULL	
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/int64_decimal.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/filter_bug1391.parquet') limit 50;
+----
+10002	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	57	Head and Neck CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+10061	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+10091	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	61	Radiology	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+10161	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	35	Division of Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	4	Division	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+103	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	57	Head and Neck CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+10331	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	169	Other Patient Services	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	2015-07-13 00:00:00.000	9999-12-31 00:00:00.000	CODE
+107	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	57	Head and Neck CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+119	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	34	Division of Medicine	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	4	Division	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+122	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+128	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	141	Therapies CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+129	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	141	Therapies CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+13	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+130	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	141	Therapies CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+131	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+132	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	141	Therapies CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+134	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	141	Therapies CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+14	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	2011-06-05 00:00:00.000	31	MOTH BALLED	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+142	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	31	MOTH BALLED	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+145	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+156	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	64	Outpatient	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+171	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	2011-09-04 00:00:00.000	31	MOTH BALLED	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+175	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+18	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	2009-09-21 00:00:00.000	31	MOTH BALLED	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+18	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	2009-09-22 00:00:00.000	9999-12-31 00:00:00.000	31	MOTH BALLED	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+181	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+181	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	35	Division of Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	4	Division	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+192	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	169	Other Patient Services	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+200	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+204	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+206	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+221	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	64	Outpatient	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+228	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	169	Other Patient Services	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+23	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	169	Other Patient Services	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	2015-07-13 00:00:00.000	9999-12-31 00:00:00.000	CODE
+240	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	114	AHT	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	6	Trust	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+240	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	31	MOTH BALLED	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+248	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	10325	E.B.M.E CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+254	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	141	Therapies CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+257	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	141	Therapies CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+262	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+268	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	141	Therapies CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+269	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+35	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	114	AHT	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	4	Division	6	Trust	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+38	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	31	MOTH BALLED	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+57	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	35	Division of Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	3	Department	4	Division	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+72	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	61	Radiology	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+76	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	278	Thoracic, Haematology, Palliative Care & Acute Oncology CBU	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+84	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+89	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	34	Division of Medicine	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	4	Division	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+95	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	10323	Medical Support Directorate	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	NULL	NULL	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+98	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	XYZ	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	275	DDU Emergency & General Surgery	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	7	Ward/Unit	3	Department	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	1900-01-01 00:00:00.000	9999-12-31 00:00:00.000	CODE
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/fixed_length_decimal_legacy.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp.parquet') limit 50;
+----
+2020-10-05 17:21:49.48844
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/fixed_length_decimal.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/leftdate3_192_loop_1.parquet') limit 50;
+----
+00080010	10006	22156	0	1	3743	1925-12-31	109	109.75	109	400	NULL	109.375	109.5	600	7.412625	7.26	109.75	NULL	NULL
+00195750	10401	20103	0	1	4813	1925-12-31	142.375	142.625	142.625	1100	NULL	142.5	142.625	9248	48.684566	1.8	142.625	NULL	NULL
+00299090	10022	22158	0	1	3420	1925-12-31	55	56	56	3400	NULL	56	56.25	200	9.365437	9.365437	55.125	NULL	NULL
+00338690	10030	22160	0	1	3310	1925-12-31	150	150.625	150	300	NULL	150	150.75	156	9.969793	9.15552	150.625	NULL	NULL
+00369890	10049	22161	0	1	2640	1925-12-31	73.5	74	74	500	NULL	73.75	74	250	2	2	73.5	NULL	NULL
+00462610	10057	20020	0	1	3541	1925-12-31	11.75	12.625	12.25	2200	NULL	12.125	12.5	500	4	4	11.75	NULL	NULL
+00621210	10065	20023	0	1	6726	1925-12-31	107	108	-107.5	0	NULL	107	108	120	68.298164	60.599998	NULL	NULL	NULL
+00799090	10073	22162	0	1	3520	1925-12-31	17.5	17.5	17.5	200	NULL	17.25	18	138	0.2	0.2	17.5	NULL	NULL
+00899390	10081	22163	0	1	1000	1925-12-31	9	9	9	600	NULL	9	9.125	1192	1	1	9	NULL	NULL
+00929210	10102	22164	0	1	2813	1925-12-31	109.75	110.125	109.75	700	NULL	109.5	110.5	201	18.137865	18	110.125	NULL	NULL
+00999290	10110	22165	0	1	3010	1925-12-31	10.375	10.5	10.5	1800	NULL	10.5	10.75	500	1.01	1	10.5	NULL	NULL
+01699090	10129	22167	0	1	4820	1925-12-31	129	135	-132	0	NULL	129	135	270	1	1	NULL	NULL	NULL
+01736110	10137	20045	0	1	4911	1925-12-31	69.875	71.75	71.75	2300	NULL	71	71.75	613	21.842743	20.92087	70.375	NULL	NULL
+01964510	10153	22169	0	1	3511	1925-12-31	91.5	93	93	1700	NULL	92	93	300	9.16754	8	91.75	NULL	NULL
+02312710	10161	20063	0	1	1011	1925-12-31	53.875	54.5	54.5	800	NULL	54	54.5	593	13.406483	12.663904	53.875	NULL	NULL
+02314110	10188	22170	0	1	3714	1925-12-31	30.75	32.75	32.75	6100	NULL	32.75	32.875	207	4.075912	2.755006	30.75	NULL	NULL
+02366390	10196	22171	0	1	4910	1925-12-31	40.25	42.5	41.75	10100	NULL	41.75	42	920	0.026207	0.0202	40.5	NULL	NULL
+02399290	10209	22173	0	1	2870	1925-12-31	26.375	26.5	26.5	2000	NULL	26.625	26.875	333	0.9	0.9	26.5	NULL	NULL
+02437510	10217	22174	0	1	2752	1925-12-31	39.5	39.875	39.875	300	NULL	39.25	40	495	2.64	2.64	39.625	NULL	NULL
+02473510	10233	22176	0	1	4832	1925-12-31	106.75	108.375	108	5100	NULL	107.75	108	370	16.025894	3.993214	106.75	NULL	NULL
+02523110	10268	22178	0	3	7399	1925-12-31	132.5	134	134	800	NULL	133.5	134	94	5.765141	5.598812	132.5	NULL	NULL
+02530310	10276	22179	0	1	2063	1925-12-31	33	34	-33.5	0	NULL	33	34	150	3.076929	3	NULL	NULL	NULL
+02581690	10284	90	0	1	7390	1925-12-31	136	136	136	500	NULL	136	138	180	1	1	136	NULL	NULL
+02599090	10292	22181	0	1	2067	1925-12-31	47	47.25	47	1200	NULL	46.75	47	187	15.614843	15.18	47.25	NULL	NULL
+02599290	10305	22182	0	1	2830	1925-12-31	4.25	4.25	4.25	700	NULL	4.25	4.5	678	1	1	4.25	NULL	NULL
+02686610	10313	22183	0	1	6720	1925-12-31	42.875	44.625	44.125	14700	NULL	44	44.25	490	4.389864	4.329729	42.875	NULL	NULL
+02762710	10321	22184	0	1	3711	1925-12-31	460	462	-461	0	NULL	460	462	273	32.130001	32.130001	NULL	NULL	NULL
+02799090	10348	22185	0	1	3710	1925-12-31	15.375	15.75	15.5	1600	NULL	15.375	15.5	345	1.028926	1	15.375	NULL	NULL
+02799190	10356	22186	0	1	2030	1925-12-31	52.5	53	-52.75	0	NULL	52.5	53	166	1	1	NULL	NULL	NULL
+02971710	10372	22187	0	1	3567	1925-12-31	114.125	115	114.625	800	NULL	114.5	115	1243	8.392157	8	115	NULL	NULL
+02999290	10380	22188	0	1	1310	1925-12-31	72	72	72	200	NULL	72	73.5	200	1	1	72	NULL	NULL
+02999390	10399	22189	0	1	4400	1925-12-31	5.5	5.875	5.5	600	NULL	5.625	6	591	1	1	5.75	NULL	NULL
+03023190	10428	20067	0	1	2110	1925-12-31	114.25	115.25	114.875	600	NULL	114	114.75	805	2.189339	2	115.25	NULL	NULL
+03053710	10436	22191	0	1	3356	1925-12-31	8.25	9	-8.625	0	NULL	8.25	9	193	1.406886	1.406886	NULL	NULL	NULL
+03099090	10444	22192	0	1	110	1925-12-31	10.5	11	11	300	NULL	10.625	11	144	1.40091	1.3905	10.5	NULL	NULL
+03099190	10452	22193	0	1	2210	1925-12-31	40.875	42.25	41.875	4500	NULL	41.75	42	400	1	1	40.875	NULL	NULL
+03110510	10460	20188	0	1	3822	1925-12-31	55.75	56.875	56.875	1700	NULL	56.75	57	81	77.143211	64	55.75	NULL	NULL
+03217210	10479	22194	0	1	2061	1925-12-31	74.875	75.5	75	1500	NULL	75	75.25	450	16	16	75	NULL	NULL
+03217710	10487	22195	0	1	3321	1925-12-31	46	46.5	46	2000	NULL	46	46.5	902	9.274065	8.4	46.125	NULL	NULL
+03239310	10495	22196	0	1	3333	1925-12-31	49.375	50.125	50.125	6700	NULL	50	50.125	3000	2.433341	2	49.625	NULL	NULL
+03559110	10508	22197	0	1	4000	1925-12-31	45	47	-46	0	NULL	45	47	33	1	1	NULL	NULL	NULL
+03948310	10516	20207	0	1	2046	1925-12-31	44	46	44	1100	NULL	43.75	44.5	200	1456.430542	1357.758545	45	NULL	NULL
+04230310	10524	22198	0	1	2011	1925-12-31	16	16.5	16.5	7800	NULL	16.375	16.5	2000	0.698638	0.6655	16.25	NULL	NULL
+04257310	10532	22199	0	1	5311	1925-12-31	20.5	25	-22.75	0	NULL	20.5	25	178	1.15486	1.124864	NULL	NULL	NULL
+04299190	10540	22201	0	1	3490	1925-12-31	19.375	19.375	19.375	100	NULL	19	19.5	321	1	1	19.375	NULL	NULL
+04341310	10364	20220	0	1	3356	1925-12-31	141	144.5	144.5	19200	NULL	144.25	144.5	610	40.244209	38.399998	141.625	NULL	NULL
+04557310	10559	22202	0	1	5311	1925-12-31	53	54.125	53	3800	NULL	52.75	53	599	18	18	53.5	NULL	NULL
+07373010	10225	20067	0	1	3433	1925-12-31	113.375	113.875	113.875	700	NULL	113.25	114	1148	152.412537	64	113.5	NULL	NULL
+43851610	10145	22168	0	1	5099	1925-12-31	113	114	114	5600	NULL	113.75	114	2178	71.049881	60.736095	113	NULL	NULL
+74158710	10241	22177	0	1	3411	1925-12-31	290.5	297.625	292.5	16900	NULL	293.5	295	412	48.432194	48	291	NULL	NULL
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/blob.parquet') limit 50;
+----
+1	\\x0400	str1
+2	\\x040080	str2
+3	\\x03ff00ff	str3
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1588.parquet') limit 50;
+----
+1621259:2fMqzyjaIf+/GaOlnCz+rUhZrmjfY+5mg+rP1tnYGkobv5v2QUekenLy1hL+NPP8YnPXHZ8gBfwinfIiIfTWHw==	1621259	2fMqzyjaIf+/GaOlnCz+rUhZrmjfY+5mg+rP1tnYGkobv5v2QUekenLy1hL+NPP8YnPXHZ8gBfwinfIiIfTWHw==	a	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length_n	1.89	200	Page URL Length	DELIlIsVZtj89KuRlq7hkT4iBMMkDkbDCqQXtay/rZ9uy/Oj7YFDo7Htqj2zRTiDXQxc3CbsYU8OSPr7rtl5KQ==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0.27	200	Page URL Length (2000 characters	a	Page URL Length (2000 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/page_url_length_n	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	DELIlIsVZtj89KuRlq7hkT4iBMMkDkbDCqQXtay/rZ9uy/Oj7YFDo7Htqj2zRTiDXQxc3CbsYU8OSPr7rtl5KQ==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:4C+/FQOpwcyX0wiu8xm35UnVtaDuxQPqnod63Oo77ft7MVK3iBQf3pTrqVWsMx3xh5u/XBkaxr8VHHemEKUFyA==	1621259	4C+/FQOpwcyX0wiu8xm35UnVtaDuxQPqnod63Oo77ft7MVK3iBQf3pTrqVWsMx3xh5u/XBkaxr8VHHemEKUFyA==	a	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length_n	1.89	200	Page Title Length	4CfCvCnG73h1vuf9qdNsuH6Pl7JloDTEmdVrE3XaeKxoNhVrj1eFhgQzjIf2LOlYFCAko9oxDjBGxPNbJXy3Kw==	https://crawler-test.com/titles/page_title_length/120	0.27	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (120 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/titles/page_title_length_n	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length/120	4CfCvCnG73h1vuf9qdNsuH6Pl7JloDTEmdVrE3XaeKxoNhVrj1eFhgQzjIf2LOlYFCAko9oxDjBGxPNbJXy3Kw==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:5PVEl+nDGnj3eIFNuyLqZv9nGKJm5urRLIC2IvdmU6Clu7S+6v3iG214zHDtk8aDKeWfooas0xxfvTXI1Fhejg==	1621259	5PVEl+nDGnj3eIFNuyLqZv9nGKJm5urRLIC2IvdmU6Clu7S+6v3iG214zHDtk8aDKeWfooas0xxfvTXI1Fhejg==	a	EBiwDpSpLdQXob6kMYEOwFPPEj0UHyySNDtC3vU3fkHA+joVwkpbg/c4nBJvrFJcaumu/bjP0Pklpz4Fp0Z7+A==	https://crawler-test.com/robots_protocol/user_excluded	1.89	200	User Excluded	7oe8WqVuNE56KbGD28kscvpsb6kSbRr98Q19IwWI81e0G4chJUjUXc40yvV68q9m6ISvBahdH8CCNXLuuTjLIA==	https://crawler-test.com/robots_protocol/user_excluded_2/foo	0.27	200	Default title 6vMRfag77yJISsixmCF6	a	User exluded 2	f	f	t	f	NULL	NULL	https://crawler-test.com/robots_protocol/user_excluded	EBiwDpSpLdQXob6kMYEOwFPPEj0UHyySNDtC3vU3fkHA+joVwkpbg/c4nBJvrFJcaumu/bjP0Pklpz4Fp0Z7+A==	https://crawler-test.com/robots_protocol/user_excluded_2/foo	7oe8WqVuNE56KbGD28kscvpsb6kSbRr98Q19IwWI81e0G4chJUjUXc40yvV68q9m6ISvBahdH8CCNXLuuTjLIA==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:6XS+pQvvQdej+FcqdCfJH4SP1KwA8r3L0stbVcRDeZKesh1Ik7G54QXVwajAxLFBPBIvTFduw3Zi97VRi6LaZA==	1621259	6XS+pQvvQdej+FcqdCfJH4SP1KwA8r3L0stbVcRDeZKesh1Ik7G54QXVwajAxLFBPBIvTFduw3Zi97VRi6LaZA==	a	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length_n	0.66	200	Page URL Length	2eF//gXmjQF1uUERWx1utiHGhW1sX5dXC0Ek8jOvfYNyUBcIViLxZbbG5NnxJ9xItDf8r5KtuFPwJ1gZJHKGrw==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0	200	Page URL Length (1300 characters	a	Page URL Length (1300 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/page_url_length_n	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	2eF//gXmjQF1uUERWx1utiHGhW1sX5dXC0Ek8jOvfYNyUBcIViLxZbbG5NnxJ9xItDf8r5KtuFPwJ1gZJHKGrw==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:7Oda2xSu4VMnL5yYwNNnb8uzkMswyNAKr0aodKxFVP6FdHJ0XaQfqhkbqX0jlqQTFPhRPmDF43cFdz6APqjUGA==	1621259	7Oda2xSu4VMnL5yYwNNnb8uzkMswyNAKr0aodKxFVP6FdHJ0XaQfqhkbqX0jlqQTFPhRPmDF43cFdz6APqjUGA==	a	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length_n	0.66	200	Page URL Length	H+7h6HZG4ZKqxz4vxoxwJADnvN2pF0RbpeCooFe4yKA+4OaCQuIy4h7rix5LbGOYhuHonalSLvZymg94pKCpOg==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0	200	Page URL Length (1800 characters	a	Page URL Length (1800 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/page_url_length_n	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	H+7h6HZG4ZKqxz4vxoxwJADnvN2pF0RbpeCooFe4yKA+4OaCQuIy4h7rix5LbGOYhuHonalSLvZymg94pKCpOg==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:7zbuHuyae+OIBpTG2t5Rl9vbudXUuoeCkgyrHiihKRIASwxdJwdTnGyiO+4R0Q2rkzeHHJ/2kwFrKI9XXqDYFQ==	1621259	7zbuHuyae+OIBpTG2t5Rl9vbudXUuoeCkgyrHiihKRIASwxdJwdTnGyiO+4R0Q2rkzeHHJ/2kwFrKI9XXqDYFQ==	a	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length_n	1.89	200	Page URL Length	bflCnavBLMro33RpqYOzNj1jAZnbHiTZXv6OyWOK3cEsBgE9GCMHhCJiPR8o2knvdAV8Js9HLdoyxF/hqNm8pw==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0.27	200	Page URL Length (800 characters	a	Page URL Length (800 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/page_url_length_n	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	bflCnavBLMro33RpqYOzNj1jAZnbHiTZXv6OyWOK3cEsBgE9GCMHhCJiPR8o2knvdAV8Js9HLdoyxF/hqNm8pw==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:BKAS8EC3AbZzqsaf8eWc7X9zAv7gBjML+ZzWXT/X1T/CzYBLoYfzyIowIr8ZC13dKcCJ1fkLiH0qU9qmMxLDJw==	1621259	BKAS8EC3AbZzqsaf8eWc7X9zAv7gBjML+ZzWXT/X1T/CzYBLoYfzyIowIr8ZC13dKcCJ1fkLiH0qU9qmMxLDJw==	link	pYaQw9hXwf+btZxgNYTIrb4n52/Y5TiSp2rElw+ldO8//rdGrjpoi4HOqsb76VfrpcdkIjIP4KsfLzU4czk07g==	https://subdomain.crawler-test.com/	2.48	200	Crawler Test Site	lZwYNMAae1k5nco0ArHZ3jaMDvbgfQqlOIX87EVQ9HSrbNBYCiQaTurSGQ1YkC+IO0tHfz1ffWaTXCy851YATQ==	https://subdomain.crawler-test.com/brokencss.css	0	404	NULL	link	NULL	f	f	t	f	NULL	stylesheet	https://subdomain.crawler-test.com/	pYaQw9hXwf+btZxgNYTIrb4n52/Y5TiSp2rElw+ldO8//rdGrjpoi4HOqsb76VfrpcdkIjIP4KsfLzU4czk07g==	https://subdomain.crawler-test.com/brokencss.css	lZwYNMAae1k5nco0ArHZ3jaMDvbgfQqlOIX87EVQ9HSrbNBYCiQaTurSGQ1YkC+IO0tHfz1ffWaTXCy851YATQ==	t	t	f	2	4	f	f	f	1	doc	0
+1621259:BQ+W7VrcsrtUY3PWs0fiY342DR0LpOoKvk9DJSj2DeyN0eGZ7XJynR9xeGu0gf1N2E8eDUJNyIWJ3WlSFWaAcA==	1621259	BQ+W7VrcsrtUY3PWs0fiY342DR0LpOoKvk9DJSj2DeyN0eGZ7XJynR9xeGu0gf1N2E8eDUJNyIWJ3WlSFWaAcA==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	hWr6cBDOXDiyKfxhrxCHz0vG6HvgRpEqNvxSWbtw8fDUD+RaL29DZIICZCqe5K558UR+xg6phJoHz1SM/3pwZA==	http://crawler-test.com/titles/page_title_length/150	0	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (150 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/150	hWr6cBDOXDiyKfxhrxCHz0vG6HvgRpEqNvxSWbtw8fDUD+RaL29DZIICZCqe5K558UR+xg6phJoHz1SM/3pwZA==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:Bxf+5cjVvyt52u7HrP5oUVchGCSE02P+34gYBtBs07z498X6daPTFnHKwji5HD6yXKlD++xN5+SX4+xioJHI4Q==	1621259	Bxf+5cjVvyt52u7HrP5oUVchGCSE02P+34gYBtBs07z498X6daPTFnHKwji5HD6yXKlD++xN5+SX4+xioJHI4Q==	a	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length_n	1.89	200	Page URL Length	QfDC0XmAak7RVmwu5ZxGEjr/HP33Dr3/VJbXPlZcEKnstz48KIw9wy6II/GQapd3kfzRBPwMyr4eQc/noeigaw==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0.27	200	Page URL Length (1600 characters	a	Page URL Length (1600 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/page_url_length_n	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	QfDC0XmAak7RVmwu5ZxGEjr/HP33Dr3/VJbXPlZcEKnstz48KIw9wy6II/GQapd3kfzRBPwMyr4eQc/noeigaw==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:C9Z1q4Vvzn1K63jxRVyECAWqcKK/lEAI3WNEHQH0fNthhkBg1d+qTZ6fcp67OYWUwQjDnL3qb9RcnA24dwDHkg==	1621259	C9Z1q4Vvzn1K63jxRVyECAWqcKK/lEAI3WNEHQH0fNthhkBg1d+qTZ6fcp67OYWUwQjDnL3qb9RcnA24dwDHkg==	a	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length_n	0.66	200	Page URL Length	yVtkgfi6EeErMtCUHT7cPJPgOdEfYxzg6f/UK+V/CwFSqva78c2GGGiwSDsgWhGUcRUqpP6zSj1v1uDWkJwVzw==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0	200	Page URL Length (2000 characters	a	Page URL Length (2000 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/page_url_length_n	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	yVtkgfi6EeErMtCUHT7cPJPgOdEfYxzg6f/UK+V/CwFSqva78c2GGGiwSDsgWhGUcRUqpP6zSj1v1uDWkJwVzw==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:DQbWIP+qSbOBLtP0roCd9t+7tYqoyRj5L3RTVSZfaDT0dLpdcQEvLeA+puw6JZcn73kaZh0sK9F7/57KWDhMcg==	1621259	DQbWIP+qSbOBLtP0roCd9t+7tYqoyRj5L3RTVSZfaDT0dLpdcQEvLeA+puw6JZcn73kaZh0sK9F7/57KWDhMcg==	link	pYaQw9hXwf+btZxgNYTIrb4n52/Y5TiSp2rElw+ldO8//rdGrjpoi4HOqsb76VfrpcdkIjIP4KsfLzU4czk07g==	https://subdomain.crawler-test.com/	2.48	200	Crawler Test Site	C4/iZH4PKnZTnZ0knqtzhEHXWwquCtUcGtcqBVx4t8vNkWeEPiLYFhIYYv/ZwIKnFIylzdC4BpNWxoWR2pS2cw==	http://subdomain.crawler-test.com/css/app.css	0	200	NULL	link	NULL	f	f	t	f	NULL	stylesheet	https://subdomain.crawler-test.com/	pYaQw9hXwf+btZxgNYTIrb4n52/Y5TiSp2rElw+ldO8//rdGrjpoi4HOqsb76VfrpcdkIjIP4KsfLzU4czk07g==	http://subdomain.crawler-test.com/css/app.css	C4/iZH4PKnZTnZ0knqtzhEHXWwquCtUcGtcqBVx4t8vNkWeEPiLYFhIYYv/ZwIKnFIylzdC4BpNWxoWR2pS2cw==	f	t	f	2	2	f	f	f	1	doc	0
+1621259:HQptUgLH9nkVaQS8Uw94oUcjevU3fwGnfZdaUOE31ZQKGOojR+4IWHafNoVD0LWh3ijdBAW1CMUlbKyN9c+e0w==	1621259	HQptUgLH9nkVaQS8Uw94oUcjevU3fwGnfZdaUOE31ZQKGOojR+4IWHafNoVD0LWh3ijdBAW1CMUlbKyN9c+e0w==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	yLGqrb0bCHVFlkHYBj2vGZ6j0eNzGCNBAyYsxML9wZDmHoH2XXKT+xYPV6hd3lYPb36ACANytD7m6KUQSk5Y1g==	http://crawler-test.com/titles/page_title_length/110	0	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (110 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/110	yLGqrb0bCHVFlkHYBj2vGZ6j0eNzGCNBAyYsxML9wZDmHoH2XXKT+xYPV6hd3lYPb36ACANytD7m6KUQSk5Y1g==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:HRWH1a2f0Ej0lceEVJ9QETFBX3AelbhUvJGK2CzH/SUPPUqFaDbrxydHLDXB9Gy1l+j5ROsZ+5TcXo5pWC56ZQ==	1621259	HRWH1a2f0Ej0lceEVJ9QETFBX3AelbhUvJGK2CzH/SUPPUqFaDbrxydHLDXB9Gy1l+j5ROsZ+5TcXo5pWC56ZQ==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	nd1zYDorkjgfu8+bDVIkcE9UaTiAth4bFh82XoN935B+usVMG0Cgy1j/qwCBsKE0H0aqI2vXubHqilaSHq3cPw==	http://crawler-test.com/titles/page_title_length/90	0	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (90 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/90	nd1zYDorkjgfu8+bDVIkcE9UaTiAth4bFh82XoN935B+usVMG0Cgy1j/qwCBsKE0H0aqI2vXubHqilaSHq3cPw==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:Ieu95ga6UpcbOceycK3uBnTl2fxgoLxzjwUygb4Tsc/aa/Js1nWLY5DKGj6nsr4RsyaM5kZ0GAlteL2vPBOqwA==	1621259	Ieu95ga6UpcbOceycK3uBnTl2fxgoLxzjwUygb4Tsc/aa/Js1nWLY5DKGj6nsr4RsyaM5kZ0GAlteL2vPBOqwA==	a	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length_n	1.89	200	Page URL Length	x8TaZBqMA26G4qAnmd5uOPkxm0CORCHH+3icCJ2Oc0FNt9I9cIuGqf2mzXrKSDqwcC42EBcrrU7ahOdyUuibqQ==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0.27	200	Page URL Length (1100 characters	a	Page URL Length (1100 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/page_url_length_n	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	x8TaZBqMA26G4qAnmd5uOPkxm0CORCHH+3icCJ2Oc0FNt9I9cIuGqf2mzXrKSDqwcC42EBcrrU7ahOdyUuibqQ==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:L/gFxx7pvvDUKFmHMjnsb/w3a/b0IQHPXsw7p8AscrV72Rr6bTPdlDmmOCTqK3N2DVMZnVjg2SpHoEFQ9KZVJQ==	1621259	L/gFxx7pvvDUKFmHMjnsb/w3a/b0IQHPXsw7p8AscrV72Rr6bTPdlDmmOCTqK3N2DVMZnVjg2SpHoEFQ9KZVJQ==	a	EFA5fdnCO/QUmnN21SEykOzcQZ7k8nQkj6bnBLFA2z9wM198JSyrsWOyrpOy56WmXARP/cdEd/onvPN+B/jzfg==	http://crawler-test.com/titles/page_title_width_n	0.66	200	Page Title width	q3LUDcC88nk1pjF9Sb1fSvx0ad0f4FYXpsu2/Dp8u85Fxk7HghGykjLsFS1eYcsyMpOTPPiH9McJ7L3exCnzVg==	http://crawler-test.com/titles/page_title_width/502	0	200	wwwrf ffffrffffwe aef aefaer asdw eaedfe sxfw iirwer xxxxxxxxxx	a	502px	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_width_n	EFA5fdnCO/QUmnN21SEykOzcQZ7k8nQkj6bnBLFA2z9wM198JSyrsWOyrpOy56WmXARP/cdEd/onvPN+B/jzfg==	http://crawler-test.com/titles/page_title_width/502	q3LUDcC88nk1pjF9Sb1fSvx0ad0f4FYXpsu2/Dp8u85Fxk7HghGykjLsFS1eYcsyMpOTPPiH9McJ7L3exCnzVg==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:NzqMh+zY2gNS9T+xB05CG5UnvN8YyA5wg0gR+gBjTGmcMQFlHYIPaytVxgHSIgKXMBOc+77JxQeG7oj/AmWZFA==	1621259	NzqMh+zY2gNS9T+xB05CG5UnvN8YyA5wg0gR+gBjTGmcMQFlHYIPaytVxgHSIgKXMBOc+77JxQeG7oj/AmWZFA==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	kHoSYfyIiQmIZEuv0fqSnYOUmo4eJJxIhfWU6s6bhjElk/Kshb+PXHJD97JyveNIZB8n+2gRl4fOTqG0qrXyNg==	http://crawler-test.com/titles/page_title_length/190	0	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (190 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/190	kHoSYfyIiQmIZEuv0fqSnYOUmo4eJJxIhfWU6s6bhjElk/Kshb+PXHJD97JyveNIZB8n+2gRl4fOTqG0qrXyNg==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:P3aSIBm/TbjNSGHSpuWS5PQWBz3rbMSnBTz2xoRIY3FoLHxF+7KokNJoIvzkfKZcIcDRuoBtd74lx3Qa+BIEpQ==	1621259	P3aSIBm/TbjNSGHSpuWS5PQWBz3rbMSnBTz2xoRIY3FoLHxF+7KokNJoIvzkfKZcIcDRuoBtd74lx3Qa+BIEpQ==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	wPCtcWvwGeYFW+fSn5t/ALnJGfwhjeuQ19LmZRaBTs/6z85NGCqexz3Cm0K2ERuxIExwS25MdHYPekppCiyNgQ==	http://crawler-test.com/titles/page_title_length/4	0	200	xxxx	a	Page Title Length (4 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/4	wPCtcWvwGeYFW+fSn5t/ALnJGfwhjeuQ19LmZRaBTs/6z85NGCqexz3Cm0K2ERuxIExwS25MdHYPekppCiyNgQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:PkqPsOU6LgRBRW98FTPNij9Tpf3hLImo15esTizOk0/6sDekwaJD7Jk+88uJD4pvEbFgYha8dxNcarMXxxTcKg==	1621259	PkqPsOU6LgRBRW98FTPNij9Tpf3hLImo15esTizOk0/6sDekwaJD7Jk+88uJD4pvEbFgYha8dxNcarMXxxTcKg==	a	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length_n	1.89	200	Page URL Length	iX5sY6A18E4+nDvzuImzp7+o6hyswiJiQah9//PQOuYdqvZNMlDmhDArTuYYIKYHriPmhD6OTAfQcNd6k3LMqg==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0.27	200	Page URL Length (200 characters	a	Page URL Length (200 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/page_url_length_n	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	iX5sY6A18E4+nDvzuImzp7+o6hyswiJiQah9//PQOuYdqvZNMlDmhDArTuYYIKYHriPmhD6OTAfQcNd6k3LMqg==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:QQ/wWoUYYMJETokJJxVZSlqTHUMifVE7YGZcGNvLQkWH4CpFqgXBlt/ABSfSJs3zBJL9gitT6ABEmV5MWFwOUQ==	1621259	QQ/wWoUYYMJETokJJxVZSlqTHUMifVE7YGZcGNvLQkWH4CpFqgXBlt/ABSfSJs3zBJL9gitT6ABEmV5MWFwOUQ==	a	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length_n	1.89	200	Page Title Length	/yh69joQhtpoZX9pPVfv7cbB3acvTzB22nfHIpCNP1cgfcZC3BnkcflsLTVeRY5xZ1qDpYf5fGlQMu72PhPOxQ==	https://crawler-test.com/titles/page_title_length/2	0.27	200	xx	a	Page Title Length (2 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/titles/page_title_length_n	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length/2	/yh69joQhtpoZX9pPVfv7cbB3acvTzB22nfHIpCNP1cgfcZC3BnkcflsLTVeRY5xZ1qDpYf5fGlQMu72PhPOxQ==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:RgVUNC1wE3jDHsmjXII4Hb7Ne7iIhp5LIDxNFuaf5Q0SfhT2msNvVtA9inuVgGHrQ/YDkXBI97yeakT95RAKHQ==	1621259	RgVUNC1wE3jDHsmjXII4Hb7Ne7iIhp5LIDxNFuaf5Q0SfhT2msNvVtA9inuVgGHrQ/YDkXBI97yeakT95RAKHQ==	a	JdHf5tBhnL7AlfApKp+0m/K40yvkMcH0jzoFj2FN8qVpednvKAKVO5JQN5qRAmdQDRsPrrsHI7ThGeKYiAROxQ==	https://crawler-test.com/links/image_links	1.89	200	Image Links	ZNR8GfxheuLvO5v0lAbrfBcYGv+3GvSY4Ha5fE6VAcPWOJWAD9exyFF9VHyNKBdgnf7q7NaGHJeDc27/mxcKZg==	https://crawler-test.com/	10	200	Crawler Test Site	a	NULL	f	f	t	f	NULL	NULL	https://crawler-test.com/links/image_links	JdHf5tBhnL7AlfApKp+0m/K40yvkMcH0jzoFj2FN8qVpednvKAKVO5JQN5qRAmdQDRsPrrsHI7ThGeKYiAROxQ==	https://crawler-test.com/	ZNR8GfxheuLvO5v0lAbrfBcYGv+3GvSY4Ha5fE6VAcPWOJWAD9exyFF9VHyNKBdgnf7q7NaGHJeDc27/mxcKZg==	t	t	f	2	2	t	t	t	2	doc	0
+1621259:SD9T82+CLcX4a7QjQUvoanlQXGX6ZBgnKGk+pP6fV8qPDxjbKRyz8XZtXKMQq5GEW1isr+DFlaYjUbdATUgd3g==	1621259	SD9T82+CLcX4a7QjQUvoanlQXGX6ZBgnKGk+pP6fV8qPDxjbKRyz8XZtXKMQq5GEW1isr+DFlaYjUbdATUgd3g==	a	2LdpJwsq6oa97HRlSBHgwfNvTdzuu+Y7deFektI5IavAMUqLPHgy815d9eh/o7o88eNhFVV5uhIliul7BOW2Aw==	http://crawler-test.com/urls/pages_with_hreflang	0.66	200	Pages with HREFLANG	iuAucy9+qJeCLHpEAyZW+08ZsviP3DWd6SZrH1/3X+d2NjkkbevbYihTn6wJwOOCBfJOtx97upl2iel4d0l5OQ==	http://crawler-test.com/urls/page_with_hreflang/2	0	200	Page with HREFLANG - en	a	Page with HREFLANG - en	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/pages_with_hreflang	2LdpJwsq6oa97HRlSBHgwfNvTdzuu+Y7deFektI5IavAMUqLPHgy815d9eh/o7o88eNhFVV5uhIliul7BOW2Aw==	http://crawler-test.com/urls/page_with_hreflang/2	iuAucy9+qJeCLHpEAyZW+08ZsviP3DWd6SZrH1/3X+d2NjkkbevbYihTn6wJwOOCBfJOtx97upl2iel4d0l5OQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:T+0dzrlmYi/9/qTgd4zVpNHCE8PFqnOqZI4+fGUY0MrsJEIziqhuq/9etCTBKFvSt24mU3gr2CRX2aL+nWTJ9Q==	1621259	T+0dzrlmYi/9/qTgd4zVpNHCE8PFqnOqZI4+fGUY0MrsJEIziqhuq/9etCTBKFvSt24mU3gr2CRX2aL+nWTJ9Q==	a	ci/Cyfgh86rdWDNiygtDZ2+TmmotNaWx4UuRHgG3Rl0iK1oST2m2Oi+Fkg8LW6G1z4PjGMYdOlBHibU794v6Ig==	http://crawler-test.com/mobile/separate_desktop_with_different_links_out	0.66	200	Desktop and Mobile pages with different links out	GsvnXeuqzj+6lHHZavw3BpvibYMIHQSSdGifqXByI1ZeMrV0mSZtNaK7CC2s9TJSiizUJnv7VKDRaEYWkfue4Q==	http://crawler-test.com/mobile/separate_desktop_with_different_links_in	1.76	200	Desktop and Mobile pages with different links in	a	Link To Links In 4	f	f	t	f	NULL	NULL	http://crawler-test.com/mobile/separate_desktop_with_different_links_out	ci/Cyfgh86rdWDNiygtDZ2+TmmotNaWx4UuRHgG3Rl0iK1oST2m2Oi+Fkg8LW6G1z4PjGMYdOlBHibU794v6Ig==	http://crawler-test.com/mobile/separate_desktop_with_different_links_in	GsvnXeuqzj+6lHHZavw3BpvibYMIHQSSdGifqXByI1ZeMrV0mSZtNaK7CC2s9TJSiizUJnv7VKDRaEYWkfue4Q==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:UCst0AgVCWCOVl6e8vmxrMfMNCtjkWaFLOLdgd0Qz7g1Wb0ACc6ef7KpTTGoDrJHQJBuRKvV5Vj8fjJHFKO4uw==	1621259	UCst0AgVCWCOVl6e8vmxrMfMNCtjkWaFLOLdgd0Qz7g1Wb0ACc6ef7KpTTGoDrJHQJBuRKvV5Vj8fjJHFKO4uw==	a	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length_n	0.66	200	Page URL Length	qAus4ijt4LkrBjsqSpMYEqAqLl97GhKUBDau0+XQpM008m4iQQSCkBxGr1HfmxrbnHCrMKcQQRxSvw3pvMpT9w==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0	200	Page URL Length (1400 characters	a	Page URL Length (1400 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/page_url_length_n	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	qAus4ijt4LkrBjsqSpMYEqAqLl97GhKUBDau0+XQpM008m4iQQSCkBxGr1HfmxrbnHCrMKcQQRxSvw3pvMpT9w==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:UOETrF3QXMbDCs5da4uBqbfaeEbo6JX3E31RLOi/O8l58B4zJYgSd4oaIGHbSaBSfY+cJTf0sghG8RkNu+aE+g==	1621259	UOETrF3QXMbDCs5da4uBqbfaeEbo6JX3E31RLOi/O8l58B4zJYgSd4oaIGHbSaBSfY+cJTf0sghG8RkNu+aE+g==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	i9LzIzoUv9426hOkEjUcXGdgUQgY7MQ4pepUR5f3iad0fyUXI1ndKfLT2Ezpb0NinO9pvqxJj2jXgVL9iCXJoQ==	http://crawler-test.com/titles/page_title_length/20	0	200	xxxxxxxxxxxxxxxxxxxx	a	Page Title Length (20 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/20	i9LzIzoUv9426hOkEjUcXGdgUQgY7MQ4pepUR5f3iad0fyUXI1ndKfLT2Ezpb0NinO9pvqxJj2jXgVL9iCXJoQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:VpX0pDxtk+NUm7XAPG1TrlG3V5e2KSIhizOWtlzmldC6mm5v6f14oFPEwQEySczzddO2Ddf9TELUuTecvyLK9Q==	1621259	VpX0pDxtk+NUm7XAPG1TrlG3V5e2KSIhizOWtlzmldC6mm5v6f14oFPEwQEySczzddO2Ddf9TELUuTecvyLK9Q==	a	Lv3+vFKjEHj2FNXYr16CUp26gjPBJql+gwuYYKtzQezxzCV1SZHhnAN6B34u4R2cEsGfx/YUlMAPX+W3FKQRsw==	https://crawler-test.com/urls/paginated_page	1.89	200	Paginated Page 1	Xo2Py7UUcJ1y7uIq9snabiqhyfrbblD3WMm/vZQw+7EmAkVVTMeaa5GWQ0kMUM3jM863bKqIsK0a4nEJNam9HQ==	https://crawler-test.com/urls/paginated_page?page=1	1.13	200	Paginated Page 1	a	1	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/paginated_page	Lv3+vFKjEHj2FNXYr16CUp26gjPBJql+gwuYYKtzQezxzCV1SZHhnAN6B34u4R2cEsGfx/YUlMAPX+W3FKQRsw==	https://crawler-test.com/urls/paginated_page?page=1	Xo2Py7UUcJ1y7uIq9snabiqhyfrbblD3WMm/vZQw+7EmAkVVTMeaa5GWQ0kMUM3jM863bKqIsK0a4nEJNam9HQ==	t	t	f	2	2	f	f	f	5	doc	0
+1621259:XCXhuWCsMAG3/ZSfHs3IQxSgngq1Krp19bhb9dZdjCl6RBjzEYEs65/mjWeRhuwlrQpgZmnmGdcAEa/864KulQ==	1621259	XCXhuWCsMAG3/ZSfHs3IQxSgngq1Krp19bhb9dZdjCl6RBjzEYEs65/mjWeRhuwlrQpgZmnmGdcAEa/864KulQ==	a	o0BfCvi++x9f/otW6Ew5mCt0enyChDatIo0+hWEINEeq61PkwIOTsMoplJWMrVDfQvKhSeXRZ+4ps23xPO9yEQ==	http://crawler-test.com/urls/paginated_page	0.66	200	Paginated Page 1	qGc+f07/MfE/CQsTzfJmj3TiVphJxbd5wwbotb3IMVeY1WHTGrIVE1nKK3BvNT/6hXd75gBDnKFS5dwAtX7mvQ==	http://crawler-test.com/urls/paginated_page?page=1	0.58	200	Paginated Page 1	a	1	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/paginated_page	o0BfCvi++x9f/otW6Ew5mCt0enyChDatIo0+hWEINEeq61PkwIOTsMoplJWMrVDfQvKhSeXRZ+4ps23xPO9yEQ==	http://crawler-test.com/urls/paginated_page?page=1	qGc+f07/MfE/CQsTzfJmj3TiVphJxbd5wwbotb3IMVeY1WHTGrIVE1nKK3BvNT/6hXd75gBDnKFS5dwAtX7mvQ==	f	f	f	2	2	f	f	f	5	doc	0
+1621259:Z+uo2qP8tXZoJrO9xT8kdtbjP62Q39J/1X6N0a4UPfy0FksySND04/JodG0FMmzv/Rc59QUJ4UsaY48kVccBnQ==	1621259	Z+uo2qP8tXZoJrO9xT8kdtbjP62Q39J/1X6N0a4UPfy0FksySND04/JodG0FMmzv/Rc59QUJ4UsaY48kVccBnQ==	a	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length_n	1.89	200	Page Title Length	dIT6yknwLzEYBoD0CQGi+EOpeOfW67EZJ0b9T/jdFXnnlQG3B5RwanLSHijRdTD4JuZOHhL0y3O0WhfOJNPO+w==	https://crawler-test.com/titles/page_title_length/210	0.27	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (210 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/titles/page_title_length_n	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length/210	dIT6yknwLzEYBoD0CQGi+EOpeOfW67EZJ0b9T/jdFXnnlQG3B5RwanLSHijRdTD4JuZOHhL0y3O0WhfOJNPO+w==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:a3rfnAuoHqX0GYottPEyGV1MsFU5rb6IIBlpd9h1EMk6JOvW7wR7Vw9sOg2D/QTuAmnXYEJ6Kg0oGkhNk5J1xg==	1621259	a3rfnAuoHqX0GYottPEyGV1MsFU5rb6IIBlpd9h1EMk6JOvW7wR7Vw9sOg2D/QTuAmnXYEJ6Kg0oGkhNk5J1xg==	a	b6SOsqrSLYHQH0CVFfQjhSmNaYWOQDEQNsXwfAAI6uGwiDAnJOcbkY10UPZ2pXz+4hZFSa4OAkKJg/uJe8M10w==	http://crawler-test.com/links/nofollow_and_follow_link	0.66	200	Nofollow & Followed Link	YRC6Yl+Hx1BtyrznluzF+lYzipn1PPDXbFqyWVieWmjS+g4eVDJFFTGy67LNg4SjSVQ8Z5I5iTk3ngXv8a9+XQ==	http://crawler-test.com/links/nofollow_and_follow_link_target	0	200	Nofollow and Follow Target	a	Nofollow and Follow Target	t	f	t	f	NULL	nofollow	http://crawler-test.com/links/nofollow_and_follow_link	b6SOsqrSLYHQH0CVFfQjhSmNaYWOQDEQNsXwfAAI6uGwiDAnJOcbkY10UPZ2pXz+4hZFSa4OAkKJg/uJe8M10w==	http://crawler-test.com/links/nofollow_and_follow_link_target	YRC6Yl+Hx1BtyrznluzF+lYzipn1PPDXbFqyWVieWmjS+g4eVDJFFTGy67LNg4SjSVQ8Z5I5iTk3ngXv8a9+XQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:admI+zvtdrdsEcfz7rCIKqXcUoVNsgXQabY2LYwX7YBe3SdZT99qHuqM7NjDxSDDxQ34jlzhyKKcASgT6m+QXg==	1621259	admI+zvtdrdsEcfz7rCIKqXcUoVNsgXQabY2LYwX7YBe3SdZT99qHuqM7NjDxSDDxQ34jlzhyKKcASgT6m+QXg==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	0X/PtoiH/KffAhzqC6X/KOgubdw/RjH95CcZaa+tKbuWmmUKc7mWrjtOyW52B9eF8ND80ERAQGzKeu/mwWkZsQ==	http://crawler-test.com/titles/page_title_length/180	0	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (180 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/180	0X/PtoiH/KffAhzqC6X/KOgubdw/RjH95CcZaa+tKbuWmmUKc7mWrjtOyW52B9eF8ND80ERAQGzKeu/mwWkZsQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:c1JZlsdyXBQlPnxGvTQdUsCKkSW2AqEXcoT8FiISUOD6q+t3yxMimdgZWtsjXgLJGZcluTN8xbyMF28T7PUnCw==	1621259	c1JZlsdyXBQlPnxGvTQdUsCKkSW2AqEXcoT8FiISUOD6q+t3yxMimdgZWtsjXgLJGZcluTN8xbyMF28T7PUnCw==	a	gBV6L3AXxfsTB+4CI4ctVzrvh/tT+omaJMH0qTpa7+d1oAo6XZBrrPMbOJbLwL1IuwK379nWNLPtr+AZ+3FGAw==	https://crawler-test.com/urls/pages_with_hreflang	1.89	200	Pages with HREFLANG	OoSfQ9iZv/tNWiO553nzF53dqa6RK5ap//g5c9F/fc5TSwCR3TVXIVR+j8M30+RhwCjD2t5ideyrrbwcjH1LUA==	https://crawler-test.com/urls/page_with_hreflang/2	0.27	200	Page with HREFLANG - en	a	Page with HREFLANG - en	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/pages_with_hreflang	gBV6L3AXxfsTB+4CI4ctVzrvh/tT+omaJMH0qTpa7+d1oAo6XZBrrPMbOJbLwL1IuwK379nWNLPtr+AZ+3FGAw==	https://crawler-test.com/urls/page_with_hreflang/2	OoSfQ9iZv/tNWiO553nzF53dqa6RK5ap//g5c9F/fc5TSwCR3TVXIVR+j8M30+RhwCjD2t5ideyrrbwcjH1LUA==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:cOP6gWqzSRHlTa6QtzDK15hV3DpNZKOXKYJRhz1yOLxbqqHaTQJzSCF5XmanZOd0MeCpceCEH+epvMQoc2GSgQ==	1621259	cOP6gWqzSRHlTa6QtzDK15hV3DpNZKOXKYJRhz1yOLxbqqHaTQJzSCF5XmanZOd0MeCpceCEH+epvMQoc2GSgQ==	a	o0BfCvi++x9f/otW6Ew5mCt0enyChDatIo0+hWEINEeq61PkwIOTsMoplJWMrVDfQvKhSeXRZ+4ps23xPO9yEQ==	http://crawler-test.com/urls/paginated_page	0.66	200	Paginated Page 1	9iaqORAmXIbffypyjII3AvSsLREBV5uuWFrY7NH9fiO8CFERKBpD8DUNlsUNzF0BnczpUTWCaqtmmQloU80uFw==	http://crawler-test.com/urls/paginated_page?page=4	0.58	200	Paginated Page 4	a	4	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/paginated_page	o0BfCvi++x9f/otW6Ew5mCt0enyChDatIo0+hWEINEeq61PkwIOTsMoplJWMrVDfQvKhSeXRZ+4ps23xPO9yEQ==	http://crawler-test.com/urls/paginated_page?page=4	9iaqORAmXIbffypyjII3AvSsLREBV5uuWFrY7NH9fiO8CFERKBpD8DUNlsUNzF0BnczpUTWCaqtmmQloU80uFw==	f	f	f	2	2	f	f	f	5	doc	0
+1621259:cStxKJ/ZpmaUO3TbL7apkFNtQz5KYt+WASHFyh5hGbD35lcpruCJ+ARwyDGAVjqmIYx1YVDlSWv2W+Og42NE/w==	1621259	cStxKJ/ZpmaUO3TbL7apkFNtQz5KYt+WASHFyh5hGbD35lcpruCJ+ARwyDGAVjqmIYx1YVDlSWv2W+Og42NE/w==	a	riFsFK0zZ697PPSpRcvL9ovRZHwfuwol4xcLrjUdDovIJdn3U+03wjuXfFz0Munwuu3enYpBJVoYkEEvGmvzjw==	http://crawler-test.com/?removed_parameter=1&retained_parameter=1	0.66	200	Crawler Test Site	TGxyDmihgfcuyRH7TmRkSBUN3xpwtJWQKobPPCjEEAvZ1TPM2qaDxZvrDxmPHwGs5zsrsEpVcuYmVeB7gWzUOw==	http://crawler-test.com/other/expiring_page_for_removed_test/1617905449.6912856	0	404	NULL	a	Expiring Page for Removed Test	f	f	t	f	NULL	NULL	http://crawler-test.com/?removed_parameter=1&retained_parameter=1	riFsFK0zZ697PPSpRcvL9ovRZHwfuwol4xcLrjUdDovIJdn3U+03wjuXfFz0Munwuu3enYpBJVoYkEEvGmvzjw==	http://crawler-test.com/other/expiring_page_for_removed_test/1617905449.6912856	TGxyDmihgfcuyRH7TmRkSBUN3xpwtJWQKobPPCjEEAvZ1TPM2qaDxZvrDxmPHwGs5zsrsEpVcuYmVeB7gWzUOw==	f	f	f	2	4	f	f	f	1	doc	0
+1621259:cX2rcaStRpu0UBy0IF5D6dE2tOlYO215LEkb2M7yWgm3/2/0yBUY8c9fSc6cXg77cJINkBjU/hA7FaO1JtkHZQ==	1621259	cX2rcaStRpu0UBy0IF5D6dE2tOlYO215LEkb2M7yWgm3/2/0yBUY8c9fSc6cXg77cJINkBjU/hA7FaO1JtkHZQ==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	g5yo2+gGHtYz3bNKbXbzOs2ZX5etEy/OIxKrJE7bLF7w68C7t+VttMJ4gVq2sEzDwsmTpMYHgecrmJPIsurnig==	http://crawler-test.com/titles/page_title_length/210	0	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (210 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/210	g5yo2+gGHtYz3bNKbXbzOs2ZX5etEy/OIxKrJE7bLF7w68C7t+VttMJ4gVq2sEzDwsmTpMYHgecrmJPIsurnig==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:e1WMOfPKh7EnuBJ+dG3V8mksk2NSFL8m7vLi1NPB3xk6NzQI4Dfqs3Ok2GmTRXqMqo3oc7T3ckM0/uTs/e4nVg==	1621259	e1WMOfPKh7EnuBJ+dG3V8mksk2NSFL8m7vLi1NPB3xk6NzQI4Dfqs3Ok2GmTRXqMqo3oc7T3ckM0/uTs/e4nVg==	a	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length_n	0.66	200	Page URL Length	wl8lmqkOqcTS8gbpoGaBf0ZxvleJXOCIrIDuQui6k7nhUPa5Xu/tupkmw0xYxSz8ByUNjMGgY0i0egvh6WNBBw==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0	200	Page URL Length (400 characters	a	Page URL Length (400 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/page_url_length_n	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	wl8lmqkOqcTS8gbpoGaBf0ZxvleJXOCIrIDuQui6k7nhUPa5Xu/tupkmw0xYxSz8ByUNjMGgY0i0egvh6WNBBw==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:fCt7H+I6nGxXkRaRSYXL5kW5lkuXmaXAXiZdcm5dejcpwITcdVYNeYY0JQAJbDAOX2mjEOQX0Z/vvq9OAQDFUQ==	1621259	fCt7H+I6nGxXkRaRSYXL5kW5lkuXmaXAXiZdcm5dejcpwITcdVYNeYY0JQAJbDAOX2mjEOQX0Z/vvq9OAQDFUQ==	a	XnZecm8bhAZFA327isPnIwA+v6xejmC5P8/iQ0ax8ZMBhM/mCxes6Ugj8WsvwK6qKJteGGM5pLvdyBDhcaisyw==	https://crawler-test.com/content/page_html_size_n	1.89	200	Page HTML Size	hzYV7GhCYN6hhz7hXVTbyIct7YXRsyHzsCriciWYnQeMCzu9UKIsFAKdKf3yecmiDIVgYA/N8lLETj4AyprBmA==	https://crawler-test.com/content/page_html_size/5	0.27	200	Page html Size (~5 KB)	a	Page HTML Size (~5 KB)	f	f	t	f	NULL	NULL	https://crawler-test.com/content/page_html_size_n	XnZecm8bhAZFA327isPnIwA+v6xejmC5P8/iQ0ax8ZMBhM/mCxes6Ugj8WsvwK6qKJteGGM5pLvdyBDhcaisyw==	https://crawler-test.com/content/page_html_size/5	hzYV7GhCYN6hhz7hXVTbyIct7YXRsyHzsCriciWYnQeMCzu9UKIsFAKdKf3yecmiDIVgYA/N8lLETj4AyprBmA==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:goTrT7TXl0hWsQxm1nw4umWRuiwngjaAODu/sazvp24WfHhV8qkoAayeBwJ5F5mev+Glox6TRS4YLqPYXElAxA==	1621259	goTrT7TXl0hWsQxm1nw4umWRuiwngjaAODu/sazvp24WfHhV8qkoAayeBwJ5F5mev+Glox6TRS4YLqPYXElAxA==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	/nRkF8RSHmqD8/RURxLtSlwmM7cGWloO0bPAzfJdQey1RqGVumx3uTaR9/Eost7t2Yq0sKv6MXZUtWJu7YkLWQ==	http://crawler-test.com/titles/page_title_length/100	0	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (100 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/100	/nRkF8RSHmqD8/RURxLtSlwmM7cGWloO0bPAzfJdQey1RqGVumx3uTaR9/Eost7t2Yq0sKv6MXZUtWJu7YkLWQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:lO9Swvs6tdXBs0sQtgVDiLKAOja/r0MFu8ogc/5otqYJ9IcdCNI6iFKwGO5JUq8VwfWMtvZVacmKBTocJdHvpQ==	1621259	lO9Swvs6tdXBs0sQtgVDiLKAOja/r0MFu8ogc/5otqYJ9IcdCNI6iFKwGO5JUq8VwfWMtvZVacmKBTocJdHvpQ==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	aqzQThVQyQ8LEBkxiGQk2D8oUsi0hr2lxBXP9B79mZJuifCPlHZI4CpNFPgyveB9b/2/NGQP+Wc5L9j9jFLKzQ==	http://crawler-test.com/titles/page_title_length/230	0	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (230 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/230	aqzQThVQyQ8LEBkxiGQk2D8oUsi0hr2lxBXP9B79mZJuifCPlHZI4CpNFPgyveB9b/2/NGQP+Wc5L9j9jFLKzQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:ld3lQiHThge2agmTeBtU89UqW9NLdz04gvfILHK0Euxpn6LTTr6eh3chqG8rowVn7wbcZvz+K/OpHjVyhD7ISA==	1621259	ld3lQiHThge2agmTeBtU89UqW9NLdz04gvfILHK0Euxpn6LTTr6eh3chqG8rowVn7wbcZvz+K/OpHjVyhD7ISA==	a	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length_n	0.66	200	Page Title Length	Np3uGD9/DtKBTcDKxtYIq5nOy9Bz4PTklw9d9SHqQ3JdJ7RHHlM307Br0bF7FgEqVlSOcSRHfnPZT1CJF7LDLQ==	http://crawler-test.com/titles/page_title_length/5	0	200	xxxxx	a	Page Title Length (5 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_length_n	a9AGFAD0qwSvf1p1Ozux7xODjezu/HQPoAZUxpEqE5pQSGv8AI5qlNt3WMIlI9RVNTlo/kFnQzSYjuaD+R1OUQ==	http://crawler-test.com/titles/page_title_length/5	Np3uGD9/DtKBTcDKxtYIq5nOy9Bz4PTklw9d9SHqQ3JdJ7RHHlM307Br0bF7FgEqVlSOcSRHfnPZT1CJF7LDLQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:mZqddIMmVL1BXoD3mSToxzuL2ptkVE8Y6x6H8ZbfG+mN0Q+7huAgcIFl3HrQl1t1NhuwRluUly0NfzCkJ+YVng==	1621259	mZqddIMmVL1BXoD3mSToxzuL2ptkVE8Y6x6H8ZbfG+mN0Q+7huAgcIFl3HrQl1t1NhuwRluUly0NfzCkJ+YVng==	a	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length_n	0.66	200	Page URL Length	h3zdvU+Yoqb4DcKOFDTUZFW/JSITReBk+1MSKxFt96Xj3QORhxBVFWUaoML+sIvpeAxz8+QjI6uA8+cGQjMV5g==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0	200	Page URL Length (500 characters	a	Page URL Length (500 characters)	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/page_url_length_n	YiX2OkkxZvSMMT5TmbyZjlE8gCQSSmvxUrNBtLw1rWrs5cmxQNdTwPJgzgXNB3nF+1vaazrHwH32rnq67T7cHg==	http://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	h3zdvU+Yoqb4DcKOFDTUZFW/JSITReBk+1MSKxFt96Xj3QORhxBVFWUaoML+sIvpeAxz8+QjI6uA8+cGQjMV5g==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:mpAX2A1wAmGrU60b1nQ1hGPDb8qynbvUEKwCDWaTfSItP15KH8BV3dgdZ6ax1pil0MNcTN9YuvcrHBZgBGmeaA==	1621259	mpAX2A1wAmGrU60b1nQ1hGPDb8qynbvUEKwCDWaTfSItP15KH8BV3dgdZ6ax1pil0MNcTN9YuvcrHBZgBGmeaA==	a	gBV6L3AXxfsTB+4CI4ctVzrvh/tT+omaJMH0qTpa7+d1oAo6XZBrrPMbOJbLwL1IuwK379nWNLPtr+AZ+3FGAw==	https://crawler-test.com/urls/pages_with_hreflang	1.89	200	Pages with HREFLANG	Javdq+OGfgoowxNKBxKiYAs1ErSwuNXBToFXi3h7u7oWRYZLFSnlHgnYuiGa9BA5EHPa8iATDp9cnJbOijs87A==	https://crawler-test.com/urls/page_with_broken_hreflang	0.27	200	Page with broken HREFLANG	a	Page with broken HREFLANG	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/pages_with_hreflang	gBV6L3AXxfsTB+4CI4ctVzrvh/tT+omaJMH0qTpa7+d1oAo6XZBrrPMbOJbLwL1IuwK379nWNLPtr+AZ+3FGAw==	https://crawler-test.com/urls/page_with_broken_hreflang	Javdq+OGfgoowxNKBxKiYAs1ErSwuNXBToFXi3h7u7oWRYZLFSnlHgnYuiGa9BA5EHPa8iATDp9cnJbOijs87A==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:nmtsvSftkOWM8NtUylVM/b3j2i9SrYOW2jiXF6QcPLyMpDpr0OHbxzbThpnHgr495mmfrr2LthGw92j2b7g3qQ==	1621259	nmtsvSftkOWM8NtUylVM/b3j2i9SrYOW2jiXF6QcPLyMpDpr0OHbxzbThpnHgr495mmfrr2LthGw92j2b7g3qQ==	a	EBiwDpSpLdQXob6kMYEOwFPPEj0UHyySNDtC3vU3fkHA+joVwkpbg/c4nBJvrFJcaumu/bjP0Pklpz4Fp0Z7+A==	https://crawler-test.com/robots_protocol/user_excluded	1.89	200	User Excluded	hZPAmaqYXfU7WntHejaDnzAeDngLgpjjAEssPDxGRVNbkVkODzk78zu7KGnPMsotb1gHl4IyPpEDgeH0oqfi8Q==	https://crawler-test.com/robots_protocol/user_excluded_3	0.27	200	Default title UFpmUxoaLjCAXv5l5hZ8	a	User exluded 3	f	f	t	f	NULL	NULL	https://crawler-test.com/robots_protocol/user_excluded	EBiwDpSpLdQXob6kMYEOwFPPEj0UHyySNDtC3vU3fkHA+joVwkpbg/c4nBJvrFJcaumu/bjP0Pklpz4Fp0Z7+A==	https://crawler-test.com/robots_protocol/user_excluded_3	hZPAmaqYXfU7WntHejaDnzAeDngLgpjjAEssPDxGRVNbkVkODzk78zu7KGnPMsotb1gHl4IyPpEDgeH0oqfi8Q==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:ntxKD8pYQGqbLT2N5QXXLKpvgdAw8jjaMKEtpafeNmPtQdeLQuIRhOtjgP5HMkH1tH4lXaJV86aZP1LbxfOGuQ==	1621259	ntxKD8pYQGqbLT2N5QXXLKpvgdAw8jjaMKEtpafeNmPtQdeLQuIRhOtjgP5HMkH1tH4lXaJV86aZP1LbxfOGuQ==	a	EFA5fdnCO/QUmnN21SEykOzcQZ7k8nQkj6bnBLFA2z9wM198JSyrsWOyrpOy56WmXARP/cdEd/onvPN+B/jzfg==	http://crawler-test.com/titles/page_title_width_n	0.66	200	Page Title width	4Cy2eyQhGcynV9fN/MqYWBuzDaH3LRmsN+qMszf2e7Ows6wafao7HhJMWDcJJaEgigH+Csq8xZckqTCqIxHk0w==	http://crawler-test.com/titles/page_title_width/510	0	200	iiiiiiqqf ffiffefrffpfffwe aef afaer asw eaedfe sixfw iirier xxxxxxxxxx	a	510px	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_width_n	EFA5fdnCO/QUmnN21SEykOzcQZ7k8nQkj6bnBLFA2z9wM198JSyrsWOyrpOy56WmXARP/cdEd/onvPN+B/jzfg==	http://crawler-test.com/titles/page_title_width/510	4Cy2eyQhGcynV9fN/MqYWBuzDaH3LRmsN+qMszf2e7Ows6wafao7HhJMWDcJJaEgigH+Csq8xZckqTCqIxHk0w==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:sXP0nuZd8o+yOj/+f9qdvTJ61MxGBeYwDV5FHynneQc+dsSmdEnTTGwgTiWavs3VBhR2G0Mv1mMeok9jrHp0xw==	1621259	sXP0nuZd8o+yOj/+f9qdvTJ61MxGBeYwDV5FHynneQc+dsSmdEnTTGwgTiWavs3VBhR2G0Mv1mMeok9jrHp0xw==	a	EFA5fdnCO/QUmnN21SEykOzcQZ7k8nQkj6bnBLFA2z9wM198JSyrsWOyrpOy56WmXARP/cdEd/onvPN+B/jzfg==	http://crawler-test.com/titles/page_title_width_n	0.66	200	Page Title width	g8e1ECizyUPTVl7qYGu+4HXTl7vsQi4F2efEIdIaedHuS9uus2NSKdhmecnuk1eKfMs5DO5oJkzS1fuAEEDGpg==	http://crawler-test.com/titles/page_title_width/506	0	200	iiiiiiqqf ffffefrffpfffwe aef afaer asw eaedfe sixfw iirier xxxxxxxxxx	a	506px	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_width_n	EFA5fdnCO/QUmnN21SEykOzcQZ7k8nQkj6bnBLFA2z9wM198JSyrsWOyrpOy56WmXARP/cdEd/onvPN+B/jzfg==	http://crawler-test.com/titles/page_title_width/506	g8e1ECizyUPTVl7qYGu+4HXTl7vsQi4F2efEIdIaedHuS9uus2NSKdhmecnuk1eKfMs5DO5oJkzS1fuAEEDGpg==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:ujMxnsF9YRaEH5bkLUaeLXMVC7fWSOgPWRJ8ppzc3phd7mmd4yjDnwUkDY8zoBcGyt6soWvNfNNeudBpTLvN7Q==	1621259	ujMxnsF9YRaEH5bkLUaeLXMVC7fWSOgPWRJ8ppzc3phd7mmd4yjDnwUkDY8zoBcGyt6soWvNfNNeudBpTLvN7Q==	a	iJ6vGQRxjjoKdvcblkvZlAqoThrkFbFjHd6+dqdeikZ/2GmNKB2ZcJXtFASLsBi9W5wmlKh6RYCuXOl0lDfa6w==	https://crawler-test.com/?removed_parameter=1&retained_parameter=1	1.89	200	Crawler Test Site	m/7rayEZOEHXdZh0G/y7JHsMOpsjH6G4YI08PR8cKdHUNyDNZT4lzH/dzTXRdCI3RmjGibUr9Ae1ur47uIa8gg==	https://crawler-test.com/urls/with_session_id?sessionID=yXqXrHNcpdGO4BaKh1PU	0.27	200	Url With Session Id	a	Url With Session Id	f	f	t	f	NULL	NULL	https://crawler-test.com/?removed_parameter=1&retained_parameter=1	iJ6vGQRxjjoKdvcblkvZlAqoThrkFbFjHd6+dqdeikZ/2GmNKB2ZcJXtFASLsBi9W5wmlKh6RYCuXOl0lDfa6w==	https://crawler-test.com/urls/with_session_id?sessionID=yXqXrHNcpdGO4BaKh1PU	m/7rayEZOEHXdZh0G/y7JHsMOpsjH6G4YI08PR8cKdHUNyDNZT4lzH/dzTXRdCI3RmjGibUr9Ae1ur47uIa8gg==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:vxcupEIDxKvyQfq1Q+U594QJ4hOe8/OSjmRaw1go9VEHwpdujgyB/3Uk/BbcFB1zO03ANcugT2JDeh8lsDVO8g==	1621259	vxcupEIDxKvyQfq1Q+U594QJ4hOe8/OSjmRaw1go9VEHwpdujgyB/3Uk/BbcFB1zO03ANcugT2JDeh8lsDVO8g==	a	o0BfCvi++x9f/otW6Ew5mCt0enyChDatIo0+hWEINEeq61PkwIOTsMoplJWMrVDfQvKhSeXRZ+4ps23xPO9yEQ==	http://crawler-test.com/urls/paginated_page	0.66	200	Paginated Page 1	prCbSt+LQBpV2gOnTnFMJ3nx5dJRJdewYj03sLy+caKSGtAC/fBV2ZHVfY3+8e0tHNnKEVCLllGTS+FuZVALiw==	http://crawler-test.com/urls/paginated_page?page=5	0.58	200	Paginated Page 5	a	5	f	f	t	f	NULL	NULL	http://crawler-test.com/urls/paginated_page	o0BfCvi++x9f/otW6Ew5mCt0enyChDatIo0+hWEINEeq61PkwIOTsMoplJWMrVDfQvKhSeXRZ+4ps23xPO9yEQ==	http://crawler-test.com/urls/paginated_page?page=5	prCbSt+LQBpV2gOnTnFMJ3nx5dJRJdewYj03sLy+caKSGtAC/fBV2ZHVfY3+8e0tHNnKEVCLllGTS+FuZVALiw==	f	f	f	2	2	f	f	f	5	doc	0
+1621259:wIHtc8z3IJoNigfdEV7rF1UxWLK2yaWRgHfw+75Gfgi02pUxnAaaObffS0WGXqEjHu1tTunF9cvWE6qzQrdwGQ==	1621259	wIHtc8z3IJoNigfdEV7rF1UxWLK2yaWRgHfw+75Gfgi02pUxnAaaObffS0WGXqEjHu1tTunF9cvWE6qzQrdwGQ==	a	MupViUH60Y6vwrLnn+PnMMjA4lSaIWcKdk7KCDDhcjWbpDGJULiqAMtJtT4pLHjXixOFXq4qY2yKN9zG171YJA==	https://crawler-test.com/other/in_web_linking	1.89	200	In Web Linking	2MaUanEdFdY9gLLMgeAYNCYJDerlc8CWPp+Cac/3yv3/KG9WLpbjsukmnnMV/3Tgn+MDaRz65XjJoOEMCY4cCQ==	https://crawler-test.com/other/in_web_linked	2.11	200	In Web Linked	a	In Web Linked	f	f	t	f	NULL	NULL	https://crawler-test.com/other/in_web_linking	MupViUH60Y6vwrLnn+PnMMjA4lSaIWcKdk7KCDDhcjWbpDGJULiqAMtJtT4pLHjXixOFXq4qY2yKN9zG171YJA==	https://crawler-test.com/other/in_web_linked	2MaUanEdFdY9gLLMgeAYNCYJDerlc8CWPp+Cac/3yv3/KG9WLpbjsukmnnMV/3Tgn+MDaRz65XjJoOEMCY4cCQ==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:wL7ZaijaE3UFkIAMdKaXmJmJ9+MoDG8sq/o+ioj6ZOV01Qhs7DoxjgD4E2jXxQwkTnDv2jabF7WM8d1d1SlIqQ==	1621259	wL7ZaijaE3UFkIAMdKaXmJmJ9+MoDG8sq/o+ioj6ZOV01Qhs7DoxjgD4E2jXxQwkTnDv2jabF7WM8d1d1SlIqQ==	a	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length_n	1.89	200	Page URL Length	LOIPm0Yrd2DYkh1xoUr6XkIF26ZA6atn8HUGyzUzdoSTlc4P0bAtSI4edUebE7dM0rGIgUatG0LRcm2oD9uBTA==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	0.27	200	Page URL Length (600 characters	a	Page URL Length (600 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/urls/page_url_length_n	xtXwTMIUY+TtybfFOPUUe5UvU9x85ByRVgHAwNJ5eP/mJld2PoQk7fMbCc1G/MlD3xIGSCFNG3UipifI9xcIng==	https://crawler-test.com/urls/page_url_length/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	LOIPm0Yrd2DYkh1xoUr6XkIF26ZA6atn8HUGyzUzdoSTlc4P0bAtSI4edUebE7dM0rGIgUatG0LRcm2oD9uBTA==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:yz7iPeWkq5DCrenz3qzsc8WbiqWxrQqaORVSkmMh2sdmuyf7+HXD+/Btj0b+0YfKlAwKQgjGvIpOqRyH6VOnBQ==	1621259	yz7iPeWkq5DCrenz3qzsc8WbiqWxrQqaORVSkmMh2sdmuyf7+HXD+/Btj0b+0YfKlAwKQgjGvIpOqRyH6VOnBQ==	a	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length_n	1.89	200	Page Title Length	QBNdrDKgXt6aAt3Yo3zrRtOtU4xZ1T+WPx4P5yZnU9pC1YNY+5xrRl+WXsFyTWqabCg5MCUSWZ/jqrCdjOb/DQ==	https://crawler-test.com/titles/page_title_length/1	0.27	200	x	a	Page Title Length (1 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/titles/page_title_length_n	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length/1	QBNdrDKgXt6aAt3Yo3zrRtOtU4xZ1T+WPx4P5yZnU9pC1YNY+5xrRl+WXsFyTWqabCg5MCUSWZ/jqrCdjOb/DQ==	t	t	f	2	2	f	f	f	1	doc	0
+1621259:zTAjZeAXYQNRBhxwZ7dQgFmZyjfkDAR00x/LMe6Op9DN5lCSf2mHBmx6OlsrKt7v+pZCgK2nFPFcAs1q38fqmw==	1621259	zTAjZeAXYQNRBhxwZ7dQgFmZyjfkDAR00x/LMe6Op9DN5lCSf2mHBmx6OlsrKt7v+pZCgK2nFPFcAs1q38fqmw==	a	EFA5fdnCO/QUmnN21SEykOzcQZ7k8nQkj6bnBLFA2z9wM198JSyrsWOyrpOy56WmXARP/cdEd/onvPN+B/jzfg==	http://crawler-test.com/titles/page_title_width_n	0.66	200	Page Title width	q+RePC9HdaUvCaBpmW2DK8lXFDV2YpERxIRRk5e2/OZTvONgzMQsq6dBmK1rrIE8omA0tmQ/d3GiNhLZbvO6JQ==	http://crawler-test.com/titles/page_title_width/505	0	200	wwerf ffffrrffffwe aef aefaer asdw eaedfe sxfw iirwer xxxxxxxxxx	a	505px	f	f	t	f	NULL	NULL	http://crawler-test.com/titles/page_title_width_n	EFA5fdnCO/QUmnN21SEykOzcQZ7k8nQkj6bnBLFA2z9wM198JSyrsWOyrpOy56WmXARP/cdEd/onvPN+B/jzfg==	http://crawler-test.com/titles/page_title_width/505	q+RePC9HdaUvCaBpmW2DK8lXFDV2YpERxIRRk5e2/OZTvONgzMQsq6dBmK1rrIE8omA0tmQ/d3GiNhLZbvO6JQ==	f	f	f	2	2	f	f	f	1	doc	0
+1621259:zYLW9jEVbnF5i1j1eb0dL759TI5G0KMc4hlkTifB1wv9XBCta2CtATmF3IVCjA2ql2gU42W27r9wAFadES8VIw==	1621259	zYLW9jEVbnF5i1j1eb0dL759TI5G0KMc4hlkTifB1wv9XBCta2CtATmF3IVCjA2ql2gU42W27r9wAFadES8VIw==	a	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length_n	1.89	200	Page Title Length	3u+uWw8YqYZwi6VBdj+q92/5nP1U8rBVAPCD+OS4p8C+d+fj2FaEguvMGP6ao+VHNDL6wJJxizXnquSiM5scFg==	https://crawler-test.com/titles/page_title_length/40	0.27	200	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	a	Page Title Length (40 characters)	f	f	t	f	NULL	NULL	https://crawler-test.com/titles/page_title_length_n	0FgjuY6ilewP5/Tv2RHwt9A66vuidBx3jYV1+sEb5Rcld/ErHsWinoZyRnlrirqQiLdBjxv9zCe/9i9wj+FPkg==	https://crawler-test.com/titles/page_title_length/40	3u+uWw8YqYZwi6VBdj+q92/5nP1U8rBVAPCD+OS4p8C+d+fj2FaEguvMGP6ao+VHNDL6wJJxizXnquSiM5scFg==	t	t	f	2	2	f	f	f	1	doc	0
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1589.parquet') limit 50;
+----
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+200	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+300	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+400	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+500	NULL
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/hadoop_lz4_compressed_larger.parquet') limit 50;
+----
+025a405a-6a28-4587-acb3-7d066df03ba5
+0d91e808-4969-4083-9c0f-c16516449f99
+0f7639cd-aa15-46a0-aa34-a576422cfd7b
+10632cc9-4e27-47c4-a0cf-1f17f9358161
+1a21bc07-a59b-4ba0-8b71-d28256980823
+1b62cb27-2a02-40c7-aaa8-28b3d9eaf564
+1bff8c69-df20-4240-8a2f-3c3fe90c799a
+239599c5-3192-4a7d-b3c2-bdff1b78f89e
+2e274f4a-e1f8-42de-ac0a-a073ae478476
+2eb9395e-97a6-44c3-b75d-2ec6dab83275
+2f0b6d52-ed12-4d80-949f-d39bba619313
+2fe2d6ee-4b9d-4e45-a280-fdac5ff72afb
+3512424e-b0dc-42aa-bf5f-458b8661c227
+3a72508d-8a63-4ebd-9333-32d4e447a549
+3e9f9bc0-81eb-48bf-a057-6dc73a81001d
+3efef88a-1434-4db3-9da0-2826c9ef6464
+528c4bc0-02f8-4cb7-bde5-a26d57b1d8a4
+5abedef1-9f44-4dac-94d9-12183137237c
+5c927485-73dd-48fb-854a-7707f2559a66
+5faadffa-dfb9-4c3c-a21a-99ace6aadd95
+6b5feeec-e323-43b6-a0da-894f87ee4145
+71e548c2-46a7-4f6b-a3b0-71181b900d56
+72ebe2ac-35c9-42cc-9e6f-44e4f809471f
+7acaf58c-e036-4d64-9ee0-e1dc1ef9e4a0
+7cc0ff61-9991-4305-b382-612281fa4f05
+80be70cf-480c-4066-8bae-007d08ef8980
+87eb02ef-ad73-4166-a76f-69406771fa5b
+885136e1-0aa1-4fdb-8847-63d87b07c205
+89878ffe-4c97-4d88-aa2c-3ff2eb011f93
+89a4a6ed-4f5c-4759-a208-a5bb6d7924d3
+8a279abb-9397-4666-9a7c-686b932bf241
+8c85e94c-4130-4999-a029-6b48a8f946ad
+951b7b4d-de16-4cb0-a048-8f5c9ba9cb35
+9e252dfc-060e-447f-95c6-09707d550a45
+9ec1c79a-33eb-4dae-80bb-71a06fcd286b
+a9ee2527-821b-4b71-a926-03f73c3fc8b7
+b3f10961-64f2-4f38-a55f-624e4000e735
+b3fffae2-bcd8-4118-b682-9fe180318739
+c50e8ade-6051-436f-a26e-acc9c0594be5
+c7ce6bef-d5b0-4863-b199-8ea8c7fb117b
+ce7b2019-8ebe-4906-a74d-0afa2409e5df
+d0018041-41e3-4013-ba90-535ba03d46c3
+d949ce46-9e87-4342-85b9-36354d02a619
+da081f6a-0ddf-4963-ad27-c8dddc18a59b
+daed52e5-32ef-49b5-a973-0b37490dd068
+e8d5a14c-5d18-42c5-9354-e8778849d635
+e8fb9197-cb9f-4118-b67f-fbfa65f61843
+eaee0fd3-b6e7-4bcf-8591-dfad2378ce59
+eb271d42-7791-45f6-919b-4f2378d3d72c
+f2807544-a424-444a-add3-3d5d486b70e2
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/non_hadoop_lz4_compressed.parquet') limit 50;
+----
+1593604800	\\x616263	42
+1593604800	\\x646566	7.7
+1593604801	\\x616263	42.125
+1593604801	\\x646566	7.7
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet') limit 50;
+----
+0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
+1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
+2	t	0	0	0	0	0	0	\\x30322f30312f3039	\\x30	2009-02-01 00:00:00
+3	f	1	1	1	10	1.1	10.1	\\x30322f30312f3039	\\x31	2009-02-01 00:01:00
+4	t	0	0	0	0	0	0	\\x30332f30312f3039	\\x30	2009-03-01 00:00:00
+5	f	1	1	1	10	1.1	10.1	\\x30332f30312f3039	\\x31	2009-03-01 00:01:00
+6	t	0	0	0	0	0	0	\\x30342f30312f3039	\\x30	2009-04-01 00:00:00
+7	f	1	1	1	10	1.1	10.1	\\x30342f30312f3039	\\x31	2009-04-01 00:01:00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/repeated_no_annotation.parquet') limit 50;
+----
+1	NULL
+2	NULL
+3	({})
+4	("{""(5555555555,)""}")
+5	("{""(1111111111,home)""}")
+6	("{""(1111111111,home)"",""(2222222222,)"",""(3333333333,mobile)""}")
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/data-types.parquet') limit 50;
+----
+-127	-32767	-2147483647	-9223372036854775807	-4.6	-4.7	NULL	NULL	NULL	f	NULL	NULL
+127	32767	2147483647	9223372036854775807	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+42	43	44	45	4.6	4.7	4.80	49	\\x3530	t	2019-11-26 20:11:42.501	2020-01-10
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/unsigned.parquet') limit 50;
+----
+1	1	1	1
+2	2	2	2
+255	65535	4294967295	18446744073709551615
+3	3	3	3
+4	4	4	4
+5	5	5	5
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/pandas-date.parquet') limit 50;
+----
+1921-12-24
+2021-01-12
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/date.parquet') limit 50;
+----
+1970-01-01
+1971-01-01
+1972-01-01
+1973-01-01
+1974-01-01
+1975-01-01
+1975-02-01
+1975-03-01
+1975-04-01
+1975-05-01
+1976-01-01
+1977-01-01
+1982-01-01
+1983-01-01
+1984-01-01
+1985-01-01
+1985-02-01
+1985-03-01
+1985-04-01
+1985-05-01
+1990-01-01
+1991-01-01
+1992-01-01
+1993-01-01
+1994-01-01
+1996-01-01
+1997-01-01
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nullable.impala.parquet') limit 50;
+----
+1	{1,2,3}	{{1,2},{3,4}}	{"(k1,1)","(k2,100)"}	{{"(k1,1)"}}	(1,{1},"(""{{""""(10,aaa)"""",""""(-10,bbb)""""},{""""(11,c)""""}}"")","{""(foo,\\\\""(\\\\""\\\\""({1.1})\\\\""\\\\"")\\\\"")""}")
+2	{NULL,1,2,NULL,3,NULL}	{{NULL,1,2,NULL},{3,NULL,4},{},NULL}	{"(k1,2)","(k2,)"}	{{"(k3,)","(k1,1)"},NULL,{}}	(,{NULL},"(""{{""""(,)"""",""""(10,aaa)"""",""""(,)"""",""""(-10,bbb)"""",""""(,)""""},{""""(11,c)"""",NULL},{},NULL}"")","{""(g1,\\\\""(\\\\""\\\\""(\\\\""\\\\""\\\\""\\\\""{2.2,NULL}\\\\""\\\\""\\\\""\\\\"")\\\\""\\\\"")\\\\"")"",""(g2,\\\\""(\\\\""\\\\""({})\\\\""\\\\"")\\\\"")"",""(g3,)"",""(g4,\\\\""(\\\\""\\\\""()\\\\""\\\\"")\\\\"")"",""(g5,\\\\""()\\\\"")""}")
+3	{}	{NULL}	{}	{NULL,NULL}	(,,"({})",{})
+4	NULL	{}	{}	{}	(,,"()",)
+5	NULL	NULL	{}	NULL	(,,,"{""(foo,\\\\""(\\\\""\\\\""(\\\\""\\\\""\\\\""\\\\""{2.2,3.3}\\\\""\\\\""\\\\""\\\\"")\\\\""\\\\"")\\\\"")""}")
+6	NULL	NULL	NULL	NULL	NULL
+7	NULL	{NULL,{5,6}}	{"(k1,)","(k3,)"}	NULL	(7,"{2,3,NULL}","(""{{},{NULL},NULL}"")",)
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/hadoop_lz4_compressed.parquet') limit 50;
+----
+1593604800	\\x616263	42
+1593604800	\\x646566	7.7
+1593604801	\\x616263	42.125
+1593604801	\\x646566	7.7
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/fixed.parquet') limit 50;
+----
+\\x000102030405060708090a0b0c0d0e0f
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.snappy.parquet') limit 50;
+----
+6	t	0	0	0	0	0	0	\\x30342f30312f3039	\\x30	2009-04-01 00:00:00
+7	f	1	1	1	10	1.1	10.1	\\x30342f30312f3039	\\x31	2009-04-01 00:01:00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/int32_decimal.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/pandas_decimal.parquet') limit 50;
+----
+-1.0	-1.00	-1.0000	-1.00000000	-1.00000000000000000
+-1234.0	-12.34	-9765.4321	-987654321.12345680	-922337236854775807.92233720306854775
+0.0	0.00	0.0000	0.00000000	0.00000000000000000
+1.0	1.00	1.0000	1.00000000	1.00000000000000000
+1234.0	12.34	12345.6789	123456789.98765433	922337203685477580700.92230685477500000
+NULL	NULL	NULL	NULL	0.00000000000000000
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/byte_array_decimal.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/decimal_dc.parquet') limit 50
+----
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+NULL	
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/int64_decimal.parquet') limit 50
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/fixed_length_decimal_legacy.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/fixed_length_decimal.parquet') limit 50;
+----
+1.00
+10.00
+11.00
+12.00
+13.00
+14.00
+15.00
+16.00
+17.00
+18.00
+19.00
+2.00
+20.00
+21.00
+22.00
+23.00
+24.00
+3.00
+4.00
+5.00
+6.00
+7.00
+8.00
+9.00
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob2/t1.parquet') limit 50;
+----
+3	\\x63
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/cache/cache1.parquet') limit 50;
+----
+1	\\x68656c6c6f
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/cache/cache2.parquet') limit 50;
+----
+0	10	
+1	20	
+2	30	
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t2.parquet') limit 50;
+----
+2	\\x62
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet') limit 50;
+----
+1	\\x61
+
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug2557.parquet') limit 10
+----
+{Lorem,ipsum,dolor,sit,amet,consectetur,adipiscing,elit}	{597,719}	{1218.8037401553586}
+{Lorem,ipsum,dolor,sit,amet,consectetur,adipiscing,elit}	{763}	{4318.131164063701,703.3323215551796}
+{adipiscing,elit}	{267}	{}
+{adipiscing,elit}	{58,146}	{3105.7357307755087,7332.144961207942,2693.4596589664648,2058.8303474455493}
+{amet,consectetur,adipiscing,elit}	{981}	{1556.8447821660177,5388.780545775566}
+{consectetur,adipiscing,elit}	{822,843,702,469}	{}
+{consectetur,adipiscing,elit}	{}	{4921.065813194329}
+{dolor,sit,amet,consectetur,adipiscing,elit}	{26,701}	{2252.3150410275202}
+{dolor,sit,amet,consectetur,adipiscing,elit}	{698,385}	{3591.160509216094}
+{ipsum,dolor,sit,amet,consectetur,adipiscing,elit}	{503}	{3143.3117237229058}
+
+statement ok
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug14120-dict-nulls-only.parquet';

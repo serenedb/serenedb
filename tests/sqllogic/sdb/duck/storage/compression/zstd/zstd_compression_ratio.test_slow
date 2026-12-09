@@ -70,4 +70,6 @@ CREATE TYPE test_result AS UNION (
 # This roughly aligns with comparing Uncompressed/ZSTD FinalAnalyze results (which is ~2x)
 statement ok
 set variable min_ratio = 1.8;
+
+statement ok
 set variable max_ratio = 2.5;

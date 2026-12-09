@@ -23,8 +23,14 @@ CREATE TABLE normal_string (a VARCHAR);
 
 statement ok
 INSERT INTO normal_string values (repeat('a', 3900));
+
+statement ok
 INSERT INTO normal_string values (repeat('b', 3900));
+
+statement ok
 INSERT INTO normal_string values (repeat('a', 3900));
+
+statement ok
 INSERT INTO normal_string values (repeat('b', 3900));
 
 statement ok
@@ -44,8 +50,14 @@ CREATE TABLE big_string (a VARCHAR);
 
 statement ok
 INSERT INTO big_string values (repeat('a', 8000));
+
+statement ok
 INSERT INTO big_string values (repeat('b', 8000));
+
+statement ok
 INSERT INTO big_string values (repeat('a', 8000));
+
+statement ok
 INSERT INTO big_string values (repeat('b', 8000));
 
 statement ok

@@ -5,7 +5,10 @@ control substitution on
 # description: SQL export preserves explicit and inherited result collations and comparisons
 
 statement ok
-CREATE TABLE collated_values(v VARCHAR); INSERT INTO collated_values VALUES ('A'),('a'),(NULL);
+CREATE TABLE collated_values(v VARCHAR);
+
+statement ok
+INSERT INTO collated_values VALUES ('A'),('a'),(NULL);
 
 foreach collation '' 'nocase'
 

@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Issue 523
+
+# The trigonometric functions can result in -nan when IEEE floating point ops are enabled
+query
+SELECT SIN(1e1000);
+----
+NaN

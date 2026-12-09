@@ -1,7 +1,5 @@
 show-column-names false
 
-control substitution on
-
 # description: cast strings into (nested) structs
 
 #               Basic tests:
@@ -142,6 +140,23 @@ query
 SELECT '{key_D: "World Hello", key_B: [Hello, World], key_C : 5000, key_A: [[{a: 5, b: 900}, {a:3, b:34}], [{a:2, b: 0}]]}'::STRUCT(key_A STRUCT(a INT, b INT)[][], key_B VARCHAR[], key_C INT, key_D VARCHAR);
 ----
 ("{{""(5,900)"",""(3,34)""},{""(2,0)""}}","{Hello,World}",5000,"World Hello")
+
+#               Quote escaping
+# ---------------------------------------------------
+query
+SELECT ($${a: "can't", b: "you're", c: "i'm"}$$::STRUCT(a VARCHAR, b VARCHAR, c VARCHAR));
+----
+(can't,you're,i'm)
+
+query
+SELECT ('{a:"}", b: hello universe}'::STRUCT(a VARCHAR, b VARCHAR));
+----
+(},"hello universe")
+
+query
+SELECT ($${a:'}', b: "hello world"}$$::STRUCT(a VARCHAR, b VARCHAR));
+----
+(},"hello world")
 
 #               Test for whitespaces
 # ---------------------------------------------------
@@ -384,6 +399,8 @@ DUCK
 # ---------------------------------------------------
 statement ok
 CREATE TABLE assorted_structs(col1 STRUCT(a INT, b VARCHAR));
+
+control substitution on
 
 statement ok
 COPY (SELECT '{a: 8, b: "hello, DuckDB"}') TO '${__TEST_DIR__}/assorted_structs.csv';

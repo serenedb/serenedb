@@ -1,0 +1,34 @@
+show-column-names false
+
+control substitution on
+
+foreach type utinyint usmallint uinteger ubigint uhugeint hugeint
+
+# Shred unsigned types when writing to Parquet
+statement ok
+COPY (
+	SELECT {'field1': i::${type}}::VARIANT AS obj
+	FROM range(5) t(i)
+) TO '${__TEST_DIR__}/${type}_variant.parquet';
+
+query rowsort
+SELECT p.obj.field1 FROM '${__TEST_DIR__}/${type}_variant.parquet' p;
+----
+0
+1
+2
+3
+4
+
+query
+SELECT COUNT(*) > 0 FROM parquet_schema('${__TEST_DIR__}/${type}_variant.parquet') WHERE name='typed_value';
+----
+t
+
+# Parquet can't shred on these types, so this field is never fully shredded
+query
+select stats(obj.field1) from '${__TEST_DIR__}/${type}_variant.parquet' limit 1;
+----
+(t,t,INCONSISTENT)
+
+endloop

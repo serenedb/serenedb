@@ -1,0 +1,32 @@
+show-column-names false
+
+control substitution on
+
+# description: Rename table restart
+
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+CREATE VIEW t1 AS SELECT 1 c0;
+
+statement ok
+CREATE INDEX i1 ON t0(c0);
+
+statement error t1
+ALTER TABLE t0 RENAME TO t1;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+select 42

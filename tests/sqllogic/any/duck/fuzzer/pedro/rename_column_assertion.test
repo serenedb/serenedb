@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: Assertion trigger on rename column
+
+statement ok
+CREATE TABLE t1 (c1 INT, c2 INT);
+
+statement ok
+CREATE INDEX i0 ON t1 (c2);
+
+statement ok
+START TRANSACTION;
+
+statement error Cannot alter entry
+ALTER TABLE t1 ALTER c2 DROP NOT NULL;
+
+statement error transaction is aborted
+ALTER TABLE t1 RENAME c1 TO c3;
+
+statement ok
+ROLLBACK;

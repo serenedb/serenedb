@@ -10,8 +10,14 @@ CREATE TABLE big_string (a VARCHAR, id INT);
 
 statement ok
 INSERT INTO big_string values (repeat('a', 8000), 1);
+
+statement ok
 INSERT INTO big_string values (repeat('b', 10), 2);
+
+statement ok
 INSERT INTO big_string values (repeat('c', 8000), 3);
+
+statement ok
 INSERT INTO big_string values (repeat('d', 10), 4);
 
 # Test with a string that is larger than a block size after compression
@@ -21,7 +27,11 @@ INSERT INTO big_string values (concat(range(0,500000)::VARCHAR), 5);
 
 statement ok
 INSERT INTO big_string values (repeat('f', 1), 6);
+
+statement ok
 INSERT INTO big_string values (repeat('g', 8000), 7);
+
+statement ok
 INSERT INTO big_string values (repeat('h', 10000), 8);
 
 statement ok

@@ -1,0 +1,187 @@
+show-column-names false
+
+control substitution on
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded1.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded2.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded3.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded4.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded5.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded6.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded7.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded8.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded9.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded10.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded11.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded12.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded13.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded14.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded15.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded16.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded17.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded18.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded19.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded20.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded21.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded22.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded23.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded24.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded25.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded26.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded27.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded28.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded29.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded30.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded31.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded32.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded33.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded34.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded35.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded36.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded37.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded38.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded39.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded40.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded41.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded42.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded43.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded44.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded45.parquet';
+----
+
+query rowsort result
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_partial_shredded46.parquet';
+----

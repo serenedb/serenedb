@@ -1,0 +1,62 @@
+show-column-names false
+
+# description: test DATE_TRUNC() constant simplifications
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+create table test(d TIMESTAMP);
+
+statement ok
+insert into test values ('2025-01-06 00:00:00'), ('2025-01-06 03:01:00'), ('2025-01-10 05:10:06');
+
+#
+# ensure date_trunc() is taken out of the result for all possible operators
+#
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze select * from test where date_trunc('day', d) < '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d < '2025.*$
+
+query
+explain analyze select * from test where date_trunc('day', d) <= '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d < '2025.*$
+
+query
+explain analyze select * from test where date_trunc('day', d) > '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d >= '2025.*$
+
+query
+explain analyze select * from test where date_trunc('day', d) >= '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d >= '2025.*$
+
+query
+explain analyze select * from test where date_trunc('day', d) = '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d >= '2025.*AND.*d <.*'2025.*$
+
+query
+explain analyze select * from test where date_trunc('day', d) != '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*FILTER.*\(d (>=|<) '2025.*OR.*\(d (<|>=)[ \t\n│─]*'2025.*$
+
+query
+explain analyze select * from test where date_trunc('day', d) is not distinct from '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d >= '2025.*AND.*d <.*'2025.*$
+
+query
+explain analyze select * from test where date_trunc('day', d) is distinct from '2025-01-08';
+----
+analyzed_plan	<REGEX>:.*Column Filter[: \t\n│─]*\(d >= '2025.*OR.*\(d <[: \t\n│─]*'2025.*$

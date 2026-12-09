@@ -1,0 +1,39 @@
+show-column-names false
+
+control substitution on
+
+# Array
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_array1.parquet';
+----
+1	{"{string,iceberg}","{apple,banana}"}
+
+# Array
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_array2.parquet';
+----
+1	{"(123456789,string)","(123456789,string)"}
+
+# Array
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_array3.parquet';
+----
+1	{iceberg,string}
+
+# Object
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_object1.parquet';
+----
+1	(123456789,string)
+
+# Object
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_object2.parquet';
+----
+1	(,iceberg)
+
+# Object
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_object3.parquet';
+----
+1	(123456789,"{string,iceberg}")

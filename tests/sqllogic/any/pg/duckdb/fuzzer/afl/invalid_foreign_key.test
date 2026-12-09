@@ -1,0 +1,6 @@
+# description: Foreign key without primary/unique key counterpart
+
+statement error
+create table y(y int, foreign key (y) references y(y));
+----
+db error: ERROR: there is no unique constraint matching given keys for referenced table "y"

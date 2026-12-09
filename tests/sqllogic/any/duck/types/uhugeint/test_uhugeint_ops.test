@@ -53,6 +53,8 @@ SELECT COUNT(*) FROM uhugeints WHERE h >= 42::UHUGEINT
 # joins
 statement ok
 CREATE TABLE uhugeints2(h UHUGEINT);
+
+statement ok
 INSERT INTO uhugeints2 VALUES (42::UHUGEINT);
 
 query

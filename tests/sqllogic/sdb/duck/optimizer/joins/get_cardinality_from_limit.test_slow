@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: when a limit is encountered, use the limit to know the cardinality
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+create table t_left as select (random() * 10000000)::INT a from range(40000);
+
+statement ok
+create table t_right as select range b from range(10000000);
+
+statement ok
+pragma explain_output='optimized_only';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select * from t_left, (select * from t_right limit 10000) where a = b;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*LIMIT.*SEQ_SCAN.*

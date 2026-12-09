@@ -45,7 +45,7 @@ paths:
 - Choose the parallelism before a run (`--jobs`, `nproc / 2` when the machine is shared), never after a failure: a test that fails under load is a bug.
 - gtests: one test runs directly (`--gtest_filter=...`); more go through `test.py --suite gtest` or `scripts/gtest-parallel/gtest-parallel`. `iresearch-load-tests` run as one process. `ninja serened` doesn't relink the test binaries.
 - Drivers: `tests/drivers/run.sh --port <port> --lang <lang>`, only for languages whose toolchain is installed; a skipped language is not a pass.
-- DuckDB suites: `test.py --suite duckdb --duckdb-suite <name>`; run `ninja unittest` first after a change. A suite's skip list holds only the SereneDB divergences that can't pass ([tests/duckdb/README.md](../../tests/duckdb/README.md)).
+- DuckDB suites: `test.py --suite duckdb --duckdb-suite <name>`; run `ninja unittest` first after a change. A suite's skip list holds only the SereneDB divergences that can't pass ([tests/duckdb/README.md](../../tests/duckdb/README.md)). DuckDB core's SQL tests are sqllogic and recovery tests ([tests/sqllogic/README.md](../../tests/sqllogic/README.md)).
 - re2 fork suites, in a build with `SDB_GTEST`: `ninja re2-tests`, then `test.py --suite re2`.
 - CRoaring fork tests, in a build with `SDB_GTEST`: `git submodule update --init --checkout third_party/cmocka` (`git submodule update` skips it otherwise, and a build without it leaves CRoaring's tests out; run it again after a cmocka bump), then `ninja croaring-tests` and `test.py --suite croaring`. Their data paths are relative to `third_party/croaring`, so a binary run by hand runs from there.
 - Coverage of a change, as CI's `dev` reports it: a build with `-DSDB_COVERAGE=On` (`cmake --preset clangd -B build_cov -DSDB_COVERAGE=On`), the tests through `test.py --build-dir build_cov`, then `scripts/coverage/diff.py --build-dir build_cov --profiles out/test/profiles --out out/coverage`; `--html` also renders the changed files. What the whole system leaves uncovered comes from the nightly ([ci.md](ci.md)): `scripts/coverage/nightly.py show <component or path>`.
@@ -53,7 +53,7 @@ paths:
 ```bash
 scripts/ci/test.py --build-dir build_clangd --suite sqllogic --test 'sqllogic:*:sdb/pg/simple/*'
 scripts/ci/test.py --build-dir build_clangd --suite recovery --test 'recovery:recovery/<file>.test'
-scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite core --test '*test/sql/aggregate/*'
+scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite inet
 scripts/ci/test.py --suite sqllogic --server 127.0.0.1:<port> --test 'sqllogic:*:sdb/pg/simple/*'
 ./scripts/gtest-parallel/gtest-parallel --gtest_filter='*StorageVersion*' ./build/bin/serenedb-tests
 ```

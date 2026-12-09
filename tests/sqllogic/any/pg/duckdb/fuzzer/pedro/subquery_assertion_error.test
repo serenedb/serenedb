@@ -1,0 +1,7 @@
+# description: Issue #4562: Subquery error
+
+query
+SELECT (VALUES(1 != ALL(SELECT 2)));
+----
+column1
+t

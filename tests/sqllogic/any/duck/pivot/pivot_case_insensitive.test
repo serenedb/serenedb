@@ -4,7 +4,11 @@ show-column-names false
 
 statement ok
 CREATE TABLE Cities (Name VARCHAR, id INTEGER);
+
+statement ok
 INSERT INTO Cities VALUES ('Test', 1);
+
+statement ok
 INSERT INTO Cities VALUES ('test',2);
 
 statement ok

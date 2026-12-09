@@ -1,0 +1,65 @@
+show-column-names false
+
+# description: No mark to semi conversion if the mark join index is projected
+
+statement ok
+CREATE OR REPLACE TABLE BaseData AS (
+    SELECT
+      '10' AS my_key,
+      '20' AS parent_key,
+      '30' AS payload,
+      '40' as foo,
+      '50' as foo2,
+      '60' as foo3
+);
+
+# original query but the CTE is a subquery
+query
+SELECT *
+FROM (SELECT
+             c.my_key,
+             (c.parent_key IN (SELECT my_key FROM BaseData)) AS parentExists,
+             p.my_key IS NOT NULL AS parentExists2,
+         FROM BaseData AS c
+         LEFT JOIN BaseData AS p ON c.parent_key = p.my_key
+)
+WHERE parentExists;
+----
+
+statement ok
+PRAGMA explain_output='optimized_only'
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN
+WITH Example AS (
+	SELECT
+		c.my_key,
+		(c.parent_key IN (SELECT my_key FROM BaseData)) AS parentExists,
+		p.my_key IS NOT NULL AS parentExists2,
+	FROM BaseData AS c
+	LEFT JOIN BaseData AS p ON c.parent_key = p.my_key
+)
+SELECT *
+FROM Example
+WHERE parentExists
+----
+logical_opt	<REGEX>:.*MARK.*
+
+query
+EXPLAIN
+WITH Example AS (
+	SELECT
+		c.my_key,
+		(c.parent_key IN (SELECT my_key FROM BaseData)) AS parentExists,
+		p.my_key IS NOT NULL AS parentExists2,
+	FROM BaseData AS c
+	LEFT JOIN BaseData AS p ON c.parent_key = p.my_key
+)
+SELECT *
+FROM Example
+WHERE parentExists
+----
+logical_opt	<!REGEX>:.*SEMI.*

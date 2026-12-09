@@ -1,0 +1,49 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE json_data AS SELECT
+	i AS id,
+	to_json({
+		a: i,
+		b: 'hello'
+	})::VARIANT AS data
+FROM
+	generate_series(0, 4) t(i);
+
+statement ok
+COPY json_data TO '${__TEST_DIR__}/json_variant.parquet' (FORMAT PARQUET);
+
+query rowsort
+FROM '${__TEST_DIR__}/json_variant.parquet'
+----
+0	(0,hello)
+1	(1,hello)
+2	(2,hello)
+3	(3,hello)
+4	(4,hello)
+
+# FIXME: 'to_json' will convert to unsigned types if values are positive
+# Parquet's VARIANT doesn't handle unsigned types.
+statement ok
+CREATE OR REPLACE TABLE json_data AS SELECT
+	(i - 5)::BIGINT AS id,
+	to_json({
+		a: (i - 5)::BIGINT,
+		b: 'hello'
+	})::VARIANT AS data
+FROM
+	generate_series(0, 4) t(i);
+
+statement ok
+COPY json_data TO '${__TEST_DIR__}/json_variant.parquet' (FORMAT PARQUET);
+
+query rowsort
+select * from '${__TEST_DIR__}/json_variant.parquet';
+----
+-5	(-5,hello)
+-4	(-4,hello)
+-3	(-3,hello)
+-2	(-2,hello)
+-1	(-1,hello)

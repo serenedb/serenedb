@@ -1,11 +1,14 @@
 # DuckDB test suites
 
-Driver for every DuckDB-level test suite we vendor: DuckDB core's own test tree
-plus each extension's. They run through DuckDB's `unittest` binary against the
-same serenedb build that statically links those extensions.
+Driver for the DuckDB-level test suites we vendor: DuckDB core's C++ tests and
+each extension's test tree. They run through DuckDB's `unittest` binary against
+the same serenedb build that statically links those extensions.
 
 This is the DuckDB-level layer. The serened-level layer (pg-wire end-to-end) is
-the regular sqllogic tree under [tests/sqllogic/](../sqllogic/).
+the regular sqllogic tree under [tests/sqllogic/](../sqllogic/). DuckDB core's SQL
+tests run there on serened, converted by `scripts/convert_duckdb_tests.py`: in
+`any/pg/duckdb`, `any/duck`, `sdb/duck` and `recovery/duckdb`, by the engines whose
+answers they check. Its shell's tests are `tests/drivers/python/test_shell_*.py`.
 
 ## Prereqs
 
@@ -22,13 +25,13 @@ the regular sqllogic tree under [tests/sqllogic/](../sqllogic/).
 
 ```bash
 scripts/ci/test.py --build-dir build_clangd --suite duckdb                         # every suite
-scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite core     # just duckdb core
+scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite cpp      # just duckdb core's C++ tests
 scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite iceberg --duckdb-suite inet
 scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite interop  # DuckDB files against the official duckdb/duckdb image
-scripts/ci/test.py --build-dir build_clangd --suite duckdb --test '*test/sql/aggregate/*'
+scripts/ci/test.py --build-dir build_clangd --suite duckdb --test 'duckdb:inet:*'
 ```
 
-The binary registers core's test tree plus each statically linked extension's
+The binary registers each statically linked extension's test tree
 (`LOAD_TESTS`/`TEST_DIR` in `.github/config/extensions/<ext>.cmake`), so a suite
 is selected purely by name filter. Those filters are also what makes `.test_slow`
 run: those files carry Catch2's hidden `[.]` tag, which an unfiltered run skips.
@@ -38,10 +41,8 @@ suite's cases likewise), run in batches of about 30 seconds of work by one
 `unittest --jobs 2` each. Every copy of `unittest` has its own scratch dir
 (`duckdb_unittest_tempdir/<run>/`), `HOME` and spill directory. Some files run one
 at a time: the `postgres_scanner` suite's share the fixture's `postgresscanner`
-database and reuse table names, the S3-gated httpfs tests share bucket objects,
-and the core tests that check wall-clock windows around their sleeps would see a
-commit's fsync stall past the window next to other files' load. A config's skip
-entries are reported as skipped results with their reason.
+database and reuse table names, and the S3-gated httpfs tests share bucket objects.
+A config's skip entries are reported as skipped results with their reason.
 
 In CI the suites a diff opens come from `scripts/ci/classify-changes.sh`:
 duckdb itself or any dependency it shares selects every suite, while an
@@ -185,9 +186,7 @@ A sanitizer, coverage or Debug build (`SDB_SANITIZE` set, `SDB_COVERAGE=On`, or 
 The skips fall into a few kinds, and the `reason` on every entry says which:
 
 - **Deliberate SereneDB behaviour.** `LOAD`/`INSTALL` are unsupported (extensions
-  are compiled into the server binary); the parser is one fixed grammar, with no
-  parser, grammar or dialect extensions; `search_path` follows PostgreSQL; `//` on
-  `DECIMAL` divides by IEEE 754 like `/`; httpfs is curl-only; spatial is built
+  are compiled into the server binary); httpfs is curl-only; spatial is built
   without GEOS, GDAL, PROJ and its persistent RTREE index. Tests for those features
   cannot pass and shouldn't.
 - **Needs a live third-party endpoint.** A test that reaches a public bucket
@@ -197,7 +196,8 @@ The skips fall into a few kinds, and the `reason` on every entry says which:
 The `cpp` suite is DuckDB's C++ test cases (`test/api`, `test/sql_export`, the
 storage and appender tests, ...): every Catch2 case of the same `unittest`
 binary that is not a sqllogic file, hidden (`[.]`) cases included. It has no
-skip list: every case passes. CI runs it whenever it runs `core`.
+skip list: every case passes. CI runs it when duckdb or a dependency it shares
+changes.
 
 `SDB_BUILD_DUCKDB_BENCHMARKS` (on by default) also builds DuckDB's
 `benchmark_runner` (`$BUILD_DIR/third_party/duckdb/benchmark/benchmark_runner`)
@@ -215,7 +215,7 @@ Upstream gates tests that need a service or a credential behind `require-env`. `
 |---|---|---|
 | httpfs | SeaweedFS as `duckdb-minio.com:9000` with upstream's identities, buckets `test-bucket` (versioned), `test-bucket-2`, `test-bucket-public`, the presigned files ([provision_s3.py](provision_s3.py); the TPC-H files and `attach.db` come from this build's `unittest`) | `S3_TEST_SERVER_AVAILABLE`, `DUCKDB_S3_*` (the test files' parameters), `SDB_S3_*` (the server's defaults), `AWS_*`, `S3_*_PRESIGNED_URL`, `S3_ATTACH_DB` |
 | httpfs | `python3 -m http.server` on a scratch directory | `PYTHON_HTTP_SERVER_URL`, `PYTHON_HTTP_SERVER_DIR` |
-| httpfs, core | the checked-in `data/secrets` with the owner-only permissions DuckDB requires | `TEST_PERSISTENT_SECRETS_AVAILABLE` |
+| httpfs | the checked-in `data/secrets` with the owner-only permissions DuckDB requires | `TEST_PERSISTENT_SECRETS_AVAILABLE` |
 | azure | Azurite on `127.0.0.1:10000` with upstream's containers and `data/` ([provision_azurite.py](provision_azurite.py)) | `AZURE_STORAGE_CONNECTION_STRING`, `AZ_*` |
 | azure, httpfs | squid on `localhost:3128` and, with basic auth, `localhost:3129` (upstream's `scripts/run_squid.sh`) | `HTTP_PROXY_RUNNING`, `HTTP_PROXY_PUBLIC`, `HTTP_PROXY_PRIVATE*` |
 | iceberg | the REST fixture and the Spark data ([above](#the-iceberg-fixture)), `mitmdump` on `localhost:8878` as its proxy and on `localhost:19133` with the vended-credentials script | `FIXTURE_SERVER_AVAILABLE`, `DUCKDB_ICEBERG_HAVE_GENERATED_DATA`, `HTTP_PROXY_PUBLIC`, `VENDED_CREDENTIAL_REFRESH_PROXY` |
@@ -239,7 +239,7 @@ What stays gated, and why:
 - **Real cloud accounts or identity providers**: iceberg `ICEBERG_AWS_REMOTE_AVAILABLE`, `ICEBERG_SNOWFLAKE_REMOTE_AVAILABLE`, `SNOWFLAKE_*`, `R2_TOKEN`, `NO_REGION_SET`, `AWS_CREDENTIALS_REFRESH_FILE`, `ICEBERG_REMOTE_INSERT_READY`; azure `ABFSS_*` (ADLS Gen2, which Azurite does not emulate), `AZURE_CLIENT_*`, `AZURE_TENANT_ID`, `AZURE_AUTH_ENV`, `AZURE_ACCESS_TOKEN`, `AZ_CLI_LOGGED_IN`, `PUBLIC_AZ_STORAGE_ACCOUNT`; httpfs `HUGGING_FACE_TOKEN*`; postgres `PG_OAUTH_DSN`/`PGOAUTHTOKEN`, `AWS_RDS_DATABASE_AVAILABLE`; iceberg `test_read_geometry_read_with_stats.test`, which reads a public Google Cloud bucket.
 - **Other catalog servers**: `NESSIE_SERVER_AVAILABLE`, `LAKEKEEPER_SERVER_AVAILABLE`, `POLARIS_SERVER_AVAILABLE` and the matching `CATALOG_TEST_CONFIG_SETUP` values each need that server and its own generated data; upstream runs each in a separate workflow. Only the REST fixture is set up here.
 - **Capabilities the fixture does not declare**: `SCAN_PLANNING_MODE server` and `ATOMIC_COMMIT_CONFLICT_SUPPORT` are absent from upstream's `fixture.json`.
-- **Never set upstream either**: httpfs `HTTP_PROXY` would proxy every request of the run, since DuckDB reads it from the process environment; azure `ENABLE_DATA_INTEGRITY` is a gate upstream added to disable its data-integrity test; core `VALIDATE_TAGS` checks the runner's tag selection and only means something under upstream's tag-filtered invocations.
+- **Never set upstream either**: httpfs `HTTP_PROXY` would proxy every request of the run, since DuckDB reads it from the process environment; azure `ENABLE_DATA_INTEGRITY` is a gate upstream added to disable its data-integrity test.
 
 ## DuckDB file interop
 
@@ -261,9 +261,9 @@ The suite runs with every other suite when duckdb or a dependency they share cha
 A DuckDB file must hold only what DuckDB reads, so SereneDB-only state (stored generated columns, the dict_fsst plus modes, owners and privileges, ...) never goes into one. Follow the rules in [Storage compatibility](../../.claude/rules/storage.md#duckdb-database-files), then:
 
 - if DuckDB can store the change, add its DDL/DML to `base.sql` or `changes.sql` and a query to `check_base.sql` or `check_changes.sql`;
-- if it cannot, add the refusal to `third_party/duckdb/test/sql/storage/serenedb_state_in_duckdb_file.test`;
+- if it cannot, add the refusal to `tests/sqllogic/recovery/duckdb/storage/serenedb_state_in_duckdb_file.test`;
 - a new compression method or layout goes into `INTEROP_COMPRESSIONS`, when DuckDB has the method;
-- run `scripts/ci/test.py --build-dir <build> --suite duckdb --duckdb-suite core --duckdb-suite interop`.
+- run `scripts/ci/test.py --build-dir <build> --suite duckdb --duckdb-suite interop --suite recovery --test 'duckdb:interop' --test 'recovery:recovery/duckdb/storage/*'`.
 
 ## The postgres_scanner fixture
 

@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Test Limit Pushdown optimization
+
+statement ok
+create table t(ts_start timestamptz, ts_stop timestamptz, id text);
+
+statement ok
+with dates as (
+  select '2023-01-01'::timestamp + i * interval '1 DAY' as x
+    from generate_series(0, 999) as t(i)
+),
+ids as (
+  select 'id_' || lpad(i::text, 4, '0') as y
+  from generate_series(0, 999) as t(i)
+)
+insert into t(ts_start, ts_stop, id)
+  select d.x, null, i.y from dates d, ids i;
+
+# the probe side (serialized first) is the sequential scan, the build side is the window over the sequential scan
+# use json format so the child order is checked independently of the rendered box layout
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain (format json) update t as this
+set ts_stop = next.ts_start_next
+from (
+select id, ts_start, LEAD(ts_start) over (partition by id order by ts_start)
+	as ts_start_next
+from t
+) as next
+where this.id=next.id and this.ts_start=next.ts_start;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*SEQ_SCAN.*WINDOW.*SEQ_SCAN.*

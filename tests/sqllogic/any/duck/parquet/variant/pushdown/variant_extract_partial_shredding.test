@@ -1,0 +1,60 @@
+show-column-names false
+
+control substitution on
+
+foreach disabled true false
+
+onlyif disabled=true
+statement ok
+COPY (
+	FROM (VALUES
+		({'field1': 'hello0', 'field2': 0::INTEGER}::VARIANT),
+		({'field1': 1::INTEGER, 'field2': 10::INTEGER}::VARIANT),
+		({'field1': NULL, 'field2': 20::INTEGER}::VARIANT),
+		({'field2': 30::INTEGER}::VARIANT),
+		({'field1': 4::INTEGER, 'field2': 40::INTEGER}::VARIANT),
+		({'field1': 'hello5', 'field2': 50::INTEGER}::VARIANT)
+	) t(v)
+) TO '${__TEST_DIR__}/variant_pushdown_partial.parquet' (SHREDDING {'v': 'NULL'});
+
+onlyif disabled=false
+statement ok
+COPY (
+	FROM (VALUES
+		({'field1': 'hello0', 'field2': 0::INTEGER}::VARIANT),
+		({'field1': 1::INTEGER, 'field2': 10::INTEGER}::VARIANT),
+		({'field1': NULL, 'field2': 20::INTEGER}::VARIANT),
+		({'field2': 30::INTEGER}::VARIANT),
+		({'field1': 4::INTEGER, 'field2': 40::INTEGER}::VARIANT),
+		({'field1': 'hello5', 'field2': 50::INTEGER}::VARIANT)
+	) t(v)
+) TO '${__TEST_DIR__}/variant_pushdown_partial.parquet' (
+	SHREDDING {'v': 'STRUCT(field1 INTEGER, field2 INTEGER)'}
+);
+
+query
+SELECT
+	count(*) FILTER (WHERE v.field1 = 4),
+	count(*) FILTER (WHERE v.field1 IS NULL),
+	count(*) FILTER (WHERE v.field2::INTEGER = 40)
+FROM '${__TEST_DIR__}/variant_pushdown_partial.parquet'
+----
+1	2	1
+
+query
+SELECT v.field1::INTEGER, v.field2::INTEGER
+FROM '${__TEST_DIR__}/variant_pushdown_partial.parquet'
+WHERE v.field1 = 4
+----
+4	40
+
+query
+SELECT v.field2::INTEGER, v.field1::VARCHAR
+FROM '${__TEST_DIR__}/variant_pushdown_partial.parquet'
+WHERE v.field2::INTEGER IN (10, 40)
+ORDER BY ALL
+----
+10	1
+40	4
+
+endloop

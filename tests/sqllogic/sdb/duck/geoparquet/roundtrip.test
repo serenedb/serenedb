@@ -1,0 +1,53 @@
+show-column-names false
+
+control substitution on
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv')
+TO '${__TEST_DIR__}/data-point-out.parquet' (FORMAT PARQUET)
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-linestring-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-linestring-out.parquet' (FORMAT PARQUET)
+
+# Test that the data is the same
+query rowsort linestring_result
+SELECT col, geometry FROM '${__TEST_DIR__}/data-linestring-out.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-polygon-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-polygon-out.parquet' (FORMAT PARQUET)
+
+# Test that the data is the same
+query rowsort polygon_result
+SELECT col, geometry FROM '${__TEST_DIR__}/data-polygon-out.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-multipoint-out.parquet' (FORMAT PARQUET)
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multilinestring-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-multilinestring-out.parquet' (FORMAT PARQUET)
+
+# Test that the data is the same
+query rowsort multilinestring_result
+SELECT col, geometry FROM '${__TEST_DIR__}/data-multilinestring-out.parquet'
+----
+
+# Now write it back to parquet
+statement ok
+COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipolygon-encoding_wkb.parquet')
+TO '${__TEST_DIR__}/data-multipolygon-out.parquet' (FORMAT PARQUET)
+
+# Test that the data is the same
+query rowsort multipolygon_result
+SELECT col, geometry FROM '${__TEST_DIR__}/data-multipolygon-out.parquet'
+----

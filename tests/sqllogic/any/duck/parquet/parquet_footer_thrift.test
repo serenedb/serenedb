@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: Footers are decoded from the bytes they were read into: fields of any thrift type the reader does not know are skipped, malformed footers are refused within their bytes (files from test/parquet/generate_footer_test_files.py)
+
+query rowsort
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/footer_unknown_fields.parquet'
+----
+0	v0
+1	v1
+2	v2
+3	v3
+4	v4
+
+query
+SELECT num_rows, num_row_groups FROM parquet_file_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/footer_unknown_fields.parquet')
+----
+5	1
+
+# a list has a byte for each of its elements at least - a longer one than the footer can hold is refused
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_list_too_long.parquet'
+----
+Invalid Error: TProtocolException: Exceeded size limit
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_unknown_type.parquet'
+----
+Invalid Error: don't know what type:

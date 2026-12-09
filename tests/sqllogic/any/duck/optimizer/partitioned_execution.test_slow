@@ -1,0 +1,67 @@
+show-column-names false
+
+# description: Test the PartitionedExecution optimizer
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# create test table with doubles instead of integers to avoid compressed materialization
+statement ok
+CREATE TABLE test AS
+SELECT
+    CAST(range // 2_000_000 AS DOUBLE) AS t_low_cardinality_ordered,
+    CAST(range // 10 AS DOUBLE) AS t_high_cardinality_ordered,
+    CAST(range % 10 AS DOUBLE) AS t_low_cardinality_recurring,
+    CAST(range % 3_000_000 AS DOUBLE) AS t_high_cardinality_recurring,
+    CAST(42 AS DOUBLE) AS t_const
+FROM range(10_000_000);
+
+# compute order-agnostic hash, is used to make sure we don't scan rows multiple times or miss scanning rows
+query rowsort h
+SELECT bit_xor(hash(*COLUMNS('^t_')))
+FROM test;
+----
+
+# order-preserving hash functions
+query nosort asc_h
+SELECT hash(list(test ORDER BY t_high_cardinality_recurring ASC, t_high_cardinality_ordered ASC))
+FROM test;
+----
+
+query nosort desc_h
+SELECT hash(list(test ORDER BY t_high_cardinality_recurring DESC, t_high_cardinality_ordered DESC))
+FROM test;
+----
+
+statement ok
+pragma explain_output='optimized_only'
+
+# this optimizer splits pipelines based on the number of active threads
+# if there are many pipelines, we want larger splits to achieve good parallel CPU utilization
+# we set threads to 1 so we can test the functionality with a relatively small amount of data
+# optimization works when ordering/grouping/windowing by these columns individually
+foreach c t_low_cardinality_ordered t_high_cardinality_ordered t_high_cardinality_recurring
+
+# ORDER BY, test both sort orders
+foreach order_type ASC DESC
+
+endloop
+
+endloop
+
+# stats with non-UTF-8 bytes (truncated multibyte sequence) must not crash PartitionedExecution
+statement ok
+CREATE TABLE test_non_utf8 AS
+SELECT CASE WHEN i < 2500000 THEN lpad(i::VARCHAR, 8, '0')
+            ELSE chr(26085) || chr(26412) || chr(35486) || lpad(i::VARCHAR, 7, '0')
+       END AS k,
+       (i % 7)::INTEGER AS g
+FROM range(5000000) t(i);
+
+query
+WITH cte AS (
+    FROM test_non_utf8 ORDER BY k
+)
+SELECT count(*) FROM cte;
+----
+5000000

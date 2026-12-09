@@ -1,0 +1,42 @@
+# description: Invalid make time
+
+statement error
+SELECT make_time(64, 64, 157);
+----
+db error: ERROR: time field value out of range: 64:64:157
+
+
+statement error
+SELECT make_time(-1, 64, 157);
+----
+db error: ERROR: time field value out of range: -1:64:157
+
+
+statement error
+SELECT make_time(1, 64, 157);
+----
+db error: ERROR: time field value out of range: 1:64:157
+
+
+statement error
+SELECT make_time(1, -1, 157);
+----
+db error: ERROR: time field value out of range: 1:-1:157
+
+
+statement error
+SELECT make_time(1, 1, -1);
+----
+db error: ERROR: time field value out of range: 1:01:-1
+
+
+statement error
+SELECT make_time(1, 1, 157);
+----
+db error: ERROR: time field value out of range: 1:01:157
+
+
+statement error
+SELECT make_time(1, 1, 9999999);
+----
+db error: ERROR: time field value out of range: 1:01:1e+07

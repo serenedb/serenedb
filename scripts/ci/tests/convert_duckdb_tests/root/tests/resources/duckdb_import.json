@@ -186,9 +186,17 @@
   },
   "types/reconnect.test": {
    "area": "*",
-   "blob": "f6fe72a84c3dff7f52042426da14fff3124d6843",
-   "custom": "`reconnect`: new sessions without a restart, which the runner has no record for",
-   "edits": []
+   "blob": "ce77facb365be9e8bb2cdc85ae3d738c2e39e67e",
+   "edits": [
+    "line 8: `reconnect` restarts serened: every session is new afterwards, and our tables stay"
+   ],
+   "parts": [
+    {
+     "dest": "recovery",
+     "path": "recovery/duckdb/types/reconnect.test"
+    }
+   ],
+   "why": "persistence across a restart"
   },
   "types/records.test": {
    "area": "*",

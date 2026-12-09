@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: Statistics propagation across casts involving unsigned integer types
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+CREATE TABLE t_signed AS SELECT i::INT AS id FROM range(0, 100) t(i);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM t_signed WHERE id::BIGINT > 100;
+----
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+statement ok
+CREATE TABLE t_unsigned AS SELECT i::UINTEGER AS id FROM range(0, 100) t(i);
+
+query
+EXPLAIN SELECT * FROM t_unsigned WHERE id::BIGINT > 100;
+----
+logical_opt	<REGEX>:.*EMPTY_RESULT.*

@@ -31,6 +31,9 @@ SELECT COUNT(*) FROM a
 connection con1
 statement ok
 BEGIN TRANSACTION;
+
+connection con1
+statement ok
 DELETE FROM a WHERE i=0;
 
 # verify the deleted count
@@ -55,6 +58,9 @@ SELECT COUNT(*) FROM a
 connection con1
 statement ok
 BEGIN TRANSACTION;
+
+connection con1
+statement ok
 DELETE FROM a WHERE i=1;
 
 # verify the deleted count
@@ -79,6 +85,9 @@ SELECT COUNT(*) FROM a
 connection con1
 statement ok
 BEGIN TRANSACTION;
+
+connection con1
+statement ok
 DELETE FROM a WHERE i=1022;
 
 # verify the deleted count
@@ -103,6 +112,9 @@ SELECT COUNT(*) FROM a
 connection con1
 statement ok
 BEGIN TRANSACTION;
+
+connection con1
+statement ok
 DELETE FROM a WHERE i=1023;
 
 # verify the deleted count

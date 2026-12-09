@@ -1,0 +1,49 @@
+# description: Decimal to string statement verification assertion error
+
+query
+SELECT .0
+----
+?column?
+0.0
+
+query
+SELECT .123456
+----
+?column?
+0.123456
+
+query
+SELECT .1234567890123
+----
+?column?
+0.1234567890123
+
+query
+SELECT .123456789012345678901234567890
+----
+?column?
+0.123456789012345678901234567890
+
+query
+SELECT .0::VARCHAR
+----
+varchar
+0.0
+
+query
+SELECT .123456::VARCHAR
+----
+varchar
+0.123456
+
+query
+SELECT .1234567890123::VARCHAR
+----
+varchar
+0.1234567890123
+
+query
+SELECT .123456789012345678901234567890::VARCHAR
+----
+varchar
+0.123456789012345678901234567890

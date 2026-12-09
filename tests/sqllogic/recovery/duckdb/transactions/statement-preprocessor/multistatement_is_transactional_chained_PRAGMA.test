@@ -10,7 +10,7 @@ statement ok
 CREATE OR REPLACE TABLE t AS SELECT range::INT AS id FROM range(10);
 
 statement error non_existent_function
-PRAGMA disable_checkpoint_on_shutdown; ALTER TABLE t ADD COLUMN d TIMESTAMP WITH TIME ZONE DEFAULT non_existent_function();
+ALTER TABLE t ADD COLUMN d TIMESTAMP WITH TIME ZONE DEFAULT non_existent_function();
 
 query rowsort
 from t;

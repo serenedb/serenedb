@@ -370,21 +370,21 @@
  },
  "types/reconnect.test": {
   "area": "*",
-  "blob": "f6fe72a84c3dff7f52042426da14fff3124d6843",
+  "blob": "ce77facb365be9e8bb2cdc85ae3d738c2e39e67e",
   "changes": [
    [
     8,
-    "needs custom handling: `reconnect`: new sessions without a restart, which the runner has no record for"
+    "`reconnect` restarts serened: every session is new afterwards, and our tables stay"
    ]
   ],
-  "custom": "`reconnect`: new sessions without a restart, which the runner has no record for",
+  "custom": null,
   "data": [],
   "databases": false,
   "drop": null,
   "explain": false,
   "features": [],
   "isolated": false,
-  "persistent": false,
+  "persistent": true,
   "reason": "SQL semantics: PostgreSQL first, then DuckDB",
   "rule": "pg duck"
  },

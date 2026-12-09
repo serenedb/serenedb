@@ -1,0 +1,14 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV pushdown
+
+# verify the projection pushdown is correctly displayed
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain SELECT l_returnflag FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|', columns={'l_orderkey': 'INTEGER','l_partkey': 'INTEGER','l_suppkey': 'INTEGER','l_linenumber': 'INTEGER','l_quantity': 'INTEGER','l_extendedprice': 'DECIMAL(15,2)','l_discount': 'DECIMAL(15,2)','l_tax': 'DECIMAL(15,2)','l_returnflag': 'VARCHAR','l_linestatus': 'VARCHAR','l_shipdate': 'DATE','l_commitdate': 'DATE','l_receiptdate': 'DATE','l_shipinstruct': 'VARCHAR','l_shipmode': 'VARCHAR','l_comment': 'VARCHAR'});
+----
+physical_plan	<REGEX>:.*READ_CSV.*l_returnflag.*

@@ -4,7 +4,11 @@ show-column-names false
 
 statement ok
 CREATE TABLE tbl(i INTEGER);
+
+statement ok
 INSERT INTO tbl VALUES (999), (100);
+
+statement ok
 CREATE VIEW vw AS SELECT * FROM tbl;
 
 statement ok

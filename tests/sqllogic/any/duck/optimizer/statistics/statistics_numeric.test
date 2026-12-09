@@ -1,0 +1,163 @@
+show-column-names false
+
+# description: Statistics propagation of numeric functions
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (10);
+
+# mix of positive and negative values
+statement ok
+INSERT INTO integers VALUES (-5)
+
+statement ok
+INSERT INTO integers VALUES (-15)
+
+statement ok
+INSERT INTO integers VALUES (0)
+
+# only negative values
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (-1), (-10);
+
+# floor: non-decreasing, x in [1.5, 9.7] -> floor(x) in [1.0, 9.0]
+statement ok
+CREATE TABLE doubles(x DOUBLE);
+
+statement ok
+INSERT INTO doubles VALUES (1.5), (9.7);
+
+# year(date) is non-decreasing: corner eval succeeds when min/max are finite dates
+statement ok
+CREATE TABLE finite_dates AS SELECT (DATE '2020-01-01' + INTERVAL (range) DAY)::DATE AS dt FROM range(2048);
+
+# year(infinity) is NULL: corner eval returns NULL, propagator bails (no derived stats)
+statement ok
+CREATE TABLE inf_dates(dt DATE);
+
+statement ok
+INSERT INTO inf_dates VALUES (DATE '2021-01-01'), ('infinity'::DATE);
+
+query
+SELECT s.min, s.max FROM (SELECT STATS(year(dt)) s FROM inf_dates LIMIT 1)
+----
+NULL	NULL
+
+# i: [-10, -1] with a NULL; x: [0.0, 1.0] finite; x_nan: NaN present (stats max = NaN)
+statement ok
+CREATE TABLE mixed(i INTEGER, x DOUBLE, x_nan DOUBLE);
+
+statement ok
+INSERT INTO mixed VALUES (-10, 0.0, 0.0), (-1, 1.0, 'nan'::DOUBLE), (NULL, NULL, NULL);
+
+# NaN in column: corner eval returns NaN, is_unusable fires, no bounds derived
+query
+SELECT s.min, s.max FROM (SELECT STATS(exp(x_nan)) s FROM mixed LIMIT 1)
+----
+NULL	NULL
+
+# finite column: exp bounds propagate correctly
+query
+SELECT s.min, s.max FROM (SELECT STATS(exp(x)) s FROM mixed LIMIT 1)
+----
+NULL	NULL
+
+# sqrt is strictly increasing: perfect squares round exactly, so bounds are exact
+statement ok
+CREATE TABLE squares(x DOUBLE);
+
+statement ok
+INSERT INTO squares VALUES (4.0), (16.0);
+
+# sqrt of a negative corner throws/NaN: propagator bails, no derived bounds
+statement ok
+CREATE TABLE maybe_negative(x DOUBLE);
+
+statement ok
+INSERT INTO maybe_negative VALUES (-5.0), (10.0);
+
+query
+SELECT s.min, s.max FROM (SELECT STATS(sqrt(x)) s FROM maybe_negative LIMIT 1)
+----
+NULL	NULL
+
+# ln of a negative corner throws/NaN: propagator bails
+query
+SELECT s.min, s.max FROM (SELECT STATS(ln(x)) s FROM maybe_negative LIMIT 1)
+----
+NULL	NULL
+
+# monotone logs: derived output range prunes impossible filters
+statement ok
+CREATE TABLE positives(x DOUBLE);
+
+statement ok
+INSERT INTO positives VALUES (1.0), (100.0);
+
+# statistics propagation for decimals backed by hugeints
+statement ok
+CREATE TABLE decimal_stats(a DECIMAL(18,2), b DECIMAL(18,2), c DECIMAL(19,2), d DECIMAL(2,0));
+
+statement ok
+INSERT INTO decimal_stats VALUES
+	(1000000000000000.00, 0.02, 10000000000000000.00, -2),
+	(2000000000000000.00, 0.03, 20000000000000000.00, 3);
+
+# statistics propagation for hugeints
+statement ok
+CREATE TABLE hugeint_stats(a HUGEINT, b HUGEINT);
+
+statement ok
+INSERT INTO hugeint_stats VALUES (10000000000000000000, -2), (20000000000000000000, 3);
+
+# potentially overflowing hugeint statistics keep the checked operator
+statement ok
+CREATE TABLE hugeint_stats_overflow(
+	add_left HUGEINT,
+	add_right HUGEINT,
+	subtract_left HUGEINT,
+	subtract_right HUGEINT,
+	multiply_left HUGEINT,
+	multiply_right HUGEINT
+);
+
+statement ok
+INSERT INTO hugeint_stats_overflow VALUES (
+	170141183460469231731687303715884105727,
+	1,
+	-170141183460469231731687303715884105728,
+	1,
+	170141183460469231731687303715884105727,
+	2
+);
+
+statement error
+SELECT add_left + add_right FROM hugeint_stats_overflow
+----
+<REGEX>:.*Overflow in addition of INT128.*
+
+
+statement error
+SELECT subtract_left - subtract_right FROM hugeint_stats_overflow
+----
+<REGEX>:.*Overflow in subtraction of INT128.*
+
+
+statement error
+SELECT multiply_left * multiply_right FROM hugeint_stats_overflow
+----
+<REGEX>:.*Overflow in multiplication of INT128.*

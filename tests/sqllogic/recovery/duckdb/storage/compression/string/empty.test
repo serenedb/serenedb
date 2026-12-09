@@ -22,10 +22,20 @@ CREATE TABLE test_empty (a VARCHAR);
 
 statement ok
 INSERT INTO test_empty VALUES('');
+
+statement ok
 INSERT INTO test_empty VALUES('A');
+
+statement ok
 INSERT INTO test_empty VALUES(NULL);
+
+statement ok
 INSERT INTO test_empty VALUES('B');
+
+statement ok
 INSERT INTO test_empty VALUES('');
+
+statement ok
 INSERT INTO test_empty VALUES('A');
 
 statement ok

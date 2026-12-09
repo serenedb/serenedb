@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+create table tbl(col VARIANT)
+
+statement ok
+insert into tbl select 42;
+
+statement ok
+copy (select * from tbl) to '${__TEST_DIR__}/variant_parquet_simple.parquet'
+
+query
+select * from '${__TEST_DIR__}/variant_parquet_simple.parquet';
+----
+42

@@ -7,6 +7,8 @@ SET default_null_order='nulls_first';
 
 statement ok
 CREATE TABLE timestamps(d TIMESTAMP_NS);
+
+statement ok
 INSERT INTO timestamps VALUES 
 	('1992-01-01 01:20:30'), 
 	('1993-03-20 23:50:01.123'), 

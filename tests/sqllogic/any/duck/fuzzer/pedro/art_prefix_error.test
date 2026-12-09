@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Issue #5984, number 59
+
+statement ok
+CREATE TABLE t0 (c0 BLOB PRIMARY KEY);
+
+statement ok
+INSERT INTO t0(c0) VALUES (BLOB '\x00a'), (BLOB '');

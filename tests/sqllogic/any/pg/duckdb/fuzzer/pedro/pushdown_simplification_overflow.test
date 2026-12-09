@@ -1,0 +1,32 @@
+# description: Blob wrong optimization
+
+statement ok
+CREATE TABLE t1(c0 INT);
+
+statement ok
+INSERT INTO t1(c0) VALUES (1),(2),(3);
+
+query rowsort
+SELECT 1 FROM t1;
+----
+?column?
+1
+1
+1
+
+statement error
+SELECT 1 FROM t1 WHERE -9223372036854775808 >= (6892203265207104503 - (-7595956987701092486));
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT 1 FROM t1 WHERE NOT (-9223372036854775808 >= (6892203265207104503 - (-7595956987701092486)));
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT 1 FROM t1 WHERE (-9223372036854775808 >= (6892203265207104503 - (-7595956987701092486))) IS NULL;
+----
+db error: ERROR: bigint out of range

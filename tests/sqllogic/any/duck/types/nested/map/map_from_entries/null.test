@@ -12,8 +12,14 @@ statement ok
 CREATE TABLE tbl (
 	input STRUCT(a INTEGER, b INTEGER)[]
 );
+
+statement ok
 INSERT INTO tbl VALUES(NULL);
+
+statement ok
 INSERT INTO tbl VALUES(NULL);
+
+statement ok
 INSERT INTO tbl VALUES(NULL);
 
 query rowsort

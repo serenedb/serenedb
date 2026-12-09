@@ -1,0 +1,9 @@
+# description: Test alter table if it does not exist
+
+statement ok
+ALTER TABLE IF EXISTS t0 ADD COLUMN c1 INT;
+
+statement error
+ALTER TABLE t0 ADD COLUMN c1 INT;
+----
+db error: ERROR: relation "t0" does not exist

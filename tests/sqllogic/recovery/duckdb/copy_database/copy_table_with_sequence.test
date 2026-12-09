@@ -17,6 +17,8 @@ create table tbl (
 
 statement ok
 insert into tbl values (DEFAULT);
+
+statement ok
 insert into tbl values (DEFAULT);
 
 statement ok

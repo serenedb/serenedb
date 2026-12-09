@@ -6,6 +6,8 @@ control substitution on
 
 statement ok
 CREATE TABLE test AS SELECT 1 as id, 'value1' as value;
+
+statement ok
 CREATE TABLE test2 AS SELECT 2 as id, 'value2' as value;
 
 # filenames could allow you to parse hive partitions manually using SQL

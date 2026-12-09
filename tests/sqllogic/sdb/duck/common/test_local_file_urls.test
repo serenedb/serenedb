@@ -1,0 +1,51 @@
+show-column-names false
+
+# Note: {WORKING_DIRECTORY} will be replaced with the full path to the working dir of the tests (root of duckdb repo)
+
+statement ok
+SET VARIABLE work_dir_no_host='file:/' || ltrim(replace('{WORKING_DIRECTORY}', '\', '/'), '/')
+
+statement ok
+SET VARIABLE work_dir_triple_slash='file:///' || ltrim(replace('{WORKING_DIRECTORY}', '\', '/'), '/')
+
+statement ok
+SET VARIABLE work_dir_localhost='file://localhost/' || ltrim(replace('{WORKING_DIRECTORY}', '\', '/'), '/')
+
+# testing file:/some/path/to/duckdb/repo
+query
+SELECT * FROM read_csv_auto(getvariable('work_dir_no_host') || '/data/csv/normalize.csv');
+----
+John	ipsum
+
+# testing file:///some/path/to/duckdb/repo
+query
+SELECT * FROM read_csv_auto(getvariable('work_dir_triple_slash') || '/data/csv/normalize.csv');
+----
+John	ipsum
+
+# testing file://localhost/some/path/to/duckdb/repo
+query
+SELECT * FROM read_csv_auto(getvariable('work_dir_localhost') || '/data/csv/normalize.csv');
+----
+John	ipsum
+
+# Test scanning multiple files using glob with file:/some/path
+query
+SELECT id, parse_filename(filename) FROM read_csv_auto(getvariable('work_dir_no_host') || '/data/csv/hive-partitioning/simple/*/*/test.csv', filename=1) ORDER BY id
+----
+1	test.csv
+2	test.csv
+
+# Test scanning multiple files using glob with file:///some/path
+query
+SELECT id, parse_filename(filename) FROM read_csv_auto(getvariable('work_dir_triple_slash') || '/data/csv/hive-partitioning/simple/*/*/test.csv', filename=1) ORDER BY id
+----
+1	test.csv
+2	test.csv
+
+# Test scanning multiple files using glob with file://localhost/some/path
+query
+SELECT id, parse_filename(filename) FROM read_csv_auto(getvariable('work_dir_localhost') || '/data/csv/hive-partitioning/simple/*/*/test.csv', filename=1) ORDER BY id
+----
+1	test.csv
+2	test.csv

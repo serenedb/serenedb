@@ -12,7 +12,11 @@ set enable_view_dependencies=true
 # Create a schema containing a table and a view
 statement ok
 CREATE SCHEMA test;
+
+statement ok
 CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+statement ok
 CREATE VIEW test.v AS SELECT * FROM test.t;
 
 # read the info from the view

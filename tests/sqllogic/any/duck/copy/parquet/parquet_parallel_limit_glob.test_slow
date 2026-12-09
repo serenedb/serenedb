@@ -9,6 +9,8 @@ CREATE TABLE other_table AS SELECT 337 i UNION ALL SELECT 948247 UNION ALL SELEC
 
 statement ok
 COPY (SELECT * FROM range(5000000) tbl(i)) TO '${__TEST_DIR__}/integers1.parquet' (FORMAT PARQUET);
+
+statement ok
 COPY (SELECT * FROM range(5000000, 10000000) tbl(i)) TO '${__TEST_DIR__}/integers2.parquet' (FORMAT PARQUET);
 
 statement ok

@@ -16,7 +16,10 @@ SELECT 42
 42
 
 statement ok
-SELECT 100;SELECT 200
+SELECT 100;
+
+statement ok
+SELECT 200
 
 statement ok
 SELECT CURRENT_SETTING('log_query_path')

@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: Test disabling large limit optimizations when filters are applied
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+create table t as select range a from range(2_000_000);
+
+# Checks if the limit is applied after the filter is pushed down
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select * from T where a < 50 limit 100;
+----
+logical_opt	<REGEX>:.*LIMIT.*SEQ_SCAN.*

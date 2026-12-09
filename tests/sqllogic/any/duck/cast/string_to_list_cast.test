@@ -1,7 +1,5 @@
 show-column-names false
 
-control substitution on
-
 # description: cast strings into (nested) list structures
 
 #               Basic tests:
@@ -462,6 +460,8 @@ SELECT col::STRUCT(a INT, b VARCHAR)[] FROM struct_tbl2;
 statement ok
 CREATE TABLE int_list(col INT[]);
 
+control substitution on
+
 statement ok
 COPY (SELECT [1,2,3]) TO '${__TEST_DIR__}/int_list.csv';
 
@@ -531,6 +531,8 @@ query
 select '[{"bar":"\"\"\\\"\"\"\\"}]'::STRUCT(bar VARCHAR)[] a, CAST(a::VARCHAR AS STRUCT(bar VARCHAR)[]) b, a == b;
 ----
 {"(\\"\\"\\"\\"\\"\\\\\\\\\\"\\"\\"\\"\\"\\"\\\\\\\\\\")"}	{"(\\"\\"\\"\\"\\"\\\\\\\\\\"\\"\\"\\"\\"\\"\\\\\\\\\\")"}	t
+
+control substitution off
 
 query
 select $$[\  \\abc\\ \ , def, ghi]$$::VARCHAR[] a, a[1], len(a[1])

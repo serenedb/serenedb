@@ -1,0 +1,109 @@
+show-column-names false
+
+# description: timestampt comparisons should be correct
+
+statement ok
+create table t (t timestamptz);
+
+statement ok
+SET TimeZone='ECT';
+
+statement ok
+SET CALENDAR='gregorian';
+
+statement ok
+insert into t values('2028-02-28 01:00:00');
+
+# EQUAL is affected (and LOWER, GREATER too)
+
+query
+select t::timestamp = timestamp '2028-02-28 01:00:00' from t;
+----
+t
+
+query
+select timestamp '2028-02-28 01:00:00' = timestamp '2028-02-28 01:00:00', t = timestamp '2028-02-28 01:00:00' from t;
+----
+t	t
+
+# Leading to this strange behaviour: no match
+query
+select count(*) from t where t::timestamp = timestamp '2028-02-28 01:00:00';
+----
+1
+
+## Same problem if the constant is a string (no match)
+query
+select * from t where t::timestamp = '2028-02-28 01:00:00';
+----
+2028-02-28 01:00:00+01
+
+# Without the cast of 't', it matches:
+query
+select * from t where t = timestamp '2028-02-28 01:00:00';
+----
+2028-02-28 01:00:00+01
+
+# IN is affected too (no match)
+query
+select * from t where t::timestamp in (timestamp '2028-02-28 01:00:00',timestamp '2028-02-28 11:00:00');
+----
+2028-02-28 01:00:00+01
+
+# Same problem with the casting in the other direction
+statement ok
+create table u(t timestamp);
+
+statement ok
+insert into u values('1993-02-28 01:00:00');
+
+query
+select t, t::timestamptz, '1993-04-28 01:00:00'::timestamptz, t::timestamptz='1993-02-28 01:00:00', t='1993-02-28 01:00:00' from u;
+----
+1993-02-28 01:00:00	1993-02-28 01:00:00+01	1993-04-28 01:00:00+02	t	t
+
+# Cast is not invertible
+query
+select '1993-03-28 02:00:00'::timestamp, '1993-03-28 02:00:00'::timestamp::timestamptz::timestamp;
+----
+1993-03-28 02:00:00	1993-03-28 03:00:00
+
+statement ok
+create table t1 (ts_s TIMESTAMP_S, ts_ms TIMESTAMP_MS, ts_ns TIMESTAMP_NS, ts TIMESTAMP);
+
+statement ok
+insert into t1 values ('2028-02-28 01:00:00.123456789', '2028-02-28 01:00:00.123456789', '2028-02-28 01:00:00.123456789', '2028-02-28 01:00:00.123456789');
+
+query
+select * from t1;
+----
+2028-02-28 01:00:00	2028-02-28 01:00:00.123	2028-02-28 01:00:00.123456789	2028-02-28 01:00:00.123456
+
+# Casting NS => US now uses rounding (like the othe downcasts)
+query
+select ts = ts_s::TIMESTAMP, ts = ts_ms::TIMESTAMP, ts = ts_ns::TIMESTAMP from t1;
+----
+f	f	f
+
+# ts is more precise than timestamp_s and timestamp_ms, so conversions can happen
+query
+select ts::TIMESTAMP_S = ts_s, ts::TIMESTAMP_MS = ts_ms, ts::TIMESTAMP_NS = ts_ns from t1;
+----
+t	t	f
+
+# ts_s only has second precision, so the value of ts_s is 2028-02-28 01:00:00 and not equal to 2028-02-28 01:00:00.123456789
+query
+select ts_s::timestamp = timestamp '2028-02-28 01:00:00.123456789', ts_ms::timestamp = timestamp '2028-02-28 01:00:00.123456789', ts_ns::timestamp = timestamp '2028-02-28 01:00:00.123456789'  from t1;
+----
+f	f	f
+
+# ts_ms only has micro second precision, so the value of ts_ms is 2028-02-28 01:00:00.123 and not equal to 2028-02-28 01:00:00.123456789
+query
+select ts_s::timestamp_ms = timestamp_ms '2028-02-28 01:00:00.123456789', ts_ms = timestamp_ms '2028-02-28 01:00:00.123456789'  from t1;
+----
+f	t
+
+query
+select ts_ns::timestamp_ms = timestamp_ms '2028-02-28 01:00:00.123456789' from t1;
+----
+t

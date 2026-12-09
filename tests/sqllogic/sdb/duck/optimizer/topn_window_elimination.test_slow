@@ -1,0 +1,373 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Top-N Window Elimination Rule
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+CREATE TABLE tbl AS SELECT * FROM VALUES (0, {'x': 0}, 0), (0, {'x': 1}, 1), (1, {'x': 2}, 2), (null, {'x': 3}, 3), (null, {'x': 4}, 4), t(grp, a, b)
+
+statement ok
+CREATE TABLE tbl_with_null AS SELECT * FROM VALUES (0, [0], null), (0, [1], 1), (1, [2], null), (null, [3], 3), (null, [4], 4), t(grp, a, b)
+
+statement ok
+CREATE TABLE tbl2(generated_col AS (x + 1), x INTEGER, y VARCHAR)
+
+statement ok
+INSERT INTO tbl2 VALUES (0, 'a'), (1, 'b'), (null, 'c')
+
+# Regression test: adding row IDs must preserve an empty projection map on the selected join side.
+# An empty map projects all columns, including the newly added row ID.
+statement ok
+CREATE TABLE topn_filter_l(id INTEGER, k INTEGER, x DOUBLE, y DOUBLE)
+
+statement ok
+CREATE TABLE topn_filter_r(id INTEGER, z DOUBLE)
+
+statement ok
+INSERT INTO topn_filter_l VALUES (1, 0, 5, 5), (1, 1, 1, 1), (1, 2, 2, 2), (2, 0, 9, 9)
+
+statement ok
+INSERT INTO topn_filter_r VALUES (1, 3), (2, 3)
+
+query
+SELECT c.id, c.x, c.y
+FROM topn_filter_l c
+JOIN topn_filter_r p USING (id)
+WHERE greatest(c.x, p.z) = p.z
+QUALIFY row_number() OVER (PARTITION BY c.id ORDER BY c.k) = 1
+----
+1	1	1
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT c.id, c.x, c.y
+FROM topn_filter_l c
+JOIN topn_filter_r p USING (id)
+WHERE greatest(c.x, p.z) = p.z
+QUALIFY row_number() OVER (PARTITION BY c.id ORDER BY c.k) = 1
+----
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*rowid = rowid.*AGGREGATE.*
+
+# The duplicate-row-ID regression must exercise join late materialization rather than
+# passing by falling back to struct packing.
+# RelDebug uses an inner row-ID reconstruction join for this query. Debug's
+# column-lifetime verification projections can conservatively make late
+# materialization fall back to struct packing; both are valid optimized plans.
+statement ok
+CREATE TABLE topn_dup_l(id INTEGER, k INTEGER, p VARCHAR)
+
+statement ok
+CREATE TABLE topn_dup_r(k INTEGER, s INTEGER)
+
+statement ok
+INSERT INTO topn_dup_l VALUES (1, 1, 'x')
+
+statement ok
+INSERT INTO topn_dup_r VALUES (1, 20), (1, 10)
+
+query
+EXPLAIN SELECT id, p
+FROM (
+	SELECT topn_dup_l.id, topn_dup_l.p, topn_dup_r.s
+	FROM topn_dup_l
+	JOIN topn_dup_r ON topn_dup_l.k = topn_dup_r.k
+) AS src
+QUALIFY ROW_NUMBER() OVER (ORDER BY s DESC NULLS LAST) <= 2
+----
+logical_opt	<REGEX>:.*(COMPARISON_JOIN.*Join Type: INNER.*rowid = rowid.*AGGREGATE|arg_max\(struct_pack\().*
+
+# An unpartitioned top-1 window must not turn empty input into a NULL row
+statement ok
+CREATE TABLE empty_topn(s INTEGER, p INTEGER)
+
+# The window input can be empty even when the base table is not
+statement ok
+INSERT INTO empty_topn VALUES (1, 42)
+
+# Ordering expressions can introduce NULLs even when their input columns cannot
+statement ok
+CREATE TABLE expression_nulls(id INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO expression_nulls VALUES (1), (2), (3)
+
+# Preserve nullable ordering keys through the partitioned, multi-payload path
+statement ok
+CREATE TABLE expression_null_payload(id INTEGER PRIMARY KEY, payload VARCHAR NOT NULL, grp INTEGER NOT NULL)
+
+statement ok
+INSERT INTO expression_null_payload VALUES (1, 'a', 1), (2, 'b', 1), (3, 'c', 1), (4, 'd', 2)
+
+statement ok
+CREATE MACRO window_fun(table_name, col_names, sort_order, topn) AS TABLE
+FROM query(
+	'SELECT * FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY b ' || sort_order || ') as rn, ' || array_to_string(col_names, ',') || ' FROM ' || table_name || ' QUALIFY rn <= ' || topn || ') ORDER BY ALL'
+)
+
+statement ok
+CREATE MACRO lateral_join(sort_order, topn) AS TABLE
+FROM query (
+	'SELECT t1.* FROM tbl t1 INNER JOIN LATERAL (SELECT * FROM tbl t2 WHERE t1.grp = t2.grp ORDER BY b ' || sort_order || ' LIMIT ' || topn || ' ) ON true'
+)
+
+# test min_max
+foreach sort_order ASC DESC
+
+# test topn sizes
+loop topn 1 3
+
+# min/max
+query
+EXPLAIN SELECT * FROM window_fun('tbl', ['grp'], '${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# arg_min/max, no struct_pack
+query
+EXPLAIN SELECT * FROM window_fun('tbl', ['grp', 'a'], '${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# arg_min/max with struct_pack
+query
+EXPLAIN SELECT * FROM window_fun('tbl', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# min/max and nulls
+query
+EXPLAIN SELECT * FROM window_fun('tbl_with_null', ['grp'], '${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# arg_min/max, no struct_pack and nulls
+query
+EXPLAIN SELECT * FROM window_fun('tbl_with_null', ['grp', 'a'], '${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# arg_min/max with struct_pack and nulls
+query
+EXPLAIN SELECT * FROM window_fun('tbl_with_null', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# window function with join and one-sided projections
+query
+EXPLAIN SELECT * FROM window_fun('tbl JOIN tbl2 ON grp = x', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# Window function with join and one-sided projections + join column. Debug may
+# conservatively use the struct-pack fallback after verification projections.
+query
+EXPLAIN SELECT * FROM window_fun('tbl JOIN tbl2 ON grp = x', ['grp', 'a', 'b', 'x'], '${sort_order}', ${topn})
+----
+logical_opt	<REGEX>:.*(COMPARISON_JOIN.*rowid = rowid.*AGGREGATE|arg_(min|max)\(struct_pack\().*
+
+# window function with join and two-sided projections
+query
+EXPLAIN SELECT * FROM window_fun('tbl JOIN tbl2 ON grp = x', ['grp', 'a', 'b', 'y'], '${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*COMPARISON_JOIN.*rowid = rowid.*AGGREGATE.*
+
+# test lateral join
+query
+EXPLAIN SELECT * FROM lateral_join('${sort_order}', ${topn})
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_1 AS SELECT * FROM window_fun('tbl', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_2 AS SELECT * FROM window_fun('tbl', ['b', 'a', 'grp'], '${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_3 AS SELECT * FROM window_fun('tbl', ['grp', 'a'], '${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_4 AS SELECT * FROM window_fun('tbl', ['a', 'b'], '${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_5 AS SELECT * FROM window_fun('tbl', ['a'], '${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_6 AS SELECT * FROM lateral_join('${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_7 AS SELECT * FROM window_fun('tbl_with_null', ['a', 'grp'], '${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_8 AS SELECT * FROM window_fun('tbl_with_null', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_9 AS SELECT * FROM window_fun('tbl JOIN tbl2 ON grp = x', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+
+statement ok
+CREATE TABLE ${sort_order}${topn}_10 AS SELECT * FROM window_fun('tbl JOIN tbl2 ON grp = x', ['grp', 'a', 'b', 'x'], '${sort_order}', ${topn})
+
+statement ok
+SET disabled_optimizers = 'top_n_window_elimination'
+
+query
+SELECT * FROM ${sort_order}${topn}_1 EXCEPT SELECT * FROM window_fun('tbl', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_2 EXCEPT SELECT * FROM window_fun('tbl', ['b', 'a', 'grp'], '${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_3 EXCEPT SELECT * FROM window_fun('tbl', ['grp', 'a'], '${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_4 EXCEPT SELECT * FROM window_fun('tbl', ['a', 'b'], '${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_5 EXCEPT SELECT * FROM window_fun('tbl', ['a'], '${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_6 EXCEPT SELECT * FROM lateral_join('${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_7 EXCEPT SELECT * FROM window_fun('tbl_with_null', ['a', 'grp'], '${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_8 EXCEPT SELECT * FROM window_fun('tbl_with_null', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_9 EXCEPT SELECT * FROM window_fun('tbl JOIN tbl2 ON grp = x', ['grp', 'a', 'b'], '${sort_order}', ${topn})
+----
+
+query
+SELECT * FROM ${sort_order}${topn}_10 EXCEPT SELECT * FROM window_fun('tbl JOIN tbl2 ON grp = x', ['grp', 'a', 'b', 'x'], '${sort_order}', ${topn})
+----
+
+statement ok
+SET disabled_optimizers = ''
+
+endloop
+
+endloop
+
+# Test vector functions
+statement ok
+CREATE TABLE vectors AS
+SELECT [x,y,z] AS vec, row_number() OVER () AS id
+FROM range(0,10) r(x), range(0,10) rr(y), range(0, 10) rrr(z)
+
+statement ok
+CREATE OR REPLACE TABLE with_optimizer AS SELECT * EXCLUDE (rn)
+FROM (SELECT *, list_distance(vec, [5,5,5]) AS dist, row_number() over (ORDER BY dist ASC) as rn FROM vectors)
+WHERE rn <= 7
+
+statement ok
+set disabled_optimizers = 'top_n_window_elimination'
+
+statement ok
+CREATE OR REPLACE TABLE without_optimizer AS SELECT * EXCLUDE (rn)
+FROM (SELECT *, list_distance(vec, [5,5,5]) AS dist, row_number() over (ORDER BY dist ASC) as rn FROM vectors)
+WHERE rn <= 7
+
+statement ok
+set disabled_optimizers = ''
+
+statement ok
+CREATE OR REPLACE TABLE with_optimizer AS SELECT a.id, a.vec, neighbor.id as nbr_id, neighbor.vec as nbr_vec
+FROM vectors as a, LATERAL (
+	SELECT *, b.id
+	FROM vectors as b
+	ORDER BY list_distance(a.vec, b.vec) LIMIT 1
+) as neighbor
+ORDER BY a.id, list_distance(a.vec, neighbor.vec);
+
+statement ok
+set disabled_optimizers = 'top_n_window_elimination'
+
+statement ok
+CREATE OR REPLACE TABLE without_optimizer AS SELECT a.id, a.vec, neighbor.id as nbr_id, neighbor.vec as nbr_vec
+FROM vectors as a, LATERAL (
+	SELECT *, b.id
+	FROM vectors as b
+	ORDER BY list_distance(a.vec, b.vec) LIMIT 1
+) as neighbor
+ORDER BY a.id, list_distance(a.vec, neighbor.vec);
+
+#
+# Test non strict less than conditions
+#
+statement ok
+set disabled_optimizers = ''
+
+statement ok
+SELECT SETSEED(0.8675309);
+
+statement ok
+CREATE TABLE ints AS 
+	SELECT CAST(FLOOR(RANDOM() * 100) AS INT) as rand 
+	FROM range(10_000_000);
+
+# = 1 conditions should be optimized
+query
+SELECT rand
+FROM ints
+QUALIFY 1 = row_number() OVER(ORDER BY rand);
+----
+0
+
+query
+EXPLAIN
+SELECT rand
+FROM ints
+QUALIFY 1 = row_number() OVER(ORDER BY rand);
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# Less than conditions should be optimized
+query
+SELECT rand
+FROM ints
+QUALIFY 2 > row_number() OVER(ORDER BY rand);
+----
+0
+
+query
+EXPLAIN
+SELECT rand
+FROM ints
+QUALIFY 2 > row_number() OVER(ORDER BY rand);
+----
+logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
+
+# NOP comparisons should not be optimised
+query
+EXPLAIN
+SELECT rand
+FROM ints
+QUALIFY 0 = row_number() OVER(ORDER BY rand);
+----
+logical_opt	<REGEX>:.*FILTER.*WINDOW.*
+
+query
+EXPLAIN
+SELECT rand
+FROM ints
+QUALIFY 1 > row_number() OVER(ORDER BY rand);
+----
+logical_opt	<REGEX>:.*FILTER.*WINDOW.*

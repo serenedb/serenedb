@@ -26,7 +26,7 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +53,9 @@ RUNNABLE = ("statement", "query", "system")
 AREAS = [
     ("storage_version/*", "drop", "DuckDB's storage versions, the format of its database files"),
     ("extensions/*", "drop", "DuckDB's extension loading: serened links its extensions"),
+    ("extension/*", "drop", "DuckDB's extension loading: serened links its extensions"),
+    ("sqlite/select*", "drop", "SQLite's select tests: tests/sqllogic/any/pg/sqlite runs SQLite's own"),
+    ("sqlite/tags/*", "drop", "the tags of DuckDB's test runner"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),
     ("attach/*", "pg duck", "our databases in place of attached DuckDB files"),
     ("copy_database/*", "pg duck", "COPY FROM DATABASE between our databases"),
@@ -71,6 +74,8 @@ AREAS = [
     ("optimizer/*", "duck", "DuckDB's optimizer: its results, plans are serened's own"),
     ("copy/*", "pg duck", "COPY with PostgreSQL's options on PostgreSQL; read_csv and DuckDB's own options on DuckDB"),
     ("json/*", "duck", "DuckDB's json extension"),
+    ("parquet/*", "duck", "DuckDB's Parquet reader and writer"),
+    ("geoparquet/*", "duck", "DuckDB's GeoParquet"),
     ("avro/*", "duck", "read_avro and COPY to Avro"),
     ("arrow/*", "duck", "Arrow"),
     ("markdown/*", "duck", "the markdown extension"),
@@ -192,6 +197,9 @@ SETUP = re.compile(r"^\s*(?:CREATE|INSERT|UPDATE|DELETE|DROP|ALTER|COPY|SET|RESE
                    r"TRUNCATE|MERGE|UPSERT|COMMENT|GRANT|REVOKE|DETACH|ATTACH|PREPARE)\b", re.I)
 SCENARIO = re.compile(r"^\s*(?:CREATE|DROP)\b", re.I)
 DOLLAR_VAR = re.compile(r"\$(?!\{)[A-Za-z_]")
+DOLLAR_QUOTE = re.compile(r"\$(?:[A-Za-z_]\w*)?\$")
+VARIABLE_REF = re.compile(r"(?<!\$)\$\{[A-Za-z_]\w*(?::-[^}]*)?\}")
+STATEMENT_WORD = re.compile(r"[^\W\d][\w$]*")
 NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 INTEGER = re.compile(r"[+-]?\d+")
 INTERVAL = re.compile(r"-?\d+ (?:years?|months?|days?)\b.*|-?\d{2}:\d{2}:\d{2}(?:\.\d+)?")
@@ -342,11 +350,52 @@ def strip_regex_kind(regex):
 
 
 def need_substitution(text):
-    if "${" in text:
+    if VARIABLE_REF.search(text):
         return True
-    if DOLLAR_VAR.search(text):
+    if DOLLAR_VAR.search(text) or DOLLAR_QUOTE.search(text):
         return False
     return None
+
+
+def split_statements(sql):
+    parts, start, i, n, depth, previous = [], 0, 0, len(sql), 0, ""
+    while i < n:
+        c = sql[i]
+        quote = c == "$" and DOLLAR_QUOTE.match(sql, i)
+        if quote and i and (sql[i - 1].isalnum() or sql[i - 1] == "_"):
+            quote = None
+        if c in "'\"":
+            escapes = c == "'" and previous == "E" and sql[i - 1] in "eE"
+            j = i + 1
+            while j < n and not (sql[j] == c and sql[j + 1:j + 2] != c):
+                j += 2 if (escapes and sql[j] == "\\") or (sql[j] == c) else 1
+            i, previous = j + 1, ""
+        elif sql.startswith("--", i):
+            j = sql.find("\n", i)
+            i = n if j < 0 else j
+        elif sql.startswith("/*", i):
+            j = sql.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        elif quote:
+            j = sql.find(quote.group(0), quote.end())
+            i, previous = n if j < 0 else j + len(quote.group(0)), ""
+        elif c.isalpha() or c == "_":
+            word = STATEMENT_WORD.match(sql, i)
+            w = word.group(0).upper()
+            if w == "ATOMIC" and previous == "BEGIN" or depth and w == "CASE":
+                depth += 1
+            elif depth and w == "END":
+                depth -= 1
+            i, previous = word.end(), w
+        else:
+            if c == ";" and not depth:
+                parts.append(sql[start:i + 1])
+                start = i + 1
+            if not c.isspace():
+                previous = ""
+            i += 1
+    parts.append(sql[start:])
+    return [p.strip() for p in parts if re.sub(r"--[^\n]*|/\*.*?\*/", "", p, flags=re.S).strip(" \t\r\n;")]
 
 
 def attach_target(sql):
@@ -523,6 +572,7 @@ class Converter:
         return value
 
     def convert(self, records):
+        records = [part for r in records for part in self.one_statement_each(r)]
         statements = [r for r in records if r.kind in RUNNABLE]
         if statements and all(TEST_CONFIGS.match(r.sql) for r in statements):
             self.keep_settings = True
@@ -598,6 +648,18 @@ class Converter:
             return
         self.hash_threshold()
         self.explain_shape()
+
+    def one_statement_each(self, r):
+        parts = split_statements(r.sql) if r.kind in ("statement", "query") else []
+        if len(parts) < 2:
+            return [r]
+        self.change(r.line, "a record of several statements is one record each: the extended protocol takes one "
+                            "statement a message")
+        rest = r.params[1:]
+        conn = rest[:1] if r.kind == "statement" or rest and rest[0] not in SORT_MODES else []
+        return [Record(line=r.line, kind="statement", params=["ok", *conn], conditions=list(r.conditions), sql=sql,
+                       comments=r.comments if k == 0 else [], first=r.first, last=r.last)
+                for k, sql in enumerate(parts[:-1])] + [replace(r, sql=parts[-1], comments=[])]
 
     def redirect_writes(self):
         target = re.compile(r"(\b(?:TO|EXPORT\s+DATABASE)\s+')" + re.escape(DATA) + r"/(?:[^'/]*/)*([^'/]+')", re.I)
@@ -1110,8 +1172,8 @@ class Converter:
         return []
 
     def on_reconnect(self, r):
-        self.custom(r.line, "`reconnect`: new sessions without a restart, which the runner has no record for")
-        return []
+        self.change(r.line, "`reconnect` restarts serened: every session is new afterwards, and our tables stay")
+        return self.restart_records(0)
 
     def on_unzip(self, r):
         source = self.keywords(r.params[0], r.line)
@@ -1647,12 +1709,17 @@ def source_to_ours(value):
 
 
 def test_files(duckdb):
-    root = duckdb / "test" / "sql"
+    root = duckdb / "test"
     return sorted(p for p in root.rglob("*") if p.is_file() and p.suffix in TEST_SUFFIXES)
 
 
+def source_rel(name):
+    return name.removeprefix("test/").removeprefix("sql/")
+
+
 def source_bytes(duckdb, rel):
-    return (duckdb / "test" / "sql" / rel).read_bytes()
+    path = duckdb / "test" / "sql" / rel
+    return (path if path.exists() else duckdb / "test" / rel).read_bytes()
 
 
 def blob_id(data):
@@ -1735,7 +1802,11 @@ def upstream_commit(duckdb):
 
 
 def all_rels(duckdb):
-    return [str(p.relative_to(duckdb / "test" / "sql")) for p in test_files(duckdb)]
+    rels = [source_rel(p.relative_to(duckdb).as_posix()) for p in test_files(duckdb)]
+    clashes = sorted(r for r, n in collections.Counter(rels).items() if n > 1)
+    if clashes:
+        raise SystemExit("test/sql and test/ both hold " + ", ".join(clashes))
+    return rels
 
 
 def convert(work, duckdb, rels=None):
@@ -2617,13 +2688,13 @@ def git_blob(duckdb, blob):
 
 def chosen_files(args, duckdb, known):
     if args.files:
-        return {f.removeprefix("test/sql/") for f in args.files}
+        return {source_rel(f) for f in args.files}
     if args.range:
         start, _, end = args.range.partition("..")
-        names = git_out(duckdb, "diff", "--name-only", start, end or "HEAD", "--", "test/sql")
+        names = git_out(duckdb, "diff", "--name-only", start, end or "HEAD", "--", "test")
         if names is None:
             raise SystemExit(f"git diff {args.range} fails in {duckdb}")
-        return {n.removeprefix("test/sql/") for n in names.splitlines() if n.endswith(TEST_SUFFIXES)}
+        return {source_rel(n) for n in names.splitlines() if n.endswith(TEST_SUFFIXES)}
     return known
 
 

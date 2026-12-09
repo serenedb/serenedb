@@ -82,9 +82,16 @@ statement ok
 INSERT INTO "SAME_NAME" VALUES (1, 1), (2, 2)
 
 statement ok
-CREATE VIEW v1 AS SELECT * FROM integers WHERE i>3; --
+CREATE VIEW v1 AS SELECT * FROM integers WHERE i>3;
+
+statement ok
+--
 CREATE VIEW v2 AS SELECT * FROM integers WHERE i < 3;
+
+statement ok
 CREATE VIEW "view.with-symbols" AS SELECT * FROM "table.with-symbols" WHERE i < 3;
+
+statement ok
 CREATE VIEW "view ""." AS SELECT * FROM "table.with-symbols" WHERE i < 3;
 
 statement ok
@@ -170,16 +177,26 @@ SELECT * FROM "SAME_NAME" ORDER BY i
 
 statement ok
 CREATE SCHEMA s1;
+
+statement ok
 CREATE SCHEMA s2;
 
 statement ok
 CREATE TABLE table01(i INTEGER, j INTEGER);
+
+statement ok
 CREATE TABLE s1.table01(i INTEGER, j INTEGER);
+
+statement ok
 CREATE TABLE s2.table01(i INTEGER, j INTEGER);
 
 statement ok
 INSERT INTO table01 VALUES (1, 1), (2, 2);
+
+statement ok
 INSERT INTO s1.table01 VALUES (3, 3), (4, 4);
+
+statement ok
 INSERT INTO s2.table01 VALUES (5, 5), (6, 6);
 
 query

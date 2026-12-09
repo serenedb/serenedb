@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet filter of IN with 1 argument can be converted to =
+
+statement ok
+create table t1 as select range::VARCHAR a from range(1000);
+
+statement ok
+copy t1 to '${__TEST_DIR__}/t1.parquet' (FORMAT PARQUET);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select * from '${__TEST_DIR__}/t1.parquet' where a in ('400');
+----
+physical_plan	<!REGEX>:.*FILTER.*PARQUET_SCAN.*
+
+query
+explain select * from '${__TEST_DIR__}/t1.parquet' where a in ('400');
+----
+physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter:.*

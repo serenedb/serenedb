@@ -283,14 +283,20 @@ SELECT ts, strftime(ts, '%C') FROM timestamps;
 #
 statement ok
 PRAGMA TIMEZONE='Asia/Baghdad';
+
+statement ok
 SELECT strftime(TIMESTAMPTZ '-268535-1-1 0:0:0 America/Pangnirtung','%Z');
 
 statement ok
 PRAGMA TIMEZONE='Asia/Baghdad';
+
+statement ok
 SELECT strftime(TIMESTAMPTZ '-268535-1-1 0:0:0 America/Pangnirtung','%Z');
 
 statement ok
 PRAGMA TIMEZONE='Pacific/Truk';
+
+statement ok
 SELECT strftime(TIMESTAMPTZ '-217208-11-5 1:47:22 America/Merida','%Z');
 
 statement ok

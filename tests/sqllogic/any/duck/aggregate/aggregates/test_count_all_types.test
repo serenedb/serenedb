@@ -37,14 +37,32 @@ CREATE TABLE int(i INT);
 
 statement ok
 INSERT INTO int FROM range(128);
+
+statement ok
 INSERT INTO int SELECT NULL FROM range(128);
+
+statement ok
 INSERT INTO int FROM range(77);
+
+statement ok
 INSERT INTO int SELECT NULL FROM range(61);
+
+statement ok
 INSERT INTO int FROM range(88);
+
+statement ok
 INSERT INTO int SELECT NULL FROM range(33);
+
+statement ok
 INSERT INTO int FROM range(44);
+
+statement ok
 INSERT INTO int SELECT NULL FROM range(11);
+
+statement ok
 INSERT INTO int FROM range(13);
+
+statement ok
 INSERT INTO int SELECT NULL FROM range(27);
 
 query

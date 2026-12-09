@@ -1,0 +1,33 @@
+show-column-names false
+
+control substitution on
+
+# description: Join dependent filter rule test
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+create table test as select range i, range j from range(10)
+
+# which wouldn't be there without the expression rewriter
+statement ok
+set disabled_optimizers to 'expression_rewriter'
+
+statement ok
+set disabled_optimizers to ''
+
+statement ok
+CALL dbgen(sf=0.01)
+
+# results should still be the same
+query
+PRAGMA tpch(7)
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q07.csv
+
+# results should still be the same
+query
+PRAGMA tpch(19)
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q19.csv

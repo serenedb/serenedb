@@ -1,0 +1,91 @@
+show-column-names false
+
+control substitution on
+
+# description: Statistics with try cast
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+CREATE TABLE integers AS SELECT range i FROM range(5)
+
+query rowsort
+SELECT i::TINYINT IS NULL FROM integers
+----
+f
+f
+f
+f
+f
+
+query rowsort
+SELECT TRY_CAST(i AS TINYINT) IS NULL FROM integers
+----
+f
+f
+f
+f
+f
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT i::TINYINT IS NULL FROM integers
+----
+logical_opt	<!REGEX>:.*IS.*NULL.*
+
+query
+EXPLAIN SELECT (TRY_CAST(i AS TINYINT)) IS NULL FROM integers
+----
+logical_opt	<REGEX>:.*IS.*NULL.*
+
+statement ok
+INSERT INTO integers VALUES (255)
+
+query rowsort
+SELECT TRY_CAST(i AS TINYINT) FROM integers
+----
+0
+1
+2
+3
+4
+NULL
+
+query rowsort
+SELECT TRY_CAST(i AS TINYINT) IS NULL FROM integers
+----
+f
+f
+f
+f
+f
+t
+
+statement ok
+CREATE DATABASE rg WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE rg;
+
+# RG 1: all NULL; RG 2: 1024 NULL and 1024 dates; RG 3: 2048 dates, no NULL.
+statement ok
+CREATE TABLE raw_events AS
+SELECT CASE WHEN i < 2048 OR (i < 4096 AND i % 2 = 0) THEN NULL ELSE '2025-01-15' END AS raw_date
+FROM range(6144) t(i);
+
+foreach cast CAST TRY_CAST
+
+query
+SELECT count(*) FROM raw_events WHERE ${cast}(raw_date AS DATE) >= DATE '2025-01-01';
+----
+3072
+
+query
+EXPLAIN ANALYZE SELECT raw_date FROM raw_events WHERE ${cast}(raw_date AS DATE) >= DATE '2025-01-01';
+----
+analyzed_plan	<REGEX>:.*Row Groups Scanned: 2 / 3.*
+
+endloop

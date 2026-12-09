@@ -1,0 +1,5 @@
+show-column-names false
+
+# Requires cross-product but 'force_no_cross_product' is enabled
+statement error Query requires a cross-product, but 'force_no_cross_product'
+SELECT 1 FROM (SELECT 1), (SELECT 1);

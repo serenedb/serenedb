@@ -12,9 +12,17 @@ CREATE TABLE test (a VARCHAR);
 
 statement ok
 INSERT INTO test SELECT (i::VARCHAR) FROM range(0, 1000000) tbl(i);
+
+statement ok
 INSERT INTO test SELECT NULL FROM range(0, 1000000) tbl(i);
+
+statement ok
 INSERT INTO test SELECT (i::VARCHAR) FROM range(0, 1000000) tbl(i);
+
+statement ok
 INSERT INTO test SELECT ''::VARCHAR FROM range(0, 1000000) tbl(i);
+
+statement ok
 INSERT INTO test SELECT (i::VARCHAR) FROM range(0, 1000000) tbl(i);
 
 statement ok

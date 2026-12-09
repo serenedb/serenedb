@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: A VARIANT decoded from Variant bytes keeps the last value of a repeated object key in JSON, and a key that is not valid UTF-8 fails JSON serialization
+
+query
+SELECT variant_bytes_to_variant('\x01\x01\x00\x01a\x02\x02\x00\x00\x00\x02\x04\x0C\x01\x0C\x02'::BLOB)::JSON;
+----
+{"a":2}
+
+statement error Failed to serialize JSON: invalid utf-8 encoding in string
+SELECT variant_bytes_to_variant('\x01\x01\x00\x01\xFF\x02\x01\x00\x00\x02\x0C\x01'::BLOB)::JSON;
+
+statement error Failed to serialize JSON: invalid utf-8 encoding in string
+SELECT variant_extract_string(variant_bytes_to_variant('\x01\x01\x00\x01\xFF\x02\x01\x00\x00\x02\x0C\x01'::BLOB), '');

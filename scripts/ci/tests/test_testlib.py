@@ -40,17 +40,17 @@ def changed(monkeypatch, tmp_path, files, units, compiled=True):
 def test_a_changed_test_picks_its_units_in_every_suite(monkeypatch, tmp_path):
     units = [unit("sqllogic:pg-wire-simple:sdb/a.test"), unit("postgres:pg-wire-simple:pg/b.test"),
              unit("recovery:recovery/c.test"), unit("sqllogic:pg-wire-simple:sdb/other.test"),
-             unit("duckdb:core:batch:test/sql/x.test+1",
-                  members=("duckdb:core:test/sql/x.test", "duckdb:core:test/sql/y.test")),
+             unit("duckdb:spatial:batch:test/sql/x.test+1",
+                  members=("duckdb:spatial:test/sql/x.test", "duckdb:spatial:test/sql/y.test")),
              unit("duckdb:inet:batch:test/sql/x.test+0", members=("duckdb:inet:test/sql/x.test",)),
              unit("network:hba"), unit("drivers:python"), unit("drivers:java")]
     picked, tests = changed(monkeypatch, tmp_path, {
         "tests/sqllogic/sdb/a.test": "", "tests/sqllogic/pg/b.test": "",
-        "tests/sqllogic/recovery/c.test": "", "third_party/duckdb/test/sql/x.test": "",
+        "tests/sqllogic/recovery/c.test": "", "third_party/duckdb_spatial/test/sql/x.test": "",
         "tests/drivers/network/run.sh": "", "tests/drivers/spec/select.yaml": "",
         "tests/drivers/harness/services.py": ""}, units)
     assert tests == {"sqllogic:pg-wire-simple:sdb/a.test", "postgres:pg-wire-simple:pg/b.test",
-                     "recovery:recovery/c.test", "duckdb:core:test/sql/x.test", "network:hba",
+                     "recovery:recovery/c.test", "duckdb:spatial:test/sql/x.test", "network:hba",
                      "drivers:python", "drivers:java"}
     assert len(picked) == 7
 
@@ -176,7 +176,7 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
                 "unittest"),
     ("asan", ["--suite", "sqllogic", "--suite", "gtest", "--changed", "origin/main"],
      "serenedb serenedb-tests"),
-    ("tsan", ["--suite", "gtest", "--suite", "re2", "--suite", "duckdb", "--duckdb-suite", "core"],
+    ("tsan", ["--suite", "gtest", "--suite", "re2", "--suite", "duckdb", "--duckdb-suite", "cpp"],
      "serenedb re2-tests serenedb-tests unittest"),
 ])
 def test_a_build_makes_only_the_binaries_of_the_suites_it_tests(config, args, targets):
@@ -378,7 +378,7 @@ def test_extension_test_ids_do_not_depend_on_the_checkout():
     ctx = SimpleNamespace(root=Path("/somewhere/serenedb"))
     assert duckdb._relative(ctx, "inet", "/somewhere/serenedb/third_party/duckdb_inet/test/sql/a.test") \
         == "test/sql/a.test"
-    assert duckdb._relative(ctx, "core", "test/sql/a.test") == "test/sql/a.test"
+    assert duckdb._relative(ctx, "inet", "test/sql/a.test") == "test/sql/a.test"
 
 
 def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatch, tmp_path):
@@ -462,6 +462,17 @@ def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
                                          re2=False, croaring=croaring, duckdb_suites="", no_duckdb=False,
                                          postgres=None, duck=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
+
+
+@pytest.mark.parametrize("suites,no_duckdb,expected", [
+    ("cpp,interop", False, "--suite duckdb --duckdb-suite cpp --duckdb-suite interop --suite sqlsmith"),
+    ("cpp,interop", True, "--suite sqlsmith"), ("inet", False, "--suite duckdb --duckdb-suite inet")])
+def test_select_suites_fuzzes_with_sqlsmith_when_duckdb_itself_changes(capsys, suites, no_duckdb, expected):
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+                                         re2=False, croaring=False, duckdb_suites=suites, no_duckdb=no_duckdb,
+                                         postgres=None, duck=None))
+    base = "--suite sqllogic --suite recovery --suite cancellation --suite gtest --suite drivers --suite stress"
+    assert capsys.readouterr().out.strip() == f"{base} {expected}"
 
 
 def test_every_croaring_test_binary_is_a_unit_unless_skipped(tmp_path):

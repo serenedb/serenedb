@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: NULL analysis asks a scan of one parquet file for the statistics of its columns
+
+statement ok
+COPY (SELECT 'abc' AS s, 1 AS k UNION ALL SELECT 'de', 2) TO '${__TEST_DIR__}/single_not_null.parquet';
+
+statement ok
+COPY (SELECT 'abc' AS s, 1 AS k UNION ALL SELECT 'de', NULL) TO '${__TEST_DIR__}/single_null.parquet';
+
+# decorrelating the EXISTS asks whether k can be NULL, which the scan answers from the statistics of the file
+query
+SELECT count(*) FROM read_single_parquet_file('${__TEST_DIR__}/single_not_null.parquet') t1
+WHERE EXISTS (SELECT 1 FROM read_single_parquet_file('${__TEST_DIR__}/single_not_null.parquet') t2 WHERE t2.k = t1.k);
+----
+2
+
+query
+SELECT count(*) FROM read_single_parquet_file('${__TEST_DIR__}/single_null.parquet') t1
+WHERE EXISTS (SELECT 1 FROM read_single_parquet_file('${__TEST_DIR__}/single_null.parquet') t2 WHERE t2.k = t1.k);
+----
+1

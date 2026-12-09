@@ -1,0 +1,644 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet reader schema parameter tests
+
+statement ok
+COPY (SELECT 42::INTEGER i) TO '${__TEST_DIR__}/integers.parquet' (FIELD_IDS {i: 0})
+
+statement error 'schema' expects a STRUCT as the value type of the map
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map{})
+
+# can't combine with union_by_name
+statement error
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    0: {name: 'renamed_i', type: 'BIGINT', default_value: NULL},
+                    1: {name: 'new_column', type: 'UTINYINT', default_value: 43}
+                  }, union_by_name=true)
+----
+Binder Error: 'schema' cannot be combined with union_by_name=true
+
+LINE 2: FROM read_parquet('<slt:ignore>/integers.parquet', schema...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+COPY (
+    SELECT 1 i1, 3 i3, 4 i4, 5 i5 UNION ALL
+    SELECT 2 i1, 3 i3, 4 i4, 5 i5
+) TO '${__TEST_DIR__}/partitioned' (FIELD_IDS {i1: 5, i3: 3, i4: 2, i5: 1}, PARTITION_BY i1, FORMAT parquet, WRITE_PARTITION_COLUMNS)
+
+# auto-detection of hive partitioning is enabled by default,
+# but automatically disabled when a schema is supplied, so this should succeed
+query rowsort
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/partitioned/*/*.parquet', schema=map {
+                    1: {name: 'i1', type: 'BIGINT', default_value: NULL},
+                    3: {name: 'i3', type: 'BIGINT', default_value: NULL},
+                    4: {name: 'i4', type: 'BIGINT', default_value: 2},
+                    5: {name: 'i5', type: 'BIGINT', default_value: NULL}
+                  })
+----
+5	3	2	1
+5	3	2	2
+
+# when partition columns are specified in FIELD_IDS, error message should suggest WRITE_PARTITION_COLUMNS option
+statement error
+COPY (
+    SELECT 1 i1, 3 i3, 4 i4, 5 i5 UNION ALL
+    SELECT 2 i1, 3 i3, 4 i4, 5 i5
+) TO '${__TEST_DIR__}/partitioned2' (FIELD_IDS {i1: 5, i3: 3, i4: 2, i5: 1}, PARTITION_BY i1, FORMAT parquet)
+----
+<slt:ignore>Column name "i1" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this column is a partition column. Available column names:<slt:ignore>
+
+
+# the supplied default value must be castable to the given type for that column
+statement error Unable to cast 'schema' default_value "bla" to UTINYINT
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    0: {name: 'cool_column', type: 'BIGINT', default_value: NULL},
+                    1: {name: 'cool_column', type: 'UTINYINT', default_value: 'bla'}
+                  }) pq
+
+query rowsort
+DESCRIBE SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    0: {name: 'renamed_i', type: 'BIGINT', default_value: NULL},
+                    1: {name: 'new_column', type: 'UTINYINT', default_value: 43}
+                  })
+----
+new_column	UTINYINT	YES	NULL	NULL	NULL
+renamed_i	BIGINT	YES	NULL	NULL	NULL
+
+query rowsort
+DESCRIBE SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    0: {name: 'renamed_i', type: 'BIGINT', default_value: NULL},
+                    1: {name: 'new_column', type: 'UTINYINT', default_value: 43}
+                  }, filename=true)
+----
+filename	VARCHAR	YES	NULL	NULL	NULL
+new_column	UTINYINT	YES	NULL	NULL	NULL
+renamed_i	BIGINT	YES	NULL	NULL	NULL
+
+# we'll test if filename works on a persistent file otherwise {TEMP_DIR} will be different every time
+query
+SELECT *
+FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/enum.parquet', schema=map {
+                    1: {name: 'cool_column', type: 'VARCHAR', default_value: NULL}
+                  }, filename=true)
+LIMIT 1
+----
+1	<slt:ignore>data/parquet-testing/enum.parquet
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    0: {name: 'renamed_i', type: 'BIGINT', default_value: NULL},
+                    1: {name: 'new_column', type: 'UTINYINT', default_value: 43}
+                  })
+----
+42	43
+
+# we just get a cast error when we can't cast to the supplied type
+statement error
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    0: {name: 'renamed_i', type: 'DATE', default_value: NULL}
+                  })
+
+# if we don't supply a field id, we can't refer to it using the schema parameter
+statement ok
+COPY (SELECT 42::INTEGER i) TO '${__TEST_DIR__}/integers.parquet'
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    0: {name: 'renamed_i', type: 'BIGINT', default_value: NULL},
+                    1: {name: 'new_column', type: 'UTINYINT', default_value: 43}
+                  })
+----
+NULL	43
+
+# let's spice it up with more columns
+statement ok
+COPY (
+    SELECT 1 i1, 3 i3, 4 i4, 5 i5
+) TO '${__TEST_DIR__}/integers.parquet' (FIELD_IDS {i1: 5, i3: 3, i4: 2, i5: 1})
+
+# this is purposely a bit confusing but we're:
+# 1. deleting field id 2
+# 2. creating field id 4
+# 3. reversing the order of the columns
+# 4. renaming them (except i3)
+# 5. upcasting them
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    1: {name: 'i1', type: 'BIGINT', default_value: NULL},
+                    3: {name: 'i3', type: 'BIGINT', default_value: NULL},
+                    4: {name: 'i4', type: 'BIGINT', default_value: 2},
+                    5: {name: 'i5', type: 'BIGINT', default_value: NULL}
+                  })
+----
+5	3	2	1
+
+# projection still ok
+query
+SELECT i1
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    1: {name: 'i1', type: 'BIGINT', default_value: NULL},
+                    3: {name: 'i3', type: 'BIGINT', default_value: NULL},
+                    4: {name: 'i4', type: 'BIGINT', default_value: 2},
+                    5: {name: 'i5', type: 'BIGINT', default_value: NULL}
+                  })
+----
+5
+
+# we can still select virtual columns as well
+query
+SELECT file_row_number, filename[-16:], i4
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    1: {name: 'i1', type: 'BIGINT', default_value: NULL},
+                    3: {name: 'i3', type: 'BIGINT', default_value: NULL},
+                    4: {name: 'i4', type: 'BIGINT', default_value: 2},
+                    5: {name: 'i5', type: 'BIGINT', default_value: NULL}
+                  })
+----
+0	integers.parquet	2
+
+# projection still, even with different generated columns
+query
+SELECT file_row_number, filename[-16:], i4
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    1: {name: 'i1', type: 'BIGINT', default_value: NULL},
+                    3: {name: 'i3', type: 'BIGINT', default_value: NULL},
+                    4: {name: 'i4', type: 'BIGINT', default_value: 2},
+                    5: {name: 'i5', type: 'BIGINT', default_value: NULL}
+                  }, file_row_number=1, filename=1)
+----
+0	integers.parquet	2
+
+# count(*) still ok
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    1: {name: 'i1', type: 'BIGINT', default_value: NULL},
+                    3: {name: 'i3', type: 'BIGINT', default_value: NULL},
+                    4: {name: 'i4', type: 'BIGINT', default_value: 2},
+                    5: {name: 'i5', type: 'BIGINT', default_value: NULL}
+                  })
+----
+1
+
+# combine with constant column
+query
+SELECT i1, filename[-16:]
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    1: {name: 'i1', type: 'BIGINT', default_value: NULL},
+                    3: {name: 'i3', type: 'BIGINT', default_value: NULL},
+                    4: {name: 'i4', type: 'BIGINT', default_value: 2},
+                    5: {name: 'i5', type: 'BIGINT', default_value: NULL}
+                  }, filename=true)
+----
+5	integers.parquet
+
+statement ok
+COPY (
+    SELECT range % 4 g, range i FROM range(1000)
+) TO '${__TEST_DIR__}/integers.parquet' (FIELD_IDS {g: 33, i: 42})
+
+# let's also do a query with a filter and a downcast
+query
+SELECT my_cool_group, sum(my_cool_value)
+FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    33: {name: 'my_cool_group', type: 'UINTEGER', default_value: NULL},
+                    42: {name: 'my_cool_value', type: 'UINTEGER', default_value: NULL}
+                  })
+WHERE my_cool_group = 2
+GROUP BY my_cool_group
+----
+2	125000
+
+# also test multi-file reading with different field ids
+# field id -> value:
+# 1 -> 5
+# 2 -> 4 (unused)
+# 3 -> 3
+# 4 -> - (missing)
+# 5 -> 1
+statement ok
+COPY (
+    SELECT
+		1 i1,
+		3 i3,
+		4 i4,
+		5 i5
+) TO '${__TEST_DIR__}/multifile1.parquet' (FIELD_IDS {
+	i1: 5,
+	i3: 3,
+	i4: 2,
+	i5: 1
+})
+
+# field_id -> value:
+# 1 -> 1
+# 2 -> 3 (unused)
+# 3 -> 4
+# 4 -> 5
+# 5 -> - (missing)
+statement ok
+COPY (
+    SELECT
+		1 j1,
+		3 j3,
+		4 j4,
+		5 j5
+) TO '${__TEST_DIR__}/multifile2.parquet' (FIELD_IDS {
+	j1: 1,
+	j3: 2,
+	j4: 3,
+	j5: 4
+})
+
+query
+SELECT i1, i3, i4, i5, filename[-18:]
+FROM read_parquet('${__TEST_DIR__}/multifile*.parquet', schema=map {
+                    1: {name: 'i1', type: 'BIGINT', default_value: NULL},
+                    3: {name: 'i3', type: 'BIGINT', default_value: NULL},
+                    4: {name: 'i4', type: 'BIGINT', default_value: 2},
+                    5: {name: 'i5', type: 'BIGINT', default_value: NULL}
+                  }, filename=true)
+ORDER BY filename
+----
+5	3	2	1	multifile1.parquet
+1	4	5	NULL	multifile2.parquet
+
+statement error 'schema' expects the value type of the map to be either INTEGER or VARCHAR, not BOOLEAN
+select * FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+	True: {name: 'my_cool_group', type: 'UINTEGER', default_value: NULL},
+	False: {name: 'my_cool_value', type: 'UINTEGER', default_value: NULL}
+});
+
+query
+SELECT alias(COLUMNS(*)) FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
+                    'i': {name: 'renamed_i', type: 'BIGINT', default_value: NULL},
+                    'j': {name: 'new_column', type: 'UTINYINT', default_value: 43}
+                  }) limit 1;
+----
+renamed_i	new_column
+
+# issue 15504
+statement ok
+COPY (select 1 as id, list_value('a', 'b', 'c') as arr, { key: 1, v1: 'a', v2: 'b' } as s) TO '${__TEST_DIR__}/15504.parquet' (field_ids { 'id': 0, 'arr': 1, 's': 2 });
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/15504.parquet', schema=map { 0: { name: 'id', type: 'int32', default_value: NULL }, 1: { name: 'arr', type: 'varchar[]', default_value: NULL }, 2: { name: 's', type: 'STRUCT(key INT, v1 TEXT, v2 TEXT)', default_value: NULL } });
+----
+1	{a,b,c}	(1,a,b)
+
+# issue 16094
+statement ok
+copy (
+	select
+		x
+	from generate_series(1,100) as g(x)
+) to '${__TEST_DIR__}/16094.parquet'
+with (
+	field_ids {x: 1}
+);
+
+statement ok
+select
+	x,
+	filename
+from read_parquet(
+	'${__TEST_DIR__}/16094.parquet',
+	schema=map {
+		1: {name: 'x', type: 'int', default_value: NULL}
+	},
+	filename=True
+) where x = 1;
+
+# nested child schemas use the same typed MAP shape recursively
+statement ok
+COPY (
+	SELECT
+		7::INTEGER AS i,
+		struct_pack(inner := struct_pack(source_x := 42::INTEGER)) AS s,
+		[struct_pack(y := 100::INTEGER)] AS l,
+		MAP([10::INTEGER], [struct_pack(z := 200::INTEGER)]) AS m
+) TO '${__TEST_DIR__}/nested_schema.parquet'
+
+query
+SELECT i, s.inner.missing, s.inner.renamed_x, l[1].y, m[10].z, root_missing
+FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		'i': {name: 'i', type: 'BIGINT', default_value: NULL},
+		's': {
+			name: 's',
+			type: 'STRUCT("inner" STRUCT(missing BIGINT, renamed_x BIGINT))',
+			default_value: NULL,
+			children: map {
+				'inner': {
+					name: 'inner',
+					type: 'STRUCT(missing BIGINT, renamed_x BIGINT)',
+					default_value: NULL,
+					children: map {
+						'missing': {name: 'missing', type: 'BIGINT', default_value: '9'},
+						'source_x': {name: 'renamed_x', type: 'BIGINT', default_value: NULL}
+					}
+				}
+			}
+		},
+		'l': {
+			name: 'l',
+			type: 'STRUCT(y BIGINT)[]',
+			default_value: NULL,
+			children: map {
+				'list': {
+					name: 'element',
+					type: 'STRUCT(y BIGINT)',
+					default_value: NULL,
+					children: map {
+						'y': {name: 'y', type: 'BIGINT', default_value: NULL}
+					}
+				}
+			}
+		},
+		'm': {
+			name: 'm',
+			type: 'MAP(BIGINT, STRUCT(z BIGINT))',
+			default_value: NULL,
+			children: map {
+				'key': {name: 'key', type: 'BIGINT', default_value: NULL},
+				'value': {
+					name: 'value',
+					type: 'STRUCT(z BIGINT)',
+					default_value: NULL,
+					children: map {
+						'z': {name: 'z', type: 'BIGINT', default_value: NULL}
+					}
+				}
+			}
+		},
+		'root_missing': {name: 'root_missing', type: 'BIGINT', default_value: '11'}
+	}
+)
+----
+7	9	42	100	200	11
+
+# nested projection pushdown preserves the recursive mapping
+query
+SELECT s.inner.renamed_x
+FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {
+			name: 's',
+			type: 'STRUCT("inner" STRUCT(renamed_x BIGINT))',
+			default_value: NULL,
+			children: map {
+				'inner': {
+					name: 'inner',
+					type: 'STRUCT(renamed_x BIGINT)',
+					default_value: NULL,
+					children: map {
+						'source_x': {name: 'renamed_x', type: 'BIGINT', default_value: NULL}
+					}
+				}
+			}
+		}
+	}
+)
+----
+42
+
+# integer identifiers are supported recursively
+statement ok
+COPY (
+	SELECT struct_pack(f := 42::INTEGER) AS s
+) TO '${__TEST_DIR__}/nested_field_ids.parquet' (
+	FIELD_IDS {s: {__duckdb_field_id: 10, f: 11}}
+)
+
+query
+SELECT s.f
+FROM read_parquet(
+	'${__TEST_DIR__}/nested_field_ids.parquet',
+	schema=map {
+		10: {
+			name: 's',
+			type: 'STRUCT(f BIGINT)',
+			default_value: NULL,
+			children: map {
+				11: {name: 'f', type: 'BIGINT', default_value: NULL}
+			}
+		}
+	}
+)
+----
+42
+
+# children may be omitted or explicitly NULL
+query
+SELECT s.inner.source_x, i
+FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {name: 's', type: 'STRUCT("inner" STRUCT(source_x BIGINT))', default_value: NULL, children: NULL},
+		'i': {name: 'i', type: 'BIGINT', default_value: NULL}
+	}
+)
+----
+42	7
+
+# every child map must use the root map's exact key type
+statement error 'schema' 'children' key type must match the root schema key type VARCHAR, not INTEGER
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {
+			name: 's',
+			type: 'STRUCT("inner" STRUCT(source_x BIGINT))',
+			default_value: NULL,
+			children: map {
+				1: {name: 'inner', type: 'STRUCT(source_x BIGINT)', default_value: NULL}
+			}
+		}
+	}
+)
+
+statement error 'schema' 'children' key type must match the root schema key type INTEGER, not VARCHAR
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_field_ids.parquet',
+	schema=map {
+		10: {
+			name: 's',
+			type: 'STRUCT(f BIGINT)',
+			default_value: NULL,
+			children: map {
+				'11': {name: 'f', type: 'BIGINT', default_value: NULL}
+			}
+		}
+	}
+)
+
+# children must themselves be schema maps
+statement error 'schema' 'children' expects a value of type MAP, not STRUCT
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {name: 's', type: 'STRUCT("inner" STRUCT(source_x BIGINT))', default_value: NULL, children: {}}
+	}
+)
+
+statement error 'schema' 'children' expects a STRUCT as the value type of the map, not INTEGER
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {
+			name: 's',
+			type: 'STRUCT("inner" STRUCT(source_x BIGINT))',
+			default_value: NULL,
+			children: map {'inner': 42}
+		}
+	}
+)
+
+# explicitly supplied children must agree with the declared parent type
+statement error
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {
+			name: 's',
+			type: 'STRUCT("inner" STRUCT(source_x BIGINT))',
+			default_value: NULL,
+			children: map {}
+		}
+	}::MAP(VARCHAR, STRUCT(name VARCHAR, type VARCHAR, default_value VARCHAR, children MAP(VARCHAR, STRUCT(name VARCHAR, type VARCHAR, default_value VARCHAR))))
+)
+----
+<slt:ignore>'schema' column "s" of type STRUCT("inner" STRUCT(source_x BIGINT)) expects 1 child definitions, not 0<slt:ignore>
+
+
+statement error
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {
+			name: 's',
+			type: 'STRUCT(expected BIGINT)',
+			default_value: NULL,
+			children: map {
+				'source_x': {name: 'different', type: 'BIGINT', default_value: NULL}
+			}
+		}
+	}
+)
+----
+<slt:ignore>'schema' column "s" expects a child with name "expected" (got "different")<slt:ignore>
+
+
+statement error
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {
+			name: 's',
+			type: 'STRUCT(expected BIGINT)',
+			default_value: NULL,
+			children: map {
+				'expected': {name: 'expected', type: 'VARCHAR', default_value: NULL}
+			}
+		}
+	}
+)
+----
+<slt:ignore>'schema' column "s" expects a child with name "expected" to have type "BIGINT" (got "VARCHAR")<slt:ignore>
+
+
+statement error
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		'l': {
+			name: 'l',
+			type: 'STRUCT(y BIGINT)[]',
+			default_value: NULL,
+			children: map {
+				'list': {name: 'item', type: 'STRUCT(y BIGINT)', default_value: NULL}
+			}
+		}
+	}
+)
+----
+<slt:ignore>'schema' column "l" expects a child with name "element" (got "item")<slt:ignore>
+
+
+query
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		'l': {
+			name: 'l',
+			type: 'STRUCT(y BIGINT)[]',
+			default_value: NULL,
+			children: map {
+				'list': {name: 'element', type: 'STRUCT(y BIGINT)', default_value: NULL}
+			}
+		}
+	}
+)
+----
+{(100)}
+
+statement error 'schema' column "i" of type BIGINT cannot define nested children
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		'i': {
+			name: 'i',
+			type: 'BIGINT',
+			default_value: NULL,
+			children: map {
+				'i': {name: 'i', type: 'BIGINT', default_value: NULL}
+			}
+		}
+	}
+)
+
+# schema definitions have exactly three fields, or four when children is present
+statement error 'schema' expects the STRUCT to have 3 or 4 fields, 'name', 'type', 'default_value' and optionally 'children', not 5
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		'i': {name: 'i', type: 'BIGINT', default_value: NULL, children: NULL, extra_field: 42}
+	}
+)
+
+statement error 'schema' expects the STRUCT to have 3 or 4 fields, 'name', 'type', 'default_value' and optionally 'children', not 5
+SELECT * FROM read_parquet(
+	'${__TEST_DIR__}/nested_schema.parquet',
+	schema=map {
+		's': {
+			name: 's',
+			type: 'STRUCT("inner" STRUCT(source_x BIGINT))',
+			default_value: NULL,
+			children: map {
+				'inner': {
+					name: 'inner',
+					type: 'STRUCT(source_x BIGINT)',
+					default_value: NULL,
+					children: NULL,
+					extra_field: 42
+				}
+			}
+		}
+	}
+)

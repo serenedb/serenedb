@@ -42,7 +42,11 @@ SELECT * FROM uuids ORDER BY gen_random_uuid();
 # we can select gen_random_uuid, uuidv4, uuidv7
 statement ok
 SELECT gen_random_uuid() FROM uuids;
+
+statement ok
 SELECT uuidv4() FROM uuids;
+
+statement ok
 SELECT uuidv7() FROM uuids;
 
 # UUID v4 follows `XXXXXXXX-XXXX-4XXX-XXXX-XXXXXXXXXXXX` format

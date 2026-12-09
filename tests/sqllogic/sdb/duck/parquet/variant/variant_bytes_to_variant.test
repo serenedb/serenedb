@@ -1,0 +1,97 @@
+show-column-names false
+
+# 'variant_bytes_to_variant' decodes a binary Variant value (the canonical encoding:
+# the metadata blob immediately followed by the value blob) back into a DuckDB VARIANT.
+# It is the inverse of 'variant_to_parquet_variant', which produces a struct of
+# {metadata BLOB, value BLOB}. So concatenating those two blobs and feeding the result
+# to 'variant_bytes_to_variant' should round-trip back to the original VARIANT.
+
+# ---------- scalar values ----------
+
+query
+with t as (
+	select variant_to_parquet_variant('1'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+1
+
+query
+with t as (
+	select variant_to_parquet_variant('"hello world"'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+hello world
+
+query
+with t as (
+	select variant_to_parquet_variant('true'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+t
+
+query
+with t as (
+	select variant_to_parquet_variant('3.14'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+3.14
+
+# ---------- nested values ----------
+
+query
+with t as (
+	select variant_to_parquet_variant('[1,2,3]'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+{1,2,3}
+
+query
+with t as (
+	select variant_to_parquet_variant('{"a": 1, "b": [1,2,3]}'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+(1,"{1,2,3}")
+
+query
+with t as (
+	select variant_to_parquet_variant('{"hello": [1,2,true, false, null], "test": [1, {"test": false}, ["blob", "this is a long string", 123]]}'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+("{1,2,t,f,NULL}","{1,(f),""{blob,\\\\""this is a long string\\\\"",123}""}")
+
+# ---------- round-trip many rows at once (vectorized) ----------
+
+query rowsort
+with t as (
+	select variant_to_parquet_variant(('{"id": ' || range::VARCHAR || '}')::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+	from range(5)
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+(0)
+(1)
+(2)
+(3)
+(4)
+
+# ---------- DECIMAL min signed values (INT32_MIN / INT64_MIN) ----------
+# Metadata: version=1, empty dictionary. Value: DECIMAL4/8, scale=0, little-endian min int.
+
+query
+SELECT variant_typeof(v), v
+FROM (SELECT variant_bytes_to_variant('\x01\x00\x00\x20\x00\x00\x00\x00\x80'::BLOB) AS v);
+----
+DECIMAL(10, 0)	-2147483648
+
+query
+SELECT variant_typeof(v), v
+FROM (SELECT variant_bytes_to_variant('\x01\x00\x00\x24\x00\x00\x00\x00\x00\x00\x00\x00\x80'::BLOB) AS v);
+----
+DECIMAL(19, 0)	-9223372036854775808

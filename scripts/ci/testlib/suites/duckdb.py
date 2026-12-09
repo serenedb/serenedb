@@ -19,18 +19,13 @@ from .. import reports, store
 from ..scheduler import CRASHED, FAILED, PASSED, SKIPPED, STUCK, Fixture, Outcome, Unit
 from . import BELOW_RESOLUTION, Skip, plan, skipped
 
-SUITES = ("core", "cpp", "azure", "httpfs", "iceberg", "inet", "postgres_scanner", "spatial", "interop")
+SUITES = ("cpp", "azure", "httpfs", "iceberg", "inet", "postgres_scanner", "spatial", "interop")
 SUITE_DIRS = {
-    "core": "third_party/duckdb", "cpp": "third_party/duckdb",
+    "cpp": "third_party/duckdb",
     "azure": "third_party/duckdb_azure", "httpfs": "third_party/duckdb_httpfs",
     "iceberg": "third_party/duckdb_iceberg", "inet": "third_party/duckdb_inet",
     "postgres_scanner": "third_party/duckdb_postgres", "spatial": "third_party/duckdb_spatial",
 }
-CORE_SERIAL = (
-    "test/sql/storage/concurrent_checkpoint_append_before_snapshot.test_slow",
-    "test/sql/storage/concurrent_checkpoint_index_in_memory.test_slow",
-    "test/sql/storage/concurrent_checkpoint_writes_mid_write.test_slow",
-)
 ICEBERG_CATALOG = "iceberg_catalog.db"
 ICEBERG_SETUP = "test/sql/local/catalog_test_config_setup/"
 ICEBERG_CUSTOM = (
@@ -68,7 +63,7 @@ def unittest_argv(ctx, *args):
 
 
 def core_dir(ctx):
-    return ctx.root / SUITE_DIRS["core"]
+    return ctx.root / SUITE_DIRS["cpp"]
 
 
 def config_files(ctx, suite):
@@ -83,8 +78,6 @@ def config_args(ctx, suite):
 
 
 def suite_filter(ctx, suite):
-    if suite == "core":
-        return "test/*"
     if suite == "cpp":
         return '~"*.test" ~"*.test_slow" ~"*.test_coverage",[.] ~"*.test" ~"*.test_slow" ~"*.test_coverage"'
     return f"{ctx.root / SUITE_DIRS[suite]}/test/*"
@@ -177,8 +170,6 @@ def duckdb_units(ctx, args, skips):
             serial = None
             if suite == "postgres_scanner":
                 serial = "duckdb:postgres"
-            elif name in CORE_SERIAL:
-                serial = "duckdb:core-serial"
             elif suite == "httpfs" and "duckdb:s3" in fixtures:
                 serial = "duckdb:s3"
             groups.setdefault((fixtures, serial), []).append((name, key))
@@ -813,8 +804,7 @@ class SecretsFixture(Fixture):
     name = "duckdb:secrets"
 
     def start(self, ctx):
-        for d in (ctx.root / SUITE_DIRS["httpfs"] / "data" / "secrets",
-                  ctx.root / SUITE_DIRS["core"] / "data" / "secrets"):
+        for d in (ctx.root / SUITE_DIRS["httpfs"] / "data" / "secrets", core_dir(ctx) / "data" / "secrets"):
             for dirpath, dirnames, filenames in os.walk(d):
                 for n in dirnames + filenames:
                     p = Path(dirpath) / n

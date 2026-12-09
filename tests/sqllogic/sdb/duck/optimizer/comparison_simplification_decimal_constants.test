@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: A DECIMAL column widened for a comparison compares against the constant cast back when it survives the round trip
+
+statement ok
+CREATE TABLE prices AS SELECT * FROM (VALUES (1.25::DECIMAL(10,2)), (5.00::DECIMAL(10,2)), (7.50::DECIMAL(10,2))) v(price);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT price FROM prices WHERE price < 5;
+----
+physical_plan	<!REGEX>:.*CAST.*
+
+query
+SELECT price FROM prices WHERE price < 5 ORDER BY price;
+----
+1.25
+
+query
+SELECT price FROM prices WHERE 5 <= price ORDER BY price;
+----
+5.00
+7.50
+
+query
+EXPLAIN SELECT price FROM prices WHERE price < 5.005;
+----
+physical_plan	<REGEX>:.*CAST\(price AS DECIMAL\(11,3\)\) < 5\.005.*
+
+query
+SELECT price FROM prices WHERE price < 5.005 ORDER BY price;
+----
+1.25
+5.00
+
+query
+SELECT price FROM prices WHERE price > 123456789 ORDER BY price;
+----

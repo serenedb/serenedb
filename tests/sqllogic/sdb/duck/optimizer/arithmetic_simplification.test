@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Arithmetic simplification test
+
+statement ok
+CREATE TABLE test(X INTEGER);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# verify that nop arithmetic is flattened
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort xnorm
+EXPLAIN SELECT X FROM test
+----
+
+query nosort xnorm
+EXPLAIN SELECT X+0 FROM test
+----
+
+query nosort xnorm
+EXPLAIN SELECT 0+X FROM test
+----
+
+query nosort xnorm
+EXPLAIN SELECT X-0 FROM test
+----
+
+query nosort xnorm
+EXPLAIN SELECT X*1 FROM test
+----
+
+query nosort xnorm
+EXPLAIN SELECT 1*X FROM test
+----
+
+query nosort xnorm
+EXPLAIN SELECT X//1 FROM test
+----
+
+# with error_on_division_by_zero disabled, division by zero results in a NULL
+statement ok
+SET error_on_division_by_zero=false;
+
+query nosort xnull
+EXPLAIN SELECT NULL::INTEGER FROM test
+----
+
+query nosort xnull
+EXPLAIN SELECT X//0 FROM test
+----

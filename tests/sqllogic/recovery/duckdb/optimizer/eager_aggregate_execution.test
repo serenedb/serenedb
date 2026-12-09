@@ -1,0 +1,91 @@
+show-column-names false
+
+control substitution on
+
+# description: Test count_star, min, and max execution on row group statistics
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# Alternative verify disables eager aggregate execution
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db
+
+statement ok
+CREATE TABLE t AS (SELECT * FROM range(8192) _(i), LATERAL (select (i*2) as j));
+
+# Work-around for unsetting version info
+statement ok
+CREATE DATABASE tmp;
+
+statement ok
+USE tmp
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+USE db
+
+statement ok
+DROP DATABASE tmp;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*), min(i), max(i) FROM t
+----
+physical_plan	<!REGEX>:.*AGGREGATE.*
+
+query
+EXPLAIN SELECT count(*), min(i), max(i) FROM t GROUP BY i
+----
+physical_plan	<REGEX>:.*GROUP_BY.*
+
+query
+EXPLAIN SELECT count(*), min(i), max(i) FROM t WHERE i > 100
+----
+physical_plan	<REGEX>:.*AGGREGATE.*
+
+query
+SELECT count(*), min(i), max(i) FROM t
+----
+8192	0	8191
+
+query
+SELECT max(i), count(i), min(i) FROM t
+----
+8191	8192	0
+
+query
+explain SELECT count(*),max(i),min(i) FROM t where i >=2048
+----
+physical_plan	<!REGEX>:.*UNGROUPED_AGGREGATE.*
+
+query
+SELECT count(*),max(i),min(i) FROM t where i >=204 and j >=4096
+----
+6144	8191	2048
+
+query
+explain SELECT count(*),max(i),min(i) FROM t where i >=2048 and j > 20000
+----
+physical_plan	<REGEX>:.*UNGROUPED_AGGREGATE.*
+
+statement ok
+INSERT INTO t VALUES (9999, 9999)
+
+query
+SELECT count(*), min(i), max(i) FROM t
+----
+8193	0	9999

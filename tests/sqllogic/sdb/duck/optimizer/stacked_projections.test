@@ -1,0 +1,259 @@
+show-column-names false
+
+control substitution on
+
+# description: Rules that would put their projection directly over or under another projection write into that projection
+
+statement ok
+CREATE TABLE sp AS SELECT (i % 7)::BIGINT AS k, i AS v, i % 3 AS w FROM range(1000) r(i)
+
+statement ok
+SET disabled_optimizers TO 'compressed_materialization'
+
+# avg(x) -> sum(x) / count(x) writes the division into the projection above the aggregate
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (FORMAT JSON) SELECT k, avg(v) * 2 AS a FROM sp GROUP BY k
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT k, avg(v) * 2 AS a FROM sp GROUP BY k ORDER BY k
+----
+0	994
+1	996
+2	998
+3	1000
+4	1002
+5	1004
+6	999
+
+# an average read twice keeps the rule's own projection, so the division is not computed twice
+query
+EXPLAIN (FORMAT JSON) SELECT k, avg(v) AS a, avg(v) + 1 AS b FROM sp GROUP BY k
+----
+physical_plan	<REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT k, avg(v) AS a, avg(v) + 1 AS b FROM sp GROUP BY k ORDER BY k LIMIT 2
+----
+0	497	498
+1	498	499
+
+# a window whose functions keep their order needs no projection to put the columns back
+query
+EXPLAIN (FORMAT JSON) SELECT v, row_number() OVER (ORDER BY w, v) AS r FROM sp
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT v, row_number() OVER (ORDER BY w, v) AS r FROM sp ORDER BY r LIMIT 3
+----
+0	1
+3	2
+6	3
+
+# filter pushdown moves a filter from between two projections below the lower one, and writes the lower one into the upper one
+query
+EXPLAIN (FORMAT JSON) SELECT a + 1 AS b FROM (SELECT v * 2 AS a FROM sp) WHERE a > 10
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT a + 1 AS b FROM (SELECT v * 2 AS a FROM sp) WHERE a > 10 ORDER BY b LIMIT 3
+----
+13
+15
+17
+
+# a TRY captures the errors of its own expression, not those of the projection below it
+query
+EXPLAIN (FORMAT JSON) SELECT TRY(a + 1) AS b FROM (SELECT ('x' || v)::INTEGER AS a, w FROM sp) WHERE w = 1
+----
+physical_plan	<REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+statement error
+SELECT TRY(a + 1) AS b FROM (SELECT ('x' || v)::INTEGER AS a, w FROM sp) WHERE w = 1
+
+statement error
+SELECT TRY(invoke(lambda x: x + 1, a)) AS b FROM (SELECT ('x' || v)::INTEGER AS a, w FROM sp) WHERE w = 1
+
+statement error
+SELECT invoke(lambda x: TRY(x + 1), a) AS b FROM (SELECT ('x' || v)::INTEGER AS a, w FROM sp) WHERE w = 1
+
+# a TRY over a projection that can't fail still takes it in
+query
+EXPLAIN (FORMAT JSON) SELECT TRY(a || 'x') AS b FROM (SELECT v::VARCHAR AS a, w FROM sp) WHERE w = 1
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT TRY(a || 'x') AS b FROM (SELECT v::VARCHAR AS a, w FROM sp) WHERE w = 1 ORDER BY b LIMIT 2
+----
+100x
+103x
+
+# partial aggregate pushdown keeps the projections between an aggregate that captures errors and its join
+statement error
+SELECT w, sum(TRY(a + 1)) AS s FROM (SELECT sp.w, ('x' || sp.v)::INTEGER AS a FROM sp JOIN sp AS other ON sp.v = other.v) GROUP BY w
+
+statement error
+SELECT w, sum(b) AS s FROM (SELECT w, TRY(a + 1) AS b FROM (SELECT sp.w, ('x' || sp.v)::INTEGER AS a FROM sp JOIN sp AS other ON sp.v = other.v)) GROUP BY w
+
+# a filter that captures errors keeps a column or group that can throw below it, a barred one too
+statement error
+SELECT count(*) FROM (SELECT ('x' || v)::INTEGER AS a FROM sp) WHERE TRY(a) IS NOT NULL
+
+statement error
+SELECT count(*) FROM (SELECT ('x' || v)::INTEGER AS g FROM sp GROUP BY 1) WHERE TRY(g) IS NOT NULL
+
+statement ok
+CREATE SECURE VIEW sp_secure AS SELECT ('x' || v)::INTEGER AS a, v FROM sp
+
+statement error
+SELECT count(*) FROM sp_secure WHERE (TRY(a) + v::VARCHAR::INTEGER) IS NOT NULL
+
+# a flattened correlated subquery keeps a column that can throw below a TRY that reads it
+statement error
+SELECT v, (SELECT TRY(s.y) FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s JOIN sp AS o ON o.v = s.k) FROM sp AS r
+
+statement error
+SELECT r.v, l.y FROM sp AS r, LATERAL (SELECT TRY(s.y) AS y FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s JOIN sp AS o ON o.v = s.k) l
+
+statement error
+SELECT v, (SELECT z FROM (SELECT TRY(y) AS z, k FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s) s2 JOIN sp AS o ON o.v = s2.k) FROM sp AS r
+
+statement error
+SELECT v, (SELECT count(*) FROM (SELECT * FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s WHERE TRY(y) IS NULL) s2 JOIN sp AS o ON o.v = s2.k) FROM sp AS r
+
+query
+SELECT v, (SELECT TRY(('x' || s.k)::INTEGER) FROM (SELECT r.v AS k) s JOIN sp AS o ON o.v = s.k) AS y FROM sp AS r ORDER BY v LIMIT 2
+----
+0	NULL
+1	NULL
+
+query
+SELECT v, (SELECT TRY(s.y) FROM (SELECT r.v + 1 AS y, r.v AS k) s JOIN sp AS o ON o.v = s.k) AS y FROM sp AS r ORDER BY v LIMIT 2
+----
+0	1
+1	2
+
+statement ok
+SET disabled_optimizers TO ''
+
+# projection placement writes an expression it moves above a join into the projection above that join
+statement ok
+CREATE TABLE placement_dimension AS
+SELECT i::INTEGER AS i, lpad(i::VARCHAR, 100, 'x') AS v
+FROM range(100) t(i);
+
+statement ok
+CREATE TABLE placement_selective AS
+SELECT i::INTEGER AS i
+FROM range(10) t(i);
+
+query
+EXPLAIN (FORMAT JSON) SELECT s
+FROM (SELECT i, repeat(v, 10) AS s FROM placement_dimension) d
+JOIN placement_selective USING (i);
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT SUM(length(s))
+FROM (SELECT i, repeat(v, 10) AS s FROM placement_dimension) d
+JOIN placement_selective USING (i);
+----
+10000
+
+# partial aggregate pushdown writes its finalize projection into the projection above the aggregate
+statement ok
+CREATE TABLE fact AS SELECT i % 1000 AS dim_key, (i * 17) % 100 AS measure FROM range(100000) _(i);
+
+statement ok
+CREATE TABLE dim AS SELECT i AS dim_key, (i % 7) AS d_a, (i % 11) AS d_b, (i % 13) AS d_c, (i % 17) AS d_d FROM range(1000) _(i);
+
+statement ok
+ANALYZE;
+
+query
+EXPLAIN SELECT d_a, d_b, d_c, d_d, sum(measure) * 2 AS s FROM fact JOIN dim USING (dim_key) GROUP BY d_a, d_b, d_c, d_d
+----
+physical_plan	<REGEX>:.*combine_aggr.*
+
+query
+EXPLAIN (FORMAT JSON) SELECT d_a, d_b, d_c, d_d, sum(measure) * 2 AS s FROM fact JOIN dim USING (dim_key) GROUP BY d_a, d_b, d_c, d_d
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT round(sum(s)::DOUBLE) FROM (SELECT d_a, d_b, d_c, d_d, sum(measure) * 2 AS s FROM fact JOIN dim USING (dim_key) GROUP BY d_a, d_b, d_c, d_d)
+----
+9900000
+
+# late materialization writes its final projection into the projection above it
+statement ok
+SET late_materialization_lookup_max_rows = 0
+
+statement ok
+CREATE TABLE lm AS SELECT i, i + 1 AS j, i + 2 AS k, -i AS l FROM range(10) t(i)
+
+query
+EXPLAIN SELECT j * 2 AS a, k + l AS b FROM lm LIMIT 2 OFFSET 3
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*
+
+query
+EXPLAIN (FORMAT JSON) SELECT j * 2 AS a, k + l AS b FROM lm LIMIT 2 OFFSET 3
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query rowsort
+SELECT j * 2 AS a, k + l AS b FROM lm LIMIT 2 OFFSET 3
+----
+8	2
+10	2
+
+statement ok
+RESET late_materialization_lookup_max_rows
+
+# a date_trunc group derived from another one leaves no dead column under the aggregate
+statement ok
+CREATE TABLE g AS SELECT TIMESTAMP '2024-01-01' + INTERVAL (i) MINUTE AS ts FROM range(50000) r(i)
+
+query
+EXPLAIN (FORMAT JSON) SELECT k1, k2, count(*) AS c FROM (SELECT date_trunc('day', ts) AS k1, date_trunc('hour', ts) AS k2 FROM g) GROUP BY k1, k2
+----
+physical_plan	<!REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
+
+query
+SELECT count(*) FROM (SELECT k1, k2, count(*) AS c FROM (SELECT date_trunc('day', ts) AS k1, date_trunc('hour', ts) AS k2 FROM g) GROUP BY k1, k2) WHERE k1 = date_trunc('day', k2)
+----
+834
+
+# a projection on a scan that takes casts from it is left as it is, so the cast still moves into the Parquet reader and compressed materialization keeps its own projection
+statement ok
+COPY (SELECT (i % 7)::BIGINT AS k FROM range(1000) r(i)) TO '${__TEST_DIR__}/stacked_projections.parquet' (FORMAT PARQUET)
+
+query
+EXPLAIN SELECT k::INTEGER AS x FROM '${__TEST_DIR__}/stacked_projections.parquet' ORDER BY x
+----
+physical_plan	<REGEX>:.*ORDER_BY.*CAST[(]#0 AS TINYINT[)].*
+
+query
+EXPLAIN SELECT k::INTEGER AS x FROM '${__TEST_DIR__}/stacked_projections.parquet' ORDER BY x
+----
+physical_plan	<!REGEX>:.*CAST[(]CAST.*
+
+query
+SELECT DISTINCT k::INTEGER AS x FROM '${__TEST_DIR__}/stacked_projections.parquet' ORDER BY x
+----
+0
+1
+2
+3
+4
+5
+6

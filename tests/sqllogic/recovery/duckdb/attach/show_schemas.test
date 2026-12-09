@@ -32,7 +32,11 @@ new_database	main	t
 # check multiple dbs with multiple schemas
 statement ok
 CREATE SCHEMA new_s1;
+
+statement ok
 CREATE SCHEMA new_s2;
+
+statement ok
 CREATE SCHEMA ${__DATABASE__}.mem_s1;
 
 query rowsort

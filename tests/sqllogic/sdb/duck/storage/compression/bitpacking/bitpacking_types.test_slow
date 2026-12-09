@@ -63,8 +63,14 @@ CREATE TABLE test (a UINT64, b UINT32, c UINT16, d UINT8);
 
 statement ok
 INSERT INTO test SELECT i, i, i, i FROM range(0, 256) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i, i, i, NULL FROM range(31768, 32768) tbl(i);
+
+statement ok
 INSERT INTO test SELECT i, i, NULL, NULL FROM range(4294966295, 4294967295) tbl(i);
+
+statement ok
 INSERT INTO test SELECT 18446744073709551615 - i, NULL, NULL, NULL FROM range(0, 1000) tbl(i);
 
 statement ok

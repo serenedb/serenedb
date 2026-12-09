@@ -478,6 +478,8 @@ CREATE TABLE nested(nested_int_array INTEGER[][]);
 
 statement ok
 INSERT INTO nested VALUES([[42, 999]]);
+
+statement ok
 SELECT (
 	SELECT ref_1.nested_int_array
 ) AS c0

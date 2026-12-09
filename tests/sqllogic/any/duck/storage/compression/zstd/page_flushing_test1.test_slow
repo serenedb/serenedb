@@ -13,15 +13,35 @@ set variable my_string = (
 # Feed it enough data to actually use zstd (enough to train a dictionary)
 statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
+
+statement ok
 insert into tbl values ('aaaabbbb');
 
 # ------- VECTOR 1 -------

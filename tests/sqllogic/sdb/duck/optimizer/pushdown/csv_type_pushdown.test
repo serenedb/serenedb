@@ -1,0 +1,320 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV With Pushing Down Type Casts
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# Column is used uncasted
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|') ORDER BY 1;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# Column is used casted
+query
+EXPLAIN SELECT column00::UTINYINT FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT column00::UTINYINT FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|') ORDER BY 1;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# Column is used casted and uncasted
+query
+EXPLAIN SELECT column00, column00::UTINYINT FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+----
+physical_plan	<REGEX>:.*PROJECTION.*
+
+query
+SELECT column00, column00::UTINYINT FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|') ORDER BY 1, 2;
+----
+1	1
+1	1
+1	1
+1	1
+1	1
+1	1
+2	2
+3	3
+3	3
+3	3
+
+# Column is used uncasted with filter
+query
+EXPLAIN SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+WHERE column00 > 0;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+WHERE column00 > 0 ORDER BY 1;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# Column is used uncasted with filter on casted.
+# CSV reader doesn't support CAST expression pushdown.
+query
+EXPLAIN SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+WHERE column00::UTINYINT > 0;
+----
+physical_plan	<REGEX>:.*FILTER.*
+
+query
+SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+WHERE column00::UTINYINT > 0 ORDER BY 1;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# Same cast in SELECT and ORDER BY: no conflict
+query
+EXPLAIN SELECT column00::UTINYINT
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+ORDER BY column00::UTINYINT;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT column00::UTINYINT
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+ORDER BY column00::UTINYINT;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# Two different casts of the same column: conflict
+query
+EXPLAIN SELECT column00::UTINYINT, column00::USMALLINT
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+----
+physical_plan	<REGEX>:.*PROJECTION.*
+
+query
+SELECT column00::UTINYINT, column00::USMALLINT
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|') ORDER BY 1, 2;
+----
+1	1
+1	1
+1	1
+1	1
+1	1
+1	1
+2	2
+3	3
+3	3
+3	3
+
+# TRY_CAST: column is only used with try_cast
+query
+EXPLAIN SELECT TRY_CAST(column00 AS UTINYINT) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT TRY_CAST(column00 AS UTINYINT) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|') ORDER BY 1;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# TRY_CAST: column used uncasted with try_cast filter.
+# CSV reader doesn't support TRY_CAST expression pushdown.
+query
+EXPLAIN SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+WHERE TRY_CAST(column00 AS UTINYINT) > 0;
+----
+physical_plan	<REGEX>:.*FILTER.*
+
+query
+SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+WHERE TRY_CAST(column00 AS UTINYINT) > 0 ORDER BY 1;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# CSV reader doesn't push down filters. We can't reorder filter after
+# projection because this may break correctness
+query
+EXPLAIN SELECT TRY_CAST(column00 AS UTINYINT)
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+WHERE TRY_CAST(column00 AS UTINYINT) > 0;
+----
+physical_plan	<REGEX>:.*CAST.*
+
+query
+SELECT TRY_CAST(column00 AS UTINYINT)
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|')
+WHERE TRY_CAST(column00 AS UTINYINT) > 0 ORDER BY 1;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# CAST and TRY_CAST conflict in NULL-semantics. Not pushed down
+query
+EXPLAIN SELECT column00::UTINYINT, TRY_CAST(column00 AS UTINYINT)
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+----
+physical_plan	<REGEX>:.*CAST.*
+
+query
+SELECT column00::UTINYINT, TRY_CAST(column00 AS UTINYINT)
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|') ORDER BY 1, 2;
+----
+1	1
+1	1
+1	1
+1	1
+1	1
+1	1
+2	2
+3	3
+3	3
+3	3
+
+# CAST and TRY_CAST of different target types: conflict, pushdown blocked
+query
+EXPLAIN SELECT column00::UTINYINT, TRY_CAST(column00 AS USMALLINT)
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+----
+physical_plan	<REGEX>:.*PROJECTION.*
+
+query
+SELECT column00::UTINYINT, TRY_CAST(column00 AS USMALLINT)
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|') ORDER BY 1, 2;
+----
+1	1
+1	1
+1	1
+1	1
+1	1
+1	1
+2	2
+3	3
+3	3
+3	3
+
+statement ok
+CREATE VIEW pv1 AS SELECT column00 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
+
+# cast pushed through a passthrough VIEW
+query
+EXPLAIN SELECT column00::UTINYINT FROM pv1;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT column00::UTINYINT FROM pv1 ORDER BY column00::UTINYINT;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+# nested VIEW: two levels of indirection, no pushdown
+statement ok
+CREATE VIEW pv2 AS SELECT column00 FROM pv1;
+
+query
+EXPLAIN SELECT column00::UTINYINT FROM pv2;
+----
+physical_plan	<REGEX>:.*PROJECTION.*
+
+query
+SELECT column00::UTINYINT FROM pv2 ORDER BY column00::UTINYINT;
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3

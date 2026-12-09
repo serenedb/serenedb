@@ -1,6 +1,9 @@
 show-column-names false
 
 statement ok
+prepare q1 as select list_reverse(?);
+
+statement ok
 create or replace table tbl_big as select range(5000) as list;
 
 statement ok

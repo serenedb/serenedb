@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: Statistics propagation for the lower/upper functions
+
+statement ok
+CREATE TABLE t_strict_null(s VARCHAR NOT NULL);
+
+statement ok
+INSERT INTO t_strict_null SELECT range::VARCHAR FROM range(6144);
+
+statement ok
+CREATE TABLE t_nullable(s VARCHAR);
+
+statement ok
+INSERT INTO t_nullable SELECT CASE WHEN range % 1024 = 0 THEN NULL ELSE range::VARCHAR END FROM range(6144);
+
+# the input cannot be NULL, so neither can lower(s): the scan is pruned entirely
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM t_strict_null WHERE lower(s) IS NULL;
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM t_strict_null WHERE lower(s) IS NULL;
+----
+0
+
+# upper(s) IS NOT NULL is always true - the filter is removed
+query
+EXPLAIN SELECT count(*) FROM t_strict_null WHERE upper(s) IS NOT NULL;
+----
+physical_plan	<!REGEX>:.*IS NOT NULL.*
+
+query
+SELECT count(*) FROM t_strict_null WHERE upper(s) IS NOT NULL;
+----
+6144
+
+# if the input can be NULL the filter must be kept
+query
+EXPLAIN SELECT count(*) FROM t_nullable WHERE lower(s) IS NULL;
+----
+physical_plan	<REGEX>:.*IS NULL.*
+
+query
+SELECT count(*) FROM t_nullable WHERE lower(s) IS NULL;
+----
+6
+
+query
+SELECT count(*) FROM t_nullable WHERE upper(s) IS NOT NULL;
+----
+6138

@@ -1,0 +1,20 @@
+show-column-names false
+
+control substitution on
+
+# description: A temporary table is gone in a new session
+
+statement ok
+CREATE TEMPORARY TABLE t(i INTEGER)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error does not exist
+SELECT * FROM t

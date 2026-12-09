@@ -1,0 +1,134 @@
+show-column-names false
+
+# description: Test optimization of USING columns
+
+statement ok
+PRAGMA explain_output='optimized_only';
+
+statement ok
+create table a as select 42 as i, 80 as j;
+
+statement ok
+create table b as select 43 as i, 84 as k;
+
+statement ok
+create table c as select 44 as i, 84 as l;
+
+# inner join
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort inner
+explain select i from a inner join b using (i);
+----
+
+query nosort inner
+explain select a.i from a, b where a.i=b.i;
+----
+
+query nosort inner
+explain select a.i from a natural join b;
+----
+
+# left join
+query nosort left
+explain select i from a left outer join b using (i);
+----
+
+query nosort left
+explain select a.i from a left outer join b using (i);
+----
+
+query nosort left
+explain select a.i from a left outer join b on (a.i=b.i);
+----
+
+# right join
+query nosort right
+explain select i from a right outer join b using (i);
+----
+
+query nosort right
+explain select b.i from a right outer join b using (i);
+----
+
+query nosort right
+explain select b.i from a right outer join b on (a.i=b.i);
+----
+
+# left join followed by inner join
+query
+select i from a left outer join b using (i) inner join c using (i);
+----
+
+query
+select a.i from a left outer join b on (a.i=b.i) inner join c on (a.i=c.i);
+----
+
+query nosort leftinner
+explain select i from a left outer join b using (i) inner join c using (i);
+----
+
+query nosort leftinner
+explain select a.i from a left outer join b on (a.i=b.i) inner join c on (a.i=c.i);
+----
+
+# left join followed by left join
+query
+select i from a left outer join b using (i) left outer join c using (i);
+----
+42
+
+query
+select a.i from a left outer join b on (a.i=b.i) left outer join c on (a.i=c.i);
+----
+42
+
+query nosort leftleft
+explain select i from a left outer join b using (i) left outer join c using (i);
+----
+
+query nosort leftleft
+explain select a.i from a left outer join b on (a.i=b.i) left outer join c on (a.i=c.i);
+----
+
+# left join followed by right join
+query
+select i from a left outer join b using (i) right join c using (i);
+----
+44
+
+query
+select c.i from a left outer join b on (a.i=b.i) right join c on (a.i=c.i);
+----
+44
+
+query nosort leftright
+explain select i from a left outer join b using (i) right join c using (i);
+----
+
+query nosort leftright
+explain select c.i from a left outer join b on (a.i=b.i) right join c on (a.i=c.i);
+----
+
+# full outer join
+# need to use a case expression here
+query
+select i from a full outer join b using (i) order by all;
+----
+42
+43
+
+query
+select coalesce(a.i, b.i) from a full outer join b on (a.i=b.i) order by all;
+----
+42
+43
+
+query nosort fullouter
+explain select i from a full outer join b using (i);
+----
+
+query nosort fullouter
+explain select coalesce(a.i, b.i) from a full outer join b on (a.i=b.i);
+----

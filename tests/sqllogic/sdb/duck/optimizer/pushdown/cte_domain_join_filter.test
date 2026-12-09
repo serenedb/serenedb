@@ -1,0 +1,129 @@
+show-column-names false
+
+control substitution on
+
+# description: Join key sets restrict nested recursive CTE inputs
+
+statement ok
+SET max_execution_time=10000;
+
+statement ok
+CREATE TABLE person(id BIGINT PRIMARY KEY, selected BOOLEAN);
+
+statement ok
+INSERT INTO person SELECT i, i IN (3,17,51) FROM range(1000) t(i);
+
+statement ok
+CREATE VIEW nested_walk AS
+SELECT *
+FROM (
+    SELECT o.id, o.selected, q.x
+    FROM person o,
+    LATERAL (
+        SELECT r.x
+        FROM person i,
+        LATERAL (
+            WITH RECURSIVE walk(x) USING KEY(x) AS (
+                SELECT i.id
+                UNION
+                SELECT w.x + 1
+                FROM walk w
+                WHERE w.x < i.id + 2
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM recurring.walk visited
+                      WHERE visited.x = w.x + 1
+                  )
+            )
+            SELECT max(x) AS x FROM walk
+        ) r
+        WHERE i.id = o.id
+        UNION ALL
+        SELECT -1
+    ) q
+) result
+;
+
+statement ok
+CREATE MACRO recursive_rows() AS (
+    SELECT sum((value->>'intermediate_rows')::BIGINT)
+    FROM read_text('${__TEST_DIR__}/cte_domain_join_filter.json'), json_tree(content)
+    WHERE value->>'type'='RECURSIVE_CTE'
+);
+
+statement ok
+CREATE MACRO semi_joins() AS (
+    SELECT count(*) FROM read_text('${__TEST_DIR__}/cte_domain_join_filter.json'), json_tree(content)
+    WHERE (value->'extra_info')->>'Join Type'='SEMI'
+);
+
+statement ok
+PRAGMA enable_profiling='json';
+
+statement ok
+SET profiling_output='${__TEST_DIR__}/cte_domain_join_filter.json';
+
+# One outer key
+
+statement ok
+PRAGMA enable_profiling='json';
+
+statement ok
+PRAGMA disable_profiling;
+
+# Sparse multi-row key set
+
+statement ok
+PRAGMA enable_profiling='json';
+
+statement ok
+PRAGMA disable_profiling;
+
+# An unselective source does not introduce a semijoin
+
+statement ok
+PRAGMA enable_profiling='json';
+
+statement ok
+PRAGMA disable_profiling;
+
+# Many duplicate source keys still require scanning and building a large source.
+statement ok
+CREATE VIEW plain_walk AS
+SELECT i.id,r.x FROM person i, LATERAL (
+    WITH RECURSIVE walk(x) USING KEY(x) AS (
+        SELECT i.id UNION SELECT x+1 FROM walk WHERE x<i.id+2
+    ) SELECT max(x) x FROM walk
+) r;
+
+statement ok
+PRAGMA enable_profiling='json';
+
+statement ok
+PRAGMA disable_profiling;
+
+# An independently observed materialized result cannot be restricted for just one reader.
+statement ok
+PRAGMA enable_profiling='json';
+
+statement ok
+PRAGMA disable_profiling;
+
+# DISTINCT ON must choose its representative before the ancestor join restricts keys.
+statement ok
+ALTER TABLE person ADD COLUMN grp INTEGER DEFAULT 0;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN WITH o AS MATERIALIZED (SELECT id FROM person WHERE selected)
+SELECT count(*) FROM o JOIN (
+    SELECT DISTINCT ON (i.grp) i.id,r.x FROM person i, LATERAL (
+        WITH RECURSIVE walk(x) AS (
+            SELECT i.id UNION ALL SELECT x+1 FROM walk WHERE x<i.id+2
+        ) SELECT max(x) x FROM walk
+    ) r
+) q ON o.id=q.id;
+----
+physical_plan	<!REGEX>:[\s\S]*Join Type: SEMI[\s\S]*

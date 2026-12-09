@@ -63,6 +63,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/enum_name.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::codecs {
 namespace numeric {
@@ -1401,27 +1402,56 @@ enum class OffsetScale : uint8_t {
   Wide,
 };
 
+template<OffsetScale kScale, typename V>
+IRS_FORCE_INLINE V ScaleOffset(V offset, uint64_t scale) noexcept {
+  if constexpr (kScale == OffsetScale::Narrow) {
+    return (offset & 0xFFFFFFFF) * (scale & 0xFFFFFFFF);
+  } else if constexpr (kScale == OffsetScale::Wide) {
+    return offset * scale;
+  } else {
+    return offset;
+  }
+}
+
+template<typename W, OffsetScale kScale>
+IRS_FORCE_INLINE void ExtendQuad(const uint64_t* offsets, uint64_t base,
+                                 uint64_t scale, W* out) noexcept {
+  const auto loaded = simd::Load<simd::U64x4>(offsets);
+  const auto value =
+    ScaleOffset<kScale>(
+      Opaque(__builtin_shufflevector(loaded, loaded, 0, 2, 1, 3)), scale) +
+    base;
+  simd::U64x4 high{};
+  if constexpr (std::is_signed_v<decltype(W{}.upper)>) {
+    high = std::bit_cast<simd::U64x4>(std::bit_cast<simd::I64x4>(value) < 0);
+  }
+  simd::Store(out, __builtin_shufflevector(value, high, 0, 4, 2, 6));
+  simd::Store(out + 2, __builtin_shufflevector(value, high, 1, 5, 3, 7));
+}
+
 template<typename W, OffsetScale kScale>
 void ExtendOffsets(const uint64_t* IRS_RESTRICT offsets, uint64_t count,
-                   uint64_t base, [[maybe_unused]] uint64_t scale,
+                   uint64_t base, uint64_t scale,
                    W* IRS_RESTRICT out) noexcept {
-  using Word = decltype(W{}.upper);
-  for (uint64_t i = 0; i < count; ++i) {
-    auto value = offsets[i];
-    if constexpr (kScale == OffsetScale::Narrow) {
-      value =
-        uint64_t{static_cast<uint32_t>(value)} * static_cast<uint32_t>(scale);
-    } else if constexpr (kScale == OffsetScale::Wide) {
-      value *= scale;
-    }
-    value += base;
-    out[i].lower = value;
-    if constexpr (std::is_signed_v<Word>) {
-      out[i].upper = static_cast<int64_t>(value) >> 63;
-    } else {
-      out[i].upper = 0;
+  constexpr uint64_t kQuad = 4;
+  constexpr uint64_t kStride = 4 * kQuad;
+  uint64_t i = 0;
+  for (; i + kStride <= count; i += kStride) {
+    for (uint64_t j = 0; j < kStride; j += kQuad) {
+      ExtendQuad<W, kScale>(offsets + i + j, base, scale, out + i + j);
     }
   }
+  for (; i + kQuad <= count; i += kQuad) {
+    ExtendQuad<W, kScale>(offsets + i, base, scale, out + i);
+  }
+  if (i == count) {
+    return;
+  }
+  std::array<uint64_t, kQuad> tail{};
+  std::array<W, kQuad> extended;
+  std::memcpy(tail.data(), offsets + i, (count - i) * sizeof(uint64_t));
+  ExtendQuad<W, kScale>(tail.data(), base, scale, extended.data());
+  std::memcpy(out + i, extended.data(), (count - i) * sizeof(W));
 }
 
 template<typename W, typename R>

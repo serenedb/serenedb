@@ -1,0 +1,53 @@
+statement ok
+CREATE SCHEMA dbgen_a;
+
+
+statement ok
+CREATE SCHEMA dbgen_b;
+
+
+statement ok
+CREATE SCHEMA dbgen_c;
+
+
+statement ok
+SET sdb_faults = 'dbgen_after_load';
+
+
+connection a
+statement async error
+CALL dbgen(sf = 0.01, schema = 'dbgen_a');
+----
+db error: ERROR: dbgen is only supported for DuckDB database files
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-dbgen_after_load:parked';
+
+
+connection b
+statement error
+CALL dbgen(sf = 0.01, schema = 'dbgen_b');
+----
+db error: ERROR: dbgen is only supported for DuckDB database files
+
+
+statement ok
+SET sdb_faults = 'dbgen_after_load:release';
+
+
+wait
+
+
+connection b
+statement error
+CALL dbgen(sf = 0.01, schema = 'dbgen_c');
+----
+db error: ERROR: dbgen is only supported for DuckDB database files
+
+
+query
+SELECT 1 AS alive;
+----
+alive
+1

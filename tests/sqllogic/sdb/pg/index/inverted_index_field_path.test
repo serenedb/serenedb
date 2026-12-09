@@ -514,3 +514,91 @@ SELECT conkey::TEXT AS conkey, pg_get_constraintdef(oid) AS def FROM pg_constrai
 ----
 conkey	def
 [1]	CHECK ((a > 0))
+
+# Columns a UNION BY NAME or an unnest of a struct adds keep a rename from following.
+
+statement ok
+CREATE TABLE fp_ubn (id INT, z INT)
+
+statement ok
+INSERT INTO fp_ubn VALUES (1, 5)
+
+statement ok
+CREATE VIEW fp_ubn_v AS SELECT id, (SELECT count(*) FROM (SELECT 1 AS y UNION ALL BY NAME SELECT 2 AS z) s WHERE z = 2) AS n FROM fp_ubn
+
+statement error
+ALTER TABLE fp_ubn RENAME COLUMN z TO w
+----
+db error: ERROR: cannot rename column z of table fp_ubn because other objects depend on it
+DETAIL: view fp_ubn_v refers to the column where its rename cannot be followed
+
+
+statement ok
+DROP VIEW fp_ubn_v
+
+statement ok
+CREATE VIEW fp_ubn_v AS SELECT id, (SELECT count(*) FROM (SELECT unnest({'z': 2})) s WHERE z = 2) AS n FROM fp_ubn
+
+statement error
+ALTER TABLE fp_ubn RENAME COLUMN z TO w
+----
+db error: ERROR: cannot rename column z of table fp_ubn because other objects depend on it
+DETAIL: view fp_ubn_v refers to the column where its rename cannot be followed
+
+
+query
+SELECT n FROM fp_ubn_v
+----
+n
+1
+
+# A derived table's column matches an unquoted reference in any case.
+
+statement ok
+CREATE TABLE fp_case (id INT, y INT)
+
+statement ok
+INSERT INTO fp_case VALUES (1, 5)
+
+statement ok
+CREATE VIEW fp_case_v AS SELECT id, (SELECT count(*) FROM (SELECT 1 AS "Y") s WHERE y = 1) AS n FROM fp_case
+
+statement ok
+ALTER TABLE fp_case RENAME COLUMN y TO w
+
+query
+SELECT n FROM fp_case_v
+----
+n
+1
+
+# A CTE body reads the CTEs before it.
+
+statement ok
+CREATE TABLE fp_cte (id INT, a INT)
+
+statement ok
+CREATE VIEW fp_cte_v AS WITH fp_cte AS (SELECT 1 AS a), u AS (SELECT a FROM fp_cte) SELECT (SELECT a FROM u) AS x, (SELECT count(*) FROM public.fp_cte) AS n
+
+statement ok
+ALTER TABLE fp_cte RENAME COLUMN a TO b
+
+query
+SELECT x, n FROM fp_cte_v
+----
+x	n
+1	0
+
+# A key on a field whose name has a quote prints it once.
+
+statement ok
+CREATE TABLE fp_quote (id INT, meta VARIANT)
+
+statement ok
+CREATE INDEX fp_quote_idx ON fp_quote USING inverted (id, ((meta."it's")::VARCHAR))
+
+query
+SELECT pg_get_indexdef('fp_quote_idx'::regclass) AS def
+----
+def
+CREATE INDEX fp_quote_idx ON public.fp_quote USING inverted (id, (CAST((meta)."it's" AS VARCHAR)))

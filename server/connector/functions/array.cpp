@@ -878,14 +878,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
         break;
     }
   }
-  auto flat = duckdb::LogicalType::LIST(std::move(values));
-  auto nested = flat;
-  for (size_t level = 1; level < depth; ++level) {
-    nested = duckdb::LogicalType::LIST(std::move(nested));
-  }
   auto& context = input.GetClientContext();
-  array = duckdb::BoundCastExpression::AddCastToType(context, std::move(array),
-                                                     nested);
   for (size_t level = 1; level < depth; ++level) {
     duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> lists;
     lists.push_back(std::move(array));
@@ -893,6 +886,9 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
       duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"flatten"},
       std::move(lists));
   }
+  auto flat = duckdb::LogicalType::LIST(std::move(values));
+  array =
+    duckdb::BoundCastExpression::AddCastToType(context, std::move(array), flat);
   function.GetArguments()[0] = std::move(flat);
   return nullptr;
 }

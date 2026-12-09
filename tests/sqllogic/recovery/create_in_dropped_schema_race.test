@@ -151,6 +151,120 @@ db error: ERROR: Failed to commit: Could not commit creation of dependency, subj
 
 
 statement ok
+CREATE TABLE cids_t (x INT);
+
+
+statement ok
+CREATE TABLE cids_audit (x INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TRIGGER cids_trg AFTER INSERT ON cids_t FOR EACH ROW INSERT INTO cids_audit VALUES (NEW.x);
+
+
+connection b
+statement ok
+DROP TABLE cids_t;
+
+
+connection a
+statement ok
+DROP TRIGGER cids_trg ON cids_t;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_t" has been deleted
+
+
+statement ok
+CREATE SCHEMA cids_s8;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_s8.t (x INT);
+
+
+connection b
+statement ok
+DROP SCHEMA cids_s8 CASCADE;
+
+
+connection c
+statement ok
+BEGIN;
+
+
+connection c
+statement ok
+CREATE SCHEMA cids_s8;
+
+
+connection a
+statement ok
+DROP TABLE cids_s8.t;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s8" has been deleted
+
+
+connection c
+statement ok
+ROLLBACK;
+
+
+statement ok
+CREATE SCHEMA cids_s6;
+
+
+statement ok
+CREATE TABLE cids_s6.t (x INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_other (x INT);
+
+
+connection b
+statement ok
+ALTER SCHEMA cids_s6 RENAME TO cids_s7;
+
+
+connection a
+statement ok
+DROP TABLE cids_s6.t;
+
+
+connection a
+statement ok
+COMMIT;
+
+
+statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
 
@@ -164,6 +278,7 @@ SELECT nspname FROM pg_namespace WHERE nspname LIKE 'cids_%' ORDER BY nspname;
 ----
 nspname
 cids_s3
+cids_s7
 
 
 connection after_restart

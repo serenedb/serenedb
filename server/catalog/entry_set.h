@@ -149,6 +149,8 @@ class OidIndex {
   void CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
                  bool columns);
 
+  void CheckExists(duckdb::idx_t oid);
+
   void CheckDropped(const duckdb::SnapshotView& view,
                     const DroppedSubject& dropped);
 
@@ -249,6 +251,8 @@ class EntrySet {
   void CheckSubjectLive(const duckdb::SnapshotView& view,
                         const duckdb::Identifier& name, duckdb::idx_t oid,
                         duckdb::idx_t part, bool columns);
+
+  void CheckSubjectExists(const duckdb::Identifier& name, duckdb::idx_t oid);
 
   void CheckNoLaterDependent(const duckdb::SnapshotView& view,
                              const duckdb::Identifier& name, duckdb::idx_t oid,

@@ -46,6 +46,26 @@
 namespace sdb::catalog {
 namespace {
 
+const duckdb::CatalogEntry* SkipOthersPending(duckdb::CatalogEntry* head,
+                                              duckdb::idx_t oid) {
+  while (head && head->timestamp >= duckdb::TRANSACTION_ID_START &&
+         head->oid != oid) {
+    head = head->HasChild() ? &head->Child() : nullptr;
+  }
+  return head;
+}
+
+void ThrowIfDeleted(const duckdb::CatalogEntry* head,
+                    const duckdb::Identifier& name) {
+  if (!head || head->deleted) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+      ERR_MSG("Failed to commit: Could not commit creation of dependency, "
+              "subject \"",
+              name.GetIdentifierName(), "\" has been deleted"));
+  }
+}
+
 bool Dropped(duckdb::AttachedDatabase& database) {
   auto& catalog = database.GetCatalog();
   return IsSereneDB(catalog) && catalog.Cast<SereneDBCatalog>().IsDropped();
@@ -516,6 +536,12 @@ void OidIndex::CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
   }
 }
 
+void OidIndex::CheckExists(duckdb::idx_t oid) {
+  VisitNewest(oid, [&](EntrySet& set, const duckdb::Identifier& name) {
+    set.CheckSubjectExists(name, oid);
+  });
+}
+
 void OidIndex::CheckChangedParts(const duckdb::SnapshotView& view,
                                  duckdb::CatalogEntry& version) {
   if (!version.HasChild() || version.Child().oid != version.oid) {
@@ -578,23 +604,30 @@ EntrySet::~EntrySet() {
   _oids.Forget(*this, indexed);
 }
 
+void EntrySet::CheckSubjectExists(const duckdb::Identifier& name,
+                                  duckdb::idx_t oid) {
+  absl::ReaderMutexLock lock{&_mutex};
+  const auto it = _entries.find(name);
+  const auto* head =
+    it == _entries.end() ? nullptr : SkipOthersPending(it->second.get(), oid);
+  if (head && head->timestamp >= duckdb::TRANSACTION_ID_START) {
+    return;
+  }
+  ThrowIfDeleted(head && head->oid == oid ? head : nullptr, name);
+}
+
 void EntrySet::CheckSubjectLive(const duckdb::SnapshotView& view,
                                 const duckdb::Identifier& name,
                                 duckdb::idx_t oid, duckdb::idx_t part,
                                 bool columns) {
   absl::ReaderMutexLock lock{&_mutex};
   const auto it = _entries.find(name);
-  const auto* head = it == _entries.end() ? nullptr : it->second.get();
+  const auto* head =
+    it == _entries.end() ? nullptr : SkipOthersPending(it->second.get(), oid);
   if (head && head->timestamp >= duckdb::TRANSACTION_ID_START) {
     return;
   }
-  if (!head || head->deleted) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-      ERR_MSG("Failed to commit: Could not commit creation of dependency, "
-              "subject \"",
-              name.GetIdentifierName(), "\" has been deleted"));
-  }
+  ThrowIfDeleted(head, name);
   if (head->oid != oid) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),

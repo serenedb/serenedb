@@ -33,6 +33,7 @@
 #include <duckdb/main/settings.hpp>
 #include <duckdb/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -117,8 +118,8 @@ void RequireLog(const ReplicationLsnEntry& entry) {
 
 void CheckDependencies(SessionTransaction& transaction) {
   const auto view = transaction.View();
-  const OidIndex* checked_index = nullptr;
-  duckdb::idx_t checked_schema = 0;
+  irs::containers::FlatHashSet<std::pair<const OidIndex*, duckdb::idx_t>>
+    containers;
   for (const auto& change : transaction.Changes()) {
     auto& subject = change.Subject();
     auto& database = subject.ParentCatalog().GetAttached();
@@ -126,11 +127,11 @@ void CheckDependencies(SessionTransaction& transaction) {
       continue;
     }
     auto& oids = change.set->Oids();
-    if (const auto schema = subject.ParentSchemaOid();
-        schema && (schema != checked_schema || &oids != checked_index)) {
-      oids.CheckLive(view, schema, false);
-      checked_index = &oids;
-      checked_schema = schema;
+    for (const auto container :
+         {subject.ParentSchemaOid(), change.set->Owner()}) {
+      if (container && containers.emplace(&oids, container).second) {
+        oids.CheckExists(container);
+      }
     }
     switch (change.kind) {
       case ChangeKind::Create:

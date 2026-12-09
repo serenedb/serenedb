@@ -132,18 +132,6 @@ duckdb::DataChunk& ColFilterStateCache::Chunk(
   return *e.chunk;
 }
 
-std::span<ColFilterLeaf> ColFilterStateCache::Leaves(
-  const duckdb::TableFilter& filter, const SegmentView& segment,
-  std::span<const std::shared_ptr<const Filter>> leaves) {
-  auto& e = Find(filter);
-  e.leaves.clear();
-  e.leaves.reserve(leaves.size());
-  for (const auto& leaf : leaves) {
-    e.leaves.emplace_back(*leaf, segment);
-  }
-  return e.leaves;
-}
-
 ColFilterStateCache::Entry& ColFilterStateCache::Find(
   const duckdb::TableFilter& filter) {
   for (auto& e : _entries) {
@@ -454,11 +442,14 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
                                                            duckdb::idx_t count,
                                                            const auto& doc_of) {
   auto& chunk = *row.chunk;
-  for (size_t l = 0; l < row.leaves.size(); ++l) {
-    auto writer = duckdb::FlatVector::Writer<bool>(
-      chunk.data[row.readers.size() + l], count);
-    for (duckdb::idx_t k = 0; k < count; ++k) {
-      writer.WriteValue(row.leaves[l].Contains(doc_of(k)));
+  if (row.leaves) {
+    auto& leaves = *row.leaves;
+    for (size_t l = 0; l < leaves.size(); ++l) {
+      auto writer = duckdb::FlatVector::Writer<bool>(
+        chunk.data[row.readers.size() + l], count);
+      for (duckdb::idx_t k = 0; k < count; ++k) {
+        writer.WriteValue(leaves[l].Contains(doc_of(k)));
+      }
     }
   }
   chunk.SetChildCardinality(count);

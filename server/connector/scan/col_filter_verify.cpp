@@ -130,7 +130,11 @@ void ClassifySegmentColFilters(
       .row_types = cf.row_types,
     };
     if (prepare_leaves && !cf.row_leaves.empty()) {
-      spec.row_leaves = states.Leaves(*cf.filter, seg, cf.row_leaves);
+      spec.row_leaves = std::make_shared<std::vector<irs::ColFilterLeaf>>();
+      spec.row_leaves->reserve(cf.row_leaves.size());
+      for (const auto& leaf : cf.row_leaves) {
+        spec.row_leaves->emplace_back(*leaf, seg);
+      }
     }
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);

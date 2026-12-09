@@ -91,7 +91,7 @@ struct ColFilterSpec {
   const duckdb::LogicalType* extract_type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
-  std::span<ColFilterLeaf> row_leaves;
+  std::shared_ptr<std::vector<ColFilterLeaf>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
 };
 
@@ -114,9 +114,6 @@ class ColFilterStateCache {
   duckdb::DataChunk& Chunk(duckdb::ClientContext& context,
                            const duckdb::TableFilter& filter,
                            std::span<const duckdb::LogicalType> types);
-  std::span<ColFilterLeaf> Leaves(
-    const duckdb::TableFilter& filter, const SegmentView& segment,
-    std::span<const std::shared_ptr<const Filter>> leaves);
 
  private:
   struct Entry {
@@ -124,7 +121,6 @@ class ColFilterStateCache {
     duckdb::unique_ptr<duckdb::TableFilterState> state;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
-    std::vector<ColFilterLeaf> leaves;
     std::optional<bool> admits_null;
   };
 
@@ -324,7 +320,7 @@ class ColFilterChain {
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::ColumnReader::ScanState> scans;
     std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
-    std::span<ColFilterLeaf> leaves;
+    std::shared_ptr<std::vector<ColFilterLeaf>> leaves;
   };
 
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);

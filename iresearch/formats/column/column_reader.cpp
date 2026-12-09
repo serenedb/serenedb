@@ -1625,8 +1625,8 @@ class StructColumnReader final : public ColumnReader {
   StructColumnReader(field_id id, duckdb::LogicalType type,
                      std::unique_ptr<ColumnReader> validity,
                      std::vector<std::unique_ptr<ColumnReader>> children)
-    : ColumnReader{id, std::move(type), std::span<const ColumnBlockMeta>{},
-                   std::move(validity), std::move(children)} {
+    : ColumnReader{
+        id, std::move(type), {}, std::move(validity), std::move(children)} {
     _row_count = !_children.empty() ? _children.front()->RowCount()
                                     : (_validity ? _validity->RowCount() : 0);
     auto stats = duckdb::StructStats::CreateEmpty(_type);
@@ -1784,8 +1784,8 @@ class ArrayColumnReader final : public ColumnReader {
   ArrayColumnReader(field_id id, duckdb::LogicalType type,
                     std::unique_ptr<ColumnReader> validity,
                     std::vector<std::unique_ptr<ColumnReader>> children)
-    : ColumnReader{id, std::move(type), std::span<const ColumnBlockMeta>{},
-                   std::move(validity), std::move(children)} {
+    : ColumnReader{
+        id, std::move(type), {}, std::move(validity), std::move(children)} {
     SDB_ASSERT(_children.size() == 1 && _array_size != 0);
     const auto& child = *_children.front();
     _row_count = child.RowCount() / _array_size;

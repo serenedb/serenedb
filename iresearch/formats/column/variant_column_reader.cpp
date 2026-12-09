@@ -37,11 +37,7 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
                                          std::unique_ptr<ColumnReader> validity,
                                          std::span<const VariantRgMeta> rgs,
                                          uint64_t cache_id)
-  : ColumnReader{id,
-                 std::move(type),
-                 std::span<const ColumnBlockMeta>{},
-                 std::move(validity),
-                 {}} {
+  : ColumnReader{id, std::move(type), {}, std::move(validity), {}} {
   _variant_rgs.reserve(rgs.size());
   _variant_offsets.reserve(rgs.size() + 1);
   _variant_offsets.push_back(0);

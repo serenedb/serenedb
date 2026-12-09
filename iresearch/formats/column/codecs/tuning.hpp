@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -29,7 +27,6 @@
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/hint.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs::codecs {
 namespace numeric {
@@ -40,32 +37,6 @@ inline constexpr uint8_t kLongRuns = 1;
 
 struct State;
 
-class ModelCache {
- public:
-  std::shared_ptr<State> Find(uint64_t key) const {
-    absl::MutexLock lock{&_mutex};
-    const auto it = _models.find(key);
-    return it == _models.end() ? nullptr : it->second;
-  }
-
-  void Keep(uint64_t key, std::shared_ptr<State> model) {
-    absl::MutexLock lock{&_mutex};
-    _models[key] = std::move(model);
-  }
-
-  void Drop(uint64_t key, const State* model) {
-    absl::MutexLock lock{&_mutex};
-    if (const auto it = _models.find(key);
-        it != _models.end() && it->second.get() == model) {
-      _models.erase(it);
-    }
-  }
-
- private:
-  mutable absl::Mutex _mutex;
-  containers::FlatHashMap<uint64_t, std::shared_ptr<State>> _models;
-};
-
 struct ColumnTuning {
   Hint hints[kCodecCount];
   StringTuning strings;
@@ -74,8 +45,6 @@ struct ColumnTuning {
   std::shared_ptr<State> model;
   std::string shared;
   uint64_t shared_offset = 0;
-  ModelCache* models = nullptr;
-  uint64_t field = 0;
 };
 
 }  // namespace irs::codecs

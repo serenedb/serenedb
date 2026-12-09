@@ -1040,8 +1040,6 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
 }
 
 void ColumnWriter::SealStaged(const WriteRows& rows) {
-  _state.tuning.models = _owner->Models();
-  _state.tuning.field = _id;
   SealColumn(_type, rows, _options.skip_validity, _meta, _state, _ingest);
   _row_start += rows.count;
 }

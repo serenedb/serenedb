@@ -1996,8 +1996,6 @@ struct TextModel final : codecs::State {
   RlzReference ref;
   std::string exported;
   double bytes_per_raw = 1;
-  uint8_t cap = kWideBits;
-  uint8_t competitive = 0;
 
   Config Configure() const noexcept {
     auto config = TextConfig(type);
@@ -2028,28 +2026,9 @@ struct TextModel final : codecs::State {
   }
 };
 
-inline constexpr uint8_t kByOnPair = 1;
-inline constexpr uint8_t kByFsst = 2;
-inline constexpr uint8_t kByRlz = 4;
-
-struct TextChoice final : codecs::State {
-  uint8_t stores = 0;
-  uint8_t cap = kWideBits;
-  double bytes_per_raw = 1;
-};
-
-uint64_t ModelKey(const ColumnTuning& tuning,
-                  duckdb::CompressionType type) noexcept {
-  return tuning.field << 8 | static_cast<uint8_t>(type);
-}
-
 constexpr uint64_t kProbeBytes = 1 << 20;
 constexpr uint8_t kNarrowBits = 12;
 constexpr double kFsstSpeedSlack = 1.02;
-constexpr double kDrift = 1.25;
-constexpr uint64_t kDriftRaw = 64 << 10;
-constexpr uint64_t kChoiceRaw = 1 << 20;
-constexpr double kCompetitive = 1.5;
 constexpr double kRlzGain = 0.85;
 constexpr size_t kRlzProbeBytes = 256 << 10;
 constexpr uint64_t kRlzSampleBytes = 4 << 20;
@@ -2150,70 +2129,33 @@ double SizeOf(const std::string& bytes) noexcept {
 }
 
 std::shared_ptr<TextModel> TrainModel(duckdb::CompressionType type,
-                                      const TextSample& sample,
-                                      const TextChoice* cached) {
+                                      const TextSample& sample) {
   auto model = std::make_shared<TextModel>();
   model->type = type;
   const bool speed = type == duckdb::CompressionType::COMPRESSION_BEST_SPEED;
-  const uint8_t allowed =
-    kByOnPair | kByFsst | (!speed && sample.FitsRlz() ? kByRlz : 0);
-  auto stores = cached == nullptr
-                  ? allowed
-                  : static_cast<uint8_t>(cached->stores & allowed);
-  if (stores == 0) {
-    stores = allowed;
-    cached = nullptr;
-  }
-  if (cached != nullptr) {
-    model->cap = cached->cap;
-  }
-  if (std::has_single_bit(stores)) {
-    model->competitive = stores;
-    model->bytes_per_raw = cached->bytes_per_raw;
-    switch (stores) {
-      case kByFsst:
-        TrainFsst(sample, *model);
-        model->store = Store::Fsst;
-        break;
-      case kByRlz:
-        TrainRlz(sample, *model);
-        break;
-      default:
-        model->codec.Train(sample.values, sample.raw, model->cap);
-        model->store = Store::OnPair;
-        break;
-    }
-    ExportModel(*model);
-    return model;
-  }
   const auto& probe = sample.probe;
   std::string by_onpair;
   std::string by_fsst;
   std::string by_rlz;
-  if (stores & kByOnPair) {
-    model->codec.Train(sample.values, sample.raw, model->cap);
-    model->store = Store::OnPair;
-    model->Encode(probe, by_onpair);
-    if (cached == nullptr && speed && model->codec.Bits() > kNarrowBits) {
-      irs::codecs::text::onpair::Codec narrow;
-      narrow.Train(sample.values, sample.raw, kNarrowBits);
+  model->codec.Train(sample.values, sample.raw, kWideBits);
+  model->store = Store::OnPair;
+  model->Encode(probe, by_onpair);
+  if (speed && model->codec.Bits() > kNarrowBits) {
+    irs::codecs::text::onpair::Codec narrow;
+    narrow.Train(sample.values, sample.raw, kNarrowBits);
+    std::swap(model->codec, narrow);
+    std::string by_narrow;
+    model->Encode(probe, by_narrow);
+    if (by_narrow.size() < by_onpair.size()) {
+      by_onpair = std::move(by_narrow);
+    } else {
       std::swap(model->codec, narrow);
-      std::string by_narrow;
-      model->Encode(probe, by_narrow);
-      if (by_narrow.size() < by_onpair.size()) {
-        by_onpair = std::move(by_narrow);
-        model->cap = kNarrowBits;
-      } else {
-        std::swap(model->codec, narrow);
-      }
     }
   }
-  if (stores & kByFsst) {
-    TrainFsst(sample, *model);
-    model->store = Store::Fsst;
-    model->Encode(probe, by_fsst);
-  }
-  if (stores & kByRlz) {
+  TrainFsst(sample, *model);
+  model->store = Store::Fsst;
+  model->Encode(probe, by_fsst);
+  if (!speed && sample.FitsRlz()) {
     TrainRlz(sample, *model);
     size_t n = 0;
     uint64_t bytes = 0;
@@ -2223,37 +2165,26 @@ std::shared_ptr<TextModel> TrainModel(duckdb::CompressionType type,
     const auto head = std::span{probe}.first(n);
     model->Encode(head, by_rlz);
     if (n < probe.size()) {
+      model->store = Store::OnPair;
       std::string onpair;
+      model->Encode(head, onpair);
+      model->store = Store::Fsst;
       std::string fsst;
-      if (stores & kByOnPair) {
-        model->store = Store::OnPair;
-        model->Encode(head, onpair);
-      }
-      if (stores & kByFsst) {
-        model->store = Store::Fsst;
-        model->Encode(head, fsst);
-      }
+      model->Encode(head, fsst);
       const auto scale = std::min(SizeOf(by_onpair), SizeOf(by_fsst)) /
                          std::min(SizeOf(onpair), SizeOf(fsst));
       by_rlz.resize(static_cast<size_t>(
         std::ceil(static_cast<double>(by_rlz.size()) * scale)));
     }
   }
-  const auto slack = speed ? kFsstSpeedSlack : 1.0;
   auto store =
-    SizeOf(by_fsst) <= SizeOf(by_onpair) * slack ? Store::Fsst : Store::OnPair;
+    SizeOf(by_fsst) <= SizeOf(by_onpair) * (speed ? kFsstSpeedSlack : 1.0)
+      ? Store::Fsst
+      : Store::OnPair;
   const auto best = std::min(SizeOf(by_onpair), SizeOf(by_fsst));
   if (SizeOf(by_rlz) <= best * kRlzGain) {
     store = Store::Rlz;
   }
-  const auto onpair_score = SizeOf(by_onpair);
-  const auto fsst_score = SizeOf(by_fsst) / slack;
-  const auto rlz_score = SizeOf(by_rlz) / kRlzGain;
-  const auto winner =
-    std::min({onpair_score, fsst_score, rlz_score}) * kCompetitive;
-  model->competitive = static_cast<uint8_t>(
-    (onpair_score <= winner ? kByOnPair : 0) |
-    (fsst_score <= winner ? kByFsst : 0) | (rlz_score <= winner ? kByRlz : 0));
   model->store = store;
   ExportModel(*model);
   const auto chosen = store == Store::Fsst  ? by_fsst.size()
@@ -2278,30 +2209,11 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   if (rows == 0) {
     return true;
   }
-  auto* models = data.tuning.models;
-  const auto key = ModelKey(data.tuning, codec.type);
-  std::shared_ptr<codecs::State> choice;
   if (model == nullptr) {
-    const TextSample sample{input.distinct};
-    if (models != nullptr) {
-      choice = models->Find(key);
-    }
-    auto trained = TrainModel(
-      codec.type, sample,
-      choice == nullptr ? nullptr : &utils::downCast<TextChoice>(*choice));
-    if (choice == nullptr && models != nullptr && sample.raw >= kChoiceRaw) {
-      auto made = std::make_shared<TextChoice>();
-      made->stores = trained->competitive;
-      made->cap = trained->cap;
-      made->bytes_per_raw = trained->bytes_per_raw;
-      choice = std::move(made);
-      models->Keep(key, choice);
-    }
+    auto trained = TrainModel(codec.type, TextSample{input.distinct});
     model = trained.get();
     data.tuning.model = std::move(trained);
   }
-  bool stale = false;
-  uint64_t raw = 0;
   const auto config = model->Configure();
   const auto target = static_cast<double>(data.params.segment_target);
   auto& dedup = scratch.dedup;
@@ -2320,11 +2232,6 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
     dictionary.clear();
     bytes.clear();
     model->Encode(values, dictionary, &scratch.encode);
-    stale =
-      stale || (raw >= kDriftRaw &&
-                static_cast<double>(dictionary.size()) >
-                  model->bytes_per_raw * kDrift * static_cast<double>(raw));
-    raw = 0;
     PutBlob(bytes, dictionary);
     EncodeCodes(config, codes, 0, bytes, &scratch.ints, &scratch.numbers);
     auto part = duckdb::BaseStatistics::CreateEmpty(data.type);
@@ -2356,7 +2263,6 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
     if (fresh) {
       values.emplace_back(size == 0 ? nullptr : value->GetData(), size);
       estimate += static_cast<double>(size) * model->bytes_per_raw;
-      raw += size;
     }
     if (value == nullptr) {
       stats.SetHasNull();
@@ -2376,9 +2282,6 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   }
   if (!codes.empty()) {
     seal();
-  }
-  if (stale && choice != nullptr) {
-    models->Drop(key, choice.get());
   }
   return true;
 }

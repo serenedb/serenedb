@@ -146,11 +146,12 @@ struct ColumnScanState {
 
 class [[nodiscard]] ScopedOutput final {
  public:
-  ScopedOutput(ColumnScanState& state, const OutputSpec& read) noexcept
+  ScopedOutput(ColumnScanState& state, ColumnOutput output,
+               bool emptiness) noexcept
     : _state{state}, _saved{state.spec} {
-    SDB_ASSERT(!read.emptiness || read.output == ColumnOutput::OctetLength);
-    state.spec.output = read.output;
-    state.spec.emptiness = read.emptiness;
+    SDB_ASSERT(!emptiness || output == ColumnOutput::OctetLength);
+    state.spec.output = output;
+    state.spec.emptiness = emptiness;
   }
   ScopedOutput(const ScopedOutput&) = delete;
   ScopedOutput& operator=(const ScopedOutput&) = delete;

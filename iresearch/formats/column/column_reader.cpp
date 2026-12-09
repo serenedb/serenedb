@@ -486,11 +486,6 @@ bool ColumnReader::ReadsPrefix(size_t block,
          fn.reads_prefix(m.statistics, s.reads);
 }
 
-bool ColumnReader::ReadsShared(size_t block,
-                               const ScanState& s) const noexcept {
-  return _segments[block].shared_size != 0 && !ReadsPrefix(block, s);
-}
-
 uint64_t ColumnReader::AheadBytes(size_t block,
                                   const ScanState& s) const noexcept {
   const auto& m = _segments[block];
@@ -1176,14 +1171,15 @@ duckdb::idx_t ColumnReader::FilterScanned(
                       ? result
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
-      const codecs::ScopedOutput as{s.st, LengthsRead(cmp, s.st.spec)};
+      const auto read = LengthsRead(cmp, s.st.spec.output);
+      const codecs::ScopedOutput as{s.st, read.output, read.emptiness};
       ColumnReader::ScanCount(s, lengths, span, 0);
     }
     return KeepLengths(cmp, sel, sel_count, lengths);
   }
   auto& values = codecs::ValuesFor(s.st, _type, result);
   {
-    const codecs::ScopedOutput as{s.st, kValuesOutput};
+    const codecs::ScopedOutput as{s.st, ColumnOutput::Values, false};
     ColumnReader::ScanCount(s, values, span, 0);
   }
   return codecs::FilterValues(values, sel, sel_count, filter_state, span,

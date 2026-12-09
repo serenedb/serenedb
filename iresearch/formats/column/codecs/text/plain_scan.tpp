@@ -254,11 +254,26 @@ struct PlainScan final : SegmentScanState {
     if constexpr (O == ColumnOutput::Values) {
       SelectValues(result, result_offset, start, span, rows, count);
     } else if constexpr (O == ColumnOutput::Utf8Length && Leaf::kWalksGroups) {
+      auto* out =
+        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
+      if (!WalksPastRows(start, rows, count)) {
+        ForEachSelectedRun(
+          start, rows, count,
+          [&](idx_t i, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
+            auto k = i;
+            Sizes<O>(static_cast<uint32_t>(start + first),
+                     static_cast<uint32_t>(start + end),
+                     [&](uint32_t e, uint64_t n) IRS_FORCE_INLINE {
+                       if (e == start + rows.get_index(k)) {
+                         out[k++] = static_cast<int64_t>(n);
+                       }
+                     });
+          });
+        return;
+      }
       auto& values = Scratch(selected, duckdb::LogicalType::VARCHAR);
       SelectValues(values, 0, start, span, rows, count);
       const auto* strings = duckdb::FlatVector::GetData<string_t>(values);
-      auto* out =
-        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
       for (idx_t i = 0; i < count; ++i) {
         out[i] = Output<ColumnOutput::Utf8Length>::Of(strings[i]);
       }

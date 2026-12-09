@@ -280,10 +280,9 @@ inline bool ReadsLengths(const LengthComparison& cmp,
 }
 
 inline OutputSpec LengthsRead(const LengthComparison& cmp,
-                              const OutputSpec& scanned) noexcept {
-  const bool into_result = IsLength(scanned.output);
-  return {.output = into_result ? scanned.output : cmp.output,
-          .args = scanned.args,
+                              ColumnOutput scanned) noexcept {
+  const bool into_result = IsLength(scanned);
+  return {.output = into_result ? scanned : cmp.output,
           .emptiness = !into_result && cmp.emptiness};
 }
 

@@ -815,7 +815,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   _patch_base->Skip(s, anchor - cur);
   const auto& cmp = s.length_filter;
   if (ReadsLengths(cmp, s.st.spec.output)) {
-    const auto read = LengthsRead(cmp, s.st.spec);
+    const auto read = LengthsRead(cmp, s.st.spec.output);
     const bool into_result = IsLength(s.st.spec.output);
     if (into_result) {
       scratch.Reference(duckdb::Vector{duckdb::LogicalType::BIGINT, span});
@@ -824,7 +824,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
                       ? scratch
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
-      const codecs::ScopedOutput as{s.st, read};
+      const codecs::ScopedOutput as{s.st, read.output, read.emptiness};
       _patch_base->ScanCount(s, lengths, span, 0);
     }
     if (lengths.size() < span) {
@@ -836,7 +836,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   scratch.Reference(duckdb::Vector{OutputType(s.st.spec.output, Type()), span});
   auto& values = codecs::ValuesFor(s.st, Type(), scratch);
   {
-    const codecs::ScopedOutput as{s.st, kValuesOutput};
+    const codecs::ScopedOutput as{s.st, ColumnOutput::Values, false};
     _patch_base->ScanCount(s, values, span, 0);
   }
   if (values.size() < span) {

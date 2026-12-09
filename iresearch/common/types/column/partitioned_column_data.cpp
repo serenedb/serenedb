@@ -35,7 +35,7 @@ void PartitionedColumnData::InitializeAppendState(PartitionedColumnDataAppendSta
 }
 
 bool PartitionedColumnData::UseFixedSizeMap() const {
-	return MaxPartitionIndex() < PartitionedTupleDataAppendState::MAP_THRESHOLD;
+	return MaxPartitionIndex() < PartitionedColumnDataAppendState::MAP_THRESHOLD;
 }
 
 unique_ptr<DataChunk> PartitionedColumnData::CreatePartitionBuffer() const {

@@ -338,7 +338,7 @@ void KeepTrainableRows(std::vector<float>& rows, size_t d) {
   }
 }
 
-std::vector<float> TrainCentroids(IvfDevice& device, VectorMetric metric,
+std::vector<float> TrainCentroids(IvfBuildBackend& backend, VectorMetric metric,
                                   const float* data, size_t n, uint32_t k,
                                   uint32_t d, uint32_t seed, uint32_t niter,
                                   uint32_t nredo, ClusteringAlgo algo,
@@ -353,7 +353,7 @@ std::vector<float> TrainCentroids(IvfDevice& device, VectorMetric metric,
   if (!use_skm) {
     params.spherical = angular;
     params.inner_product = angular;
-    return device.TrainKMeans(data, n, d, k, params);
+    return backend.TrainKMeans(data, n, d, k, params);
   }
   auto centroids = TrainSuperKMeans(data, n, d, k, params, rotation);
   if (angular) {
@@ -417,7 +417,7 @@ void AssignNearestRows(VectorMetric metric, const float* data, size_t n,
   });
 }
 
-void AssignNearestGrouped(IvfDevice& device, VectorMetric metric,
+void AssignNearestGrouped(IvfBuildBackend& backend, VectorMetric metric,
                           std::span<const float> centroids, size_t d,
                           std::span<float> data, std::span<size_t> ids,
                           std::span<size_t> perm,
@@ -432,7 +432,7 @@ void AssignNearestGrouped(IvfDevice& device, VectorMetric metric,
     return;
   }
   std::vector<uint32_t> assign;
-  device.AssignNearest(metric, centroids, d, data, assign);
+  backend.FindNearestCentroids(metric, centroids, d, data, assign);
 
   std::vector<size_t> cursor(k, 0);
   for (const uint32_t a : assign) {

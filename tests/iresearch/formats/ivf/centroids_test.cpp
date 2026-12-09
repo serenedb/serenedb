@@ -31,9 +31,9 @@
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
-#include "iresearch/formats/ivf/device_cpu.hpp"
 #include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -163,7 +163,7 @@ void ExpectQueriesRouteToTrueNn(const CentroidsBuilder& builder,
   const size_t n = data.size() / d;
 
   std::vector<float> reordered(data.begin(), data.end());
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto assigned =
     builder.AssignCentroids(cpu, {reordered.data(), reordered.size()}, d);
   ASSERT_EQ(assigned.ids.size(), n);
@@ -216,7 +216,7 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
   const auto data = MakeClusters(d, /*n_clusters=*/64, /*per_cluster=*/3);
   const size_t n = data.size() / d;
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::CreateFromSample(
     cpu, data, d, VectorMetric::L2Sqr, DeepParams());
   const size_t n_clusters = builder.NumClusters();
@@ -324,7 +324,7 @@ TEST(centroids_builder_test, gathered_centroid_matches_search) {
   const auto data = MakeClusters(d, /*n_clusters=*/32, /*per_cluster=*/3);
   const size_t n = data.size() / d;
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::CreateFromSample(
     cpu, data, d, VectorMetric::L2Sqr, DeepParams());
 
@@ -435,7 +435,7 @@ TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
     m /= static_cast<float>(n);
   }
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::CreateFromSample(
     cpu, data, d, VectorMetric::L2Sqr, {.posting_size = 1024});
   EXPECT_EQ(builder.NumClusters(), 1u);
@@ -482,7 +482,7 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::Create(
     cpu, *col, r.Ctx(), n, VectorMetric::L2Sqr, d, {.posting_size = 1024});
   EXPECT_EQ(builder.NumClusters(), 1u);
@@ -509,7 +509,7 @@ TEST(centroids_builder_test,
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder =
     CentroidsBuilder::Create(cpu, *col, r.Ctx(), n, VectorMetric::L2Sqr, d,
                              {.posting_size = 1024, .min_train_sample = 256});
@@ -527,7 +527,7 @@ TEST(centroids_builder_test, cosine_multilevel_build_search_id_consistency) {
   const auto data = MakeDirClusters(d, /*n_clusters=*/16, /*per_cluster=*/3);
   const size_t n = data.size() / d;
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::CreateFromSample(
     cpu, data, d, VectorMetric::Cosine, DeepParams());
   const size_t n_clusters = builder.NumClusters();
@@ -572,7 +572,7 @@ TEST(clustering_test, cosine_centroids_are_unit_norm) {
       x = g(rng);
     }
     NormalizeRows(data.data(), n, d);
-    CpuIvfDevice cpu;
+    CpuIvfBuildBackend cpu;
     auto centroids = TrainCentroids(cpu, VectorMetric::Cosine, data.data(), n,
                                     k, d, /*seed=*/1, /*niter=*/2);
     ASSERT_EQ(centroids.size(), static_cast<size_t>(k) * d);
@@ -603,7 +603,7 @@ TEST(centroids_builder_test, three_level_build_search_id_consistency) {
   const size_t n = data.size() / d;
 
   const CentroidsBuildParams params{.posting_size = 1, .max_fanout = 4};
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::CreateFromSample(
     cpu, data, d, VectorMetric::L2Sqr, params);
   const size_t n_clusters = builder.NumClusters();
@@ -640,7 +640,7 @@ TEST(centroids_builder_test, open_reads_exactly_the_root_level) {
   const auto data = MakeClusters(d, /*n_clusters=*/256, /*per_cluster=*/1);
   size_t levels = 0;
   size_t root_size = 0;
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   const auto check = [&](const std::vector<float>& sample,
                          const CentroidsBuildParams& params) {
     const auto builder = CentroidsBuilder::CreateFromSample(
@@ -675,7 +675,7 @@ TEST(centroids_builder_test, multilevel_search_recall_matches_bruteforce) {
   const size_t n = data.size() / d;
 
   const CentroidsBuildParams params{.posting_size = 1, .max_fanout = 4};
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::CreateFromSample(
     cpu, data, d, VectorMetric::L2Sqr, params);
 
@@ -963,7 +963,7 @@ TEST(centroids_builder_test, beam_recall_on_boundary_queries) {
   const auto data = MakeClusters(d, 256, 1);
 
   const CentroidsBuildParams params{.posting_size = 1, .max_fanout = 4};
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::CreateFromSample(
     cpu, data, d, VectorMetric::L2Sqr, params);
 
@@ -1135,7 +1135,7 @@ TEST(clustering_test, superkmeans_matches_kmeans_quality_and_is_deterministic) {
   const size_t n = nclusters * per;
   const uint32_t k = 64;
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto skm = TrainCentroids(cpu, VectorMetric::L2Sqr, data.data(), n, k, d,
                             /*seed=*/1234, /*niter=*/8, /*nredo=*/1,
                             ClusteringAlgo::FlatSuperKMeans);
@@ -1171,7 +1171,7 @@ TEST(clustering_test, superkmeans_injected_rotation_matches_self_init) {
   auto rotation = MakeRotation(d, seed);
   ASSERT_EQ(rotation.size(), static_cast<size_t>(d) * d);
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto injected = TrainCentroids(
     cpu, VectorMetric::L2Sqr, data.data(), n, k, d, seed,
     /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans, rotation.data());
@@ -1198,7 +1198,7 @@ TEST(centroids_builder_test,
   const size_t target_leaves = 1024;  // ceil(n / posting_size)
 
   const CentroidsBuildParams params{.posting_size = 4, .max_fanout = 32};
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto builder = CentroidsBuilder::CreateFromSample(
     cpu, data, d, VectorMetric::L2Sqr, params);
   const size_t n_clusters = builder.NumClusters();
@@ -1243,7 +1243,7 @@ TEST(clustering_test, superkmeans_angular_centroids_unit_norm) {
   const size_t n = 40 * 20;
   NormalizeRows(data.data(), n, d);
   const uint32_t k = 32;
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   auto c = TrainCentroids(cpu, VectorMetric::Cosine, data.data(), n, k, d,
                           /*seed=*/7, /*niter=*/8, /*nredo=*/1,
                           ClusteringAlgo::FlatSuperKMeans);
@@ -1265,7 +1265,7 @@ TEST(centroids_builder_test, root_fanout_capped_at_max_fanout) {
   constexpr uint32_t d = 8;
   const auto data = MakeClusters(d, /*n_clusters=*/256, /*per_cluster=*/4);
 
-  CpuIvfDevice cpu;
+  CpuIvfBuildBackend cpu;
   const auto build = [&](size_t max_fanout) {
     const CentroidsBuildParams params{.posting_size = 4,
                                       .max_fanout = max_fanout};

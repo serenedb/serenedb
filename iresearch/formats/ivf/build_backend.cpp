@@ -18,40 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#pragma once
+#include "iresearch/formats/ivf/build_backend.hpp"
 
-#include <memory>
+#include "iresearch/formats/ivf/build_backend_cpu.hpp"
 
-#include "iresearch/formats/ivf/device.hpp"
+#ifdef SDB_IVF_BUILD_CUDA
+#include "iresearch/formats/ivf/build_backend_cuda.hpp"
+#endif
 
 namespace irs {
 
-class CudaIvfDevice final : public IvfDevice {
- public:
-  explicit CudaIvfDevice(uint32_t d);
-  ~CudaIvfDevice() final;
-
-  static bool Available();
-
-  std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d,
-                                 size_t k, const KMeansParams& params) final;
-
-  void AssignNearest(VectorMetric metric, std::span<const float> centroids,
-                     size_t d, std::span<const float> rows,
-                     std::vector<uint32_t>& out) final;
-
-  void Encode(QuantizerWriter& qw, duckdb::WriteStream& out, const float* rows,
-              size_t n) final;
-
- private:
-  class Search;
-  class Rotation;
-
-  Search& GetSearch();
-
-  uint32_t _d;
-  std::unique_ptr<Search> _search;
-  std::unique_ptr<Rotation> _rotation;
-};
+std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(
+  [[maybe_unused]] const AnnInfo& info, [[maybe_unused]] uint32_t d) {
+#ifdef SDB_IVF_BUILD_CUDA
+  if (info.metric == VectorMetric::InnerProduct &&
+      info.quant.kind == VectorQuantization::None &&
+      CudaIvfBuildBackend::Available()) {
+    return std::make_unique<CudaIvfBuildBackend>(d);
+  }
+#endif
+  return std::make_unique<CpuIvfBuildBackend>();
+}
 
 }  // namespace irs

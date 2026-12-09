@@ -396,6 +396,8 @@ class LeafCursor {
   size_t _cached = SIZE_MAX;
   size_t _ready = 0;
   uint64_t _bitpos = 0;
+  std::vector<uint64_t> _mini_buf;
+  size_t _mini = SIZE_MAX;
   std::array<size_t, PagedBytes::kBatch> _slot_page{};
   std::array<size_t, PagedBytes::kBatch> _slot_ready{};
   std::vector<uint64_t> _slots;

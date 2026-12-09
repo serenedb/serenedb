@@ -28,6 +28,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
 
 #ifdef __BMI2__
@@ -54,6 +55,7 @@ constexpr unsigned kNarrowBits = 57;
 constexpr double kPatchHeadBits = 3 * 8 * 8;
 constexpr unsigned kLocalBits = 10;
 constexpr uint64_t kDenseMiniblock = 32;
+constexpr uint64_t kLaneBatch = 64;
 
 unsigned BitWidth(uint64_t v) noexcept {
   return static_cast<unsigned>(std::bit_width(v));
@@ -96,170 +98,95 @@ uint64_t ReadBits(const uint8_t* data, uint64_t bit, unsigned width) noexcept {
                               : ReadBits<true>(data, bit, width);
 }
 
-template<typename T>
-void StoreNarrow(T* dst, __m256i v) noexcept {
-  if constexpr (sizeof(T) == 4) {
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst), v);
+static_assert(kMiniblock == numeric::kBlockValues);
+
+uint64_t PackedSize(uint64_t n, unsigned width) noexcept {
+  if (width == 0) {
+    return 0;
+  }
+  return width <= 32 ? numeric::PackedBytes<uint32_t>(width, n)
+                     : numeric::PackedBytes<uint64_t>(width, n);
+}
+
+template<typename U>
+void PackLanes(const uint64_t* values, size_t n, unsigned width,
+               std::string& out) {
+  alignas(64) std::array<U, kMiniblock> in;
+  for (size_t j = 0; j < n; ++j) {
+    in[j] = static_cast<U>(values[j]);
+  }
+  std::fill(in.begin() + static_cast<ptrdiff_t>(n), in.end(), U{0});
+  alignas(64) std::array<numeric::LaneWord<U>, kMiniblock> words;
+  numeric::Pack<U>(width, in.data(), words.data(), U{0});
+  out.append(reinterpret_cast<const char*>(words.data()),
+             numeric::PackedBytes<U>(width, n));
+}
+
+void PackMini(const uint64_t* values, size_t n, unsigned width,
+              std::string& out) {
+  if (width == 0) {
+    return;
+  }
+  if (width <= 32) {
+    PackLanes<uint32_t>(values, n, width, out);
   } else {
-    const auto pick = _mm256_setr_epi8(0, 1, 4, 5, 8, 9, 12, 13, -1, -1, -1, -1,
-                                       -1, -1, -1, -1, 0, 1, 4, 5, 8, 9, 12, 13,
-                                       -1, -1, -1, -1, -1, -1, -1, -1);
-    const auto packed =
-      _mm256_permute4x64_epi64(_mm256_shuffle_epi8(v, pick), 0b1000);
-    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst),
-                     _mm256_castsi256_si128(packed));
+    PackLanes<uint64_t>(values, n, width, out);
+  }
+}
+
+template<typename U>
+void UnpackLanes(const uint8_t* src, unsigned width, U* out) {
+  using Word = numeric::LaneWord<U>;
+  alignas(64) std::array<Word, kMiniblock> copy;
+  const auto* words = reinterpret_cast<const Word*>(src);
+  if (reinterpret_cast<uintptr_t>(src) % alignof(Word) != 0) {
+    std::memcpy(copy.data(), src, numeric::PackedBytes(width));
+    words = copy.data();
+  }
+  numeric::Unpack<U>(width, words, out, U{0});
+}
+
+uint64_t LaneValue(const uint8_t* mini, unsigned width,
+                   uint64_t index) noexcept {
+  const auto at = static_cast<uint32_t>(index);
+  return width <= 32 ? numeric::UnpackValue<uint32_t>(mini, width, at, 0)
+                     : numeric::UnpackValue<uint64_t>(mini, width, at, 0);
+}
+
+template<typename T, typename U>
+void Widen(const U* x, size_t n, uint64_t base, uint64_t scale, T* dst) {
+  if (scale == 1) {
+    for (size_t j = 0; j < n; ++j) {
+      dst[j] = static_cast<T>(base + x[j]);
+    }
+    return;
+  }
+  for (size_t j = 0; j < n; ++j) {
+    dst[j] = static_cast<T>(base + static_cast<uint64_t>(x[j]) * scale);
   }
 }
 
 template<typename T>
-void UnpackAdd(const uint8_t* src, const uint8_t* end, T* dst, size_t n,
-               unsigned width, uint64_t base, uint64_t scale = 1) noexcept {
-  size_t j = 0;
+void DecodeMini(const uint8_t* src, size_t n, unsigned width, uint64_t base,
+                uint64_t scale, T* dst) {
   if (width == 0) {
     std::fill_n(dst, n, static_cast<T>(base));
     return;
   }
-  if (width <= 25 && (sizeof(T) < 8 || scale <= UINT32_MAX)) {
-    alignas(32) std::array<uint8_t, 32> shuffle;
-    alignas(32) std::array<uint32_t, 8> shifts;
-    const unsigned upper = (4 * width) >> 3;
-    for (unsigned i = 0; i < 8; ++i) {
-      const unsigned bit = i * width;
-      const unsigned at = (bit >> 3) - (i < 4 ? 0 : upper);
-      for (unsigned b = 0; b < 4; ++b) {
-        shuffle[i * 4 + b] = static_cast<uint8_t>(at + b);
-      }
-      shifts[i] = bit & 7;
-    }
-    const auto order =
-      _mm256_load_si256(reinterpret_cast<const __m256i*>(shuffle.data()));
-    const auto shift =
-      _mm256_load_si256(reinterpret_cast<const __m256i*>(shifts.data()));
-    const auto mask = _mm256_set1_epi32(static_cast<int>((1U << width) - 1));
-    const auto add = _mm256_set1_epi64x(static_cast<long long>(base));
-    const auto add32 = _mm256_set1_epi32(static_cast<int>(base));
-    const auto mul = _mm256_cvtepu32_epi64(
-      _mm_set1_epi32(static_cast<int>(static_cast<uint32_t>(scale))));
-    const auto mul32 = _mm256_set1_epi32(static_cast<int>(scale));
-    size_t groups = 0;
-    if (n >= 8 && src + upper + 16 <= end) {
-      groups = std::min<size_t>(
-        n / 8, static_cast<size_t>(end - src - upper - 16) / width + 1);
-    }
-    const auto run = [&]<bool kScaled>() {
-      const auto group = [&](size_t k) {
-        const auto* g = src + k * width;
-        const auto lo = _mm_loadu_si128(reinterpret_cast<const __m128i*>(g));
-        const auto hi =
-          _mm_loadu_si128(reinterpret_cast<const __m128i*>(g + upper));
-        auto v = _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1);
-        v = _mm256_and_si256(
-          _mm256_srlv_epi32(_mm256_shuffle_epi8(v, order), shift), mask);
-        if constexpr (sizeof(T) == 8) {
-          auto a = _mm256_cvtepu32_epi64(_mm256_castsi256_si128(v));
-          auto b = _mm256_cvtepu32_epi64(_mm256_extracti128_si256(v, 1));
-          if constexpr (kScaled) {
-            a = _mm256_mul_epu32(a, mul);
-            b = _mm256_mul_epu32(b, mul);
-          }
-          _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + k * 8),
-                              _mm256_add_epi64(a, add));
-          _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + k * 8 + 4),
-                              _mm256_add_epi64(b, add));
-        } else {
-          if constexpr (kScaled) {
-            v = _mm256_mullo_epi32(v, mul32);
-          }
-          StoreNarrow(dst + k * 8, _mm256_add_epi32(v, add32));
-        }
-      };
-      size_t k = 0;
-      for (; k + 2 <= groups; k += 2) {
-        group(k);
-        group(k + 1);
-      }
-      for (; k < groups; ++k) {
-        group(k);
-      }
-    };
-    if (scale == 1) {
-      run.template operator()<false>();
+  if (n == kMiniblock) {
+    if (width <= 32) {
+      alignas(64) std::array<uint32_t, kMiniblock> x;
+      UnpackLanes<uint32_t>(src, width, x.data());
+      Widen(x.data(), n, base, scale, dst);
     } else {
-      run.template operator()<true>();
+      alignas(64) std::array<uint64_t, kMiniblock> x;
+      UnpackLanes<uint64_t>(src, width, x.data());
+      Widen(x.data(), n, base, scale, dst);
     }
-    j = groups * 8;
-  } else if constexpr (sizeof(T) < 8) {
-    constexpr size_t kChunk = 256;
-    std::array<uint64_t, kChunk> wide;
-    for (; j < n; j += kChunk) {
-      const auto take = std::min(kChunk, n - j);
-      UnpackAdd(src + (j / 8) * width, end, wide.data(), take, width, base,
-                scale);
-      for (size_t t = 0; t < take; ++t) {
-        dst[j + t] = static_cast<T>(wide[t]);
-      }
-    }
-  } else if (width == 64) {
-    if (scale == 1) {
-      for (; j < n; ++j) {
-        uint64_t v;
-        std::memcpy(&v, src + j * 8, sizeof(v));
-        dst[j] = static_cast<T>(base + v);
-      }
-    } else {
-      for (; j < n; ++j) {
-        uint64_t v;
-        std::memcpy(&v, src + j * 8, sizeof(v));
-        dst[j] = static_cast<T>(base + v * scale);
-      }
-    }
-  } else if (width <= kNarrowBits && scale == 1) {
-    alignas(32) std::array<uint8_t, 64> shuffle;
-    alignas(32) std::array<uint64_t, 8> shifts;
-    std::array<unsigned, 4> loads;
-    for (unsigned pair = 0; pair < 4; ++pair) {
-      loads[pair] = (2 * pair * width) >> 3;
-    }
-    for (unsigned i = 0; i < 8; ++i) {
-      const unsigned bit = i * width;
-      const unsigned at = (bit >> 3) - loads[i / 2];
-      for (unsigned b = 0; b < 8; ++b) {
-        shuffle[i * 8 + b] = static_cast<uint8_t>(at + b);
-      }
-      shifts[i] = bit & 7;
-    }
-    const auto order_a =
-      _mm256_load_si256(reinterpret_cast<const __m256i*>(shuffle.data()));
-    const auto order_b =
-      _mm256_load_si256(reinterpret_cast<const __m256i*>(shuffle.data() + 32));
-    const auto shift_a =
-      _mm256_load_si256(reinterpret_cast<const __m256i*>(shifts.data()));
-    const auto shift_b =
-      _mm256_load_si256(reinterpret_cast<const __m256i*>(shifts.data() + 4));
-    const auto mask =
-      _mm256_set1_epi64x(static_cast<long long>((uint64_t{1} << width) - 1));
-    const auto add = _mm256_set1_epi64x(static_cast<long long>(base));
-    for (; j + 8 <= n && src + (j / 8) * width + loads[3] + 16 <= end; j += 8) {
-      const auto* g = src + (j / 8) * width;
-      const auto load = [&](unsigned k) {
-        return _mm_loadu_si128(reinterpret_cast<const __m128i*>(g + loads[k]));
-      };
-      auto a =
-        _mm256_inserti128_si256(_mm256_castsi128_si256(load(0)), load(1), 1);
-      auto b =
-        _mm256_inserti128_si256(_mm256_castsi128_si256(load(2)), load(3), 1);
-      a = _mm256_and_si256(
-        _mm256_srlv_epi64(_mm256_shuffle_epi8(a, order_a), shift_a), mask);
-      b = _mm256_and_si256(
-        _mm256_srlv_epi64(_mm256_shuffle_epi8(b, order_b), shift_b), mask);
-      _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + j),
-                          _mm256_add_epi64(a, add));
-      _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + j + 4),
-                          _mm256_add_epi64(b, add));
-    }
+    return;
   }
-  for (; j < n; ++j) {
-    dst[j] = static_cast<T>(base + ReadBits(src, j * width, width) * scale);
+  for (size_t j = 0; j < n; ++j) {
+    dst[j] = static_cast<T>(base + LaneValue(src, width, j) * scale);
   }
 }
 
@@ -317,12 +244,7 @@ void EncodeBitpackOf(size_t count, Get get, Visit visit, std::string& out) {
     lows[m] = lo;
     widths[m] = static_cast<uint8_t>(PackedWidth(hi - lo));
     min = std::min(min, lo);
-    const auto at = packed.size();
-    packed.resize(at +
-                  duckdb::BitpackingPrimitives::GetRequiredSize(n, widths[m]));
-    duckdb::BitpackingPrimitives::PackBuffer<uint64_t, false>(
-      reinterpret_cast<duckdb::data_ptr_t>(packed.data() + at), buf.data(), n,
-      widths[m]);
+    PackMini(buf.data(), n, widths[m], packed);
   }
   PutVarint(out, min);
   uint64_t top = 0;
@@ -365,15 +287,9 @@ size_t DecodeBitpack(const uint8_t* in, std::span<T> latents, uint64_t offset,
     const auto begin = m * kMiniblock;
     const auto n = std::min<uint64_t>(kMiniblock, count - begin);
     const auto base = offset + minis.Base(m) * scale;
-    const auto width = minis.widths[m];
-    if (width == 0) {
-      std::fill_n(latents.data() + begin, n, static_cast<T>(base));
-      continue;
-    }
-    const auto size = duckdb::BitpackingPrimitives::GetRequiredSize(n, width);
-    UnpackAdd(p, p + size + kPadding, latents.data() + begin, n, width, base,
-              scale);
-    p += size;
+    const unsigned width = minis.widths[m];
+    DecodeMini(p, n, width, base, scale, latents.data() + begin);
+    p += PackedSize(n, width);
   }
   return static_cast<size_t>(p + kPadding - in);
 }
@@ -583,9 +499,8 @@ uint64_t GetBitpack(const uint8_t* in, uint64_t index) {
   for (uint64_t j = 0; j < m; ++j) {
     units += minis.widths[j];
   }
-  return minis.Base(m) + duckdb::BitpackingPrimitives::UnPackValue<uint64_t>(
-                           minis.data + units * (kMiniblock / 8),
-                           index % kMiniblock, minis.widths[m]);
+  return minis.Base(m) + LaneValue(minis.data + units * (kMiniblock / 8),
+                                   minis.widths[m], index % kMiniblock);
 }
 
 struct Bin {
@@ -1983,9 +1898,10 @@ const uint8_t* LeafCursor::Open(const uint8_t* in, uint64_t page) {
     for (uint64_t m = 0; m < n; ++m) {
       _offsets[m + 1] =
         _offsets[m] +
-        duckdb::BitpackingPrimitives::GetRequiredSize(
-          std::min<uint64_t>(kMiniblock, _count - m * kMiniblock), _widths[m]);
+        PackedSize(std::min<uint64_t>(kMiniblock, _count - m * kMiniblock),
+                   _widths[m]);
     }
+    _mini = SIZE_MAX;
     p = _data + _offsets[n] + kPadding;
     _patch_starts.clear();
     _patch_bits = nullptr;
@@ -2134,21 +2050,26 @@ void LeafCursor::Unpack(uint64_t begin, std::span<uint64_t> out) {
   const auto end = begin + out.size();
   for (auto pos = begin; pos < end;) {
     const auto m = pos / kMiniblock;
-    const auto take = std::min({end, (m + 1) * kMiniblock, _count}) - pos;
-    const auto width = _widths[m];
+    const auto first = m * kMiniblock;
+    const auto n = std::min<uint64_t>(kMiniblock, _count - first);
+    const auto take = std::min(end, first + n) - pos;
+    const unsigned width = _widths[m];
     const auto base = Base(m);
+    const auto* src = _data + _offsets[m];
     if (width == 0) {
       std::fill_n(dst, take, base);
+    } else if (pos == first && take == n) {
+      DecodeMini(src, n, width, base, 1, dst);
+    } else if (_mini == m || take >= kLaneBatch) {
+      if (_mini != m) {
+        _mini_buf.resize(kMiniblock);
+        DecodeMini(src, n, width, base, 1, _mini_buf.data());
+        _mini = m;
+      }
+      std::copy_n(_mini_buf.data() + (pos - first), take, dst);
     } else {
-      const auto bit = (pos % kMiniblock) * width;
-      const auto* src = _data + _offsets[m] + bit / 8;
-      if (bit % 8 == 0) {
-        UnpackAdd(src, _data + _offsets[m + 1] + kPadding, dst, take, width,
-                  base);
-      } else {
-        for (size_t j = 0; j < take; ++j) {
-          dst[j] = base + ReadBits(_data + _offsets[m], bit + j * width, width);
-        }
+      for (size_t j = 0; j < take; ++j) {
+        dst[j] = base + LaneValue(src, width, pos - first + j);
       }
     }
     dst += take;
@@ -2275,7 +2196,7 @@ void LeafCursor::GatherSorted(std::span<const uint32_t> rows,
     const auto end = _patch_bits != nullptr ? _patch_starts[m + 1] : 0;
     for (; j < last; ++j) {
       const auto local = rows[j] - begin;
-      auto v = base + ReadBits(data, local * width, width);
+      auto v = base + LaneValue(data, width, local);
       uint64_t at = 0;
       while (k < end &&
              (at = ReadBits(_patch_bits, _patch_locals + k * kLocalBits,
@@ -2326,9 +2247,8 @@ uint64_t LeafCursor::PatchAt(uint64_t i) const noexcept {
 uint64_t LeafCursor::At(uint64_t i) {
   if (Packed()) {
     const auto m = i / kMiniblock;
-    const unsigned width = _widths[m];
     auto v =
-      Base(m) + ReadBits(_data + _offsets[m], (i % kMiniblock) * width, width);
+      Base(m) + LaneValue(_data + _offsets[m], _widths[m], i % kMiniblock);
     if (_patch_bits != nullptr) {
       v += PatchAt(i);
     }
@@ -2346,9 +2266,8 @@ std::pair<uint64_t, uint64_t> LeafCursor::Pair(uint64_t i) {
   const unsigned width = _widths[m];
   const auto base = Base(m);
   const auto* data = _data + _offsets[m];
-  const auto bit = (i % kMiniblock) * width;
-  auto a = base + ReadBits(data, bit, width);
-  auto b = base + ReadBits(data, bit + width, width);
+  auto a = base + LaneValue(data, width, i % kMiniblock);
+  auto b = base + LaneValue(data, width, i % kMiniblock + 1);
   if (_patch_bits != nullptr) {
     const auto local = i % kMiniblock;
     const auto hi = _patch_starts[m + 1];
@@ -2396,8 +2315,7 @@ void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
 }
 
 void BitpackSizer::Close() noexcept {
-  _packed += duckdb::BitpackingPrimitives::GetRequiredSize(
-    _fill, PackedWidth(_hi - _lo));
+  _packed += PackedSize(_fill, PackedWidth(_hi - _lo));
   _min = std::min(_min, _lo);
   _top = std::max(_top, _lo);
   _count += _fill;
@@ -2463,14 +2381,13 @@ const uint8_t* GatherLeaf(const uint8_t* in, std::span<const uint32_t> rows,
       units += minis.widths[at];
     }
     out[i] = base + minis.Base(m) +
-             duckdb::BitpackingPrimitives::UnPackValue<uint64_t>(
-               minis.data + units * (kMiniblock / 8), rows[i] % kMiniblock,
-               minis.widths[m]);
+             LaneValue(minis.data + units * (kMiniblock / 8), minis.widths[m],
+                       rows[i] % kMiniblock);
   }
   const auto* end = minis.data;
   for (uint64_t m = 0; m < minis.Size(); ++m) {
-    end += duckdb::BitpackingPrimitives::GetRequiredSize(
-      std::min<uint64_t>(kMiniblock, count - m * kMiniblock), minis.widths[m]);
+    end += PackedSize(std::min<uint64_t>(kMiniblock, count - m * kMiniblock),
+                      minis.widths[m]);
   }
   return end + kPadding;
 }
@@ -2486,9 +2403,7 @@ uint64_t BitpackSize(std::span<const uint64_t> lows,
   for (size_t m = 0; m < lows.size(); ++m) {
     top = std::max(top, lows[m] - min);
     const auto n = std::min<uint64_t>(kMiniblock, count - m * kMiniblock);
-    data += duckdb::BitpackingPrimitives::GetRequiredSize(
-      n,
-      static_cast<duckdb::bitpacking_width_t>(PackedWidth(highs[m] - lows[m])));
+    data += PackedSize(n, PackedWidth(highs[m] - lows[m]));
   }
   const auto base_width = BitWidth(top);
   return 1 + VarintSize(count) + VarintSize(min) + lows.size() + 1 +

@@ -44,11 +44,19 @@ class ReadContext;
 struct IvfMeta {
   uint64_t offset = 0;
   uint64_t size = 0;
-  uint64_t stats = 0;
-  uint32_t d = 0;
-  VectorMetric metric = VectorMetric::L2Sqr;
-  uint32_t level = 0;
 };
+
+struct IvfHeader {
+  VectorMetric metric = VectorMetric::L2Sqr;
+  uint32_t d = 0;
+  uint32_t level = 0;
+  uint64_t stats = 0;
+};
+
+inline constexpr uint64_t kIvfHeaderBytes =
+  sizeof(uint8_t) + 2 * sizeof(uint32_t) + sizeof(uint64_t);
+
+void WriteIvfHeader(duckdb::WriteStream& out, const IvfHeader& header);
 
 struct CentroidsNodeView {
   std::span<const float> centroids;
@@ -147,28 +155,36 @@ class CentroidsBuilder;
 class CentroidsTree {
  public:
   CentroidsTree(const IvfMeta& meta, field_id field,
-                const duckdb::InputFile& file);
+                const duckdb::InputFile& file) noexcept
+    : _meta{meta}, _field{field}, _file{file} {}
 
   CentroidsTree(const CentroidsTree&) = delete;
   CentroidsTree& operator=(const CentroidsTree&) = delete;
 
-  const CentroidsNode& Root() const;
+  const CentroidsNode& Root() const { return Load().root; }
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,
               std::vector<float>* out_centroids, uint32_t beam = 0) const;
 
   const duckdb::InputFile& File() const noexcept { return _file; }
-  size_t Dim() const noexcept { return _meta.d; }
-  bool Empty() const noexcept { return _meta.d == 0; }
-  size_t Levels() const noexcept { return size_t{_meta.level} + 1; }
-  uint64_t QuantStatsOffset() const noexcept { return _meta.stats; }
+  size_t Dim() const { return Load().header.d; }
+  bool Empty() const { return Dim() == 0; }
+  size_t Levels() const { return size_t{Load().header.level} + 1; }
+  uint64_t QuantStatsOffset() const { return Load().header.stats; }
 
  private:
+  struct Loaded {
+    IvfHeader header;
+    CentroidsNode root;
+  };
+
+  const Loaded& Load() const;
+
   IvfMeta _meta;
   field_id _field;
   const duckdb::InputFile& _file;
-  Lazy<CentroidsNode> _root;
+  Lazy<Loaded> _loaded;
 };
 
 struct AssignedCentroids {

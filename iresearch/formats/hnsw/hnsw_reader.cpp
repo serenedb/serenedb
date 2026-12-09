@@ -70,6 +70,8 @@ HnswData HnswIndex::Decode(duckdb::InputFileReader& in,
     }
   };
   HnswData data;
+  data.header = ReadHnswHeader(in, _field);
+  const auto& header = data.header;
   data.graph =
     _meta.graph_compression.Packed()
       ? HnswGraph::DeserializePacked(in, _meta.graph_compression, parallel)
@@ -83,34 +85,32 @@ HnswData HnswIndex::Decode(duckdb::InputFileReader& in,
   };
   const auto read_rotation = [&] {
     std::vector<float> rotation;
-    read_floats(rotation, size_t{_meta.header.d} * _meta.header.d);
+    read_floats(rotation, size_t{header.d} * header.d);
     data.rotation = _bases.Share(_field, std::move(rotation));
   };
-  if (_meta.header.quant == VectorQuantization::None) {
-    read_floats(data.vectors,
-                static_cast<size_t>(_meta.header.rows) * _meta.header.d);
-    if (_meta.header.rotated) {
+  if (header.quant == VectorQuantization::None) {
+    read_floats(data.vectors, static_cast<size_t>(_meta.rows) * header.d);
+    if (header.rotated) {
       read_rotation();
-      read_floats(data.norms, static_cast<size_t>(_meta.header.rows));
+      read_floats(data.norms, static_cast<size_t>(_meta.rows));
     }
   } else {
-    data.stats = ReadQuantizerStats(in, _meta.header.quant, _meta.header.d,
-                                    EffectiveQuantMetric(_meta.header.metric),
+    data.stats = ReadQuantizerStats(in, header.quant, header.d,
+                                    EffectiveQuantMetric(_meta.metric),
                                     /*row_major=*/true);
     SDB_ASSERT(data.stats);
-    if (QuantizerNeedsCentroid(_meta.header.quant)) {
-      read_floats(data.centroid, _meta.header.d);
+    if (QuantizerNeedsCentroid(header.quant)) {
+      read_floats(data.centroid, header.d);
     }
-    data.codes.resize(static_cast<size_t>(_meta.header.rows) *
-                      _meta.header.record_size);
+    data.codes.resize(static_cast<size_t>(_meta.rows) * header.record_size);
     if (!data.codes.empty()) {
       in.ReadOnce(data.codes.data(), data.codes.size());
     }
-    if (_meta.header.rotated) {
+    if (header.rotated) {
       read_rotation();
       data.byte_rotation = _bases.Bytes(data.rotation);
-      read_floats(data.tails, static_cast<size_t>(_meta.header.rows) *
-                                HnswCodeTails(_meta.header.d));
+      read_floats(data.tails,
+                  static_cast<size_t>(_meta.rows) * HnswCodeTails(header.d));
     }
   }
   check_end();
@@ -135,7 +135,7 @@ QueryBuilder::ptr HnswIndex::PrepareRange(const SegmentView& segment,
                                           AnnQueryCache* cache) const {
   return PrepareSearch(segment, ctx, opts,
                        {.threshold = RadiusThreshold(opts.metric, radius),
-                        .max_results = static_cast<size_t>(_meta.header.rows),
+                        .max_results = static_cast<size_t>(_meta.rows),
                         .inclusive = inclusive},
                        cache);
 }
@@ -145,11 +145,11 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
                                            const VectorFilterOptions& opts,
                                            HnswSearchLimits limits,
                                            AnnQueryCache* cache) const {
-  SDB_ASSERT(opts.query.size() == _meta.header.d);
-  if (_meta.header.rows == 0) {
+  if (_meta.rows == 0) {
     return QueryBuilder::Empty();
   }
   const auto& data = Load(ctx.parallel);
+  SDB_ASSERT(opts.query.size() == data.header.d);
   if (data.graph.Empty()) {
     return QueryBuilder::Empty();
   }
@@ -165,8 +165,8 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
     SDB_ASSERT(prepared);
   }
   auto built = memory::make_tracked<HnswQuery>(
-    ctx.memory, segment, data, opts, _meta.header.record_size, limits,
-    ctx.boost, std::move(inner), std::move(index_part), cache);
+    ctx.memory, segment, data, opts, data.header.record_size, limits, ctx.boost,
+    std::move(inner), std::move(index_part), cache);
   built->SetStats(ctx.Record());
   return built;
 }
@@ -174,16 +174,15 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
 AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
                                       std::span<const float> query,
                                       VectorMetric metric) const {
-  if (_meta.header.rows == 0 || query.size() != _meta.header.d ||
-      (metric == VectorMetric::Cosine) !=
-        (_meta.header.metric == VectorMetric::Cosine)) {
+  if (_meta.rows == 0 || (metric == VectorMetric::Cosine) !=
+                           (_meta.metric == VectorMetric::Cosine)) {
     return {};
   }
   const auto& data = Load(ctx.parallel);
-  if (!data.stats || data.codes.empty()) {
+  if (query.size() != data.header.d || !data.stats || data.codes.empty()) {
     return {};
   }
-  const auto normalized = NormalizedQuery(query, metric, _meta.header.d);
+  const auto normalized = NormalizedQuery(query, metric, data.header.d);
   const auto panorama =
     data.rotation
       ? RotateQuery(nullptr, data.rotation, data.byte_rotation, normalized)
@@ -196,7 +195,7 @@ AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
   AnnExactCodes codes{.bound = std::move(bound),
                       .codes = data.codes.data(),
                       .levels = data.graph.Levels(),
-                      .record_size = _meta.header.record_size};
+                      .record_size = data.header.record_size};
   return codes;
 }
 

@@ -27,7 +27,6 @@
 
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
@@ -43,21 +42,13 @@ constexpr size_t kChecksumBytes = sizeof(uint32_t);
 constexpr duckdb::field_id_t kHnswId = 0;
 constexpr duckdb::field_id_t kHnswOffset = 1;
 constexpr duckdb::field_id_t kHnswSize = 2;
-constexpr duckdb::field_id_t kHnswD = 3;
-constexpr duckdb::field_id_t kHnswMetric = 4;
-constexpr duckdb::field_id_t kHnswQuant = 5;
-constexpr duckdb::field_id_t kHnswRecordSize = 6;
-constexpr duckdb::field_id_t kHnswRows = 7;
-constexpr duckdb::field_id_t kHnswRotated = 8;
-constexpr duckdb::field_id_t kHnswGraph = 9;
+constexpr duckdb::field_id_t kHnswMetric = 3;
+constexpr duckdb::field_id_t kHnswRows = 4;
+constexpr duckdb::field_id_t kHnswGraph = 5;
 
 constexpr duckdb::field_id_t kIvfId = 0;
 constexpr duckdb::field_id_t kIvfOffset = 1;
 constexpr duckdb::field_id_t kIvfSize = 2;
-constexpr duckdb::field_id_t kIvfStats = 3;
-constexpr duckdb::field_id_t kIvfD = 4;
-constexpr duckdb::field_id_t kIvfMetric = 5;
-constexpr duckdb::field_id_t kIvfLevel = 6;
 
 std::string SegFileName(const SegmentFiles& files) {
   return FileName(FileName(files.Id(kSegFile)), kSegExt);
@@ -180,20 +171,6 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
   }
 }
 
-template<typename Enum>
-Enum ReadKnown(duckdb::BinaryDeserializer& obj, duckdb::field_id_t property,
-               const char* tag, std::string_view index, field_id id) {
-  const auto value = obj.ReadProperty<uint8_t>(property, tag);
-  if (!magic_enum::enum_contains<Enum>(value)) [[unlikely]] {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(index, " of field ", id, " has ", tag, " ", uint32_t{value},
-              ", which this release of SereneDB does not have; it was written "
-              "by a newer release"));
-  }
-  return static_cast<Enum>(value);
-}
-
 HnswEntry ReadHnsw(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
   const auto id = obj.ReadProperty<uint64_t>(kHnswId, "id");
   HnswEntry entry{
@@ -202,18 +179,9 @@ HnswEntry ReadHnsw(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
       {
         .offset = obj.ReadProperty<uint64_t>(kHnswOffset, "offset"),
         .size = obj.ReadProperty<uint64_t>(kHnswSize, "size"),
-        .header =
-          {
-            .d = obj.ReadProperty<uint32_t>(kHnswD, "d"),
-            .metric = ReadKnown<VectorMetric>(obj, kHnswMetric, "metric",
-                                              "HNSW index", id),
-            .quant = ReadKnown<VectorQuantization>(obj, kHnswQuant, "quant",
-                                                   "HNSW index", id),
-            .record_size =
-              obj.ReadProperty<uint32_t>(kHnswRecordSize, "record_size"),
-            .rows = obj.ReadProperty<uint64_t>(kHnswRows, "rows"),
-            .rotated = obj.ReadProperty<bool>(kHnswRotated, "rotated"),
-          },
+        .metric = KnownMetric(obj.ReadProperty<uint8_t>(kHnswMetric, "metric"),
+                              "HNSW index", id),
+        .rows = obj.ReadProperty<uint64_t>(kHnswRows, "rows"),
       },
   };
   obj.ReadOptionalObject(kHnswGraph, "graph",
@@ -233,16 +201,10 @@ IvfEntry ReadIvf(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
       {
         .offset = obj.ReadProperty<uint64_t>(kIvfOffset, "offset"),
         .size = obj.ReadProperty<uint64_t>(kIvfSize, "size"),
-        .stats = obj.ReadProperty<uint64_t>(kIvfStats, "stats"),
-        .d = obj.ReadProperty<uint32_t>(kIvfD, "d"),
-        .metric =
-          ReadKnown<VectorMetric>(obj, kIvfMetric, "metric", "IVF index", id),
-        .level = obj.ReadProperty<uint32_t>(kIvfLevel, "level"),
       },
   };
   CheckIndexRange("IVF root", entry.id, entry.meta.offset, entry.meta.size,
                   idx_size);
-  CheckIndexRange("IVF statistics", entry.id, entry.meta.stats, 0, idx_size);
   return entry;
 }
 #endif
@@ -305,19 +267,12 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       const auto& e = meta.hnsw[i];
       list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        const auto& h = e.meta.header;
         obj.WriteProperty<uint64_t>(kHnswId, "id", e.id);
         obj.WriteProperty<uint64_t>(kHnswOffset, "offset", e.meta.offset);
         obj.WriteProperty<uint64_t>(kHnswSize, "size", e.meta.size);
-        obj.WriteProperty<uint32_t>(kHnswD, "d", h.d);
         obj.WriteProperty<uint8_t>(kHnswMetric, "metric",
-                                   static_cast<uint8_t>(h.metric));
-        obj.WriteProperty<uint8_t>(kHnswQuant, "quant",
-                                   static_cast<uint8_t>(h.quant));
-        obj.WriteProperty<uint32_t>(kHnswRecordSize, "record_size",
-                                    h.record_size);
-        obj.WriteProperty<uint64_t>(kHnswRows, "rows", h.rows);
-        obj.WriteProperty<bool>(kHnswRotated, "rotated", h.rotated);
+                                   static_cast<uint8_t>(e.meta.metric));
+        obj.WriteProperty<uint64_t>(kHnswRows, "rows", e.meta.rows);
         obj.WriteOptionalObject(
           kHnswGraph, "graph", e.meta.graph_compression.Packed(),
           [&](duckdb::BinarySerializer& graph) {
@@ -333,11 +288,6 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
         obj.WriteProperty<uint64_t>(kIvfId, "id", id);
         obj.WriteProperty<uint64_t>(kIvfOffset, "offset", ivf.offset);
         obj.WriteProperty<uint64_t>(kIvfSize, "size", ivf.size);
-        obj.WriteProperty<uint64_t>(kIvfStats, "stats", ivf.stats);
-        obj.WriteProperty<uint32_t>(kIvfD, "d", ivf.d);
-        obj.WriteProperty<uint8_t>(kIvfMetric, "metric",
-                                   static_cast<uint8_t>(ivf.metric));
-        obj.WriteProperty<uint32_t>(kIvfLevel, "level", ivf.level);
       });
     });
 #endif

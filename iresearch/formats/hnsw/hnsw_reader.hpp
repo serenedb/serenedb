@@ -37,6 +37,7 @@
 namespace irs {
 
 struct HnswData {
+  HnswHeader header;
   HnswGraph graph;
   HugePageVector<float> vectors;
   std::shared_ptr<const std::vector<float>> rotation;
@@ -78,7 +79,8 @@ class HnswIndex final {
 
   const HnswData& Load(Parallel parallel) const;
 
-  const HnswHeader& Header() const noexcept { return _meta.header; }
+  VectorMetric Metric() const noexcept { return _meta.metric; }
+  uint64_t Rows() const noexcept { return _meta.rows; }
 
  private:
   QueryBuilder::ptr PrepareSearch(const SegmentView& segment,

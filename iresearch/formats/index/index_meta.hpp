@@ -23,7 +23,9 @@
 #include <cstdint>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
+#include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <string_view>
 
 #include "iresearch/formats/ivf/centroids.hpp"
@@ -35,10 +37,8 @@ namespace irs {
 
 struct HnswHeader {
   uint32_t d = 0;
-  VectorMetric metric = VectorMetric::L2Sqr;
   VectorQuantization quant = VectorQuantization::None;
   uint32_t record_size = 0;
-  uint64_t rows = 0;
   bool rotated = false;
 };
 
@@ -53,9 +53,17 @@ struct HnswGraphFrames {
 struct HnswMeta {
   uint64_t offset = 0;
   uint64_t size = 0;
-  HnswHeader header;
+  VectorMetric metric = VectorMetric::L2Sqr;
+  uint64_t rows = 0;
   HnswGraphFrames graph_compression;
 };
+
+VectorMetric KnownMetric(uint8_t value, std::string_view index, field_id id);
+VectorQuantization KnownQuant(uint8_t value, std::string_view index,
+                              field_id id);
+
+void WriteHnswHeader(duckdb::WriteStream& out, const HnswHeader& header);
+HnswHeader ReadHnswHeader(duckdb::InputFileReader& in, field_id field);
 
 inline constexpr std::string_view kIdxFormatExt = "idx";
 

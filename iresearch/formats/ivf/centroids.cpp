@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <array>
@@ -38,6 +39,7 @@
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
@@ -422,37 +424,53 @@ void CentroidsNode::Serialize(duckdb::WriteStream& out) const {
   }
 }
 
-CentroidsTree::CentroidsTree(const IvfMeta& meta, field_id field,
-                             const duckdb::InputFile& file)
-  : _meta{meta}, _field{field}, _file{file} {
-  if (_meta.size == 0) {
-    _root.Get([&] {
-      CentroidsNode root{_meta.level, _meta.d};
-      root.size = 0;
-      return root;
-    });
-  }
+void WriteIvfHeader(duckdb::WriteStream& out, const IvfHeader& header) {
+  out.Write<uint8_t>(static_cast<uint8_t>(header.metric));
+  out.Write<uint32_t>(header.d);
+  out.Write<uint32_t>(header.level);
+  out.Write<uint64_t>(header.stats);
 }
 
-const CentroidsNode& CentroidsTree::Root() const {
-  return _root.Get([&] {
-    SDB_ASSERT(_meta.size != 0);
+const CentroidsTree::Loaded& CentroidsTree::Load() const {
+  return _loaded.Get([&] {
+    const auto corrupted = [&](std::string_view what) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                      ERR_MSG("IVF root of field ", _field, " at offset ",
+                              _meta.offset, " ", what));
+    };
+    if (_meta.size < kIvfHeaderBytes) {
+      corrupted(
+        absl::StrCat("has ", _meta.size, " bytes, fewer than its header"));
+    }
     return format_utils::ReadRange(
       _file, _meta.offset, _meta.size, [&](duckdb::InputFileReader& in) {
-        const auto layout = LayerLayout::Read(in, _meta.d);
-        const auto end =
-          _meta.level > 0 ? layout.FooterPos() : layout.OffsetsPos(0);
-        if (end != _meta.offset + _meta.size) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-            ERR_MSG("IVF root of field ", _field, " with ", layout.n_total,
-                    " centroids at offset ", _meta.offset,
-                    " does not fill its ", _meta.size, " bytes"));
+        IvfHeader header{
+          .metric = KnownMetric(in.Read<uint8_t>(), "IVF index", _field),
+        };
+        header.d = in.Read<uint32_t>();
+        header.level = in.Read<uint32_t>();
+        header.stats = in.Read<uint64_t>();
+        if (header.stats > _file.GetSize()) {
+          corrupted(absl::StrCat("places its statistics at offset ",
+                                 header.stats, ", past the end of its file"));
         }
-        in.Seek(_meta.offset);
-        auto nodes = CentroidsNode::Deserialize(in, _meta.level, _meta.d, {0},
+        if (_meta.size == kIvfHeaderBytes) {
+          CentroidsNode root{header.level, header.d};
+          root.size = 0;
+          return Loaded{.header = header, .root = std::move(root)};
+        }
+        const auto layout = LayerLayout::Read(in, header.d);
+        const auto end =
+          header.level > 0 ? layout.FooterPos() : layout.OffsetsPos(0);
+        if (end != _meta.offset + _meta.size) {
+          corrupted(absl::StrCat("with ", layout.n_total,
+                                 " centroids does not fill its ", _meta.size,
+                                 " bytes"));
+        }
+        in.Seek(_meta.offset + kIvfHeaderBytes);
+        auto nodes = CentroidsNode::Deserialize(in, header.level, header.d, {0},
                                                 {layout.n_total});
-        return std::move(nodes.front());
+        return Loaded{.header = header, .root = std::move(nodes.front())};
       });
   });
 }
@@ -463,7 +481,7 @@ void CentroidsTree::Search(std::span<const float> query,
                            std::vector<float>* out_centroids,
                            uint32_t beam) const {
   SDB_ASSERT(in.File().get() == &_file);
-  const auto& root = Root();
+  const auto& [header, root] = Load();
   if (root.size == 0) {
     out_ids.push_back(0);
     return;
@@ -479,7 +497,7 @@ void CentroidsTree::Search(std::span<const float> query,
     .size = root.size};
   std::vector<LayerBuffers> layers;
   std::vector<CentroidsNode::Candidate> leaves;
-  Resolve(_meta.metric, [&]<VectorMetric Metric>() {
+  Resolve(header.metric, [&]<VectorMetric Metric>() {
     CentroidsNode::Search<Metric>(query, in, width, root.level,
                                   std::span{&root_view, 1}, 0, root.size,
                                   layers, leaves);
@@ -493,7 +511,7 @@ void CentroidsTree::Search(std::span<const float> query,
     std::sort(leaves.begin(), mid, by_dist_desc);
     out_ids.reserve(out_ids.size() + k);
     if (out_centroids) {
-      out_centroids->reserve(out_centroids->size() + k * _meta.d);
+      out_centroids->reserve(out_centroids->size() + k * header.d);
     }
     for (auto it = leaves.begin(); it != mid; ++it) {
       out_ids.emplace_back(static_cast<uint32_t>(it->id));
@@ -571,9 +589,12 @@ CentroidsBuilder CentroidsBuilder::CreateFromSample(
 }
 
 IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
-  IvfMeta meta{.offset = out.Position(), .d = _d, .metric = _metric};
+  const uint64_t offset = out.Position();
+  IvfHeader header{.metric = _metric, .d = _d};
   if (_nodes.empty()) {
-    return meta;
+    header.stats = offset + kIvfHeaderBytes;
+    WriteIvfHeader(out, header);
+    return {.offset = offset, .size = kIvfHeaderBytes};
   }
 
   std::vector<size_t> depth(_nodes.size(), 0);
@@ -603,12 +624,23 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     layers.emplace_back(layer);
   }
 
-  meta.level = static_cast<uint32_t>(layers.size() - 1);
+  header.level = static_cast<uint32_t>(layers.size() - 1);
+  uint64_t end = offset + kIvfHeaderBytes;
+  uint64_t root_end = 0;
+  for (size_t p = 0; p < layers.size(); ++p) {
+    end = LayerLayout::BodyStart(end + sizeof(uint64_t)) +
+          uint64_t{layers[p].rows} * _d * sizeof(float);
+    if (p + 1 != layers.size()) {
+      end += (uint64_t{layers[p].rows} + 1) * sizeof(size_t);
+    }
+    if (p == 0) {
+      root_end = end;
+    }
+  }
+  header.stats = end;
+  WriteIvfHeader(out, header);
   std::vector<size_t> offsets;
   for (size_t p = 0; p < layers.size(); ++p) {
-    if (p == 1) {
-      meta.size = out.Position() - meta.offset;
-    }
     const auto& layer = layers[p];
     out.Write<uint64_t>(layer.rows);
     LayerLayout::PadBody(out);
@@ -635,10 +667,8 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     out.WriteData(reinterpret_cast<const byte_type*>(offsets.data()),
                   offsets.size() * sizeof(size_t));
   }
-  if (layers.size() == 1) {
-    meta.size = out.Position() - meta.offset;
-  }
-  return meta;
+  SDB_ASSERT(out.Position() == header.stats);
+  return {.offset = offset, .size = root_end - offset};
 }
 
 void CentroidsBuilder::AssignCentroidsImpl(

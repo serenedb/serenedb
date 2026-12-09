@@ -730,7 +730,7 @@ SinkCombineResultType PhysicalSpatialJoin::Combine(ExecutionContext &context, Op
 	auto &lstate = input.local_state.Cast<SpatialJoinLocalState>();
 
 	// Flush the append state
-	lstate.collection->FinalizePinState(lstate.append_state.pin_state);
+	lstate.collection->FinishAppend(lstate.append_state);
 
 	// Append the local collection to the global collection
 	lock_guard<mutex> lock(gstate.combine_lock);

@@ -100,12 +100,6 @@ public:
 		return End() - Start();
 	}
 
-	void DecrementMax() {
-		D_ASSERT(!Empty());
-		D_ASSERT(Size() > 1);
-		max_id--;
-	}
-
 private:
 	static constexpr uint32_t INVALID_INDEX = static_cast<uint32_t>(-1);
 	uint32_t min_id;
@@ -126,8 +120,6 @@ public:
 
 	//! Add a part to this chunk
 	TupleDataChunkPart &AddPart(TupleDataSegment &segment, unsafe_arena_ptr<TupleDataChunkPart> part_ptr);
-	//! Tries to merge the last chunk part into the second-to-last one
-	void MergeLastChunkPart(TupleDataSegment &segment);
 	//! Verify counts of the parts in this chunk
 	void Verify(const TupleDataSegment &segment) const;
 

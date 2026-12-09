@@ -541,10 +541,12 @@ Value Decode(sdb::pg::DeserializeContext& ctx, const LogicalType& type,
 
 TEST(PgSerializeRecordTest, RecordDecodersFollowTheRecordType) {
   std::mt19937_64 rng{11};
+  std::vector<LogicalType> live_types;
   sdb::pg::DeserializeContext shared{};
   for (int round = 0; round < 64; ++round) {
     for (const auto& make : {Texts, Numbers, Mixed}) {
       const auto type = round % 2 == 0 ? make() : LogicalType::LIST(make());
+      live_types.push_back(type);
       const auto value = Generate(type, rng, false);
       for (const auto format : {VarFormat::Text, VarFormat::Binary}) {
         const auto body = FieldOf(type, value, format);
@@ -560,11 +562,13 @@ TEST(PgSerializeRecordTest, RecordDecodersFollowTheRecordType) {
 TEST(PgSerializeRecordTest, RecordsDecodedIntoTheSameVectorKeepTheirOwnFields) {
   std::mt19937_64 rng{13};
   for (const auto format : {VarFormat::Text, VarFormat::Binary}) {
+    std::vector<LogicalType> live_types;
     sdb::pg::DeserializeContext shared{};
     std::optional<duckdb::Vector> slot;
     for (int round = 0; round < 16; ++round) {
       for (const auto& make : {Texts, Numbers, Mixed}) {
         const auto type = round % 2 == 0 ? make() : LogicalType::LIST(make());
+        live_types.push_back(type);
         const auto value = Generate(type, rng, false);
         slot.emplace(type, 1);
         sdb::pg::VectorSink sink{*slot, 0};

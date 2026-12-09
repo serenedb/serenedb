@@ -272,13 +272,10 @@ bool ReceivesText(const duckdb::LogicalType& type);
 // same type can need both a text and a binary decoder set. The deserialize twin
 // of serialize's TypesSerializationCache; children only ever decode into
 // vectors, so the value type is fixed to VectorSink.
-struct RecordFieldDecoders {
-  duckdb::LogicalType type;
-  std::vector<DeserializationFunction<VectorSink>> fields;
-};
-
 struct RecordDeserializers {
-  irs::containers::NodeHashMap<uintptr_t, RecordFieldDecoders> fields;
+  irs::containers::NodeHashMap<uintptr_t,
+                               std::vector<DeserializationFunction<VectorSink>>>
+    fields;
 };
 
 }  // namespace sdb::pg

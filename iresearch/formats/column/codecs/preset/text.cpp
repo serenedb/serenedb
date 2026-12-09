@@ -2033,7 +2033,7 @@ struct TextModel final : codecs::State {
   }
 };
 
-constexpr uint64_t kProbeBytes = 1 << 20;
+constexpr uint64_t kProbeBytes = 64 << 10;
 constexpr uint8_t kNarrowBits = 12;
 constexpr double kFsstSpeedSlack = 1.02;
 constexpr double kRlzGain = 0.85;

@@ -500,7 +500,7 @@ bool PgWireSession<Kind>::SetupConnection() {
   _conn->context->SetSchedulerAccount(this->_task->Account());
   _txn_state.emplace(_conn->context->transaction);
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
-  _connection_ctx->ProgressSource()->network = this->Network(_host.name);
+  _connection_ctx->ProgressSource()->network = std::move(_network);
   _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
   sdb::pg::CheckConnectionLimits(login, DatabaseName());
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
@@ -2862,6 +2862,7 @@ yaclib::Task<> PgWireSession<Kind>::Run() {
     // Bring-up (catalog snapshot, CreateConnection, GUC application) is heavy
     // and runs once on the duck worker, not here; hand the recv/send roles to
     // the duck-side half and degrade into a byte pump.
+    _network = this->Network(_host.name);
     auto cpu = SpawnSession();
     try {
       co_await PumpRecv();

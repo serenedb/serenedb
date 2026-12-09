@@ -44,74 +44,72 @@ constexpr size_t kLockedCopyMax = size_t{4} << 10;
 class WriteBytes {
  public:
   explicit WriteBytes(size_t pad, std::span<const std::string_view> parts)
-    : _pad{pad}, _parts{parts} {}
+    : _piece{kZeros, pad}, _rest{parts} {}
 
-  void ForEach(uint64_t from, uint64_t to, auto&& visit) const {
-    uint64_t at = 0;
-    const auto piece = [&](std::string_view bytes) {
-      const auto begin = std::max(from, at);
-      const auto end = std::min(to, at + bytes.size());
-      if (begin < end) {
-        visit(bytes.substr(begin - at, end - begin));
-      }
-      at += bytes.size();
-    };
-    piece({kZeros, _pad});
-    for (const auto part : _parts) {
-      if (at >= to) {
-        break;
-      }
-      piece(part);
-    }
+  std::string_view Peek() {
+    Settle();
+    return _piece;
   }
 
-  std::string_view Run(uint64_t from, uint64_t to) const {
-    std::string_view run;
-    ForEach(from, to, [&](std::string_view piece) {
-      if (run.empty()) {
-        run = piece;
-      }
+  void Skip(uint64_t n) { Consume(n, [](std::string_view) {}); }
+
+  void CopyTo(byte_type* to, uint64_t n) {
+    Consume(n, [&](std::string_view piece) {
+      std::memcpy(to, piece.data(), piece.size());
+      to += piece.size();
     });
-    return run;
   }
 
  private:
-  size_t _pad;
-  std::span<const std::string_view> _parts;
+  void Settle() {
+    while (_piece.empty()) {
+      SDB_ASSERT(!_rest.empty());
+      _piece = _rest.front();
+      _rest = _rest.subspan(1);
+    }
+  }
+
+  void Consume(uint64_t n, auto&& visit) {
+    while (n != 0) {
+      Settle();
+      const auto piece = _piece.substr(0, n);
+      visit(piece);
+      _piece.remove_prefix(piece.size());
+      n -= piece.size();
+    }
+  }
+
+  std::string_view _piece;
+  std::span<const std::string_view> _rest;
 };
 
-void CopyInto(std::span<byte_type* const> chunks, size_t at,
-              const WriteBytes& bytes, uint64_t from, uint64_t to) {
-  size_t chunk = 0;
-  bytes.ForEach(from, to, [&](std::string_view piece) {
-    while (!piece.empty()) {
-      const auto n = std::min(piece.size(), ColFileWriter::kChunkSize - at);
-      std::memcpy(chunks[chunk] + at, piece.data(), n);
-      piece.remove_prefix(n);
-      at += n;
-      if (at == ColFileWriter::kChunkSize) {
-        ++chunk;
-        at = 0;
-      }
-    }
-  });
+void CopyInto(std::span<byte_type* const> chunks, size_t at, WriteBytes& bytes,
+              uint64_t n) {
+  for (byte_type* const chunk : chunks) {
+    const auto size = std::min<uint64_t>(n, ColFileWriter::kChunkSize - at);
+    bytes.CopyTo(chunk + at, size);
+    n -= size;
+    at = 0;
+  }
+  SDB_ASSERT(n == 0);
 }
 
-void WriteChunks(duckdb::BufferedFileWriter& out, const WriteBytes& bytes,
-                 uint64_t from, uint64_t to, auto&& staging) {
+void WriteChunks(duckdb::BufferedFileWriter& out, WriteBytes& bytes, uint64_t n,
+                 auto&& staging) {
   constexpr auto kChunk = ColFileWriter::kChunkSize;
-  SDB_ASSERT((to - from) % kChunk == 0);
-  while (from != to) {
-    const auto run = bytes.Run(from, to);
+  SDB_ASSERT(n % kChunk == 0);
+  while (n != 0) {
+    const auto run = bytes.Peek().substr(0, n);
     if (const auto whole = run.size() / kChunk * kChunk) {
       out.WriteData(duckdb::const_data_ptr_cast(run.data()), whole);
-      from += whole;
+      bytes.Skip(whole);
+      n -= whole;
       continue;
     }
     byte_type* const chunk = staging();
-    CopyInto({&chunk, 1}, 0, bytes, from, from + kChunk);
+    bytes.CopyTo(chunk, kChunk);
     out.WriteData(chunk, kChunk);
-    from += kChunk;
+    n -= kChunk;
   }
 }
 
@@ -223,8 +221,8 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
         _chunks.emplace_back(_pool.emplace());
       }
       byte_type* const chunk = _chunks[from].data->bytes.data();
-      CopyInto({&chunk, 1}, start - _base - from * kChunkSize,
-               WriteBytes{offset - start, parts}, 0, end - start);
+      WriteBytes{offset - start, parts}.CopyTo(
+        chunk + (start - _base - from * kChunkSize), end - start);
       _end = end;
       _queued += end - start;
       if (!_writing) {
@@ -245,9 +243,9 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
       ++_copying;
     }
   }
-  const WriteBytes bytes{offset - start, parts};
+  WriteBytes bytes{offset - start, parts};
   if (!chunks.empty()) {
-    CopyInto(chunks, start - first, bytes, 0, end - start);
+    CopyInto(chunks, start - first, bytes, end - start);
     absl::MutexLock lock{&_mutex};
     const auto from = (first - _base) / kChunkSize;
     for (size_t i = 0; i != chunks.size(); ++i) {
@@ -262,11 +260,7 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
   const auto head_size = head ? base + kChunkSize - start : 0;
   if (direct) {
     if (head) {
-      byte_type* const chunk = head->bytes.data();
-      CopyInto({&chunk, 1}, start - base, bytes, 0, head_size);
-    }
-    if (tail) {
-      CopyInto({&tail, 1}, 0, bytes, aligned - start, end - start);
+      bytes.CopyTo(head->bytes.data() + (start - base), head_size);
     }
   } else if (batch.empty()) {
     return offset;
@@ -279,7 +273,7 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
       if (head) {
         _out->WriteData(head->bytes.data(), kChunkSize);
       }
-      WriteChunks(*_out, bytes, head_size, aligned - start, [&] {
+      WriteChunks(*_out, bytes, aligned - start - head_size, [&] {
         if (!head) {
           head = _pool.emplace();
         }
@@ -290,6 +284,9 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
       throw;
     }
     SDB_ASSERT(_out->Position() == aligned);
+    if (tail) {
+      bytes.CopyTo(tail, end - aligned);
+    }
     head.reset();
     absl::MutexLock lock{&_mutex};
     TakeReady(batch);

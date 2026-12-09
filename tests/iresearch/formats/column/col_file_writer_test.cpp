@@ -287,6 +287,25 @@ TEST_P(ColFileWriterTest, TheFooterChecksumCoversEveryAppend) {
   EXPECT_EQ(Crc(ReadData(dir(), footer_size)), ReadFooter(dir(), footer_size).data_expected_crc32c);
 }
 
+TEST_P(ColFileWriterTest, AnAppendOfManyUnevenPartsKeepsTheirBytesInOrder) {
+  constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
+  constexpr size_t kSizes[] = {
+    0, 1, kChunk + 7, 0, 4096, kChunk, 3, 2 * kChunk + 5, 0, 20000,
+  };
+  irs::ColFileWriter file{dir().Create(kFile)};
+  EXPECT_EQ(0U, file.Append("abc"));
+  std::vector<std::string> contents;
+  std::string expected = "abc";
+  expected.append(5, '\0');
+  for (const auto size : kSizes) {
+    expected += contents.emplace_back(Content(2, contents.size(), size));
+  }
+  const std::vector<std::string_view> parts{contents.begin(), contents.end()};
+  EXPECT_EQ(8U, file.AppendAligned(parts));
+  const auto footer_size = Close(file);
+  EXPECT_TRUE(ReadData(dir(), footer_size) == expected);
+}
+
 TEST_P(ColFileWriterTest, BytesWrittenBeforeTheBlocksKeepTheirPlace) {
   auto out = dir().Create(kFile);
   ASSERT_NE(out, nullptr);

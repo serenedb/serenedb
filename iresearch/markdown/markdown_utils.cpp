@@ -2079,7 +2079,7 @@ std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str_in) {
 		// start_line, the interrupting paragraph node's own line numbers come back
 		// as 0, and deriving the header line from the first body row is a
 		// heuristic with no answer for a header-only table. Pinned in
-		// test/sql/markdown_tables_edge_cases.test.
+		// tests/sqllogic/any/duck/markdown/markdown_tables_edge_cases.test.
 		table.line_number = static_cast<idx_t>(cmark_node_get_start_line(node)) + body.LineOffset();
 		tables.push_back(std::move(table));
 	}

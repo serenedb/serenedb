@@ -120,8 +120,7 @@ void MarkdownFunctions::RegisterConversionFunctions(ExtensionLoader &loader) {
 	// adaptive_filter), filter pushdown (pushdown_get/_projection/_outer_join)
 	// and dictionary-expression caching (execute_function.cpp). Declaring it
 	// makes the shipped planner strictly more conservative around these two
-	// functions -- safe in direction, but a real change, and measured rather
-	// than assumed (see test/sql/markdown_fallible_planner.test).
+	// functions -- safe in direction, but a real change.
 	md_to_html_fun.SetFallible();
 	md_to_text_fun.SetFallible();
 

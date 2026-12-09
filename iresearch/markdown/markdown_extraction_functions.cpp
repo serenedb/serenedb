@@ -380,7 +380,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 	//
 	// As with md_to_html/md_to_text, this is not inert on v1.5: it makes the
 	// planner more conservative around these two functions.
-	// See test/sql/markdown_table_extraction_fallible.test.
+	// See tests/sqllogic/any/duck/markdown/markdown_table_extraction_fallible.test.
 	table_rows_func.SetFallible();
 	tables_json_func.SetFallible();
 

@@ -121,7 +121,7 @@ bool LogicalProjection::TryInlineChild(LogicalOperator &op, const unordered_set<
  * on which cast would fail, the query passed by default but fails if cast is pushed
  * and runs before g(x).
  *
- * See test/sql/copy/csv/test_insert_into_types.test in duckdb (cast not pushed past a join)
+ * See tests/sqllogic/any/duck/copy/csv/test_insert_into_types.test (cast not pushed past a join)
  */
 bool LogicalProjection::ReachesExpressionPushdown() const {
 	for (const LogicalOperator *op = children[0].get();; op = op->children[0].get()) {

@@ -1831,12 +1831,14 @@ def expected_error(rec):
     return (words[2].strip() if len(words) > 2 else "") or "\n".join(rec.results or []).strip("\n") or None
 
 
-def error_mismatches(in_text, out_text):
+def error_mismatches(in_text, out_text, failed_lines=frozenset()):
     ins, outs = parse_slt(in_text), parse_slt(out_text)
     if len(ins) != len(outs):
         return set()
     found = set()
     for a, b in zip(ins, outs):
+        if any(a.start <= line <= a.end for line in failed_lines):
+            break
         if a.kind not in RUNNABLE or (a.header, a.pre, a.sql, a.results) == (b.header, b.pre, b.sql, b.results):
             continue
         error = expected_error(a)
@@ -1881,7 +1883,9 @@ def relax_files(manifest, root, ran):
         found = relaxed_set(entry)
         for part in parts:
             if part["path"] in ran:
-                found |= error_mismatches(split_skip(read_text(root / SQLLOGIC / part["path"]))[1], ran[part["path"]])
+                out_text, failed_lines = ran[part["path"]]
+                found |= error_mismatches(split_skip(read_text(root / SQLLOGIC / part["path"]))[1], out_text,
+                                          failed_lines)
         new = found - relaxed_set(entry)
         if not new:
             continue
@@ -3209,11 +3213,17 @@ def relax(args):
             write_text(root / SQLLOGIC / p, split_skip(text)[1])
         with open(work / "relax" / "test.log", "w") as log:
             subprocess.run(cmd, cwd=root, stdout=log, stderr=subprocess.STDOUT)
-        statuses = {}
+        units = {}
         for line in read_text(out / "results.jsonl").splitlines():
             r = json.loads(line)
-            statuses.setdefault(r["unit"], r["status"])
-        ran = {p: read_text(root / SQLLOGIC / p) for p in targets if statuses.get(unit_of(p)) in ("passed", "failed")}
+            units.setdefault(r["unit"], r)
+        ran = {}
+        for p in targets:
+            unit = units.get(unit_of(p))
+            if unit and unit["status"] in ("passed", "failed"):
+                ran[p] = (read_text(root / SQLLOGIC / p),
+                          failed_record_lines(unit_log(unit), unit_of(p).rsplit(":", 1)[1]))
+                write_text(work / "relax" / "files" / p, ran[p][0])
     finally:
         for p, text in saved.items():
             write_text(root / SQLLOGIC / p, text)

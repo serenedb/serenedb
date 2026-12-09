@@ -1282,6 +1282,7 @@ def test_only_errors_serened_words_otherwise_before_the_first_other_failure_are_
     lost = RELAX_RAN.replace('(1), (1)\n----\nduplicate key value violates unique constraint "t_pkey"',
                              "(1), (1)\n----\ndb error: connection closed")
     assert conv.error_mismatches(RELAX_IN, lost) == set()
+    assert conv.error_mismatches(RELAX_IN, RELAX_RAN, {4}) == set()
 
 
 def test_a_relaxed_record_of_a_duckdb_and_serened_file_keeps_duckdb_s_text_for_duckdb(conv):
@@ -1322,8 +1323,8 @@ def test_relaxed_records_survive_a_reinstall_and_an_upstream_merge(conv, tmp_pat
     placed = manifest["files"]["x/e.test"]["parts"][0]["path"]
     file = root / SQLLOGIC / placed
     file.write_text("mode skip https://github.com/serenedb/serenedb/issues/1\n" + file.read_text())
-    ran = conv.relax_files(manifest, root, {placed: file.read_text().split("\n", 1)[1].replace(
-        "PRIMARY KEY or UNIQUE constraint violation", "duplicate key value violates unique constraint", 1)})
+    ran = conv.relax_files(manifest, root, {placed: (file.read_text().split("\n", 1)[1].replace(
+        "PRIMARY KEY or UNIQUE constraint violation", "duplicate key value violates unique constraint", 1), set())})
     record.write_text(json.dumps(manifest))
     assert ran == 1 and manifest["files"]["x/e.test"]["relaxed"] == [
         {"sql": "INSERT INTO t VALUES (1), (1)", "error": "PRIMARY KEY or UNIQUE constraint violation"}]

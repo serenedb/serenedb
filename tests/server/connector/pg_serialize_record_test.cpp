@@ -31,6 +31,7 @@
 #include <duckdb/common/types/vector.hpp>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
@@ -549,6 +550,28 @@ TEST(PgSerializeRecordTest, RecordDecodersFollowTheRecordType) {
         const auto body = FieldOf(type, value, format);
         EXPECT_EQ(Decode(shared, type, body, format).ToString(),
                   value.ToString())
+          << type.ToString() << ", format " << static_cast<int>(format)
+          << ", round " << round;
+      }
+    }
+  }
+}
+
+TEST(PgSerializeRecordTest, RecordsDecodedIntoTheSameVectorKeepTheirOwnFields) {
+  std::mt19937_64 rng{13};
+  for (const auto format : {VarFormat::Text, VarFormat::Binary}) {
+    sdb::pg::DeserializeContext shared{};
+    std::optional<duckdb::Vector> slot;
+    for (int round = 0; round < 16; ++round) {
+      for (const auto& make : {Texts, Numbers, Mixed}) {
+        const auto type = round % 2 == 0 ? make() : LogicalType::LIST(make());
+        const auto value = Generate(type, rng, false);
+        slot.emplace(type, 1);
+        sdb::pg::VectorSink sink{*slot, 0};
+        EXPECT_TRUE(sdb::pg::GetDeserialization<sdb::pg::VectorSink>(
+          type, format)(shared, FieldOf(type, value, format), sink))
+          << type.ToString() << ", format " << static_cast<int>(format);
+        EXPECT_EQ(slot->GetValue(0).ToString(), value.ToString())
           << type.ToString() << ", format " << static_cast<int>(format)
           << ", round " << round;
       }

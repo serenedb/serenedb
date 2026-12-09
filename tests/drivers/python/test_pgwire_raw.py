@@ -10,6 +10,7 @@ binary result format.
 
 from __future__ import annotations
 
+import itertools
 import json
 import select
 import socket
@@ -2581,6 +2582,39 @@ def test_copy_of_records_stays_intact_while_other_sessions_run(conn, options):
     for t in threads:
         t.join(timeout=120)
     assert not failures, failures[:5]
+
+
+RECORD_PARAMETERS = [
+    ("STRUCT(a INTEGER, b INTEGER)", b"(1,2)",
+     [(23, struct.pack("!i", 1)), (23, struct.pack("!i", 2))]),
+    ("STRUCT(s VARCHAR, t VARCHAR)", b"(x,y)", [(25, b"x"), (25, b"y")]),
+    ("STRUCT(d DATE, n BIGINT)", b"(2024-01-02,7)",
+     [(1082, struct.pack("!i", 8767)), (20, struct.pack("!q", 7))]),
+]
+
+
+def _binary_record_parameter(fields):
+    body = struct.pack("!i", len(fields))
+    for oid, data in fields:
+        body += struct.pack("!Ii", oid, len(data)) + data
+    return body
+
+
+@pytest.mark.parametrize("fmt", [0, 1])
+def test_record_parameters_of_several_types_in_one_bind(conn, fmt):
+    for order in itertools.permutations(RECORD_PARAMETERS):
+        sql = "SELECT " + ", ".join(
+            f"${i + 1}::{decl} AS p{i}" for i, (decl, _, _) in enumerate(order))
+        params = [text if fmt == 0 else _binary_record_parameter(fields)
+                  for _, text, fields in order]
+        conn.parse("", sql)
+        conn.bind("", "", params, formats=[fmt])
+        conn.execute("")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert not errors(m), (sql, errors(m))
+        rows = [_data_row(p) for t, p in m if t == "D"]
+        assert rows == [[text for _, text, _ in order]], (sql, rows)
 
 
 # --- portal lifetime: independent of the statement, scoped to the txn --------

@@ -466,9 +466,8 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
         step.search_data->AwaitStorage();
       }
     } else if (action == Action::Pack) {
-      auto& store = *(step.storage ? step.storage : step.search_data);
-      store.Pack();
-      store.AwaitStorage();
+      step.search_data->Pack();
+      step.search_data->AwaitStorage();
     } else if (step.storage) {
       CompactInvertedStorage(*step.storage, *step.field_options, context,
                              progress);

@@ -20,7 +20,17 @@
 
 #pragma once
 
+#include <duckdb/common/types/time_zone_names.hpp>
+#include <span>
+
 namespace sdb::pg {
+
+struct ConfiguredAbbreviation {
+  duckdb::TimeZoneAbbreviation abbreviation;
+  bool is_dst;
+};
+
+std::span<const ConfiguredAbbreviation> TimeZoneAbbreviations();
 
 void RegisterTimeZoneAbbreviations();
 

@@ -272,9 +272,6 @@ duckdb::RowGroupOrderKey RowGroupKey(const ScanGlobalState& g,
   for (auto row = begin; row < end; row = w.end) {
     w = column.Locate(row, w);
     const auto block = OrderKey(g, column.DataBlocks()[w.block].statistics);
-    if (IsNullKey(g, block)) {
-      return block;
-    }
     if (row == begin || block < best) {
       best = block;
     }

@@ -100,7 +100,7 @@ inline constexpr sdb::pg::CommandTag kCopyTag{
 };
 
 inline bool PlannedParamType(const duckdb::PreparedStatement& prepared,
-                             uint16_t id, duckdb::LogicalType& type) {
+                             size_t id, duckdb::LogicalType& type) {
   return prepared.TryGetParameterType(absl::AlphaNum(id + 1).Piece(), type) &&
          type.id() != duckdb::LogicalTypeId::UNKNOWN &&
          type.id() != duckdb::LogicalTypeId::INVALID;
@@ -108,8 +108,7 @@ inline bool PlannedParamType(const duckdb::PreparedStatement& prepared,
 
 inline duckdb::LogicalType ResolveExpectedType(
   const duckdb::PreparedStatement& prepared,
-  const duckdb::case_insensitive_map_t<duckdb::LogicalType>& hints,
-  uint16_t id) {
+  const duckdb::case_insensitive_map_t<duckdb::LogicalType>& hints, size_t id) {
   duckdb::LogicalType type;
   if (PlannedParamType(prepared, id, type)) {
     return type;
@@ -131,7 +130,7 @@ inline bool IsDeclaredNumeric(const Statement& stmt, size_t id) {
 }
 
 duckdb::LogicalType DeclaredNumericParamType(
-  const duckdb::PreparedStatement& prepared, const Statement& stmt, uint16_t id,
+  const duckdb::PreparedStatement& prepared, const Statement& stmt, size_t id,
   std::span<const duckdb::Value> values) {
   if (id < values.size() && !values[id].IsNull()) {
     return values[id].type();
@@ -149,7 +148,7 @@ duckdb::LogicalType DeclaredNumericParamType(
 bool DeclaredNumericValueRetyped(const duckdb::PreparedStatement& prepared,
                                  const Statement& stmt,
                                  std::span<const duckdb::Value> values) {
-  for (uint16_t id = 0; id < values.size(); ++id) {
+  for (size_t id = 0; id < values.size(); ++id) {
     if (!IsDeclaredNumeric(stmt, id) || values[id].IsNull()) {
       continue;
     }
@@ -507,7 +506,6 @@ bool PgWireSession<Kind>::SetupConnection() {
   client_config.get_result_collector = MakeWireCollector;
   client_config.enable_progress_bar = true;
   client_config.print_progress_bar = false;
-  client_config.progress_update_interval_ms = 100;
   // Fires per chunk on every write sink (INSERT/DELETE/UPDATE/MERGE and
   // COPY ... TO), so every write statement reports exact tuple/byte counts.
   client_config.sink_progress_callback =
@@ -531,8 +529,11 @@ bool PgWireSession<Kind>::SetupConnection() {
         }
       }
       SDB_IF_FAILURE("pause_ctas_mid_ingest") {
-        if (command == sdb::pg::ProgressCommand::CreateTableAs) {
+        static constinit std::atomic_bool gPausing{false};
+        if (command == sdb::pg::ProgressCommand::CreateTableAs &&
+            !gPausing.exchange(true)) {
           SDB_WAIT_ON_FAILURE("pause_ctas_mid_ingest");
+          gPausing.store(false);
         }
       }
     };
@@ -1431,12 +1432,20 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
     query.remove_suffix(1);
   }
   SimpleQuery simple{*_conn->context, *_connection_ctx, *_txn_state};
-  simple.Parse(query);
+  const auto refusable = [&](auto&& step) {
+    try {
+      return step();
+    } catch (...) {
+      _connection_ctx->ReportRefusedQuery(query);
+      throw;
+    }
+  };
+  refusable([&] { simple.Parse(query); });
   if (simple.Empty()) {
     WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
     co_return {};
   }
-  for (SimpleQuery::Step step; simple.Next(step);) {
+  for (SimpleQuery::Step step; refusable([&] { return simple.Next(step); });) {
     if (!step.statement) {
       WriteCommandComplete(this->_send, step.tag, 0);
       continue;
@@ -2016,21 +2025,27 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   duckdb::ParseIterator parser{*_conn->context, query};
   duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> extracted;
   sdb::pg::CommandTag tag;
-  if (parser.Peek()) {
-    extracted.push_back(parser.GetStatement());
+  try {
     if (parser.Peek()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("cannot insert multiple commands into a prepared statement"));
+      extracted.push_back(parser.GetStatement());
+      if (parser.Peek()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("cannot insert multiple commands into a prepared statement"));
+      }
+      // In an aborted transaction block PG rejects every command except
+      // COMMIT/ROLLBACK -- before emitting ParseComplete and without defining
+      // the statement name. An empty query string runs nothing, so it stays
+      // allowed.
+      if (!_txn_state->GuardNotAborted(*extracted[0])) {
+        ThrowAbortedTransaction();
+      }
+      tag = sdb::pg::BuildCommandTag(*extracted[0], *_conn->context);
+      _conn->context->PreprocessStatements(extracted, nullptr, false);
     }
-    // In an aborted transaction block PG rejects every command except
-    // COMMIT/ROLLBACK -- before emitting ParseComplete and without defining the
-    // statement name. An empty query string runs nothing, so it stays allowed.
-    if (!_txn_state->GuardNotAborted(*extracted[0])) {
-      ThrowAbortedTransaction();
-    }
-    tag = sdb::pg::BuildCommandTag(*extracted[0], *_conn->context);
-    _conn->context->PreprocessStatements(extracted, nullptr, false);
+  } catch (...) {
+    _connection_ctx->ReportRefusedQuery(query);
+    throw;
   }
   // Named statements are stored only after a successful parse: a syntax error
   // must win over "already exists" and must not define the name.
@@ -2372,6 +2387,7 @@ void PgWireSession<Kind>::HandleBind(std::string_view payload) {
   // Aborted transaction block: reject the Bind (no BindComplete) unless the
   // bound statement is COMMIT/ROLLBACK.
   if (!_txn_state->GuardNotAborted(statement)) {
+    _connection_ctx->ReportRefusedQuery(statement.Text());
     ThrowAbortedTransaction();
   }
 
@@ -2442,7 +2458,7 @@ void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
   const auto& client_oids = stmt.ParamOids();
   std::vector<uint64_t> oids;
   oids.reserve(param_count);
-  for (uint16_t i = 0; i < param_count; ++i) {
+  for (size_t i = 0; i < param_count; ++i) {
     if (i < client_oids.size() && client_oids[i] != 0) {
       oids.emplace_back(client_oids[i]);
       continue;
@@ -2497,7 +2513,7 @@ PlanPtr PgWireSession<Kind>::ResolvePlan(
   }
   auto hints = stmt.TypeHints();
   const auto param_count = plan->GetNamedParameterMap().size();
-  for (uint16_t i = 0; i < param_count; ++i) {
+  for (size_t i = 0; i < param_count; ++i) {
     hints.try_emplace(absl::AlphaNum(i + 1).Piece(),
                       IsDeclaredNumeric(stmt, i)
                         ? DeclaredNumericParamType(*plan, stmt, i, values)
@@ -2586,6 +2602,7 @@ yaclib::Task<> PgWireSession<Kind>::HandleExecute(std::string_view payload) {
   const auto kind = portal.stmt->GetKind();
   if (_txn_state->StatusByte() == 'E' && kind != Statement::Kind::Empty &&
       !portal.bound_after_abort) {
+    _connection_ctx->ReportRefusedQuery(portal.stmt->Text());
     ThrowAbortedTransaction();
   }
   if (portal.exec.state == PortalState::Done) {

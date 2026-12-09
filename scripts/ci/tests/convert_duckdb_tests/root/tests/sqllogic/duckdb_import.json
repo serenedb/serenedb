@@ -1,0 +1,212 @@
+{
+ "duckdb": "2.0.1",
+ "files": {
+  "explain/explain_select.test": {
+   "area": "explain/*",
+   "blob": "eb35cc40068cf9380c53a594ef8400daba63d6ff",
+   "edits": [],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/explain/explain_select.test"
+    }
+   ],
+   "why": "query plans are serened's own: our own test"
+  },
+  "storage/catalog/restart_loop.test": {
+   "area": "storage/catalog/*",
+   "blob": "90fd196d8e2ec984866205ec8bb7baf156be298d",
+   "edits": [
+    "line 5: `load`: serened keeps the test's database itself, dropped",
+    "line 22: `continue`: the rest of the loop body runs under the negated condition",
+    "line 24: `restart` restarts serened: each connection opens a new session on its next record"
+   ],
+   "parts": [
+    {
+     "dest": "recovery",
+     "path": "recovery/duckdb/storage/catalog/restart_loop.test"
+    }
+   ],
+   "why": "persistence across a restart"
+  },
+  "storage/catalog/restart_table.test": {
+   "area": "storage/catalog/*",
+   "blob": "d5a13f10884770ea776521ab9fac5f8fc54c7896",
+   "edits": [
+    "line 5: `load`: serened keeps the test's database itself, dropped",
+    "line 13: `restart` restarts serened: each connection opens a new session on its next record"
+   ],
+   "parts": [
+    {
+     "dest": "recovery",
+     "path": "recovery/duckdb/storage/catalog/restart_table.test"
+    }
+   ],
+   "why": "persistence across a restart"
+  },
+  "storage/compression/rle.test": {
+   "area": "storage/*/*",
+   "blob": "8ba1dd7b29163dc2ed9e8703474786a1899df3a2",
+   "dropped": "DuckDB's storage internals",
+   "edits": []
+  },
+  "storage/wal_size.test": {
+   "area": "storage/*",
+   "blob": "7233eeaddeb95cbd46b5cb6cca318310f1e2e8dd",
+   "dropped": "never restarts: it tests only DuckDB's storage",
+   "edits": [
+    "line 5: `load`: serened keeps the test's database itself, dropped"
+   ]
+  },
+  "types/basic.test": {
+   "area": "*",
+   "blob": "7bd66aee67f5644b85f82eb864050992ddadf7b9",
+   "edits": [
+    "line 5: `require parquet`: serened links parquet, dropped",
+    "line 7: `require vector_size 512`: holds for 2048, dropped",
+    "line 9: `require noforcestorage`: a DuckDB test configuration, dropped",
+    "line 11: `set seed` runs setseed()",
+    "line 13: `enable_verification`: a DuckDB test configuration, dropped",
+    "line 16: `threads`: a DuckDB test configuration, dropped",
+    "line 39: a DML query's count is checked as `statement count`",
+    "line 44: the expected error's kind is left out: serened's errors do not carry it",
+    "line 49: the expected error's kind is left out: serened's errors do not carry it",
+    "line 54: the expected error names only its kind, which serened's errors do not carry: any error",
+    "line 64: DuckDB's duckdb_* system functions are serened's sdb_*",
+    "line 90: `skipif duckdb`: DuckDB never runs this record, dropped",
+    "line 96: `onlyif duckdb`: always true in DuckDB, dropped"
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/types/basic.test"
+    }
+   ],
+   "why": "no pg run; no duck run; no good split"
+  },
+  "types/duckdb_files.test": {
+   "area": "*",
+   "blob": "d2f3038f378ada9ef86d3d6ca8fd2905a8069594",
+   "edits": [
+    "line 9: 3 records that use another DuckDB database (ATTACH, read_duckdb), from source lines 9-15, are left out",
+    "line 25: inspects DuckDB's storage, left out"
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/types/duckdb_files.test"
+    }
+   ],
+   "why": "no pg run; no duck run; no good split"
+  },
+  "types/files.test": {
+   "area": "*",
+   "blob": "629f95d031f5a7a6bb5ee20de1a68023016747bd",
+   "data": [
+    "data/csv/",
+    "data/csv/sample.csv",
+    "data/csv/sample.csv.gz"
+   ],
+   "edits": [
+    "line 13: a labelled query's rows, which DuckDB never checks, are left out",
+    "line 34: a path under /tmp goes under the test directory",
+    "line 37: `unzip` runs gzip"
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/types/files.test"
+    }
+   ],
+   "why": "no pg run; no duck run; no good split"
+  },
+  "types/indexes.test": {
+   "area": "*",
+   "blob": "0236d9413626e50c637e0429e75189562484f911",
+   "edits": [
+    "line 8: an ART index is created as serened's own index",
+    "line 8: CREATE INDEX builds serened's inverted index, not DuckDB's ART"
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/types/indexes.test"
+    }
+   ],
+   "why": "no pg run; no duck run; no good split"
+  },
+  "types/loops.test": {
+   "area": "*",
+   "blob": "bb6a38efdd6e9328f174bfd21b7bbd008e181514",
+   "edits": [
+    "line 14: `<integral>` expands to DuckDB's list",
+    "line 14: `!hugeint` leaves hugeint out of the list",
+    "line 14: `!uhugeint` leaves uhugeint out of the list",
+    "line 26: `continue`: the rest of the loop body runs under the negated condition"
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/types/loops.test"
+    }
+   ],
+   "why": "no pg run; no duck run; no good split"
+  },
+  "types/needs_env.test": {
+   "area": "*",
+   "blob": "d1e5ef02ba68c2cdf117f9fc99df966fa6d5602c",
+   "dropped": "`require-env S3_TEST_SERVER_AVAILABLE 1`: needs a service of DuckDB's CI",
+   "edits": []
+  },
+  "types/reconnect.test": {
+   "area": "*",
+   "blob": "f6fe72a84c3dff7f52042426da14fff3124d6843",
+   "custom": "`reconnect`: new sessions without a restart, which the runner has no record for",
+   "edits": []
+  },
+  "types/records.test": {
+   "area": "*",
+   "blob": "48cffe1574b4b288dc9e549c75445881fbc1f5e6",
+   "edits": [
+    "line 5: `require block_size 262144`: DuckDB's default, dropped",
+    "line 7: `require exact_vector_size 2048`: holds, dropped",
+    "line 9: `require no_extension_autoloading`: serened links its extensions, dropped",
+    "line 11: `tags`: DuckDB's test selection, dropped",
+    "line 13: `test-env DATA_PATH`: substituted with its default",
+    "line 15: `set variable sf`: substituted with its value",
+    "line 17: `mode output_result`: a debugging mode of DuckDB's runner, dropped",
+    "line 19: `hash-threshold`: dropped, the runner hashes exactly the results the file gives as hashes",
+    "line 21: `include test/sql/types/setup.test_template` is inlined",
+    "line 28: `statement debug` accepts any outcome"
+   ],
+   "parts": [
+    {
+     "dest": "sdb",
+     "path": "sdb/duck/types/records.test"
+    }
+   ],
+   "why": "no pg run; no duck run; no good split"
+  },
+  "types/settings.test": {
+   "area": "*",
+   "blob": "9a504a5f91566523ab79810d99651466c8f9c1fa",
+   "edits": [
+    "line 5: `default_null_order` is a server-wide setting in serened: the file runs on a server of its own"
+   ],
+   "parts": [
+    {
+     "dest": "recovery",
+     "path": "recovery/duckdb/types/settings.test"
+    }
+   ],
+   "why": "changes a server-wide setting: a server of its own"
+  },
+  "types/variable_foreach.test": {
+   "area": "*",
+   "blob": "bcf1042c47abd61b69201f5c77c295ccc44ad6e9",
+   "custom": "`foreach` over the SQL variable <variable:files>",
+   "edits": []
+  }
+ },
+ "upstream": null
+}

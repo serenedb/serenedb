@@ -20,7 +20,6 @@
 
 #include "connector/duckdb_physical_search_insert.h"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
@@ -373,29 +372,11 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   for (const auto& [position, row] : order) {
     patched_rows.set(row);
   }
-  if (!_patched.empty()) {
-    absl::c_sort(order);
-    if (!lstate.patches) {
-      std::vector<search::SegmentPatchBuilder::Column> columns;
-      columns.reserve(_patched.size());
-      for (const auto& column : _patched) {
-        columns.push_back({.field = column.field, .type = column.type});
-      }
-      lstate.patches.emplace(std::move(columns));
-    }
-    search::ForEachSegmentRows(
-      gstate.sdb_txn->SearchTxn()
-        .PinnedVersion(context.client, *gstate.table.store)
-        .Segments(),
-      lstate.segment_rows,
-      [&](uint64_t segment, std::span<const uint64_t> rows,
-          const duckdb::SelectionVector& sel) {
-        lstate.patches->Add(segment, rows, [&](size_t c) {
-          return duckdb::Vector{chunk.data[_patched[c].input], sel,
-                                rows.size()};
-        });
-      });
-  }
+  search::PatchSegmentRows(lstate.patches, _patched,
+                           gstate.sdb_txn->SearchTxn()
+                             .PinnedVersion(context.client, *gstate.table.store)
+                             .Segments(),
+                           lstate.segment_rows, chunk);
   duckdb::idx_t inserted = 0;
   for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
     if (!patched_rows[row]) {

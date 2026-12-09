@@ -92,7 +92,7 @@ An `EXECUTE` whose values do not have the parameters' types plans the statement 
 <SqlLogicTest id="sql/query_syntax/prepared_statements/example_010" />
 
 
-When a change to a table a statement reads changes the statement's result columns, for example a column added to the table of a `SELECT *`, `EXECUTE` fails with `cached plan must not change result type` (SQLSTATE `0A000`); prepare the statement again. A statement whose parameter types are only known from the arguments of each `EXECUTE` is not affected.
+An execution planned with its values computes and returns in the types the statement was prepared with: `date_part($1, ts)` is `double precision` whatever part `$1` names, so `date_part($1, ts) / 2` keeps its fraction. When a change to a table a statement reads changes the statement's result columns, for example a column added to the table of a `SELECT *`, `EXECUTE` fails with `cached plan must not change result type` (SQLSTATE `0A000`); prepare the statement again. A statement whose parameter types are only known from the arguments of each `EXECUTE` is not affected.
 
 ## Lifetime
 

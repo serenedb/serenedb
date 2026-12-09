@@ -153,6 +153,8 @@ class [[nodiscard]] ScopedOutput final {
     state.spec.output = output;
     state.spec.emptiness = emptiness;
   }
+  ScopedOutput(ColumnScanState& state, const OutputSpec& read) noexcept
+    : ScopedOutput{state, read.output, read.emptiness} {}
   ScopedOutput(const ScopedOutput&) = delete;
   ScopedOutput& operator=(const ScopedOutput&) = delete;
   ~ScopedOutput() { _state.spec = _saved; }

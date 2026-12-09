@@ -489,12 +489,11 @@ void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
   auto& scan = state.scan_state->Cast<Scan>();
   if constexpr (Scan::kShape == Shape::Plain) {
     if (state.spec.emptiness) {
-      scan.template Lengths<ColumnOutput::OctetLength, true>(
-        state.GetPositionInSegment(), scan_count,
-        duckdb::FlatVector::GetDataMutable<int64_t>(result) +
-          (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR
-             ? 0
-             : result_offset));
+      scan.Empties(state.GetPositionInSegment(), scan_count,
+                   duckdb::FlatVector::GetDataMutable<int64_t>(result) +
+                     (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR
+                        ? 0
+                        : result_offset));
       return;
     }
   }

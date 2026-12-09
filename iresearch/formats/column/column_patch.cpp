@@ -813,28 +813,27 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   const auto cur = _patch_base->GatherCursor(s);
   SDB_ASSERT(anchor >= cur);
   _patch_base->Skip(s, anchor - cur);
-  scratch.Reference(duckdb::Vector{OutputType(s.st.spec.output, Type()), span});
   const auto& cmp = s.length_filter;
-  if (cmp.ReadsLengths(s.st.spec.output)) {
+  if (ReadsLengths(cmp, s.st.spec.output)) {
+    const auto read = LengthsRead(cmp, s.st.spec);
     const bool into_result = IsLength(s.st.spec.output);
-    const OutputSpec read{
-      .output = into_result ? s.st.spec.output : cmp.output,
-      .args = s.st.spec.args,
-    };
+    if (into_result) {
+      scratch.Reference(duckdb::Vector{duckdb::LogicalType::BIGINT, span});
+    }
     auto& lengths = into_result
                       ? scratch
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
-      const codecs::ScopedOutput as{s.st, read.output,
-                                    !into_result && cmp.emptiness};
+      const codecs::ScopedOutput as{s.st, read};
       _patch_base->ScanCount(s, lengths, span, 0);
     }
     if (lengths.size() < span) {
       duckdb::FlatVector::SetSize(lengths, span);
     }
     ApplyRange(*_patch, anchor, span, lengths, 0, read);
-    return cmp.Keep(sel, sel_count, lengths);
+    return KeepLengths(cmp, sel, sel_count, lengths);
   }
+  scratch.Reference(duckdb::Vector{OutputType(s.st.spec.output, Type()), span});
   auto& values = codecs::ValuesFor(s.st, Type(), scratch);
   {
     const codecs::ScopedOutput as{s.st, ColumnOutput::Values};

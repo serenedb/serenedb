@@ -81,6 +81,8 @@ namespace irs::codecs::text {
 inline constexpr uint64_t kInListProbeCost = 8;
 inline constexpr uint32_t kSizeSlots = 1024;
 
+enum class Measure : bool { Never, All };
+
 class RowCodes {
  public:
   RowCodes(const_data_ptr_t base, const Header& h) {
@@ -323,6 +325,14 @@ class FilterVerdicts {
     }
     for (idx_t i = 0; i < kept_count; ++i) {
       _verdicts[_pending[kept.get_index(i)]] = kAccepted;
+    }
+    _filtered += _pending.size();
+  }
+
+  template<typename Pass>
+  void AcceptPendingWhere(Pass pass) {
+    for (const auto code : _pending) {
+      _verdicts[code] = static_cast<uint8_t>(kRejected + pass(code));
     }
     _filtered += _pending.size();
   }
@@ -767,21 +777,21 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  bool ResolveLengths(const duckdb::Expression& expr, bool every_entry,
+  bool ResolveLengths(const duckdb::Expression& expr, Measure measure,
                       bool walk) {
     const auto cmp = LengthComparisonOf(expr);
     if (cmp.output == ColumnOutput::Invalid) {
       return false;
     }
     if (cmp.emptiness && !LengthsHeld<ColumnOutput::OctetLength>()) {
-      ResolveEmptiness(*cmp.emptiness);
+      ResolveEmptiness(cmp.comparison == duckdb::ExpressionType::COMPARE_EQUAL);
       return true;
     }
     return irs::Resolve(
       ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
         if constexpr (IsLength(O)) {
           const uint32_t n = entries.header.entry_count;
-          if (!every_entry && !LengthsReady<O>()) {
+          if (measure == Measure::Never && !LengthsReady<O>()) {
             return false;
           }
           const auto* lengths =
@@ -1328,7 +1338,9 @@ struct DictionaryScan final : SegmentScanState {
               duckdb::TableFilterState& filter_state) {
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;
-    constexpr bool kWalk = O != ColumnOutput::Values;
+    constexpr bool kWalk =
+      O != ColumnOutput::Values &&
+      (O != ColumnOutput::Substring || Leaf::kDecodesPrefixes);
     const auto& expr = *filter.Cast<duckdb::ExpressionFilter>().expr;
     if (verdicts.Empty() || BoundMoved()) {
       if (EntryRanges ranges; Resolve(expr, ranges)) {
@@ -1337,7 +1349,7 @@ struct DictionaryScan final : SegmentScanState {
         bound = nullptr;
         if (dict_count < kLazyFilterEntries || dense) {
           FilterEveryEntry(expr, filter_state, kWalk);
-        } else if (!ResolveLengths(expr, false, kWalk)) {
+        } else if (!ResolveLengths(expr, Measure::Never, kWalk)) {
           verdicts.Defer(dict_count);
         }
       }
@@ -1374,7 +1386,7 @@ struct DictionaryScan final : SegmentScanState {
 
   void FilterEveryEntry(const duckdb::Expression& expr,
                         duckdb::TableFilterState& filter_state, bool walk) {
-    if (ResolveLengths(expr, true, walk)) {
+    if (ResolveLengths(expr, Measure::All, walk)) {
       return;
     }
     const auto dict_count = entries.header.entry_count;
@@ -1425,29 +1437,28 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   bool FilterPendingLengths(const duckdb::Expression& expr,
-                            std::span<const uint32_t> pending) {
+                            std::span<const uint32_t> pending, idx_t span) {
     const auto cmp = LengthComparisonOf(expr);
     if (cmp.output == ColumnOutput::Invalid) {
       return false;
     }
-    OpenOrAdopt();
     return irs::Resolve(
       ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
         if constexpr (IsLength(O)) {
-          const auto length = [&](uint32_t code) IRS_FORCE_INLINE {
-            return full ? Output<O>::Of(entries.values[code])
-                        : static_cast<int64_t>(EntryLength<O>(code));
-          };
-          duckdb::SelectionVector kept{pending.size()};
-          idx_t kept_count = 0;
+          if (AsLengths<O>::Sized(*this)) {
+            OpenOrAdopt();
+          } else {
+            EnsureEntries(pending.size(), span,
+                          [&](idx_t i) { return pending[i]; });
+          }
+          const bool sized = AsLengths<O>::Sized(*this);
           cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
-            for (idx_t i = 0; i < pending.size(); ++i) {
-              kept.set_index(kept_count, i);
-              kept_count +=
-                pending[i] != kNullEntry && pass(length(pending[i]));
-            }
+            verdicts.AcceptPendingWhere([&](uint32_t code) IRS_FORCE_INLINE {
+              return code != kNullEntry &&
+                     pass(sized ? static_cast<int64_t>(EntryLength<O>(code))
+                                : Output<O>::Of(entries.values[code]));
+            });
           });
-          verdicts.AcceptPending(kept, kept_count);
           return true;
         } else {
           return false;
@@ -1460,7 +1471,7 @@ struct DictionaryScan final : SegmentScanState {
                             duckdb::SelectionVector& rows, idx_t& count,
                             duckdb::TableFilterState& filter_state, bool walk) {
     if (const auto pending = verdicts.Unfiltered(codes, rows, count);
-        !pending.empty() && !FilterPendingLengths(expr, pending)) {
+        !pending.empty() && !FilterPendingLengths(expr, pending, span)) {
       EnsureEntries(pending.size(), span, [&](idx_t i) { return pending[i]; });
       duckdb::Vector candidates{entries.type, pending.size()};
       duckdb::StringVector::AddHeapReference(candidates,

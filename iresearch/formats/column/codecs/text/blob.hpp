@@ -985,8 +985,8 @@ struct Fetch {
                       duckdb::data_ptr_t base, PackedReader& lengths,
                       uint32_t lo, const FrameMeta& f, uint32_t entry,
                       bool batched) {
-    return static_cast<uint64_t>(Output<ColumnOutput::Utf8Length>::Of(
-      Slice(h, base, lengths, lo, f, entry, batched)));
+    const auto value = Slice(h, base, lengths, lo, f, entry, batched);
+    return duckdb::Utf8CharacterCount(value.data(), value.size());
   }
 
   IRS_FORCE_INLINE std::string_view Slice(const Header& h,
@@ -1118,8 +1118,7 @@ struct Scan {
   void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
     WalkValues(
       s, first, end, [&](uint32_t e, std::string_view value) IRS_FORCE_INLINE {
-        visit(e,
-              uint64_t{duckdb::Utf8CharacterCount(value.data(), value.size())});
+        visit(e, duckdb::Utf8CharacterCount(value.data(), value.size()));
       });
   }
 

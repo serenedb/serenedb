@@ -259,7 +259,7 @@ struct LengthComparison {
   ColumnOutput output = ColumnOutput::Invalid;
   duckdb::ExpressionType comparison = duckdb::ExpressionType::INVALID;
   int64_t constant = 0;
-  std::optional<bool> emptiness;
+  bool emptiness = false;
 
   template<typename Visit>
   IRS_FORCE_INLINE decltype(auto) Resolve(Visit&& visit) const {
@@ -269,30 +269,41 @@ struct LengthComparison {
                        IRS_FORCE_INLINE { return Op::Operation(v, c); });
       });
   }
-
-  bool ReadsLengths(ColumnOutput scanned) const noexcept {
-    return output != ColumnOutput::Invalid &&
-           (scanned == ColumnOutput::RowsOnly || scanned == output ||
-            (IsLength(scanned) && emptiness));
-  }
-
-  duckdb::idx_t Keep(duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-                     const duckdb::Vector& lengths) const {
-    const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
-    const auto& validity = duckdb::FlatVector::Validity(lengths);
-    duckdb::idx_t kept = 0;
-    Resolve([&](auto pass) IRS_FORCE_INLINE {
-      for (duckdb::idx_t i = 0; i < sel_count; ++i) {
-        const auto row = sel.get_index(i);
-        sel.set_index(kept, row);
-        kept += validity.RowIsValid(row) && pass(data[row]);
-      }
-    });
-    return kept;
-  }
 };
 
 LengthComparison LengthComparisonOf(const duckdb::Expression& expr);
+
+inline bool ReadsLengths(const LengthComparison& cmp,
+                         ColumnOutput scanned) noexcept {
+  return cmp.output != ColumnOutput::Invalid &&
+         (scanned == ColumnOutput::RowsOnly || scanned == cmp.output ||
+          (IsLength(scanned) && cmp.emptiness));
+}
+
+inline OutputSpec LengthsRead(const LengthComparison& cmp,
+                              const OutputSpec& scanned) noexcept {
+  const bool into_result = IsLength(scanned.output);
+  return {.output = into_result ? scanned.output : cmp.output,
+          .args = scanned.args,
+          .emptiness = !into_result && cmp.emptiness};
+}
+
+inline duckdb::idx_t KeepLengths(const LengthComparison& cmp,
+                                 duckdb::SelectionVector& sel,
+                                 duckdb::idx_t sel_count,
+                                 const duckdb::Vector& lengths) {
+  const auto* data = duckdb::FlatVector::GetData<int64_t>(lengths);
+  const auto& validity = duckdb::FlatVector::Validity(lengths);
+  duckdb::idx_t kept = 0;
+  cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
+    for (duckdb::idx_t i = 0; i < sel_count; ++i) {
+      const auto row = sel.get_index(i);
+      sel.set_index(kept, row);
+      kept += validity.RowIsValid(row) && pass(data[row]);
+    }
+  });
+  return kept;
+}
 
 enum class ScanReads : uint8_t {
   Values,
@@ -310,7 +321,7 @@ inline ScanReads ReadsOf(ColumnOutput output,
   if (!filter) {
     return IsLength(output) ? lengths(output) : ScanReads::Values;
   }
-  if (!filter->ReadsLengths(output)) {
+  if (!ReadsLengths(*filter, output)) {
     return ScanReads::Values;
   }
   if (output == ColumnOutput::RowsOnly) {

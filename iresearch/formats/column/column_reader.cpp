@@ -356,13 +356,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     }
     return;
   }
-  auto first_bytes = AheadBytes(block, *s);
-  if (s->prefix_row_bytes == 0) {
-    first_bytes = BytesToRead(*file, block, *s);
-    if (first_bytes != first.byte_size) {
-      s->prefix_row_bytes = PrefixRowBytes(first_bytes, first.tuple_count);
-    }
-  }
+  const auto first_bytes = s->prefix_row_bytes == 0
+                             ? MeasurePrefix(*file, block, *s)
+                             : AheadBytes(block, *s);
   const bool sequential = block != 0 && s->opened_block + 1 == block;
   if (block < s->advised_end || first_bytes == 0) {
     if (first_bytes != first.byte_size) {
@@ -446,19 +442,27 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   s->advised_end = b;
 }
 
-void ColumnReader::ReadPrefix(size_t block, ScanState& s) const noexcept {
+uint64_t ColumnReader::MeasurePrefix(const duckdb::InputFile& file,
+                                     size_t block,
+                                     ScanState& s) const noexcept {
+  const auto& m = _segments[block];
+  const auto bytes = BytesToRead(file, block, s);
+  if (bytes != m.byte_size) {
+    s.prefix_row_bytes =
+      std::max(s.prefix_row_bytes, PrefixRowBytes(bytes, m.tuple_count));
+  }
+  return bytes;
+}
+
+void ColumnReader::PrefetchPrefix(size_t block, ScanState& s) const noexcept {
   const auto* file = s.ctx->File();
-  if (s.prefix_row_bytes == 0 || s.ctx->RandomAccess() || file == nullptr) {
+  if (s.prefix_row_bytes == 0 || s.ctx->RandomAccess() || !file) {
     return;
   }
   const auto& m = _segments[block];
-  const auto bytes = BytesToRead(*file, block, s);
-  if (bytes == 0 || bytes == m.byte_size) {
-    return;
-  }
-  s.prefix_row_bytes =
-    std::max(s.prefix_row_bytes, PrefixRowBytes(bytes, m.tuple_count));
-  if (!BytesInMemory(*file, m.file_offset + bytes - 1, 1)) {
+  const auto bytes = MeasurePrefix(*file, block, s);
+  if (bytes != 0 && bytes != m.byte_size &&
+      !BytesInMemory(*file, m.file_offset + bytes - 1, 1)) {
     file->Prefetch(m.file_offset, bytes);
   }
 }
@@ -558,7 +562,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   s.opened_block = s.window.block;
   s.st.scan_state = segment.function.init_scan(segment, s.st.spec);
   s.st.internal_index = 0;
-  ReadPrefix(s.window.block, s);
+  PrefetchPrefix(s.window.block, s);
 }
 
 void ColumnReader::BeginScanVector(ScanState& s) const {
@@ -1144,8 +1148,7 @@ duckdb::idx_t ColumnReader::FilterBlock(
     ResetAllValid(result, span);
     approved = FilterScanned(
       s, span, sel, approved, filter_state, result,
-      within_segment &&
-        seg.stats.GetStatsType() == duckdb::StatisticsType::STRING_STATS &&
+      within_segment && IsDerived(s.st.spec.output) &&
         !duckdb::StringStats::CanContainUnicode(seg.stats));
   }
   return approved;
@@ -1156,18 +1159,15 @@ duckdb::idx_t ColumnReader::FilterScanned(
   duckdb::idx_t sel_count, duckdb::TableFilterState& filter_state,
   duckdb::Vector& result, bool ascii) const {
   const auto& cmp = s.length_filter;
-  const auto output = s.st.spec.output;
-  if (cmp.ReadsLengths(output)) {
-    const bool into_result = IsLength(output);
-    auto& lengths = into_result
+  if (ReadsLengths(cmp, s.st.spec.output)) {
+    auto& lengths = IsLength(s.st.spec.output)
                       ? result
                       : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
     {
-      const codecs::ScopedOutput as{s.st, into_result ? output : cmp.output,
-                                    !into_result && cmp.emptiness};
+      const codecs::ScopedOutput as{s.st, LengthsRead(cmp, s.st.spec)};
       ColumnReader::ScanCount(s, lengths, span, 0);
     }
-    return cmp.Keep(sel, sel_count, lengths);
+    return KeepLengths(cmp, sel, sel_count, lengths);
   }
   auto& values = codecs::ValuesFor(s.st, _type, result);
   {

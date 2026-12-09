@@ -209,8 +209,7 @@ class ChainGroups {
 
 class RunCursor {
  public:
-  template<typename Frames>
-  IRS_FORCE_INLINE uint64_t Start(Frames& s, ChainGroups& groups,
+  IRS_FORCE_INLINE uint64_t Start(PackedReader& lengths, ChainGroups& groups,
                                   const FrameMeta& m, uint32_t f,
                                   uint32_t from) {
     if (from == m.first_entry) {
@@ -219,9 +218,9 @@ class RunCursor {
     const auto group_start =
       m.first_entry + (from - m.first_entry) / kChainRestart * kChainRestart;
     if (_frame == f && _entry >= group_start && _entry <= from) {
-      return _off + s.length_reader.Sum(_entry, from);
+      return _off + lengths.Sum(_entry, from);
     }
-    return groups.EntryOffset(s.length_reader, m, f, from);
+    return groups.EntryOffset(lengths, m, f, from);
   }
 
   IRS_FORCE_INLINE void End(uint32_t f, uint32_t to, uint64_t off) noexcept {

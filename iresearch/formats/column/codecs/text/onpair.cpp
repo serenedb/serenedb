@@ -159,7 +159,7 @@ struct Scan : EntryScan {
     const auto tokens = TokenFrame(m, table.Bits());
     const auto* stream =
       reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
-    auto token = runs.Start(s, groups, tokens, f, from);
+    auto token = runs.Start(s.length_reader, groups, tokens, f, from);
     for (auto e = from; e < to; ++e) {
       const uint64_t count = s.length_reader.At(e);
       CheckTokens(token, count, tokens.comp_len);
@@ -173,14 +173,14 @@ struct Scan : EntryScan {
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
     uint64_t off = 0;
-    WalkTokens(
-      s, f, m, m.first_entry, s.FrameEnd(f),
-      [&](uint32_t e, const uint8_t* stream, uint64_t token, uint64_t count) {
-        const auto n =
-          table.Decode(stream, token, count, out + off, m.raw_len - off);
-        s.Keep(e, std::string_view{out + off, n});
-        off += n;
-      });
+    WalkTokens(s, f, m, m.first_entry, s.FrameEnd(f),
+               [&](uint32_t e, const uint8_t* stream, uint64_t token,
+                   uint64_t count) IRS_FORCE_INLINE {
+                 const auto n = table.Decode(stream, token, count, out + off,
+                                             m.raw_len - off);
+                 s.Keep(e, std::string_view{out + off, n});
+                 off += n;
+               });
     if (off != m.raw_len) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }

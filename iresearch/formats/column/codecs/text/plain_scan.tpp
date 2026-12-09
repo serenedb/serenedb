@@ -102,24 +102,24 @@ struct PlainScan final : SegmentScanState {
                               static_cast<uint32_t>(start + count));
   }
 
-  template<ColumnOutput O, bool kEmpties, typename Visit>
+  template<ColumnOutput O, typename Visit>
   IRS_FORCE_INLINE void Sizes(uint32_t first, uint32_t end, Visit&& visit) {
-    if constexpr (kEmpties) {
-      entries.Empties(first, end, [&](uint32_t e, bool empty) IRS_FORCE_INLINE {
-        visit(e, uint64_t{!empty});
-      });
-    } else {
-      entries.Open();
-      entries.template Lengths<O>(first, end, visit);
-    }
+    entries.Open();
+    entries.template Lengths<O>(first, end, visit);
   }
 
-  template<ColumnOutput O, bool kEmpties = false>
+  template<ColumnOutput O>
   void Lengths(idx_t start, idx_t count, int64_t* out) {
-    Sizes<O, kEmpties>(
-      static_cast<uint32_t>(start), static_cast<uint32_t>(start + count),
-      [out, start](uint32_t e, uint64_t n)
-        IRS_FORCE_INLINE { out[e - start] = static_cast<int64_t>(n); });
+    Sizes<O>(static_cast<uint32_t>(start), static_cast<uint32_t>(start + count),
+             [out, start](uint32_t e, uint64_t n)
+               IRS_FORCE_INLINE { out[e - start] = static_cast<int64_t>(n); });
+  }
+
+  void Empties(idx_t start, idx_t count, int64_t* out) {
+    entries.Empties(static_cast<uint32_t>(start),
+                    static_cast<uint32_t>(start + count),
+                    [out, start](uint32_t e, bool empty)
+                      IRS_FORCE_INLINE { out[e - start] = !empty; });
   }
 
   template<ColumnOutput O>
@@ -128,11 +128,11 @@ struct PlainScan final : SegmentScanState {
     ForEachRun(rows, 0, count, Contiguous,
                [&](idx_t i, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
                  const auto from = static_cast<uint32_t>(start + first);
-                 Sizes<O, false>(
-                   from, static_cast<uint32_t>(start + end),
-                   [out, i, from](uint32_t e, uint64_t n) IRS_FORCE_INLINE {
-                     out[i + (e - from)] = static_cast<int64_t>(n);
-                   });
+                 Sizes<O>(from, static_cast<uint32_t>(start + end),
+                          [out, i, from](uint32_t e, uint64_t n)
+                            IRS_FORCE_INLINE {
+                              out[i + (e - from)] = static_cast<int64_t>(n);
+                            });
                });
   }
 
@@ -171,13 +171,13 @@ struct PlainScan final : SegmentScanState {
 
   template<typename Write>
   IRS_FORCE_INLINE void Slices(duckdb::Vector& result, uint32_t first,
-                               uint32_t end, Write&& write) {
+                               uint32_t end, uint64_t& want, Write&& write) {
     auto& heap = duckdb::StringVector::GetStringHeap(result);
     std::string_view last;
     string_t stored;
     bool fresh = false;
     PrefixSlices visitor{
-      args, ascii, slice_want,
+      args, ascii, want,
       [&](uint32_t e, std::string_view slice, bool same) IRS_FORCE_INLINE {
         if (!same) {
           last = slice;
@@ -193,7 +193,7 @@ struct PlainScan final : SegmentScanState {
       }};
     entries.Open();
     entries.ValuePrefixes(first, end, visitor);
-    slice_want = visitor.Want();
+    want = visitor.Want();
   }
 
   void SliceInPlace(duckdb::Vector& result, idx_t result_offset, idx_t count) {
@@ -218,8 +218,8 @@ struct PlainScan final : SegmentScanState {
       auto* out =
         duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
       const auto from = static_cast<uint32_t>(start);
-      slice_want = 0;
-      Slices(result, from, from + static_cast<uint32_t>(count),
+      uint64_t want = 0;
+      Slices(result, from, from + static_cast<uint32_t>(count), want,
              [out, from](uint32_t e, auto slice)
                IRS_FORCE_INLINE { out[e - from] = slice(); });
     } else if constexpr (O == ColumnOutput::Substring) {
@@ -271,12 +271,12 @@ struct PlainScan final : SegmentScanState {
         if (!WalksPastRows(start, rows, count)) {
           auto* out = duckdb::FlatVector::GetDataMutable<string_t>(result) +
                       result_offset;
-          slice_want = 0;
+          uint64_t want = 0;
           ForEachSelectedRun(
             start, rows, count, [&](idx_t i, idx_t, idx_t first, idx_t end) {
               auto k = i;
               Slices(result, static_cast<uint32_t>(start + first),
-                     static_cast<uint32_t>(start + end),
+                     static_cast<uint32_t>(start + end), want,
                      [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
                        if (e == start + rows.get_index(k)) {
                          out[k++] = slice();
@@ -296,7 +296,6 @@ struct PlainScan final : SegmentScanState {
   EntryFrames<Shape::Plain, Leaf> entries;
   bool ascii;
   OutputArgs args;
-  uint64_t slice_want = 0;
   std::unique_ptr<VectorScratch> selected;
 };
 

@@ -602,8 +602,7 @@ struct Scan {
   using Fetch = fsst_front::Fetch<Impl>;
 
   template<typename Frames>
-  Scan(const ColumnSegment& segment, const Frames& s)
-    : lcps{s.base + s.header.off_lcps, s.header.lcp_width} {
+  Scan(const ColumnSegment& segment, const Frames& s) {
     ImportSymbols(decoder, segment, s.header, s.base, probe);
     groups.Reset(s);
     group_decoded.assign(groups.Count(), 0);
@@ -624,8 +623,8 @@ struct Scan {
   template<typename Frames>
   ChainEnd Advance(Frames& s, uint32_t f, uint32_t end, char* out) {
     const auto& m = s.frames[f];
-    return WalkChain(decoder, s.Data(), s.length_reader, lcps, FrameChain(s, f),
-                     end, CompEnd(m), out, m.raw_len,
+    return WalkChain(decoder, s.Data(), s.length_reader, s.prefix_reader,
+                     FrameChain(s, f), end, CompEnd(m), out, m.raw_len,
                      [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
   }
 
@@ -674,7 +673,7 @@ struct Scan {
     auto& arena = duckdb::StringVector::GetStringAllocator(s.dictionary->data);
     auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity));
     const auto chain =
-      WalkChain(decoder, s.Data(), s.length_reader, lcps,
+      WalkChain(decoder, s.Data(), s.length_reader, s.prefix_reader,
                 {.entry = m.first_entry + g * kChainRestart,
                  .written = 0,
                  .enc_off = groups.Offset(s.length_reader, m, f, g),
@@ -735,7 +734,7 @@ struct Scan {
       const auto to = std::min(end, frame_end);
       const uint64_t enc_end = CompEnd(m);
       const auto chain = WalkChain(
-        decoder, s.Data(), s.length_reader, lcps,
+        decoder, s.Data(), s.length_reader, s.prefix_reader,
         {.entry = from,
          .written = written,
          .enc_off =
@@ -865,7 +864,7 @@ struct Scan {
     std::array<uint64_t, kChainRestart + 1> off;
     std::array<uint32_t, kChainRestart> lcp;
     std::array<uint32_t, kChainRestart> enc;
-    lcps.Read(restart, n, lcp.data());
+    s.prefix_reader.Read(restart, n, lcp.data());
     s.length_reader.Read(restart, n, enc.data());
     lcp[0] = 0;
     off[0] = groups.Offset(s.length_reader, s.frames[f], f, g);
@@ -965,7 +964,7 @@ struct Scan {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
     DecodeGroups(s, f, g, end, s.header.data_size,
-                 ChainCapacity(s.length_reader, lcps, first, end));
+                 ChainCapacity(s.length_reader, s.prefix_reader, first, end));
   }
 
   template<typename Frames>
@@ -975,7 +974,7 @@ struct Scan {
       return s.values[e].AsView();
     }
     std::string_view head;
-    WalkInPlace(decoder, s.Data(), s.length_reader, lcps, e, e + 1,
+    WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader, e, e + 1,
                 groups.Offset(s.length_reader, s.frames[f], f, g),
                 s.header.data_size, probe, [&](uint32_t, std::string_view v) {
                   head = v;
@@ -1008,7 +1007,8 @@ struct Scan {
       }
       return end;
     }
-    return WalkInPlace(decoder, s.Data(), s.length_reader, lcps, first, end,
+    return WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader,
+                       first, end,
                        groups.Offset(s.length_reader, s.frames[f], f, g),
                        s.header.data_size, probe,
                        [&](uint32_t, std::string_view v) { return before(v); });
@@ -1022,8 +1022,8 @@ struct Scan {
         runs.End(
           f, to,
           ChainSizes(
-            decoder, s.Data(), s.length_reader, lcps, from, to,
-            runs.Start(s, groups, m, f, from), CompEnd(m),
+            decoder, s.Data(), s.length_reader, s.prefix_reader, from, to,
+            runs.Start(s.length_reader, groups, m, f, from), CompEnd(m),
             from == m.first_entry ? 0 : std::numeric_limits<uint64_t>::max(),
             visit));
       });
@@ -1039,19 +1039,20 @@ struct Scan {
         const auto enc_off = groups.Offset(s.length_reader, m, f, g);
         if constexpr (Frames::kDedup) {
           ChainChars(decoder, decoder.LeadMasks(), s.Data(), s.length_reader,
-                     lcps, restart, from, to, enc_off, CompEnd(m), bits, visit);
+                     s.prefix_reader, restart, from, to, enc_off, CompEnd(m),
+                     bits, visit);
         } else if (s.decoded[f]) {
           for (auto e = from; e < to; ++e) {
-            visit(e, uint64_t{duckdb::Utf8CharacterCount(
-                       s.values[e].GetData(), s.values[e].GetSize())});
+            visit(e, duckdb::Utf8CharacterCount(s.values[e].GetData(),
+                                                s.values[e].GetSize()));
           }
         } else {
-          WalkInPlace(decoder, s.Data(), s.length_reader, lcps, restart, to,
-                      enc_off, CompEnd(m), chain,
+          WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader,
+                      restart, to, enc_off, CompEnd(m), chain,
                       [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
                         if (e >= from) {
-                          visit(e, uint64_t{duckdb::Utf8CharacterCount(
-                                     v.data(), v.size())});
+                          visit(e, duckdb::Utf8CharacterCount(v.data(),
+                                                              v.size()));
                         }
                         return true;
                       });
@@ -1063,7 +1064,7 @@ struct Scan {
   void FramePrefixes(Frames& s, uint32_t f, const FrameMeta& m, uint32_t first,
                      uint32_t to, Visit& visit) {
     const auto g = (first - m.first_entry) / kChainRestart;
-    ChainPrefixes(decoder, s.Data(), s.length_reader, lcps,
+    ChainPrefixes(decoder, s.Data(), s.length_reader, s.prefix_reader,
                   m.first_entry + g * kChainRestart, first, to,
                   groups.Offset(s.length_reader, m, f, g), CompEnd(m),
                   m.raw_len,
@@ -1076,7 +1077,6 @@ struct Scan {
 
   fsst::Decoder<Impl> decoder;
   LeadBits bits;
-  PackedReader lcps{nullptr, 0};
   ChainGroups groups;
   RunCursor runs;
   std::vector<uint8_t> group_decoded;
@@ -1156,8 +1156,7 @@ struct Fetch {
                       uint32_t lo, const FrameMeta& f, uint32_t entry, bool) {
     const auto tail = Tail(segment, h, base, lengths, lo, f, entry);
     return decoder->Chars(tail.in, tail.enc, decoder->LeadMasks()) +
-           static_cast<uint64_t>(Output<ColumnOutput::Utf8Length>::Of(
-             std::string_view{chain.data(), tail.lcp}));
+           duckdb::Utf8CharacterCount(chain.data(), tail.lcp);
   }
 
   void Open(const ColumnSegment& segment, const Header& h,

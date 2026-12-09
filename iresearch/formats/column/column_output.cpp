@@ -77,7 +77,7 @@ LengthComparison LengthComparisonOf(const duckdb::Expression& expr) {
       .comparison = emptiness->empty
                       ? duckdb::ExpressionType::COMPARE_EQUAL
                       : duckdb::ExpressionType::COMPARE_GREATERTHAN,
-      .emptiness = emptiness->empty,
+      .emptiness = true,
     };
   }
   const auto length = duckdb::ExpressionFilter::GetLengthComparison(*filter);

@@ -208,9 +208,11 @@ struct Header {
           h.off_frames +
               static_cast<uint64_t>(h.frame_count) * kFrameMetaSize <=
             h.off_lengths &&
+          h.off_lengths % sizeof(uint32_t) == 0 &&
           h.off_lengths + BitpackingPrimitives::GetRequiredSize(
                             h.entry_count, h.length_width) <=
             h.off_lcps &&
+          h.off_lcps % sizeof(uint32_t) == 0 &&
           h.off_lcps + BitpackingPrimitives::GetRequiredSize(h.entry_count,
                                                              h.lcp_width) <=
             h.off_codes &&

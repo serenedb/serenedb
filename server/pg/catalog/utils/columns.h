@@ -155,7 +155,8 @@ std::vector<int16_t> ExpressionAttnums(
   const duckdb::TableCatalogEntry& table,
   const duckdb::ParsedExpression& expression);
 
-std::string ExpressionText(const duckdb::ParsedExpression& expression);
+std::string ExpressionText(const duckdb::CatalogEntry& relation,
+                           const duckdb::ParsedExpression& expression);
 
 const duckdb::TableCatalogEntry& TriggerTable(
   duckdb::CatalogTransaction transaction,

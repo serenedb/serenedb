@@ -70,8 +70,7 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
     }
   }
   for (size_t column = 0; column < types.size(); ++column) {
-    if (_outputs[column] != kNoColumn &&
-        types[column].id() == duckdb::LogicalTypeId::VARCHAR) {
+    if (_outputs[column] != kNoColumn && pg::ReceivesText(types[column])) {
       _texts.push_back(column);
     }
   }

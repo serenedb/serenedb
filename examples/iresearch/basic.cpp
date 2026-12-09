@@ -29,9 +29,9 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parser/parser.hpp>
@@ -350,7 +350,7 @@ void ReadStoredFields(std::span<const irs::SegmentView> reader) {
   for (size_t seg_idx = 0; seg_idx < reader.size(); ++seg_idx) {
     auto& segment = reader[seg_idx];
 
-    const auto& col_reader = segment.Base().Columns();
+    const auto& col_reader = segment.Base().Reader();
     const auto* title_col = col_reader.Column(kTitleColumnId);
     const auto* body_col = col_reader.Column(kBodyColumnId);
     if (!title_col || !body_col) {

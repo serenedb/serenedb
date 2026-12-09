@@ -1,0 +1,646 @@
+#!/usr/bin/env python3
+"""client_auth_test
+
+Runnable standalone:
+    python3 tests/drivers/network/client_auth_test.py --serened ./build/bin/serened
+"""
+
+import argparse
+import base64
+import datetime
+import hashlib
+import hmac
+import http.server
+import json
+import os
+import pwd
+import shutil
+import socket
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+from cryptography.hazmat.primitives.asymmetric.utils import \
+    decode_dss_signature
+from cryptography.x509.oid import NameOID
+
+from hba_mask_test import _startup
+
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "harness"))
+
+from serened import Serened  # noqa: E402
+
+PASSWORD = "su_pw"
+
+
+class AuthServer(Serened):
+    def __init__(self, binary, sockdir, extra_args=(), env=None):
+        super().__init__(binary, prefix="client_auth_", extra_args=extra_args,
+                         env=env)
+        self.sockdir = sockdir
+
+    def argv(self):
+        argv = super().argv()
+        argv[2] += f",postgres://{self.sockdir}?port={self.port}"
+        return argv
+
+
+def psql(conninfo, sql, password=None):
+    env = dict(os.environ, PGCONNECT_TIMEOUT="10")
+    if password is not None:
+        env["PGPASSWORD"] = password
+    return subprocess.run(
+        ["psql", conninfo, "-X", "-At", "-v", "ON_ERROR_STOP=1", "-w",
+         "-c", sql], capture_output=True, text=True, env=env, timeout=60)
+
+
+def recv_exact(sock, size):
+    data = b""
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise ConnectionError("connection closed")
+        data += chunk
+    return data
+
+
+def read_message(sock):
+    header = recv_exact(sock, 5)
+    return header[:1], recv_exact(sock, struct.unpack("!I", header[1:])[0] - 4)
+
+
+def error_message(body):
+    fields = dict((part[:1], part[1:].decode()) for part in body.split(b"\0")
+                  if part)
+    return fields.get(b"M", "")
+
+
+def cleartext_login(path, user, password):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10)
+        s.connect(path)
+        s.sendall(_startup(user, "postgres"))
+        kind, body = read_message(s)
+        if kind != b"R" or struct.unpack("!I", body[:4])[0] != 3:
+            return "unexpected"
+        s.sendall(b"p" + struct.pack("!I", 5 + len(password)) + password +
+                  b"\0")
+        kind, body = read_message(s)
+        return error_message(body) if kind == b"E" else kind.decode()
+
+
+def oauth_login(port, user, auth):
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+        s.sendall(_startup(user, "postgres"))
+        kind, body = read_message(s)
+        if kind != b"R" or struct.unpack("!I", body[:4])[0] != 10:
+            return "unexpected", body
+        initial = b"n,,\x01auth=" + auth.encode() + b"\x01\x01"
+        s.sendall(b"p" + struct.pack("!I", 4 + 12 + 4 + len(initial)) +
+                  b"OAUTHBEARER\0" + struct.pack("!i", len(initial)) + initial)
+        kind, body = read_message(s)
+        if kind == b"R" and struct.unpack("!I", body[:4])[0] == 0:
+            return "ok", b""
+        if kind == b"E":
+            return "error", error_message(body)
+        challenge = body[4:]
+        s.sendall(b"p" + struct.pack("!I", 5) + b"\x01")
+        kind, body = read_message(s)
+        return "challenged", (json.loads(challenge), error_message(body))
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+class Issuer(http.server.ThreadingHTTPServer):
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), IssuerHandler)
+        self.url = f"http://127.0.0.1:{self.server_address[1]}"
+        self.key_fetches = 0
+        self.rsa = rsa.generate_private_key(public_exponent=65537,
+                                            key_size=2048)
+        self.ec = ec.generate_private_key(ec.SECP256R1())
+        numbers = self.rsa.public_key().public_numbers()
+        point = self.ec.public_key().public_numbers()
+        self.jwks = {"keys": [
+            {"kty": "RSA", "kid": "rsa", "alg": "RS256",
+             "n": b64url(numbers.n.to_bytes(256, "big")),
+             "e": b64url(numbers.e.to_bytes(3, "big"))},
+            {"kty": "EC", "kid": "ec", "crv": "P-256",
+             "x": b64url(point.x.to_bytes(32, "big")),
+             "y": b64url(point.y.to_bytes(32, "big"))},
+        ]}
+
+    def token(self, claims, kid="rsa"):
+        alg = "RS256" if kid == "rsa" else "ES256"
+        signing = (b64url(json.dumps({"alg": alg, "kid": kid}).encode()) +
+                   "." + b64url(json.dumps(claims).encode()))
+        if kid == "rsa":
+            signature = self.rsa.sign(signing.encode(), padding.PKCS1v15(),
+                                      hashes.SHA256())
+        else:
+            r, s = decode_dss_signature(
+                self.ec.sign(signing.encode(), ec.ECDSA(hashes.SHA256())))
+            signature = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+        return f"{signing}.{b64url(signature)}"
+
+
+class IssuerHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        issuer = self.server
+        if self.path == "/.well-known/openid-configuration":
+            body = {"issuer": issuer.url, "jwks_uri": issuer.url + "/jwks"}
+        elif self.path == "/jwks":
+            body = issuer.jwks
+            issuer.key_fetches += 1
+        else:
+            self.send_error(404)
+            return
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def ber(tag, value):
+    if len(value) < 0x80:
+        return bytes([tag, len(value)]) + value
+    size = len(value).to_bytes(4, "big")
+    return bytes([tag, 0x84]) + size + value
+
+
+def ber_read(data, pos):
+    tag = data[pos]
+    length = data[pos + 1]
+    pos += 2
+    if length & 0x80:
+        count = length & 0x7F
+        length = int.from_bytes(data[pos:pos + count], "big")
+        pos += count
+    return tag, data[pos:pos + length], pos + length
+
+
+def ber_items(data):
+    pos = 0
+    while pos < len(data):
+        tag, value, pos = ber_read(data, pos)
+        yield tag, value
+
+
+def ldap_result(message_id, op, code):
+    body = ber(0x0A, bytes([code])) + ber(0x04, b"") + ber(0x04, b"")
+    return ber(0x30, ber(0x02, bytes([message_id])) + ber(op, body))
+
+
+def filter_values(tag, value):
+    if tag == 0xA3:
+        attribute, assertion = [v for _, v in ber_items(value)]
+        yield attribute.decode(), assertion.decode()
+    elif tag in (0xA0, 0xA1, 0xA2):
+        for child_tag, child in ber_items(value):
+            yield from filter_values(child_tag, child)
+
+
+def next_message(conn, buffer):
+    while True:
+        if len(buffer) >= 2:
+            length, header = buffer[1], 2
+            if length & 0x80:
+                count = length & 0x7F
+                length = (int.from_bytes(buffer[2:2 + count], "big")
+                          if len(buffer) >= 2 + count else None)
+                header += count
+            if length is not None and len(buffer) >= header + length:
+                return buffer[header:header + length], buffer[header + length:]
+        chunk = conn.recv(4096)
+        if not chunk:
+            return None, buffer
+        buffer += chunk
+
+
+class Directory:
+    def __init__(self, tls_context):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.tls = tls_context
+        self.passwords = {"cn=admin,dc=example,dc=com": "admin_pw",
+                          "uid=alice,ou=people,dc=example,dc=com": "alice_pw"}
+        self.started_tls = 0
+        self.inject = b""
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            conn, _ = self.listener.accept()
+            threading.Thread(target=self.session, args=(conn,),
+                             daemon=True).start()
+
+    def session(self, conn):
+        try:
+            buffer = b""
+            while True:
+                message, buffer = next_message(conn, buffer)
+                if message is None:
+                    return
+                items = list(ber_items(message))
+                message_id = items[0][1][-1]
+                op, body = items[1]
+                if op == 0x60:
+                    _, name, auth = [v for _, v in ber_items(body)]
+                    ok = self.passwords.get(name.decode()) == auth.decode() or (
+                        name == b"" and auth == b"")
+                    conn.sendall(ldap_result(message_id, 0x61, 0 if ok else 49))
+                elif op == 0x63:
+                    values = dict(filter_values(*list(ber_items(body))[6]))
+                    user = values.get("uid") or values.get("mail")
+                    if user == "alice":
+                        dn = b"uid=alice,ou=people,dc=example,dc=com"
+                        entry = ber(0x64, ber(0x04, dn) + ber(0x30, b""))
+                        conn.sendall(ber(0x30, ber(0x02, bytes([message_id])) +
+                                         entry))
+                    conn.sendall(ldap_result(message_id, 0x65, 0))
+                elif op == 0x77:
+                    conn.sendall(ldap_result(message_id, 0x78, 0) + self.inject)
+                    conn = self.tls.wrap_socket(conn, server_side=True)
+                    self.started_tls += 1
+                else:
+                    return
+        except (ConnectionError, OSError, ssl.SSLError):
+            return
+        finally:
+            conn.close()
+
+
+class RadiusServer:
+    def __init__(self, secret, passwords):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.port = self.socket.getsockname()[1]
+        self.secret = secret
+        self.passwords = passwords
+        self.signs = True
+        self.requests = []
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            request, peer = self.socket.recvfrom(4096)
+            self.socket.sendto(self.reply(request), peer)
+
+    def reply(self, request):
+        vector = request[4:20]
+        attributes, pos = {}, 20
+        while pos < len(request):
+            attributes[request[pos]] = (pos + 2,
+                                        request[pos + 2:pos + request[pos + 1]])
+            pos += request[pos + 1]
+        mac_at, mac = attributes[80]
+        zeroed = request[:mac_at] + bytes(16) + request[mac_at + 16:]
+        hidden, previous, password = attributes[2][1], vector, b""
+        for block in range(0, len(hidden), 16):
+            mask = hashlib.md5(self.secret + previous).digest()
+            password += bytes(a ^ b for a, b in
+                              zip(hidden[block:block + 16], mask))
+            previous = hidden[block:block + 16]
+        user = attributes[1][1].decode()
+        self.requests.append({
+            "signed": hmac.new(self.secret, zeroed, "md5").digest() == mac,
+            "first": request[20],
+            "service": attributes[6][1],
+            "identifier": attributes[32][1].decode()})
+        code = 2 if self.passwords.get(user) == password.rstrip(b"\0") else 3
+        body = bytes([80, 18]) + bytes(16) if self.signs else b""
+        header = struct.pack("!BBH", code, request[1], 20 + len(body))
+        if self.signs:
+            body = bytes([80, 18]) + hmac.new(
+                self.secret, header + vector + body, "md5").digest()
+        signature = hashlib.md5(header + vector + body + self.secret).digest()
+        return header + signature + body
+
+
+class IdentServer:
+    def __init__(self, user):
+        self.listener = socket.create_server(("127.0.0.1", 113))
+        self.user = user
+        self.queries = []
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            conn, _ = self.listener.accept()
+            with conn:
+                query = conn.recv(128).decode().strip()
+                self.queries.append(query)
+                conn.sendall(f"{query} : USERID : UNIX : {self.user}\r\n"
+                             .encode())
+
+
+def make_pki(directory):
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    def issue(name, issuer_name, issuer_key, key, ca=False, san=None):
+        builder = (x509.CertificateBuilder()
+                   .subject_name(x509.Name(
+                       [x509.NameAttribute(NameOID.COMMON_NAME, name)]))
+                   .issuer_name(issuer_name)
+                   .public_key(key.public_key())
+                   .serial_number(x509.random_serial_number())
+                   .not_valid_before(now - datetime.timedelta(days=1))
+                   .not_valid_after(now + datetime.timedelta(days=1))
+                   .add_extension(x509.BasicConstraints(ca=ca, path_length=None),
+                                  critical=True))
+        if san:
+            builder = builder.add_extension(x509.SubjectAlternativeName(san),
+                                            critical=False)
+        return builder.sign(issuer_key, hashes.SHA256())
+
+    def write(name, cert, key):
+        with open(os.path.join(directory, name + ".crt"), "wb") as out:
+            out.write(cert.public_bytes(serialization.Encoding.PEM))
+        path = os.path.join(directory, name + ".key")
+        with open(path, "wb") as out:
+            out.write(key.private_bytes(serialization.Encoding.PEM,
+                                        serialization.PrivateFormat.PKCS8,
+                                        serialization.NoEncryption()))
+        os.chmod(path, 0o600)
+
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test ca")])
+    ca = issue("test ca", ca_name, ca_key, ca_key, ca=True)
+    write("ca", ca, ca_key)
+    server_key = ec.generate_private_key(ec.SECP256R1())
+    write("server", issue("localhost", ca_name, ca_key, server_key, san=[
+        x509.DNSName("localhost"),
+        x509.IPAddress(__import__("ipaddress").ip_address("127.0.0.1"))]),
+        server_key)
+    for user in ("alice", "carol"):
+        key = ec.generate_private_key(ec.SECP256R1())
+        write(user, issue(user, ca_name, ca_key, key), key)
+    return os.path.join(directory, "ca.crt")
+
+
+def run(binary):
+    failures = []
+
+    def check(name, got, want):
+        ok = got == want
+        print(f"[{'OK' if ok else 'FAIL'}] {name} -> {got!r} (want {want!r})")
+        if not ok:
+            failures.append(name)
+
+    pki = tempfile.mkdtemp(prefix="auth_pki_")
+    sockdir = tempfile.mkdtemp(prefix="sa", dir="/tmp")
+    ca = make_pki(pki)
+    tls_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    tls_context.load_cert_chain(os.path.join(pki, "server.crt"),
+                                os.path.join(pki, "server.key"))
+    directory = Directory(tls_context)
+    issuer = Issuer()
+    threading.Thread(target=issuer.serve_forever, daemon=True).start()
+    try:
+        ident = IdentServer("ident_user")
+    except OSError as error:
+        ident = None
+        print(f"[FAIL] ident server needs 127.0.0.1:113: {error}")
+        failures.append("ident server")
+
+    srv = AuthServer(binary, sockdir, extra_args=[
+        f"--tls_cert={pki}/server.crt", f"--tls_key={pki}/server.key",
+        f"--tls_ca={ca}"], env=dict(os.environ, SSL_CERT_FILE=ca))
+    srv.start()
+    tcp = f"host=127.0.0.1 port={srv.port} dbname=postgres"
+    local = f"host={sockdir} port={srv.port} dbname=postgres"
+
+    def su(sql):
+        result = psql(f"{tcp} user=postgres", sql)
+        if result.returncode != 0:
+            raise RuntimeError(f"{sql}: {result.stderr}")
+        return result.stdout.strip()
+
+    def login(conninfo, password=None, sql="SELECT system_user"):
+        result = psql(conninfo, sql, password)
+        return (result.stdout.strip() if result.returncode == 0
+                else result.stderr.strip().splitlines()[-1])
+
+    try:
+        try:
+            os_user = pwd.getpwuid(os.getuid()).pw_name
+        except KeyError:
+            os_user = f"uid{os.getuid()}"
+        su("CREATE ROLE alice LOGIN PASSWORD 'alice_db_pw'")
+        su("CREATE ROLE carol LOGIN")
+        su(f"SET sdb_ident = 'local {os_user} alice\n"
+           "ids ident_user alice\n"
+           r"mail /^(.*)@example\.com$ \1'")
+
+        su("SET hba = 'local all all peer map=local'")
+        check("peer, mapped", login(f"{local} user=alice"),
+              f"peer:{os_user}")
+        check("peer, unmapped", login(f"{local} user=carol"),
+              'psql: error: connection to server on socket '
+              f'"{sockdir}/.s.PGSQL.{srv.port}" failed: FATAL:  Peer '
+              'authentication failed for user "carol"')
+
+        if ident:
+            su("SET hba = 'host all all 127.0.0.1/32 ident map=ids'")
+            check("ident, mapped", login(f"{tcp} user=alice sslmode=disable"),
+                  "ident:ident_user")
+            check("ident, query names both ports",
+                  ident.queries[-1].split(",")[1].strip(), str(srv.port))
+            check("ident, unmapped",
+                  login(f"{tcp} user=carol sslmode=disable").endswith(
+                      'FATAL:  Ident authentication failed for user "carol"'),
+                  True)
+
+        for name, options in (
+            ("simple bind", 'ldapprefix="uid=" '
+             'ldapsuffix=",ou=people,dc=example,dc=com"'),
+            ("search+bind", 'ldapbasedn="dc=example,dc=com" '
+             'ldapbinddn="cn=admin,dc=example,dc=com" '
+             'ldapbindpasswd=admin_pw ldapsearchattribute=uid'),
+            ("search filter", 'ldapbasedn="dc=example,dc=com" '
+             'ldapsearchfilter="(|(uid=$username)(mail=$username))"'),
+            ("url", '"ldapurl=ldap://localhost:{port}/dc=example,dc=com?uid'
+             '?sub"'),
+            ("starttls", 'ldaptls=1 ldapbasedn="dc=example,dc=com"'),
+        ):
+            options = options.replace("{port}", str(directory.port))
+            server = "" if name == "url" else (
+                f"ldapserver={'localhost' if name == 'starttls' else '127.0.0.1'}"
+                f" ldapport={directory.port} ")
+            su(f"SET hba = $$local all all ldap {server}{options}$$")
+            check(f"ldap {name}, right password",
+                  login(f"{local} user=alice", "alice_pw"),
+                  "ldap:uid=alice,ou=people,dc=example,dc=com")
+            check(f"ldap {name}, wrong password",
+                  login(f"{local} user=alice", "nope").endswith(
+                      'FATAL:  LDAP authentication failed for user "alice"'),
+                  True)
+        check("ldap starttls upgraded", directory.started_tls > 0, True)
+        su("SET hba = $$local all all ldap ldapserver=localhost "
+           f"ldapport={directory.port} ldaptls=1 ldapprefix=\"uid=\" "
+           "ldapsuffix=\",ou=people,dc=example,dc=com\"$$")
+        directory.inject = ldap_result(2, 0x61, 0)
+        check("ldap starttls, plaintext reply injected before the handshake",
+              login(f"{local} user=alice", "nope").endswith(
+                  'FATAL:  LDAP authentication failed for user "alice"'),
+              True)
+        directory.inject = b""
+
+        radius = RadiusServer(b"radius_secret", {"alice": b"alice_pw"})
+        radius_rule = ("local all all radius radiusservers=127.0.0.1 "
+                       f"radiussecrets=radius_secret radiusports={radius.port}")
+        su(f"SET hba = '{radius_rule} radiusidentifiers=sdb'")
+        check("radius, right password",
+              login(f"{local} user=alice", "alice_pw"), "radius:alice")
+        check("radius, request", radius.requests[-1], {
+            "signed": True, "first": 80, "service": b"\0\0\0\x08",
+            "identifier": "sdb"})
+        check("radius, wrong password",
+              login(f"{local} user=alice", "nope").endswith(
+                  'FATAL:  RADIUS authentication failed for user "alice"'),
+              True)
+        check("radius, empty password", cleartext_login(
+            f"{sockdir}/.s.PGSQL.{srv.port}", "alice", b""),
+            "empty password returned by client")
+        radius.signs = False
+        check("radius, reply without Message-Authenticator",
+              login(f"{local} user=alice", "alice_pw").endswith(
+                  'FATAL:  RADIUS authentication failed for user "alice"'),
+              True)
+        radius.signs = True
+        silent = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        silent.bind(("127.0.0.1", 0))
+        su("SET hba = 'local all all radius "
+           "radiusservers=\"127.0.0.1,127.0.0.1\" radiussecrets=radius_secret "
+           f"radiusports=\"{silent.getsockname()[1]},{radius.port}\"'")
+        check("radius, next server after a timeout",
+              login(f"{local} user=alice", "alice_pw"), "radius:alice")
+        check("radius, default identifier",
+              radius.requests[-1]["identifier"], "postgresql")
+        silent.close()
+
+        su(f"SET hba = 'host all all 127.0.0.1/32 oauth issuer={issuer.url} "
+           "scope=\"openid db\" map=mail'")
+        now = int(time.time())
+        claims = {"iss": issuer.url, "sub": "alice@example.com",
+                  "exp": now + 300, "scope": "openid db email"}
+        check("oauth rs256", oauth_login(srv.port, "alice",
+                                         "Bearer " + issuer.token(claims)),
+              ("ok", b""))
+        check("oauth es256", oauth_login(
+            srv.port, "alice", "Bearer " + issuer.token(claims, "ec")),
+            ("ok", b""))
+        failed = ("challenged", ({
+            "status": "invalid_token",
+            "openid-configuration":
+                issuer.url + "/.well-known/openid-configuration",
+            "scope": "openid db"},
+            'OAuth bearer authentication failed for user "alice"'))
+        check("oauth discovery", oauth_login(srv.port, "alice", ""), failed)
+        check("oauth expired", oauth_login(srv.port, "alice", "Bearer " +
+                                           issuer.token(dict(claims,
+                                                             exp=now - 10))),
+              failed)
+        check("oauth missing scope", oauth_login(
+            srv.port, "alice",
+            "Bearer " + issuer.token(dict(claims, scope="openid"))), failed)
+        check("oauth other subject", oauth_login(
+            srv.port, "alice", "Bearer " + issuer.token(
+                dict(claims, sub="bob@example.com"))), failed)
+        check("oauth tampered", oauth_login(
+            srv.port, "alice", "Bearer " + issuer.token(claims)[:-4] + "AAAA"),
+            failed)
+        check("oauth non-bearer scheme",
+              oauth_login(srv.port, "alice", "Basic x")[0], "challenged")
+        fetches = issuer.key_fetches
+        for _ in range(5):
+            oauth_login(srv.port, "alice",
+                        "Bearer " + issuer.token(claims, kid="unknown"))
+        check("oauth unknown key ids refetch keys at most once a minute",
+              issuer.key_fetches - fetches <= 1, True)
+        su(f"SET hba = 'host all all 127.0.0.1/32 oauth issuer={issuer.url} "
+           "scope=\"openid db\" audience=db-api map=mail'")
+        check("oauth audience in a list", oauth_login(
+            srv.port, "alice", "Bearer " + issuer.token(
+                dict(claims, aud=["other-api", "db-api"]))), ("ok", b""))
+        check("oauth another audience", oauth_login(
+            srv.port, "alice", "Bearer " + issuer.token(
+                dict(claims, aud="other-api"))), failed)
+
+        def tls(user, cert):
+            return (f"{tcp} user={user} sslmode=verify-ca sslrootcert={ca} "
+                    f"sslcert={pki}/{cert}.crt sslkey={pki}/{cert}.key")
+
+        su("SET hba = 'hostssl all all 127.0.0.1/32 cert'")
+        check("cert, own certificate", login(tls("alice", "alice")),
+              "cert:CN=alice")
+        check("cert, another certificate",
+              login(tls("alice", "carol")).endswith(
+                  'FATAL:  certificate authentication failed for user '
+                  '"alice"'), True)
+        check("cert, no certificate",
+              login(f"{tcp} user=alice sslmode=require").endswith(
+                  "FATAL:  connection requires a valid client certificate"),
+              True)
+        check("cert, no TLS",
+              login(f"{tcp} user=alice sslmode=disable").endswith(
+                  'FATAL:  no pg_hba.conf entry for host "127.0.0.1", user '
+                  '"alice", database "postgres", no encryption'), True)
+        with open(os.path.join(pki, "alice.crt"), "rb") as pem:
+            serial = x509.load_pem_x509_certificate(pem.read()).serial_number
+        check("pg_stat_ssl", login(
+            tls("alice", "alice"), sql="SELECT ssl, client_dn, issuer_dn, "
+            "client_serial FROM pg_stat_ssl WHERE pid = pg_backend_pid()"),
+            f"t|/CN=alice|/CN=test ca|{serial}")
+
+        su("SET hba = 'hostssl all all 127.0.0.1/32 scram-sha-256 "
+           "clientcert=verify-full'")
+        check("verify-full, matching CN",
+              login(tls("alice", "alice"), "alice_db_pw"),
+              "scram-sha-256:alice")
+        check("verify-full, other CN",
+              login(tls("alice", "carol"), "alice_db_pw").endswith(
+                  'FATAL:  password authentication failed for user "alice"'),
+              True)
+        su("RESET hba")
+        check("unix socket connection info", login(
+            f"{local} user=postgres",
+            sql="SELECT inet_client_addr() IS NULL AND inet_client_port() IS "
+            "NULL AND inet_server_addr() IS NULL AND inet_server_port() IS "
+            "NULL, client_addr IS NULL, client_port FROM pg_stat_activity "
+            "WHERE pid = pg_backend_pid()"), "t|t|-1")
+    finally:
+        srv.stop()
+        issuer.shutdown()
+        shutil.rmtree(pki, ignore_errors=True)
+        shutil.rmtree(sockdir, ignore_errors=True)
+    if failures:
+        print(f"\nFAILED: {', '.join(failures)}")
+        return 1
+    print("\nAll client authentication cases passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serened", default="./build/bin/serened",
+                    help="path to the serened binary")
+    args = ap.parse_args()
+    if not os.path.exists(args.serened):
+        sys.exit(f"serened not found: {args.serened}")
+    sys.exit(run(args.serened))

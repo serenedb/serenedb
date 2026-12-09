@@ -37,6 +37,7 @@
 #include <duckdb/catalog/duck_catalog.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/catalog/permissions.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/operator/comparison_operators.hpp>
 #include <duckdb/common/string_util.hpp>
 #include <duckdb/common/types/bit.hpp>
@@ -62,7 +63,9 @@
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <duckdb/planner/planner_extension.hpp>
 #include <duckdb/storage/data_table.hpp>
+#include <duckdb/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -71,6 +74,7 @@
 #include <string>
 #include <string_view>
 #include <text_data.hpp>
+#include <timezone.hpp>
 #include <utf8proc.hpp>
 #include <utility>
 #include <vector>
@@ -81,6 +85,7 @@
 #include "catalog/entry/search_table.h"
 #include "connector/common.h"
 #include "network/cancel_registry.h"
+#include "network/pg/login.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
@@ -93,6 +98,7 @@
 #include "pg/types/cast.h"
 #include "pg/types/logical.h"
 #include "pg/types/mapping.h"
+#include "pg/types/time_zone.h"
 #include "pg/version.h"
 #include "query/config.h"
 #include "search/store.h"
@@ -438,14 +444,14 @@ bool DatabaseShown(duckdb::ExpressionState& state, int64_t oid) {
 void NumBackendsFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
-  const auto sessions = ProgressRegistry::Instance().GetSnapshots();
+  const auto backends = ProgressRegistry::Instance().BackendsPerDatabase();
   duckdb::UnaryExecutor::Execute<int64_t, int32_t>(
     args.data[0], result, args.size(), [&](int64_t oid) -> int32_t {
       if (!DatabaseShown(state, oid)) {
         return 0;
       }
-      return static_cast<int32_t>(absl::c_count_if(
-        sessions, [&](const auto& session) { return session.datid == oid; }));
+      const auto it = backends.find(oid);
+      return it == backends.end() ? 0 : it->second;
     });
 }
 
@@ -570,6 +576,46 @@ void PgBackendPidFunction(duckdb::DataChunk& args,
                    duckdb::count_t(args.size()));
 }
 
+template<bool kClient>
+void InetAddrFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                      duckdb::Vector& result) {
+  const auto& network =
+    ConnectionContext::Get(state.GetContext()).ProgressSource()->network;
+  const std::string_view address =
+    !network  ? std::string_view{}
+    : kClient ? std::string_view{network->address}
+              : std::string_view{network->server_address};
+  result.Reference(
+    address.empty() ? duckdb::Value{INET()}
+                    : duckdb::Value{address}.CastAs(state.GetContext(), INET()),
+    duckdb::count_t(args.size()));
+}
+
+template<bool kClient>
+void InetPortFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                      duckdb::Vector& result) {
+  const auto& network =
+    ConnectionContext::Get(state.GetContext()).ProgressSource()->network;
+  const int32_t port = !network  ? -1
+                       : kClient ? network->port
+                                 : network->server_port;
+  result.Reference(port < 0 ? duckdb::Value{duckdb::LogicalType::INTEGER}
+                            : duckdb::Value::INTEGER(port),
+                   duckdb::count_t(args.size()));
+}
+
+void PgReloadConfFunction(duckdb::DataChunk& args,
+                          duckdb::ExpressionState& state,
+                          duckdb::Vector& result) {
+  auto& conn_ctx = ConnectionContext::Get(state.GetContext());
+  for (const auto& error : network::pg::ReloadAuthConfig()) {
+    SDB_WARN(GENERAL, error);
+    conn_ctx.AddNotice(
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(error)));
+  }
+  result.Reference(duckdb::Value::BOOLEAN(true), duckdb::count_t(args.size()));
+}
+
 template<bool kTerminate>
 [[noreturn]] void ThrowSignalDenied(std::string_view detail) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
@@ -651,7 +697,6 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   auto& context = state.GetContext();
   const auto& caller = duckdb::Role(state);
-  absl::MutexLock lock{&ConnectionContext::Get(context).SettingWritesMutex()};
   const auto names = args.data[0].Values<duckdb::string_t>();
   const auto values = args.data[1].Values<duckdb::string_t>();
   const auto locals = args.data[2].Values<bool>();
@@ -690,6 +735,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     } else {
       duckdb::PhysicalReset::ResetVariable(context, setting, scope, &caller);
     }
+    SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
     duckdb::Value current;
     const bool ok = context.TryGetCurrentSetting(setting, current);
     SDB_ASSERT(ok);
@@ -1566,6 +1612,70 @@ duckdb::unique_ptr<duckdb::Expression> BindStatisticsNotRestored(
     duckdb::Value::BOOLEAN(false));
 }
 
+struct AbbreviationsState : duckdb::GlobalTableFunctionState {
+  int64_t now_millis = 0;
+  size_t next = 0;
+};
+
+duckdb::unique_ptr<duckdb::FunctionData> AbbreviationsBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  duckdb::vector<duckdb::LogicalType>& types,
+  duckdb::vector<duckdb::Identifier>& names) {
+  names.emplace_back("abbrev");
+  types.emplace_back(duckdb::LogicalType::VARCHAR);
+  names.emplace_back("utc_offset");
+  types.emplace_back(duckdb::LogicalType::INTERVAL);
+  names.emplace_back("is_dst");
+  types.emplace_back(duckdb::LogicalType::BOOLEAN);
+  return duckdb::make_uniq<duckdb::TableFunctionData>();
+}
+
+duckdb::unique_ptr<duckdb::GlobalTableFunctionState> AbbreviationsInit(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
+  auto state = duckdb::make_uniq<AbbreviationsState>();
+  state->now_millis =
+    duckdb::Timestamp::GetEpochMs(duckdb::MetaTransaction::Get(context)
+                                    .GetCurrentTransactionStartTimestamp());
+  return state;
+}
+
+void AbbreviationsScan(duckdb::ClientContext&,
+                       duckdb::TableFunctionInput& input,
+                       duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<AbbreviationsState>();
+  const auto abbreviations = TimeZoneAbbreviations();
+  const auto count =
+    std::min<size_t>(abbreviations.size() - state.next, STANDARD_VECTOR_SIZE);
+  auto names =
+    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[0], count);
+  auto offsets =
+    duckdb::FlatVector::Writer<duckdb::interval_t>(output.data[1], count);
+  auto daylight = duckdb::FlatVector::Writer<bool>(output.data[2], count);
+  for (const auto& configured : abbreviations.subspan(state.next, count)) {
+    const auto& abbreviation = configured.abbreviation;
+    int64_t seconds = abbreviation.utc_offset;
+    bool is_dst = configured.is_dst;
+    if (!abbreviation.zone.empty()) {
+      const auto zone =
+        duckdb::datetime::TimeZone::TryCreate(abbreviation.zone);
+      SDB_ENSURE(zone);
+      int32_t raw = 0;
+      int32_t dst = 0;
+      zone->GetOffset(state.now_millis, raw, dst);
+      seconds = (raw + dst) / duckdb::Interval::MSECS_PER_SEC;
+      is_dst = dst != 0;
+    }
+    names.WriteValue(
+      duckdb::string_t{abbreviation.name.data(),
+                       static_cast<uint32_t>(abbreviation.name.size())});
+    offsets.WriteValue(
+      duckdb::Interval::FromMicro(seconds * duckdb::Interval::MICROS_PER_SEC));
+    daylight.WriteValue(is_dst);
+  }
+  state.next += count;
+  output.SetCardinality(count);
+}
+
 }  // namespace
 
 void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
@@ -1687,6 +1797,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     function.SetFallible();
     function.SetRequiresOrderedExecution(true);
+    function.SetParallelUnsafe(true);
     ExtendScalar(loader, "set_config", VOLATILE, nullptr, {function});
   }
 
@@ -1710,6 +1821,21 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 
   ExtendScalar(loader, "pg_backend_pid", CONSISTENT_WITHIN_QUERY, nullptr,
                {duckdb::ScalarFunction{{}, int4, PgBackendPidFunction}});
+
+  ExtendScalar(loader, "inet_client_addr", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, INET(), InetAddrFunction<true>}});
+  ExtendScalar(loader, "inet_server_addr", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, INET(), InetAddrFunction<false>}});
+  ExtendScalar(loader, "inet_client_port", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, int4, InetPortFunction<true>}});
+  ExtendScalar(loader, "inet_server_port", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, int4, InetPortFunction<false>}});
+
+  {
+    duckdb::ScalarFunction reload{{}, boolean, PgReloadConfFunction};
+    reload.required_capability = duckdb::RoleCapability::Superuser;
+    ExtendScalar(loader, "pg_reload_conf", VOLATILE, nullptr, {reload});
+  }
 
   {
     duckdb::ScalarFunction cancel{
@@ -1820,6 +1946,13 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     function.in_out_function = ExtensionUpdatePathsInOut;
     RegisterTable(loader, pg_catalog, std::move(function));
   }
+
+  RegisterTable(loader, pg_catalog,
+                duckdb::TableFunction{"pg_timezone_abbrevs_abbrevs",
+                                      {},
+                                      AbbreviationsScan,
+                                      AbbreviationsBind,
+                                      AbbreviationsInit});
 
   RegisterScalar(loader, pg_catalog, "unicode_version", CONSISTENT, nullptr,
                  {duckdb::ScalarFunction{{}, text, UnicodeVersionFunction}});

@@ -1,5 +1,5 @@
 ---
-title: Highlighting
+title: Highlighting Functions
 sidebar_label: Highlighting
 sidebar_position: 6
 split: headings

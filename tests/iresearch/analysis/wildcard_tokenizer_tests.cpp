@@ -20,6 +20,7 @@
 
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 
 #include "mock_tokenizer.hpp"

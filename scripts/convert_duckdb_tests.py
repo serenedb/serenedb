@@ -82,6 +82,8 @@ AREAS = [
     ("formats/*", "duck", "DuckDB's file formats"),
     ("multi_file/*", "duck", "DuckDB's multi-file reader"),
     ("table_function/*", "duck", "DuckDB's table functions"),
+    ("secrets/secret_compatibility_http.test", "drop",
+     "its expected rows hold Stripe's published test key, which the key scan and GitHub's push protection refuse"),
     ("secrets/*", "duck", "DuckDB's secrets"),
     ("settings/*", "duck", "DuckDB's settings"),
     ("pragma/*", "duck", "DuckDB's PRAGMAs"),

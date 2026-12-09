@@ -292,13 +292,12 @@ class PlainReader final : public FrameReader<T> {
     if (block.delta || block.bits == 0 || block.bits > kMostExtendedBits) {
       return 0;
     }
+    auto shifted = extension;
+    shifted.base += block.base * extension.scale;
     UnpackExtend(
       block.bits,
       this->template BlockWords<U>(block.packed, block.bits, kBlockValues),
-      {.base = block.base * extension.scale + extension.base,
-       .scale = extension.scale,
-       .below = extension.below},
-      out);
+      shifted, out);
     return kBlockValues;
   }
 

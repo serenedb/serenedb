@@ -156,6 +156,11 @@ Value AcrossInt64Edge(int64_t upper, uint64_t g) {
     duckdb::hugeint_t{upper, (uint64_t{1} << 63) - 32 + g % 64});
 }
 
+Value OffsetFrom(int64_t first, uint64_t g) {
+  return Value::HUGEINT(
+    duckdb::hugeint_t{first + static_cast<int64_t>(g % 64)});
+}
+
 Value Offset40(const LogicalType& type, uint64_t g) {
   const auto offset = Mix(g) >> 24;
   if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
@@ -697,6 +702,10 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
       Check({name("offsets across the int64 minimum"), type,
              COMPRESSION_BITPACKING, Periodic,
              [&](uint64_t g) { return AcrossInt64Edge(-1, g); }});
+      Check({name("offsets below zero"), type, COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return OffsetFrom(-64, g); }});
+      Check({name("offsets from zero"), type, COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return OffsetFrom(0, g); }});
     }
     if (size <= sizeof(int64_t)) {
       Check({name("near the maximum"), type, COMPRESSION_BITPACKING, Periodic,

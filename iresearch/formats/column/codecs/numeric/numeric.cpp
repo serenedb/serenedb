@@ -1413,18 +1413,18 @@ IRS_FORCE_INLINE V ScaleOffset(V offset, uint64_t scale) noexcept {
   }
 }
 
-template<OffsetScale kScale>
+template<OffsetScale kScale, bool kSignExtend>
 IRS_FORCE_INLINE void ExtendQuad(const uint64_t* offsets,
                                  const Extension& extension,
                                  uint64_t* out) noexcept {
   const auto spread =
     Opaque(simd::Shuffle<0, 2, 1, 3>(simd::Load<simd::U64x4>(offsets)));
-  StoreExtended(out,
-                ScaleOffset<kScale>(spread, extension.scale) + extension.base,
-                extension.below);
+  StoreExtended<kSignExtend>(
+    out, ScaleOffset<kScale>(spread, extension.scale) + extension.base,
+    extension.high);
 }
 
-template<OffsetScale kScale>
+template<OffsetScale kScale, bool kSignExtend>
 void ExtendOffsets(const uint64_t* IRS_RESTRICT offsets, uint64_t count,
                    Extension extension, uint64_t* IRS_RESTRICT out) noexcept {
   constexpr uint64_t kQuad = 4;
@@ -1432,11 +1432,12 @@ void ExtendOffsets(const uint64_t* IRS_RESTRICT offsets, uint64_t count,
   uint64_t i = 0;
   for (; i + kStride <= count; i += kStride) {
     for (uint64_t j = 0; j < kStride; j += kQuad) {
-      ExtendQuad<kScale>(offsets + i + j, extension, out + 2 * (i + j));
+      ExtendQuad<kScale, kSignExtend>(offsets + i + j, extension,
+                                      out + 2 * (i + j));
     }
   }
   for (; i + kQuad <= count; i += kQuad) {
-    ExtendQuad<kScale>(offsets + i, extension, out + 2 * i);
+    ExtendQuad<kScale, kSignExtend>(offsets + i, extension, out + 2 * i);
   }
   if (i == count) {
     return;
@@ -1444,7 +1445,7 @@ void ExtendOffsets(const uint64_t* IRS_RESTRICT offsets, uint64_t count,
   std::array<uint64_t, kQuad> tail{};
   std::array<uint64_t, 2 * kQuad> extended{};
   std::memcpy(tail.data(), offsets + i, (count - i) * sizeof(uint64_t));
-  ExtendQuad<kScale>(tail.data(), extension, extended.data());
+  ExtendQuad<kScale, kSignExtend>(tail.data(), extension, extended.data());
   std::memcpy(out + 2 * i, extended.data(), (count - i) * 2 * sizeof(uint64_t));
 }
 
@@ -1489,7 +1490,14 @@ class WideReader {
       return;
     }
     _extends = true;
-    const auto scale = std::max<uint64_t>(_low.Scale(), 1);
+    const auto zero = WideKey(W{0});
+    _extension = {
+      .base = _header.base_low,
+      .scale = std::max<uint64_t>(_low.Scale(), 1),
+      .high = most < zero ? std::numeric_limits<uint64_t>::max() : 0,
+      .sign_extend = least < zero && zero <= most,
+    };
+    const auto scale = _extension.scale;
     constexpr uint64_t kNarrow = std::numeric_limits<uint32_t>::max();
     if (scale == 1) {
       _scale = OffsetScale::One;
@@ -1575,21 +1583,14 @@ class WideReader {
       }
       return;
     }
-    const Extension extension{
-      .base = _header.base_low,
-      .scale = std::max<uint64_t>(_low.Scale(), 1),
-      .below = std::is_signed_v<decltype(W{}.upper)>
-                 ? 0
-                 : std::numeric_limits<int64_t>::min(),
-    };
     auto* words = reinterpret_cast<uint64_t*>(out);
     for (uint64_t done = 0; done < count;) {
       auto piece = count - done;
       if constexpr (requires(uint64_t* to) {
-                      _low.ExtendDirect(row, count, extension, to);
+                      _low.ExtendDirect(row, count, _extension, to);
                     }) {
         if (_scale != OffsetScale::Wide) {
-          if (const auto n = _low.ExtendDirect(row + done, piece, extension,
+          if (const auto n = _low.ExtendDirect(row + done, piece, _extension,
                                                words + 2 * done)) {
             done += n;
             continue;
@@ -1601,8 +1602,11 @@ class WideReader {
       _low.template Read<false>(row + done, piece, _lows.data());
       Resolve<EnumAxis<OffsetScale>>(
         _scale, [&]<OffsetScale kScale>() IRS_FORCE_INLINE {
-          ExtendOffsets<kScale>(_lows.data(), piece, extension,
-                                words + 2 * done);
+          Resolve<BoolAxis>(
+            _extension.sign_extend, [&]<bool kSignExtend>() IRS_FORCE_INLINE {
+              ExtendOffsets<kScale, kSignExtend>(_lows.data(), piece,
+                                                 _extension, words + 2 * done);
+            });
         });
       done += piece;
     }
@@ -1724,6 +1728,7 @@ class WideReader {
   std::optional<R> _high;
   ScratchVector<uint64_t> _lows;
   ScratchVector<uint64_t> _highs;
+  Extension _extension;
   bool _extends = false;
   OffsetScale _scale = OffsetScale::One;
 };

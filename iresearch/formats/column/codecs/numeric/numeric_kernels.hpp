@@ -781,20 +781,24 @@ IRS_FORCE_INLINE void Unpack(unsigned bits, const LaneWord<U>* IRS_RESTRICT in,
 struct Extension {
   uint64_t base = 0;
   uint64_t scale = 1;
-  int64_t below = 0;
+  uint64_t high = 0;
+  bool sign_extend = false;
 };
 
 inline constexpr unsigned kMostExtendedBits = 32;
 
-IRS_FORCE_INLINE inline void StoreExtended(uint64_t* out, simd::U64x4 value,
-                                           int64_t below) noexcept {
-  const auto high =
-    std::bit_cast<simd::U64x4>(std::bit_cast<simd::I64x4>(value) < below);
-  simd::Store(out, simd::InterleaveLower(value, high));
-  simd::Store(out + 4, simd::InterleaveUpper(value, high));
+template<bool kSignExtend>
+IRS_FORCE_INLINE void StoreExtended(uint64_t* out, simd::U64x4 value,
+                                    uint64_t high) noexcept {
+  const auto highs =
+    kSignExtend
+      ? std::bit_cast<simd::U64x4>(std::bit_cast<simd::I64x4>(value) < 0)
+      : simd::U64x4{} + high;
+  simd::Store(out, simd::InterleaveLower(value, highs));
+  simd::Store(out + 4, simd::InterleaveUpper(value, highs));
 }
 
-template<unsigned W, unsigned J>
+template<unsigned W, unsigned J, bool kSignExtend>
 IRS_FORCE_INLINE void UnpackExtendStep(const uint64_t* IRS_RESTRICT in,
                                        const Extension& extension,
                                        uint64_t* IRS_RESTRICT out) noexcept {
@@ -809,20 +813,21 @@ IRS_FORCE_INLINE void UnpackExtendStep(const uint64_t* IRS_RESTRICT in,
          << (kWordBits - kShift);
   }
   const auto packed = Opaque(simd::Shuffle<0, 2, 1, 3>(v)) & kMask;
-  StoreExtended(out + 2 * J * kLanes<uint64_t>,
-                packed * (extension.scale & 0xFFFFFFFF) + extension.base,
-                extension.below);
+  StoreExtended<kSignExtend>(
+    out + 2 * J * kLanes<uint64_t>,
+    packed * (extension.scale & 0xFFFFFFFF) + extension.base, extension.high);
 }
 
-template<unsigned W>
+template<unsigned W, bool kSignExtend>
 void UnpackExtendBlock(const uint64_t* IRS_RESTRICT in, Extension extension,
                        uint64_t* IRS_RESTRICT out) noexcept {
   constexpr unsigned kRows = kBlockValues / kLanes<uint64_t>;
   constexpr unsigned kHalf = kLanes<uint64_t> / 2;
   for (unsigned l = 0; l < kLanes<uint64_t>; l += kHalf) {
     [&]<unsigned... J>(std::integer_sequence<unsigned, J...>) IRS_FORCE_INLINE {
-      ((UnpackExtendStep<W, J>(in + l, extension, out + 2 * l),
-        UnpackExtendStep<W, J>(in + l + 4, extension, out + 2 * l + 8)),
+      ((UnpackExtendStep<W, J, kSignExtend>(in + l, extension, out + 2 * l),
+        UnpackExtendStep<W, J, kSignExtend>(in + l + 4, extension,
+                                            out + 2 * l + 8)),
        ...);
     }(std::make_integer_sequence<unsigned, kRows>{});
   }
@@ -841,9 +846,12 @@ using ExtendedBitsAxis = ArrayAxis<ExtendedBits()>;
 inline void UnpackExtend(unsigned bits, const uint64_t* IRS_RESTRICT in,
                          const Extension& extension,
                          uint64_t* IRS_RESTRICT out) noexcept {
-  Resolve<ExtendedBitsAxis>(bits, [&]<unsigned kBits>() IRS_FORCE_INLINE {
-    UnpackExtendBlock<kBits>(in, extension, out);
-  });
+  Resolve<BoolAxis>(
+    extension.sign_extend, [&]<bool kSignExtend>() IRS_FORCE_INLINE {
+      Resolve<ExtendedBitsAxis>(bits, [&]<unsigned kBits>() IRS_FORCE_INLINE {
+        UnpackExtendBlock<kBits, kSignExtend>(in, extension, out);
+      });
+    });
 }
 
 }  // namespace irs::codecs::numeric

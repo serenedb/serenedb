@@ -1,5 +1,6 @@
 ---
-title: Tips
+title: CSV Import Tips
+sidebar_label: Tips
 split: headings
 ---
 

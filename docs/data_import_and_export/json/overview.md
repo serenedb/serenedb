@@ -1,5 +1,6 @@
 ---
-title: Overview
+title: Working with JSON
+sidebar_label: Overview
 sidebar_position: 1
 split: page
 ---

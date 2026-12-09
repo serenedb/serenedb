@@ -1,5 +1,6 @@
 ---
-title: Tips
+title: Parquet Import and Export Tips
+sidebar_label: Tips
 split: headings
 ---
 

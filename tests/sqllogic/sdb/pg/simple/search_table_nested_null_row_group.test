@@ -76,7 +76,7 @@ remaining	first_id
 
 statement ok
 CREATE TABLE nested_nulls_docs (id INTEGER, emb FLOAT[4])
-  WITH (compaction_interval = 0, row_group_size = 2048);
+  WITH (compaction_interval = 0);
 
 
 statement ok

@@ -207,37 +207,26 @@ void NormColumnWriter::CloseRegion() {
                "norm column ", _id, " has ", exceptions, " exceptions");
     region.exceptions = static_cast<uint32_t>(exceptions);
     region.overflow = static_cast<uint32_t>(_overflow_rows.size());
+    region.table_offset = _out->Position();
     _bases.resize(NormBuckets(region), static_cast<uint32_t>(_direct.size()));
-    const auto bytes = NormTableSize(region);
-    if (_staging.size() < bytes) {
-      _staging.resize(bytes);
-    }
-    auto* at = _staging.data();
-    const auto put32 = [&at](uint32_t v) {
-      absl::little_endian::Store32(at, v);
-      at += sizeof(uint32_t);
-    };
     for (const auto base : _bases) {
-      put32(base);
+      _out->Write<uint32_t>(base);
     }
     for (const auto row : _overflow_rows) {
-      put32(row);
+      _out->Write<uint32_t>(row);
     }
     for (const auto v : _overflow_values) {
-      put32(v);
+      _out->Write<uint32_t>(v);
     }
     for (const auto v : _direct) {
       if (region.exception_bytes == 2) {
-        absl::little_endian::Store16(at, static_cast<uint16_t>(v));
-        at += sizeof(uint16_t);
+        _out->Write<uint16_t>(static_cast<uint16_t>(v));
       } else {
-        put32(v);
+        _out->Write<uint32_t>(v);
       }
     }
-    put32(0);
-    SDB_ASSERT(at == _staging.data() + bytes);
-    region.table_offset = _out->Position();
-    _out->WriteData(_staging.data(), bytes);
+    _out->Write<uint32_t>(0);
+    SDB_ASSERT(_out->Position() - region.table_offset == NormTableSize(region));
   }
   _meta.row_count += region.stats.rows;
   _meta.regions.push_back(region);

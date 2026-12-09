@@ -537,10 +537,20 @@ void ConnectionContext::RollbackVariables() noexcept {
 
 void ConnectionContext::CommitVariables() noexcept {
   bool restored = false;
-  for (auto&& [key, var] : _variables) {
-    if (var.commit_restore) {
-      RestoreValue(key, std::move(*var.commit_restore));
-      restored = true;
+  for (auto it = _variables.begin(); it != _variables.end();) {
+    auto& var = it->second;
+    if (!var.commit_restore) {
+      ++it;
+      continue;
+    }
+    const bool undone =
+      duckdb::Value::NotDistinctFrom(var.rollback_restore, *var.commit_restore);
+    RestoreValue(it->first, std::move(*var.commit_restore));
+    restored = true;
+    if (undone) {
+      _variables.erase(it++);
+    } else {
+      ++it;
     }
   }
   if (restored) {

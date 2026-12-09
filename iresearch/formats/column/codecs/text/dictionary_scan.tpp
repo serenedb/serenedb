@@ -80,10 +80,11 @@ namespace irs::codecs::text {
 
 inline constexpr uint64_t kInListProbeCost = 8;
 inline constexpr uint32_t kSizeSlots = 1024;
+inline constexpr uint32_t kEmptyProbe = 1024;
 
 enum class Measure : bool {
-  Never,
-  All,
+  IfReady,
+  Every,
 };
 
 class RowCodes {
@@ -794,7 +795,7 @@ struct DictionaryScan final : SegmentScanState {
       ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
         if constexpr (IsLength(O)) {
           const uint32_t n = entries.header.entry_count;
-          if (measure == Measure::Never && !LengthsReady<O>()) {
+          if (measure == Measure::IfReady && !LengthsReady<O>()) {
             return false;
           }
           const auto* lengths =
@@ -814,9 +815,13 @@ struct DictionaryScan final : SegmentScanState {
   void ResolveEmptiness(bool empty) {
     const uint32_t n = entries.header.entry_count;
     uint32_t found = n;
-    entries.Empties(kFirstEntry, n,
-                    [&](uint32_t e, bool entry_empty)
-                      IRS_FORCE_INLINE { found = entry_empty ? e : found; });
+    for (uint32_t first = kFirstEntry; first < n && found == n;) {
+      const uint32_t end = first + std::min(n - first, kEmptyProbe);
+      entries.Empties(first, end,
+                      [&](uint32_t e, bool entry_empty)
+                        IRS_FORCE_INLINE { found = entry_empty ? e : found; });
+      first = end;
+    }
     AcceptRanges(empty ? EntryRanges{{found, std::min(found + 1, n)}}
                        : EntryRanges{{kFirstEntry, found}, {found + 1, n}});
   }
@@ -1200,8 +1205,8 @@ struct DictionaryScan final : SegmentScanState {
       }
     }
     template<typename F>
-    IRS_FORCE_INLINE static void Rows(DictionaryScan& s, bool whole,
-                                      duckdb::Vector&, F&& write) {
+    IRS_FORCE_INLINE static void Source(DictionaryScan& s, bool whole,
+                                        F&& write) {
       if (const auto& lengths = s.entry_lengths[LengthSlot<O>()].array;
           whole || lengths) {
         write(
@@ -1213,6 +1218,11 @@ struct DictionaryScan final : SegmentScanState {
         return;
       }
       write(LengthsOfEntries<O>{s.entries.values});
+    }
+    template<typename F>
+    IRS_FORCE_INLINE static void Rows(DictionaryScan& s, bool whole,
+                                      duckdb::Vector&, F&& write) {
+      Source(s, whole, std::forward<F>(write));
     }
   };
 
@@ -1308,7 +1318,7 @@ struct DictionaryScan final : SegmentScanState {
   template<ColumnOutput O>
   void ScanVector(duckdb::Vector& result, idx_t start, idx_t count) {
     using T = Entries<O>;
-    if (count * 2 < STANDARD_VECTOR_SIZE && !T::Ready(*this)) {
+    if (count != STANDARD_VECTOR_SIZE && entries.header.entry_count > count) {
       ScanFlatAs<T>(result, 0, start, count);
       return;
     }
@@ -1352,7 +1362,7 @@ struct DictionaryScan final : SegmentScanState {
         bound = nullptr;
         if (dict_count < kLazyFilterEntries || dense) {
           FilterEveryEntry(expr, filter_state, kWalk);
-        } else if (!ResolveLengths(expr, Measure::Never, kWalk)) {
+        } else if (!ResolveLengths(expr, Measure::IfReady, kWalk)) {
           verdicts.Defer(dict_count);
         }
       }
@@ -1389,7 +1399,7 @@ struct DictionaryScan final : SegmentScanState {
 
   void FilterEveryEntry(const duckdb::Expression& expr,
                         duckdb::TableFilterState& filter_state, bool walk) {
-    if (ResolveLengths(expr, Measure::All, walk)) {
+    if (ResolveLengths(expr, Measure::Every, walk)) {
       return;
     }
     const auto dict_count = entries.header.entry_count;
@@ -1448,20 +1458,17 @@ struct DictionaryScan final : SegmentScanState {
     return irs::Resolve(
       ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
         if constexpr (IsLength(O)) {
-          if (AsLengths<O>::Sized(*this)) {
-            OpenOrAdopt();
-          } else {
-            EnsureEntries(pending.size(), span,
-                          [&](idx_t i) { return pending[i]; });
-          }
-          const bool sized = AsLengths<O>::Sized(*this);
-          cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
-            verdicts.AcceptPendingWhere([&](uint32_t code) IRS_FORCE_INLINE {
-              return code != kNullEntry &&
-                     pass(sized ? static_cast<int64_t>(EntryLength<O>(code))
-                                : Output<O>::Of(entries.values[code]));
+          AsLengths<O>::Prepare(*this, pending.size(), span,
+                                [&](idx_t i) { return pending[i]; });
+          AsLengths<O>::Source(
+            *this, false, [&](auto lengths) IRS_FORCE_INLINE {
+              cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
+                verdicts.AcceptPendingWhere(
+                  [&](uint32_t code) IRS_FORCE_INLINE {
+                    return code != kNullEntry && pass(lengths(code));
+                  });
+              });
             });
-          });
           return true;
         } else {
           return false;

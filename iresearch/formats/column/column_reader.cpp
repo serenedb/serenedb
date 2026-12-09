@@ -405,7 +405,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   }
   if (!sequential) {
     file->Prefetch(first.file_offset, first_bytes);
-    if (first.shared_size != 0) {
+    if (ReadsShared(block, *s)) {
       file->Prefetch(first.shared_offset, first.shared_size);
     }
     s->advised_end = block + 1;
@@ -417,8 +417,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   auto b = block;
   do {
     const auto bytes = b == block ? first_bytes : AheadBytes(b, *s);
+    const bool reads_shared = ReadsShared(b, *s);
     const auto& m = _segments[b++];
-    if (m.shared_size != 0 && m.shared_offset != shared) {
+    if (reads_shared && m.shared_offset != shared) {
       shared = m.shared_offset;
       ahead.push_back({.offset = shared, .size = m.shared_size});
     }
@@ -470,20 +471,30 @@ void ColumnReader::PrefetchPrefix(size_t block, ScanState& s) const noexcept {
 uint64_t ColumnReader::BytesToRead(const duckdb::InputFile& file, size_t block,
                                    const ScanState& s) const noexcept {
   const auto& m = _segments[block];
-  const auto& fn = m.codec->decompression;
-  if (s.reads == ScanReads::Values || m.byte_size == 0 || !file.IsPaged() ||
-      !fn.reads_prefix || !fn.reads_prefix(m.statistics, s.reads)) {
+  if (m.byte_size == 0 || !file.IsPaged() || !ReadsPrefix(block, s)) {
     return m.byte_size;
   }
-  return fn.prefix_bytes(file.Data() + m.file_offset, m.byte_size);
+  return m.codec->decompression.prefix_bytes(file.Data() + m.file_offset,
+                                             m.byte_size);
+}
+
+bool ColumnReader::ReadsPrefix(size_t block,
+                               const ScanState& s) const noexcept {
+  const auto& m = _segments[block];
+  const auto& fn = m.codec->decompression;
+  return s.reads != ScanReads::Values && fn.reads_prefix &&
+         fn.reads_prefix(m.statistics, s.reads);
+}
+
+bool ColumnReader::ReadsShared(size_t block,
+                               const ScanState& s) const noexcept {
+  return _segments[block].shared_size != 0 && !ReadsPrefix(block, s);
 }
 
 uint64_t ColumnReader::AheadBytes(size_t block,
                                   const ScanState& s) const noexcept {
   const auto& m = _segments[block];
-  const auto& fn = m.codec->decompression;
-  if (s.prefix_row_bytes == 0 || !fn.reads_prefix ||
-      !fn.reads_prefix(m.statistics, s.reads)) {
+  if (s.prefix_row_bytes == 0 || !ReadsPrefix(block, s)) {
     return m.byte_size;
   }
   constexpr uint64_t kRoundUp = (uint64_t{1} << kPrefixRowBits) - 1;
@@ -1172,7 +1183,7 @@ duckdb::idx_t ColumnReader::FilterScanned(
   }
   auto& values = codecs::ValuesFor(s.st, _type, result);
   {
-    const codecs::ScopedOutput as{s.st, ColumnOutput::Values};
+    const codecs::ScopedOutput as{s.st, kValuesOutput};
     ColumnReader::ScanCount(s, values, span, 0);
   }
   return codecs::FilterValues(values, sel, sel_count, filter_state, span,

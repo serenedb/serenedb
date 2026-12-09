@@ -405,6 +405,7 @@ class PrefixSlices {
           duckdb::Utf8Proc::AsciiPrefix(prefix.data(), needed) == needed) {
         slice = prefix.substr(std::min(uint64_t{_args.skip}, size), _args.take);
         need = size >= _end ? _end : size + 1;
+        _want = _end;
       } else {
         slice = duckdb::SubstringCodePoints(prefix, _args.skip, _args.take);
         const uint64_t end = slice.empty()
@@ -413,9 +414,7 @@ class PrefixSlices {
                                    slice.data() + slice.size() - prefix.data());
         if (end < size) {
           need = end;
-          if (end >= _want) {
-            _want = std::min(end + 1, _bound);
-          }
+          _want = std::min(end + 1, _bound);
         } else if (whole) {
           need = size + 1;
         } else if (size < _bound) {

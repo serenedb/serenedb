@@ -2264,36 +2264,43 @@ TEST_F(ColCodecsTest, AScanStartsEveryRowGroupWithADictionaryVector) {
   }
 }
 
-TEST_F(ColCodecsTest, AShortScanOfADecodedDictionaryIsADictionaryVector) {
-  const Value value = [](uint64_t g) -> std::optional<std::string> {
-    return "status-" + std::to_string(g % 37);
-  };
+TEST_F(ColCodecsTest,
+       AShortScanIsADictionaryVectorOnlyOverNoMoreEntriesThanRows) {
   constexpr uint32_t kRows = 3 * STANDARD_VECTOR_SIZE;
-  constexpr duckdb::idx_t kShort = 100;
-  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  Write(dir, COMPRESSION_DICT_LZ4, {}, kRows, kRows, value);
-  irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
-  const auto* col = r.Column(kField);
-  ASSERT_NE(col, nullptr);
-  for (const auto& key : CacheKeys(r, *col)) {
-    Db().GetObjectCache().Delete(key);
-  }
-  auto state = col->InitScan(r.Ctx());
-  uint64_t pos = 0;
-  const auto scan = [&](duckdb::idx_t count, duckdb::VectorType type) {
-    duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-    ASSERT_EQ(col->Scan(state, out, count), count);
-    EXPECT_EQ(out.GetVectorType(), type) << "row " << pos;
-    for (duckdb::idx_t i = 0; i < count; i += 7) {
-      EXPECT_EQ(out.GetValue(i).ToString(), *value(pos + i))
-        << "row " << pos + i;
+  constexpr auto kFlat = duckdb::VectorType::FLAT_VECTOR;
+  constexpr auto kDictionary = duckdb::VectorType::DICTIONARY_VECTOR;
+  for (const uint64_t distinct : {uint64_t{37}, uint64_t{3000}}) {
+    SCOPED_TRACE(distinct);
+    const Value value = [distinct](uint64_t g) -> std::optional<std::string> {
+      return "status-" + std::to_string(g % distinct);
+    };
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    Write(dir, COMPRESSION_DICT_LZ4, {}, kRows, kRows, value);
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
+    const auto* col = r.Column(kField);
+    ASSERT_NE(col, nullptr);
+    for (const auto& key : CacheKeys(r, *col)) {
+      Db().GetObjectCache().Delete(key);
     }
-    pos += count;
-  };
-  scan(kShort, duckdb::VectorType::FLAT_VECTOR);
-  scan(STANDARD_VECTOR_SIZE, duckdb::VectorType::DICTIONARY_VECTOR);
-  scan(kShort, duckdb::VectorType::DICTIONARY_VECTOR);
-  scan(STANDARD_VECTOR_SIZE / 2, duckdb::VectorType::DICTIONARY_VECTOR);
+    auto state = col->InitScan(r.Ctx());
+    uint64_t pos = 0;
+    const auto scan = [&](duckdb::idx_t count, duckdb::VectorType type) {
+      duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+      ASSERT_EQ(col->Scan(state, out, count), count);
+      EXPECT_EQ(out.GetVectorType(), type) << "row " << pos;
+      for (duckdb::idx_t i = 0; i < count; i += 7) {
+        EXPECT_EQ(out.GetValue(i).ToString(), *value(pos + i))
+          << "row " << pos + i;
+      }
+      pos += count;
+    };
+    const auto small = distinct < 100 ? kDictionary : kFlat;
+    scan(20, kFlat);
+    scan(100, small);
+    scan(STANDARD_VECTOR_SIZE, kDictionary);
+    scan(100, small);
+    scan(1500, small);
+  }
 }
 
 TEST_F(ColCodecsTest, ADictionaryVectorHoldsANullOnlyWhenItsSegmentHasNulls) {

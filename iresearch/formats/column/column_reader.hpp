@@ -456,6 +456,8 @@ class ColumnReader {
   uint64_t BytesToRead(const duckdb::InputFile& file, size_t block,
                        const ScanState& s) const noexcept;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
+  bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
+  bool ReadsShared(size_t block, const ScanState& s) const noexcept;
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               ScanState* s = nullptr) const;
   bool NextSegment(BlockWindow& w) const noexcept;

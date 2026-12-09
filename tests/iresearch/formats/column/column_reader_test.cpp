@@ -2894,6 +2894,35 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
     EXPECT_NE(prefetches(block), 0);
   }
   EXPECT_EQ(prefetches(blocks.back()), 1);
+
+  prefetched.clear();
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::Connection con{Db()};
+  const duckdb::ExpressionFilter nonempty{
+    duckdb::BoundComparisonExpression::Create(
+      duckdb::ExpressionType::COMPARE_NOTEQUAL,
+      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+        duckdb::LogicalType::VARCHAR, 0),
+      duckdb::make_uniq<duckdb::BoundConstantExpression>(duckdb::Value{""}))};
+  auto filter_state =
+    duckdb::TableFilterState::Initialize(*con.context, nonempty);
+  auto sizes = col.InitScan(r.Ctx());
+  irs::SetScanOutput(sizes, {.output = irs::ColumnOutput::RowsOnly}, &nonempty);
+  uint64_t kept = 0;
+  for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+    duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+    for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
+      sel.set_index(k, k);
+    }
+    duckdb::Vector scratch{col.Type(), STANDARD_VECTOR_SIZE};
+    kept += col.GatherFilter(sizes, pos, STANDARD_VECTOR_SIZE, sel,
+                             STANDARD_VECTOR_SIZE, nonempty, *filter_state,
+                             irs::NullCheckKind::None, scratch);
+  }
+  EXPECT_EQ(kept, kRows);
+  for (const auto& block : blocks) {
+    EXPECT_EQ(prefetches(block), 0);
+  }
 }
 
 TEST(ScanReadsTest, LengthsAndEmptinessNeedNoValues) {

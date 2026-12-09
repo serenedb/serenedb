@@ -34,7 +34,6 @@
 #include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/function/scalar/string_common.hpp>
 #include <duckdb/planner/expression.hpp>
-#include <optional>
 #include <string_view>
 #include <utility>
 

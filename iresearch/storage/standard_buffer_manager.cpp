@@ -16,7 +16,6 @@
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
-#include "iresearch/storage/metadata/metadata_manager.hpp"
 
 #include <absl/cleanup/cleanup.h>
 

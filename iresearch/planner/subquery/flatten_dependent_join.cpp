@@ -1336,9 +1336,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownDML(unique_
 	auto result = PushDownChild(plan, propagate_null_values, std::move(state));
 	if (plan->type == LogicalOperatorType::LOGICAL_INSERT || plan->type == LogicalOperatorType::LOGICAL_UPDATE) {
 		// PushDownChild appended the correlated columns to the child projection.
-		// PhysicalInsert requires an exact column count and PhysicalUpdate requires the row-id last,
+		// An INSERT requires an exact column count and an UPDATE requires the row-id last,
 		// so remove the appended columns. The DELIM_GET below re-supplies them.
-		// DELETE is skipped because PhysicalDelete reads the row-id by a fixed index.
+		// DELETE is skipped because a DELETE reads the row-id by a fixed index.
 		auto &child = *plan->children[0];
 		if (child.type == LogicalOperatorType::LOGICAL_PROJECTION &&
 		    child.expressions.size() > correlated_columns.size()) {

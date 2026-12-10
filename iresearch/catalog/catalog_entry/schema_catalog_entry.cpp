@@ -93,20 +93,6 @@ optional_ptr<CatalogEntry> SchemaCatalogEntry::GetNameHolder(CatalogTransaction 
 	return nullptr;
 }
 
-//! This should not be used, it's only implemented to not put the burden of implementing it on every derived class of
-//! SchemaCatalogEntry
-CatalogSet::EntryLookup SchemaCatalogEntry::LookupEntryDetailed(CatalogTransaction transaction,
-                                                                const EntryLookupInfo &lookup_info) {
-	CatalogSet::EntryLookup result;
-	result.result = LookupEntry(transaction, lookup_info);
-	if (!result.result) {
-		result.reason = CatalogSet::EntryLookup::FailureReason::DELETED;
-	} else {
-		result.reason = CatalogSet::EntryLookup::FailureReason::SUCCESS;
-	}
-	return result;
-}
-
 vector<Identifier> SchemaCatalogEntry::GetSchemaPath() const {
 	auto path = GetParentSchemaPath();
 	path.push_back(name);

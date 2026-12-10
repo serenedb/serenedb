@@ -11,12 +11,9 @@
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/storage/table/row_group_collection.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
 
 namespace duckdb {
-
-struct DataTableInfo;
 
 //! An index catalog entry
 class IndexCatalogEntry : public StandardEntry {

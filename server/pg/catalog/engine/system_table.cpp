@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <compare>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/duck_catalog.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/catalog/privileges.hpp>
 #include <iresearch/catalog/schema_info.hpp>

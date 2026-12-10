@@ -28,9 +28,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/common/memory_mapped_file.hpp>
@@ -49,7 +46,6 @@
 #include <iresearch/function/scalar/string_functions.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/main/appender.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
@@ -58,13 +54,10 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/storage/data_table.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_index.hpp>
-#include <iresearch/storage/table/scan_state.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/transaction/duck_transaction.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <limits>
@@ -1073,203 +1066,6 @@ void ColFetch(benchmark::State& state, const ColArm* arm) {
   state.counters["lookups"] = static_cast<double>(rows.size());
 }
 
-struct DuckArm {
-  const char* name;
-  const char* compression;
-  const char* mode;
-};
-
-constexpr DuckArm kDuckArms[] = {
-  {"auto", nullptr, nullptr},
-  {"dict_fsst", "dict_fsst", nullptr},
-  {"dict_fsst_native", "dict_fsst", "AUTO_NATIVE"},
-  {"dictionary", "dict_fsst", "DICTIONARY"},
-  {"dict_fsst_mode", "dict_fsst", "DICT_FSST"},
-  {"fsst_only", "dict_fsst", "FSST_ONLY"},
-  {"dict_fsst_plus", "dict_fsst", "DICT_FSST_PLUS"},
-  {"fsst_plus", "dict_fsst", "FSST_PLUS"},
-  {"zstd", "zstd", nullptr},
-  {"uncompressed", "uncompressed", nullptr},
-};
-
-[[nodiscard]] bool SkipUnsupported(benchmark::State& state, size_t arm) {
-  const auto* compression = kDuckArms[arm].compression;
-  if (!compression ||
-      duckdb::DBConfig::GetConfig(CsDb()).TryGetCompressionFunction(
-        duckdb::EnumUtil::FromString<duckdb::CompressionType>(compression),
-        Data().type.InternalType())) {
-    return false;
-  }
-  state.SkipWithError("DuckDB has no such compression for the column's type");
-  return true;
-}
-
-struct DuckSeg {
-  std::string path;
-  std::unique_ptr<duckdb::DuckDB> db;
-  std::unique_ptr<duckdb::Connection> con;
-  uint64_t bytes = 0;
-};
-
-std::vector<std::string>& DuckFiles() {
-  static std::vector<std::string> files;
-  return files;
-}
-
-void DuckQuery(duckdb::Connection& con, const std::string& sql) {
-  auto result = con.Query(sql);
-  if (result->HasError()) {
-    std::fprintf(stderr, "%s: %s\n", sql.c_str(), result->GetError().c_str());
-    std::abort();
-  }
-}
-
-void RemoveDuckFile(const std::string& path) {
-  std::error_code ec;
-  std::filesystem::remove(path, ec);
-  std::filesystem::remove(path + ".wal", ec);
-}
-
-void DuckBuild(const DuckArm& arm, DuckSeg& seg) {
-  const auto& data = Data();
-  seg.con.reset();
-  seg.db.reset();
-  RemoveDuckFile(seg.path);
-  seg.db = std::make_unique<duckdb::DuckDB>(seg.path);
-  seg.con = std::make_unique<duckdb::Connection>(*seg.db);
-  DuckQuery(*seg.con, "CREATE SCHEMA IF NOT EXISTS main");
-  DuckQuery(*seg.con, "SET search_path = 'main'");
-  DuckQuery(*seg.con, "SET threads = 1");
-  if (arm.mode) {
-    DuckQuery(*seg.con,
-              std::string{"SET force_dict_fsst_mode = '"} + arm.mode + "'");
-  }
-  const auto type = data.type.ToString();
-  DuckQuery(*seg.con, arm.compression
-                        ? "CREATE TABLE t (v " + type + " USING COMPRESSION " +
-                            arm.compression + ")"
-                        : "CREATE TABLE t (v " + type + ")");
-  {
-    duckdb::Appender appender{*seg.con, "t"};
-    duckdb::DataChunk chunk;
-    chunk.InitializeEmpty(duckdb::vector<duckdb::LogicalType>{data.type});
-    for (size_t i = 0; i < data.vectors.size(); ++i) {
-      chunk.Reset();
-      chunk.data[0].Reference(*data.vectors[i]);
-      chunk.SetCardinality(data.counts[i]);
-      appender.AppendDataChunk(chunk);
-    }
-    appender.Close();
-  }
-  DuckQuery(*seg.con, "CHECKPOINT");
-  seg.bytes = std::filesystem::file_size(seg.path);
-}
-
-DuckSeg& GetDuckSeg(size_t arm) {
-  static std::map<size_t, std::unique_ptr<DuckSeg>> cache;
-  auto& slot = cache[arm];
-  if (!slot) {
-    slot = std::make_unique<DuckSeg>();
-    slot->path = "/dev/shm/sdb_ccr_" + std::to_string(::getpid()) + "_" +
-                 kDuckArms[arm].name + ".db";
-    DuckFiles().push_back(slot->path);
-    DuckBuild(kDuckArms[arm], *slot);
-  }
-  return *slot;
-}
-
-void DuckSeal(benchmark::State& state, size_t arm) {
-  if (SkipUnsupported(state, arm)) {
-    return;
-  }
-  DuckSeg seg;
-  seg.path = "/dev/shm/sdb_ccr_" + std::to_string(::getpid()) + "_seal_" +
-             kDuckArms[arm].name + ".db";
-  DuckFiles().push_back(seg.path);
-  for (auto _ : state) {
-    DuckBuild(kDuckArms[arm], seg);
-  }
-  Counters(state, seg.bytes);
-  seg.con.reset();
-  seg.db.reset();
-  RemoveDuckFile(seg.path);
-}
-
-template<typename F>
-void WithStorage(DuckSeg& seg, F&& f) {
-  seg.con->BeginTransaction();
-  auto& ctx = *seg.con->context;
-  auto& entry = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-    ctx, duckdb::QualifiedName{duckdb::Identifier{"t"}});
-  auto& storage = entry.Cast<duckdb::DuckTableEntry>().GetStorage();
-  auto& tx = duckdb::DuckTransaction::Get(ctx, entry.ParentCatalog());
-  f(ctx, storage, tx);
-  seg.con->Commit();
-}
-
-void DuckScan(benchmark::State& state, size_t arm, bool flat) {
-  if (SkipUnsupported(state, arm)) {
-    return;
-  }
-  auto& seg = GetDuckSeg(arm);
-  const duckdb::vector<duckdb::StorageIndex> columns{duckdb::StorageIndex{0}};
-  WithStorage(seg, [&](duckdb::ClientContext& ctx, duckdb::DataTable& storage,
-                       duckdb::DuckTransaction& tx) {
-    duckdb::DataChunk chunk;
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                     duckdb::vector<duckdb::LogicalType>{Data().type});
-    for (auto _ : state) {
-      state.PauseTiming();
-      duckdb::TableScanState scan;
-      storage.InitializeScan(ctx, tx, scan, columns);
-      state.ResumeTiming();
-      for (;;) {
-        chunk.Reset();
-        storage.Scan(tx, chunk, scan);
-        if (chunk.size() == 0) {
-          break;
-        }
-        if (flat) {
-          chunk.data[0].Flatten(chunk.size());
-        }
-        benchmark::DoNotOptimize(chunk.data.data());
-      }
-    }
-  });
-  Counters(state, seg.bytes);
-}
-
-void DuckFetch(benchmark::State& state, size_t arm, bool point) {
-  if (SkipUnsupported(state, arm)) {
-    return;
-  }
-  auto& seg = GetDuckSeg(arm);
-  const auto& rows = ScatteredRows();
-  std::vector<duckdb::row_t> ids(rows.begin(), rows.end());
-  const duckdb::vector<duckdb::StorageIndex> columns{duckdb::StorageIndex{0}};
-  WithStorage(seg, [&](duckdb::ClientContext&, duckdb::DataTable& storage,
-                       duckdb::DuckTransaction& tx) {
-    duckdb::DataChunk out;
-    out.Initialize(duckdb::Allocator::DefaultAllocator(),
-                   duckdb::vector<duckdb::LogicalType>{Data().type});
-    for (auto _ : state) {
-      duckdb::ColumnFetchState fetch;
-      const size_t step = point ? 1 : STANDARD_VECTOR_SIZE;
-      for (size_t i = 0; i < ids.size(); i += step) {
-        const auto take = std::min(step, ids.size() - i);
-        duckdb::Vector row_ids{duckdb::LogicalType::ROW_TYPE,
-                               reinterpret_cast<duckdb::data_ptr_t>(&ids[i]),
-                               take};
-        out.Reset();
-        storage.Fetch(tx, out, columns, row_ids, take, fetch);
-        benchmark::DoNotOptimize(out.data.data());
-      }
-    }
-  });
-  Counters(state, seg.bytes);
-  state.counters["lookups"] = static_cast<double>(rows.size());
-}
-
 void RegisterColArm(const std::string& suffix, const ColArm* arm,
                     bool strings) {
   benchmark::RegisterBenchmark(("Seal" + suffix).c_str(), ColSeal, arm)
@@ -1306,23 +1102,6 @@ void Register() {
   for (const auto& arm : kNumArms) {
     RegisterColArm(std::string{"/num/"} + arm.name, &arm, false);
   }
-  for (size_t arm = 0; arm < std::size(kDuckArms); ++arm) {
-    const std::string suffix = std::string{"/duck/"} + kDuckArms[arm].name;
-    benchmark::RegisterBenchmark(("Seal" + suffix).c_str(), DuckSeal, arm)
-      ->Unit(benchmark::kMillisecond);
-    benchmark::RegisterBenchmark(("Scan" + suffix).c_str(), DuckScan, arm,
-                                 false)
-      ->Unit(benchmark::kMillisecond);
-    benchmark::RegisterBenchmark(("ScanFlat" + suffix).c_str(), DuckScan, arm,
-                                 true)
-      ->Unit(benchmark::kMillisecond);
-    benchmark::RegisterBenchmark(("Gather" + suffix).c_str(), DuckFetch, arm,
-                                 false)
-      ->Unit(benchmark::kMillisecond);
-    benchmark::RegisterBenchmark(("Point" + suffix).c_str(), DuckFetch, arm,
-                                 true)
-      ->Unit(benchmark::kMillisecond);
-  }
 }
 
 }  // namespace
@@ -1336,9 +1115,6 @@ static int Main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
-  for (const auto& path : DuckFiles()) {
-    RemoveDuckFile(path);
-  }
   if (!std::getenv("SDB_BENCH_MMAP_DIR")) {
     std::error_code ec;
     std::filesystem::remove_all(SegRoot(), ec);

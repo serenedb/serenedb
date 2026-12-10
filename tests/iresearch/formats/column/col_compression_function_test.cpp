@@ -57,6 +57,7 @@
 
 #include "gtest/gtest.h"
 #include "index_dir.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -305,7 +306,7 @@ class ColCompressionFunctionTest : public ::testing::Test {
     rows.ExpectReadBack(r);
   }
 
-  duckdb::DuckDB _db;
+  duckdb::DuckDB _db = ::tests::NewInstance();
   std::unique_ptr<duckdb::Vector> _values;
   std::vector<irs::WriteChunk> _chunks;
   irs::codecs::ColumnTuning _tuning;

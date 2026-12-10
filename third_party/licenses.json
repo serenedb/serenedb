@@ -130,6 +130,8 @@
         "iresearch/formats/column/codecs/numeric/alp_scan.tpp",
         "iresearch/formats/column/codecs/numeric/alprd.cpp",
         "iresearch/formats/column/codecs/validity/roaring.cpp",
+        "iresearch/formats/column/filter_selection.cpp",
+        "iresearch/formats/column/filter_selection.hpp",
         "iresearch/formats/copy_encoding.cpp",
         "iresearch/formats/copy_encoding.hpp",
         "iresearch/formats/copy_fields.cpp",

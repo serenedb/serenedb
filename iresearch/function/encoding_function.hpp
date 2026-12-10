@@ -13,7 +13,6 @@
 #include "iresearch/common/map.hpp"
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/function/function.hpp"
-#include "iresearch/storage/data_pointer.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {

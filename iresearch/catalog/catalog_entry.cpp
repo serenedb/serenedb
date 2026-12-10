@@ -12,7 +12,7 @@
 namespace duckdb {
 
 CatalogEntry::CatalogEntry(CatalogType type, Identifier name_p, idx_t oid)
-    : oid(oid), type(type), set(nullptr), name(std::move(name_p)), deleted(false), temporary(false), internal(false),
+    : oid(oid), type(type), name(std::move(name_p)), deleted(false), temporary(false), internal(false),
       previous_version(nullptr), parent(nullptr) {
 }
 
@@ -57,9 +57,6 @@ unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(ClientContext &context, AlterI
 		auto result = Copy(context);
 		result->name = *new_name;
 		return result;
-	}
-	if (auto new_schema = info.GetNewSchema()) {
-		return Cast<StandardEntry>().CopyToSchema(context, *new_schema);
 	}
 	if (info.type == AlterType::SET_COMMENT) {
 		auto result = Copy(context);

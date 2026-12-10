@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_set.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/common/vector.hpp"
@@ -44,9 +43,6 @@ public:
 
 	static TransactionManager &Get(AttachedDatabase &db);
 
-	virtual bool IsDuckTransactionManager() {
-		return false;
-	}
 	virtual bool CommitsAcrossDatabases() {
 		return false;
 	}

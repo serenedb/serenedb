@@ -78,7 +78,6 @@
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
@@ -94,6 +93,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "gtest/gtest.h"
 #include "index_dir.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -371,7 +371,7 @@ class ColCodecsTest : public TestBase {
     return values;
   }
 
-  duckdb::DuckDB _db;
+  duckdb::DuckDB _db = ::tests::NewInstance();
 };
 
 std::string Pseudo(uint64_t g, size_t len) {

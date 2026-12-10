@@ -33,8 +33,6 @@
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/dependency_manager.hpp>
-#include <iresearch/catalog/duck_catalog.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -64,7 +62,6 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/planner_extension.hpp>
-#include <iresearch/storage/data_table.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
@@ -415,13 +412,12 @@ int64_t LiveTuples(const Session& session, int64_t oid) {
     return 0;
   }
   auto& table = entry->Cast<duckdb::TableCatalogEntry>();
-  if (catalog::IsSearchTable(table)) {
-    const auto stats =
-      table.Cast<catalog::SearchTableEntry>().Storage()->GetStats();
-    return static_cast<int64_t>(stats.numLiveDocs + stats.numBufferedDocs);
+  if (!catalog::IsSearchTable(table)) {
+    return 0;
   }
-  SDB_ASSERT(table.IsDuckTable());
-  return static_cast<int64_t>(table.GetStorage().GetTotalRows());
+  const auto stats =
+    table.Cast<catalog::SearchTableEntry>().Storage()->GetStats();
+  return static_cast<int64_t>(stats.numLiveDocs + stats.numBufferedDocs);
 }
 
 void LiveTuplesFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,

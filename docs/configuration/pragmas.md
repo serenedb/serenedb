@@ -83,7 +83,7 @@ This call returns the following information for the given table, one row per sto
 | `compression`  | `VARCHAR` | Compression type used for this column; `Uncompressed` for the rows a table still holds in memory                                                  |
 | `stats`        | `VARIANT` |                                                                                                                                                    |
 | `has_updates`  | `BOOLEAN` |                                                                                                                                                    |
-| `persistent`   | `BOOLEAN` | `true` for a table of the server's databases, `false` for a table of an attached in-memory database                                                |
+| `persistent`   | `BOOLEAN` | Always `true`                                                                                                                                      |
 | `block_id`     | `BIGINT`  | Empty unless persistent                                                                                                                            |
 | `block_offset` | `BIGINT`  | Empty unless persistent                                                                                                                            |
 | `segment_info` | `VARCHAR` | Only from `pragma_storage_info('<table>', include_segment_info := true)` |
@@ -308,12 +308,6 @@ Prefer using this compression method over any other method if possible:
 Avoid using any of the listed compression methods from the comma separated list:
 
 <SqlLogicTest id="configuration/pragmas/example_057" />
-
-#### Force Checkpoint
-
-When `CHECKPOINT` is called on an attached DuckDB database that has no changes, force a checkpoint regardless:
-
-<SqlLogicTest id="configuration/pragmas/example_058" />
 
 ## Temp Directory for Spilling Data to Disk
 

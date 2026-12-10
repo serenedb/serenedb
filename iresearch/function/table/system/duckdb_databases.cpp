@@ -2,7 +2,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 
 namespace duckdb {
 

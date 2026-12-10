@@ -10,13 +10,14 @@
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 
 namespace duckdb {
 struct AttachOptions;
 class AttachedDatabase;
 struct AttachInfo;
 class Catalog;
+class ClientContext;
+struct DBConfig;
 class TransactionManager;
 
 //! The StorageExtensionInfo holds static information relevant to the storage extension
@@ -43,12 +44,6 @@ public:
 	case_insensitive_map_t<Value> user_forced_options;
 
 	virtual ~StorageExtension() {
-	}
-
-	virtual void OnCheckpointStart(AttachedDatabase &db, CheckpointOptions checkpoint_options) {
-	}
-
-	virtual void OnCheckpointEnd(AttachedDatabase &db, CheckpointOptions checkpoint_options) {
 	}
 
 	static string ApplyAlias(const string &type);

@@ -1,6 +1,5 @@
 #include "iresearch/main/attached_database.hpp"
 
-#include "iresearch/catalog/duck_catalog.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/fault_points.hpp"
@@ -12,14 +11,8 @@
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/storage/storage_manager.hpp"
-#include "iresearch/transaction/duck_transaction_manager.hpp"
-#include "iresearch/main/database_path_and_type.hpp"
 #include "iresearch/main/valid_checker.hpp"
-#include "iresearch/storage/block_allocator.hpp"
-#include "iresearch/storage/block_manager.hpp"
-#include "iresearch/storage/metadata/metadata_manager.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/transaction/transaction_manager.hpp"
 
 namespace duckdb {
 
@@ -73,17 +66,6 @@ AttachOptions::AttachOptions(const unordered_map<string, Value> &attach_options,
 			continue;
 		}
 
-		if (entry.first == "vacuum_rebuild_indexes") {
-			const auto threshold = UBigIntValue::Get(entry.second.DefaultCastAs(LogicalType::UBIGINT));
-			try {
-				vacuum_rebuild_indexes_threshold = threshold;
-			} catch (InternalException &e) {
-				throw InvalidInputException("Invalid setting for vacuum_rebuild_indexes: %d (valid range is 0 - %d)",
-				                            threshold,
-				                            UBigIntValue::Get(Value::MaximumValue(LogicalType::UBIGINT)) - 1);
-			}
-			continue;
-		}
 		options.emplace(entry.first, entry.second);
 	}
 }
@@ -100,52 +82,18 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType ty
                    Identifier(type == AttachedDatabaseType::SYSTEM_DATABASE ? SYSTEM_CATALOG : TEMP_CATALOG), 0),
       db(db), validity(db, ValidChecker::Scope::DATABASE), type(type), opened_read_only(false),
       close_lock(make_shared_ptr<mutex>()) {
-	// This database does not have storage, or uses temporary_objects for in-memory storage.
 	D_ASSERT(type == AttachedDatabaseType::TEMP_DATABASE || type == AttachedDatabaseType::SYSTEM_DATABASE);
 	internal = true;
-	if (auto &create_internal_catalog = DBConfig::GetConfig(db).create_internal_catalog) {
-		if (type == AttachedDatabaseType::SYSTEM_DATABASE) {
-			visibility = AttachVisibility::HIDDEN;
-		}
-		auto internal_catalog = create_internal_catalog(*this);
-		catalog = std::move(internal_catalog.catalog);
-		transaction_manager = std::move(internal_catalog.transaction_manager);
+	auto &create_internal_catalog = DBConfig::GetConfig(db).create_internal_catalog;
+	if (!create_internal_catalog) {
 		return;
 	}
-	if (type == AttachedDatabaseType::TEMP_DATABASE) {
-		unordered_map<string, Value> options;
-		AttachOptions attach_options(options, AccessMode::READ_WRITE);
-		storage = make_uniq<StorageManager>(*this, string(IN_MEMORY_PATH), attach_options);
+	if (type == AttachedDatabaseType::SYSTEM_DATABASE) {
+		visibility = AttachVisibility::HIDDEN;
 	}
-
-	catalog = make_uniq<DuckCatalog>(*this);
-	transaction_manager = make_uniq<DuckTransactionManager>(*this);
-}
-
-AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Identifier name_p, string file_path_p,
-                                   AttachOptions &options)
-    : CatalogEntry(CatalogType::DATABASE_ENTRY, std::move(name_p), DatabaseManager::Get(db).NextOid()), db(db),
-      validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
-      parent_catalog(&catalog_p), close_lock(make_shared_ptr<mutex>()) {
-	SetAccessMode(options.access_mode);
-	visibility = options.visibility;
-	owner = options.owner;
-	foreign_server = options.foreign_server;
-	ephemeral = options.ephemeral;
-	vacuum_rebuild_threshold = options.vacuum_rebuild_indexes_threshold;
-	original_path = options.original_path;
-	deleter_function = options.deleter_function;
-	deleter_payload = options.deleter_payload;
-	deleter_resource_type = options.deleter_resource_type;
-	deleter_resource_name = options.deleter_resource_name;
-	borrowed_resource_name = options.borrowed_resource_name;
-
-	// We create the storage after the catalog to guarantee we allow extensions to instantiate the DuckCatalog.
-	catalog = make_uniq<DuckCatalog>(*this);
-	storage = make_uniq<StorageManager>(*this, std::move(file_path_p), options);
-	transaction_manager = make_uniq<DuckTransactionManager>(*this);
-	attach_options = options.options;
-	internal = true;
+	auto internal_catalog = create_internal_catalog(*this);
+	catalog = std::move(internal_catalog.catalog);
+	transaction_manager = std::move(internal_catalog.transaction_manager);
 }
 
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Identifier name_p, AttachOptions &options)
@@ -173,7 +121,6 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
 	owner = options.owner;
 	foreign_server = options.foreign_server;
 	ephemeral = options.ephemeral;
-	vacuum_rebuild_threshold = options.vacuum_rebuild_indexes_threshold;
 	original_path = options.original_path;
 	deleter_function = options.deleter_function;
 	deleter_payload = options.deleter_payload;
@@ -185,10 +132,6 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
 	catalog = storage_extension->attach(storage_info, context, *this, name.GetIdentifierName(), info, options);
 	if (!catalog) {
 		throw InternalException("AttachedDatabase - attach function did not return a catalog");
-	}
-	if (catalog->IsDuckCatalog()) {
-		// The attached database uses the DuckCatalog.
-		storage = make_uniq<StorageManager>(*this, info.path, options);
 	}
 	transaction_manager = storage_extension->create_transaction_manager(storage_info, *this, *catalog);
 	if (!transaction_manager) {
@@ -204,7 +147,6 @@ AttachedDatabase::~AttachedDatabase() {
 }
 
 bool AttachedDatabase::IsSystem() const {
-	D_ASSERT(!storage || type.load(std::memory_order_relaxed) != AttachedDatabaseType::SYSTEM_DATABASE);
 	return type.load(std::memory_order_relaxed) == AttachedDatabaseType::SYSTEM_DATABASE;
 }
 
@@ -213,17 +155,6 @@ bool AttachedDatabase::IsTemporary() const {
 }
 bool AttachedDatabase::IsReadOnly() const {
 	return type.load(std::memory_order_relaxed) == AttachedDatabaseType::READ_ONLY_DATABASE;
-}
-
-bool AttachedDatabase::NameIsReserved(const Identifier &name) {
-	return name == DEFAULT_SCHEMA || name == TEMP_CATALOG || name == SYSTEM_CATALOG;
-}
-
-idx_t AttachedDatabase::GetVacuumRebuildIndexThreshold() const {
-	if (vacuum_rebuild_threshold.IsValid()) {
-		return vacuum_rebuild_threshold.GetIndex();
-	}
-	return Settings::Get<VacuumRebuildIndexesSetting>(db);
 }
 
 static string RemoveQueryParams(const string &name) {
@@ -280,43 +211,32 @@ shared_ptr<AttachedDatabase> AttachedDatabase::TryGetReference(const weak_ptr<At
 }
 
 void AttachedDatabase::Initialize(optional_ptr<ClientContext> context) {
-	if (IsSystem()) {
-		catalog->Initialize(context, true);
-	} else {
-		catalog->Initialize(context, false);
-	}
-	if (storage) {
-		storage->Initialize(context);
+	if (catalog) {
+		catalog->Initialize(context, IsSystem());
 	}
 }
 
 void AttachedDatabase::FinalizeLoad(optional_ptr<ClientContext> context) {
-	catalog->FinalizeLoad(context);
-}
-
-bool AttachedDatabase::HasStorageManager() const {
-	return storage.get();
-}
-
-StorageManager &AttachedDatabase::GetStorageManager() {
-	if (!storage) {
-		throw InternalException("Internal system catalog does not have storage");
+	if (catalog) {
+		catalog->FinalizeLoad(context);
 	}
-	return *storage;
 }
 
-const StorageManager &AttachedDatabase::GetStorageManager() const {
-	if (!storage) {
-		throw InternalException("Internal system catalog does not have storage");
-	}
-	return *storage;
+static void ThrowNoCatalog() {
+	throw CatalogException("this instance has no catalog: it runs no SQL");
 }
 
 Catalog &AttachedDatabase::GetCatalog() {
+	if (!catalog) {
+		ThrowNoCatalog();
+	}
 	return *catalog;
 }
 
 TransactionManager &AttachedDatabase::GetTransactionManager() {
+	if (!transaction_manager) {
+		ThrowNoCatalog();
+	}
 	return *transaction_manager;
 }
 
@@ -330,13 +250,6 @@ const Catalog &AttachedDatabase::ParentCatalog() const {
 
 bool AttachedDatabase::IsInitialDatabase() const {
 	return is_initial_database;
-}
-
-void AttachedDatabase::Invalidate(const string &reason) {
-	ValidChecker::Invalidate(*this, StringUtil::Format("Database %s has been invalidated because checkpointing "
-	                                                   "failed. It is an in-memory database, so its data cannot be "
-	                                                   "recovered. Original error: %s",
-	                                                   GetName(), reason));
 }
 
 void AttachedDatabase::SetInitialDatabase() {
@@ -369,7 +282,6 @@ void AttachedDatabase::Close() {
 	if (is_closed) {
 		return;
 	}
-	D_ASSERT(catalog);
 	is_closed = true;
 	Cleanup();
 }
@@ -377,7 +289,6 @@ void AttachedDatabase::Close() {
 void AttachedDatabase::Cleanup() {
 	transaction_manager.reset();
 	catalog.reset();
-	storage.reset();
 }
 
 } // namespace duckdb

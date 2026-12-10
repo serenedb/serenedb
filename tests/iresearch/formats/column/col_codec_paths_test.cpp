@@ -56,6 +56,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "gtest/gtest.h"
 #include "index_dir.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -609,7 +610,7 @@ class ColCodecPathsTest : public TestBase {
     DescribeBlocks(r, *col);
   }
 
-  duckdb::DuckDB _db;
+  duckdb::DuckDB _db = ::tests::NewInstance();
 };
 
 const std::vector<LogicalType>& IntegerTypes() {

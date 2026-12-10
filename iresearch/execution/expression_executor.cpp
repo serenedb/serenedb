@@ -16,7 +16,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/type_visitor.hpp"
-#include "iresearch/storage/table/variant_column_data.hpp"
+#include "iresearch/function/variant/variant_shredding.hpp"
 
 namespace duckdb {
 
@@ -404,7 +404,7 @@ void ExpressionExecutor::Verify(const Expression &expr, Vector &vector, idx_t co
 		//! A SHREDDED_VECTOR is never a constant vector - skip constant vectors so we don't break callers
 		//! that require a constant result (e.g. scalar expression folding in EvaluateScalar).
 		if (vector.GetType().id() == LogicalTypeId::VARIANT && vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-			VariantColumnData::DebugShred(vector, count);
+			VariantShredding::DebugShred(vector, count);
 			vector.Verify();
 		}
 	}

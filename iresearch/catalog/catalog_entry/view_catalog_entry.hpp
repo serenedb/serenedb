@@ -18,7 +18,6 @@
 
 namespace duckdb {
 
-class DataTable;
 struct CreateViewInfo;
 
 enum class ViewBindState { BOUND, BINDING, UNBOUND };

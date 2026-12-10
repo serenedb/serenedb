@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_set.hpp"
 #include "iresearch/parser/parsed_data/create_macro_info.hpp"
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 

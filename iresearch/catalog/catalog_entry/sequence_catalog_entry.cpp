@@ -4,13 +4,11 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/transaction/duck_transaction.hpp"
 
 #include <algorithm>
 #include <sstream>
@@ -328,7 +326,7 @@ int64_t SequenceCatalogEntry::CurrentValue(SequenceSession &session) {
 	return entry->second.last.value();
 }
 
-int64_t SequenceCatalogEntry::NextValue(optional_ptr<DuckTransaction> transaction, SequenceSession &session) {
+int64_t SequenceCatalogEntry::NextValue(SequenceSession &session) {
 	lock_guard<mutex> guard(session.lock);
 	auto &session_value = session.values[oid];
 	SequenceSessionValue uncommitted;
@@ -342,14 +340,10 @@ int64_t SequenceCatalogEntry::NextValue(optional_ptr<DuckTransaction> transactio
 	}
 	session_value.last = result;
 	session.last_used = oid;
-	if (transaction && !temporary) {
-		transaction->PushSequenceUsage(SequenceValue {this, cached.usage_count, cached.counter, cached.block_last});
-	}
 	return result;
 }
 
-void SequenceCatalogEntry::NextValues(optional_ptr<DuckTransaction> transaction, SequenceSession &session, idx_t count,
-                                      SequenceRuns &runs) {
+void SequenceCatalogEntry::NextValues(SequenceSession &session, idx_t count, SequenceRuns &runs) {
 	lock_guard<mutex> guard(session.lock);
 	auto &session_value = session.values[oid];
 	SequenceSessionValue uncommitted;
@@ -376,14 +370,10 @@ void SequenceCatalogEntry::NextValues(optional_ptr<DuckTransaction> transaction,
 		}
 	}
 	session.last_used = oid;
-	if (transaction && !temporary) {
-		transaction->PushSequenceUsage(SequenceValue {this, cached.usage_count, cached.counter, cached.block_last});
-	}
 }
 
-int64_t SequenceCatalogEntry::SetValue(optional_ptr<DuckTransaction> transaction, SequenceSession &session,
-                                       int64_t value, bool is_called) {
-	auto result = SetValue(transaction, value, is_called);
+int64_t SequenceCatalogEntry::SetValue(SequenceSession &session, int64_t value, bool is_called) {
+	auto result = SetValue(value, is_called);
 	lock_guard<mutex> guard(session.lock);
 	auto &cached = session.values[oid];
 	cached.remaining = 0;
@@ -393,7 +383,7 @@ int64_t SequenceCatalogEntry::SetValue(optional_ptr<DuckTransaction> transaction
 	return result;
 }
 
-int64_t SequenceCatalogEntry::SetValue(optional_ptr<DuckTransaction> transaction, int64_t value, bool is_called) {
+int64_t SequenceCatalogEntry::SetValue(int64_t value, bool is_called) {
 	const bool logs_values = LogsValues();
 	unique_lock<mutex> writer(state->log_lock, std::defer_lock);
 	if (logs_values) {
@@ -421,13 +411,10 @@ int64_t SequenceCatalogEntry::SetValue(optional_ptr<DuckTransaction> transaction
 		AppendReservation(target);
 		return value;
 	}
-	if (transaction && !temporary) {
-		transaction->PushSequenceUsage(SequenceValue {this, data.usage_count, data.counter, data.last_value});
-	}
 	return value;
 }
 
-int64_t SequenceCatalogEntry::NextValues(optional_ptr<DuckTransaction> transaction, idx_t count) {
+int64_t SequenceCatalogEntry::NextValues(idx_t count) {
 	if (count == 0) {
 		throw InternalException("SequenceCatalogEntry::NextValues requires a positive count");
 	}
@@ -441,9 +428,6 @@ int64_t SequenceCatalogEntry::NextValues(optional_ptr<DuckTransaction> transacti
 			data.counter = reserved.counter;
 			data.usage_count = reserved.usage_count;
 			data.last_value = reserved.last_value;
-			if (transaction && !temporary) {
-				transaction->PushSequenceUsage(SequenceValue {this, data.usage_count, data.counter, data.last_value});
-			}
 			return base;
 		}
 	}
@@ -467,9 +451,6 @@ int64_t SequenceCatalogEntry::NextValues(optional_ptr<DuckTransaction> transacti
 	data.counter = counter;
 	data.last_value = result;
 	data.usage_count += count;
-	if (transaction && !temporary) {
-		transaction->PushSequenceUsage(SequenceValue {this, data.usage_count, data.counter, data.last_value});
-	}
 	return base;
 }
 

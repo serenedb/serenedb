@@ -21,7 +21,6 @@
 #include "pg/catalog/engine/scan_function.h"
 
 #include <algorithm>
-#include <iresearch/catalog/duck_catalog.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/create_table_function_info.hpp>

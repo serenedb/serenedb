@@ -9,16 +9,16 @@
 #pragma once
 
 #include "iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_set.hpp"
 #include "iresearch/catalog/catalog_transaction.hpp"
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/common/enums/column_segment_info_scan_type.hpp"
 #include "iresearch/common/enums/trigger_type.hpp"
+#include "iresearch/storage/storage_index.hpp"
+#include "iresearch/storage/table_storage_info.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/parser/column_list.hpp"
 #include "iresearch/parser/constraint.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
-#include "iresearch/storage/table/table_statistics.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/catalog/catalog_entry/table_column_type.hpp"
@@ -29,8 +29,6 @@
 namespace duckdb {
 
 class ColumnDataCollection;
-class DataTable;
-class DuckTableEntry;
 struct CreateTriggerInfo;
 
 struct RenameColumnInfo;
@@ -55,9 +53,6 @@ struct FunctionData;
 struct EntryLookupInfo;
 
 class Binder;
-struct ColumnSegmentInfo;
-struct ColumnSegmentInfoScanState;
-class TableStorageInfo;
 
 class LogicalGet;
 class LogicalProjection;
@@ -71,8 +66,7 @@ public:
 
 public:
 	//! Create a TableCatalogEntry and initialize storage for it
-	DUCKDB_API TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info,
-	                             shared_ptr<CatalogSet> inherited_triggers = nullptr);
+	DUCKDB_API TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info);
 
 	bool has_column_acls = false;
 
@@ -100,10 +94,13 @@ public:
 
 	idx_t row_type_oid = 0;
 
-	//! Returns the underlying storage of the table
-	virtual DataTable &GetStorage();
 	//! Appends rows within the current transaction, checking the table's constraints
 	virtual void InternalAppend(ClientContext &context, ColumnDataCollection &collection);
+
+	static void VerifyRowConstraint(ClientContext &context, const TableCatalogEntry &table,
+	                                const BoundConstraint &constraint, DataChunk &chunk);
+	static void VerifyRowConstraints(ClientContext &context, const TableCatalogEntry &table,
+	                                 const vector<unique_ptr<BoundConstraint>> &bound_constraints, DataChunk &chunk);
 
 	//! Returns a list of the constraints of the table
 	DUCKDB_API const vector<unique_ptr<Constraint>> &GetConstraints() const;
@@ -111,8 +108,6 @@ public:
 
 	//! Get statistics of a column (physical or virtual) within the table
 	virtual unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, column_t column_id) = 0;
-
-	virtual unique_ptr<BlockingSample> GetSample();
 
 	//! Returns the column index of the specified column name.
 	//! If the column does not exist:
@@ -132,26 +127,11 @@ public:
 	virtual TableFunction GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data,
 	                                      const EntryLookupInfo &lookup_info);
 
-	//! Whether this table should be bound like a DuckDB table. Entries that are not a DuckTableEntry can also
-	//! return true (e.g. to have DML bound with the DuckDB table layout), so use TryGetDuckTableEntry() instead of
-	//! casting.
-	virtual bool IsDuckTable() const {
-		return false;
-	}
-	//! Returns this entry as a DuckTableEntry, or nullptr if it is not one
-	virtual optional_ptr<DuckTableEntry> TryGetDuckTableEntry() {
-		return nullptr;
-	}
-
 	DUCKDB_API static string ColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<Constraint>> &constraints);
 
 	//! Returns the expression string list of the column names e.g. (col1, col2, col3)
 	static string ColumnNamesToSQL(const ColumnList &columns);
 
-	//! Returns a list of segment information for this table, if exists
-	virtual vector<ColumnSegmentInfo>
-	GetColumnSegmentInfo(const QueryContext &context,
-	                     const ColumnSegmentInfoScanOptions &options = ColumnSegmentInfoScanOptions {});
 	//! Initialize an incremental scan over the table's column segment info.
 	virtual void InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanState &state);
 	//! Append the next row group's column segment info to result. Returns false when no row groups remain.
@@ -189,7 +169,6 @@ public:
 	//! Scan all triggers on this table
 	virtual void ScanTriggers(CatalogTransaction transaction,
 	                          const std::function<void(CatalogEntry &)> &callback) const;
-	void ScanTriggersNonTransactional(const std::function<void(CatalogEntry &)> &callback);
 	//! Get the trigger with the given name on this table
 	virtual optional_ptr<CatalogEntry> GetTrigger(CatalogTransaction transaction, const Identifier &name) const;
 	//! Drop a trigger from this table (throws for table types that don't support triggers)
@@ -205,11 +184,7 @@ public:
 	                                                                 TriggerForEach for_each) const;
 
 protected:
-	void RenameTriggerColumns(ClientContext &context, const RenameColumnInfo &info);
-	void SetTriggerFiring(ClientContext &context, const SetTriggerFiringInfo &info);
-
 	//! A list of constraints that are part of this table
 	vector<unique_ptr<Constraint>> constraints;
-	shared_ptr<CatalogSet> triggers;
 };
 } // namespace duckdb

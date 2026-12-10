@@ -104,13 +104,6 @@ REVOKE CREATE ON DATABASE ${__DATABASE__} FROM ess_vedernikoff;
 
 
 connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
-PRAGMA force_checkpoint;
-----
-db error: ERROR: permission denied for function force_checkpoint
-
-
-connection c_ved user=ess_vedernikoff password=ess_pw
 statement ok
 PRAGMA enable_profiling;
 

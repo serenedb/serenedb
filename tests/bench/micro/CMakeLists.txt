@@ -121,7 +121,6 @@ add_bench(stemming)
 add_bench(stringzilla_kernels)
 add_bench(vector_distances)
 add_bench(quant_quality)
-add_bench(table_fetch)
 add_bench(vfs_path_calls)
 add_bench(external_file_cache_pins)
 

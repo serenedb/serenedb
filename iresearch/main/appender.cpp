@@ -1,6 +1,5 @@
 #include "iresearch/main/appender.hpp"
 
-#include "iresearch/catalog/catalog_entry/duck_table_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -11,7 +10,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"

@@ -7,6 +7,7 @@
 #include "iresearch/common/arrow/arrow_converter.hpp"
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"

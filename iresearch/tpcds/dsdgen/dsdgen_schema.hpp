@@ -5,7 +5,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/parser/column_definition.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"

@@ -2,7 +2,6 @@
 
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/storage/table/column_segment.hpp"
 
 namespace duckdb {
 

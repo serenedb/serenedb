@@ -8,10 +8,12 @@
 
 #pragma once
 
-#include "iresearch/storage/index_storage_info.hpp"
-#include "iresearch/storage/storage_info.hpp"
-#include "iresearch/storage/table/column_data.hpp"
+#include "iresearch/common/enums/column_segment_info_scan_type.hpp"
+#include "iresearch/common/enums/constraint_check_mode.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {
 
@@ -33,6 +35,22 @@ struct ColumnSegmentInfo {
 	vector<block_id_t> additional_blocks;
 	idx_t block_offset;
 	string segment_info;
+};
+
+//! The position of a scan over the column segment info of a table
+struct ColumnSegmentInfoScanState {
+	idx_t position = 0;
+	ColumnSegmentInfoScanOptions options;
+};
+
+//! Additional index information for tables
+struct IndexInfo {
+	bool is_unique;
+	bool is_primary;
+	bool is_foreign;
+	ConstraintCheckMode check_mode = ConstraintCheckMode::DEFAULT;
+	unordered_set<column_t> column_set;
+	bool removal_needs_column_values = true;
 };
 
 //! Table storage information

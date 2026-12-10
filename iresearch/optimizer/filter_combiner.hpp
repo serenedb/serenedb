@@ -8,13 +8,15 @@
 
 #pragma once
 
+#include "iresearch/common/column_index.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/table_filter_set.hpp"
 
-#include "iresearch/storage/data_table.hpp"
 #include <functional>
 #include <map>
 

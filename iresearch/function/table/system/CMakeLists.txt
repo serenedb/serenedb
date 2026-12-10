@@ -7,7 +7,6 @@ add_library_unity(
   duckdb_constraints.cpp
   duckdb_coordinate_systems.cpp
   duckdb_databases.cpp
-  duckdb_dependencies.cpp
   create_external_resource.cpp
   duckdb_external_file_cache.cpp
   external_resource_types.cpp
@@ -39,10 +38,8 @@ add_library_unity(
   logging_utils.cpp
   pragma_collations.cpp
   pragma_database_size.cpp
-  pragma_metadata_info.cpp
   pragma_storage_info.cpp
   pragma_table_info.cpp
-  pragma_table_sample.cpp
   pragma_user_agent.cpp
   test_all_types.cpp
   test_vector_types.cpp)

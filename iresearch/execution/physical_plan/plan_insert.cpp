@@ -1,12 +1,8 @@
-#include "iresearch/catalog/catalog_entry/duck_table_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/execution/operator/persistent/physical_insert.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/execution/operator/persistent/physical_batch_insert.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/catalog/duck_catalog.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -71,32 +67,6 @@ bool PhysicalPlanGenerator::UseBatchIndex(ClientContext &context, PhysicalOperat
 
 bool PhysicalPlanGenerator::UseBatchIndex(PhysicalOperator &plan) {
 	return UseBatchIndex(context, plan);
-}
-
-PhysicalOperator &DuckCatalog::PlanInsert(ClientContext &context, PhysicalPlanGenerator &planner, LogicalInsert &op,
-                                          optional_ptr<PhysicalOperator> plan) {
-	D_ASSERT(plan);
-	bool parallel_streaming_insert = !PhysicalPlanGenerator::PreserveInsertionOrder(context, *plan);
-	bool use_batch_index = PhysicalPlanGenerator::UseBatchIndex(context, *plan);
-	auto num_threads = TaskScheduler::QueryThreads(context);
-	if (op.return_chunk) {
-		// not supported for RETURNING (yet?)
-		parallel_streaming_insert = false;
-		use_batch_index = false;
-	}
-	auto &storage_table = op.table.Cast<DuckTableEntry>();
-	if (use_batch_index && !parallel_streaming_insert) {
-		auto &insert = planner.Make<PhysicalBatchInsert>(op.types, storage_table, std::move(op.bound_constraints),
-		                                                 op.estimated_cardinality);
-		insert.children.push_back(*plan);
-		return insert;
-	}
-
-	auto &insert =
-	    planner.Make<PhysicalInsert>(op.types, storage_table, std::move(op.bound_constraints), op.estimated_cardinality,
-	                                 op.return_chunk, parallel_streaming_insert && num_threads > 1);
-	insert.children.push_back(*plan);
-	return insert;
 }
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalInsert &op) {

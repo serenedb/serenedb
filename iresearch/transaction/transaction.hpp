@@ -20,20 +20,12 @@ class SequenceCatalogEntry;
 class SchemaCatalogEntry;
 
 class AttachedDatabase;
-class ColumnData;
 class ClientContext;
 class CatalogEntry;
-class DataTable;
 class DatabaseInstance;
-class LocalStorage;
 class MetaTransaction;
 class TransactionManager;
-class WriteAheadLog;
 
-class ChunkVectorInfo;
-
-struct DeleteInfo;
-struct UpdateInfo;
 struct DatabaseModificationType;
 
 //! The transaction object holds information about a currently running or past
@@ -62,9 +54,6 @@ public:
 	//! Sets the database modifications that are planned to be performed in this transaction
 	DUCKDB_API virtual void SetModifications(DatabaseModificationType type);
 
-	virtual bool IsDuckTransaction() const {
-		return false;
-	}
 	//! What this transaction sees. A transaction without MVCC state of its own sees everything.
 	virtual SnapshotView GetSnapshotView() const {
 		return SnapshotView(transaction_t(-1), VisibilityBound::IncludingUncommitted());

@@ -11,9 +11,6 @@
 #include "iresearch/parser/parsed_data/alter_database_info.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/storage/storage_info.hpp"
-#include "iresearch/storage/storage_manager.hpp"
-#include "iresearch/transaction/duck_transaction.hpp"
-#include "iresearch/transaction/duck_transaction_manager.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
@@ -79,9 +76,6 @@ shared_ptr<AttachedDatabase> DatabaseManager::GetDatabase(const Identifier &name
 }
 
 shared_ptr<AttachedDatabase> DatabaseManager::GetDatabaseInternal(const lock_guard<mutex> &, const Identifier &name) {
-	if (name == SYSTEM_CATALOG && system->GetCatalog().IsDuckCatalog()) {
-		return system;
-	}
 	auto entry = databases.find(name);
 	if (entry == databases.end()) {
 		// not found
@@ -91,9 +85,6 @@ shared_ptr<AttachedDatabase> DatabaseManager::GetDatabaseInternal(const lock_gua
 }
 
 bool DatabaseManager::IsReservedName(const Identifier &name) const {
-	if (system->GetCatalog().IsDuckCatalog()) {
-		return AttachedDatabase::NameIsReserved(name);
-	}
 	return name == TEMP_CATALOG;
 }
 
@@ -129,16 +120,6 @@ shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &cont
 				existing_db->GetCatalog().SetDefaultTable(options.default_table.Schema(), options.default_table.Name());
 			}
 			if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-				// we require the vacuuming threshold for indexed tables to be the same as the already attached db
-				if (options.vacuum_rebuild_indexes_threshold.IsValid()) {
-					auto previous_setting = existing_db->GetVacuumRebuildIndexThreshold();
-					auto new_setting = options.vacuum_rebuild_indexes_threshold.GetIndex();
-					if (previous_setting != new_setting) {
-						throw BinderException("Cannot re-attach with a different vacuum_rebuild_indexes setting "
-						                      "(previous: %d, new: %d)",
-						                      previous_setting, new_setting);
-					}
-				}
 				// allow custom catalogs to override this behavior
 				if (!existing_db->GetCatalog().HasConflictingAttachOptions(info.path, options)) {
 					return existing_db;

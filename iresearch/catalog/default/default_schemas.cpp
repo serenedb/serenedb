@@ -1,7 +1,4 @@
 #include "iresearch/catalog/default/default_schemas.hpp"
-#include "iresearch/catalog/catalog_entry/duck_schema_entry.hpp"
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 
@@ -18,29 +15,6 @@ bool DefaultSchemaGenerator::IsDefaultSchema(const Identifier &input_schema) {
 		}
 	}
 	return false;
-}
-
-DefaultSchemaGenerator::DefaultSchemaGenerator(Catalog &catalog) : DefaultGenerator(catalog) {
-}
-
-unique_ptr<CatalogEntry> DefaultSchemaGenerator::CreateDefaultEntry(CatalogTransaction transaction,
-                                                                    const Identifier &entry_name) {
-	if (IsDefaultSchema(entry_name)) {
-		CreateSchemaInfo info;
-		info.SetQualifiedName(
-		    QualifiedName({Identifier(StringUtil::Lower(entry_name.GetIdentifierName()))}, Identifier()));
-		info.internal = true;
-		return make_uniq_base<CatalogEntry, DuckSchemaEntry>(catalog, info);
-	}
-	return nullptr;
-}
-
-vector<Identifier> DefaultSchemaGenerator::GetDefaultEntries() {
-	vector<Identifier> result;
-	for (idx_t index = 0; internal_schemas[index].name != nullptr; index++) {
-		result.emplace_back(internal_schemas[index].name);
-	}
-	return result;
 }
 
 } // namespace duckdb

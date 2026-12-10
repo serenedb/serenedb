@@ -6,9 +6,6 @@
 #include "iresearch/catalog/catalog_entry/database_entry.hpp"
 #include "iresearch/catalog/catalog_entry/list.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/duck_schema_entry.hpp"
-#include "iresearch/catalog/catalog_set.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
 #include "iresearch/catalog/default/default_schemas.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
@@ -51,8 +48,6 @@
 #include "iresearch/storage/database_size.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/storage/storage_info.hpp"
-#include "iresearch/storage/storage_manager.hpp"
-#include "iresearch/storage/write_ahead_log.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/logging/logger.hpp"
 #include <absl/algorithm/container.h>
@@ -95,9 +90,6 @@ optional_ptr<Catalog> Catalog::GetCatalogEntry(CatalogEntryRetriever &retriever,
 	auto &db_manager = DatabaseManager::Get(context);
 	if (catalog_name == TEMP_CATALOG) {
 		return &ClientData::Get(context).temporary_objects->GetCatalog();
-	}
-	if (catalog_name == SYSTEM_CATALOG && GetSystemCatalog(context).IsDuckCatalog()) {
-		return &GetSystemCatalog(context);
 	}
 	auto entry =
 	    db_manager.GetDatabase(context, IsInvalidCatalog(catalog_name) ? retriever.DefaultCatalog() : catalog_name);
@@ -390,10 +382,7 @@ optional_ptr<CatalogEntry> Catalog::CreateIndex(ClientContext &context, CreateIn
 
 unique_ptr<LogicalOperator> Catalog::BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
                                                      unique_ptr<LogicalOperator> plan) {
-	D_ASSERT(plan->type == LogicalOperatorType::LOGICAL_GET);
-	auto create_index_info = unique_ptr_cast<CreateInfo, CreateIndexInfo>(std::move(stmt.info));
-	IndexBinder index_binder(binder, binder.context);
-	return index_binder.BindCreateIndex(binder.context, std::move(create_index_info), table, std::move(plan), nullptr);
+	throw NotImplementedException("BindCreateIndex not supported by this catalog");
 }
 
 unique_ptr<LogicalOperator> Catalog::BindCreateViewIndex(Binder &binder, CreateStatement &stmt, ViewCatalogEntry &view,
@@ -770,10 +759,7 @@ bool Catalog::CheckAmbiguousCatalogOrSchema(ClientContext &context, const Identi
 }
 
 static idx_t ListingRank(Catalog &catalog) {
-	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
-		return 0;
-	}
-	return catalog.IsDuckCatalog() ? 1 : 2;
+	return catalog.Compatibility() == SqlCompatibility::POSTGRES ? 0 : 1;
 }
 
 static void LogSkippedListing(ClientContext &context, const string &what, const std::exception &ex) {
@@ -1203,7 +1189,7 @@ CatalogEntryLookup Catalog::TryLookupEntryAcrossCatalogs(CatalogEntryRetriever &
 
 	auto &system = GetSystemCatalog(retriever.GetContext());
 	auto builtin_schema = system.GetDefaultSchema();
-	if (!system.IsDuckCatalog() && builtin_schema && catalog.empty() && (schema.empty() || schema == *builtin_schema) &&
+	if (builtin_schema && catalog.empty() && (schema.empty() || schema == *builtin_schema) &&
 	    (routine || type == CatalogType::COPY_FUNCTION_ENTRY || type == CatalogType::TYPE_ENTRY ||
 	     type == CatalogType::COLLATION_ENTRY)) {
 		lookups.emplace_back(system, *builtin_schema, lookup_info);
@@ -1821,14 +1807,6 @@ void Catalog::Alter(ClientContext &context, AlterInfo &info) {
 	Alter(GetCatalogTransaction(context), info);
 }
 
-vector<MetadataBlockInfo> Catalog::GetMetadataInfo(ClientContext &context) {
-	return vector<MetadataBlockInfo>();
-}
-
-optional_ptr<DependencyManager> Catalog::GetDependencyManager() {
-	return nullptr;
-}
-
 void Catalog::ScanSubjects(CatalogTransaction transaction, CatalogEntry &entry,
                            absl::FunctionRef<void(CatalogEntry &)> callback) {
 }
@@ -1845,11 +1823,7 @@ void Catalog::ScanIndexes(ClientContext &context, const TableCatalogEntry &table
 
 void Catalog::AssignOwner(ClientContext &context, Permissions &permissions, CatalogType objtype,
                           optional_ptr<SchemaCatalogEntry> schema, idx_t owner) {
-	auto &database = GetAttached();
-	const bool stores_permissions = !database.ForeignServer().IsValid() &&
-	                                (!IsDuckCatalog() || database.IsTemporary() ||
-	                                 IsSereneDBStorageVersion(database.GetStorageManager().GetStorageVersion()));
-	if (!stores_permissions) {
+	if (GetAttached().ForeignServer().IsValid()) {
 		return;
 	}
 	if (auto &roles = context.security.snapshot; roles && !roles->Access(owner)) {
@@ -1887,9 +1861,7 @@ void Catalog::ScanOwned(CatalogTransaction transaction, const std::function<void
 
 void Catalog::DropEntries(ClientContext &context, const catalog_entry_vector_t &entries,
                           catalog_entry_map_t<vector<DropInfo>> &drops) {
-	auto dependency_manager = GetDependencyManager();
-	for (auto &entry :
-	     dependency_manager ? dependency_manager->DropOrder(GetCatalogTransaction(context), entries) : entries) {
+	for (auto &entry : entries) {
 		for (auto &drop : drops[entry]) {
 			DropEntry(context, drop);
 		}
@@ -1981,12 +1953,11 @@ void Catalog::Initialize(optional_ptr<ClientContext> context, bool load_builtin)
 void Catalog::FinalizeLoad(optional_ptr<ClientContext> context) {
 }
 
-bool Catalog::VerifyColumnCompression(ClientContext &context, optional_ptr<StorageManager> storage_manager,
-                                      const CreateTableInfo &info, const ColumnDefinition &column,
-                                      const LogicalType &type) const {
-	if (IsSereneDBCompressionType(column.CompressionType())) {
+void Catalog::VerifyColumnCompression(ClientContext &context, const CreateTableInfo &info,
+                                      const ColumnDefinition &column, const LogicalType &type) const {
+	if (column.CompressionType() != CompressionType::COMPRESSION_AUTO) {
 		throw BinderException(
-		    "Can't compress column %s using compression type '%s', that type is only available on SereneDB tables",
+		    "Can't compress column %s using compression type '%s', compression is only available on SereneDB tables",
 		    column.Name(), CompressionTypeToString(column.CompressionType()));
 	}
 	if (column.CompressionLevel() != 0) {
@@ -1994,7 +1965,6 @@ bool Catalog::VerifyColumnCompression(ClientContext &context, optional_ptr<Stora
 		    "Can't set compression_level on column %s, compression options are only available on SereneDB tables",
 		    column.Name());
 	}
-	return false;
 }
 
 void Catalog::OnDetach(ClientContext &context) {

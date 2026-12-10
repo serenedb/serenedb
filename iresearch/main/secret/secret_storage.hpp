@@ -10,7 +10,7 @@
 
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_set.hpp"
+#include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/on_create_conflict.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
@@ -21,7 +21,6 @@ namespace duckdb {
 
 class BaseSecret;
 class Catalog;
-class CatalogSet;
 struct CatalogTransaction;
 class DatabaseInstance;
 struct SecretMatch;
@@ -120,69 +119,6 @@ public:
 
 	//! The secret to store in a catalog
 	unique_ptr<SecretEntry> secret;
-};
-
-//! Base Implementation for catalog set based secret storage
-class CatalogSetSecretStorage : public SecretStorage {
-public:
-	CatalogSetSecretStorage(DatabaseInstance &db_instance, const string &name_p, const int64_t offset)
-	    : SecretStorage(name_p, offset), db(db_instance) {};
-
-public:
-	//! SecretStorage API
-	string &GetName() override {
-		return storage_name;
-	};
-
-	unique_ptr<SecretEntry> StoreSecret(unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
-	                                    optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	void DropSecretByName(const Identifier &name, OnEntryNotFound on_entry_not_found,
-	                      optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	SecretMatch LookupSecret(const string &path, const string &type,
-	                         optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	unique_ptr<SecretEntry> GetSecretByName(const string &name,
-	                                        optional_ptr<CatalogTransaction> transaction = nullptr) override;
-
-protected:
-	//! Callback called on Store to allow child classes to implement persistence.
-	virtual void WriteSecret(const BaseSecret &secret, OnCreateConflict on_conflict);
-	virtual void RemoveSecret(const string &name, OnEntryNotFound on_entry_not_found);
-	//! Returns the CatalogTransaction in `transaction` if not set, return the System transaction
-	CatalogTransaction GetTransactionOrDefault(optional_ptr<CatalogTransaction> transaction);
-
-	//! CatalogSet containing the secrets
-	unique_ptr<CatalogSet> secrets;
-	//! DB instance for accessing the system catalog transaction
-	DatabaseInstance &db;
-};
-
-class TemporarySecretStorage : public CatalogSetSecretStorage {
-public:
-	TemporarySecretStorage(const string &name_p, DatabaseInstance &db_p)
-	    : CatalogSetSecretStorage(db_p, name_p, TEMPORARY_STORAGE_OFFSET) {
-		secrets = make_uniq<CatalogSet>(Catalog::GetSystemCatalog(db));
-		persistent = false;
-	}
-
-protected:
-};
-
-class LocalFileSecretStorage : public CatalogSetSecretStorage {
-public:
-	LocalFileSecretStorage(SecretManager &manager, DatabaseInstance &db, const string &name_p,
-	                       const string &secret_path);
-
-protected:
-	//! Implements the writes to disk
-	void WriteSecret(const BaseSecret &secret, OnCreateConflict on_conflict) override;
-	//! Implements the deletes from disk
-	void RemoveSecret(const string &secret, OnEntryNotFound on_entry_not_found) override;
-
-	//! Set of persistent secrets that are lazily loaded
-	identifier_set_t persistent_secrets;
-	//! Path that is searched for secrets;
-	string secret_path;
 };
 
 //! A secret storage whose secrets are scoped to the calling connection. It is registered once on the SecretManager but

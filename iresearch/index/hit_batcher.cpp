@@ -25,7 +25,6 @@
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/filter/table_filter_functions.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <limits>
 
 #include "iresearch/formats/column/internal/gather_arms.hpp"

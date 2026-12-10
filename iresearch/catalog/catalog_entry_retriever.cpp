@@ -7,7 +7,6 @@
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
 
@@ -21,7 +20,7 @@ void CatalogEntryRetriever::RecordBinding(const EntryLookupInfo &lookup_info, Ca
 	recorded_bindings->push_back(NameBinding {
 	    lookup_info.GetCatalogType(), lookup_info.GetEntryIdentifier(), lookup_info.GetErrorContext().query_location,
 	    catalog.GetName() == default_catalog ? Identifier() : catalog.GetName(),
-	    DependencyManager::GetSchemaPath(catalog.GetCatalogTransaction(context), entry)});
+	    GetSchemaPath(catalog.GetCatalogTransaction(context), entry)});
 }
 
 CatalogEntryRetriever::CatalogEntryRetriever(NoCheckTag, ClientContext &context)

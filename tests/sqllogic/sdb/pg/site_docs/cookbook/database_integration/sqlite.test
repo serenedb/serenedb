@@ -10,7 +10,7 @@ query error
 SELECT * FROM sqlite_scan('test.db', 'tbl_name');
 ----
 db error: ERROR: Table Function with name sqlite_scan does not exist!
-Did you mean "seq_scan"?
+Did you mean "parquet_scan"?
 
 
 # DOCS_TEST: example_004

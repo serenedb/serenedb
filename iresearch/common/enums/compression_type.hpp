@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-class StorageManager;
-
 enum class CompressionType : uint8_t {
 	COMPRESSION_AUTO = 0,
 	COMPRESSION_UNCOMPRESSED = 1,
@@ -57,50 +55,10 @@ inline bool IsSereneDBCompressionType(CompressionType type) {
 	return type >= CompressionType::COMPRESSION_DICT_LZ4 && type < CompressionType::COMPRESSION_SERENEDB_COUNT;
 }
 
-struct CompressionAvailabilityResult {
-private:
-	enum class UnavailableReason : uint8_t {
-		AVAILABLE,
-		//! Introduced later, not available to this version
-		NOT_AVAILABLE_YET,
-		//! Used to be available, but isnt anymore
-		DEPRECATED
-	};
+inline bool CompressionTypeIsDeprecated(CompressionType type) {
+	return type == CompressionType::COMPRESSION_PATAS || type == CompressionType::COMPRESSION_CHIMP;
+}
 
-public:
-	CompressionAvailabilityResult() = default;
-	static CompressionAvailabilityResult Deprecated() {
-		return CompressionAvailabilityResult(UnavailableReason::DEPRECATED);
-	}
-	static CompressionAvailabilityResult NotAvailableYet() {
-		return CompressionAvailabilityResult(UnavailableReason::NOT_AVAILABLE_YET);
-	}
-
-public:
-	bool IsAvailable() const {
-		return reason == UnavailableReason::AVAILABLE;
-	}
-	bool IsDeprecated() {
-		D_ASSERT(!IsAvailable());
-		return reason == UnavailableReason::DEPRECATED;
-	}
-	bool IsNotAvailableYet() {
-		D_ASSERT(!IsAvailable());
-		return reason == UnavailableReason::NOT_AVAILABLE_YET;
-	}
-
-private:
-	explicit CompressionAvailabilityResult(UnavailableReason reason) : reason(reason) {
-	}
-
-public:
-	UnavailableReason reason = UnavailableReason::AVAILABLE;
-};
-
-CompressionAvailabilityResult CompressionTypeIsAvailable(CompressionType compression_type,
-                                                         optional_ptr<StorageManager> storage_manager = nullptr);
-CompressionAvailabilityResult CompressionTypeIsAvailable(CompressionType compression_type,
-                                                         StorageVersion storage_version);
 vector<string> ListCompressionTypes(void);
 string CompressionTypeToString(CompressionType type);
 

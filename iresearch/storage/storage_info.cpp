@@ -2,7 +2,6 @@
 
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/storage/versions/storage_version_names.hpp"
 
 namespace duckdb {
@@ -43,7 +42,7 @@ const StorageVersionInfo *GetStorageVersionInfo() {
 }
 
 string GetStorageVersionNameInternal(const StorageVersion storage_version) {
-	if (StorageManager::IsPriorToVersion(StorageVersion::V1_2_0, storage_version)) {
+	if (storage_version < StorageVersion::V1_2_0) {
 		return "v0.10.2";
 	}
 
@@ -69,7 +68,7 @@ string GetStorageVersionNameInternal(const StorageVersion storage_version) {
 }
 
 string GetStorageVersionName(const StorageVersion storage_version, const bool add_suffix) {
-	if (StorageManager::IsPriorToVersion(StorageVersion::V1_2_0, storage_version)) {
+	if (storage_version < StorageVersion::V1_2_0) {
 		// special handling for lower storage versions
 		return "v1.0.0+";
 	}

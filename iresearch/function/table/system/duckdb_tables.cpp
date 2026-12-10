@@ -8,7 +8,6 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/parser/constraint.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
 
 namespace duckdb {

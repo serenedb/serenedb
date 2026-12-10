@@ -34,7 +34,6 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <optional>
 #include <span>
 #include <string>

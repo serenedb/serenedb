@@ -16,7 +16,6 @@
 #include "iresearch/planner/operator/logical_update.hpp"
 #include "iresearch/planner/expression_binder/projection_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/storage/data_table.hpp"
 
 #include <absl/algorithm/container.h>
 #include <algorithm>
@@ -456,25 +455,11 @@ BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
 	}
 
 	// If RETURNING is present and we have a DELETE action, add all physical columns to the scan
-	// so we can pass them through instead of fetching by row ID in PhysicalDelete.
-	// Generated columns will be computed in the RETURNING projection by the binder.
-	if (has_delete_action) {
-		if (!node.returning_list.empty()) {
-			// Use the overloaded helper to add physical columns to the scan and build projection expressions
-			auto &target_binding = join_ref.get().children[inverted ? 0 : 1];
-			BindDeleteReturningColumns(table, get, merge_into->delete_return_columns, projection_expressions,
-			                           *target_binding);
-		} else {
-			// Only optimize for DuckDB tables (not attached external tables like
-			// SQLite). Consult the scan-bound table: a catalog may delegate its
-			// storage to a duck table in another catalog.
-			auto storage_table = get.GetTable();
-			if (storage_table && storage_table->IsDuckTable() && storage_table->GetStorage().HasDeleteIndexes()) {
-				auto &target_binding = join_ref.get().children[inverted ? 0 : 1];
-				BindDeleteIndexColumns(*storage_table, get, merge_into->delete_return_columns, projection_expressions,
-				                       *target_binding);
-			}
-		}
+	// so the delete passes them through. Generated columns will be computed in the RETURNING projection by the binder.
+	if (has_delete_action && !node.returning_list.empty()) {
+		auto &target_binding = join_ref.get().children[inverted ? 0 : 1];
+		BindDeleteReturningColumns(table, get, merge_into->delete_return_columns, projection_expressions,
+		                           *target_binding);
 	}
 
 	merge_into->row_id_start = projection_expressions.size();

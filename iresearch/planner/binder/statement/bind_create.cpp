@@ -9,10 +9,7 @@
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
-#include "iresearch/catalog/duck_catalog.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
-#include "iresearch/function/table/table_scan.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -58,7 +55,6 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
-#include "iresearch/planner/expression_binder/index_binder.hpp"
 #include "iresearch/planner/expression_binder/select_binder.hpp"
 #include "iresearch/planner/operator/logical_create.hpp"
 #include "iresearch/planner/operator/logical_create_table.hpp"
@@ -302,18 +298,6 @@ Catalog &Binder::BindCreateSchema(CreateSchemaInfo &info) {
 	if (supports_create_schema.HasError()) {
 		supports_create_schema.Throw();
 	}
-	if (info.IsNested()) {
-		// nested schemas can only be persisted with storage version v2.0.0 or higher
-		auto &attached = resolved_catalog.GetAttached();
-		if (attached.HasStorageManager()) {
-			auto &storage_manager = attached.GetStorageManager();
-			if (!attached.IsTemporary() && !storage_manager.InMemory() &&
-			    storage_manager.GetStorageVersion() < StorageVersion::V2_0_0) {
-				throw BinderException("Nested schemas are only supported for storage versions v2.0.0 and higher.\n"
-				                      "Use an in-memory database, or ATTACH with (STORAGE_VERSION 'v2.0.0')");
-			}
-		}
-	}
 	return resolved_catalog;
 }
 
@@ -383,7 +367,7 @@ public:
 		if (op.type == LogicalOperatorType::LOGICAL_GET) {
 			auto &get = op.Cast<LogicalGet>();
 			auto table = get.GetTable();
-			if (table && DependencyManager::CanDepend(catalog, table->ParentCatalog())) {
+			if (table && CanDepend(catalog, table->ParentCatalog())) {
 				LogicalDependency dependency(*table);
 				for (auto &column : get.GetColumnIds()) {
 					if (column.IsVirtualColumn()) {
@@ -544,7 +528,7 @@ void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const S
 
 	if (dependencies) {
 		view_binder->SetCatalogLookupCallback([&dependencies, &catalog](CatalogEntry &entry) {
-			if (!DependencyManager::CanDepend(catalog, entry.ParentCatalog())) {
+			if (!CanDepend(catalog, entry.ParentCatalog())) {
 				return;
 			}
 			dependencies->AddDependency(entry);
@@ -692,15 +676,6 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 	SearchSchema(info);
 	auto &catalog = Catalog::GetCatalog(context, info.GetQualifiedName().Catalog());
 
-	// Figure out if we can store typed macro parameters
-	auto &attached = catalog.GetAttached();
-	auto store_types = true;
-	if (attached.HasStorageManager()) {
-		// If DuckDB is used as a storage, we must check the version.
-		auto &storage_manager = attached.GetStorageManager();
-		store_types = info.temporary || attached.IsTemporary() || storage_manager.InMemory() ||
-		              storage_manager.GetStorageVersion() >= StorageVersion::V1_4_0;
-	}
 	// try to bind each of the included functions
 	vector_of_logical_type_set_t type_overloads;
 	auto &base = info.Cast<CreateMacroInfo>();
@@ -712,15 +687,6 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		if (OwnsSearchPath(function->config, catalog,
 		                   function->security_definer ? optional_idx(Role().role) : optional_idx())) {
 			body.UseFunctionSearchPath(function->config, catalog);
-		}
-		if (!store_types) {
-			for (const auto &type : function->types) {
-				if (type.id() != LogicalTypeId::UNKNOWN) {
-					string msg = "Typed macro parameters are only supported for storage versions v1.4.0 and higher.\n";
-					msg += "Use an in-memory database, ATTACH with (STORAGE_VERSION v1.4.0), or create a TEMP macro";
-					throw BinderException(msg);
-				}
-			}
 		}
 
 		if (info.type == CatalogType::MACRO_ENTRY) {
@@ -778,7 +744,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		auto &dependencies = base.dependencies;
 		const auto should_create_dependencies = Settings::Get<EnableMacroDependenciesSetting>(context);
 		const auto binder_callback = [&dependencies, &catalog](CatalogEntry &entry) {
-			if (!DependencyManager::CanDepend(catalog, entry.ParentCatalog())) {
+			if (!CanDepend(catalog, entry.ParentCatalog())) {
 				return;
 			}
 			// Register any catalog entry required to bind the macro function
@@ -1151,20 +1117,7 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	create_trigger_info.temporary = table.temporary;
 
 	auto &schema = BindCreateSchema(create_trigger_info);
-
-	// Block trigger creation on databases with an older storage version
 	auto &catalog = Catalog::GetCatalog(context, create_trigger_info.GetQualifiedName().Catalog());
-	auto &attached = catalog.GetAttached();
-	if (attached.HasStorageManager()) {
-		auto &storage_manager = attached.GetStorageManager();
-		const auto since = StorageVersion::V2_0_0;
-		if (!create_trigger_info.temporary && !attached.IsTemporary() && !storage_manager.InMemory() &&
-		    storage_manager.GetStorageVersion() < since) {
-			string msg = "CREATE TRIGGER is only supported for storage versions v2.0.0 and higher.\n";
-			msg += "Use an in-memory database, ATTACH with (STORAGE_VERSION v2.0.0)";
-			throw BinderException(msg);
-		}
-	}
 
 	if (create_trigger_info.timing == TriggerTiming::INSTEAD_OF) {
 		throw NotImplementedException("INSTEAD OF triggers are not yet supported");
@@ -1314,14 +1267,6 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	return schema;
 }
 
-unique_ptr<LogicalOperator> DuckCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
-                                                         TableCatalogEntry &table, unique_ptr<LogicalOperator> plan) {
-	D_ASSERT(plan->type == LogicalOperatorType::LOGICAL_GET);
-	auto create_index_info = unique_ptr_cast<CreateInfo, CreateIndexInfo>(std::move(stmt.info));
-	IndexBinder index_binder(binder, binder.context);
-	return index_binder.BindCreateIndex(binder.context, std::move(create_index_info), table, std::move(plan), nullptr);
-}
-
 BoundStatement Binder::Bind(CreateStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Count"};
@@ -1389,19 +1334,6 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		auto &base = stmt.info->Cast<CreateViewInfo>();
 		// bind the schema
 		auto &schema = BindCreateSchema(*stmt.info);
-		if (base.security_type == ViewSecurityType::SECURE_VIEW) {
-			// secure views cannot be persisted in older storage formats - block their creation instead of silently
-			// turning them into regular views on the next checkpoint
-			auto &attached = schema.ParentCatalog().GetAttached();
-			if (!base.temporary && !attached.IsTemporary() && attached.HasStorageManager()) {
-				auto &storage_manager = attached.GetStorageManager();
-				if (!storage_manager.InMemory() && storage_manager.GetStorageVersion() < StorageVersion::V2_0_0) {
-					throw BinderException("CREATE SECURE VIEW is only supported for storage versions v2.0.0 and "
-					                      "higher.\nUse an in-memory database, or ATTACH with (STORAGE_VERSION "
-					                      "v2.0.0)");
-				}
-			}
-		}
 		const bool replace_alters_entry = schema.catalog.Compatibility() == SqlCompatibility::POSTGRES;
 		if (replace_alters_entry && stmt.info->on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
 			stmt.info->on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
@@ -1554,7 +1486,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		auto &catalog = Catalog::GetCatalog(context, create_type_info.GetQualifiedName().Catalog());
 		auto &dependencies = create_type_info.dependencies;
 		auto dependency_callback = [&dependencies, &catalog](CatalogEntry &entry) {
-			if (!DependencyManager::CanDepend(catalog, entry.ParentCatalog())) {
+			if (!CanDepend(catalog, entry.ParentCatalog())) {
 				return;
 			}
 			dependencies.AddDependency(entry);

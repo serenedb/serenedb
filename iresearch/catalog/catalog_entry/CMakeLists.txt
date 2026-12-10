@@ -1,14 +1,9 @@
-add_subdirectory(dependency)
-
 add_library_unity(
   duckdb_catalog_entries
   OBJECT
   aggregate_function_catalog_entry.cpp
   copy_function_catalog_entry.cpp
   database_entry.cpp
-  duck_index_entry.cpp
-  duck_schema_entry.cpp
-  duck_table_entry.cpp
   type_catalog_entry.cpp
   index_catalog_entry.cpp
   macro_catalog_entry.cpp
@@ -16,6 +11,7 @@ add_library_unity(
   role_entry.cpp
   schema_catalog_entry.cpp
   sequence_catalog_entry.cpp
+  struct_field_remap.cpp
   table_catalog_entry.cpp
   trigger_catalog_entry.cpp
   column_dependency_manager.cpp

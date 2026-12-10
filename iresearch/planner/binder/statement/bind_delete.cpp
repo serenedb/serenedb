@@ -8,11 +8,9 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/storage/data_table.hpp"
 
 namespace duckdb {
 
@@ -32,7 +30,7 @@ vector<QualifiedName> Binder::TruncateIdentitySequences(ClientContext &context, 
 	return result;
 }
 
-vector<idx_t> Binder::BindTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table) {
+void Binder::VerifyTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table) {
 	vector<idx_t> group {table.oid};
 	for (auto &target : node.truncate_group) {
 		auto name = BindTableName(entry_retriever, target->Cast<BaseTableRef>().GetQualifiedName());
@@ -57,7 +55,6 @@ vector<idx_t> Binder::BindTruncateGroup(DeleteQueryNode &node, TableCatalogEntry
 		}
 		throw CatalogException(extra_info, "cannot truncate a table referenced in a foreign key constraint");
 	}
-	return group;
 }
 
 BoundStatement Binder::BindNode(DeleteQueryNode &node) {
@@ -129,31 +126,21 @@ BoundStatement Binder::BindNode(DeleteQueryNode &node) {
 	del->row_id_handling = node.using_clauses.empty() ? RowIdHandling::ASSUME_UNIQUE : RowIdHandling::KEEP_FIRST;
 	del->is_truncate = node.is_truncate;
 	if (node.is_truncate) {
-		del->truncate_group = BindTruncateGroup(node, table);
+		VerifyTruncateGroup(node, table);
 	}
 
-	auto is_duck_table = table.IsDuckTable();
-	auto columns_as_expressions = is_duck_table || table.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
+	auto columns_as_expressions = table.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
 	if (columns_as_expressions) {
 		// Bind the row id before the table columns so it remains the first delete expression.
 		BindRowIdColumns(table, get, del->expressions);
 	}
 
-	// Add columns to the scan to avoid fetching by row ID in PhysicalDelete:
-	// - If RETURNING: add all physical columns (for RETURNING projection)
-	// - Else if unique or foreign key indexes exist: add only indexed columns (for delete index tracking)
 	if (!node.returning_list.empty()) {
 		// Add all physical columns for RETURNING
 		if (columns_as_expressions) {
 			BindDeleteReturningColumns(table, get, del->return_columns, del->expressions, get);
 		} else {
 			BindDeleteReturningColumns(table, get, del->return_columns);
-		}
-	} else if (is_duck_table) {
-		// Only optimize for DuckDB tables (not attached external tables like SQLite)
-		auto &storage = table.GetStorage();
-		if (storage.HasDeleteIndexes()) {
-			BindDeleteIndexColumns(table, get, del->return_columns, del->expressions, get);
 		}
 	}
 

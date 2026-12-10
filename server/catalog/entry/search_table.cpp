@@ -67,9 +67,7 @@
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/operator/logical_update.hpp>
 #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
-#include <iresearch/storage/data_table.hpp>
 #include <iresearch/storage/storage_info.hpp>
-#include <iresearch/storage/table/row_group_collection.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -822,7 +820,7 @@ void SearchTableEntry::InternalAppend(
     duckdb::Binder::CreateBinder(context)->BindConstraints(*this);
   connector::SearchSinkRows rows;
   for (auto& chunk : collection.Chunks()) {
-    duckdb::DataTable::VerifyRowConstraints(context, *this, constraints, chunk);
+    VerifyRowConstraints(context, *this, constraints, chunk);
     rows.Append(context, target, chunk);
   }
   auto& writes = transaction.SearchTxn();

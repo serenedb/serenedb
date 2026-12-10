@@ -25,8 +25,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/common/fault_points.hpp>

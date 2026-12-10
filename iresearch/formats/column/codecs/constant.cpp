@@ -28,15 +28,14 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/storage/compression/roaring/roaring.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <span>
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs::codecs {
@@ -74,8 +73,8 @@ void FillValidity(const ColumnSegment& segment, duckdb::Vector& result,
                   idx_t start, idx_t count) {
   SDB_ASSERT(segment.stats.CanHaveNull());
   SDB_ASSERT(count != 0);
-  duckdb::roaring::SetInvalidRange(duckdb::FlatVector::ValidityMutable(result),
-                                   start, start + count);
+  SetInvalidRange(duckdb::FlatVector::ValidityMutable(result), start,
+                  start + count);
 }
 
 void ScanValidity(const ColumnSegment& segment, ColumnScanState&,
@@ -213,8 +212,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   if (!scanned.filtered) {
     duckdb::SelectionVector accepted;
     idx_t accepted_count = 1;
-    duckdb::ColumnSegment::FilterSelection(accepted, result, filter_state, 1,
-                                           accepted_count);
+    FilterSelection(accepted, result, filter_state, 1, accepted_count);
     scanned.filtered = true;
     scanned.accepted = accepted_count != 0;
   }

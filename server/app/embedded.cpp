@@ -26,6 +26,7 @@
 #include <optional>
 
 #include "jobs/scheduler.h"
+#include "pg/connection_context.h"
 #include "query/server_engine.h"
 #include "runtime/runtime.h"
 #include "storage/storage.h"
@@ -71,6 +72,12 @@ void StopEmbedded() {
 
 duckdb::DuckDB NewInstance(duckdb::DBConfig& config) {
   server::query::ConfigureShellDBConfig(config);
+  config.create_client_context = [](duckdb::DatabaseInstance& db) {
+    auto context = CreateClientContext(db);
+    context->security.SetCurrentRole(*context,
+                                     duckdb::DConstants::INVALID_INDEX);
+    return context;
+  };
   return duckdb::DuckDB{*duckdb::DuckDB::CreateEmpty(&config)->instance};
 }
 

@@ -28,7 +28,6 @@
 #include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/storage/data_table.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <optional>
@@ -208,9 +207,6 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
              scan.Triggered(row.table);
     }),
     Col<"reltuples">([](const auto& row) {
-      if (row.table.IsDuckTable()) {
-        return static_cast<float>(row.table.GetStorage().GetTotalRows());
-      }
       if (row.search && row.search->Storage()->HasVersions()) {
         return static_cast<float>(row.search->Storage()->LiveDocs());
       }

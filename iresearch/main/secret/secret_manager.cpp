@@ -610,11 +610,12 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 		}
 
 		auto create_storage = DBConfig::GetConfig(*transaction.db).create_secret_storage;
+		if (!create_storage) {
+			throw InternalException("No secret storage is configured");
+		}
 
 		// load the tmp storage
-		LoadSecretStorageInternal(create_storage
-		                              ? create_storage(*transaction.db, TEMPORARY_STORAGE_NAME, false)
-		                              : make_uniq<TemporarySecretStorage>(TEMPORARY_STORAGE_NAME, *transaction.db));
+		LoadSecretStorageInternal(create_storage(*transaction.db, TEMPORARY_STORAGE_NAME, false));
 
 		// load the connection-scoped storage: secrets created `IN connection_storage` are visible only to the
 		// connection that created them, and are dropped automatically when that connection closes.
@@ -622,10 +623,7 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 
 		if (config.allow_persistent_secrets) {
 			// load the persistent storage if enabled
-			LoadSecretStorageInternal(create_storage ? create_storage(*transaction.db, LOCAL_FILE_STORAGE_NAME, true)
-			                                         : make_uniq<LocalFileSecretStorage>(*this, *transaction.db,
-			                                                                             LOCAL_FILE_STORAGE_NAME,
-			                                                                             config.secret_path));
+			LoadSecretStorageInternal(create_storage(*transaction.db, LOCAL_FILE_STORAGE_NAME, true));
 		}
 
 		initialized = true;
@@ -686,94 +684,6 @@ vector<reference<SecretStorage>> SecretManager::GetSecretStorages() {
 	}
 
 	return result;
-}
-
-DefaultSecretGenerator::DefaultSecretGenerator(Catalog &catalog, SecretManager &secret_manager,
-                                               identifier_set_t &persistent_secrets)
-    : DefaultGenerator(catalog), secret_manager(secret_manager), persistent_secrets(persistent_secrets) {
-}
-
-unique_ptr<CatalogEntry> DefaultSecretGenerator::CreateDefaultEntryInternal(const Identifier &entry_name) {
-	lock_guard<mutex> guard(lock);
-	auto secret_lu = persistent_secrets.find(entry_name);
-	if (secret_lu == persistent_secrets.end()) {
-		return nullptr;
-	}
-
-	auto &fs = FileSystem::GetLocal(catalog.GetDatabase());
-
-	string base_secret_path = secret_manager.PersistentSecretPath();
-	string secret_path = fs.JoinPath(base_secret_path, entry_name + ".duckdb_secret");
-
-	// Note each file should contain 1 secret
-	try {
-		auto file_reader = BufferedFileReader(fs, secret_path.c_str());
-
-		if (!LocalFileSystem::IsPrivateFile(secret_path, nullptr)) {
-			throw IOException(
-			    "The secret file '%s' has incorrect permissions! Please set correct permissions or remove file",
-			    secret_path);
-		}
-
-		if (!file_reader.Finished()) {
-			BinaryDeserializer deserializer(file_reader);
-
-			deserializer.Begin();
-			auto deserialized_secret = secret_manager.DeserializeSecret(deserializer, secret_path);
-			deserializer.End();
-
-			auto entry = make_uniq<SecretCatalogEntry>(std::move(deserialized_secret), catalog);
-			entry->secret->storage_mode = SecretManager::LOCAL_FILE_STORAGE_NAME;
-			entry->secret->persist_type = SecretPersistType::PERSISTENT;
-
-			// Finally: we remove the default entry from the persistent_secrets, otherwise we aren't able to drop it
-			// later
-			persistent_secrets.erase(secret_lu);
-
-			return std::move(entry);
-		}
-	} catch (std::exception &ex) {
-		ErrorData error(ex);
-		switch (error.Type()) {
-		case ExceptionType::SERIALIZATION:
-			throw SerializationException(
-			    "Failed to deserialize the persistent secret file: '%s'. The file maybe be "
-			    "corrupt, please remove the file, restart and try again. (error message: '%s')",
-			    secret_path, error.RawMessage());
-		case ExceptionType::IO:
-			throw IOException(
-			    "Failed to open the persistent secret file: '%s'. Some other process may have removed it, "
-			    "please restart and try again. (error message: '%s')",
-			    secret_path, error.RawMessage());
-		default:
-			throw;
-		}
-	}
-
-	throw SerializationException("Failed to deserialize secret %s from '%s': file appears empty! Please remove the "
-	                             "file, restart and try again",
-	                             entry_name, secret_path);
-}
-
-unique_ptr<CatalogEntry> DefaultSecretGenerator::CreateDefaultEntry(CatalogTransaction transaction,
-                                                                    const Identifier &entry_name) {
-	return CreateDefaultEntryInternal(entry_name);
-}
-
-unique_ptr<CatalogEntry> DefaultSecretGenerator::CreateDefaultEntry(ClientContext &context,
-                                                                    const Identifier &entry_name) {
-	return CreateDefaultEntryInternal(entry_name);
-}
-
-vector<Identifier> DefaultSecretGenerator::GetDefaultEntries() {
-	vector<Identifier> ret;
-
-	lock_guard<mutex> guard(lock);
-	for (const auto &res : persistent_secrets) {
-		ret.emplace_back(res.GetIdentifierName());
-	}
-
-	return ret;
 }
 
 SecretManager &SecretManager::Get(ClientContext &context) {

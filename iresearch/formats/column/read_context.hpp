@@ -83,17 +83,6 @@ class ReadContext final : public BlockManager {
                   duckdb::block_id_t start_block,
                   duckdb::idx_t block_count) final;
 
-  duckdb::block_id_t GetFreeBlockId() final;
-  duckdb::block_id_t PeekFreeBlockId() final;
-  void Write(duckdb::FileBuffer& block, duckdb::block_id_t block_id) final;
-  void Write(duckdb::QueryContext context, duckdb::FileBuffer& block,
-             duckdb::block_id_t block_id) final;
-  bool IsRootBlock(duckdb::MetaBlockPointer root) final;
-  duckdb::idx_t GetMetaBlock() final;
-  void WriteHeader(duckdb::QueryContext context,
-                   duckdb::DatabaseHeader header) final;
-  duckdb::idx_t TotalBlocks() final;
-
  private:
   void ResetFile(const duckdb::InputFile* file);
   bool Maps(uint64_t offset, uint64_t size) const noexcept;

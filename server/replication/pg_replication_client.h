@@ -147,7 +147,6 @@ class PgReplicationClient final : public SyncSession {
   bool PassThrough(const PgOutputMessage& message);
   yaclib::Task<> ApplyTruncate(const TruncateMessage& message);
   std::string ApplyContext() const;
-  void LimitKeyFilter(const RelInfo& relation, const RowShape& shape);
   yaclib::Task<bool> RunBatch();
 
   ReplStream _stream;

@@ -18,9 +18,6 @@ struct BaseRequest;
 struct HTTPResponse;
 class PhysicalOperator;
 enum class PhysicalOperatorType : uint8_t;
-class AttachedDatabase;
-class RowGroup;
-struct DataTableInfo;
 //! Log types provide some structure to the formats that the different log messages can have
 //! For now, this holds a type that the VARCHAR value will be auto-cast into.
 class LogType {
@@ -123,42 +120,6 @@ public:
 	static LogicalType GetLogType();
 
 	static string ConstructLogMessage(std::string_view metric, const Value &value);
-};
-
-class CheckpointLogType : public LogType {
-public:
-	static constexpr const char *NAME = "Checkpoint";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
-
-	//! Construct the log type
-	CheckpointLogType();
-
-	static LogicalType GetLogType();
-
-	//! Vacuum
-	static string ConstructLogMessage(const AttachedDatabase &db, DataTableInfo &table, idx_t segment_idx,
-	                                  idx_t merge_count, idx_t target_count, idx_t merge_rows, idx_t row_start);
-	//! Checkpoint
-	static string ConstructLogMessage(const AttachedDatabase &db, DataTableInfo &table, idx_t segment_idx,
-	                                  RowGroup &row_group, idx_t row_group_start);
-
-private:
-	static string CreateLog(const AttachedDatabase &db, DataTableInfo &table, const char *op, vector<Value> map_keys,
-	                        vector<Value> map_values);
-};
-
-class TransactionLogType : public LogType {
-public:
-	static constexpr const char *NAME = "Transaction";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
-
-	//! Construct the log type
-	TransactionLogType();
-
-	static LogicalType GetLogType();
-
-	static string ConstructLogMessage(const AttachedDatabase &db, const char *log_type,
-	                                  transaction_t transaction_id = MAX_TRANSACTION_ID);
 };
 
 class AdaptiveFilterLogType : public LogType {

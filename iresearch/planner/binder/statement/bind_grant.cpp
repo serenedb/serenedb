@@ -4,7 +4,6 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/fault_points.hpp"
@@ -441,7 +440,7 @@ static void ListReassigned(Binder &binder, AlterOwnedInfo &info, const RoleEntry
 			schemas.insert(entry.oid);
 		}
 		ObjectReference object(QualifiedName::FromCatalogSchema(
-		    entry.ParentCatalog().GetName(), DependencyManager::GetSchemaPath(transaction, entry), entry.name));
+		    entry.ParentCatalog().GetName(), GetSchemaPath(transaction, entry), entry.name));
 		object.type = entry.type;
 		object.overload_oid = overload;
 		info.objects.push_back(std::move(object));

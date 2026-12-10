@@ -15,7 +15,6 @@
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/function/table/table_scan.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/expression_iterator.hpp"

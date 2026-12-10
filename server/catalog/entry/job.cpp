@@ -21,7 +21,6 @@
 #include "catalog/entry/job.h"
 
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/duck_catalog.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/parsed_data/alter_job_info.hpp>
 #include <utility>

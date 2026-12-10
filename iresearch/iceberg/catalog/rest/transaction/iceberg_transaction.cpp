@@ -7,7 +7,6 @@
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/storage/table/update_state.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/query_result.hpp"

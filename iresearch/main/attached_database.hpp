@@ -17,7 +17,6 @@
 namespace duckdb {
 class Catalog;
 class DatabaseInstance;
-class StorageManager;
 class TransactionManager;
 class StorageExtension;
 struct StorageExtensionInfo;
@@ -68,8 +67,6 @@ struct AttachOptions {
 	bool ephemeral = false;
 	optional_idx owner;
 	optional_idx foreign_server;
-	//! Per-database override of vacuum_rebuild_indexes. If not set, the global setting value is used.
-	optional_idx vacuum_rebuild_indexes_threshold;
 	//! Deleter binding (from ATTACH/CONNECT TO EXTERNAL RESOURCE): on detach, `<deleter_function>(<deleter_payload>)`
 	//! runs to tear down the external resource the attachment owns.
 	string deleter_function;
@@ -88,8 +85,6 @@ class AttachedDatabase : public CatalogEntry, public enable_shared_from_this<Att
 public:
 	//! Create the built-in system database (without storage).
 	explicit AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type = AttachedDatabaseType::SYSTEM_DATABASE);
-	//! Create an attached database instance with the specified name and storage.
-	AttachedDatabase(DatabaseInstance &db, Catalog &catalog, Identifier name, string file_path, AttachOptions &options);
 	AttachedDatabase(DatabaseInstance &db, Catalog &catalog, Identifier name, AttachOptions &options);
 	//! Create an attached database instance with the specified storage extension.
 	AttachedDatabase(DatabaseInstance &db, Catalog &catalog, StorageExtension &ext, ClientContext &context,
@@ -104,9 +99,6 @@ public:
 
 	Catalog &ParentCatalog() override;
 	const Catalog &ParentCatalog() const override;
-	bool HasStorageManager() const;
-	StorageManager &GetStorageManager();
-	const StorageManager &GetStorageManager() const;
 	Catalog &GetCatalog();
 	TransactionManager &GetTransactionManager();
 	DatabaseInstance &GetDatabase() {
@@ -115,7 +107,6 @@ public:
 	ValidChecker &GetValidChecker() {
 		return validity;
 	}
-	void Invalidate(const string &reason);
 
 	optional_ptr<StorageExtension> GetStorageExtension() {
 		return storage_extension;
@@ -166,9 +157,6 @@ public:
 	const string &GetBorrowedResourceName() const {
 		return borrowed_resource_name;
 	}
-	//! vacuum_rebuild_indexes threshold for this attached database.
-	//! Falls back to the global VacuumRebuildIndexesSetting if not overridden.
-	idx_t GetVacuumRebuildIndexThreshold() const;
 	const unordered_map<string, Value> &GetAttachOptions() const {
 		return attach_options;
 	}
@@ -176,7 +164,6 @@ public:
 	const optional<string> &GetOriginalPath() const {
 		return original_path;
 	}
-	static bool NameIsReserved(const Identifier &name);
 	static Identifier ExtractDatabaseName(DatabaseInstance &db, const string &dbpath);
 	// Invoke Close() on an attached database, if its use count is 1.
 	// Only call this in places where you know that the (last) shared pointer is about to go out of scope.
@@ -187,7 +174,6 @@ public:
 private:
 	DatabaseInstance &db;
 	ValidChecker validity;
-	unique_ptr<StorageManager> storage;
 	unique_ptr<Catalog> catalog;
 	unique_ptr<TransactionManager> transaction_manager;
 	atomic<AttachedDatabaseType> type;
@@ -202,7 +188,6 @@ private:
 	bool is_closed = false;
 	bool is_closing = false;
 	shared_ptr<mutex> close_lock;
-	optional_idx vacuum_rebuild_threshold;
 	unordered_map<string, Value> attach_options;
 	optional<string> original_path;
 	//! Deleter binding (from ATTACH/CONNECT TO EXTERNAL RESOURCE): moved out via ExtractDeleter on detach.

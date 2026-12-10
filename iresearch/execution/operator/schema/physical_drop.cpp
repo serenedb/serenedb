@@ -16,11 +16,8 @@ namespace duckdb {
 
 static void DropTemporaryObjects(ClientContext &context) {
 	auto &catalog = Catalog::GetCatalog(context, TEMP_CATALOG);
-	vector<CatalogType> types {CatalogType::TABLE_ENTRY, CatalogType::SEQUENCE_ENTRY, CatalogType::MACRO_ENTRY,
-	                           CatalogType::TABLE_MACRO_ENTRY, CatalogType::TYPE_ENTRY};
-	if (!catalog.IsDuckCatalog()) {
-		types.push_back(CatalogType::JOB_ENTRY);
-	}
+	vector<CatalogType> types {CatalogType::TABLE_ENTRY,       CatalogType::SEQUENCE_ENTRY, CatalogType::MACRO_ENTRY,
+	                           CatalogType::TABLE_MACRO_ENTRY, CatalogType::TYPE_ENTRY,     CatalogType::JOB_ENTRY};
 	catalog_entry_vector_t entries;
 	catalog_entry_map_t<vector<DropInfo>> drops;
 	catalog.ScanSchemas(context, [&](SchemaCatalogEntry &schema) {

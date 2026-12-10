@@ -12,9 +12,6 @@
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/execution/index/unbound_index.hpp"
-#include "iresearch/storage/data_table.hpp"
-#include "iresearch/storage/table/data_table_info.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 
 namespace duckdb {

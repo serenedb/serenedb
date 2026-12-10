@@ -9,7 +9,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/transaction/duck_transaction.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
@@ -23,8 +22,7 @@ namespace {
 struct CurrentSequenceValueOperator {
 	static constexpr AclMode MODES = AclMode::Usage | AclMode::Select;
 
-	static int64_t Operation(optional_ptr<DuckTransaction>, SequenceSession &session, SequenceCatalogEntry &seq,
-	                         const int64_t, const bool) {
+	static int64_t Operation(SequenceSession &session, SequenceCatalogEntry &seq, const int64_t, const bool) {
 		return seq.CurrentValue(session);
 	}
 };
@@ -32,18 +30,17 @@ struct CurrentSequenceValueOperator {
 struct NextSequenceValueOperator {
 	static constexpr AclMode MODES = AclMode::Usage | AclMode::Update;
 
-	static int64_t Operation(optional_ptr<DuckTransaction> transaction, SequenceSession &session,
-	                         SequenceCatalogEntry &seq, const int64_t, const bool) {
-		return seq.NextValue(transaction, session);
+	static int64_t Operation(SequenceSession &session, SequenceCatalogEntry &seq, const int64_t, const bool) {
+		return seq.NextValue(session);
 	}
 };
 
 struct SetValValueOperator {
 	static constexpr AclMode MODES = AclMode::Update;
 
-	static int64_t Operation(optional_ptr<DuckTransaction> transaction, SequenceSession &session,
-	                         SequenceCatalogEntry &seq, const int64_t value, const bool is_called) {
-		return seq.SetValue(transaction, session, value, is_called);
+	static int64_t Operation(SequenceSession &session, SequenceCatalogEntry &seq, const int64_t value,
+	                         const bool is_called) {
+		return seq.SetValue(session, value, is_called);
 	}
 };
 
@@ -64,12 +61,9 @@ SequenceCatalogEntry &BindSequence(Binder &binder, const Identifier &name) {
 }
 
 struct NextValLocalState : public FunctionLocalState {
-	NextValLocalState(optional_ptr<DuckTransaction> transaction, SequenceSession &session,
-	                  SequenceCatalogEntry &sequence)
-	    : transaction(transaction), session(session), sequence(sequence) {
+	NextValLocalState(SequenceSession &session, SequenceCatalogEntry &sequence) : session(session), sequence(sequence) {
 	}
 
-	optional_ptr<DuckTransaction> transaction;
 	SequenceSession &session;
 	SequenceCatalogEntry &sequence;
 };
@@ -89,11 +83,7 @@ unique_ptr<FunctionLocalState> NextValLocalFunction(ExpressionState &state, cons
 	auto &info = bind_data->Cast<NextvalBindData>();
 	auto &sequence = info.sequence;
 	Check<OP::MODES | AclMode::Any>(context, Role(context, expr.BoundRole()), sequence).Require();
-	optional_ptr<DuckTransaction> transaction;
-	if (sequence.catalog.IsDuckCatalog()) {
-		transaction = DuckTransaction::Get(context, sequence.catalog);
-	}
-	return make_uniq<NextValLocalState>(transaction, SequenceSession::Get(context), sequence);
+	return make_uniq<NextValLocalState>(SequenceSession::Get(context), sequence);
 }
 
 template <class OP>
@@ -115,7 +105,7 @@ void NextValFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 			if (!data.cycle) {
 				auto result_data = FlatVector::Writer<int64_t>(result, args.size());
 				SequenceRuns runs;
-				lstate.sequence.NextValues(lstate.transaction, lstate.session, args.size(), runs);
+				lstate.sequence.NextValues(lstate.session, args.size(), runs);
 				for (idx_t run = 0; run < runs.size; run++) {
 					for (idx_t i = 0; i < runs.count[run]; i++) {
 						result_data.WriteValue(runs.first[run] + NumericCast<int64_t>(i) * data.increment);
@@ -148,7 +138,7 @@ void NextValFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		int64_t value = new_val_entries ? (*new_val_entries)[i].GetValue() : 0;
 		bool is_called = is_called_entries ? (*is_called_entries)[i].GetValue() : true;
 		// get the next value from the sequence
-		result_data.WriteValue(OP::Operation(lstate.transaction, lstate.session, lstate.sequence, value, is_called));
+		result_data.WriteValue(OP::Operation(lstate.session, lstate.sequence, value, is_called));
 	}
 }
 

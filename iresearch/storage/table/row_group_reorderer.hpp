@@ -9,11 +9,10 @@
 #pragma once
 
 #include "iresearch/common/sorting/sort_key.hpp"
+#include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/function/partition_stats.hpp"
-#include "iresearch/storage/table/row_group.hpp"
+#include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
-#include "iresearch/storage/table/row_group_segment_tree.hpp"
-#include "iresearch/storage/table/segment_tree.hpp"
 
 #include <functional>
 
@@ -44,30 +43,17 @@ public:
 		bool min_max_is_exact = false;
 	};
 
-	RowGroupReorderer(const RowGroupOrderOptions &options_p, TransactionData transaction_p);
 	//! The partitions (row groups) of a scan in the order the options ask for, without those OFFSET pruning skipped
 	//! and those the row limit makes unnecessary. statistics[i] holds the statistics of the order column in partition
 	//! i, nullptr when they are unknown
 	static vector<idx_t> OrderPartitions(const RowGroupOrderOptions &options,
 	                                     const vector<PartitionOrderStatistics> &statistics,
 	                                     const PartitionRowCount &row_count);
-	optional_ptr<SegmentNode<RowGroup>> GetRootSegment(RowGroupSegmentTree &row_groups);
-	optional_ptr<SegmentNode<RowGroup>> GetNextRowGroup(SegmentNode<RowGroup> &row_group);
-	//! The number of rows in the row groups that will be scanned (after pruning)
-	idx_t ScanRowCount() const;
 
 	static OffsetPruningResult GetOffsetAfterPruning(OrderByStatistics order_by, OrderType order_type,
 	                                                 OrderByNullType null_order, const StorageIndex &column_idx,
 	                                                 idx_t row_offset, bool single_order_key,
 	                                                 vector<PartitionStatistics> &stats);
-
-private:
-	const RowGroupOrderOptions options;
-	const TransactionData transaction;
-
-	idx_t offset;
-	bool initialized;
-	vector<reference<SegmentNode<RowGroup>>> ordered_row_groups;
 };
 
 } // namespace duckdb

@@ -5,13 +5,9 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
-#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/execution/partition_info.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/storage/data_table.hpp"
-#include "iresearch/storage/table/row_group_collection.hpp"
-#include "iresearch/storage/table/row_group_segment_tree.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/common/enums/column_segment_info_scan_type.hpp"
@@ -35,9 +31,6 @@ struct PragmaStorageGlobalState : public GlobalTableFunctionState {
 	mutex lock;
 	idx_t max_threads;
 	ColumnSegmentInfoScanState scan_state;
-	//! The total number of row groups and the number of row groups that were scanned (for progress)
-	idx_t total_row_groups = 0;
-	atomic<idx_t> scanned_row_groups {0};
 
 	idx_t MaxThreads() const override {
 		return max_threads;
@@ -154,12 +147,6 @@ unique_ptr<GlobalTableFunctionState> PragmaStorageInfoInitGlobal(ClientContext &
 	} else {
 		bind_data.table_entry.InitializeColumnSegmentInfoScan(gstate->scan_state);
 	}
-	if (gstate->scan_state.row_groups) {
-		for (auto &row_group : gstate->scan_state.row_groups->SegmentNodes()) {
-			(void)row_group;
-			gstate->total_row_groups++;
-		}
-	}
 	return std::move(gstate);
 }
 
@@ -216,9 +203,6 @@ static void PragmaStorageInfoFunction(ClientContext &context, TableFunctionInput
 				    bind_data.index
 				        ? bind_data.index->ScanColumnSegmentInfo(query_context, gstate.scan_state, lstate.buffer)
 				        : bind_data.table_entry.ScanColumnSegmentInfo(query_context, gstate.scan_state, lstate.buffer);
-				if (has_more) {
-					gstate.scanned_row_groups.fetch_add(1, std::memory_order_relaxed);
-				}
 			}
 			if (!has_more) {
 				break;
@@ -279,12 +263,7 @@ static void PragmaStorageInfoFunction(ClientContext &context, TableFunctionInput
 
 static double PragmaStorageInfoProgress(ClientContext &context, const FunctionData *bind_data_p,
                                         const GlobalTableFunctionState *global_state) {
-	auto &gstate = global_state->Cast<PragmaStorageGlobalState>();
-	if (gstate.total_row_groups == 0) {
-		return 100.0;
-	}
-	auto scanned = MinValue<idx_t>(gstate.scanned_row_groups, gstate.total_row_groups);
-	return 100.0 * static_cast<double>(scanned) / static_cast<double>(gstate.total_row_groups);
+	return 100.0;
 }
 
 static OperatorPartitionData PragmaStorageInfoGetPartitionData(ClientContext &context,

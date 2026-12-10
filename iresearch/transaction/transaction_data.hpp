@@ -12,8 +12,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 
 namespace duckdb {
-class DuckTransaction;
-class Transaction;
 
 inline bool IsCommitted(transaction_t timestamp) {
 	return timestamp <= MAX_COMMIT_ID;
@@ -33,23 +31,6 @@ struct SnapshotView {
 	//! Below the bound, or written by this transaction
 	bool Sees(transaction_t timestamp) const {
 		return timestamp < visibility_bound || timestamp == transaction_id;
-	}
-};
-
-struct TransactionData {
-	TransactionData(DuckTransaction &transaction_p); // NOLINT: allow implicit conversion
-	TransactionData(transaction_t transaction_id_p, VisibilityBound visibility_bound_p);
-
-	optional_ptr<DuckTransaction> transaction;
-	SnapshotView view;
-
-	transaction_t GetTransactionId() const {
-		return view.transaction_id;
-	}
-
-	//! For writes into a collection private to one transaction
-	static TransactionData Unversioned() {
-		return TransactionData(0, VisibilityBound::Before(0));
 	}
 };
 

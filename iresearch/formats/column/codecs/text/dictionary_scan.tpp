@@ -43,7 +43,6 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -60,6 +59,7 @@
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.tpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -868,9 +868,8 @@ struct DictionaryScan final : SegmentScanState {
     EnsureDictionary();
     duckdb::SelectionVector dict_sel;
     idx_t filter_count = dict_count;
-    duckdb::ColumnSegment::FilterSelection(dict_sel, entries.dictionary->data,
-                                           filter_state, dict_count,
-                                           filter_count);
+    FilterSelection(dict_sel, entries.dictionary->data, filter_state,
+                    dict_count, filter_count);
     verdicts.Accept(dict_sel, filter_count, dict_count);
   }
 
@@ -896,8 +895,8 @@ struct DictionaryScan final : SegmentScanState {
       }
       duckdb::SelectionVector kept;
       idx_t kept_count = pending.size();
-      duckdb::ColumnSegment::FilterSelection(kept, candidates, filter_state,
-                                             pending.size(), kept_count);
+      FilterSelection(kept, candidates, filter_state, pending.size(),
+                      kept_count);
       verdicts.AcceptPending(kept, kept_count);
     }
     count = verdicts.KeepAccepted(codes, rows, count);

@@ -206,31 +206,4 @@ void ReadContext::ReadBlocks(duckdb::QueryContext /*context*/,
             "reads are not supported"));
 }
 
-duckdb::block_id_t ReadContext::GetFreeBlockId() {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::GetFreeBlockId on read-only context"));
-}
-duckdb::block_id_t ReadContext::PeekFreeBlockId() {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::PeekFreeBlockId on read-only context"));
-}
-void ReadContext::Write(duckdb::FileBuffer& block,
-                        duckdb::block_id_t block_id) {
-  Write(duckdb::QueryContext{}, block, block_id);
-}
-void ReadContext::Write(duckdb::QueryContext /*context*/,
-                        duckdb::FileBuffer& /*block*/,
-                        duckdb::block_id_t /*block_id*/) {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::Write on read-only context"));
-}
-bool ReadContext::IsRootBlock(duckdb::MetaBlockPointer /*root*/) {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::IsRootBlock on read-only context"));
-}
-duckdb::idx_t ReadContext::GetMetaBlock() {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::GetMetaBlock on read-only context"));
-}
-void ReadContext::WriteHeader(duckdb::QueryContext /*context*/,
-                              duckdb::DatabaseHeader /*header*/) {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::WriteHeader on read-only context"));
-}
-duckdb::idx_t ReadContext::TotalBlocks() { return 0; }
-
 }  // namespace irs

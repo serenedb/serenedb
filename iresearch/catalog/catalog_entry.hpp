@@ -23,7 +23,6 @@
 namespace duckdb {
 
 class Catalog;
-class CatalogSet;
 class ClientContext;
 class Deserializer;
 class SchemaCatalogEntry;
@@ -47,8 +46,6 @@ public:
 	idx_t oid;
 	//! The type of this catalog entry
 	CatalogType type;
-	//! Reference to the catalog set this entry is stored in
-	optional_ptr<CatalogSet> set;
 	//! The name of the entry
 	Identifier name;
 	//! Whether or not the object is deleted

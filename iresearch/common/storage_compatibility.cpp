@@ -1,14 +1,8 @@
 #include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 
 namespace duckdb {
-
-StorageCompatibility StorageCompatibility::FromDatabase(AttachedDatabase &db) {
-	return FromIndex(db.GetStorageManager().GetStorageVersion());
-}
 
 StorageCompatibility StorageCompatibility::FromIndex(StorageVersion storage_version_p) {
 	StorageCompatibility result;
@@ -85,10 +79,6 @@ bool StorageCompatibility::Compare(StorageVersion property_version) const {
 		return false;
 	}
 	return property_version <= storage_version;
-}
-
-bool StorageCompatibility::CanPersistRowIdGaps() const {
-	return Compare(StorageVersion::V2_0_0);
 }
 
 bool StorageCompatibility::CompareVersionString(const string &property_version) const {

@@ -1,6 +1,7 @@
 #include "iresearch/execution/operator/helper/launch_external_resource.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"

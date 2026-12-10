@@ -58,12 +58,12 @@ void ClientContext::BeginQueryInternal(ClientContextLock &lock, const SQLStateme
 	} else {
 		query_deadline.SetInvalid();
 	}
-	security.Refresh(*this);
 	// Notify any registered state of query begin
 	for (auto &state : registered_state->States()) {
 		state->QueryBegin(*this);
 	}
 	OnQueryBegin();
+	security.Refresh(*this);
 
 	// Flush the old logger.
 	logger->Flush();

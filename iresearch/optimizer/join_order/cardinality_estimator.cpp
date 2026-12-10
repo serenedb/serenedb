@@ -3,13 +3,11 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/function/table/table_scan.hpp"
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/storage/data_table.hpp"
 
 #include <math.h>
 

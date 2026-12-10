@@ -43,9 +43,7 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/storage/block_manager.hpp>
-#include <iresearch/storage/storage_manager.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/transaction/duck_transaction_manager.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>

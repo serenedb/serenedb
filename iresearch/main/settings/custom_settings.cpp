@@ -38,7 +38,6 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/object_cache.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -337,19 +336,6 @@ Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &context) {
 }
 
 //===----------------------------------------------------------------------===//
-// Checkpoint Threshold
-//===----------------------------------------------------------------------===//
-void CheckpointThresholdSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	idx_t new_limit = DBConfig::ParseMemoryLimit(input.ToString());
-	config.options.checkpoint_wal_size = new_limit;
-}
-
-Value CheckpointThresholdSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value(StringUtil::BytesToHumanReadableString(config.options.checkpoint_wal_size));
-}
-
-//===----------------------------------------------------------------------===//
 // Custom User Agent
 //===----------------------------------------------------------------------===//
 void CustomUserAgentSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
@@ -594,15 +580,6 @@ Value DisabledOptimizersSetting::GetLocal(const ClientContext &context) {
 void DuckDBAPISetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (info.db) {
 		throw InvalidInputException("Cannot change duckdb_api setting while database is running");
-	}
-}
-
-//===----------------------------------------------------------------------===//
-// Vacuum Rebuild Indexes
-//===----------------------------------------------------------------------===//
-void VacuumRebuildIndexesSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (info.db || info.context) {
-		throw InvalidInputException("Cannot change vacuum_rebuild_indexes setting while database is running");
 	}
 }
 
@@ -1045,30 +1022,11 @@ void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 		    compression_type == CompressionType::COMPRESSION_EMPTY) {
 			throw ParserException("auto / constant cannot be used for force_compression");
 		}
-		auto compression_availability_result = CompressionTypeIsAvailable(compression_type);
-		if (!compression_availability_result.IsAvailable()) {
-			if (compression_availability_result.IsDeprecated()) {
-				throw ParserException("Attempted to force a deprecated compression type (%s)",
-				                      CompressionTypeToString(compression_type));
-			} else {
-				throw ParserException("Attempted to force a compression type that isn't available yet (%s)",
-				                      CompressionTypeToString(compression_type));
-			}
+		if (CompressionTypeIsDeprecated(compression_type)) {
+			throw ParserException("Attempted to force a deprecated compression type (%s)",
+			                      CompressionTypeToString(compression_type));
 		}
 	}
-}
-
-//===----------------------------------------------------------------------===//
-// Force Dict FSST Mode
-//===----------------------------------------------------------------------===//
-void ForceDictFsstModeSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	auto mode = StringUtil::Upper(input.ToString());
-	if (mode != "DEFAULT" && mode != "AUTO" && mode != "AUTO_NATIVE" && mode != "DICTIONARY" && mode != "DICT_FSST" &&
-	    mode != "FSST_ONLY" && mode != "DICT_FSST_PLUS" && mode != "FSST_PLUS") {
-		throw ParserException("force_dict_fsst_mode must be one of: DEFAULT, AUTO, AUTO_NATIVE, DICTIONARY, DICT_FSST, "
-		                      "FSST_ONLY, DICT_FSST_PLUS, FSST_PLUS");
-	}
-	input = Value(mode);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1117,32 +1075,6 @@ void HTTPProxySetting::SetGlobal(DatabaseInstance *, DBConfig &config, const Val
 
 void HTTPProxySetting::ResetGlobal(DatabaseInstance *, DBConfig &config) {
 	config.options.http_proxy = FileSystem::GetEnvVariable("HTTP_PROXY");
-}
-
-//===----------------------------------------------------------------------===//
-// Index Scan Percentage
-//===----------------------------------------------------------------------===//
-void IndexScanPercentageSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	RefuseNull(Name, input);
-	auto index_scan_percentage = input.GetValue<double>();
-	if (index_scan_percentage < 0 || index_scan_percentage > 1.0) {
-		throw InvalidInputException("the index scan percentage must be within [0, 1]");
-	}
-}
-
-//===----------------------------------------------------------------------===//
-// Initial Column Segment Size
-//===----------------------------------------------------------------------===//
-void InitialColumnSegmentSizeSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	RefuseNull(Name, input);
-	auto initial_column_segment_size = input.GetValue<uint64_t>();
-	if (initial_column_segment_size < DEFAULT_BLOCK_HEADER_STORAGE_SIZE) {
-		throw InvalidInputException(
-		    "The initial column segment size must be at least 8 bytes (default block header storage size)");
-	}
-	if (!IsPowerOfTwo(initial_column_segment_size)) {
-		throw InvalidInputException("The initial column segment size must be a power of two");
-	}
 }
 
 //===----------------------------------------------------------------------===//
@@ -1784,32 +1716,6 @@ void WarningsAsErrorsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	}
 }
 
-//===----------------------------------------------------------------------===//
-// Streaming Buffer Size
-//===----------------------------------------------------------------------===//
-void WriteBufferRowGroupMemoryLimitSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	if (input.IsNull() || input.ToString().empty()) {
-		config.options.write_buffer_row_group_memory_limit = optional_idx();
-	} else {
-		config.options.write_buffer_row_group_memory_limit = DBConfig::ParseMemoryLimit(input.ToString());
-	}
-}
-
-void WriteBufferRowGroupMemoryLimitSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	config.options.write_buffer_row_group_memory_limit = optional_idx();
-}
-
-Value WriteBufferRowGroupMemoryLimitSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	idx_t bytes = 0;
-	if (config.options.write_buffer_row_group_memory_limit.IsValid()) {
-		bytes = config.options.write_buffer_row_group_memory_limit.GetIndex();
-	} else {
-		bytes = config.options.maximum_memory / 5 / (config.options.maximum_threads + 1);
-	}
-	return Value(StringUtil::BytesToHumanReadableString(bytes));
-}
-
 void CurrentTransactionInvalidationPolicySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (!info.context) {
 		throw InvalidInputException(
@@ -1846,10 +1752,6 @@ void ErrorOnDivisionByZeroSetting::OnSet(SettingCallbackInfo &info, Value &) {
 
 void ExperimentalMetadataReuseSetting::OnSet(SettingCallbackInfo &info, Value &) {
 	WarnDeprecatedSetting(info, ExperimentalMetadataReuseSetting::Name);
-}
-
-void ForceColumnMetadataReuseSetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, ForceColumnMetadataReuseSetting::Name);
 }
 
 void LegacyDisableNullTypeSetting::OnSet(SettingCallbackInfo &info, Value &) {

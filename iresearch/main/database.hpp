@@ -22,7 +22,6 @@ class BufferManager;
 class DatabaseManager;
 class ExternalResourceTypeRegistry;
 class ExternalResourcesManager;
-class StorageManager;
 class Catalog;
 class TransactionManager;
 class ConnectionManager;

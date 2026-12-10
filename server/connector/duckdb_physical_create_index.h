@@ -21,7 +21,6 @@
 #pragma once
 
 #include <iresearch/catalog/catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/duckdb.hpp>
@@ -94,7 +93,6 @@ struct SereneDBCreateIndexInfo final : duckdb::CreateIndexInfo {
 };
 
 // Physical operator for CREATE INDEX on SereneDB tables.
-// Replaces DuckDB's native PhysicalCreateIndex which requires DuckTableEntry.
 //
 // Pipeline: TableScan -> SereneDBPhysicalCreateIndex (sink)
 //
@@ -176,8 +174,7 @@ class SereneDBPhysicalCreateIndex final : public duckdb::PhysicalOperator {
 };
 
 // create_plan callback registered with DuckDB's index type system.
-// Called by PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex) when
-// the index type has a custom plan function.
+// Called by PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex).
 duckdb::PhysicalOperator& SereneDBCreateIndexPlan(
   duckdb::PlanIndexInput& input);
 

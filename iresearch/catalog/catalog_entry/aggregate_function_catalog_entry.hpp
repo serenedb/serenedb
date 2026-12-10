@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/catalog/catalog_entry/function_entry.hpp"
-#include "iresearch/catalog/catalog_set.hpp"
 #include "iresearch/function/function_set.hpp"
 
 namespace duckdb {

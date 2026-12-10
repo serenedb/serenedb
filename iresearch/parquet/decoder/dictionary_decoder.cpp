@@ -9,7 +9,7 @@
 #include "iresearch/common/vector/immutable_strings.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
-#include "iresearch/storage/table/column_segment.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -61,7 +61,7 @@ void DictionaryDecoder::InitializeDictionary(idx_t new_dictionary_size, optional
 		// apply the filter
 		SelectionVector dict_sel;
 		filter_count = duckdb_dictionary_size;
-		ColumnSegment::FilterSelection(dict_sel, dictionary_data, *filter_state, duckdb_dictionary_size, filter_count);
+		irs::FilterSelection(dict_sel, dictionary_data, *filter_state, duckdb_dictionary_size, filter_count);
 
 		// now set all matching tuples to true
 		for (idx_t i = 0; i < filter_count; i++) {

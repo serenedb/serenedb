@@ -553,6 +553,16 @@ idx_t DBConfig::GetSystemAvailableMemory(FileSystem &fs) {
 	return available_memory;
 }
 
+void DBConfig::SetDisabledCompressionMethods(const vector<CompressionType> &methods) {
+	lock_guard<mutex> guard(disabled_compression_lock);
+	disabled_compression_methods = methods;
+}
+
+vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
+	lock_guard<mutex> guard(disabled_compression_lock);
+	return disabled_compression_methods;
+}
+
 idx_t DBConfig::ParseMemoryLimit(const string &arg) {
 	if (arg[0] == '-' || arg == "null" || arg == "none") {
 		// infinite
@@ -833,10 +843,6 @@ bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
 	}
 	D_ASSERT(StringUtil::EndsWith(prefix, "/"));
 	return true;
-}
-
-SerializationOptions::SerializationOptions(AttachedDatabase &db) {
-	storage_compatibility = StorageCompatibility::FromDatabase(db);
 }
 
 void DBConfig::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) {

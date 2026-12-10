@@ -13,7 +13,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
 #include "iresearch/common/exception/parser_exception.hpp"
@@ -460,10 +459,7 @@ Identifier CatalogSearchPath::GetDefaultCatalog(const Identifier &schema) const 
 			}
 			return path.GetCatalog();
 		}
-		if (!Catalog::GetSystemCatalog(context).IsDuckCatalog()) {
-			return Identifier::InvalidCatalog();
-		}
-		return Identifier::SystemCatalog();
+		return Identifier::InvalidCatalog();
 	}
 	for (auto &path : paths) {
 		if (path.GetCatalog() == TEMP_CATALOG) {
@@ -503,9 +499,6 @@ vector<Identifier> CatalogSearchPath::GetCatalogsForSchema(const Identifier &sch
 				continue;
 			}
 			catalogs.emplace_back(path.GetCatalog());
-		}
-		if (Catalog::GetSystemCatalog(context).IsDuckCatalog()) {
-			catalogs.push_back(Identifier::SystemCatalog());
 		}
 	} else {
 		catalogs.reserve(paths.size());
@@ -668,18 +661,7 @@ void CatalogSearchPath::SetPathsInternal(vector<CatalogSearchEntry> new_paths) {
 			paths.push_back(path);
 		}
 	}
-	if (!Catalog::GetSystemCatalog(context).IsDuckCatalog()) {
-		paths.emplace_back(INVALID_CATALOG, "pg_catalog");
-	} else {
-		paths.emplace_back(INVALID_CATALOG, DEFAULT_SCHEMA);
-		paths.emplace_back(SYSTEM_CATALOG, DEFAULT_SCHEMA);
-		paths.emplace_back(INVALID_CATALOG, "pg_catalog");
-		paths.emplace_back(SYSTEM_CATALOG, "pg_catalog");
-		// set extension schemas on the search path, if any
-		for (auto &schema : ExtensionCallbackManager::Get(context).GetExtensionSchemas()) {
-			paths.emplace_back(Identifier(SYSTEM_CATALOG), Identifier(schema));
-		}
-	}
+	paths.emplace_back(INVALID_CATALOG, "pg_catalog");
 	if (context.client_data) {
 		auto &session_path = *context.client_data->catalog_search_path;
 		auto &default_catalog = GetDefault().GetCatalog();

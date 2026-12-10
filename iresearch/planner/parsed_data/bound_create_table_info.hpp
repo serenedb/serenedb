@@ -13,12 +13,10 @@
 #include "iresearch/planner/bound_constraint.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/storage/table/persistent_table_data.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/catalog/catalog_entry/table_column_type.hpp"
 #include "iresearch/catalog/catalog_entry/column_dependency_manager.hpp"
 #include "iresearch/catalog/dependency_list.hpp"
-#include "iresearch/storage/table_storage_info.hpp"
 
 namespace duckdb {
 class CatalogEntry;
@@ -46,12 +44,8 @@ struct BoundCreateTableInfo {
 	vector<unique_ptr<Constraint>> constraints;
 	SubDependency subdependency;
 	vector<BoundSerialSequence> serial_sequences;
-	//! The existing table data on disk (if any)
-	unique_ptr<PersistentTableData> data;
 	//! CREATE TABLE from QUERY
 	unique_ptr<LogicalOperator> query;
-	//! Indexes created by this table
-	vector<IndexStorageInfo> indexes;
 
 	CreateTableInfo &Base() {
 		D_ASSERT(base);

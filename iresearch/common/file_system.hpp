@@ -433,8 +433,7 @@ public:
 	                          optional_ptr<FileOpener> opener = nullptr,
 	                          const ListFilesOptions &options = ListFilesOptions());
 
-	//! Move a file from source path to the target, StorageManager relies on this being an atomic action for ACID
-	//! properties
+	//! Move a file from source path to the target, as an atomic action
 	DUCKDB_API virtual void MoveFile(const string &source, const string &target,
 	                                 optional_ptr<FileOpener> opener = nullptr);
 	DUCKDB_API virtual void CopyFile(const string &source, const string &target,

@@ -94,6 +94,8 @@ constexpr validity_t UpperMask(idx_t bits) noexcept {
   return bits == 0 ? 0 : kAllValid << (ValidityMask::BITS_PER_VALUE - bits);
 }
 
+}  // namespace
+
 void SetInvalidRange(ValidityMask& result, idx_t start, idx_t end) {
   SDB_ASSERT(end > start);
   SDB_ASSERT(result.Capacity() >= end);
@@ -128,6 +130,8 @@ void SetInvalidRange(ValidityMask& result, idx_t start, idx_t end) {
       UpperMask(ValidityMask::BITS_PER_VALUE - bits_to_set);
   }
 }
+
+namespace {
 
 struct RunContainerRLEPair {
   uint16_t start = 0;
@@ -1141,6 +1145,8 @@ class ContainerSegmentScan {
   uint8_t _count = 0;
 };
 
+}  // namespace
+
 void UnalignedScan(const validity_t* input, idx_t input_size, idx_t input_start,
                    ValidityMask& result_mask, idx_t result_offset,
                    idx_t scan_count) {
@@ -1207,6 +1213,8 @@ void AlignedScan(const validity_t* input, idx_t input_start,
     result_data[i] = input_entry;
   }
 }
+
+namespace {
 
 struct ContainerScanState {
   idx_t container_index;

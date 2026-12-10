@@ -1,12 +1,14 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/duck_table_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/logical_type_info.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/constraints/list.hpp"
@@ -16,8 +18,9 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/constraints/bound_check_constraint.hpp"
+#include "iresearch/planner/constraints/list.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression_binder/check_binder.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
@@ -31,14 +34,10 @@ namespace duckdb {
 
 constexpr const char *TableCatalogEntry::Name;
 
-TableCatalogEntry::TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info,
-                                     shared_ptr<CatalogSet> inherited_triggers)
+TableCatalogEntry::TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info)
     : StandardEntry(CatalogType::TABLE_ENTRY, schema, catalog, info.GetTableName(), info.oid),
       row_type_oid(AssignPostgresOid(catalog, info.internal, info.row_type_oid, 2)),
-      constraints(std::move(info.constraints)), triggers(std::move(inherited_triggers)) {
-	if (catalog.IsDuckCatalog() && !triggers) {
-		triggers = make_shared_ptr<CatalogSet>(catalog);
-	}
+      constraints(std::move(info.constraints)) {
 	this->temporary = info.temporary;
 	this->dependencies = info.dependencies;
 	this->comment = info.comment;
@@ -87,10 +86,6 @@ LogicalIndex TableCatalogEntry::GetColumnIndex(Identifier &column_name, bool if_
 		throw BinderException("Table %s does not have a column with name %s\n%s", name, column_name, candidates);
 	}
 	return entry;
-}
-
-unique_ptr<BlockingSample> TableCatalogEntry::GetSample() {
-	return nullptr;
 }
 
 bool TableCatalogEntry::ColumnExists(const Identifier &name) const {
@@ -251,14 +246,109 @@ const vector<unique_ptr<Constraint>> &TableCatalogEntry::GetConstraints() const 
 }
 
 // LCOV_EXCL_START
-DataTable &TableCatalogEntry::GetStorage() {
-	throw InternalException("Calling GetStorage on a TableCatalogEntry that is not a DuckTableEntry");
-}
-
 void TableCatalogEntry::InternalAppend(ClientContext &context, ColumnDataCollection &collection) {
 	throw InternalException("Calling InternalAppend on a TableCatalogEntry that does not support it");
 }
 // LCOV_EXCL_STOP
+
+static void VerifyNotNullConstraint(const TableCatalogEntry &table, const Vector &vector, const Identifier &col_name) {
+	if (!VectorOperations::HasNull(vector)) {
+		return;
+	}
+
+	throw ConstraintException("NOT NULL constraint failed: %s.%s", SQLIdentifier(table.name), SQLIdentifier(col_name));
+}
+
+// To avoid throwing an error at SELECT, instead this moves the error detection to INSERT
+static void VerifyGeneratedExpressionSuccess(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk,
+                                             Expression &expr, column_t index) {
+	auto &col = table.GetColumn(LogicalIndex(index));
+	D_ASSERT(col.Generated());
+	ExpressionExecutor executor(context, expr);
+	Vector result(col.Type());
+	try {
+		executor.ExecuteExpression(chunk, result);
+	} catch (InternalException &ex) {
+		throw;
+	} catch (std::exception &ex) {
+		ErrorData error(ex);
+		throw ConstraintException("Incorrect value for generated column '%s %s AS (%s)' : %s",
+		                          SQLIdentifier(col.Name()), col.Type().ToString(),
+		                          col.GeneratedExpression().ToString(), error.RawMessage());
+	}
+}
+
+static void VerifyCheckConstraint(ClientContext &context, const TableCatalogEntry &table, Expression &expr,
+                                  DataChunk &chunk, const string &check_text) {
+	ExpressionExecutor executor(context, expr);
+	Vector result(LogicalType::INTEGER);
+	try {
+		executor.ExecuteExpression(chunk, result);
+	} catch (std::exception &ex) {
+		ErrorData error(ex);
+		throw ConstraintException("CHECK constraint failed on table %s with expression %s (Error: %s)", table.name,
+		                          check_text, error.RawMessage());
+	} catch (...) {
+		// LCOV_EXCL_START
+		throw ConstraintException("CHECK constraint failed on table %s with expression %s (Unknown Error)", table.name,
+		                          check_text);
+	} // LCOV_EXCL_STOP
+	for (auto entry : result.Values<int32_t>()) {
+		if (entry.IsValid() && entry.GetValue() == 0) {
+			throw ConstraintException("CHECK constraint failed on table %s with expression %s", table.name, check_text);
+		}
+	}
+}
+
+static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk) {
+	if (!table.HasGeneratedColumns()) {
+		return;
+	}
+	// Verify the generated columns against the inserted values.
+	auto binder = Binder::CreateTableBinder(context, table.ParentSchema(context));
+	physical_index_set_t bound_columns;
+	CheckBinder generated_check_binder(*binder, context, table.name, table.GetColumns(), bound_columns);
+	for (auto &col : table.GetColumns().Logical()) {
+		if (!col.Generated()) {
+			continue;
+		}
+		D_ASSERT(col.Type().id() != LogicalTypeId::ANY);
+		generated_check_binder.target_type = col.Type();
+		auto to_be_bound_expression = table.GetColumns().SharedGeneratedExpression(col);
+		auto bound_expression = generated_check_binder.Bind(to_be_bound_expression);
+		VerifyGeneratedExpressionSuccess(context, table, chunk, *bound_expression, col.Oid());
+	}
+}
+
+void TableCatalogEntry::VerifyRowConstraints(ClientContext &context, const TableCatalogEntry &table,
+                                             const vector<unique_ptr<BoundConstraint>> &bound_constraints,
+                                             DataChunk &chunk) {
+	VerifyGeneratedColumns(context, table, chunk);
+	for (auto &constraint : bound_constraints) {
+		if (constraint->type == ConstraintType::NOT_NULL || constraint->type == ConstraintType::CHECK) {
+			VerifyRowConstraint(context, table, *constraint, chunk);
+		}
+	}
+}
+
+void TableCatalogEntry::VerifyRowConstraint(ClientContext &context, const TableCatalogEntry &table,
+                                            const BoundConstraint &constraint, DataChunk &chunk) {
+	switch (constraint.type) {
+	case ConstraintType::NOT_NULL: {
+		auto &not_null = constraint.Cast<BoundNotNullConstraint>();
+		VerifyNotNullConstraint(table, chunk.data[not_null.index.index],
+		                        table.GetColumns().GetColumn(not_null.index).Name());
+		break;
+	}
+	case ConstraintType::CHECK: {
+		auto &check = constraint.Cast<BoundCheckConstraint>();
+		VerifyCheckConstraint(context, table, *check.expression, chunk, check.source.ToString());
+		break;
+	}
+	default:
+		throw InternalException("VerifyRowConstraint: not a NOT NULL or CHECK constraint");
+	}
+}
 
 static void BindMissingColumns(TableCatalogEntry &table, LogicalGet &get, LogicalProjection &proj,
                                LogicalUpdate &update, const physical_index_set_t &bound_columns,
@@ -319,81 +409,12 @@ void LogicalUpdate::BindAllColumns(TableCatalogEntry &table, LogicalGet &get, Lo
 	BindMissingColumns(table, get, proj, update, all_columns, reuse_projected_columns);
 }
 
-vector<ColumnSegmentInfo> TableCatalogEntry::GetColumnSegmentInfo(const QueryContext &context,
-                                                                  const ColumnSegmentInfoScanOptions &options) {
-	return {};
-}
-
 void TableCatalogEntry::InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanState &state) {
 }
 
 bool TableCatalogEntry::ScanColumnSegmentInfo(const QueryContext &context, ColumnSegmentInfoScanState &state,
                                               vector<ColumnSegmentInfo> &result) {
 	return false;
-}
-
-//! Whether equal values of the type are also identical, so that an unchanged value does not need to be written
-static bool EqualityIsIdentity(const LogicalType &type) {
-	if (type.id() == LogicalTypeId::TIME_TZ) {
-		return false;
-	}
-	switch (type.InternalType()) {
-	case PhysicalType::BOOL:
-	case PhysicalType::INT8:
-	case PhysicalType::INT16:
-	case PhysicalType::INT32:
-	case PhysicalType::INT64:
-	case PhysicalType::INT128:
-	case PhysicalType::UINT8:
-	case PhysicalType::UINT16:
-	case PhysicalType::UINT32:
-	case PhysicalType::UINT64:
-	case PhysicalType::UINT128:
-	case PhysicalType::VARCHAR:
-		return true;
-	default:
-		return false;
-	}
-}
-
-//! Whether a DELETE + INSERT update can update in place the rows whose indexed values it leaves unchanged: it sets
-//! indexed columns whose equal values are identical and columns that can be updated in place
-static bool CanUpdateUnchangedRowsInPlace(const ColumnList &columns, const LogicalUpdate &update,
-                                          const unordered_set<column_t> &indexed_columns,
-                                          const vector<unique_ptr<BoundConstraint>> &bound_constraints) {
-	physical_index_set_t in_place;
-	idx_t compared = 0;
-	for (idx_t i = 0; i < update.update_column_count; i++) {
-		auto &type = columns.GetColumn(update.columns[i]).Type();
-		if (indexed_columns.find(update.columns[i].index) != indexed_columns.end()) {
-			if (!EqualityIsIdentity(type)) {
-				return false;
-			}
-			compared++;
-		} else if (type.SupportsRegularUpdate()) {
-			in_place.insert(update.columns[i]);
-		} else {
-			return false;
-		}
-	}
-	if (compared == 0 || in_place.empty()) {
-		return false;
-	}
-	// CHECK constraints are verified on the columns updated in place, so these must hold all of a CHECK's columns
-	for (auto &constraint : bound_constraints) {
-		if (constraint->type != ConstraintType::CHECK) {
-			continue;
-		}
-		auto &check = constraint->Cast<BoundCheckConstraint>();
-		idx_t found = 0;
-		for (auto &column : check.bound_columns) {
-			found += in_place.count(column);
-		}
-		if (found != 0 && found != check.bound_columns.size()) {
-			return false;
-		}
-	}
-	return true;
 }
 
 void TableCatalogEntry::BindUpdateConstraints(Binder &binder, LogicalGet &get, LogicalProjection &proj,
@@ -439,40 +460,6 @@ void TableCatalogEntry::BindUpdateConstraints(Binder &binder, LogicalGet &get, L
 		// the update updates a column required by an index or requires returning the updated rows,
 		// push projections for all columns
 		LogicalUpdate::BindAllColumns(*this, get, proj, update);
-	}
-	if (!update.update_is_del_and_insert || !IsDuckTable()) {
-		return;
-	}
-	// the DELETE + INSERT reads the previous values of the indexed columns it sets: all of them to compare when it
-	// updates unchanged rows in place, otherwise those that the delete indexes read
-	unordered_set<column_t> indexed_columns;
-	unordered_set<column_t> delete_index_columns;
-	for (auto &index : table_storage_info.index_info) {
-		indexed_columns.insert(index.column_set.begin(), index.column_set.end());
-		if (index.is_unique || index.is_foreign) {
-			delete_index_columns.insert(index.column_set.begin(), index.column_set.end());
-		}
-	}
-	update.in_place_unchanged_rows =
-	    !force_del_and_insert &&
-	    CanUpdateUnchangedRowsInPlace(GetColumns(), update, indexed_columns, bound_constraints);
-	auto &read_columns = update.in_place_unchanged_rows ? indexed_columns : delete_index_columns;
-	for (idx_t i = 0; i < update.update_column_count; i++) {
-		if (read_columns.find(update.columns[i].index) == read_columns.end()) {
-			continue;
-		}
-		update.old_value_positions.push_back(i);
-		// a column the scan does not read otherwise is fetched by row id for the updated rows only, instead of being
-		// scanned for every row that the scan reads
-		auto &column = GetColumns().GetColumn(update.columns[i]);
-		auto get_index = get.TryGetProjectionIndex(column.Logical().index);
-		if (!get_index.IsValid()) {
-			update.old_value_inputs.push_back(DConstants::INVALID_INDEX);
-			continue;
-		}
-		update.old_value_inputs.push_back(proj.expressions.size());
-		proj.expressions.push_back(make_uniq<BoundColumnRefExpression>(column.Name(), column.Type(),
-		                                                               ColumnBinding(get.table_index, get_index)));
 	}
 }
 
@@ -564,54 +551,19 @@ unique_ptr<RowIdSet> TableCatalogEntry::GetMatchedRowSet(ClientContext &context,
 }
 
 optional_ptr<CatalogEntry> TableCatalogEntry::CreateTrigger(CatalogTransaction transaction, CreateTriggerInfo &info) {
-	if (!triggers) {
-		throw NotImplementedException("Triggers are not supported for this table type");
-	}
-	auto trigger = make_uniq<TriggerCatalogEntry>(catalog, ParentSchema(transaction), info);
-	auto entry_name = trigger->name;
-	LogicalDependencyList dependencies = trigger->dependencies;
-	if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		auto old_entry = triggers->GetEntry(transaction, entry_name);
-		if (old_entry) {
-			return nullptr;
-		}
-	} else if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		auto old_entry = triggers->GetEntry(transaction, entry_name);
-		if (old_entry) {
-			triggers->DropEntry(transaction, entry_name, false);
-		}
-	}
-	if (!triggers->CreateEntry(transaction, entry_name, std::move(trigger), dependencies)) {
-		throw CatalogException::EntryAlreadyExists(CatalogType::TRIGGER_ENTRY, entry_name);
-	}
-	return triggers->GetEntry(transaction, entry_name);
+	throw NotImplementedException("Triggers are not supported for this table type");
 }
 
 void TableCatalogEntry::ScanTriggers(CatalogTransaction transaction,
                                      const std::function<void(CatalogEntry &)> &callback) const {
-	if (triggers) {
-		triggers->Scan(transaction, callback);
-	}
-}
-
-void TableCatalogEntry::ScanTriggersNonTransactional(const std::function<void(CatalogEntry &)> &callback) {
-	if (triggers) {
-		triggers->Scan(callback);
-	}
 }
 
 optional_ptr<CatalogEntry> TableCatalogEntry::GetTrigger(CatalogTransaction transaction, const Identifier &name) const {
-	if (!triggers) {
-		return nullptr;
-	}
-	return triggers->GetEntry(transaction, name);
+	return nullptr;
 }
 
 bool TableCatalogEntry::DropTrigger(CatalogTransaction transaction, const Identifier &name, bool cascade) {
-	if (!triggers) {
-		throw NotImplementedException("Triggers are not supported for this table type");
-	}
-	return triggers->DropEntry(transaction, name, cascade);
+	throw NotImplementedException("Triggers are not supported for this table type");
 }
 
 vector<reference<TableCatalogEntry>> TableCatalogEntry::ReferencingTables(ClientContext &context) {
@@ -630,73 +582,10 @@ vector<reference<TableCatalogEntry>> TableCatalogEntry::ReferencingTables(Client
 	return result;
 }
 
-void TableCatalogEntry::RenameTriggerColumns(ClientContext &context, const RenameColumnInfo &info) {
-	if (!triggers) {
-		return;
-	}
-	// Update any UPDATE OF triggers whose column list references the renamed column.
-	// Also detect concurrent uncommitted (or recently-committed) triggers that reference the same
-	// column: the snapshot scan cannot see them, so we raise a write-write conflict so the caller
-	// retries after the concurrent transaction completes.
-	auto txn = catalog.GetCatalogTransaction(context);
-	vector<Identifier> triggers_to_update;
-	triggers->ScanWithConflictDetection(
-	    txn,
-	    [&](CatalogEntry &raw_entry) {
-		    auto &trig = raw_entry.Cast<TriggerCatalogEntry>();
-		    for (const auto &col : trig.columns) {
-			    if (col == info.old_name) {
-				    triggers_to_update.push_back(trig.name);
-				    break;
-			    }
-		    }
-	    },
-	    [&](CatalogEntry &concurrent_entry) {
-		    if (concurrent_entry.type != CatalogType::TRIGGER_ENTRY || concurrent_entry.deleted) {
-			    return;
-		    }
-		    auto &trig = concurrent_entry.Cast<TriggerCatalogEntry>();
-		    for (const auto &col : trig.columns) {
-			    if (col == info.old_name) {
-				    throw TransactionException("Catalog write-write conflict on alter with %s: trigger %s "
-				                               "references column %s which is being renamed",
-				                               name, trig.name, info.old_name);
-			    }
-		    }
-	    });
-	// Use a copy of info without new_dependencies so AlterObject does not
-	// replace the trigger's own dependency edges with the table's dep list.
-	auto trigger_alter_info = info.Copy();
-	for (const auto &trigger_name : triggers_to_update) {
-		triggers->AlterEntry(txn, trigger_name, *trigger_alter_info);
-	}
-}
-
-void TableCatalogEntry::SetTriggerFiring(ClientContext &context, const SetTriggerFiringInfo &info) {
-	if (!triggers) {
-		throw NotImplementedException("Triggers are not supported for this table type");
-	}
-	auto txn = catalog.GetCatalogTransaction(context);
-	vector<Identifier> names;
-	if (info.trigger_name.empty()) {
-		triggers->Scan(txn, [&](CatalogEntry &entry) { names.push_back(entry.name); });
-	} else if (triggers->GetEntry(txn, info.trigger_name)) {
-		names.push_back(info.trigger_name);
-	} else {
-		throw CatalogException("trigger %s for table %s does not exist", info.trigger_name, name);
-	}
-	auto alter_info = info.Copy();
-	for (const auto &trigger_name : names) {
-		triggers->AlterEntry(txn, trigger_name, *alter_info);
-	}
-}
-
 vector<const_reference<TriggerCatalogEntry>> TableCatalogEntry::GetTriggersForEvent(CatalogTransaction transaction,
                                                                                     TriggerEventType event_type,
                                                                                     TriggerForEach for_each) const {
 	vector<const_reference<TriggerCatalogEntry>> result;
-	// CatalogSet is backed by case_insensitive_tree_t (a map with case-insensitive comparator),
-	// so ScanTriggers yields entries in alphabetical order by name
 	ScanTriggers(transaction, [&](CatalogEntry &entry) {
 		auto &trigger = entry.Cast<TriggerCatalogEntry>();
 		if (trigger.event_type == event_type && trigger.for_each == for_each) {

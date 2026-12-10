@@ -1,0 +1,56 @@
+statement ok
+CREATE SEQUENCE volatile_aggregate_macro_s;
+
+
+statement ok
+CREATE MACRO volatile_aggregate_macro_mx() AS max(nextval('volatile_aggregate_macro_s'));
+
+
+query
+SELECT volatile_aggregate_macro_mx() <> volatile_aggregate_macro_mx() AS differ FROM generate_series(1, 3);
+----
+differ
+t
+
+
+query
+SELECT currval('volatile_aggregate_macro_s') AS calls;
+----
+calls
+6
+
+
+query
+SELECT 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' AS p, max(nextval('volatile_aggregate_macro_s')) <> volatile_aggregate_macro_mx() AS differ FROM generate_series(1, 3);
+----
+p	differ
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	t
+
+
+query
+SELECT currval('volatile_aggregate_macro_s') AS calls;
+----
+calls
+12
+
+
+query
+SELECT CASE volatile_aggregate_macro_mx() WHEN 0 THEN 'none' WHEN 15 THEN 'once' ELSE 'twice' END AS c FROM generate_series(1, 3);
+----
+c
+once
+
+
+query
+SELECT currval('volatile_aggregate_macro_s') AS calls;
+----
+calls
+15
+
+
+statement ok
+DROP MACRO volatile_aggregate_macro_mx;
+
+
+statement ok
+DROP SEQUENCE volatile_aggregate_macro_s;

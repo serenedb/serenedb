@@ -155,6 +155,52 @@ r
 
 
 statement ok
+CREATE SEQUENCE volatile_aggregates_json;
+
+
+query
+SELECT json_agg(nextval('volatile_aggregates_json'))::text <> json_agg(nextval('volatile_aggregates_json'))::text AS differ FROM generate_series(1, 3);
+----
+differ
+t
+
+
+query
+SELECT currval('volatile_aggregates_json') AS calls;
+----
+calls
+6
+
+
+query
+SELECT json_object_agg(g, nextval('volatile_aggregates_json'))::text <> json_object_agg(g, nextval('volatile_aggregates_json'))::text AS differ FROM generate_series(1, 3) g;
+----
+differ
+t
+
+
+query
+SELECT currval('volatile_aggregates_json') AS calls;
+----
+calls
+12
+
+
+query
+SELECT CASE json_agg(nextval('volatile_aggregates_json'))::text WHEN 'a' THEN 1 WHEN 'b' THEN 2 ELSE 3 END AS c FROM generate_series(1, 3);
+----
+c
+3
+
+
+query
+SELECT currval('volatile_aggregates_json') AS calls;
+----
+calls
+15
+
+
+statement ok
 DROP SEQUENCE volatile_aggregates_s;
 
 
@@ -164,3 +210,7 @@ DROP SEQUENCE volatile_aggregates_case;
 
 statement ok
 DROP SEQUENCE volatile_aggregates_regex;
+
+
+statement ok
+DROP SEQUENCE volatile_aggregates_json;

@@ -51,19 +51,20 @@ The server reports version 8.11.0. Responses from its endpoints carry the `X-Ela
 
 Every request needs an `Authorization` header, from the local machine too. A request without one or with wrong credentials gets `401` with a `WWW-Authenticate: Basic` challenge.
 
-| Scheme | Credentials | Enabled by |
-|---|---|---|
-| `Basic` | a catalog role and its [password](../security/client_authentication.md#passwords), the same credentials `psql` uses | always on |
-| `Bearer` | a static token | `--auth_bearer_token=<token>` |
-| `ApiKey` | base64 of a static `<id>:<key>` pair | `--auth_api_key=<id>:<key>` |
+The header carries a catalog role and its [password](../security/client_authentication.md#passwords), the same credentials `psql` uses, as base64 of `<role>:<password>` after any of these schemes:
 
-A Basic login follows the server's [client authentication rules](../security/client_authentication.md), as a `psql` login does: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
+| Scheme | Header |
+|---|---|
+| `Basic` | `Authorization: Basic <base64 of role:password>` |
+| `ApiKey` | `Authorization: ApiKey <base64 of role:password>` |
+| `Bearer` | `Authorization: Bearer <base64 of role:password>` |
 
-Bearer and ApiKey answer `401` until their flag is set. They have no role of their own: requests that use them act as the `postgres` superuser.
+A login follows the server's [client authentication rules](../security/client_authentication.md), as a `psql` login does, whatever the scheme: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
+
+`ApiKey` and `Bearer` serve clients that send only those schemes:
 
 ```bash
-serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:9200?api=es' --auth_bearer_token=s3cret
-curl -s -H 'Authorization: Bearer s3cret' http://127.0.0.1:9200/_cat/indices
+curl -s -H "Authorization: ApiKey $(printf 'postgres:' | base64)" http://127.0.0.1:9200/_cat/indices
 ```
 
 ## Privileges

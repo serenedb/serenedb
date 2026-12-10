@@ -85,8 +85,6 @@ struct HttpServerContext {
   // Same credential store as the pg endpoint (one user database for both
   // protocols); null => trust, matching the pg session.
   const CredentialProvider* credentials = nullptr;
-  const http::ApiKeyValidator* api_keys = nullptr;
-  const http::BearerValidator* bearer = nullptr;
   bool login = true;
   // Shared live-connection counter + the cap this listener enforces (0 =
   // unlimited). Over-cap connections get a 503 then close.
@@ -122,7 +120,7 @@ class HttpSession final
   : public Transport<Kind, HttpSession<Kind>>,
     public duckdb::enable_shared_from_this<HttpSession<Kind>>,
     public http::ResponseSink,
-    public http::LoginServices,
+    public pg::LoginServices,
     public RequestContext {
  public:
   using Deps = HttpServerContext;
@@ -134,7 +132,7 @@ class HttpSession final
       _io{exec.Context()},
       _deadline{exec.Context()},
       _router{ctx.router},
-      _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
+      _auth{ctx.credentials},
       _login{ctx.login},
       _active{ctx.active},
       _cancel{ctx.cancel},
@@ -154,7 +152,7 @@ class HttpSession final
       _io{exec.Context()},
       _deadline{exec.Context()},
       _router{ctx.router},
-      _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
+      _auth{ctx.credentials},
       _login{ctx.login},
       _active{ctx.active},
       _cancel{ctx.cancel},
@@ -305,6 +303,8 @@ class HttpSession final
   yaclib::Task<std::string> Ident() final {
     return this->RunOnIo(this->QueryClientIdent(_auth_timeout));
   }
+
+  yaclib::Task<std::string> PeerName() final { co_return {}; }
 
   yaclib::Task<std::string> Oauth(const pg::hba::OauthOptions& options,
                                   std::string_view token) final {

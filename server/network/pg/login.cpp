@@ -20,6 +20,7 @@
 
 #include "network/pg/login.h"
 
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
@@ -32,6 +33,8 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <span>
+#include <yaclib/coro/await.hpp>
+#include <yaclib/coro/coro.hpp>
 #if defined(__APPLE__)
 #include <pwd.h>
 #include <unistd.h>
@@ -191,6 +194,109 @@ RoleLogin ReadRoleLogin(std::string_view user) {
         duckdb::Timestamp::GetCurrentTimestamp().value >= role.ValidUntil();
     });
   return login;
+}
+
+yaclib::Task<LoginResult> Login(const hba::Decision& decision,
+                                const LoginPeer& peer, std::string_view user,
+                                LoginSecrets& secrets,
+                                LoginServices& services) {
+  using hba::Method;
+  const auto method = decision.method;
+  if (method == Method::ImplicitReject) {
+    co_return LoginResult{.status = LoginStatus::kNoRule};
+  }
+  if (method == Method::Reject) {
+    co_return LoginResult{.status = LoginStatus::kRejected};
+  }
+  const auto& rule = *decision.rule;
+  PeerCertificate cert;
+  if (rule.clientcert != hba::ClientCert::Off) {
+    if (!peer.ssl || !VerifiesClientCertificates(peer.ssl)) {
+      co_return LoginResult{.status = LoginStatus::kNoCertificateStore};
+    }
+    cert = ReadPeerCertificate(peer.ssl);
+    if (!cert.verified) {
+      co_return LoginResult{.status = LoginStatus::kNoCertificate};
+    }
+  }
+  const auto mapped = [&](std::string_view identity) {
+    return !identity.empty() &&
+           hba::CheckUserMap(rule.map, user, identity, IsRoleMember);
+  };
+  std::string authn_id;
+  std::optional<bool> ok;
+  switch (method) {
+    case Method::Trust:
+      ok = true;
+      break;
+    case Method::Password:
+    case Method::Md5:
+    case Method::Scram: {
+      const bool expired = ReadRoleLogin(user).password_expired;
+      ok = co_await secrets.Prove(method, expired);
+      if (ok && expired) {
+        ok = false;
+      }
+      authn_id = user;
+      break;
+    }
+    case Method::Peer:
+      authn_id = co_await services.PeerName();
+      ok = mapped(authn_id);
+      break;
+    case Method::Ident:
+      authn_id = co_await services.Ident();
+      ok = mapped(authn_id);
+      break;
+    case Method::Ldap:
+      if (const auto password = co_await secrets.Password(); password) {
+        if (!password->empty()) {
+          authn_id = co_await services.Ldap(rule.ldap, user, *password);
+        }
+        ok = !authn_id.empty();
+      }
+      break;
+    case Method::Radius:
+      if (const auto password = co_await secrets.Password(); password) {
+        ok = !password->empty() &&
+             co_await services.Radius(rule.radius, user, *password);
+        authn_id = user;
+      }
+      break;
+    case Method::Cert:
+      ok = true;
+      authn_id = cert.dn;
+      break;
+    case Method::Oauth:
+      if (const auto token = co_await secrets.Token(); token) {
+        authn_id = co_await services.Oauth(rule.oauth, *token);
+        ok = mapped(authn_id);
+        if (!*ok && !co_await secrets.RefuseToken(rule.oauth)) {
+          ok.reset();
+        }
+      }
+      break;
+    case Method::ImplicitReject:
+    case Method::Reject:
+    case Method::Gss:
+    case Method::Sspi:
+    case Method::Pam:
+    case Method::Bsd:
+      SDB_UNREACHABLE();
+  }
+  if (!ok) {
+    co_return LoginResult{.status = LoginStatus::kAnswered};
+  }
+  if (!*ok || (rule.clientcert == hba::ClientCert::VerifyFull &&
+               !CertificateMatches(rule, cert, user))) {
+    co_return LoginResult{.status = LoginStatus::kFailed};
+  }
+  co_return LoginResult{
+    .status = LoginStatus::kOk,
+    .system_user = authn_id.empty()
+                     ? std::string{}
+                     : absl::StrCat(hba::MethodName(method), ":", authn_id),
+  };
 }
 
 }  // namespace sdb::network::pg

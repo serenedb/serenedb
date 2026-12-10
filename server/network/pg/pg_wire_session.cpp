@@ -928,84 +928,36 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
   const auto decision = ruleset->resolves_host && !peer.is_local
                           ? co_await this->OffIo(decide)
                           : decide();
-  const auto method = decision.method;
-  if (method == hba::Method::ImplicitReject || method == hba::Method::Reject) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-      ERR_MSG(method == hba::Method::Reject
-                ? "pg_hba.conf rejects connection for host \""
-                : "no pg_hba.conf entry for host \"",
-              peer.is_local ? std::string{"[local]"} : peer.address.to_string(),
-              "\", user \"", UserName(), "\", database \"", DatabaseName(),
-              "\", ", peer.is_ssl ? "SSL encryption" : "no encryption"));
-  }
-  const auto& rule = *decision.rule;
-  PeerCertificate cert;
-  if (rule.clientcert != hba::ClientCert::Off) {
-    if (!peer.ssl || !VerifiesClientCertificates(peer.ssl)) {
+  auto result = co_await Login(decision, peer, UserName(), *this, *this);
+  switch (result.status) {
+    case LoginStatus::kOk:
+      _system_user = std::move(result.system_user);
+      co_return true;
+    case LoginStatus::kNoRule:
+    case LoginStatus::kRejected:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+        ERR_MSG(
+          result.status == LoginStatus::kRejected
+            ? "pg_hba.conf rejects connection for host \""
+            : "no pg_hba.conf entry for host \"",
+          peer.is_local ? std::string{"[local]"} : peer.address.to_string(),
+          "\", user \"", UserName(), "\", database \"", DatabaseName(), "\", ",
+          peer.is_ssl ? "SSL encryption" : "no encryption"));
+    case LoginStatus::kNoCertificateStore:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                       ERR_MSG("client certificates can only be checked if a "
                               "root certificate store is available"));
-    }
-    cert = ReadPeerCertificate(peer.ssl);
-    if (!cert.verified) {
+    case LoginStatus::kNoCertificate:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("connection requires a valid client certificate"));
-    }
+    case LoginStatus::kFailed:
+      co_return AuthFailed(decision.method);
+    case LoginStatus::kAnswered:
+      co_return false;
   }
-
-  std::string authn_id;
-  bool ok = false;
-  switch (method) {
-    case hba::Method::Trust:
-      ok = true;
-      break;
-    case hba::Method::Password:
-    case hba::Method::Md5:
-    case hba::Method::Scram:
-      ok = co_await AuthenticatePassword(method);
-      authn_id = UserName();
-      break;
-    case hba::Method::Peer:
-      ok = co_await AuthenticatePeer(rule, authn_id);
-      break;
-    case hba::Method::Ident:
-      ok = co_await AuthenticateIdent(rule, authn_id);
-      break;
-    case hba::Method::Ldap:
-      ok = co_await AuthenticateLdap(rule, authn_id);
-      break;
-    case hba::Method::Cert:
-      ok = true;
-      authn_id = cert.dn;
-      break;
-    case hba::Method::Radius:
-      ok = co_await AuthenticateRadius(rule);
-      authn_id = UserName();
-      break;
-    case hba::Method::Oauth:
-      ok = co_await AuthenticateOauth(rule, authn_id);
-      break;
-    case hba::Method::ImplicitReject:
-    case hba::Method::Reject:
-    case hba::Method::Gss:
-    case hba::Method::Sspi:
-    case hba::Method::Pam:
-    case hba::Method::Bsd:
-      SDB_UNREACHABLE();
-  }
-  if (!ok) {
-    co_return false;
-  }
-  if (rule.clientcert == hba::ClientCert::VerifyFull &&
-      !CertificateMatches(rule, cert, UserName())) {
-    co_return AuthFailed(method);
-  }
-  if (!authn_id.empty()) {
-    _system_user = absl::StrCat(hba::MethodName(method), ":", authn_id);
-  }
-  co_return true;
+  SDB_UNREACHABLE();
 }
 
 template<SocketKind Kind>
@@ -1079,20 +1031,20 @@ yaclib::Task<bool> PgWireSession<Kind>::ReadAuthMessage(uint32_t max_length,
 }
 
 template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::ReadCleartextPassword(
-  std::string& password) {
+yaclib::Task<std::optional<std::string>> PgWireSession<Kind>::Password() {
   if (!this->_socket.IsTls() && !_allow_cleartext) {
     WriteFatalResponse(
       this->_send,
       SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("cleartext password authentication requires TLS")));
-    co_return false;
+    co_return std::nullopt;
   }
   WriteAuthRequest(this->_send, 3, "");
   co_await this->Flush();
+  std::string password;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "password", password)) {
-    co_return false;
+    co_return std::nullopt;
   }
   while (!password.empty() && password.back() == '\0') {
     password.pop_back();
@@ -1101,96 +1053,42 @@ yaclib::Task<bool> PgWireSession<Kind>::ReadCleartextPassword(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PASSWORD),
                     ERR_MSG("empty password returned by client"));
   }
-  co_return true;
+  co_return password;
 }
 
 template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePassword(
-  hba::Method method) {
-  const bool expired = ReadRoleLogin(UserName()).password_expired;
+yaclib::Task<std::optional<bool>> PgWireSession<Kind>::Prove(hba::Method method,
+                                                             bool doomed) {
   const auto credential =
     _credentials ? _credentials->LookupCredential(UserName()) : std::nullopt;
-  bool ok = false;
   if (method == hba::Method::Password) {
-    ok =
-      co_await AuthenticateCleartext(credential ? *credential : Credential{});
-  } else if (method == hba::Method::Md5 && credential && credential->md5) {
-    ok = co_await AuthenticateMd5(*credential->md5);
-  } else if (credential && credential->scram) {
-    ok = co_await AuthenticateScram(*credential->scram, expired);
-  } else {
-    ok = co_await AuthenticateScram(_credentials
-                                      ? _credentials->MockScram(UserName())
-                                      : MockScramVerifier(UserName(), {}),
-                                    true);
-  }
-  if (ok && expired) {
-    co_return AuthFailed(method);
-  }
-  co_return ok;
-}
-
-template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePeer(
-  const hba::Rule& rule, std::string& authn_id) {
-  if constexpr (Kind == SocketKind::Unix) {
-    const auto uid = PeerUid(this->_socket.Lowest().native_handle());
-    if (!uid) {
-      SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
-      co_return AuthFailed(hba::Method::Peer);
+    const auto password = co_await Password();
+    if (!password) {
+      co_return std::nullopt;
     }
-    authn_id =
-      co_await this->OffIo([uid = *uid] { return LocalUserName(uid); });
-    if (!authn_id.empty() &&
-        hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
-      co_return true;
-    }
+    co_return credential&& VerifyCleartext(*credential, UserName(), *password);
   }
-  co_return AuthFailed(hba::Method::Peer);
-}
-
-template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticateIdent(
-  const hba::Rule& rule, std::string& authn_id) {
-  authn_id = co_await this->QueryClientIdent(_auth_timeout);
-  co_return (!authn_id.empty() &&
-             hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) ||
-    AuthFailed(hba::Method::Ident);
-}
-
-template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticateLdap(
-  const hba::Rule& rule, std::string& authn_id) {
-  std::string password;
-  if (!co_await ReadCleartextPassword(password)) {
-    co_return false;
+  if (method == hba::Method::Md5 && credential && credential->md5) {
+    co_return co_await AuthenticateMd5(*credential->md5);
   }
-  authn_id =
-    co_await LdapLogin(_io, rule.ldap, UserName(), password, _auth_timeout);
-  co_return !authn_id.empty() || AuthFailed(hba::Method::Ldap);
-}
-
-template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticateRadius(
-  const hba::Rule& rule) {
-  std::string password;
-  if (!co_await ReadCleartextPassword(password)) {
-    co_return false;
+  if (credential && credential->scram) {
+    co_return co_await AuthenticateScram(*credential->scram, doomed);
   }
-  co_return co_await RadiusLogin(_io, rule.radius, UserName(), password) ||
-    AuthFailed(hba::Method::Radius);
+  co_return co_await AuthenticateScram(_credentials
+                                         ? _credentials->MockScram(UserName())
+                                         : MockScramVerifier(UserName(), {}),
+                                       true);
 }
 
 template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticateOauth(
-  const hba::Rule& rule, std::string& authn_id) {
+yaclib::Task<std::optional<std::string>> PgWireSession<Kind>::Token() {
   static constexpr std::string_view kMechanism = "OAUTHBEARER";
   WriteAuthRequest(this->_send, 10,
                    std::string_view{"OAUTHBEARER\0", kMechanism.size() + 2});
   co_await this->Flush();
   std::string message;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "SASL", message)) {
-    co_return false;
+    co_return std::nullopt;
   }
   const auto initial = ParseSaslInitialResponse(message);
   if (initial.mechanism.empty()) {
@@ -1201,15 +1099,15 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateOauth(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("unsupported SASL mechanism: ", initial.mechanism));
   }
-  const auto token = BearerToken(ParseOauthBearer(initial.data));
-  authn_id =
-    co_await this->OffIo([&] { return ValidateBearer(rule.oauth, token); });
-  if (!authn_id.empty() &&
-      hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
-    co_return true;
-  }
-  WriteAuthRequest(this->_send, 11, OauthErrorChallenge(rule.oauth));
+  co_return std::string{BearerToken(ParseOauthBearer(initial.data))};
+}
+
+template<SocketKind Kind>
+yaclib::Task<bool> PgWireSession<Kind>::RefuseToken(
+  const hba::OauthOptions& options) {
+  WriteAuthRequest(this->_send, 11, OauthErrorChallenge(options));
   co_await this->Flush();
+  std::string message;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", message)) {
     co_return false;
   }
@@ -1218,29 +1116,57 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateOauth(
                     ERR_MSG("malformed OAUTHBEARER message"),
                     ERR_DETAIL("Client did not send a kvsep response."));
   }
-  co_return AuthFailed(hba::Method::Oauth);
+  co_return true;
 }
 
 template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticateCleartext(
-  const Credential& credential) {
-  std::string given;
-  if (!co_await ReadCleartextPassword(given)) {
-    co_return false;
+yaclib::Task<std::string> PgWireSession<Kind>::Ldap(
+  const hba::LdapOptions& options, std::string_view user,
+  std::string_view password) {
+  return LdapLogin(_io, options, user, password, _auth_timeout);
+}
+
+template<SocketKind Kind>
+yaclib::Task<bool> PgWireSession<Kind>::Radius(
+  const hba::RadiusOptions& options, std::string_view user,
+  std::string_view password) {
+  return RadiusLogin(_io, options, user, password);
+}
+
+template<SocketKind Kind>
+yaclib::Task<std::string> PgWireSession<Kind>::Ident() {
+  return this->QueryClientIdent(_auth_timeout);
+}
+
+template<SocketKind Kind>
+yaclib::Task<std::string> PgWireSession<Kind>::PeerName() {
+  if constexpr (Kind == SocketKind::Unix) {
+    const auto uid = PeerUid(this->_socket.Lowest().native_handle());
+    if (!uid) {
+      SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
+      co_return {};
+    }
+    co_return co_await this->OffIo([uid = *uid] { return LocalUserName(uid); });
   }
-  co_return VerifyCleartext(credential, UserName(), given) ||
-    AuthFailed(hba::Method::Password);
+  co_return {};
 }
 
 template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticateMd5(
+yaclib::Task<std::string> PgWireSession<Kind>::Oauth(
+  const hba::OauthOptions& options, std::string_view token) {
+  return this->OffIo(
+    [&options, token] { return ValidateBearer(options, token); });
+}
+
+template<SocketKind Kind>
+yaclib::Task<std::optional<bool>> PgWireSession<Kind>::AuthenticateMd5(
   std::string stored_md5) {
   uint8_t salt[4];
   if (!RandomBytes(salt)) {
     WriteFatalResponse(this->_send,
                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                                       ERR_MSG("could not generate md5 salt")));
-    co_return false;
+    co_return std::nullopt;
   }
   WriteAuthRequest(
     this->_send, 5,
@@ -1248,7 +1174,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateMd5(
   co_await this->Flush();
   std::string given;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "password", given)) {
-    co_return false;
+    co_return std::nullopt;
   }
   while (!given.empty() && given.back() == '\0') {
     given.pop_back();
@@ -1256,12 +1182,11 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateMd5(
   const std::string want = BuildMd5Response(stored_md5, salt);
   co_return ConstantTimeEqual(
     {reinterpret_cast<const uint8_t*>(given.data()), given.size()},
-    {reinterpret_cast<const uint8_t*>(want.data()), want.size()}) ||
-    AuthFailed(hba::Method::Md5);
+    {reinterpret_cast<const uint8_t*>(want.data()), want.size()});
 }
 
 template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
+yaclib::Task<std::optional<bool>> PgWireSession<Kind>::AuthenticateScram(
   ScramVerifier verifier, bool doomed) {
   const auto fail = [&](int code, auto&&... msg) {
     WriteFatalResponse(
@@ -1284,25 +1209,25 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
 
   std::string first;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", first)) {
-    co_return false;
+    co_return std::nullopt;
   }
   const auto initial = ParseSaslInitialResponse(first);
   if (initial.mechanism.empty()) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SASL initial response");
-    co_return false;
+    co_return std::nullopt;
   }
   const bool plus = initial.mechanism == "SCRAM-SHA-256-PLUS";
   if (initial.mechanism != "SCRAM-SHA-256" &&
       !(plus && this->_socket.IsTls())) {
     fail(ERRCODE_PROTOCOL_VIOLATION,
          "unsupported SASL mechanism: ", initial.mechanism);
-    co_return false;
+    co_return std::nullopt;
   }
   const std::string_view client_first = initial.data;
   const auto parsed = ParseScramClientFirst(client_first);
   if (!parsed) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return false;
+    co_return std::nullopt;
   }
   const auto cbind_flag = parsed->cbind_flag;
   std::vector<uint8_t> cbind_data;
@@ -1310,39 +1235,39 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
     if (!plus || cbind_flag.substr(2) != "tls-server-end-point") {
       fail(ERRCODE_PROTOCOL_VIOLATION,
            "unsupported SCRAM channel binding type");
-      co_return false;
+      co_return std::nullopt;
     }
     cbind_data = this->_socket.ChannelBinding();
     if (cbind_data.empty()) {
       fail(ERRCODE_INTERNAL_ERROR, "channel binding data unavailable");
-      co_return false;
+      co_return std::nullopt;
     }
   } else if (cbind_flag == "n" || cbind_flag == "y") {
     if (plus) {
       fail(ERRCODE_PROTOCOL_VIOLATION,
            "SCRAM-SHA-256-PLUS selected without channel binding");
-      co_return false;
+      co_return std::nullopt;
     }
     if (cbind_flag == "y" && this->_socket.IsTls()) {
       // We advertised -PLUS, so a binding-capable client that declined it
       // signals a possible downgrade -- reject (RFC 5802 gs2-cbind-flag "y").
       fail(ERRCODE_PROTOCOL_VIOLATION, "channel binding required");
-      co_return false;
+      co_return std::nullopt;
     }
   } else {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM channel binding flag");
-    co_return false;
+    co_return std::nullopt;
   }
   if (!parsed->authzid.empty()) {
     fail(ERRCODE_FEATURE_NOT_SUPPORTED, "authorization identity not supported");
-    co_return false;
+    co_return std::nullopt;
   }
   const std::string gs2_header{parsed->gs2_header};
   const std::string client_first_bare{parsed->client_first_bare};
   const auto r_pos = client_first_bare.find("r=");
   if (r_pos == std::string::npos) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return false;
+    co_return std::nullopt;
   }
   std::string_view client_nonce{client_first_bare};
   client_nonce.remove_prefix(r_pos + 2);
@@ -1357,7 +1282,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
   uint8_t raw_nonce[kScramServerNonceBytes];
   if (!RandomBytes(raw_nonce)) {
     fail(ERRCODE_INTERNAL_ERROR, "could not generate nonce");
-    co_return false;
+    co_return std::nullopt;
   }
   const std::string combined_nonce = absl::StrCat(
     client_nonce, absl::Base64Escape({reinterpret_cast<const char*>(raw_nonce),
@@ -1370,12 +1295,12 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
 
   std::string client_final;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", client_final)) {
-    co_return false;
+    co_return std::nullopt;
   }
   const auto parsed_final = ParseScramClientFinal(client_final);
   if (!parsed_final) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return false;
+    co_return std::nullopt;
   }
   const std::string_view without_proof = parsed_final->without_proof;
   const std::string_view proof_b64 = parsed_final->proof;
@@ -1383,24 +1308,24 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
   const std::string_view r_value = parsed_final->nonce;
   if (r_value != combined_nonce) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "SCRAM nonce mismatch");
-    co_return false;
+    co_return std::nullopt;
   }
   std::string expected_cbind = gs2_header;
   expected_cbind.append(cbind_data.begin(), cbind_data.end());
   const auto cbind = Base64Decode(c_value);
   if (!cbind || *cbind != expected_cbind) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "SCRAM channel binding check failed");
-    co_return false;
+    co_return std::nullopt;
   }
   const auto proof = Base64Decode(proof_b64);
   if (!proof || proof->size() != static_cast<size_t>(kScramKeyLen)) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM proof");
-    co_return false;
+    co_return std::nullopt;
   }
   const std::string auth_message =
     absl::StrCat(client_first_bare, ",", server_first, ",", without_proof);
   if (!VerifyClientProof(verifier, auth_message, *proof) || doomed) {
-    co_return AuthFailed(hba::Method::Scram);
+    co_return false;
   }
   const auto signature = ScramServerSignature(verifier, auth_message);
   WriteAuthRequest(

@@ -158,7 +158,9 @@ struct CopyKind {
 template<SocketKind Kind>
 class PgWireSession
   : public Transport<Kind, PgWireSession<Kind>>,
-    public duckdb::enable_shared_from_this<PgWireSession<Kind>> {
+    public duckdb::enable_shared_from_this<PgWireSession<Kind>>,
+    public LoginSecrets,
+    public LoginServices {
  public:
   using Deps = PgServerContext;
   static constexpr SocketKind kSocketKind = Kind;
@@ -311,20 +313,24 @@ class PgWireSession
   bool AuthFailed(hba::Method method);
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);
-  yaclib::Task<bool> ReadCleartextPassword(std::string& password);
-  yaclib::Task<bool> AuthenticatePassword(hba::Method method);
-  yaclib::Task<bool> AuthenticateCleartext(const Credential& credential);
-  yaclib::Task<bool> AuthenticateMd5(std::string stored_md5);
-  yaclib::Task<bool> AuthenticateScram(ScramVerifier verifier, bool doomed);
-  yaclib::Task<bool> AuthenticatePeer(const hba::Rule& rule,
-                                      std::string& authn_id);
-  yaclib::Task<bool> AuthenticateIdent(const hba::Rule& rule,
-                                       std::string& authn_id);
-  yaclib::Task<bool> AuthenticateLdap(const hba::Rule& rule,
-                                      std::string& authn_id);
-  yaclib::Task<bool> AuthenticateRadius(const hba::Rule& rule);
-  yaclib::Task<bool> AuthenticateOauth(const hba::Rule& rule,
-                                       std::string& authn_id);
+  yaclib::Task<std::optional<bool>> AuthenticateMd5(std::string stored_md5);
+  yaclib::Task<std::optional<bool>> AuthenticateScram(ScramVerifier verifier,
+                                                      bool doomed);
+  yaclib::Task<std::optional<std::string>> Password() final;
+  yaclib::Task<std::optional<bool>> Prove(hba::Method method,
+                                          bool doomed) final;
+  yaclib::Task<std::optional<std::string>> Token() final;
+  yaclib::Task<bool> RefuseToken(const hba::OauthOptions& options) final;
+  yaclib::Task<std::string> Ldap(const hba::LdapOptions& options,
+                                 std::string_view user,
+                                 std::string_view password) final;
+  yaclib::Task<bool> Radius(const hba::RadiusOptions& options,
+                            std::string_view user,
+                            std::string_view password) final;
+  yaclib::Task<std::string> Ident() final;
+  yaclib::Task<std::string> PeerName() final;
+  yaclib::Task<std::string> Oauth(const hba::OauthOptions& options,
+                                  std::string_view token) final;
 
   // The duck-side half of the session: an endless coroutine hosted by _task
   // on the DuckDB scheduler. Prologue (SetupConnection + startup burst) ->

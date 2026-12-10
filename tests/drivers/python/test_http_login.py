@@ -92,9 +92,10 @@ def _session_user_as(server: Serened, authorization: str) -> tuple[int, str]:
         conn.close()
 
 
-def _session_user(server: Serened, role: str, password: str) -> tuple[int, str]:
+def _session_user(server: Serened, role: str, password: str,
+                  scheme: str = "Basic") -> tuple[int, str]:
     credentials = base64.b64encode(f"{role}:{password}".encode()).decode()
-    return _session_user_as(server, f"Basic {credentials}")
+    return _session_user_as(server, f"{scheme} {credentials}")
 
 
 def _psql_login(server: Serened, role: str, password: str) -> bool:
@@ -107,6 +108,7 @@ def _psql_login(server: Serened, role: str, password: str) -> bool:
     return True
 
 
+@pytest.mark.parametrize("scheme", ["Basic", "ApiKey", "Bearer"])
 @pytest.mark.parametrize("role, password, allowed", [
     ("drv_login_scram", PASSWORD, True),
     ("drv_login_scram", "wrong", False),
@@ -127,11 +129,11 @@ def _psql_login(server: Serened, role: str, password: str) -> bool:
     ("drv_login_samehost", "wrong", False),
     ("postgres", "", True),
 ])
-def test_a_basic_login_is_decided_as_a_psql_login(server, role, password,
-                                                  allowed):
+def test_an_http_login_is_decided_as_a_psql_login(server, scheme, role,
+                                                 password, allowed):
     assert _psql_login(server, role, password) == allowed
     expected = (200, role) if allowed else (401, '{"error":"unauthorized"}')
-    assert _session_user(server, role, password) == expected
+    assert _session_user(server, role, password, scheme) == expected
 
 
 def test_a_password_rule_checks_the_password(server):
@@ -188,6 +190,8 @@ def test_a_connection_checks_an_authorization_header_once(server):
     "Basic !!!",
     "Basic " + base64.b64encode(b"drv_login_scram").decode(),
     "Basic " + base64.b64encode(f":{PASSWORD}".encode()).decode(),
+    "Bearer opaque-token",
+    "ApiKey " + base64.b64encode(b"drv_login_scram").decode(),
 ])
 def test_a_malformed_authorization_is_refused(server, authorization):
     assert _session_user_as(server, authorization) == (

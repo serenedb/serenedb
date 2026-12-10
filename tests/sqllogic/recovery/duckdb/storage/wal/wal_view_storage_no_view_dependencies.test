@@ -1,0 +1,79 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Create and drop a view over different runs
+
+# load the DB from disk
+# create a schema and view
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+statement ok
+CREATE VIEW test.v AS SELECT * FROM test.t;
+
+# read the info from the view
+query rowsort
+PRAGMA table_info('test.v')
+----
+0	a	INTEGER	f	NULL	f
+1	b	INTEGER	f	NULL	f
+
+# drop the table the view is based on
+statement ok
+DROP TABLE test.t
+
+# but querying the view fails
+statement error
+SELECT * FROM test.v
+
+statement ok
+CREATE VIEW test.v2 AS SELECT 42
+
+statement ok
+DROP VIEW test.v2
+
+loop i 0 2
+
+# restart the system
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+SELECT * FROM test.v
+
+# after recreating the table, we can query the view again
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+statement ok
+SELECT * FROM test.t
+
+statement ok
+SELECT * FROM test.v
+
+query rowsort
+PRAGMA table_info('test.v')
+----
+0	a	INTEGER	f	NULL	f
+1	b	INTEGER	f	NULL	f
+
+# drop the table again
+statement ok
+DROP TABLE test.t
+
+statement error
+SELECT * FROM test.v2
+
+endloop

@@ -1,0 +1,203 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying decimals
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+# no scale (integers)
+statement ok
+CREATE OR REPLACE TABLE decimals(d DECIMAL(4,0));
+
+statement ok
+INSERT INTO decimals VALUES (0);
+
+statement ok
+INSERT INTO decimals VALUES (NULL);
+
+statement ok
+INSERT INTO decimals VALUES (9999);
+
+statement ok
+INSERT INTO decimals VALUES (-9999);
+
+query rowsort
+SELECT * FROM decimals
+----
+-9999
+0
+9999
+NULL
+
+# scale and precision
+# small scales (fits within NBASE)
+statement ok
+CREATE OR REPLACE TABLE decimals(d DECIMAL(4,1));
+
+statement ok
+INSERT INTO decimals VALUES (0.5);
+
+statement ok
+INSERT INTO decimals VALUES (5.0);
+
+statement ok
+INSERT INTO decimals VALUES (NULL);
+
+statement ok
+INSERT INTO decimals VALUES (123.4);
+
+statement ok
+INSERT INTO decimals VALUES (999.9);
+
+statement ok
+INSERT INTO decimals VALUES (-999.9);
+
+query rowsort
+SELECT * FROM decimals
+----
+-999.9
+0.5
+123.4
+5.0
+999.9
+NULL
+
+statement ok
+CREATE OR REPLACE TABLE decimals(d DECIMAL(4,2));
+
+statement ok
+INSERT INTO decimals VALUES (0.5);
+
+statement ok
+INSERT INTO decimals VALUES (5.0);
+
+statement ok
+INSERT INTO decimals VALUES (NULL);
+
+statement ok
+INSERT INTO decimals VALUES (12.34);
+
+statement ok
+INSERT INTO decimals VALUES (99.99);
+
+statement ok
+INSERT INTO decimals VALUES (-99.99);
+
+query rowsort
+SELECT * FROM decimals
+----
+-99.99
+0.5
+12.34
+5.0
+99.99
+NULL
+
+# multiple NBASE for both ndigits and scale
+statement ok
+CREATE OR REPLACE TABLE decimals(d DECIMAL(10,5));
+
+statement ok
+INSERT INTO decimals VALUES (0.5);
+
+statement ok
+INSERT INTO decimals VALUES (5.0);
+
+statement ok
+INSERT INTO decimals VALUES (12345.67891);
+
+statement ok
+INSERT INTO decimals VALUES (99999.99999);
+
+statement ok
+INSERT INTO decimals VALUES (-99999.99999);
+
+query rowsort
+SELECT * FROM decimals
+----
+-99999.99999
+0.5
+12345.67891
+5.0
+99999.99999
+
+# even more nbase, bigint limit
+statement ok
+CREATE OR REPLACE TABLE decimals(d DECIMAL(18,9));
+
+statement ok
+INSERT INTO decimals VALUES (0.5);
+
+statement ok
+INSERT INTO decimals VALUES (5.0);
+
+statement ok
+INSERT INTO decimals VALUES (123456789.123456789);
+
+statement ok
+INSERT INTO decimals VALUES (999999999.999999999);
+
+statement ok
+INSERT INTO decimals VALUES (-999999999.999999999);
+
+query rowsort
+SELECT * FROM decimals
+----
+-999999999.999999999
+0.5
+123456789.123456789
+5.0
+999999999.999999999
+
+# hugeint limit
+statement ok
+CREATE OR REPLACE TABLE decimals(d DECIMAL(38,19));
+
+statement ok
+INSERT INTO decimals VALUES (0.5);
+
+statement ok
+INSERT INTO decimals VALUES (5.0);
+
+statement ok
+INSERT INTO decimals VALUES (1234567891234567891.1234567891234567891);
+
+statement ok
+INSERT INTO decimals VALUES (9999999999999999999.9999999999999999999);
+
+statement ok
+INSERT INTO decimals VALUES (-9999999999999999999.9999999999999999999);
+
+query rowsort
+SELECT * FROM decimals
+----
+-9999999999999999999.9999999999999999999
+0.5
+1234567891234567891.1234567891234567891
+5.0
+9999999999999999999.9999999999999999999
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol 

@@ -23,17 +23,16 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <optional>
 #include <utility>
 

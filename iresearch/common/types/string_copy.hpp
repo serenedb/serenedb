@@ -1,0 +1,40 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/common/types/string_copy.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/read_within_page.hpp"
+#include "iresearch/common/types/string_type.hpp"
+
+#include <cstring>
+
+namespace duckdb {
+
+static constexpr idx_t STRING_COPY_SLACK = 64;
+
+//! Copies [size] bytes to [out], which has STRING_COPY_SLACK bytes of room past them: as one constant-size copy where
+//! the source can be read that far within its page
+[[gnu::always_inline]] inline void CopyBytesWithSlack(void *out, const char *data, idx_t size) {
+	if (size <= STRING_COPY_SLACK) {
+		if (const char *readable = ReadableWithinPage(data, STRING_COPY_SLACK)) {
+			memcpy(out, readable, STRING_COPY_SLACK);
+			return;
+		}
+	}
+	memcpy(out, data, size);
+}
+
+[[gnu::always_inline]] inline void CopyStringWithSlack(data_ptr_t out, const string_t &value) {
+	if (value.IsInlined()) {
+		memcpy(out, value.GetData(), string_t::INLINE_LENGTH);
+	} else {
+		CopyBytesWithSlack(out, value.GetData(), value.GetSize());
+	}
+}
+
+} // namespace duckdb

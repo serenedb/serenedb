@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3059
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+foreach TYPE GEOMETRY POLYGON_2D
+
+query
+SELECT st_exteriorring(st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::${TYPE});
+----
+LINESTRING (0 0, 1 0, 1 1, 0 1, 0 0)
+
+query
+SELECT st_exteriorring(st_geomfromtext('POLYGON EMPTY')::${TYPE});
+----
+LINESTRING EMPTY
+
+query
+SELECT st_exteriorring(st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.25 0.25, 0.75 0.25, 0.75 0.75, 0.25 0.75, 0.25 0.25))')::${TYPE});
+----
+LINESTRING (0 0, 1 0, 1 1, 0 1, 0 0)
+
+query rowsort
+SELECT st_exteriorring(geom) FROM (VALUES
+    (st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::${TYPE}),
+    (st_geomfromtext('POLYGON EMPTY')::${TYPE}),
+    (st_geomfromtext('POLYGON((0 0, 2 0, 1 1, 0 2, 0 0), (0.25 0.25, 0.75 0.25, 0.75 0.75, 0.25 0.75, 0.25 0.25))')::${TYPE})
+ ) AS t(geom);
+----
+LINESTRING (0 0, 1 0, 1 1, 0 1, 0 0)
+LINESTRING (0 0, 2 0, 1 1, 0 2, 0 0)
+LINESTRING EMPTY
+
+endloop

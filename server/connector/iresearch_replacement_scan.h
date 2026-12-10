@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/logical_operator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/logical_operator.hpp>
 
 namespace duckdb {
 

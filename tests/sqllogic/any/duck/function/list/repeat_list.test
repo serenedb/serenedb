@@ -1,0 +1,75 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+
+query
+SELECT repeat([1], 10);
+----
+{1,1,1,1,1,1,1,1,1,1}
+
+query
+SELECT repeat([{'x': 1}], 5);
+----
+{(1),(1),(1),(1),(1)}
+
+query
+SELECT repeat([[1]], 10);
+----
+{{1},{1},{1},{1},{1},{1},{1},{1},{1},{1}}
+
+query
+SELECT repeat([1, 2], 5);
+----
+{1,2,1,2,1,2,1,2,1,2}
+
+query
+SELECT repeat([[[], [], [NULL], NULL]], 3);
+----
+{{{},{},{NULL},NULL},{{},{},{NULL},NULL},{{},{},{NULL},NULL}}
+
+query
+SELECT repeat(['hello', 'thisisalongstring'], 5);
+----
+{hello,thisisalongstring,hello,thisisalongstring,hello,thisisalongstring,hello,thisisalongstring,hello,thisisalongstring}
+
+query
+SELECT repeat([], 10);
+----
+{}
+
+query
+SELECT repeat([], -1);
+----
+{}
+
+query
+SELECT repeat(NULL::INT[], 10);
+----
+NULL
+
+query
+SELECT repeat(repeat([1], 50), 50) = repeat([1], 2500);
+----
+t
+
+# fuzzer issue with repeat of different vector types
+query rowsort
+SELECT REPEAT(c,2) FROM TEST_VECTOR_TYPES(CAST(NULL AS INT[])) AS t(c)
+----
+{-2147483648,2147483647,-2147483648,2147483647}
+{-2147483648,2147483647,-2147483648,2147483647}
+{-2147483648,2147483647,-2147483648,2147483647}
+{-2147483648,2147483647,-2147483648,2147483647}
+{3,5,3,5}
+{7,7}
+{NULL,NULL}
+{NULL,NULL}
+{}
+{}
+{}
+
+statement error maximum allowed vector size
+SELECT repeat([1], 99999999999999999);
+
+# overflow: 3 * 6148914691236517206 wraps to 2 in uint64, previously caused a segfault
+statement error
+SELECT repeat([1, 2, 3], 6148914691236517206);

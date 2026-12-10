@@ -62,7 +62,7 @@ SELECT error('a (b) [c]')
 a (b) [c]
 
 query I
-SELECT count(*) FROM duckdb_tables() WHERE table_name = 't'
+SELECT count(*) FROM duckdb_settings() WHERE name = 'threads'
 ----
 1
 

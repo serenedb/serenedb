@@ -20,13 +20,13 @@
 
 #include "connector/optimizer/wrap_unsupported_types.h"
 
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/bound_statement.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/operator/logical_explain.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
-#include <duckdb/planner/planner_extension.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/bound_statement.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/operator/logical_explain.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/planner/planner_extension.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::optimizer {

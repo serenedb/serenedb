@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+
+# description: Metadata-log clock-skew allowance defaults, validation, and reset
+
+query
+select current_setting('iceberg_metadata_log_clock_skew_ms');
+----
+0
+
+statement ok
+set iceberg_metadata_log_clock_skew_ms = 0;
+
+query
+select current_setting('iceberg_metadata_log_clock_skew_ms');
+----
+0
+
+statement error must be a non-negative number of milliseconds
+set iceberg_metadata_log_clock_skew_ms = -1;
+
+statement error must be a non-negative number of milliseconds
+set iceberg_metadata_log_clock_skew_ms = NULL;
+
+statement ok
+set iceberg_metadata_log_clock_skew_ms = 250;
+
+query
+select current_setting('iceberg_metadata_log_clock_skew_ms');
+----
+250
+
+statement ok
+reset iceberg_metadata_log_clock_skew_ms;
+
+query
+select current_setting('iceberg_metadata_log_clock_skew_ms');
+----
+0

@@ -5,9 +5,23 @@ control substitution on
 
 # description: Data files, labels, connections and the test directory
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 connection con1
 statement ok
 CREATE TABLE f AS SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/sample.csv')
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con2
 query

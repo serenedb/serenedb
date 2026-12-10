@@ -286,6 +286,10 @@
    [
     37,
     "`unzip` runs gzip"
+   ],
+   [
+    29,
+    "a file a COPY wrote is read back in its row order: the file keeps insertion order, DuckDB's default, in each session"
    ]
   ],
   "custom": null,

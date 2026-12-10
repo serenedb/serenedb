@@ -859,6 +859,26 @@ def test_a_query_of_the_extension_framework_runs_on_duckdb_only(conv, tmp_path):
     assert [o.conditions for o in out.records if o.kind == "query"] == [["onlyif duckdb"]]
 
 
+@pytest.mark.parametrize("text, keeps", [
+    ("query I\nSELECT i FROM read_csv('{DATA_DIR}/csv/a.csv') LIMIT 1\n----\n1\n", True),
+    ("query I\nSELECT * FROM 'data/parquet/a.parquet' OFFSET 3\n----\n1\n", True),
+    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nstatement ok\nCOPY (SELECT * FROM t LIMIT 10) TO '__TEST_DIR__/t.parquet'\n", True),
+    ("statement ok\nCOPY (SELECT 1 a UNION ALL SELECT 2) TO '__TEST_DIR__/u.csv'\n\n"
+     "query I\nSELECT columns FROM sniff_csv('__TEST_DIR__/u.csv')\n----\nx\n", True),
+    ("statement ok\nCOPY (SELECT 1 a UNION ALL SELECT 2) TO '__TEST_DIR__/u.csv'\n\n"
+     "query I\nSELECT * FROM read_csv('__TEST_DIR__/u.csv')\n----\n1\n2\n", False),
+    ("query I\nSELECT i FROM read_csv('{DATA_DIR}/csv/a.csv') ORDER BY i LIMIT 1\n----\n1\n", False),
+    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t LIMIT 1\n----\n1\n", False),
+])
+def test_a_file_whose_results_follow_a_file_s_row_order_keeps_insertion_order(conv, tmp_path, text, keeps):
+    out = convert_text(conv, tmp_path, text)
+    sets = [o for o in out.records if o.sql == "SET SESSION preserve_insertion_order = true;"]
+    assert bool(sets) == keeps
+    assert all(o.conditions == ["skipif postgres"] and o.kind == "statement" for o in sets)
+    if keeps:
+        assert out.records[0] is sets[0]
+
+
 @pytest.mark.parametrize("text", ["# name: test/sql/x/t.test\n# group: [x]\n\n",
                                   "require parquet\n\nrequire json\n"])
 def test_a_file_that_checks_nothing_is_dropped(conv, tmp_path, text):

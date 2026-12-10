@@ -231,6 +231,13 @@ NAME_ARGUMENTS = re.compile(
 NAME_PART = r'(?:"[^"]*"|(?:\$\{\w+\}|[A-Za-z_])(?:\$\{\w+\}|[\w$])*)'
 NAME_ARGUMENT = re.compile(rf"(\s*(?:\w+\s*:?=\s*)?)({NAME_PART}(?:\s*\.\s*{NAME_PART})*)(\s*)")
 S3_BUCKETS = re.compile(r"(\bs3a?://test-bucket(?:-2|-public)?/)(?!presigned/)")
+READ_FILE = re.compile(r"\b(?:read_(?:csv|csv_auto|parquet|json|json_auto|json_objects|json_objects_auto|ndjson|"
+                       r"ndjson_auto|ndjson_objects|arrow|text|blob|avro|markdown)|parquet_scan|sniff_csv)\s*\(|"
+                       r"\bFROM\s+'[^']+'|^\s*COPY\s+[^\s(]+\s+FROM\s+'", re.I | re.M)
+COPY_TO_FILE = re.compile(r"^\s*COPY\b(?:\s*\(.*\)|\s+[^\s(]+)\s+TO\s+'([^']+)'", re.I | re.S)
+LIMIT_OFFSET = re.compile(r"\b(?:LIMIT|OFFSET)\b", re.I)
+SNIFF_CSV = re.compile(r"\bsniff_csv\s*\(", re.I)
+KEEP_ORDER = "SET SESSION preserve_insertion_order = true;"
 S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", "false"),
                ("s3_url_style", "'path'"), ("s3_region", "'eu-west-1'"),
                ("s3_access_key_id", "'${MINIO_ACCESS_KEY}'"), ("s3_secret_access_key", "'${MINIO_SECRET_KEY}'"))
@@ -983,25 +990,50 @@ class Converter:
         session = [f"SET {name} = {value};" for name, value in S3_SETTINGS] if "s3" in self.needs else []
         if session:
             self.change(0, "the S3 settings DuckDB's CI took from its environment are set in each session")
-        if not first and not session:
+        order = self.order_dependence()
+        if order:
+            self.change(*order)
+        if not first and not session and not order:
             return
 
         def statements(sqls, conn=None):
-            return [Out(kind="statement", header="statement ok", sql=sql, connection=conn,
+            outs = [Out(kind="statement", header="statement ok", sql=sql, connection=conn,
                         tags={"setup", "service"}) for sql in sqls]
+            if order:
+                outs.append(Out(kind="statement", header="statement ok", sql=KEEP_ORDER, connection=conn,
+                                conditions=["skipif postgres"], tags={"setup"}))
+            return outs
 
         records, seen = self.out.records, set()
         outs = statements(first + session)
         if records:
             outs[0].comments, records[0].comments = records[0].comments, []
         for o in records:
-            if session and o.kind in RUNNABLE and o.connection and o.connection not in seen:
+            if (session or order) and o.kind in RUNNABLE and o.connection and o.connection not in seen:
                 seen.add(o.connection)
                 outs += statements(session, o.connection)
             outs.append(o)
-            if session and "restart" in o.tags and o.header.startswith("statement ok retry"):
+            if (session or order) and "restart" in o.tags and o.header.startswith("statement ok retry"):
                 outs += statements(session)
         self.out.records = outs
+
+    def order_dependence(self):
+        written = {}
+        for o in self.out.records:
+            if o.kind not in RUNNABLE:
+                continue
+            copied = COPY_TO_FILE.search(o.sql)
+            if (copied or READ_FILE.search(o.sql)) and LIMIT_OFFSET.search(o.sql) and not ORDER_BY.search(o.sql):
+                return o.src, "a LIMIT or OFFSET without ORDER BY reads a file or feeds a COPY: the file keeps " \
+                              "insertion order, DuckDB's default, in each session"
+            read_back = [p for p, by in written.items() if p in o.sql and READ_FILE.search(o.sql)]
+            if read_back and (SNIFF_CSV.search(o.sql) or o.kind == "query" and o.tags & {"hash", "file"} and
+                              "rowsort" not in o.header and not ORDER_BY.search(o.sql)):
+                return o.src, "a file a COPY wrote is read back in its row order: the file keeps insertion order, " \
+                              "DuckDB's default, in each session"
+            if copied:
+                written[copied.group(1).rsplit("/", 1)[-1]] = o
+        return None
 
     def service_sql(self, text):
         if "iceberg" in self.needs:

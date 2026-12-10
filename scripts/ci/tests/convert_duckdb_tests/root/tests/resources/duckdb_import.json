@@ -136,7 +136,8 @@
     "line 13: rows without ORDER BY compare sorted: serened keeps no insertion order",
     "line 18: rows without ORDER BY compare sorted: serened keeps no insertion order",
     "line 34: a path under /tmp goes under the test directory",
-    "line 37: `unzip` runs gzip"
+    "line 37: `unzip` runs gzip",
+    "line 29: a file a COPY wrote is read back in its row order: the file keeps insertion order, DuckDB's default, in each session"
    ],
    "parts": [
     {

@@ -1,0 +1,4 @@
+{
+  global: paimon_ftindex_*;
+  local: *;
+};

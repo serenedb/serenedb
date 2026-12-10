@@ -1,0 +1,22 @@
+diff --git a/cmake_modules/ThirdpartyToolchain.cmake b/cmake_modules/ThirdpartyToolchain.cmake
+index a094b46..93ba8ba 100644
+--- a/cmake_modules/ThirdpartyToolchain.cmake
++++ b/cmake_modules/ThirdpartyToolchain.cmake
+@@ -2418,7 +2418,16 @@ if(PAIMON_ENABLE_MOSAIC)
+     build_mosaic()
+ endif()
+ if(PAIMON_ENABLE_FULL_TEXT)
+-    build_full_text()
++    if(PAIMON_FULL_TEXT_FFI_LIBRARY)
++        add_library(paimon_ftindex_ffi SHARED IMPORTED GLOBAL)
++        set_target_properties(paimon_ftindex_ffi
++                              PROPERTIES IMPORTED_LOCATION
++                                         "${PAIMON_FULL_TEXT_FFI_LIBRARY}"
++                                         INTERFACE_INCLUDE_DIRECTORIES
++                                         "${PAIMON_FULL_TEXT_FFI_INCLUDE_DIR}")
++    else()
++        build_full_text()
++    endif()
+ endif()
+ if(PAIMON_ENABLE_VORTEX)
+     build_vortex()

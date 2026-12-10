@@ -2,7 +2,7 @@
   {
     "class": "MetaBlockPointer",
     "includes": [
-      "duckdb/storage/block.hpp"
+      "iresearch/storage/block.hpp"
     ],
     "members": [
       {
@@ -58,7 +58,7 @@
   {
     "class": "IndexStorageInfo",
     "includes": [
-      "duckdb/storage/table_storage_info.hpp"
+      "iresearch/storage/table_storage_info.hpp"
     ],
     "members": [
       {
@@ -104,7 +104,7 @@
   },  {
     "class": "DataPointer",
     "includes": [
-      "duckdb/storage/data_pointer.hpp"
+      "iresearch/storage/data_pointer.hpp"
     ],
     "members": [
       {
@@ -153,7 +153,7 @@
   {
     "class": "DistinctStatistics",
     "includes": [
-      "duckdb/storage/statistics/distinct_statistics.hpp"
+      "iresearch/storage/statistics/distinct_statistics.hpp"
     ],
     "members": [
       {

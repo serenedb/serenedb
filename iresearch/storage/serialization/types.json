@@ -2,7 +2,7 @@
   {
     "class": "LogicalTypeModifier",
     "includes": [
-      "duckdb/common/extension_type_info.hpp"
+      "iresearch/common/extension_type_info.hpp"
     ],
     "members": [
       {
@@ -24,7 +24,7 @@
   {
     "class": "ExtensionTypeInfo",
     "includes": [
-      "duckdb/common/extension_type_info.hpp"
+      "iresearch/common/extension_type_info.hpp"
     ],
     "members": [
       {
@@ -44,7 +44,7 @@
     "class": "LogicalTypeInfo",
     "class_type": "type",
     "includes": [
-      "duckdb/common/logical_type_info.hpp"
+      "iresearch/common/logical_type_info.hpp"
     ],
     "members": [
       {

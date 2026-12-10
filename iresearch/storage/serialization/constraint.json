@@ -3,7 +3,7 @@
     "class": "Constraint",
     "class_type": "type",
     "includes": [
-      "duckdb/parser/constraints/list.hpp"
+      "iresearch/parser/constraints/list.hpp"
     ],
     "members": [
       {

@@ -5,12 +5,12 @@ set(JSON_EXTENSION_FILES
     json_engine.cpp
     json_extension.cpp
     json_common.cpp
-    json_enums.cpp
+    ${SDB_GENERATED}/json/json_enums.cpp
     json_functions.cpp
     json_scan.cpp
     json_serializer.cpp
     json_deserializer.cpp
-    serialize_json.cpp
+    ${SDB_GENERATED}/json/serialize_json.cpp
     json_functions/copy_json.cpp
     json_functions/json_array_length.cpp
     json_functions/json_contains.cpp

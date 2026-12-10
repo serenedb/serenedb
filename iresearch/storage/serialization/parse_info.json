@@ -3,7 +3,7 @@
     "class": "ParseInfo",
     "class_type": "info_type",
     "includes": [
-      "duckdb/parser/parsed_data/parse_info.hpp"
+      "iresearch/parser/parsed_data/parse_info.hpp"
     ],
     "members": [
       {
@@ -19,7 +19,7 @@
     "enum": "ALTER_INFO",
     "class_type": "type",
     "includes": [
-      "duckdb/parser/parsed_data/alter_info.hpp"
+      "iresearch/parser/parsed_data/alter_info.hpp"
     ],
     "finalize_deserialization": [
       "if (!qualified_name.Path().empty()) {",
@@ -92,7 +92,7 @@
     "enum": "ALTER_TABLE",
     "class_type": "alter_table_type",
     "includes": [
-      "duckdb/parser/parsed_data/alter_table_info.hpp"
+      "iresearch/parser/parsed_data/alter_table_info.hpp"
     ],
     "members": [
       {
@@ -975,7 +975,7 @@
     "base": "AlterInfo",
     "enum": "SET_COLUMN_COMMENT",
     "includes": [
-      "duckdb/parser/parsed_data/comment_on_column_info.hpp"
+      "iresearch/parser/parsed_data/comment_on_column_info.hpp"
     ],
     "members": [
       {
@@ -1026,7 +1026,7 @@
     "enum": "ALTER_SCALAR_FUNCTION",
     "class_type": "alter_scalar_function_type",
     "includes": [
-      "duckdb/parser/parsed_data/alter_scalar_function_info.hpp"
+      "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
     ],
     "members": [
       {
@@ -1179,7 +1179,7 @@
     "enum": "ALTER_DATABASE",
     "class_type": "alter_database_type",
     "includes": [
-      "duckdb/parser/parsed_data/alter_database_info.hpp"
+      "iresearch/parser/parsed_data/alter_database_info.hpp"
     ],
     "members": [
       {
@@ -1207,7 +1207,7 @@
     "enum": "ALTER_SCHEMA",
     "class_type": "alter_schema_type",
     "includes": [
-      "duckdb/parser/parsed_data/alter_schema_info.hpp"
+      "iresearch/parser/parsed_data/alter_schema_info.hpp"
     ],
     "members": [
       {
@@ -1259,7 +1259,7 @@
     "enum": "ALTER_SEQUENCE",
     "class_type": "alter_sequence_type",
     "includes": [
-      "duckdb/parser/parsed_data/alter_sequence_info.hpp"
+      "iresearch/parser/parsed_data/alter_sequence_info.hpp"
     ],
     "members": [
       {
@@ -1303,7 +1303,7 @@
     "base": "ParseInfo",
     "enum": "ATTACH_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/attach_info.hpp"
+      "iresearch/parser/parsed_data/attach_info.hpp"
     ],
     "members": [
       {
@@ -1339,7 +1339,7 @@
     "base": "ParseInfo",
     "enum": "COPY_DATABASE_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/copy_database_info.hpp"
+      "iresearch/parser/parsed_data/copy_database_info.hpp"
     ],
     "members": [
       {
@@ -1359,7 +1359,7 @@
     "base": "ParseInfo",
     "enum": "COPY_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/copy_info.hpp"
+      "iresearch/parser/parsed_data/copy_info.hpp"
     ],
     "members": [
       {
@@ -1455,7 +1455,7 @@
     "base": "ParseInfo",
     "enum": "DETACH_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/detach_info.hpp"
+      "iresearch/parser/parsed_data/detach_info.hpp"
     ],
     "members": [
       {
@@ -1475,7 +1475,7 @@
     "base": "ParseInfo",
     "enum": "CONNECT_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/connect_info.hpp"
+      "iresearch/parser/parsed_data/connect_info.hpp"
     ],
     "members": [
       {
@@ -1510,7 +1510,7 @@
     "base": "ParseInfo",
     "enum": "DISCONNECT_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/disconnect_info.hpp"
+      "iresearch/parser/parsed_data/disconnect_info.hpp"
     ],
     "members": []
   },
@@ -1519,7 +1519,7 @@
     "base": "ParseInfo",
     "enum": "DROP_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/drop_info.hpp"
+      "iresearch/parser/parsed_data/drop_info.hpp"
     ],
     "finalize_deserialization": [
       "if (!qualified_name.Path().empty()) {",
@@ -1601,7 +1601,7 @@
     "base": "ParseInfo",
     "enum": "LOAD_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/load_info.hpp"
+      "iresearch/parser/parsed_data/load_info.hpp"
     ],
     "members": [
       {
@@ -1669,7 +1669,7 @@
     "base": "ParseInfo",
     "enum": "UPDATE_EXTENSIONS_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/update_extensions_info.hpp"
+      "iresearch/parser/parsed_data/update_extensions_info.hpp"
     ],
     "members": [
       {
@@ -1684,7 +1684,7 @@
     "base": "ParseInfo",
     "enum": "PRAGMA_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/pragma_info.hpp"
+      "iresearch/parser/parsed_data/pragma_info.hpp"
     ],
     "members": [
       {
@@ -1709,7 +1709,7 @@
     "base": "ParseInfo",
     "enum": "TRANSACTION_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/transaction_info.hpp"
+      "iresearch/parser/parsed_data/transaction_info.hpp"
     ],
     "members": [
       {
@@ -1740,7 +1740,7 @@
     "base": "ParseInfo",
     "enum": "VACUUM_INFO",
     "includes": [
-      "duckdb/parser/parsed_data/vacuum_info.hpp"
+      "iresearch/parser/parsed_data/vacuum_info.hpp"
     ],
     "members": [
       {
@@ -1773,7 +1773,7 @@
     "base": "ParseInfo",
     "enum": "BOUND_EXPORT_DATA",
     "includes": [
-      "duckdb/parser/parsed_data/exported_table_data.hpp"
+      "iresearch/parser/parsed_data/exported_table_data.hpp"
     ],
     "members": [
       {
@@ -1911,7 +1911,7 @@
     "base": "AlterInfo",
     "enum": "ALTER_JOB",
     "includes": [
-      "duckdb/parser/parsed_data/alter_job_info.hpp"
+      "iresearch/parser/parsed_data/alter_job_info.hpp"
     ],
     "members": [
       {
@@ -1937,7 +1937,7 @@
     "base": "AlterInfo",
     "enum": "ALTER_TABLESPACE",
     "includes": [
-      "duckdb/parser/parsed_data/alter_tablespace_info.hpp"
+      "iresearch/parser/parsed_data/alter_tablespace_info.hpp"
     ],
     "members": [
       {
@@ -1952,7 +1952,7 @@
     "base": "AlterInfo",
     "enum": "ALTER_SUBSCRIPTION",
     "includes": [
-      "duckdb/parser/parsed_data/alter_subscription_info.hpp"
+      "iresearch/parser/parsed_data/alter_subscription_info.hpp"
     ],
     "members": [
       {

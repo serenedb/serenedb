@@ -2,8 +2,8 @@
   {
     "class": "CommonTableExpressionInfo",
     "includes": [
-      "duckdb/parser/common_table_expression_info.hpp",
-      "duckdb/parser/statement/select_statement.hpp"
+      "iresearch/parser/common_table_expression_info.hpp",
+      "iresearch/parser/statement/select_statement.hpp"
     ],
     "members": [
       {
@@ -50,7 +50,7 @@
   {
     "class": "CommonTableExpressionMap",
     "includes": [
-      "duckdb/parser/query_node.hpp"
+      "iresearch/parser/query_node.hpp"
     ],
     "members": [
       {
@@ -64,7 +64,7 @@
   {
     "class": "OrderByNode",
     "includes": [
-      "duckdb/parser/result_modifier.hpp"
+      "iresearch/parser/result_modifier.hpp"
     ],
     "members": [
       {
@@ -93,7 +93,7 @@
   {
     "class": "BoundAtClause",
     "includes": [
-      "duckdb/planner/tableref/bound_at_clause.hpp"
+      "iresearch/planner/tableref/bound_at_clause.hpp"
     ],
     "members": [
       {
@@ -117,7 +117,7 @@
   {
     "class": "BoundOrderByNode",
     "includes": [
-      "duckdb/planner/bound_result_modifier.hpp"
+      "iresearch/planner/bound_result_modifier.hpp"
     ],
     "members": [
       {
@@ -178,7 +178,7 @@
   {
     "class": "BoundExternalResource",
     "includes": [
-      "duckdb/planner/operator/logical_external_resource.hpp"
+      "iresearch/planner/operator/logical_external_resource.hpp"
     ],
     "members": [
       {
@@ -212,7 +212,7 @@
   {
     "class": "CaseCheck",
     "includes": [
-      "duckdb/parser/expression/case_expression.hpp"
+      "iresearch/parser/expression/case_expression.hpp"
     ],
     "members": [
       {
@@ -231,7 +231,7 @@
   {
     "class": "BoundCaseCheck",
     "includes": [
-      "duckdb/planner/expression/bound_case_expression.hpp"
+      "iresearch/planner/expression/bound_case_expression.hpp"
     ],
     "members": [
       {
@@ -250,7 +250,7 @@
   {
     "class": "FunctionArgument",
     "includes": [
-      "duckdb/parser/expression/function_expression.hpp"
+      "iresearch/parser/expression/function_expression.hpp"
     ],
     "members": [
       {
@@ -273,7 +273,7 @@
   {
     "class": "SampleOptions",
     "includes": [
-      "duckdb/parser/parsed_data/sample_options.hpp"
+      "iresearch/parser/parsed_data/sample_options.hpp"
     ],
     "members": [
       {
@@ -316,8 +316,8 @@
   {
     "class": "BaseReservoirSampling",
     "includes": [
-      "duckdb/execution/reservoir_sample.hpp",
-      "duckdb/common/queue.hpp"
+      "iresearch/execution/reservoir_sample.hpp",
+      "iresearch/common/queue.hpp"
     ],
     "members": [
       {
@@ -419,7 +419,7 @@
   {
     "class": "MatchRecognizeSubset",
     "includes": [
-      "duckdb/parser/tableref/match_recognize_ref.hpp"
+      "iresearch/parser/tableref/match_recognize_ref.hpp"
     ],
     "members": [
       {
@@ -438,7 +438,7 @@
   {
     "class": "MatchRecognizeConfig",
     "includes": [
-      "duckdb/parser/tableref/match_recognize_ref.hpp"
+      "iresearch/parser/tableref/match_recognize_ref.hpp"
     ],
     "members": [
       {
@@ -496,7 +496,7 @@
   {
     "class": "PivotColumn",
     "includes": [
-      "duckdb/parser/tableref/pivotref.hpp"
+      "iresearch/parser/tableref/pivotref.hpp"
     ],
     "members": [
       {
@@ -548,7 +548,7 @@
   {
     "class": "BoundPivotInfo",
     "includes": [
-      "duckdb/planner/tableref/bound_pivotref.hpp"
+      "iresearch/planner/tableref/bound_pivotref.hpp"
     ],
     "members": [
       {
@@ -577,7 +577,7 @@
   {
     "class": "ColumnDefinition",
     "includes": [
-      "duckdb/parser/column_definition.hpp"
+      "iresearch/parser/column_definition.hpp"
     ],
     "members": [
       {
@@ -646,7 +646,7 @@
   {
     "class": "AclItem",
     "includes": [
-      "duckdb/catalog/acl.hpp"
+      "iresearch/catalog/acl.hpp"
     ],
     "members": [
       {
@@ -675,7 +675,7 @@
   {
     "class": "Membership",
     "includes": [
-      "duckdb/catalog/role_graph.hpp"
+      "iresearch/catalog/role_graph.hpp"
     ],
     "members": [
       {
@@ -709,7 +709,7 @@
   {
     "class": "ObjectReference",
     "includes": [
-      "duckdb/parser/parsed_data/parse_info.hpp"
+      "iresearch/parser/parsed_data/parse_info.hpp"
     ],
     "members": [
       {
@@ -744,7 +744,7 @@
   {
     "class": "ColumnPrivilege",
     "includes": [
-      "duckdb/catalog/acl.hpp"
+      "iresearch/catalog/acl.hpp"
     ],
     "members": [
       {
@@ -763,7 +763,7 @@
   {
     "class": "DefaultAcl",
     "includes": [
-      "duckdb/catalog/acl.hpp"
+      "iresearch/catalog/acl.hpp"
     ],
     "members": [
       {
@@ -797,7 +797,7 @@
   {
     "class": "Permissions",
     "includes": [
-      "duckdb/catalog/acl.hpp"
+      "iresearch/catalog/acl.hpp"
     ],
     "members": [
       {
@@ -828,7 +828,7 @@
   {
     "class": "CreatePermissions",
     "includes": [
-      "duckdb/catalog/acl.hpp"
+      "iresearch/catalog/acl.hpp"
     ],
     "members": [
       {
@@ -858,7 +858,7 @@
   {
     "class": "ColumnAcl",
     "includes": [
-      "duckdb/catalog/acl.hpp"
+      "iresearch/catalog/acl.hpp"
     ],
     "members": [
       {
@@ -877,7 +877,7 @@
   {
     "class": "DatabaseSetting",
     "includes": [
-      "duckdb/parser/parsed_data/create_database_info.hpp"
+      "iresearch/parser/parsed_data/create_database_info.hpp"
     ],
     "members": [
       {
@@ -896,7 +896,7 @@
   {
     "class": "ColumnList",
     "includes": [
-      "duckdb/parser/column_list.hpp"
+      "iresearch/parser/column_list.hpp"
     ],
     "members": [
       {
@@ -927,7 +927,7 @@
   {
     "class": "ColumnBinding",
     "includes": [
-      "duckdb/planner/column_binding.hpp"
+      "iresearch/planner/column_binding.hpp"
     ],
     "members": [
       {
@@ -946,7 +946,7 @@
   {
     "class": "BoundParameterData",
     "includes": [
-      "duckdb/planner/expression/bound_parameter_data.hpp"
+      "iresearch/planner/expression/bound_parameter_data.hpp"
     ],
     "members": [
       {
@@ -968,7 +968,7 @@
   {
     "class": "JoinCondition",
     "includes": [
-      "duckdb/planner/joinside.hpp"
+      "iresearch/planner/joinside.hpp"
     ],
     "members": [
       {
@@ -997,7 +997,7 @@
   {
     "class": "VacuumOptions",
     "includes": [
-      "duckdb/parser/parsed_data/vacuum_info.hpp"
+      "iresearch/parser/parsed_data/vacuum_info.hpp"
     ],
     "members": [
       {
@@ -1021,8 +1021,8 @@
   {
     "class": "TableFilterSet",
     "includes": [
-      "duckdb/planner/table_filter.hpp",
-      "duckdb/planner/expression.hpp"
+      "iresearch/planner/table_filter.hpp",
+      "iresearch/planner/expression.hpp"
     ],
     "members": [
       {
@@ -1042,7 +1042,7 @@
   {
     "class": "MultiFileOptions",
     "includes": [
-      "duckdb/common/multi_file/multi_file_options.hpp"
+      "iresearch/common/multi_file/multi_file_options.hpp"
     ],
     "members": [
       {
@@ -1114,7 +1114,7 @@
   {
     "class": "MultiFileReaderBindData",
     "includes": [
-      "duckdb/common/multi_file/multi_file_reader.hpp"
+      "iresearch/common/multi_file/multi_file_reader.hpp"
     ],
     "members": [
       {
@@ -1158,7 +1158,7 @@
   {
     "class": "MultiFileColumnDefinition",
     "includes": [
-      "duckdb/common/multi_file/multi_file_data.hpp"
+      "iresearch/common/multi_file/multi_file_data.hpp"
     ],
     "members": [
       {
@@ -1196,7 +1196,7 @@
   {
     "class": "CSVOption<T>",
     "includes": [
-      "duckdb/execution/operator/csv_scanner/csv_option.hpp"
+      "iresearch/execution/operator/csv_scanner/csv_option.hpp"
     ],
     "members": [
       {
@@ -1215,7 +1215,7 @@
   {
     "class": "SerializedCSVReaderOptions",
     "includes": [
-      "duckdb/function/table/read_csv.hpp"
+      "iresearch/function/table/read_csv.hpp"
     ],
     "members": [
       {
@@ -1533,7 +1533,7 @@
   {
     "class": "StrpTimeFormat",
     "includes": [
-      "duckdb/function/scalar/strftime_format.hpp"
+      "iresearch/function/scalar/strftime_format.hpp"
     ],
     "members": [
       {
@@ -1550,7 +1550,7 @@
   {
     "class": "SerializedReadCSVData",
     "includes": [
-      "duckdb/function/table/read_csv.hpp"
+      "iresearch/function/table/read_csv.hpp"
     ],
     "members": [
       {
@@ -1620,7 +1620,7 @@
   {
     "class": "Literal",
     "includes": [
-      "duckdb/parser/literal.hpp"
+      "iresearch/parser/literal.hpp"
     ],
     "members": [
       {
@@ -1639,7 +1639,7 @@
   {
     "class": "interval_t",
     "includes": [
-      "duckdb/common/types/interval.hpp"
+      "iresearch/common/types/interval.hpp"
     ],
     "members": [
       {
@@ -1663,7 +1663,7 @@
   {
     "class": "QualifiedColumnName",
     "includes": [
-      "duckdb/parser/qualified_name.hpp"
+      "iresearch/parser/qualified_name.hpp"
     ],
     "members": [
       {
@@ -1692,7 +1692,7 @@
   {
     "class": "ExportedTableInfo",
     "includes": [
-      "duckdb/parser/parsed_data/exported_table_data.hpp"
+      "iresearch/parser/parsed_data/exported_table_data.hpp"
     ],
     "members": [
       {
@@ -1710,7 +1710,7 @@
   {
     "class": "ExportedTableData",
     "includes": [
-      "duckdb/parser/parsed_data/exported_table_data.hpp"
+      "iresearch/parser/parsed_data/exported_table_data.hpp"
     ],
     "members": [
       {
@@ -1766,7 +1766,7 @@
   {
     "class": "ColumnIndex",
     "includes": [
-      "duckdb/common/column_index.hpp"
+      "iresearch/common/column_index.hpp"
     ],
     "members": [
       {
@@ -1809,7 +1809,7 @@
   {
     "class": "TableColumn",
     "includes": [
-      "duckdb/common/table_column.hpp"
+      "iresearch/common/table_column.hpp"
     ],
     "members": [
       {
@@ -1832,7 +1832,7 @@
   {
     "class": "ExtraOperatorInfo",
     "includes": [
-      "duckdb/common/extra_operator_info.hpp"
+      "iresearch/common/extra_operator_info.hpp"
     ],
     "members": [
       {
@@ -1866,7 +1866,7 @@
   {
     "class": "RowGroupOrderOptions",
     "includes": [
-      "duckdb/storage/table/row_group_reorderer.hpp"
+      "iresearch/storage/table/row_group_reorderer.hpp"
     ],
     "members": [
       {
@@ -1931,7 +1931,7 @@
   {
     "class": "StorageIndex",
     "includes": [
-      "duckdb/storage/storage_index.hpp"
+      "iresearch/storage/storage_index.hpp"
     ],
     "members": [
       {
@@ -1970,7 +1970,7 @@
   {
     "class": "JobSchedule",
     "includes": [
-      "duckdb/catalog/job_schedule.hpp"
+      "iresearch/catalog/job_schedule.hpp"
     ],
     "members": [
       {
@@ -2006,7 +2006,7 @@
   {
     "class": "FieldID",
     "includes": [
-      "duckdb/formats/field_ids.hpp"
+      "iresearch/formats/field_ids.hpp"
     ],
     "members": [
       {
@@ -2036,7 +2036,7 @@
   {
     "class": "ChildFieldIDs",
     "includes": [
-      "duckdb/formats/field_ids.hpp"
+      "iresearch/formats/field_ids.hpp"
     ],
     "members": [
       {

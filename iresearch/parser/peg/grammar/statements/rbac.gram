@@ -124,7 +124,6 @@ ForeignDataWrapperObjType <- 'FOREIGN' 'DATA' 'WRAPPER'
 Grantee <- 'PUBLIC' / GroupGrantee / OwnerRoleSpec
 GroupGrantee <- 'GROUP' OwnerRoleSpec
 
-RoleOptionList <- RoleOption+
 RoleOption <- LoginOption / SuperuserOption / CreateDbOption / CreateRoleOption / InheritOption / ReplicationOption / BypassRlsOption / ConnLimitOption / ValidUntilOption / SysIdOption / PasswordNullOption / PasswordOption
 LoginOption     <- 'LOGIN' / 'NOLOGIN'
 SuperuserOption <- 'SUPERUSER' / 'NOSUPERUSER'

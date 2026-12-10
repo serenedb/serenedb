@@ -2,7 +2,7 @@
   {
     "class": "ExtensionInstallInfo",
     "includes": [
-      "duckdb/main/extension_install_info.hpp"
+      "iresearch/main/extension_install_info.hpp"
     ],
     "members": [
       {

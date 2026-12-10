@@ -3,7 +3,7 @@
     "class": "MacroFunction",
     "class_type": "type",
     "includes": [
-      "duckdb/function/macro_function.hpp"
+      "iresearch/function/macro_function.hpp"
     ],
     "members": [
       {
@@ -120,7 +120,7 @@
     "base": "MacroFunction",
     "enum": "SCALAR_MACRO",
     "includes": [
-      "duckdb/function/scalar_macro_function.hpp"
+      "iresearch/function/scalar_macro_function.hpp"
     ],
     "members": [
       {
@@ -142,7 +142,7 @@
     "base": "MacroFunction",
     "enum": "TABLE_MACRO",
     "includes": [
-      "duckdb/function/table_macro_function.hpp"
+      "iresearch/function/table_macro_function.hpp"
     ],
     "members": [
       {

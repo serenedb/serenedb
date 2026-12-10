@@ -6,7 +6,7 @@ add_library_unity(
   duckdb_parser_peg
   OBJECT
   autocomplete_core.cpp
-  keyword_map.cpp
+  ${SDB_GENERATED}/parser/peg/keyword_map.cpp
   matcher.cpp
   operator_matcher.cpp
   matcher_process.cpp

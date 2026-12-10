@@ -6,7 +6,7 @@
       "type"
     ],
     "includes": [
-      "duckdb/parser/expression/list.hpp"
+      "iresearch/parser/expression/list.hpp"
     ],
     "functions": [
       "Equals",

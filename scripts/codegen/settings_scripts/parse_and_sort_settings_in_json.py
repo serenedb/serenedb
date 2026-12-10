@@ -1,15 +1,12 @@
 import json
-from .config import Setting, SettingsList, JSON_PATH
+from . import config
+from .config import Setting, SettingsList
 
 
-# sort settings in json by name
 def sort_json_data(path):
     with open(path, 'r') as file:
         data = json.load(file)
-    sorted_data = sorted(data, key=lambda x: x['name'])
-    with open(path, 'w') as file:
-        json.dump(sorted_data, file, indent=4)
-    return sorted_data
+    return sorted(data, key=lambda x: x['name'])
 
 
 # parse json data and stores each entry as a settings object in the global list SettingsList
@@ -36,9 +33,8 @@ def add_all_settings_to_global_list():
         'no_show_all',
     ]
 
-    print(f"Parsing and sorting the settings data in {JSON_PATH}")
     clear_global_settings_list()
-    json_data = sort_json_data(JSON_PATH)
+    json_data = sort_json_data(config.JSON_PATH)
     # store all the settings in the SettingsList
     for entry in json_data:
         for field_entry in entry:

@@ -2199,7 +2199,6 @@ excluded_rules:
   - GrantedBy
   - MemberOptionList
   - Grantee
-  - RoleOptionList
   - RoleOption
   - SysIdOption
   - PasswordOption

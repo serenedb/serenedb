@@ -2,7 +2,7 @@
   {
     "class": "ParquetColumnDefinition",
     "includes": [
-      "parquet_reader.hpp"
+      "iresearch/parquet/parquet_reader.hpp"
     ],
     "members": [
       {
@@ -43,7 +43,7 @@
   {
     "class": "ParquetReaderProjectionExpression",
     "includes": [
-      "parquet_reader.hpp"
+      "iresearch/parquet/parquet_reader.hpp"
     ],
     "members": [
       {
@@ -62,7 +62,7 @@
   {
     "class": "ParquetEncryptionConfig",
     "includes": [
-      "parquet_crypto.hpp"
+      "iresearch/parquet/parquet_crypto.hpp"
     ],
     "members": [
       {
@@ -81,7 +81,7 @@
   {
     "class": "ParquetOptionsSerialization",
     "includes": [
-      "parquet_reader.hpp"
+      "iresearch/parquet/parquet_reader.hpp"
     ],
     "members": [
       {
@@ -155,7 +155,7 @@
   {
     "class": "ShreddingType",
     "includes": [
-      "parquet_shredding.hpp"
+      "iresearch/parquet/parquet_shredding.hpp"
     ],
     "members": [
       {
@@ -179,7 +179,7 @@
   {
     "class": "ChildShreddingTypes",
     "includes": [
-      "parquet_shredding.hpp"
+      "iresearch/parquet/parquet_shredding.hpp"
     ],
     "members": [
       {

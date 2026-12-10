@@ -3,7 +3,7 @@
     "class": "QueryNode",
     "class_type": "type",
     "includes": [
-      "duckdb/parser/query_node/list.hpp"
+      "iresearch/parser/query_node/list.hpp"
     ],
     "members": [
       {
@@ -203,7 +203,7 @@
     "base": "QueryNode",
     "enum": "UPDATE_QUERY_NODE",
     "includes": [
-      "duckdb/parser/query_node/update_query_node.hpp"
+      "iresearch/parser/query_node/update_query_node.hpp"
     ],
     "members": [
       {
@@ -239,7 +239,7 @@
     "base": "QueryNode",
     "enum": "DELETE_QUERY_NODE",
     "includes": [
-      "duckdb/parser/query_node/delete_query_node.hpp"
+      "iresearch/parser/query_node/delete_query_node.hpp"
     ],
     "members": [
       {
@@ -289,9 +289,9 @@
     "base": "QueryNode",
     "enum": "INSERT_QUERY_NODE",
     "includes": [
-      "duckdb/parser/query_node/insert_query_node.hpp",
-      "duckdb/parser/statement/insert_statement.hpp",
-      "duckdb/parser/statement/select_statement.hpp"
+      "iresearch/parser/query_node/insert_query_node.hpp",
+      "iresearch/parser/statement/insert_statement.hpp",
+      "iresearch/parser/statement/select_statement.hpp"
     ],
     "members": [
       {
@@ -379,8 +379,8 @@
     "base": "QueryNode",
     "enum": "MERGE_QUERY_NODE",
     "includes": [
-      "duckdb/parser/query_node/merge_query_node.hpp",
-      "duckdb/parser/statement/merge_into_statement.hpp"
+      "iresearch/parser/query_node/merge_query_node.hpp",
+      "iresearch/parser/statement/merge_into_statement.hpp"
     ],
     "members": [
       {
@@ -420,8 +420,8 @@
     "base": "QueryNode",
     "enum": "COPY_QUERY_NODE",
     "includes": [
-      "duckdb/parser/query_node/copy_query_node.hpp",
-      "duckdb/parser/parsed_data/copy_info.hpp"
+      "iresearch/parser/query_node/copy_query_node.hpp",
+      "iresearch/parser/parsed_data/copy_info.hpp"
     ],
     "members": [
       {

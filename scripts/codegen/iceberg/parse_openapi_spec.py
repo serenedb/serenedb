@@ -1,11 +1,8 @@
 import yaml
-import os
 import copy
 from typing import Dict, List, Set, Optional, cast
 from enum import Enum, auto
 
-SCRIPT_PATH = os.path.dirname(os.path.realpath(__file__))
-API_SPEC_PATH = os.path.join(SCRIPT_PATH, 'api.yaml')
 
 PRIMITIVE_TYPES = [None, 'string', 'number', 'integer', 'boolean']
 
@@ -438,10 +435,3 @@ class ResponseObjectsGenerator:
         for name in self.schemas:
             self.parse_schema(name)
 
-
-if __name__ == '__main__':
-    generator = ResponseObjectsGenerator(API_SPEC_PATH)
-    generator.parse_all_schemas()
-
-    schema = generator.parsed_schemas['DataFile']
-    exit(1)

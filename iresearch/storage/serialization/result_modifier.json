@@ -3,7 +3,7 @@
     "class": "ResultModifier",
     "class_type": "type",
     "includes": [
-      "duckdb/parser/result_modifier.hpp"
+      "iresearch/parser/result_modifier.hpp"
     ],
     "members": [
       {
@@ -83,7 +83,7 @@
   {
     "class": "BoundOrderModifier",
     "includes": [
-      "duckdb/planner/bound_result_modifier.hpp"
+      "iresearch/planner/bound_result_modifier.hpp"
     ],
     "members": [
       {

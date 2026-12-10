@@ -3,7 +3,7 @@
     "class": "TableRef",
     "class_type": "type",
     "includes": [
-      "duckdb/parser/tableref/list.hpp"
+      "iresearch/parser/tableref/list.hpp"
     ],
     "members": [
       {
@@ -395,7 +395,7 @@
   {
     "class": "AtClause",
     "includes": [
-      "duckdb/parser/tableref/at_clause.hpp"
+      "iresearch/parser/tableref/at_clause.hpp"
     ],
     "members": [
       {

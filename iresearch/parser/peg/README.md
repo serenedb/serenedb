@@ -140,26 +140,13 @@ A keyword must appear in exactly one list. The build script validates this.
 
 ## Building the Grammar
 
-After modifying `.gram` files or keyword lists, regenerate the inlined grammar files:
-
-```bash
-./scripts/parser/build_grammar.sh
-```
-
-This script runs `extension/autocomplete/inline_grammar.py` twice:
-
-1. **`--grammar-file`**: Combines all `.gram` files and keyword lists into a single `inlined_grammar.gram` (useful for debugging).
-2. **Default**: Generates `inlined_grammar.hpp` (C++ header embedding the grammar as a string constant) and `keyword_map.cpp` (keyword lookup tables).
-
-### Generated Files
+The build runs `scripts/codegen/parser/inline_grammar.py` whenever a `.gram` file or keyword list changes, and writes into `iresearch/parser/peg/` of the build directory:
 
 | File | Description |
 |------|-------------|
-| `include/inlined_grammar.gram` | Complete merged grammar (all `.gram` files + keywords) |
-| `include/inlined_grammar.hpp` | C++ header: `const char INLINED_PEG_GRAMMAR[]` |
+| `inlined_grammar.gram` | Complete merged grammar (all `.gram` files + keywords), for reading |
+| `inlined_grammar.hpp` | C++ header: `const char INLINED_PEG_GRAMMAR[]` |
 | `keyword_map.cpp` | C++ keyword category lookup maps |
-
-**Do not edit generated files manually** — they will be overwritten by the build script.
 
 ## Implementing Transformer Rules
 
@@ -167,27 +154,21 @@ Each grammar rule that produces a parse result needs a corresponding transformer
 
 ### Generating Wrappers
 
-Run the grammar build script to regenerate parser artifacts and typed transformer processes:
+The transformer generator (`scripts/codegen/parser/generate_transformer_trampoline.py`) reads
+`scripts/codegen/parser/grammar_types.yml` to map grammar rules to C++ return types. The build runs it when a grammar file, its
+configuration or a `transform_*.cpp` file changes, and writes into `iresearch/parser/peg/` of the build directory:
 
-```bash
-./scripts/parser/build_grammar.sh
-```
-
-The transformer generator (`scripts/parser/generate_transformer_trampoline.py`) reads
-`scripts/parser/grammar_types.yml` to map grammar rules to C++ return types. For supported rules, it updates:
-
-| File | Generated Content |
-|------|-------------------|
-| `peg_transformer.hpp` | Transformer process declarations and transform result types |
-| `transform_generated_trampoline.cpp` | Transformer process implementations and registration table |
-| `matcher.cpp` | Packrat-memoized matcher rules |
-| `compiled_grammar.cpp` | Matcher rule overrides |
+| File | Generated Content | Included by |
+|------|-------------------|-------------|
+| `transformer/peg_transformer_result_types.gen.inc` | Transform result types | `peg_transformer.hpp` |
+| `transformer/peg_transformer_trampolines.gen.inc` | Transformer process declarations | `peg_transformer.hpp` |
+| `transformer/transform_generated_trampoline.cpp` | Transformer process implementations and registration table | |
+| `matcher_factory_packrat.gen.inc` | Packrat-memoized matcher rules | `matcher_factory.cpp` |
+| `compiled_grammar_overrides.gen.inc` | Matcher rule overrides | `compiled_grammar.cpp` |
 
 If a generated process needs a hand-written semantic body, add that implementation to the appropriate
-`transform_*.cpp` file, then rerun `build_grammar.sh`.
-
-Run `scripts/parser/generate_transformer_trampoline.py --write` directly only when regenerating transformer
-processes without rebuilding the inlined grammar.
+`transform_*.cpp` file; the next build regenerates the wrappers. `--report` prints each rule's generation status and
+`--preview` the generated code, for all grammar files or the ones `--grammar` names.
 
 ### Transformer Implementation Pattern
 

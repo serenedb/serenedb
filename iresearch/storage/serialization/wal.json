@@ -2,7 +2,7 @@
   {
     "class": "WALCheckpoint",
     "includes": [
-      "duckdb/storage/wal_entry.hpp"
+      "iresearch/storage/wal_entry.hpp"
     ],
     "pointer_type": "none",
     "members": [

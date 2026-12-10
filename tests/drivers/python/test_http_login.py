@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import hashlib
 import http.client
 import os
+import time
 from pathlib import Path
 
 import psycopg
@@ -44,6 +46,7 @@ ROLES = {
     "drv_login_samehost": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_reuse": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_recreated": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_raced": f"LOGIN PASSWORD '{PASSWORD}'",
 }
 
 RULES = """
@@ -63,6 +66,7 @@ host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope ldapbasedn=dc=x
 host all drv_login_samehost samehost scram-sha-256
 host all drv_login_reuse 127.0.0.1/32 scram-sha-256
 host all drv_login_recreated 127.0.0.1/32 scram-sha-256
+host all drv_login_raced 127.0.0.1/32 scram-sha-256
 """
 
 
@@ -205,6 +209,39 @@ def test_a_connection_forgets_a_login_whose_role_was_recreated(server):
                     "other") == (200, "drv_login_recreated")
     finally:
         conn.close()
+
+
+def _wait_parked(conn: psycopg.Connection, point: str) -> None:
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            return
+        except psycopg.Error:
+            assert time.monotonic() < deadline, f"nothing parked at {point}"
+            time.sleep(0.05)
+
+
+@pytest.mark.faults
+def test_a_request_refuses_a_role_recreated_after_its_login(server):
+    conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    with psycopg.connect(server.dsn(), autocommit=True) as admin, \
+            concurrent.futures.ThreadPoolExecutor(1) as pool:
+        admin.execute("SET sdb_faults = 'pause_http_connection'")
+        try:
+            request = pool.submit(_get, conn, "/test/session_user",
+                                  "drv_login_raced", PASSWORD)
+            _wait_parked(admin, "pause_http_connection")
+            admin.execute(
+                "REVOKE CONNECT ON DATABASE postgres FROM drv_login_raced")
+            admin.execute("DROP ROLE drv_login_raced")
+            admin.execute("CREATE ROLE drv_login_raced LOGIN PASSWORD 'other'")
+            admin.execute(
+                "GRANT CONNECT ON DATABASE postgres TO drv_login_raced")
+        finally:
+            admin.execute("RESET sdb_faults")
+        assert request.result(timeout=30)[0] == 500
+    conn.close()
 
 
 @pytest.mark.parametrize("authorization", [

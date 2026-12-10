@@ -55,13 +55,16 @@ std::string DecodeAuthorization(std::string_view authorization) {
 
 yaclib::Task<pg::LoginStatus> HeaderSecrets::Prove(pg::hba::Method method,
                                                    bool) {
-  const auto verify = [&](const Credential& stored) {
-    return (method != pg::hba::Method::Scram || stored.scram) &&
-           VerifyCleartext(stored, _user, _password);
-  };
   const auto credential = _credentials.LookupCredential(_user);
-  const bool ok = credential ? verify(*credential)
-                             : verify({.scram = _credentials.MockScram(_user)});
+  const bool usable =
+    credential && (method != pg::hba::Method::Scram || credential->scram);
+  const auto verify = [&](const Credential& stored) {
+    return VerifyCleartext(stored, _user, _password);
+  };
+  const bool matches = usable
+                         ? verify(*credential)
+                         : verify({.scram = _credentials.MockScram(_user)});
+  const bool ok = usable && matches;
   co_return ok ? pg::LoginStatus::kOk : pg::LoginStatus::kFailed;
 }
 

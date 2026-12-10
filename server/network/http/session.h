@@ -23,6 +23,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
+#include <openssl/sha.h>
 
 #include <algorithm>
 #include <array>
@@ -33,6 +34,7 @@
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
@@ -199,6 +201,7 @@ class HttpSession final
       const std::string_view user = _identity.user.empty()
                                       ? irs::StaticStrings::kDefaultUser
                                       : _identity.user;
+      SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
       auto login = sdb::pg::RequireLoginRole(user, dbname);
       if (!login.role) {
         THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
@@ -306,8 +309,6 @@ class HttpSession final
   yaclib::Task<std::string> Ident() {
     return this->RunOnIo(this->QueryClientIdent(_auth_timeout));
   }
-
-  yaclib::Task<std::string> PeerName() { co_return {}; }
 
   yaclib::Task<std::string> Oauth(const pg::hba::OauthOptions& options,
                                   std::string_view token) {
@@ -420,19 +421,17 @@ class HttpSession final
   }
 
   yaclib::Task<http::AuthResult> Authenticate(std::string_view authorization) {
-    const auto bytes = [](std::string_view text) {
-      return std::span{reinterpret_cast<const uint8_t*>(text.data()),
-                       text.size()};
-    };
-    if (!_authorization.empty() &&
-        ConstantTimeEqual(bytes(authorization), bytes(_authorization)) &&
+    std::array<uint8_t, SHA256_DIGEST_LENGTH> digest{};
+    SHA256(reinterpret_cast<const uint8_t*>(authorization.data()),
+           authorization.size(), digest.data());
+    if (_authorized.role && ConstantTimeEqual(digest, _authorization) &&
         pg::ReadRoleLogin(_authorized.user).oid == _authorized.role) {
       co_return http::AuthResult{.context = _authorized};
     }
     auto result = co_await http::Authenticate(_credentials, authorization,
                                               _peer, _database, _host, *this);
     if (result.status == http::HttpStatus::None) {
-      _authorization = authorization;
+      _authorization = digest;
       _authorized = result.context;
     }
     co_return result;
@@ -489,7 +488,7 @@ class HttpSession final
   std::array<PreparedCache, kPreparedSlots> _prepared;
   http::AuthContext _identity;
   http::AuthContext _conn_identity;
-  std::string _authorization;
+  std::array<uint8_t, SHA256_DIGEST_LENGTH> _authorization{};
   http::AuthContext _authorized;
 };
 

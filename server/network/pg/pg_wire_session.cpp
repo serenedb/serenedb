@@ -1146,19 +1146,6 @@ yaclib::Task<std::string> PgWireSession<Kind>::Ident() {
 }
 
 template<SocketKind Kind>
-yaclib::Task<std::string> PgWireSession<Kind>::PeerName() {
-  if constexpr (Kind == SocketKind::Unix) {
-    const auto uid = PeerUid(this->_socket.Lowest().native_handle());
-    if (!uid) {
-      SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
-      co_return {};
-    }
-    co_return co_await this->OffIo([uid = *uid] { return LocalUserName(uid); });
-  }
-  co_return {};
-}
-
-template<SocketKind Kind>
 yaclib::Task<std::string> PgWireSession<Kind>::Oauth(
   const hba::OauthOptions& options, std::string_view token) {
   return this->OffIo(

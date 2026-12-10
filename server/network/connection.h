@@ -136,6 +136,18 @@ class Transport : public TransportBase {
   void Close() noexcept { _socket.Close(); }
   auto& Lowest() noexcept { return _socket.Lowest(); }
 
+  yaclib::Task<std::string> PeerName() {
+    if constexpr (Kind == SocketKind::Unix) {
+      const auto uid = pg::PeerUid(_socket.Lowest().native_handle());
+      if (!uid) {
+        SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
+        co_return {};
+      }
+      co_return co_await OffIo([uid = *uid] { return pg::LocalUserName(uid); });
+    }
+    co_return {};
+  }
+
   // Begin teardown. Any of the three coroutines calls this on its terminal
   // condition (recv EOF/error, send error, cpu side finished), and
   // CancelToken::Terminate at pg_terminate_backend / server shutdown;

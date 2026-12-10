@@ -247,7 +247,6 @@ class PgWireSession
   yaclib::Task<bool> Radius(const hba::RadiusOptions& options,
                             std::string_view user, std::string_view password);
   yaclib::Task<std::string> Ident();
-  yaclib::Task<std::string> PeerName();
   yaclib::Task<std::string> Oauth(const hba::OauthOptions& options,
                                   std::string_view token);
 

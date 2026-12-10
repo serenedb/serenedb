@@ -20,7 +20,7 @@ import services  # noqa: E402
 from testlib import cli, proc, report, scheduler  # noqa: E402
 from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
                                Unit)
-from testlib.suites import drivers, gtest, sqllogic  # noqa: E402
+from testlib.suites import Skip, drivers, fuzz, gtest, sqllogic  # noqa: E402
 from testlib.timing import Timing  # noqa: E402
 
 
@@ -604,3 +604,19 @@ def test_only_the_dead_local_runs_of_this_host_lose_their_docker_objects():
               "ci-runner", "local-box-x", "none"]
     assert cli.dead_local_owners(owners, "box", alive=lambda pid: pid == 12) == ["local-box-11"]
     assert cli.dead_local_owners(owners, "box-2", alive=lambda pid: False) == ["local-box-2-13"]
+
+
+def test_a_config_s_sqllogic_skip_keeps_its_file_out_of_the_cancellation_unit(tmp_path):
+    for rel in ("sdb/duck/a.test", "sdb/duck/b.test"):
+        path = tmp_path / "tests" / "sqllogic" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("query I\nSELECT 1\n----\n1\n")
+    skips = [Skip("sqllogic:*:sdb/duck/a.test", "slow", "takes long under msan"),
+             Skip("sqllogic:pg-wire-extended:sdb/duck/b.test", "issue", "fails on the extended protocol")]
+    files = fuzz._cancellable_files(SimpleNamespace(root=tmp_path))
+    assert files == ["sdb/duck/a.test", "sdb/duck/b.test"]
+    assert fuzz.cancellation_files(files, skips, "pg-wire-simple") == ["sdb/duck/b.test"]
+    assert fuzz.cancellation_files(files, skips, "pg-wire-extended") == []
+    ctx = SimpleNamespace(root=tmp_path, timeout_floor=180.0, config=SimpleNamespace(slowdown=1.0))
+    units = fuzz.cancellation_units(ctx, SimpleNamespace(fuzz_seconds=60), skips)
+    assert [u.id for u in units] == ["cancellation:pg-wire-simple"]

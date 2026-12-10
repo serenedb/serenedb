@@ -20,8 +20,8 @@ import services  # noqa: E402
 from testlib import cli, proc, report, scheduler  # noqa: E402
 from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
                                Unit)
-from testlib.suites import Skip, drivers, fuzz, gtest, sqllogic  # noqa: E402
-from testlib.timing import Timing  # noqa: E402
+from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
+from testlib.timing import TYPICAL_MIN_UNITS, Timing  # noqa: E402
 
 
 def unit(uid, members=(), fixtures=(), cost=1.0, cpus=1):
@@ -585,6 +585,18 @@ def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
     assert one["runs"]["biglake-1of1"] == {"spec": "1/1", "plan": "pbiglake", "check": "biglake"}
     three = ci.plan_runs(shards(3))
     assert not three["inline"] and three["names"] == ["1of3", "2of3", "3of3"]
+
+
+def test_a_unit_without_timings_costs_what_its_kind_takes_and_keeps_the_default_timeout():
+    slow = {f"recovery:recovery/r{i}.test_slow": 6.0 for i in range(TYPICAL_MIN_UNITS)}
+    few = {f"sqllogic:pg-wire-simple:sdb/s{i}.test": 0.5 for i in range(TYPICAL_MIN_UNITS - 1)}
+    ctx = SimpleNamespace(timing=Timing(slow | few, {"recovery:recovery/prior.test_slow": 30.0}),
+                          timeout_floor=900.0, config=SimpleNamespace(slowdown=12.0))
+    assert plan(ctx, "recovery:recovery/new.test_slow", 60.0) == (6.0, 7200.0)
+    assert plan(ctx, "recovery:recovery/new.test", 10.0) == (120.0, 1200.0)
+    assert plan(ctx, "sqllogic:pg-wire-simple:sdb/new.test", 2.0) == (24.0, 900.0)
+    assert plan(ctx, "recovery:recovery/prior.test_slow", 60.0) == (30.0, 900.0)
+    assert plan(ctx, "recovery:recovery/r0.test_slow", 60.0) == (6.0, 900.0)
 
 
 def test_timing_learns_main_or_a_calibration_pr():

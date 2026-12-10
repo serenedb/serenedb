@@ -113,8 +113,7 @@ template <bool WRITE_DATA>
 void WriteContainerData(VariantVectorData &result, idx_t result_index, uint32_t &blob_offset, idx_t length,
                         idx_t children_offset) {
 	const auto length_varint_size = GetVarintSize(length);
-	const auto child_offset_varint_size =
-	    NumericCast<uint32_t>(length_varint_size ? GetVarintSize(children_offset) : 0);
+	const auto child_offset_varint_size = NumericCast<uint32_t>(length ? GetVarintSize(children_offset) : 0);
 
 	if (WRITE_DATA) {
 		auto &blob_value = result.blob_data[result_index];
@@ -148,13 +147,14 @@ public:
 };
 
 template <bool WRITE_DATA>
-void WriteArrayChildren(VariantVectorData &result, uint64_t children_offset, uint32_t &children_offset_data,
-                        const list_entry_t source_entry, idx_t result_index, ContainerSelectionVectors &sel) {
+void WriteArrayChildren(VariantVectorData &result, const list_entry_t &children_list_entry,
+                        uint32_t &children_offset_data, const list_entry_t source_entry, idx_t result_index,
+                        ContainerSelectionVectors &sel) {
 	for (idx_t child_idx = 0; child_idx < source_entry.length; child_idx++) {
 		//! Set up the selection vector for the child of the list vector
 		sel.new_selection.set_index(child_idx + sel.count, result_index);
 		if (WRITE_DATA) {
-			idx_t children_index = children_offset + children_offset_data;
+			idx_t children_index = children_list_entry.offset + children_offset_data;
 			sel.children_selection.set_index(child_idx + sel.count, children_index + child_idx);
 			result.keys_index_validity.SetInvalid(children_index + child_idx);
 		}

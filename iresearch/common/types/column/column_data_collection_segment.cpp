@@ -133,7 +133,7 @@ VectorDataIndex ColumnDataCollectionSegment::AllocateStringHeap(idx_t size, Chun
 	return index;
 }
 
-void ColumnDataCollectionSegment::AllocateNewChunk() {
+void ColumnDataCollectionSegment::AllocateNewChunk(ChunkManagementState &chunk_state) {
 	if (!chunk_data.empty()) {
 		chunk_data.back().allocation_size = total_allocated - last_chunk_total_allocated;
 	}
@@ -143,7 +143,7 @@ void ColumnDataCollectionSegment::AllocateNewChunk() {
 	meta_data.count = 0;
 	meta_data.vector_data.reserve(types.size());
 	for (idx_t i = 0; i < types.size(); i++) {
-		auto vector_idx = AllocateVector(types[i], meta_data);
+		auto vector_idx = AllocateVector(types[i], meta_data, &chunk_state);
 		meta_data.vector_data.push_back(vector_idx);
 	}
 	chunk_data.push_back(std::move(meta_data));

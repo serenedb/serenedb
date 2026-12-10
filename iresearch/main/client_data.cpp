@@ -219,8 +219,9 @@ public:
 	void Discard(BlockMemory &memory) override {
 		return buffer_manager.Discard(memory);
 	}
-	void WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer) override {
-		return buffer_manager.WriteTemporaryBuffer(context, tag, block_id, buffer);
+	void WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer,
+	                          optional_idx used_size) override {
+		return buffer_manager.WriteTemporaryBuffer(context, tag, block_id, buffer, used_size);
 	}
 	bool TryWriteTemporaryCopy(QueryContext context, MemoryTag tag, block_id_t block_id, const BlockCopyName &copy_name,
 	                           FileBuffer &buffer) override {

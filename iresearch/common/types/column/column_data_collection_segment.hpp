@@ -108,7 +108,7 @@ public:
 public:
 	//! Reset this segment for reuse, clearing all metadata while keeping allocated buffers
 	void Reset();
-	void AllocateNewChunk();
+	void AllocateNewChunk(ChunkManagementState &chunk_state);
 	//! Allocate space for a vector of a specific type in the segment
 	VectorDataIndex AllocateVector(const LogicalType &type, ChunkMetaData &chunk_data,
 	                               ChunkManagementState *chunk_state = nullptr,

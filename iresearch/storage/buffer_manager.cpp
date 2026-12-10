@@ -110,7 +110,8 @@ vector<unique_ptr<AsyncTask>> BufferManager::CreatePrefetchTasks(QueryContext co
 	return vector<unique_ptr<AsyncTask>>();
 }
 
-void BufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer) {
+void BufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer,
+                                         optional_idx used_size) {
 	throw NotImplementedException("This type of BufferManager does not support 'WriteTemporaryBuffer");
 }
 

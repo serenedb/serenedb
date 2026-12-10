@@ -267,6 +267,13 @@ public:
 	bool HasTemporaryFile() const {
 		return has_temporary_file;
 	}
+	void SetUsedSize(idx_t size) {
+		used_size.store(size, std::memory_order_relaxed);
+	}
+	optional_idx GetUsedSize() const {
+		const auto size = used_size.load(std::memory_order_relaxed);
+		return size == DConstants::INVALID_INDEX ? optional_idx() : optional_idx(size);
+	}
 	//! The name of the bytes of a block that keeps a copy, set before the block is shared
 	const BlockCopyName &GetCopyName() const {
 		return copy_name;
@@ -354,6 +361,7 @@ private:
 	//! Set when the block handle went away while readers remained; the last reader releases it.
 	shared_ptr<BlockMemory> orphan_owner;
 	atomic<bool> has_temporary_file {false};
+	atomic<idx_t> used_size {DConstants::INVALID_INDEX};
 	BlockCopyName copy_name;
 	//! The memory usage of the block when loaded.
 	//! Determines the memory to reserve when pinning/loading an unloaded block.

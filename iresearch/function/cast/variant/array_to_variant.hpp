@@ -39,8 +39,8 @@ bool ConvertArrayToVariant(ToVariantSourceData &source, ToVariantGlobalResultDat
 			                                 i, VariantLogicalType::ARRAY);
 			WriteContainerData<WRITE_DATA>(result.variant, result_index, blob_offset, source_entry.length,
 			                               children_offset_data[result_index]);
-			WriteArrayChildren<WRITE_DATA>(result.variant, children_list_entry.offset,
-			                               children_offset_data[result_index], source_entry, result_index, sel);
+			WriteArrayChildren<WRITE_DATA>(result.variant, children_list_entry, children_offset_data[result_index],
+			                               source_entry, result_index, sel);
 		} else if (!IGNORE_NULLS) {
 			HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data, blob_offset, value_index_selvec, i,
 			                              is_root);

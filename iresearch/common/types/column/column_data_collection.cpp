@@ -265,7 +265,7 @@ void ColumnDataCollection::InitializeAppend(ColumnDataAppendState &state) {
 	}
 	auto &segment = *segments.back();
 	if (segment.chunk_data.empty()) {
-		segment.AllocateNewChunk();
+		segment.AllocateNewChunk(state.current_chunk_state);
 	}
 	segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
 }
@@ -364,6 +364,7 @@ static void TemplatedColumnDataCopy(ColumnDataMetaData &meta_data, const Unified
 					OP::template Assign<OP>(meta_data, base_ptr, source_data.data, current_segment.count + i,
 					                        source_idx);
 				} else {
+					memset(base_ptr + (current_segment.count + i) * OP::TypeSize(), 0, OP::TypeSize());
 					result_validity.SetInvalid(current_segment.count + i);
 				}
 			}
@@ -503,6 +504,7 @@ bool ColumnDataCopyCompressedStrings(ColumnDataMetaData &meta_data, const Vector
 			const auto source_idx = UnsafeNumericCast<idx_t>((*source_data.sel)[offset + i]);
 			const auto target_idx = current_segment.count + i;
 			if (!source_data.validity.RowIsValid(source_idx)) {
+				target_entries[target_idx] = string_t(uint32_t(0));
 				target_validity.SetInvalid(target_idx);
 				continue;
 			}
@@ -686,6 +688,7 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData &meta_data, const UnifiedVector
 				auto source_idx = source_data.sel->get_index(offset + i);
 				auto target_idx = current_segment.count + i;
 				if (!source_data.validity.RowIsValid(source_idx)) {
+					target_entries[target_idx] = string_t(uint32_t(0));
 					target_validity.SetInvalid(target_idx);
 					continue;
 				}
@@ -985,7 +988,7 @@ void ColumnDataCollection::Append(ColumnDataAppendState &state, DataChunk &input
 		if (remaining > 0) {
 			// more to do
 			// allocate a new chunk
-			segment.AllocateNewChunk();
+			segment.AllocateNewChunk(state.current_chunk_state);
 			segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
 		}
 	}

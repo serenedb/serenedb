@@ -159,6 +159,11 @@ void ColumnDataAllocator::AllocateBuffer(idx_t size, uint32_t &block_id, uint32_
 	}
 	offset = block.size;
 	block.size += size;
+	if (chunk_state) {
+		chunk_state->handles[block_id].GetMemory().SetUsedSize(block.size);
+	} else {
+		block.GetHandle()->GetMemory().SetUsedSize(block.size);
+	}
 }
 
 void ColumnDataAllocator::AllocateMemory(idx_t size, uint32_t &block_id, uint32_t &offset,

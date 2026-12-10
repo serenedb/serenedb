@@ -150,7 +150,8 @@ public:
 	virtual TemporaryMemoryManager &GetTemporaryMemoryManager();
 
 	//! Write a temporary file buffer.
-	virtual void WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer);
+	virtual void WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer,
+	                                  optional_idx used_size);
 	//! Write the copy of a temporary file buffer that a block keeps, while the copies have room for it; returns
 	//! whether it was written. A copy with a name [copy_name] outlives the block.
 	virtual bool TryWriteTemporaryCopy(QueryContext context, MemoryTag tag, block_id_t block_id,

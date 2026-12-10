@@ -103,8 +103,10 @@ public:
 	optional_idx block_header_size;
 	//! The buffer type
 	FileBufferType buffer_type = FileBufferType::MANAGED_BUFFER;
-	//! The allocation size of the buffer; it is stored uncompressed when its size class is this size
+	//! The allocation size of the buffer
 	idx_t alloc_size = DEFAULT_BLOCK_ALLOC_SIZE;
+	idx_t stored_size = DEFAULT_BLOCK_ALLOC_SIZE;
+	idx_t written_size = DEFAULT_BLOCK_ALLOC_SIZE;
 };
 
 //===--------------------------------------------------------------------===//
@@ -169,7 +171,7 @@ public:
 	//! Read/Write temporary buffers at given positions in this file (potentially compressed)
 	unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, const TemporaryFileIndex &index_in_file,
 	                                           unique_ptr<FileBuffer> buffer) const;
-	void WriteTemporaryBuffer(QueryContext context, FileBuffer &buffer, idx_t block_index,
+	void WriteTemporaryBuffer(QueryContext context, FileBuffer &buffer, const TemporaryFileIndex &index,
 	                          AllocatedData &compressed_buffer) const;
 
 	//! Deletes the file if there are no more blocks
@@ -294,6 +296,7 @@ private:
 	struct CompressionResult {
 		TemporaryBufferSize size;
 		TemporaryCompressionLevel level;
+		idx_t compressed_size;
 	};
 
 public:
@@ -308,7 +311,7 @@ public:
 	//! Whether [buffer] is written to the grouped files: its size is one of their size classes
 	static bool FitsGroupedFiles(const FileBuffer &buffer);
 	//! Create/Read/Update/Delete operations for temporary buffers
-	idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer);
+	idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer, optional_idx used_size);
 	bool HasTemporaryBuffer(block_id_t block_id);
 	//! Reads the buffer [id], which stays in the file when [keep]
 	unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, block_id_t id,
@@ -334,7 +337,7 @@ public:
 private:
 	//! Compress buffer, write it in compressed_buffer and return the size/level
 	CompressionResult CompressBuffer(TemporaryFileCompressionAdaptivity &compression_adaptivity, FileBuffer &buffer,
-	                                 AllocatedData &compressed_buffer);
+	                                 idx_t size, AllocatedData &compressed_buffer);
 
 	//! Create file name for given size/index
 	string CreateTemporaryFileName(const TemporaryFileIdentifier &identifier) const;

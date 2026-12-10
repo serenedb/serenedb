@@ -34,8 +34,15 @@ target_sources(
         pg/bind_decoder.cpp
         pg/scram_messages.cpp
         pg/scram_client.cpp
+        pg/auth_file.cpp
         pg/hba.cpp
+        pg/ident_client.cpp
+        pg/ident_map.cpp
+        pg/ldap_client.cpp
         pg/login.cpp
+        pg/oauth.cpp
+        pg/radius_client.cpp
+        pg/tls_peer.cpp
         credentials.cpp
         server.cpp
 )

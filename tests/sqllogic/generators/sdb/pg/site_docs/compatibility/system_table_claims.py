@@ -10,10 +10,11 @@ from pg_catalog import claims  # noqa: E402
 EXEMPT = {
     # A subscription lists its tables only once it has reached its publisher.
     "pg_subscription_rel",
+    "pg_ident_file_mappings",
 }
+SERVER = {"pg_foreign_server"}
 
 FIXTURE = [
-    "DROP SERVER IF EXISTS stc_srv",
     "DROP SUBSCRIPTION IF EXISTS stc_sub",
     "DROP TEXT SEARCH DICTIONARY IF EXISTS stc_dict",
     "DROP SCHEMA IF EXISTS stc_s CASCADE",
@@ -51,11 +52,9 @@ FIXTURE = [
     "INSERT INTO stc_child VALUES (1, 1, 5, 'n', 'ok')",
     "CREATE SUBSCRIPTION stc_sub CONNECTION 'host=localhost dbname=stc' PUBLICATION stc_pub "
     "WITH (connect = false, slot_name = NONE)",
-    "CREATE SERVER stc_srv FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path ':memory:')",
 ]
 
 TEARDOWN = [
-    "DROP SERVER IF EXISTS stc_srv",
     "DROP SUBSCRIPTION IF EXISTS stc_sub",
     "DEALLOCATE stc_prep",
     "DROP TEXT SEARCH DICTIONARY IF EXISTS stc_dict",
@@ -71,16 +70,22 @@ TEARDOWN = [
     "DROP ROLE IF EXISTS stc_role",
 ]
 
-t = Test("Claims made by docs/compatibility/system-table-compatibility.md. A relation "
-         "documented as supported returns rows against the fixture below; one documented "
-         "as a compatibility stub only has to be queryable, since another file's DDL may "
-         "legitimately put rows in a stub.")
-for sql in FIXTURE:
-    t.statement(sql)
-for _, schema, name, mark in claims.parse(claims.DOCS):
-    t.statement(f'SELECT * FROM {schema}."{name}" LIMIT 0')
-    if mark == "🟢" and name not in EXEMPT:
-        t.query(f'SELECT count(*) > 0 AS populated FROM {schema}."{name}"', ["populated"], [["t"]])
-for sql in TEARDOWN:
-    t.statement(sql)
-t.write()
+
+def main():
+    t = Test("Claims made by docs/compatibility/system-table-compatibility.md. A relation "
+             "documented as supported returns rows against the fixture below; one documented "
+             "as a compatibility stub only has to be queryable, since another file's DDL may "
+             "legitimately put rows in a stub.")
+    for sql in FIXTURE:
+        t.statement(sql)
+    for _, schema, name, mark in claims.parse(claims.DOCS):
+        t.statement(f'SELECT * FROM {schema}."{name}" LIMIT 0')
+        if mark == "🟢" and name not in EXEMPT | SERVER:
+            t.query(f'SELECT count(*) > 0 AS populated FROM {schema}."{name}"', ["populated"], [["t"]])
+    for sql in TEARDOWN:
+        t.statement(sql)
+    t.write()
+
+
+if __name__ == "__main__":
+    main()

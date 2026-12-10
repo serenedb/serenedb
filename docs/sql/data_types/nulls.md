@@ -1,5 +1,7 @@
 ---
-title: NULL Values
+title: "NULL Values: comparisons, functions and aggregates"
+sidebar_label: NULL Values
+description: "How NULL behaves in SQL comparisons, functions and aggregates. Test for it with IS NULL or IS NOT DISTINCT FROM and replace it with coalesce or ifnull."
 split: headings
 ---
 

@@ -15,24 +15,22 @@ from pathlib import Path
 
 from . import report
 from .config import CONFIGS, Build, cpu_count, memory_gb
-from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, install_signal_handlers
+from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, Unit, install_signal_handlers
 from .suites import load_skips
-from .suites import bench, drivers, duckdb, fuzz, gtest, pg_regress, sqllogic
+from .suites import bench, drivers, fuzz, gtest, pg_regress, sqllogic
 from .timing import Timing
 
 ROOT = Path(__file__).resolve().parents[3]
-_GENERATED = re.compile(r"^(.*?)(?:\.\d+)?\.gen\.test$")
+_GENERATED = re.compile(r"^(.*?)(?:\.\d+)?\.gen\.test(?:_slow)?$")
 _GTEST_CASE = re.compile(r"^\s*(?:TYPED_)?TEST(?:_F|_P)?\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)", re.M)
-_CATCH_CASE = re.compile(r'^\s*TEST_CASE\s*\(\s*"((?:[^"\\]|\\.)*)"', re.M)
-SCRIPT_TESTS = ("sqllogic:", "recovery:", "postgres:")
+SCRIPT_TESTS = ("sqllogic:", "recovery:", "postgres:", "duck:")
 DRIVER_DIRS = {"network": ("network:hba",), "spec": ("drivers:*",), "run.sh": ("drivers:*",),
                "stress": ("stress:*",), "sqlsmith": ("sqlsmith",)}
-DUCKDB_DIRS = {d: s for s, d in duckdb.SUITE_DIRS.items() if s != "cpp"}
-DUCKDB_TESTS = (".test", ".test_slow", ".test_coverage")
 CPP_SOURCES = (".cpp", ".cc", ".h", ".hpp")
-SUITES = ("sqllogic", "recovery", "cancellation", "gtest", "iresearch", "iresearch-load", "drivers",
-          "re2", "croaring", "duckdb", "sqlsmith", "stress", "postgres", "pg-regress", "bench")
-DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "pg-regress", "bench"))
+SUITES = ("sqllogic", "recovery", "internet", "cancellation", "gtest", "iresearch", "iresearch-load",
+          "drivers", "re2", "croaring", "sqlsmith", "stress", "postgres", "duck", "pg-regress", "bench")
+DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "duck", "pg-regress", "bench"))
+REFERENCE_SUITES = ("postgres", "duck")
 
 
 def parse_args(argv):
@@ -44,8 +42,9 @@ def parse_args(argv):
                     help="config name for timings and results (default: from the build)")
     ap.add_argument("--suite", action="append", choices=SUITES,
                     help="suite to run (repeatable; default: every suite the build supports but "
-                         "postgres, which runs the PostgreSQL-compatible tests against PostgreSQL, and "
-                         "pg-regress, PostgreSQL's own regression tests)")
+                         "postgres, which runs the PostgreSQL-compatible tests against PostgreSQL, duck, "
+                         "which runs the DuckDB-compatible tests on DuckDB's library, and pg-regress, "
+                         "PostgreSQL's own regression tests)")
     ap.add_argument("--server", metavar="HOST:PORT",
                     help="run the sqllogic or postgres units against this running server instead "
                          "of starting servers")
@@ -70,8 +69,6 @@ def parse_args(argv):
                     help="run the iceberg tests against Google BigLake (needs BIGLAKE_* env)")
     ap.add_argument("--long-tests", action="store_true",
                     help="also run the gtests too long for a PR run (SDB_LONG_TESTS)")
-    ap.add_argument("--duckdb-suite", dest="duckdb_suites", action="append",
-                    choices=duckdb.SUITES, help="DuckDB suite (repeatable; default: all)")
     ap.add_argument("--fuzz-seconds", type=float, default=300.0,
                     help="time budget of each sqlsmith and cancellation unit")
     ap.add_argument("--stress-profile", default="smoke", help="tests/drivers/stress profile")
@@ -96,6 +93,8 @@ def parse_args(argv):
                     help="run only the --changed units")
     ap.add_argument("--postgres", choices=("all", "changed"),
                     help="also run the postgres suite: all of it, or only its --changed tests")
+    ap.add_argument("--duck", choices=("all", "changed"),
+                    help="also run the duck suite: all of it, or only its --changed tests")
     ap.add_argument("--expect-fail", action="store_true",
                     help="every unit must fail (a fix's tests against the build without it)")
     ap.add_argument("--list", action="store_true",
@@ -169,16 +168,18 @@ def parse_args(argv):
 
 def build_units(ctx, args, suites, skips):
     units = []
-    if "sqllogic" in suites:
-        units += sqllogic.sqllogic_units(ctx, args, skips)
-    if "recovery" in suites and ctx.build.fault_injection:
-        units += sqllogic.recovery_units(ctx, args, skips)
+    if "sqllogic" in suites or "internet" in suites:
+        units += [u for u in sqllogic.sqllogic_units(ctx, args, skips) if u.suite in suites]
+    if ("recovery" in suites or "internet" in suites) and ctx.build.fault_injection:
+        units += [u for u in sqllogic.recovery_units(ctx, args, skips) if u.suite in suites]
     if "cancellation" in suites:
         units += fuzz.cancellation_units(ctx, args, skips)
     if "postgres" in suites:
         units += sqllogic.postgres_units(ctx, args, skips)
     if "postgres" in suites and args.pg_regress:
         units += pg_regress.postgres_units(ctx, args, skips)
+    if "duck" in suites:
+        units += sqllogic.duck_units(ctx, args, skips)
     if "pg-regress" in suites:
         units += pg_regress.pg_regress_units(ctx, args, skips)
     if "gtest" in suites:
@@ -191,8 +192,6 @@ def build_units(ctx, args, suites, skips):
         units += gtest.re2_units(ctx, args, skips)
     if "croaring" in suites:
         units += gtest.croaring_units(ctx, args, skips)
-    if "duckdb" in suites:
-        units += duckdb.duckdb_units(ctx, args, skips)
     if "sqlsmith" in suites:
         units += fuzz.sqlsmith_units(ctx, args, skips)
     if "stress" in suites:
@@ -205,8 +204,10 @@ def build_units(ctx, args, suites, skips):
     if args.test:
         units = [u for u in units if any(fnmatch.fnmatchcase(u.id, p) for p in args.test)
                  or any(fnmatch.fnmatchcase(m, p) for m in u.members for p in args.test)]
+        ctx.skips = [s for s in ctx.skips if any(fnmatch.fnmatchcase(s[0], p) for p in args.test)]
     if args.exclude:
         units = [u for u in units if not any(fnmatch.fnmatchcase(u.id, p) for p in args.exclude)]
+        ctx.skips = [s for s in ctx.skips if not any(fnmatch.fnmatchcase(s[0], p) for p in args.exclude)]
     return units
 
 
@@ -245,7 +246,6 @@ class ChangedTests:
         self.scripts = {}
         self.generated = {}
         self.gtest_cases = defaultdict(set)
-        self.catch_cases = defaultdict(set)
         for name in names:
             self._add(name, compiled)
 
@@ -264,10 +264,6 @@ class ChangedTests:
                         f"drivers:{parts[2]}:{stem if stem.startswith('test_') else '*'}")
             for uid in uids:
                 (self.globs if "*" in uid else self.ids)[uid].add(name)
-        elif name.startswith("third_party/") and "/test/" in name and name.endswith(DUCKDB_TESTS):
-            suite = DUCKDB_DIRS.get("/".join(parts[:2]))
-            if suite:
-                self.ids[f"duckdb:{suite}:{'/'.join(parts[2:])}"].add(name)
         if compiled and name.startswith("third_party/croaring/tests/") and name.endswith((".c", ".cpp")):
             self.ids[f"croaring:{parts[-1].rsplit('.', 1)[0]}"].add(name)
             return
@@ -276,9 +272,6 @@ class ChangedTests:
         if name.startswith(("tests/", "third_party/re2/re2/testing/")):
             for case in _GTEST_CASE.findall((ROOT / name).read_text(errors="replace")):
                 self.gtest_cases[case].add(name)
-        elif name.startswith("third_party/duckdb/test/"):
-            for case in _CATCH_CASE.findall((ROOT / name).read_text(errors="replace")):
-                self.catch_cases[re.sub(r"\\(.)", r"\1", case)].add(name)
 
     def sources(self, uid):
         found = set(self.ids.get(uid.partition("#")[0], ()))
@@ -291,8 +284,6 @@ class ChangedTests:
             test = tail.split("/", 1)[0]
             for suite in heads.split("/"):
                 found |= self.gtest_cases.get((suite, test), set())
-        elif uid.startswith("duckdb:cpp:"):
-            found |= self.catch_cases.get(uid[len("duckdb:cpp:"):], set())
         elif uid.startswith(SCRIPT_TESTS):
             base = ROOT / "tests" / "sqllogic"
             rel = uid.split(":", 2)[-1].split("#", 1)[0]
@@ -310,8 +301,7 @@ def generated_sources(units):
             and (source := _GENERATED.match(u.id.split(":", 2)[-1].split("#", 1)[0]))}
 
 
-def changed_units(units, base, compiled=True):
-    changed = ChangedTests(changed_files(base), compiled)
+def changed_units(units, changed):
     picked = []
     tests = set()
     for u in units:
@@ -322,9 +312,21 @@ def changed_units(units, base, compiled=True):
     return picked, tests
 
 
-def keep_changed_postgres(units, changed):
+def changed_only(args):
+    return {s for s in REFERENCE_SUITES if getattr(args, s) == "changed"}
+
+
+def keep_changed(units, changed, suites):
     picked = {u.id for u in changed}
-    return [u for u in units if u.suite != "postgres" or u.id in picked or u.id.startswith(pg_regress.POSTGRES_UNITS)]
+    return [u for u in units if u.suite not in suites or u.id in picked
+            or u.id.startswith(pg_regress.POSTGRES_UNITS)]
+
+
+def changed_skips(skips, changed, only_changed, suites):
+    pseudo = [Unit(uid, uid.split(":")[0], None) for uid, _ in skips]
+    picked = changed_units(pseudo, changed)[0] if changed else []
+    kept = {u.id for u in (picked if only_changed else keep_changed(pseudo, picked, suites))}
+    return [s for s in skips if s[0] in kept]
 
 
 def shard(units, index, count, startup=lambda fixture: 0.0):
@@ -380,8 +382,9 @@ def reap_dead_local_owners():
 
 def run_suites(args):
     suites = args.suite or list(DEFAULT_SUITES)
-    if args.postgres and "postgres" not in suites:
-        suites = [*suites, "postgres"]
+    for suite in REFERENCE_SUITES:
+        if getattr(args, suite) and suite not in suites:
+            suites = [*suites, suite]
     if args.pg_regress and "pg-regress" not in suites and suites != ["postgres"]:
         suites = [*suites, "pg-regress"]
     return suites
@@ -393,8 +396,8 @@ def main(argv):
     suites = run_suites(args)
     if args.server and {"sqllogic", "postgres"} <= set(suites):
         raise SystemExit("--server serves either the sqllogic or the postgres suite, not both")
-    if args.override and {"sqllogic", "postgres"} <= set(suites):
-        raise SystemExit("--override records either the sqllogic or the postgres suite, not both")
+    if args.override and len({"sqllogic", *REFERENCE_SUITES} & set(suites)) > 1:
+        raise SystemExit("--override records one of the sqllogic, postgres and duck suites")
     if args.server and "recovery" in suites:
         raise SystemExit("recovery units restart their own servers: run them without --server")
     if args.server and "pg-regress" in suites:
@@ -402,7 +405,7 @@ def main(argv):
                          "tests/pg_regress/regress.py against your server")
     if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse")):
         raise SystemExit("the --bench-* options apply to --suite bench")
-    needs_build = [s for s in suites if s != "postgres" and not (s == "sqllogic" and args.server)]
+    needs_build = [s for s in suites if s not in REFERENCE_SUITES and not (s == "sqllogic" and args.server)]
     if args.build_dir:
         build_dir = args.build_dir if args.build_dir.is_absolute() else ROOT / args.build_dir
         build = Build.load(ROOT, build_dir.resolve())
@@ -423,9 +426,11 @@ def main(argv):
     jobs = args.jobs or cpu_count()
     base_env = dict(os.environ)
     base_env["RESOURCES"] = str(ROOT / "resources")
+    base_env["TEST_RESOURCES"] = str(ROOT / "tests" / "resources")
     if args.long_tests:
         base_env["SDB_LONG_TESTS"] = "1"
     base_env["WORKSPACE"] = str(ROOT)
+    base_env["SDB_SLOWDOWN"] = f"{config.slowdown:g}"
     if build.dir:
         base_env["BUILD_DIR"] = os.path.relpath(build.dir, ROOT)
         base_env["SERENED"] = str(build.bin("serened"))
@@ -444,19 +449,20 @@ def main(argv):
                   base_env=base_env, budget_end=budget_end)
     skips = load_skips(ROOT, config.name)
     units = build_units(ctx, args, suites, skips)
-    if (args.expect_fail or args.postgres == "changed") and not args.changed:
-        raise SystemExit("--expect-fail and --postgres changed need --changed")
-    changed, changed_tests = (changed_units(units, args.changed, compiled=not args.expect_fail)
-                              if args.changed else ([], set()))
+    if (args.expect_fail or changed_only(args)) and not args.changed:
+        raise SystemExit("--expect-fail, --postgres changed and --duck changed need --changed")
+    diff = ChangedTests(changed_files(args.changed), not args.expect_fail) if args.changed else None
+    changed, changed_tests = changed_units(units, diff) if diff else ([], set())
     if args.expect_fail and not changed:
         raise SystemExit("the diff changes no test that can fail on the merge base: the bugfix check "
-                         "runs the changed sqllogic, recovery, driver and DuckDB sqllogic tests, "
-                         "while gtest, DuckDB C++, re2 and CRoaring tests are compiled into its "
-                         "binaries")
+                         "runs the changed sqllogic, recovery and driver tests, while gtest, re2 "
+                         "and CRoaring tests are compiled into its binaries")
     if args.only_changed:
         units = changed
-    elif args.postgres == "changed":
-        units = keep_changed_postgres(units, changed)
+    elif changed_only(args):
+        units = keep_changed(units, changed, changed_only(args))
+    if args.only_changed or changed_only(args):
+        ctx.skips = changed_skips(ctx.skips, diff, args.only_changed, changed_only(args))
     plan =hashlib.sha256("".join(sorted(f"{u.id}\t{u.cost!r}\n" for u in units)).encode()).hexdigest()
     if args.plan and args.plan != plan:
         raise SystemExit(f"this shard planned other units than the build job (plan {plan[:12]}, "
@@ -474,10 +480,7 @@ def main(argv):
     factories = {}
     factories.update(sqllogic.fixture_factories(ctx, args))
     factories.update(drivers.fixture_factories(ctx, args))
-    factories.update(duckdb.fixture_factories(ctx, args))
     factories.update(fuzz.fixture_factories(ctx, args))
-    if any(u.suite == "duckdb" for u in units):
-        duckdb.clean_scratch(ctx)
     sched = Scheduler(ctx, units, factories)
     install_signal_handlers(sched)
     started = time.time()

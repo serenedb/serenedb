@@ -1,0 +1,83 @@
+show-column-names false
+control comparemode duckdb
+
+# description: ADD COLUMN with a serial type numbers the existing rows from a sequence of its own
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+statement ok
+INSERT INTO t VALUES (10), (20)
+
+statement ok
+ALTER TABLE t ADD COLUMN id serial
+
+statement ok
+INSERT INTO t (i) VALUES (30)
+
+statement ok
+CREATE SEQUENCE t_big_seq
+
+statement ok
+ALTER TABLE t ADD COLUMN big bigserial
+
+query
+SELECT i, big FROM t ORDER BY i
+----
+10	1
+20	2
+30	3
+
+query
+SELECT sequence_name FROM sdb_sequences() WHERE sequence_name LIKE 't\_%' ESCAPE '\' ORDER BY sequence_name
+----
+t_big_seq
+t_big_seq1
+t_id_seq
+
+statement ok
+ALTER TABLE t ADD COLUMN IF NOT EXISTS id serial
+
+statement ok
+ALTER TABLE t ADD COLUMN IF NOT EXISTS small smallserial
+
+query
+SELECT small FROM t ORDER BY i
+----
+1
+2
+3
+
+statement ok
+ALTER TABLE IF EXISTS missing ADD COLUMN id serial
+
+statement ok
+BEGIN
+
+statement ok
+ALTER TABLE t ADD COLUMN gone serial
+
+statement ok
+ROLLBACK
+
+query
+SELECT count(*) FROM sdb_sequences() WHERE sequence_name = 't_gone_seq'
+----
+0
+
+statement ok
+CREATE TEMP TABLE tt(i INTEGER)
+
+statement ok
+INSERT INTO tt VALUES (1), (2)
+
+statement ok
+ALTER TABLE tt ADD COLUMN id serial
+
+statement ok
+DROP TABLE t
+
+query
+SELECT sequence_name FROM sdb_sequences() WHERE sequence_name LIKE 't\_%' ESCAPE '\' ORDER BY sequence_name
+----
+t_big_seq

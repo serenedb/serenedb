@@ -32,16 +32,17 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <duckdb.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parallel/task.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/parallel/task_scheduler_queue.hpp>
-#include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
 #include <fstream>
 #include <functional>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parallel/task.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler_queue.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <map>
@@ -49,11 +50,15 @@
 #include <thread>
 #include <vector>
 
+#include "app/embedded.h"
+
 namespace {
 
 constexpr int64_t kRows = 10'000'000;
+#ifdef __linux__
 constexpr char kWorkerThreadName[] = "sdb_worker";
 constexpr char kBlockingThreadName[] = "sdb_blocking";
+#endif
 
 std::atomic<size_t> gRunning{0};
 std::atomic<size_t> gPeak{0};
@@ -88,7 +93,9 @@ void NeverMatches(duckdb::DataChunk&, duckdb::ExpressionState&,
 
 size_t PeakThreads(duckdb::Connection& con) {
   gPeak = 0;
-  auto result = con.Query("SELECT count(*) FROM s.t WHERE record_thread(i)");
+  auto result =
+    con.Query("SELECT count(*) FROM range(" + std::to_string(kRows) +
+              ") t(i) WHERE record_thread(i)");
   EXPECT_FALSE(result->HasError()) << result->GetError();
   EXPECT_EQ(result->Collection().GetValue(0, 0), duckdb::Value::BIGINT(kRows));
   return gPeak;
@@ -105,27 +112,32 @@ duckdb::Value CurrentThreads(duckdb::Connection& con) {
     .GetValue(0, 0);
 }
 
+void Register(duckdb::Connection& con, duckdb::ScalarFunction function) {
+  duckdb::ExtensionLoader loader{*con.context->db, "duckdb_threads_test"};
+  loader.RegisterFunction(std::move(function));
+}
+
 TEST(DuckDBThreads, SessionValueCapsItsQueries) {
-  duckdb::DBConfig config;
-  config.options.maximum_threads = 8;
-  duckdb::DuckDB db{nullptr, &config};
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
+  const auto threads = scheduler.NumberOfThreads();
   duckdb::Connection con{db};
   duckdb::Connection other{db};
+  Exec(con, "SET GLOBAL threads = 8");
+  absl::Cleanup restore = [&] {
+    Exec(con, "SET GLOBAL threads = " + std::to_string(threads));
+  };
   duckdb::ScalarFunction record{"record_thread",
                                 {duckdb::LogicalType::BIGINT},
                                 duckdb::LogicalType::BOOLEAN,
                                 RecordThread};
   record.SetVolatile();
-  duckdb::CreateScalarFunctionInfo info{record};
-  con.context->RegisterFunction(info);
-  Exec(con, "CREATE SCHEMA s");
-  Exec(con, "CREATE TABLE s.t AS SELECT range AS i FROM range(" +
-              std::to_string(kRows) + ")");
+  Register(con, std::move(record));
 
   Exec(con, "SET threads = 1");
   EXPECT_EQ(CurrentThreads(con), duckdb::Value::BIGINT(1));
   EXPECT_EQ(CurrentThreads(other), duckdb::Value::BIGINT(8));
-  EXPECT_EQ(db.NumberOfThreads(), 8U);
+  EXPECT_EQ(scheduler.NumberOfThreads(), 8U);
   EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*con.context), 1U);
   EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*other.context), 8U);
   EXPECT_EQ(PeakThreads(con), 1U);
@@ -143,7 +155,7 @@ TEST(DuckDBThreads, SessionValueCapsItsQueries) {
   EXPECT_EQ(CurrentThreads(con), duckdb::Value::BIGINT(100));
 
   Exec(con, "SET GLOBAL threads = 4");
-  EXPECT_EQ(db.NumberOfThreads(), 4U);
+  EXPECT_EQ(scheduler.NumberOfThreads(), 4U);
   EXPECT_EQ(CurrentThreads(con), duckdb::Value::BIGINT(100));
   EXPECT_EQ(CurrentThreads(other), duckdb::Value::BIGINT(4));
   EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*con.context), 4U);
@@ -151,13 +163,13 @@ TEST(DuckDBThreads, SessionValueCapsItsQueries) {
 
   Exec(con, "RESET threads");
   EXPECT_EQ(CurrentThreads(con), duckdb::Value::BIGINT(4));
-  EXPECT_EQ(db.NumberOfThreads(), 4U);
+  EXPECT_EQ(scheduler.NumberOfThreads(), 4U);
 }
 
 TEST(DuckDBThreads, SearchParallelForKeepsToTheSessionValue) {
   duckdb::DBConfig config;
   config.options.maximum_threads = 8;
-  duckdb::DuckDB db{nullptr, &config};
+  auto db = sdb::app::NewInstance(config);
   duckdb::Connection con{db};
   const auto peak = [&con] {
     std::atomic<size_t> running{0};
@@ -243,7 +255,7 @@ TEST(DuckDBThreads, RelaunchFromPinnedWorkerKeepsWorkersApart) {
   config.SetOptionByName("threads", duckdb::Value::UBIGINT(4));
   config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
   config.SetOptionByName("pin_threads", duckdb::Value{"on"});
-  duckdb::DuckDB db{nullptr, &config};
+  auto db = sdb::app::NewInstance(config);
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db.instance);
   auto producer = scheduler.CreateProducer();
   std::atomic<bool> done{false};
@@ -289,7 +301,7 @@ TEST(DuckDBThreads, RelaunchWhileAnotherWorkerRelaunchesDoesNotDeadlock) {
   duckdb::DBConfig config;
   config.SetOptionByName("threads", duckdb::Value::UBIGINT(4));
   config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
-  auto* db = new duckdb::DuckDB{nullptr, &config};
+  auto* db = new duckdb::DuckDB{sdb::app::NewInstance(config)};
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
   auto producer = scheduler.CreateProducer();
   std::atomic<bool> relaunching{false};
@@ -390,7 +402,7 @@ duckdb::unique_ptr<duckdb::DuckDB> SchedulerDB(size_t threads) {
   duckdb::DBConfig config;
   config.SetOptionByName("threads", duckdb::Value::UBIGINT(threads));
   config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
-  return duckdb::make_uniq<duckdb::DuckDB>(nullptr, &config);
+  return duckdb::make_uniq<duckdb::DuckDB>(sdb::app::NewInstance(config));
 }
 
 bool WaitFor(const std::function<bool()>& condition) {
@@ -485,16 +497,20 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForHeavyTasks) {
 }
 
 TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
-  auto db = SchedulerDB(4);
-  duckdb::Connection con{*db};
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
+  const auto threads = scheduler.NumberOfThreads();
+  duckdb::Connection con{db};
+  Exec(con, "SET GLOBAL threads = 5");
+  absl::Cleanup restore = [&] {
+    Exec(con, "SET GLOBAL threads = " + std::to_string(threads));
+  };
   duckdb::ScalarFunction never{"never_matches",
                                {duckdb::LogicalType::BIGINT},
                                duckdb::LogicalType::BOOLEAN,
                                NeverMatches};
   never.SetVolatile();
-  duckdb::CreateScalarFunctionInfo info{never};
-  con.context->RegisterFunction(info);
-  Exec(con, "CREATE TABLE big AS SELECT i FROM range(1000000) t(i)");
+  Register(con, std::move(never));
   gProbers = 0;
   std::vector<duckdb::unique_ptr<duckdb::Connection>> heavy_cons;
   std::vector<std::thread> heavy;
@@ -508,16 +524,15 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
   };
   for (int i = 0; i < 2; ++i) {
     auto& heavy_con =
-      *heavy_cons.emplace_back(duckdb::make_uniq<duckdb::Connection>(*db));
+      *heavy_cons.emplace_back(duckdb::make_uniq<duckdb::Connection>(db));
     heavy.emplace_back([&heavy_con] {
       heavy_con.Query(
-        "SELECT count(*) FROM big a, (SELECT i FROM range(1000000) t(i)) b "
+        "SELECT count(*) FROM range(1000000) a(i), range(1000000) b(i) "
         "WHERE never_matches(a.i + b.i)");
     });
   }
   ASSERT_TRUE(WaitFor([] { return gProbers >= 4; }));
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db->instance);
   for (int i = 0; i < 20; ++i) {
     auto producer = scheduler.CreateProducer(
       scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));

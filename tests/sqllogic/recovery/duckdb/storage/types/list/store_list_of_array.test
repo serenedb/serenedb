@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storing of a list of arrays
+
+statement ok
+CREATE TABLE arrays(id INTEGER PRIMARY KEY, values INTEGER[3][]);
+
+statement ok
+INSERT INTO arrays VALUES
+	(1, [[1, 2, 3], [4, NULL, 6]]),
+	(2, []),
+	(3, NULL),
+	(4, [NULL, [7, 8, 9]]);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM arrays ORDER BY id;
+----
+1	{{1,2,3},{4,NULL,6}}
+2	{}
+3	NULL
+4	{NULL,{7,8,9}}
+
+query
+SELECT * FROM arrays WHERE id = 4;
+----
+4	{NULL,{7,8,9}}

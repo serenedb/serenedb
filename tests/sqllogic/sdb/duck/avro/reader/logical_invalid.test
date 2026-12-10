@@ -1,0 +1,23 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: read_avro reads a logical type on a type it cannot annotate, or with invalid parameters, as the underlying Avro type
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_invalid.avro'))
+----
+date_on_string	VARCHAR
+decimal_scale_above_precision	BLOB
+duration_on_fixed8	BLOB
+id	INTEGER
+timestamp_on_int	INTEGER
+uuid_on_fixed8	BLOB
+
+query
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/logical_invalid.avro') ORDER BY id
+----
+0	2024-01-01	86400	\\x01\\x02	\\x00\\x11\\x223DUfw	\\x01\\x00\\x00\\x00\\x02\\x00\\x00\\x00
+1	not a date	-1	(empty)	abcdefgh	\\xFF\\xFF\\xFF\\xFF\\xFF\\xFF\\xFF\\xFF

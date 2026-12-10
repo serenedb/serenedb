@@ -31,8 +31,8 @@
 #include "network/http/listen.h"
 #include "network/listen_protocol.h"
 #include "network/listen_spec.h"
+#include "network/pg/hba.h"
 #include "network/pg/listen.h"
-#include "network/pg/login.h"
 #include "server/utils/asio_ns.h"
 
 using namespace sdb;
@@ -45,11 +45,11 @@ std::vector<ListenSpec> Parse(std::vector<std::string> urls) {
 }
 
 const ListenProtocol* Protocol(std::string_view scheme) {
-  return Registry<ListenProtocol>::Find(scheme);
+  return irs::Registry<ListenProtocol>::Find(scheme);
 }
 
 const http::Api* Api(std::string_view name) {
-  return Registry<http::Api>::Find(name);
+  return irs::Registry<http::Api>::Find(name);
 }
 
 struct FlavorOptions final : ListenOptions {
@@ -444,8 +444,8 @@ TEST(ListenSpec, OperationalParams) {
   EXPECT_TRUE(*specs[0].reuseport);
   EXPECT_EQ(specs[0].proxy, ProxyMode::Require);
   const auto in = [&](std::string_view address) {
-    return network::pg::AddressIn(asio_ns::ip::make_address(address),
-                                  specs[0].proxy_from);
+    return network::pg::hba::Contains(specs[0].proxy_from,
+                                      asio_ns::ip::make_address(address));
   };
   EXPECT_TRUE(in("10.1.200.3"));
   EXPECT_FALSE(in("10.2.0.1"));

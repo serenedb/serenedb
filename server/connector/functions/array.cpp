@@ -27,20 +27,21 @@
 #include <algorithm>
 #include <concepts>
 #include <cstring>
-#include <duckdb/common/number_text.hpp>
-#include <duckdb/common/optional.hpp>
-#include <duckdb/common/random_engine.hpp>
-#include <duckdb/common/types/string_copy.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/formats/text_rows.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <functional>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/number_text.hpp>
+#include <iresearch/common/optional.hpp>
+#include <iresearch/common/random_engine.hpp>
+#include <iresearch/common/types/string_copy.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/formats/text_rows.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -408,6 +409,8 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto& random = duckdb::ExecuteFunctionState::GetFunctionState(state)
                    ->Cast<RandomState>()
                    .random;
+  auto max_selectable = kMaxSelectable;
+  SDB_IF_FAILURE("array_shuffle_limit_4") { max_selectable = 4; }
   const auto count = args.size();
   duckdb::UnifiedVectorFormat lists;
   args.data[0].ToUnifiedFormat(count, lists);
@@ -441,7 +444,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       continue;
     }
     const auto entry = lists.GetData<duckdb::list_entry_t>()[index];
-    if (entry.length > kMaxSelectable) {
+    if (entry.length > max_selectable) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("array size exceeds the maximum allowed (",
                               kMaxSelectable, ")"));
@@ -456,7 +459,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       picks = static_cast<duckdb::idx_t>(sample);
     }
-    if (absl::uint128{entry.offset - base} + entry.length > kMaxSelectable) {
+    if (absl::uint128{entry.offset - base} + entry.length > max_selectable) {
       flush();
       base = entry.offset;
     }
@@ -878,14 +881,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
         break;
     }
   }
-  auto flat = duckdb::LogicalType::LIST(std::move(values));
-  auto nested = flat;
-  for (size_t level = 1; level < depth; ++level) {
-    nested = duckdb::LogicalType::LIST(std::move(nested));
-  }
   auto& context = input.GetClientContext();
-  array = duckdb::BoundCastExpression::AddCastToType(context, std::move(array),
-                                                     nested);
   for (size_t level = 1; level < depth; ++level) {
     duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> lists;
     lists.push_back(std::move(array));
@@ -893,6 +889,9 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
       duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"flatten"},
       std::move(lists));
   }
+  auto flat = duckdb::LogicalType::LIST(std::move(values));
+  array =
+    duckdb::BoundCastExpression::AddCastToType(context, std::move(array), flat);
   function.GetArguments()[0] = std::move(flat);
   return nullptr;
 }

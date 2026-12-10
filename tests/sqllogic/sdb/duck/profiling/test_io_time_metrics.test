@@ -1,0 +1,56 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test io.total_read_time / io.total_write_time profiling metrics
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# writing a parquet file issues storage writes, which are timed
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/io_time_write.json';
+
+statement ok
+SET tracked_metrics = ['io.total_bytes_written', 'io.total_write_time'];
+
+statement ok
+COPY (SELECT range AS id FROM range(100000)) TO '${__TEST_DIR__}/io_time.parquet' (FORMAT parquet);
+
+statement ok
+PRAGMA disable_profiling;
+
+# timing is machine-dependent, so only check write_time is present (>= 0)
+query
+SELECT prof.io.total_bytes_written > 0, prof.io.total_write_time >= 0
+FROM read_json('${__TEST_DIR__}/io_time_write.json') prof;
+----
+t	t
+
+# reading it back issues storage reads, which are timed
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/io_time_read.json';
+
+statement ok
+SET tracked_metrics = ['io.total_bytes_read', 'io.total_read_time'];
+
+statement ok
+SELECT sum(id) FROM read_parquet('${__TEST_DIR__}/io_time.parquet');
+
+statement ok
+PRAGMA disable_profiling;
+
+# a re-read can be served from the buffer cache, so bytes_read may be 0
+query
+SELECT prof.io.total_bytes_read >= 0, prof.io.total_read_time >= 0
+FROM read_json('${__TEST_DIR__}/io_time_read.json') prof;
+----
+t	t

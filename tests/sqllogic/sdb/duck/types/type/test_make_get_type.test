@@ -1,0 +1,34 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+query
+SELECT get_type(NULL);
+----
+"NULL"
+
+query
+SELECT get_type(1);
+----
+INTEGER
+
+query
+SELECT get_type('hello');
+----
+VARCHAR
+
+query
+SELECT make_type('STRUCT', a := make_type('INTEGER'), b := make_type('VARCHAR'));
+----
+STRUCT(a INTEGER, b VARCHAR)
+
+statement error
+SELECT make_type('STRUCT', make_type('INTEGER'), b := make_type('VARCHAR'));
+----
+<REGEX>:.*Type "STRUCT" does not accept type parameters.*
+
+
+query
+SELECT make_type('LIST', make_type('STRUCT', a := make_type('STRUCT', x := make_type('INTEGER')), b := make_type('VARCHAR')));
+----
+STRUCT(a STRUCT(x INTEGER), b VARCHAR)[]

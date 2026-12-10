@@ -1,0 +1,21 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Make sure expressions are optimized in the groups too
+
+statement ok
+CREATE TABLE test(t timestamp);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort year
+EXPLAIN SELECT COUNT(*) FROM test GROUP BY EXTRACT(year from t)
+----
+
+query nosort year
+EXPLAIN SELECT COUNT(*) FROM test GROUP BY YEAR(t)
+----

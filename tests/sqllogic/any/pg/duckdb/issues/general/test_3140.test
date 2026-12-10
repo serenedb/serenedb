@@ -1,0 +1,13 @@
+# description: Issue 3091: Parser error in test, same query in CLI works fine
+
+query
+SELECT '" \'' "';
+----
+?column?
+" \\' "
+
+query
+SELECT '" \'' "';
+----
+?column?
+" \\' "

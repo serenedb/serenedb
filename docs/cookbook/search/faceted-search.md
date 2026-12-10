@@ -1,5 +1,6 @@
 ---
 title: Faceted Search
+description: "Build faceted search in SQL: count search results per category or brand, add price-range facets and get every facet count from one query."
 sidebar_position: 18
 split: page
 ---

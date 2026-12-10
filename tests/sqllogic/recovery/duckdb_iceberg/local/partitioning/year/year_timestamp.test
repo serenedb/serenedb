@@ -1,0 +1,173 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CALL enable_logging('Iceberg');
+
+statement ok
+set enable_logging=false;
+
+statement ok
+set logging_storage='stdout';
+
+statement ok
+set logging_storage='memory';
+
+statement ok
+set enable_logging=true;
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') ORDER BY partition_col;
+----
+2020-05-15 14:30:45	12345	click
+2021-08-22 09:15:20	67890	purchase
+2022-03-10 11:45:30	54321	view
+2023-01-01 00:00:00	NULL	null_user
+2023-02-15 12:30:45	88888	NULL
+NULL	99999	null_event
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp')
+WHERE partition_col = NULL::TIMESTAMP
+----
+
+# Comparing against a NULL doesn't filter any manifests
+query
+SELECT message FROM sdb_logs
+WHERE type = 'duckdb.Extensions.Iceberg' and message.contains('manifest_file')
+----
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp')
+WHERE partition_col IS NULL
+----
+99999
+
+# We can skip 5 records (at the manifest level) by filtering on IS NULL
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
+) logs
+JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') meta
+ON logs.msg = meta.manifest_path;
+----
+5
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') 
+WHERE partition_col IS NOT NULL ORDER BY user_id
+----
+12345
+54321
+67890
+88888
+NULL
+
+# We can skip 1 record (at the data file level) by filtering on IS NOT NULL
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg' and message.contains('data_file')
+) logs
+JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') meta
+ON logs.msg = meta.file_path;
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Test filtering by year
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') 
+WHERE partition_col = '2020-05-15 14:30:45'
+----
+12345
+
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
+) logs
+JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') meta
+ON logs.msg = meta.manifest_path;
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') 
+WHERE partition_col = '2021-08-22 09:15:20'
+----
+67890
+
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
+) logs
+JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') meta
+ON logs.msg = meta.manifest_path;
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') 
+WHERE partition_col = '2022-03-10 11:45:30'
+----
+54321
+
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
+) logs
+JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') meta
+ON logs.msg = meta.manifest_path;
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Test filtering by timestamp range
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') 
+WHERE partition_col >= '2021-01-01' AND partition_col < '2022-01-01';
+----
+67890
+
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
+) logs
+JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/year_timestamp') meta
+ON logs.msg = meta.manifest_path;
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();

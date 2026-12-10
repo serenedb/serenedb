@@ -20,14 +20,13 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/execution/index/index_type.hpp>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/parser/parsed_data/create_index_info.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/index/index_type.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/parser/parsed_data/create_index_info.hpp>
 #include <optional>
 
 #include "catalog/catalog.h"
@@ -94,7 +93,6 @@ struct SereneDBCreateIndexInfo final : duckdb::CreateIndexInfo {
 };
 
 // Physical operator for CREATE INDEX on SereneDB tables.
-// Replaces DuckDB's native PhysicalCreateIndex which requires DuckTableEntry.
 //
 // Pipeline: TableScan -> SereneDBPhysicalCreateIndex (sink)
 //
@@ -176,8 +174,7 @@ class SereneDBPhysicalCreateIndex final : public duckdb::PhysicalOperator {
 };
 
 // create_plan callback registered with DuckDB's index type system.
-// Called by PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex) when
-// the index type has a custom plan function.
+// Called by PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex).
 duckdb::PhysicalOperator& SereneDBCreateIndexPlan(
   duckdb::PlanIndexInput& input);
 

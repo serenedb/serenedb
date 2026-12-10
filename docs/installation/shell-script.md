@@ -1,5 +1,7 @@
 ---
-title: Shell script
+title: Install with the shell script
+sidebar_label: Shell script
+description: "Install SereneDB on Linux with a one-line shell script, without root. Then start the server with serened and choose where it stores its data."
 sidebar_position: 1
 split: page
 ---

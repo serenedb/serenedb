@@ -49,7 +49,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "duckdb/common/table_column.hpp"
+#include "iresearch/common/table_column.hpp"
 
 namespace {
 

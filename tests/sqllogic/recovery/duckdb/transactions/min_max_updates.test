@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test MIN/MAX with transaction local updates
+
+statement ok
+CREATE TABLE tbl(i INT);
+
+statement ok
+INSERT INTO tbl FROM range(10);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+UPDATE tbl SET i=i+100
+
+query
+SELECT MIN(i), MAX(i) FROM tbl
+----
+0	9
+
+connection con1
+query
+SELECT MIN(i), MAX(i) FROM tbl
+----
+100	109

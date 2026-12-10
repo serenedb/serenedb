@@ -1,0 +1,15 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read_csv_auto on issue 8573
+
+query
+SELECT typeof(bignumber), typeof(bignumber::DECIMAL(25,3)) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/big_number.csv', COLUMNS={'bignumber': 'DECIMAL(25,3)'}, QUOTE='"', DELIM=',');
+----
+DECIMAL(25,3)	DECIMAL(25,3)
+
+query
+SELECT typeof(bignumber), typeof(bignumber::DECIMAL(25,3)) FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/big_number.csv', COLUMNS={'bignumber': 'DECIMAL(25,3)'}, QUOTE='"', DELIM=',');
+----
+DECIMAL(25,3)	DECIMAL(25,3)

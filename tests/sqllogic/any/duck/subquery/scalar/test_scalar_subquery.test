@@ -1,0 +1,106 @@
+show-column-names false
+
+# description: Test subqueries
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+query
+SELECT 1+(SELECT 1)
+----
+2
+
+query
+SELECT 1=(SELECT 1)
+----
+t
+
+query
+SELECT 1<>(SELECT 1)
+----
+f
+
+query
+SELECT 1=(SELECT NULL)
+----
+NULL
+
+query
+SELECT NULL=(SELECT 1)
+----
+NULL
+
+statement ok
+PRAGMA explain_output='optimized_only'
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22)
+
+statement ok
+INSERT INTO test VALUES (12, 21)
+
+statement ok
+INSERT INTO test VALUES (13, 22)
+
+# select single tuple only in scalar subquery
+statement error More than one row returned by a subquery used as an expression
+SELECT (SELECT a * 42 FROM test)
+
+statement ok
+SET scalar_subquery_error_on_multiple_rows=false
+
+query
+SELECT (SELECT a * 42 FROM test)
+----
+462
+
+statement ok
+CREATE TABLE t1(a INTEGER, b INTEGER, c INTEGER, d INTEGER, e INTEGER)
+
+statement ok
+INSERT INTO t1(e,c,b,d,a) VALUES(103,102,100,101,104)
+
+statement ok
+INSERT INTO t1(a,c,d,e,b) VALUES(107,106,108,109,105)
+
+# correlated subqueries
+query rowsort
+SELECT a, (SELECT SUM(b) FROM test tsub WHERE test.a=tsub.a) FROM test
+----
+11	22
+12	21
+13	22
+
+query
+SELECT a, (SELECT CASE WHEN test.a=11 THEN 22 ELSE NULL END) FROM test ORDER BY a
+----
+11	22
+12	NULL
+13	NULL
+
+query
+SELECT a, (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub) FROM test ORDER BY a
+----
+11	22
+12	NULL
+13	NULL
+
+query
+SELECT a, (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub LIMIT 1) FROM test ORDER BY a
+----
+11	22
+12	NULL
+13	NULL
+
+query
+SELECT * from test where a=(SELECT MIN(a) FROM test t WHERE t.b=test.b) ORDER BY a
+----
+11	22
+12	21

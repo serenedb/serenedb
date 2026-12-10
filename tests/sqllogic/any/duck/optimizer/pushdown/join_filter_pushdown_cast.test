@@ -1,0 +1,160 @@
+show-column-names false
+
+# description: Join filter pushdown through integral up/downcasts
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output='OPTIMIZED_ONLY';
+
+# disable this (for now - could be fixed by pushing casts instead of internal compress functions if possible)
+statement ok
+SET disabled_optimizers TO 'compressed_materialization';
+
+# Basic downcast: probe stored as INT, projected as BIGINT for the join
+statement ok
+CREATE TABLE probe_int AS SELECT range::INT AS a FROM range(100);
+
+statement ok
+CREATE TABLE build_bigint AS SELECT b::BIGINT AS b FROM (VALUES (10), (20), (30), (50)) t(b);
+
+# Out-of-range build values aren't added
+statement ok
+CREATE TABLE build_overflow AS SELECT b::BIGINT AS b FROM (VALUES (5), (10), (9999999999)) t(b);
+
+# 9999999999 overflows INT32 — only 5 and 10 should match
+query
+SELECT COUNT(*) FROM (SELECT a::BIGINT AS a FROM probe_int) t JOIN build_overflow ON t.a = build_overflow.b;
+----
+2
+
+# All build values overflow: result is empty
+statement ok
+CREATE TABLE build_all_overflow AS SELECT b::BIGINT AS b FROM (VALUES (9999999999), (8888888888)) t(b);
+
+# TINYINT probe cast to BIGINT — 200 overflows
+statement ok
+CREATE TABLE probe_tiny AS SELECT v::TINYINT AS a FROM (VALUES (1), (2), (3), (100), (127)) t(v);
+
+statement ok
+CREATE TABLE build_for_tiny AS SELECT b::BIGINT AS b FROM (VALUES (1), (100), (200)) t(b);
+
+# 200 does not fit in TINYINT — only 1 and 100 match
+query
+SELECT COUNT(*) FROM (SELECT a::BIGINT AS a FROM probe_tiny) t JOIN build_for_tiny ON t.a = build_for_tiny.b;
+----
+2
+
+# SMALLINT probe cast to INT — 40000 overflows
+statement ok
+CREATE TABLE probe_small AS SELECT v::SMALLINT AS a FROM (VALUES (100), (200), (300)) t(v);
+
+statement ok
+CREATE TABLE build_for_small AS SELECT b::INT AS b FROM (VALUES (100), (40000)) t(b);
+
+# NULL values in the build side are handled gracefully
+statement ok
+CREATE TABLE build_with_nulls AS SELECT b::BIGINT AS b FROM (VALUES (10), (NULL), (20)) t(b);
+
+# Push through GROUP BY (aggregate node with an integral cast expression)
+statement ok
+CREATE TABLE probe_for_agg AS SELECT range::INT AS x FROM range(50);
+
+statement ok
+CREATE TABLE build_for_agg AS SELECT b::BIGINT AS y FROM (VALUES (5), (10), (15)) t(b);
+
+query
+SELECT COUNT(*)
+FROM (SELECT x::BIGINT AS xb FROM probe_for_agg GROUP BY x::BIGINT) t
+JOIN build_for_agg ON t.xb = build_for_agg.y;
+----
+3
+
+# Non-integral cast
+statement ok
+CREATE TABLE probe_double AS SELECT v::DOUBLE AS a FROM (VALUES (1.0), (2.0), (3.0), (1.5)) t(v);
+
+statement ok
+CREATE TABLE build_double AS SELECT v::DOUBLE AS b FROM (VALUES (1.0), (2.0)) t(v);
+
+# HUGEINT: size check should prevent pushdown
+statement ok
+CREATE TABLE probe_bigint_for_huge AS SELECT v::BIGINT AS a FROM (VALUES (1), (2), (3)) t(v);
+
+statement ok
+CREATE TABLE build_hugeint AS SELECT v::HUGEINT AS b FROM (VALUES (1), (2)) t(v);
+
+# Negative build values against UBIGINT probe
+statement ok
+CREATE TABLE probe_ubigint AS SELECT v::UBIGINT AS a FROM (VALUES (1), (5), (10)) t(v);
+
+statement ok
+CREATE TABLE build_neg AS SELECT b::BIGINT AS b FROM (VALUES (5), (-1), (10)) t(b);
+
+# -1 cannot be cast to UBIGINT — only 5 and 10 match
+query
+SELECT COUNT(*) FROM (SELECT a::BIGINT AS a FROM probe_ubigint) t JOIN build_neg ON t.a = build_neg.b;
+----
+2
+
+# Cast directly in the join condition (not in a projection)
+statement ok
+CREATE TABLE probe_direct (a INT);
+
+statement ok
+INSERT INTO probe_direct SELECT range FROM range(100);
+
+statement ok
+CREATE TABLE build_direct (b BIGINT);
+
+statement ok
+INSERT INTO build_direct VALUES (10), (20);
+
+# All build values in range: all match
+statement ok
+INSERT INTO build_direct VALUES (9999999999);
+
+# UNION ALL: each branch must use its OWN storage type
+statement ok
+CREATE TABLE t_union_int AS SELECT v::INT AS a FROM (VALUES (10), (40000), (99)) t(v);
+
+statement ok
+CREATE TABLE t_union_small AS SELECT v::SMALLINT AS a FROM (VALUES (10), (99)) t(v);
+
+statement ok
+CREATE TABLE build_union AS SELECT b::BIGINT AS b FROM (VALUES (10), (40000)) t(b);
+
+# Nested casts must be reconstructed in order, even when the final type matches storage.
+statement ok
+CREATE TABLE probe_nested_cast (k BIGINT);
+
+statement ok
+INSERT INTO probe_nested_cast VALUES (1), (3), (3000000000);
+
+statement ok
+CREATE TABLE build_nested_cast (k BIGINT);
+
+statement ok
+INSERT INTO build_nested_cast VALUES (1), (3);
+
+# TRY_CAST failures are NULL and may be removed by the runtime filter.
+query
+SELECT count(*)
+FROM probe_nested_cast p
+JOIN build_nested_cast b
+  ON CAST(TRY_CAST(p.k AS INTEGER) AS BIGINT) = b.k
+----
+2
+
+# The same composition applies to aggregate group expressions.
+statement error
+SELECT count(*)
+FROM (
+  SELECT CAST(CAST(k AS INTEGER) AS BIGINT) AS k
+  FROM probe_nested_cast
+  GROUP BY ALL
+) p
+JOIN build_nested_cast b USING (k)
+----
+<REGEX>:.*out of range.*

@@ -1,0 +1,69 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+create table db.tbl(a varchar);
+
+statement ok
+create index idx on db.tbl(a);
+
+statement ok
+insert into db.tbl values ('x');
+
+# in a DuckDB file an index over the column blocks renaming it, as in DuckDB
+statement error
+alter table db.tbl rename a to b;
+----
+<slt:ignore>Cannot alter entry "tbl" because there are entries that depend on it.<slt:ignore>
+
+
+query
+select sql from sdb_indexes() where index_name='idx';
+----
+CREATE INDEX idx ON tbl(a);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+insert into db.tbl values ('y');
+
+query
+select a from db.tbl where a = 'x';
+----
+x
+
+# in memory the index follows the column
+statement ok
+create table tbl(a varchar);
+
+statement ok
+create index idx on tbl(a);
+
+statement ok
+insert into tbl values ('x');
+
+statement ok
+alter table tbl rename a to b;
+
+query
+select sql from sdb_indexes() where index_name='idx' and database_name='memory';
+----
+CREATE INDEX idx ON tbl(b);
+
+query
+select b from tbl where b = 'x';
+----
+x

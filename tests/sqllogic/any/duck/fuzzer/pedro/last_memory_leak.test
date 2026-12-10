@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Memory leak on "last" aggregate
+
+statement ok
+CREATE TABLE t0 (c1 VARCHAR);
+
+statement ok
+INSERT INTO t0(c1) VALUES (NULL), ('a'),('-801673450963');
+
+query
+SELECT "last"(c1) FROM t0;
+----
+-801673450963

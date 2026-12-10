@@ -1,5 +1,6 @@
 ---
 title: Significant Terms
+description: "Find significant terms in SQL: the words that occur far more often in one category of documents than in the whole index, ranked by lift."
 sidebar_position: 20
 split: page
 ---

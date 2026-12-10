@@ -1,0 +1,103 @@
+# description: OUT and INOUT parameters of a SQL function make its result
+
+statement ok
+CREATE FUNCTION split(IN a INTEGER, OUT b INTEGER, OUT c VARCHAR) LANGUAGE sql AS 'SELECT a + 1, a::VARCHAR';
+
+statement ok
+CREATE FUNCTION shifted(result INTEGER, OUT a INTEGER, OUT b INTEGER) LANGUAGE sql AS 'SELECT result, result + 1';
+
+query
+SELECT * FROM shifted(5);
+----
+a	b
+5	6
+
+query
+SELECT shifted(5), (shifted(5)).b;
+----
+shifted	b
+(5,6)	6
+
+statement ok
+CREATE FUNCTION next_pair(x INTEGER, OUT a INTEGER, OUT b INTEGER) LANGUAGE sql RETURN (x, x + 1);
+
+query
+SELECT a, b FROM next_pair(1);
+----
+a	b
+1	2
+
+statement ok
+CREATE FUNCTION doubled(a INTEGER, OUT b BIGINT) LANGUAGE sql AS 'SELECT a * 2';
+
+statement ok
+CREATE FUNCTION swap(INOUT a INTEGER, OUT b VARCHAR) LANGUAGE sql AS 'SELECT a * 10, a::VARCHAR';
+
+query
+SELECT * FROM swap(2);
+----
+a	b
+20	2
+
+statement ok
+CREATE FUNCTION empty_pair(OUT a INTEGER, OUT b VARCHAR) LANGUAGE sql AS 'SELECT 1, ''x'' WHERE false';
+
+query
+SELECT a IS NULL, b IS NULL FROM empty_pair();
+----
+?column?	?column?
+t	t
+
+statement ok
+CREATE FUNCTION two_rows(OUT a INTEGER, OUT b INTEGER) LANGUAGE sql AS 'SELECT * FROM (VALUES (1, 2), (3, 4)) t ORDER BY 1';
+
+query
+SELECT * FROM two_rows();
+----
+a	b
+1	2
+
+statement ok
+CREATE FUNCTION record_subquery(OUT a INTEGER, OUT b INTEGER) LANGUAGE sql RETURN (SELECT ROW(1, 2));
+
+query
+SELECT * FROM record_subquery();
+----
+a	b
+1	2
+
+statement error function result type must be record because of OUT parameters
+CREATE FUNCTION out_as_integer(OUT a INTEGER, OUT b INTEGER) RETURNS INTEGER LANGUAGE sql AS 'SELECT 1, 2';
+
+statement error function result type must be record because of OUT parameters
+CREATE FUNCTION out_as_setof(OUT a INTEGER, OUT b INTEGER) RETURNS SETOF INTEGER LANGUAGE sql AS 'SELECT 1, 2';
+
+statement error function result type must be integer because of OUT parameters
+CREATE FUNCTION out_as_varchar(OUT a INTEGER) RETURNS VARCHAR LANGUAGE sql AS 'SELECT 1';
+
+statement error function result type must be integer because of OUT parameters
+CREATE FUNCTION out_as_record(OUT a INTEGER) RETURNS record LANGUAGE sql AS 'SELECT 1';
+
+statement ok
+CREATE FUNCTION record_pair(OUT a INTEGER, OUT b INTEGER) RETURNS record LANGUAGE sql AS 'SELECT 1, 2';
+
+statement ok
+CREATE FUNCTION same_integer(OUT a INT4) RETURNS INTEGER LANGUAGE sql AS 'SELECT 3';
+
+statement ok
+CREATE FUNCTION any_scale(OUT a DECIMAL(4,2)) RETURNS DECIMAL LANGUAGE sql AS 'SELECT 1.5';
+
+query
+SELECT * FROM record_pair(), same_integer(), any_scale();
+----
+a	b	a	a
+1	2	3	1.5
+
+statement ok
+CREATE FUNCTION two_inouts(INOUT INTEGER, INOUT INTEGER) LANGUAGE sql AS 'SELECT $1 * 10, $2 * 10';
+
+query
+SELECT column1, column2 FROM two_inouts(1, 2);
+----
+column1	column2
+10	20

@@ -1,0 +1,95 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Use sequences over different runs
+
+# standard sequence
+statement ok
+CREATE SEQUENCE seq
+
+# more complex sequence
+statement ok
+CREATE SEQUENCE seq_cycle INCREMENT 1 MAXVALUE 3 START 2 CYCLE;
+
+query
+SELECT nextval('seq')
+----
+1
+
+query
+SELECT nextval('seq_cycle')
+----
+2
+
+statement ok
+CREATE SEQUENCE seq2
+
+statement ok
+DROP SEQUENCE seq2
+
+# restart and check that sequence still works
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT nextval('seq')
+----
+2
+
+query
+SELECT nextval('seq_cycle')
+----
+3
+
+statement error
+SELECT nextval('seq2')
+
+# again
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT nextval('seq'), nextval('seq')
+----
+3	4
+
+query
+SELECT nextval('seq_cycle')
+----
+1
+
+# drop sequence
+statement ok
+DROP SEQUENCE seq;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# verify that sequence is gone
+statement error
+SELECT nextval('seq')
+
+# other sequence is still there
+statement ok
+SELECT nextval('seq_cycle')

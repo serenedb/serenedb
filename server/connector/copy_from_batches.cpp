@@ -461,20 +461,11 @@ class BinaryRanges {
   duckdb::RowChain<BinaryStart, BinaryEntry, 1> _chain;
 };
 
-struct CopyFailure {
-  formats::CopyRowError error;
-  bool row = false;
-};
-
 class CopyErrors {
  private:
   auto Raise() const {
-    return [this](const CopyFailure& failure, duckdb::idx_t line) {
-      if (!failure.row) {
-        std::rethrow_exception(failure.error.error);
-      }
-      formats::ThrowCopyRowError(_target, failure.error,
-                                 absl::StrCat("line ", line));
+    return [this](const formats::CopyRowError& error, duckdb::idx_t line) {
+      formats::ThrowCopyRowError(_target, error, absl::StrCat("line ", line));
     };
   }
 
@@ -486,18 +477,14 @@ class CopyErrors {
   }
 
   void FailRow(uint64_t seq, const formats::CopyRowError& error) {
-    _errors.Fail(seq, error.record, {.error = error, .row = true}, Raise());
-  }
-
-  void FailStream(uint64_t seq, std::exception_ptr error, uint64_t record = 0) {
-    _errors.Fail(seq, record, {.error = {.error = std::move(error)}}, Raise());
+    _errors.Fail(seq, error.record, error, Raise());
   }
 
   bool Failed() const { return _errors.Failed(); }
 
  private:
   const pg::CopyInTarget& _target;
-  duckdb::RangeErrors<CopyFailure> _errors;
+  duckdb::RangeErrors<formats::CopyRowError> _errors;
 };
 
 struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
@@ -632,7 +619,8 @@ void ScanClaimedRange(duckdb::ClientContext& context,
       g.errors.Finish(scan.range, lines);
       if (scan.error) {
         output.SetChildCardinality(0);
-        g.errors.FailStream(scan.range, std::move(scan.error), lines);
+        g.errors.FailRow(scan.range,
+                         {.error = std::move(scan.error), .record = lines});
         std::move(fail).Cancel();
         return;
       }

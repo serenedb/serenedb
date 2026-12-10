@@ -783,13 +783,6 @@ void PatchedColumnReader::GatherDense(ScanState& s, uint64_t anchor,
                                       duckdb::idx_t hits, duckdb::idx_t span,
                                       duckdb::Vector& out) const {
   _patch_base->GatherDense(s, anchor, sel, hits, span, out);
-  if (hits == span) {
-    if (_patch->Overlaps(anchor, anchor + span)) {
-      Own(out, span);
-      ApplyRange(*_patch, anchor, span, out, 0);
-    }
-    return;
-  }
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
     Own(out, hits);

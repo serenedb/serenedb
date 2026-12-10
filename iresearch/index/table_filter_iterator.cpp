@@ -362,7 +362,6 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
   }
-  bool listed = false;
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
     if (survivors == 0) {
@@ -394,11 +393,10 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       continue;
     }
     if (f.nested) {
-      if (survivors == span && !listed) {
+      if (survivors == span) {
         for (duckdb::idx_t k = 0; k < span; ++k) {
           sel.set_index(k, k);
         }
-        listed = true;
       }
       auto gather_span = span;
       if (f.row_gather) {
@@ -827,7 +825,13 @@ void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,
         first.Slice(map, survivors);
       }
     } else if (f.deferred) {
-      if (survivors != 0) {
+      if (survivors == span) {
+        const auto cursor = f.reader->GatherCursor(f.scan);
+        if (cursor != anchor) {
+          f.reader->Skip(f.scan, anchor - cursor);
+        }
+        f.reader->Scan(f.scan, first, span);
+      } else if (survivors != 0) {
         column_internal::GatherSelected(*f.reader, f.scan, anchor, sel,
                                         survivors, span, first);
       }

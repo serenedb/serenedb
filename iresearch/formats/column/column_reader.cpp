@@ -834,15 +834,14 @@ void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
                                duckdb::Vector& out) const {
   SDB_ASSERT(hits > 0 && hits <= span && span <= STANDARD_VECTOR_SIZE);
   NewOutputVector(s);
-  if (hits == span) {
-    SkipTo(s, anchor);
-    ColumnReader::Scan(s, out, span);
-    return;
-  }
   if (FetchSparse(s, anchor, sel, hits, out, 0)) {
     return;
   }
   SkipTo(s, anchor);
+  if (hits == span) {
+    ColumnReader::Scan(s, out, span);
+    return;
+  }
   if (anchor < _row_count &&
       ScatterWins(_segments[Locate(anchor, s.window).block], _type, hits,
                   span)) {

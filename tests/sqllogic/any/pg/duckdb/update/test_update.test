@@ -1,0 +1,130 @@
+# description: Test standard update behavior
+
+# create a table
+connection con1
+statement ok
+CREATE TABLE test (a INTEGER);
+
+connection con1
+statement ok
+INSERT INTO test VALUES (3)
+
+connection con1
+query
+SELECT * FROM test
+----
+a
+3
+
+connection con1
+query
+SELECT * FROM test WHERE a=3
+----
+a
+3
+
+# test simple update
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE test SET a=1
+
+# not seen yet by con2, only by con1
+connection con1
+query
+SELECT * FROM test
+----
+a
+1
+
+connection con1
+query
+SELECT * FROM test WHERE a=1
+----
+a
+1
+
+connection con2
+query
+SELECT * FROM test
+----
+a
+3
+
+connection con2
+query
+SELECT * FROM test WHERE a=3
+----
+a
+3
+
+# commit
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT * FROM test
+----
+a
+1
+
+connection con2
+query
+SELECT * FROM test
+----
+a
+1
+
+# now test a rollback
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE test SET a=4
+
+# not seen yet by con2, only by con1
+connection con1
+query
+SELECT * FROM test
+----
+a
+4
+
+connection con2
+query
+SELECT * FROM test
+----
+a
+1
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT * FROM test
+----
+a
+1
+
+connection con1
+query
+SELECT * FROM test WHERE a=1
+----
+a
+1
+
+connection con2
+query
+SELECT * FROM test
+----
+a
+1

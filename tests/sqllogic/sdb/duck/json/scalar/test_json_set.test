@@ -1,0 +1,34 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+control comparemode duckdb
+
+# description: Test JSON set (set value at path, create if missing, overwrite if exists)
+
+# Table-based test
+statement ok
+CREATE TABLE entities (id INTEGER, data JSON, path VARCHAR, val JSON);
+
+statement ok
+INSERT INTO entities VALUES
+    (1, '{"a":1}', '$.b', '2'),
+    (2, '{"x":{"y":1}}', '$.x.z', '3'),
+    (3, '{"arr":[1,2]}', '/arr/-', '3');
+
+# Unreachable modification calls must not fail before execution either
+query
+SELECT CASE WHEN false THEN json_set('{}', '$not_a_path', '1') ELSE '{}'::JSON END
+----
+{}
+
+query
+SELECT TRY(json_set('{}', (1 // 0)::VARCHAR, '1'))
+----
+NULL
+
+query
+SELECT CASE WHEN false THEN json_remove('{}', (1 // 0)::VARCHAR) ELSE '{}'::JSON END
+----
+()
+
+statement error Division by zero
+SELECT json_set('{}', (1 // 0)::VARCHAR, '1')

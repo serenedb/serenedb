@@ -21,9 +21,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/settings.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/settings.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -33,7 +33,6 @@
 
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
-#include "query/config.h"
 
 namespace sdb::pg {
 namespace {
@@ -166,9 +165,16 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
     Col<"category">(
       [](const auto&) { return std::string_view{"Customized Options"}; }),
     Col<"context">([](const auto& row) {
-      return std::string_view{
-        IsUnchangeableSetting(row.name.GetIdentifierName()) ? "internal"
-                                                            : "user"};
+      switch (row.option ? row.option->access.context
+                         : row.extension.access.context) {
+        case duckdb::SettingContext::USER:
+          return std::string_view{"user"};
+        case duckdb::SettingContext::SUPERUSER:
+          return std::string_view{"superuser"};
+        case duckdb::SettingContext::INTERNAL:
+          return std::string_view{"internal"};
+      }
+      SDB_UNREACHABLE();
     }),
     Col<"vartype">([](const auto& row) {
       return VarType(row.option ? duckdb::DBConfig::ParseLogicalType(
@@ -186,7 +192,7 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
     }
     if ((option ? option->is_debug || option->is_deprecated
                 : extension.is_debug || extension.is_deprecated) ||
-        !context.IsSettingVisible(name.GetIdentifierName())) {
+        !duckdb::Settings::IsVisible(context, Role(), name)) {
       return;
     }
     Emit<kSetting>({.context = context,

@@ -23,31 +23,34 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/execution/operator/helper/physical_set.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/execution/operator/helper/physical_set.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/statement/copy_statement.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <optional>
 #include <utility>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
+#include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
 #include "network/pg/wire_frames.h"
-#include "pg/commands/create_subscription.h"
 #include "pg/connection_context.h"
 #include "pg/copy_in_batches.h"
+#include "pg/copy_in_stream.h"
 #include "pg/protocol.h"
 #include "pg/sql_utils.h"
 #include "pg/types/mapping.h"
+#include "pg/types/pg_lsn.h"
 #include "replication/repl_source.h"
 
 namespace sdb::replication {
@@ -210,6 +213,10 @@ yaclib::Task<bool> SyncSession::CopyTable(const SyncTable& table, bool binary) {
   this->_connection_ctx->SetSideChannel(&batches);
   _copy_stmt =
     BuildCopyFromStdin(table.schema, table.table, table.columns, binary);
+  sdb::pg::CopyInStreamOffer stream{
+    *this->_connection_ctx,
+    _copy_stmt->Cast<duckdb::CopyStatement>().info->file_path, batches,
+    sdb::pg::kCopyBatchesInFlight};
   if (!PostJob(Job::Copy)) {
     this->_connection_ctx->SetSideChannel<sdb::pg::CopyInBatches>(nullptr);
     co_return false;
@@ -224,15 +231,11 @@ yaclib::Task<bool> SyncSession::CopyTable(const SyncTable& table, bool binary) {
 }
 
 bool SyncSession::SetupApplyConnection() {
-  if (_target.database_oid == 0) {
+  if (_target.database_oid == 0 || _target.owner_name.empty()) {
     return false;
   }
-  const std::string_view user =
-    _target.owner_name.empty()
-      ? std::string_view{irs::StaticStrings::kDefaultUser}
-      : std::string_view{_target.owner_name};
-  const duckdb::idx_t role =
-    _target.owner_name.empty() ? pg::kRootUser : _target.owner_id;
+  const std::string_view user{_target.owner_name};
+  const duckdb::idx_t role = _target.owner_id;
   _database =
     duckdb::DatabaseManager::Get(irs::DuckDBEngine::Instance().instance())
       .GetDatabase(duckdb::Identifier{_target.database_name});
@@ -245,8 +248,7 @@ bool SyncSession::SetupApplyConnection() {
                                 .database = _target.database_name,
                                 .database_id = _target.database_oid});
   this->_connection_ctx = &ConnectionContext::Get(*this->_conn->context);
-  this->_connection_ctx->SetSetting("session_replication_role", "replica",
-                                    false);
+  this->_connection_ctx->SetSetting("session_replication_role", "replica");
   this->_txn_state.emplace(this->_conn->context->transaction);
   this->_progress =
     sdb::pg::ProgressRegistration{this->_connection_ctx->ProgressSource()};
@@ -319,7 +321,6 @@ bool SyncSession::BeginSync() {
 
 yaclib::Task<bool> SyncSession::RunLocalCopy() {
   this->_connection_ctx->copy_stdin_open_count = 0;
-  this->_connection_ctx->copy_stdin_done = false;
   auto* batches =
     this->_connection_ctx->GetSideChannel<sdb::pg::CopyInBatches>();
   bool ok = false;
@@ -412,9 +413,10 @@ void SyncSession::UseRole(duckdb::idx_t table_owner) {
   if (!_target.run_as_owner && table_owner != role &&
       table_owner != pg::kInvalidOid) {
     auto& context = *this->_conn->context;
-    const auto closure = auth::ClosureFor(&context, role);
-    if (!closure->is_superuser && !closure->CanSet(table_owner)) {
-      const auto roles = auth::RolesOf(&context);
+    if (!duckdb::Check<duckdb::AclMode::SetRole>(
+          context, duckdb::Role(context, role),
+          duckdb::PrivilegeTarget::Role(table_owner))) {
+      const auto roles = catalog::RolesOf(&context);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
         ERR_MSG("role \"", roles->NameOf(role), "\" cannot SET ROLE to \"",

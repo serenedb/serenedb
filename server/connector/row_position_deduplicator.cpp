@@ -21,7 +21,7 @@
 #include "connector/row_position_deduplicator.h"
 
 #include <bit>
-#include <duckdb/common/types/selection_vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <limits>
@@ -38,29 +38,31 @@ static_assert(kPageShift <= kRowPositionDocBits);
 
 }  // namespace
 
-RowPositionDeduplicator::RowPositionDeduplicator(const irs::IndexReader& view)
-  : _units{static_cast<uint32_t>(view.size())},
-    _first_page{std::make_unique<uint32_t[]>(_units + 1)} {
-  for (uint32_t unit = 0; unit != _units; ++unit) {
-    _first_page[unit + 1] =
-      _first_page[unit] +
-      static_cast<uint32_t>(view[unit].docs_count() >> kPageShift) + 1;
+RowPositionDeduplicator::RowPositionDeduplicator(
+  std::span<const irs::SegmentView> view)
+  : _segments{static_cast<uint32_t>(view.size())},
+    _first_page{std::make_unique<uint32_t[]>(_segments + 1)} {
+  for (uint32_t segment = 0; segment != _segments; ++segment) {
+    _first_page[segment + 1] =
+      _first_page[segment] +
+      static_cast<uint32_t>(view[segment].Docs() >> kPageShift) + 1;
   }
-  _pages = std::make_unique<std::atomic<Bitset*>[]>(_first_page[_units]);
+  _pages = std::make_unique<std::atomic<Bitset*>[]>(_first_page[_segments]);
 }
 
 RowPositionDeduplicator::~RowPositionDeduplicator() {
-  for (uint32_t page = 0; page != _first_page[_units]; ++page) {
+  for (uint32_t page = 0; page != _first_page[_segments]; ++page) {
     if (auto* bits = _pages[page].load(std::memory_order_relaxed)) {
       irs::DocumentMaskBuilder::BitsetFree{}(bits);
     }
   }
 }
 
-uint64_t* RowPositionDeduplicator::WordsOf(uint32_t unit, irs::doc_id_t doc) {
-  SDB_ASSERT(unit < _units);
-  const auto page = _first_page[unit] + (doc >> kPageShift);
-  SDB_ASSERT(page < _first_page[unit + 1]);
+uint64_t* RowPositionDeduplicator::WordsOf(uint32_t segment,
+                                           irs::doc_id_t doc) {
+  SDB_ASSERT(segment < _segments);
+  const auto page = _first_page[segment] + (doc >> kPageShift);
+  SDB_ASSERT(page < _first_page[segment + 1]);
   auto& slot = _pages[page];
   auto* bits = slot.load(std::memory_order_acquire);
   if (!bits) {
@@ -128,13 +130,13 @@ duckdb::idx_t RowPositionDeduplicator::Register(duckdb::DataChunk& chunk,
 
 irs::DocRemovalBuilder RowPositionDeduplicator::Positions() && {
   irs::DocRemovalBuilder positions;
-  for (uint32_t unit = 0; unit != _units; ++unit) {
-    const auto first = _first_page[unit];
-    for (auto page = first; page != _first_page[unit + 1]; ++page) {
+  for (uint32_t segment = 0; segment != _segments; ++segment) {
+    const auto first = _first_page[segment];
+    for (auto page = first; page != _first_page[segment + 1]; ++page) {
       if (irs::DocumentMaskBuilder::BitsetPtr bits{
             _pages[page].exchange(nullptr, std::memory_order_relaxed)}) {
-        positions.Group(unit).AppendBitset(static_cast<uint16_t>(page - first),
-                                           std::move(bits));
+        positions.Group(segment).AppendBitset(
+          static_cast<uint16_t>(page - first), std::move(bits));
       }
     }
   }

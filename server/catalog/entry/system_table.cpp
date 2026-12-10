@@ -20,17 +20,17 @@
 
 #include "catalog/entry/system_table.h"
 
-#include <duckdb/catalog/catalog_entry/scalar_macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/default/default_generator.hpp>
-#include <duckdb/catalog/default/default_schemas.hpp>
-#include <duckdb/main/extension_callback_manager.hpp>
-#include <duckdb/parser/constraints/not_null_constraint.hpp>
-#include <duckdb/parser/parsed_data/create_macro_info.hpp>
-#include <duckdb/parser/parsed_data/create_schema_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/default/default_generator.hpp>
+#include <iresearch/catalog/default/default_schemas.hpp>
+#include <iresearch/main/extension_callback_manager.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/parsed_data/create_macro_info.hpp>
+#include <iresearch/parser/parsed_data/create_schema_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
@@ -49,6 +49,8 @@ duckdb::unique_ptr<duckdb::CatalogEntry> MakeTable(
   const pg::SystemTable& table) {
   duckdb::CreateTableInfo info{schema, duckdb::Identifier{table.Sql().name}};
   info.oid = table.Sql().oid;
+  info.internal = true;
+  info.row_type_oid = static_cast<duckdb::idx_t>(table.Sql().row_type);
   for (duckdb::idx_t i = 0; i < table.Sql().columns.size(); ++i) {
     if (table.Sql().columns[i].not_null) {
       info.constraints.emplace_back(
@@ -151,6 +153,9 @@ SystemTableEntry::SystemTableEntry(duckdb::Catalog& catalog,
   : duckdb::TableCatalogEntry{catalog, schema, info}, _table{table} {
   internal = true;
   permissions = pg::SystemPermissions(table.SuperuserOnly());
+  for (const auto& column : table.Columns().Logical()) {
+    has_column_acls |= !column.Acl().empty();
+  }
 }
 
 const duckdb::ColumnList& SystemTableEntry::GetColumns() const {

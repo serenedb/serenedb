@@ -1,10 +1,12 @@
 ---
-title: Hybrid Search
+title: Hybrid Search with LangChain
+sidebar_label: Hybrid Search
+description: "Combine BM25 full-text and vector ranking in one langchain-serenedb query. Build the combined index and choose a fusion strategy such as RRF."
 sidebar_position: 4
 split: headings
 ---
 
-# Hybrid Search
+# Hybrid Search with LangChain
 
 Hybrid retrieval combines a **lexical** ranking (full-text `@@` matching on the content column, scored with `BM25`) and a [**dense**](./vector-store.md#dense) ranking (vector ANN distance) into a single relevance order. Because one SereneDB [inverted index](../../sql/indexes/inverted/index.md) can cover both a text column and a vector column, the integration does this in **one** query rather than two round trips — see [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) for the SQL-level picture and [Reciprocal Rank Fusion](../../cookbook/search/reciprocal-rank-fusion.md) for the fusion maths.
 

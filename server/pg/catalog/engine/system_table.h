@@ -30,30 +30,33 @@
 #include <bitset>
 #include <compare>
 #include <cstddef>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/parser/column_list.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
 #include <functional>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/parser/column_list.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/serializer.hpp>
@@ -71,12 +74,9 @@
 #include <variant>
 #include <vector>
 
-#include "auth/role_closure.h"
 #include "catalog/base_catalog.h"
 #include "catalog/dependency.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/foreign_server.h"
-#include "catalog/entry/role.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/entry/tablespace.h"
 #include "catalog/entry/tokenizer.h"
@@ -154,6 +154,7 @@ struct SystemSql {
   std::string_view name;
   int32_t row_type;
   int32_t row_array_type;
+  duckdb::idx_t rule;
   char relkind;
   char replident;
   bool superuser_only;
@@ -329,6 +330,22 @@ template<typename V>
 struct SystemOptional<std::optional<V>> : std::true_type {
   using Type = V;
 };
+
+inline std::optional<std::span<const duckdb::AclItem>> AclOf(
+  const duckdb::Permissions& permissions) {
+  if (permissions.UsesDefaultAcl()) {
+    return std::nullopt;
+  }
+  return permissions.acl;
+}
+
+inline std::optional<std::span<const duckdb::AclItem>> AclOf(
+  std::span<const duckdb::AclItem> acl) {
+  if (acl.empty()) {
+    return std::nullopt;
+  }
+  return acl;
+}
 
 struct SystemConcatText {
   std::array<std::string_view, 4> parts;
@@ -567,6 +584,11 @@ void SortedBy(const SystemRows<Row, Holder>& rows, const SystemFilter& filter,
   }
 }
 
+inline constexpr uint64_t kVisibleToAll = ~uint64_t{0};
+
+uint64_t VisibilityBits(const duckdb::CatalogEntry& entry);
+uint64_t ViewerBits(const duckdb::RoleAccess& role);
+
 class SystemScan {
  public:
   static constexpr std::span<const SystemFact> kFacts{};
@@ -584,6 +606,36 @@ class SystemScan {
   SystemScan& operator=(const SystemScan&) = delete;
 
   duckdb::ClientContext& Context() const noexcept { return _context; }
+  const duckdb::RoleAccess& Role() const noexcept { return _role; }
+  uint64_t Viewer() const noexcept { return _viewer; }
+  bool Shows(const duckdb::CatalogEntry& entry) const {
+    return _retriever.Shows(entry);
+  }
+  bool Shows(const duckdb::CatalogEntry& entry,
+             const duckdb::SchemaView& schema) const {
+    return _retriever.Shows(entry, schema);
+  }
+  bool ShowsOverload(const duckdb::MacroCatalogEntry& macro,
+                     const duckdb::MacroFunction& overload) const {
+    return _retriever.ShowsOverload(macro, overload);
+  }
+  duckdb::SchemaView View(const duckdb::SchemaCatalogEntry& schema) const {
+    return _retriever.View(schema);
+  }
+  bool ShowsColumn(const duckdb::CatalogEntry& relation,
+                   std::span<const duckdb::LogicalIndex> column);
+  bool ShowsActivityOf(duckdb::idx_t role, std::string_view database) const {
+    const auto& observer = _context.security.AccessIn(_role, database);
+    if (duckdb::Role(_context, role).is_superuser) {
+      return observer.is_superuser;
+    }
+    return duckdb::Check<duckdb::AclMode::Usage>(
+             _context, observer,
+             duckdb::PrivilegeTarget::Role(
+               duckdb::RoleCapability::ReadAllStats)) ||
+           duckdb::Check<duckdb::AclMode::Usage>(
+             _context, observer, duckdb::PrivilegeTarget::Role(role));
+  }
   catalog::BaseCatalog& Database() const noexcept { return _database; }
   const duckdb::CatalogTransaction& Transaction() const noexcept {
     return _transaction;
@@ -787,7 +839,7 @@ class SystemScan {
         SDB_ASSERT(scan._table.Holds(kColumn, Integer<int64_t>(value)));
       }
       if constexpr (kMeta.physical == duckdb::PhysicalType::LIST) {
-        scan.PutList<kMeta.element, !kMeta.not_null>(target, value);
+        scan.PutList<kMeta.element>(target, value);
       } else {
         scan.Put<kMeta.physical>(target, scan._row, value);
       }
@@ -937,19 +989,12 @@ class SystemScan {
     }
   }
 
-  template<duckdb::PhysicalType E, bool Nullable, typename R>
+  template<duckdb::PhysicalType E, typename R>
   void PutList(const SystemVector& target, R& items) {
-    if constexpr (Nullable && std::is_same_v<std::ranges::range_value_t<R>,
-                                             duckdb::AclItem>) {
-      if (std::ranges::empty(items)) {
-        target.validity->SetInvalid(_row);
-        return;
-      }
-    }
     auto& vector = *target.vector;
     const auto offset = duckdb::ListVector::GetListSize(vector);
-    const auto length = static_cast<duckdb::idx_t>(std::ranges::size(items));
-    duckdb::ListVector::Reserve(vector, offset + length);
+    duckdb::ListVector::Reserve(
+      vector, offset + static_cast<duckdb::idx_t>(std::ranges::size(items)));
     auto& child = duckdb::ListVector::GetChildMutable(vector);
     const SystemVector elements{&child,
                                 duckdb::FlatVector::GetDataMutable(child),
@@ -958,8 +1003,8 @@ class SystemScan {
     for (const auto& item : items) {
       Put<E>(elements, row++, item);
     }
-    Cells<duckdb::list_entry_t>(target)[_row] = {offset, length};
-    duckdb::ListVector::SetListSize(vector, offset + length);
+    Cells<duckdb::list_entry_t>(target)[_row] = {offset, row - offset};
+    duckdb::ListVector::SetListSize(vector, row);
   }
 
   template<const SystemSql& Sql, uint32_t C>
@@ -986,7 +1031,8 @@ class SystemScan {
 #ifdef SDB_DEV
   bool Declared(uint64_t provided) const;
 #endif
-  void Compile(duckdb::column_t column, const duckdb::TableFilter& filter);
+  void Compile(duckdb::column_t column, const duckdb::TableFilter& filter,
+               duckdb::optional_idx caller);
   const SystemIndex* Choose(std::span<const SystemIndex> indexes,
                             size_t name_probes) const;
   std::string_view NamePrefix(std::span<const SystemIndex> indexes) const;
@@ -1006,7 +1052,12 @@ class SystemScan {
   catalog::BaseCatalog& _database;
   duckdb::CatalogTransaction _transaction;
   const SystemTable& _table;
-  std::shared_ptr<const auth::RoleGraph> _roles;
+  const duckdb::RoleAccess& _role;
+  duckdb::CatalogEntryRetriever _retriever;
+  uint64_t _viewer = 0;
+  const duckdb::CatalogEntry* _columns_of = nullptr;
+  bool _all_columns = false;
+  duckdb::shared_ptr<const duckdb::SecuritySnapshot> _roles;
   std::vector<SystemFilter> _filters;
   std::array<uint32_t, 64> _slots{};
   std::vector<SystemConstant> _constants;
@@ -1057,7 +1108,11 @@ concept Visits = requires(T& table, Entry& entry) { table.Row(entry); };
 
 template<typename Entry, typename T>
   requires Visits<T, Entry>
-void Visit(T& table, duckdb::CatalogEntry& entry) {
+void Visit(T& table, duckdb::CatalogEntry& entry,
+           duckdb::optional_ptr<const duckdb::SchemaView> schema = nullptr) {
+  if (!(schema ? table.Shows(entry, *schema) : table.Shows(entry))) {
+    return;
+  }
 #ifdef SDB_DEV
   table.Visiting(entry.type);
 #endif
@@ -1068,7 +1123,8 @@ void Visit(T& table, duckdb::CatalogEntry& entry) {
 }
 
 template<typename Entry>
-void Visit(SystemScan&, duckdb::CatalogEntry&) {
+void Visit(SystemScan&, duckdb::CatalogEntry&,
+           duckdb::optional_ptr<const duckdb::SchemaView> = nullptr) {
   static_assert(sizeof(Entry) > 0,
                 "dispatching an entry kind needs its definition");
 }
@@ -1094,9 +1150,9 @@ void Dispatch(T& table, duckdb::CatalogEntry& entry) {
     case duckdb::CatalogType::TRIGGER_ENTRY:
       return Visit<duckdb::TriggerCatalogEntry>(table, entry);
     case duckdb::CatalogType::ROLE_ENTRY:
-      return Visit<catalog::RoleCatalogEntry>(table, entry);
+      return Visit<duckdb::RoleEntry>(table, entry);
     case duckdb::CatalogType::DATABASE_ENTRY:
-      return Visit<catalog::DatabaseCatalogEntry>(table, entry);
+      return Visit<duckdb::DatabaseEntry>(table, entry);
     case duckdb::CatalogType::FOREIGN_SERVER_ENTRY:
       return Visit<catalog::ForeignServerCatalogEntry>(table, entry);
     case duckdb::CatalogType::TOKENIZER_ENTRY:
@@ -1111,6 +1167,7 @@ void Dispatch(T& table, duckdb::CatalogEntry& entry) {
     case duckdb::CatalogType::COORDINATE_SYSTEM_ENTRY:
     case duckdb::CatalogType::JOB_ENTRY:
     case duckdb::CatalogType::REPLICATION_ORIGIN_ENTRY:
+    case duckdb::CatalogType::FOREIGN_DATA_WRAPPER_ENTRY:
     case duckdb::CatalogType::TABLE_FUNCTION_ENTRY:
     case duckdb::CatalogType::SCALAR_FUNCTION_ENTRY:
     case duckdb::CatalogType::AGGREGATE_FUNCTION_ENTRY:
@@ -1252,13 +1309,15 @@ class SystemCursor<SystemEntries> final {
     if constexpr (Visits<T, duckdb::TableCatalogEntry> ||
                   Visits<T, duckdb::ViewCatalogEntry>) {
       if (relations) {
-        return Walk(table, schema, [&](duckdb::CatalogEntry& entry) {
-          if (entry.type == duckdb::CatalogType::TABLE_ENTRY) {
-            Visit<duckdb::TableCatalogEntry>(table, entry);
-          } else {
-            Visit<duckdb::ViewCatalogEntry>(table, entry);
-          }
-        });
+        return Walk(
+          table, schema,
+          [&](duckdb::CatalogEntry& entry, const duckdb::SchemaView& view) {
+            if (entry.type == duckdb::CatalogType::TABLE_ENTRY) {
+              Visit<duckdb::TableCatalogEntry>(table, entry, &view);
+            } else {
+              Visit<duckdb::ViewCatalogEntry>(table, entry, &view);
+            }
+          });
       }
     }
     if constexpr (Visits<T, duckdb::IndexCatalogEntry>) {
@@ -1292,18 +1351,47 @@ class SystemCursor<SystemEntries> final {
 
   template<typename Entry, typename T>
   bool Walk(T& table, const duckdb::SchemaCatalogEntry& schema) {
-    return Walk(table, schema, [&](duckdb::CatalogEntry& entry) {
-      Visit<Entry>(table, entry);
-    });
+    return Walk(
+      table, schema,
+      [&](duckdb::CatalogEntry& entry, const duckdb::SchemaView& view) {
+        Visit<Entry>(table, entry, &view);
+      });
+  }
+
+  template<typename T>
+  std::span<const uint64_t> Visibility(const T& table) const {
+    if (table.Viewer() == kVisibleToAll) {
+      return {};
+    }
+    const auto& snapshot = *_set.snapshot;
+    const auto& bits =
+      snapshot.visibility.Get([&](std::vector<uint64_t>& visibility) {
+        visibility.reserve(snapshot.entries.size());
+        for (const auto* entry : snapshot.entries) {
+          visibility.push_back(VisibilityBits(*entry));
+        }
+      });
+    return std::span{bits}.subspan(
+      _set.entries.data() - snapshot.entries.data(), _set.entries.size());
   }
 
   template<typename T, typename V>
   bool Walk(T& table, const duckdb::SchemaCatalogEntry& schema, V&& visit) {
     const auto entries = _set.entries;
+    const auto visibility = Visibility(table);
+    const auto viewer = table.Viewer();
+    const auto hidden = [&](size_t pos) {
+      return !visibility.empty() && !(visibility[pos] & viewer);
+    };
     const bool user_schema = !schema.internal;
+    const auto view = table.View(schema);
     table.Walking(_set.snapshot.get());
     for (; _pos < entries.size(); ++_pos) {
-      if (_pos + kPrefetchAhead < entries.size()) {
+      if (hidden(_pos)) {
+        continue;
+      }
+      if (_pos + kPrefetchAhead < entries.size() &&
+          !hidden(_pos + kPrefetchAhead)) {
         __builtin_prefetch(entries[_pos + kPrefetchAhead]);
       }
       auto& entry = *entries[_pos];
@@ -1311,7 +1399,7 @@ class SystemCursor<SystemEntries> final {
           (entry.internal && user_schema)) {
         continue;
       }
-      if (table.Step([&] { visit(entry); })) {
+      if (table.Step([&] { visit(entry, view); })) {
         return true;
       }
     }

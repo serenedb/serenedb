@@ -22,9 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -127,7 +127,7 @@ void ViewIndexSourceBase::RunCastPass(duckdb::DataChunk& output,
       cast_input.data[c].Reference(_tf_target.data[c]);
     }
   }
-  cast_input.SetCardinality(row_count);
+  cast_input.SetChildCardinality(row_count);
   for (duckdb::idx_t c = 0; c < _real_proj_slots.size(); ++c) {
     if (_cast_executors[c]) {
       _cast_executors[c]->ExecuteExpression(cast_input,

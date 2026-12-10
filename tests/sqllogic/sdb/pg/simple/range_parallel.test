@@ -65,29 +65,6 @@ SELECT count(*) AS c, sum(epoch_us(t) - epoch_us(TIMESTAMP '2024-01-01')) // 100
 c	s
 50000000	1249999975000000
 
-statement ok
-ATTACH '${__TEST_DIR__}/range_parallel.duckdb' AS rpl_${__DATABASE__};
-
-statement ok
-CREATE TABLE rpl_${__DATABASE__}.range_layout AS SELECT range AS v FROM range(300000)
-
-query
-SELECT count(*) AS misordered FROM rpl_${__DATABASE__}.range_layout WHERE rowid <> v
-----
-misordered
-0
-
-query
-SELECT row_group_id, sum(count) AS row_count FROM pragma_storage_info('rpl_${__DATABASE__}.range_layout') WHERE column_path = '[0]' GROUP BY ALL ORDER BY ALL
-----
-row_group_id	row_count
-0	122880
-1	122880
-2	54240
-
-statement ok
-DETACH rpl_${__DATABASE__}
-
 query
 WITH d AS MATERIALIZED (SELECT i FROM range(1000000) r(i)) SELECT (SELECT sum(i) FROM d) AS s, (SELECT i FROM d LIMIT 1) AS f
 ----

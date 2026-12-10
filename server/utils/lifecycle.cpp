@@ -29,18 +29,24 @@
 
 #include <atomic>
 #include <cerrno>
-#include <duckdb/common/path.hpp>
+#include <cstdint>
 #include <filesystem>
+#include <iresearch/common/path.hpp>
 #include <iresearch/utils/log.hpp>
-#include <iresearch/utils/operating_system.hpp>
 #include <string>
 #include <utility>
 
 namespace sdb::lifecycle {
 namespace {
 
-std::atomic_bool gIsStopping = false;
-std::string gDataDirArg;
+enum class Stop : uint8_t {
+  kRunning,
+  kShutdown,
+  kHandover,
+};
+
+std::atomic<Stop> gStop = Stop::kRunning;
+std::string gServerDirArg;
 
 // eventfd-backed wakeup channel. Created at static-init time so that
 // even a signal handler that fires before WaitForShutdown() can write
@@ -84,16 +90,7 @@ int OpenShutdownFd() noexcept {
 // against a valid fd.
 const int gShutdownFd = OpenShutdownFd();
 
-}  // namespace
-
-bool IsStopping() noexcept {
-  return gIsStopping.load(std::memory_order_acquire);
-}
-
-void BeginShutdown() noexcept {
-  // Set the flag first so a parallel IsStopping() observer sees the
-  // shutdown bit regardless of which side of the read/write loses.
-  gIsStopping.store(true, std::memory_order_release);
+void WakeShutdown() noexcept {
   // Wake any thread blocked in WaitForShutdown. write(2) on an
   // eventfd is async-signal-safe and the 8-byte payload is atomic
   // (the kernel rejects any other length); EINTR is impossible in
@@ -102,6 +99,30 @@ void BeginShutdown() noexcept {
   const uint64_t v = 1;
   while (::write(gShutdownWriteFd, &v, sizeof(v)) < 0 && errno == EINTR) {
   }
+}
+
+}  // namespace
+
+bool IsStopping() noexcept {
+  return gStop.load(std::memory_order_acquire) != Stop::kRunning;
+}
+
+void BeginShutdown() noexcept {
+  // Set the flag first so a parallel IsStopping() observer sees the
+  // shutdown bit regardless of which side of the read/write loses.
+  auto running = Stop::kRunning;
+  gStop.compare_exchange_strong(running, Stop::kShutdown,
+                                std::memory_order_acq_rel);
+  WakeShutdown();
+}
+
+void BeginHandover() noexcept {
+  gStop.store(Stop::kHandover, std::memory_order_release);
+  WakeShutdown();
+}
+
+bool HandoverRequested() noexcept {
+  return gStop.load(std::memory_order_acquire) == Stop::kHandover;
 }
 
 void WaitForShutdown() noexcept {
@@ -121,16 +142,18 @@ void WaitForShutdown() noexcept {
   }
 }
 
-void SetDataDirArg(std::string_view arg) { gDataDirArg = arg; }
+void SetServerDirArg(std::string_view arg) { gServerDirArg = arg; }
 
-std::string_view DataDirArg() noexcept { return gDataDirArg; }
-
-std::string ResolveDataDir(std::string flag_value) {
+std::string ResolveServerDir(std::string flag_value) {
   std::string dir = std::move(flag_value);
-  if (auto p = DataDirArg(); !p.empty()) {
-    dir.assign(p);
+  if (!gServerDirArg.empty()) {
+    dir = gServerDirArg;
   }
-  dir.erase(dir.find_last_not_of(SERENEDB_DIR_SEPARATOR_STR) + 1);
+  dir.erase(dir.find_last_not_of(std::filesystem::path::preferred_separator) +
+            1);
+  if (duckdb::Path::IsRemote(dir)) {
+    return dir;
+  }
   std::error_code ec;
   if (auto abs = std::filesystem::absolute(dir, ec); !ec) {
     dir = duckdb::Path::Normalize(abs.string());

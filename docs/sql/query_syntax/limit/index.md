@@ -1,5 +1,6 @@
 ---
 title: LIMIT / OFFSET
+description: "Return the first rows of a result with LIMIT and skip rows with OFFSET. Take a percentage of rows, and add ORDER BY to get the same rows on every run."
 sidebar_position: 8
 split: headings
 ---

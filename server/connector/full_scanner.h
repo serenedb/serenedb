@@ -23,18 +23,18 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/column_extract.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -44,15 +44,17 @@ namespace sdb::connector {
 struct MultiColumnCheck {
   const duckdb::ExpressionFilter* filter;
   std::vector<const irs::ColumnReader*> readers;
+  duckdb::vector<duckdb::BaseStatistics> stats;
 };
 
 class FullScanner {
  public:
-  FullScanner(const irs::ColReader& reader,
+  FullScanner(const irs::SegmentView& segment,
               std::span<const irs::ColumnstoreProjection> projections,
               std::span<const irs::ColFilterSpec> filters,
               std::span<const MultiColumnCheck> multi,
-              duckdb::ClientContext* context, irs::ColFilterStateCache& states);
+              duckdb::ClientContext* context, irs::ColFilterStateCache& states,
+              bool share_payloads);
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;
@@ -95,6 +97,8 @@ class FullScanner {
     const duckdb::ExpressionFilter* filter;
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::BlockWindow> windows;
+    std::vector<size_t> loaded;
+    duckdb::vector<duckdb::BaseStatistics> stats;
     uint64_t live_begin = 0;
     uint64_t live_end = 0;
   };
@@ -107,12 +111,11 @@ class FullScanner {
     std::unique_ptr<irs::ExtractBinding> extract;
   };
 
-  irs::ReadContext _ctx;
+  std::shared_ptr<irs::ReadContext> _ctx;
   std::vector<Binding> _bound;
   std::vector<duckdb::idx_t> _absent;
   irs::ColFilterChain _filters;
   std::vector<MultiFilter> _multi;
-  duckdb::vector<duckdb::BaseStatistics> _multi_stats;
   duckdb::ClientContext* _context;
   duckdb::buffer_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
@@ -120,8 +123,8 @@ class FullScanner {
   uint64_t _scanned_end = 0;
 };
 
-void ScanLiveRows(duckdb::ClientContext& context, const irs::SubReader& segment,
-                  uint64_t begin, uint64_t end,
+void ScanLiveRows(duckdb::ClientContext& context,
+                  const irs::SegmentView& segment, uint64_t begin, uint64_t end,
                   std::span<const irs::ColumnstoreProjection> projections,
                   irs::ColFilterStateCache& filter_states,
                   duckdb::SelectionVector& live, duckdb::DataChunk& chunk,

@@ -1,0 +1,78 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test ducklake deleting multiple batches
+
+statement ok
+set logging_level='debug'
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test AS SELECT i id FROM range(1000) t(i);
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.test where id in (100, 200, 300);
+
+# verify there is 1 delete file
+query
+select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test') where manifest_content = 'DELETE';
+----
+1
+
+statement ok
+begin;
+
+statement ok
+CALL enable_logging('HTTP');
+
+# populate the cache
+statement ok
+select * from my_datalake.default_${__DATABASE__}.test;
+
+# 1 get call for delete information
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.type in ('GET') and request.url like '%-deletes.parquet%';
+----
+1
+
+# 0 head calls for delete information
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.type in ('HEAD') and request.url like '%-deletes.parquet%';
+----
+0
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+select * from my_datalake.default_${__DATABASE__}.test;
+
+# no extra calls at all on second request
+query
+select count(*) from sdb_logs_parsed('HTTP');
+----
+0
+
+statement ok
+abort;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test;

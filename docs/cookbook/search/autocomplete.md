@@ -1,5 +1,6 @@
 ---
 title: Autocomplete
+description: "Build type-ahead autocomplete in SQL: suggest terms that start with what the user typed, rank them by popularity and tolerate typos."
 sidebar_position: 10
 split: page
 ---
@@ -42,6 +43,12 @@ A dropdown shows a few rows, not the whole branch. Order by popularity and `LIMI
 [`ts_starts_with`](../../sql/functions/search/full-text.md#tsquery-constructors) is the matcher form of the same prefix and reads the same way inside a larger `@@` query.
 
 <SqlLogicTest id="cookbook/search/autocomplete/example_004" />
+
+## Tolerate typos
+
+Users mistype while they type. [`ts_levenshtein`](../../sql/functions/search/full-text.md#ts_levenshtein) with `starts_with := true` matches the queries that *start* within an edit of what was typed, so `runin` still completes to `running ...`. [`ts_dict_score`](../../sql/functions/search/term-dictionary.md) ranks closer starts first and the count breaks ties.
+
+<SqlLogicTest id="cookbook/search/autocomplete/example_005" />
 
 ## See also
 

@@ -33,7 +33,7 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/enc_buf.hpp"
 #include "iresearch/search/detail/landings.hpp"
@@ -72,6 +72,20 @@ IRS_FORCE_INLINE uint32_t FirstCompetitive(const BlockIndex& index, uint32_t b,
   return b;
 }
 
+template<typename RunScore, typename BlockScore>
+uint32_t CompetitiveBlocks(const BlockIndex& index, uint32_t b,
+                           score_t threshold, RunScore&& run_score,
+                           BlockScore&& block_score,
+                           std::span<uint32_t, detail::kMostSpans> blocks) {
+  const auto n = index.Size();
+  uint32_t count = 0;
+  for (auto k = b; k != n && count != blocks.size();
+       k = FirstCompetitive(index, k + 1, threshold, run_score, block_score)) {
+    blocks[count++] = k;
+  }
+  return count;
+}
+
 inline constexpr detail::LeafShape kPrunedShape{
   .scored = true,
   .defer = true,
@@ -97,7 +111,6 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   using Base::_left_in_leaf;
   using Base::_left_in_list;
   using Base::_provider;
-  using Base::_recipe;
   using Base::_score;
   using Base::_walk;
   using Base::In;
@@ -111,8 +124,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   };
 
  public:
-  bool PrepareCommon(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-                     IndexFeatures layout, const SubReader& segment,
+  bool PrepareCommon(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                     IndexFeatures layout, const SegmentView& segment,
                      const TermReader& field, const detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count != 0);
     SDB_ASSERT(args.scorer != nullptr);
@@ -139,6 +152,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _cached_runs.fill(kNoBlock);
     _root_score = std::numeric_limits<score_t>::max();
     _threshold = std::numeric_limits<score_t>::lowest();
+    _hint_at = 0;
 
     if (meta.docs_count == 1) {
       *(std::end(_docs) - 1) = doc_limits::min() + meta.doc_delta;
@@ -150,7 +164,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     }
 
     _in =
-      OpenDocInput<InputType>(meta, doc_in, duckdb::ReadAheadSteps::SKIPPING);
+      OpenDocInput<InputType>(meta, *doc_in, duckdb::ReadAheadSteps::SKIPPING);
     auto& in = In();
     *(std::end(_docs) - 1) = doc_limits::invalid();
     _left_in_list = meta.docs_count;
@@ -303,6 +317,35 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     }
   }
 
+  uint32_t HintCompetitive(std::span<uint32_t, detail::kMostSpans> blocks) {
+    static_assert(Standalone);
+    const auto& index = _walk.Index();
+    const auto n = index.Size();
+    const auto b = _walk.Block();
+    SDB_ASSERT(b < n);
+    if (b < _hint_at || (_hint_at == 0 && this->InMemory(b))) {
+      return 0;
+    }
+    const auto count = CompetitiveBlocks(
+      index, b, _threshold, [&](uint32_t r) { return RunScore(r); },
+      [&](uint32_t c) { return BlockScore(c); }, blocks);
+    if (this->InMemory(blocks[count - 1])) {
+      _hint_at = 0;
+      return 0;
+    }
+    _hint_at = count == detail::kMostSpans ? blocks[count / 2] : n;
+    this->HintBlocks(blocks.first(count));
+    HintNorms(index, blocks.first(count));
+    return count;
+  }
+
+  IRS_NO_INLINE void HintNorms(const BlockIndex& index,
+                               std::span<const uint32_t> blocks) noexcept {
+    for (const auto b : blocks) {
+      _score.fetcher->Hint(index.First(b), index.Last(b));
+    }
+  }
+
   IRS_FORCE_INLINE void Reposition() {
     if (!_needs_reposition) {
       return;
@@ -330,8 +373,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
 
   IRS_FORCE_INLINE const doc_id_t* FirstNotBelow(const doc_id_t* begin,
                                                  doc_id_t max) const noexcept {
-    return LeafLowerBound<doc_limits::kBlockSize>(std::cbegin(_docs), _len,
-                                                  begin, max);
+    return LeafLowerBound<doc_limits::kBlockSize>(std::cend(_docs) - _len,
+                                                  std::cend(_docs), begin, max);
   }
 
   void ReadLeaf(doc_id_t prev) {
@@ -438,6 +481,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   std::array<score_t, kCachedRuns> _run_scores;
   score_t _root_score = std::numeric_limits<score_t>::max();
   score_t _threshold = std::numeric_limits<score_t>::lowest();
+  uint32_t _hint_at = 0;
   uint32_t _len = 0;
   doc_id_t _base = 0;
   uint32_t _cost = 0;
@@ -491,10 +535,9 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
                                                i, end, hits, index);
       if (hits != 0) {
         DecodeLazyFreqs();
-        for (; hits != 0; hits &= hits - 1) {
-          const auto j = static_cast<uint32_t>(std::countr_zero(hits));
+        ForEachSetBit(hits, [&](uint32_t j) IRS_FORCE_INLINE {
           visit(j, _freqs.data[index[j]]);
-        }
+        });
       }
       return end;
     });
@@ -542,7 +585,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
     const auto& index = _walk.Index();
     const auto size = index.Size();
     const auto block = _walk.NextBlock(_left_in_list);
-    return irs::detail::PlanLandings(
+    const auto landings = irs::detail::PlanLandings(
       index,
       {.block = block,
        .next = _needs_reposition ? size : block,
@@ -562,6 +605,10 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
           }
         }
       });
+    if (landings != 0 && !this->InMemory(blocks[landings - 1])) {
+      this->HintBlocks({blocks, landings});
+    }
+    return landings;
   }
 
   void LandOn(uint32_t block) {

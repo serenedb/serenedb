@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <string>
 
 namespace sdb::pg {
@@ -30,5 +30,8 @@ namespace sdb::pg {
 std::string DescribeObject(duckdb::ClientContext& context,
                            const duckdb::CatalogEntry& entry,
                            int32_t column = 0);
+
+std::string DescribeObject(duckdb::ClientContext& context, uint64_t classid,
+                           uint64_t objid, int32_t objsubid);
 
 }  // namespace sdb::pg

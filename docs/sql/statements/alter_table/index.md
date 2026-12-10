@@ -1,5 +1,6 @@
 ---
 title: ALTER TABLE
+description: "Use ALTER TABLE to add or drop columns, change a column's type or default, and add or drop constraints. Rename a table or move it to another schema."
 split: headings
 ---
 
@@ -76,7 +77,7 @@ Add a primary key to a column of a table:
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_014" />
 
-The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename, except in an [attached DuckDB file](../attach/duckdb.md), where a table that has an index can't be renamed. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, and the table's own triggers keep firing on it.
+The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, qualified with the table's schema where the new name alone would find another relation first, and the table's own triggers keep firing on it.
 
 <DocCallout type="tip">
     `ALTER TABLE` changes the schema of an existing table.
@@ -100,7 +101,7 @@ To rename a column of a table, use the `RENAME` or `RENAME COLUMN` clauses:
 
 <SqlLogicTest id="sql/statements/alter_table/rename_column_short/example_016" />
 
-The `RENAME [COLUMN]` clause renames a single column within a table. Constraints and indexes that use the column are updated automatically; in an [attached DuckDB file](../attach/duckdb.md), a table that has an index can't rename its columns. Views, table functions and triggers that read the column follow the new name, and so does a trigger's `UPDATE OF` list. A rename that a dependent can't follow unambiguously, such as one of a column that a `NATURAL` or `USING` join merges, fails with `cannot rename column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and names the dependent.
+The `RENAME [COLUMN]` clause renames a single column within a table. Constraints and indexes that use the column are updated automatically. Views, table functions and triggers that read the column follow the new name, and so does a trigger's `UPDATE OF` list. A rename that a dependent can't follow unambiguously, such as one of a column that a `NATURAL` or `USING` join merges, fails with `cannot rename column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and names the dependent.
 
 ## `ADD COLUMN`
 
@@ -138,7 +139,7 @@ Or:
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_021" />
 
-The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../indexes/inverted/maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). In an [attached DuckDB file](../attach/duckdb.md), a column also cannot be removed while an index uses a column that comes after it. A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too.
+The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../indexes/inverted/maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too.
 
 ## `[SET [DATA]] TYPE`
 
@@ -213,6 +214,8 @@ A statement that sets or resets several options fails as a whole when one of the
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_031" />
 
+`SET TABLESPACE`, on a table or an index, is not supported and fails with `SET TABLESPACE is not supported`.
+
 ## `DROP CONSTRAINT`
 
 The `DROP CONSTRAINT` clause removes a named constraint from a table, a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint alike:
@@ -228,6 +231,14 @@ The `ADD CONSTRAINT` clause adds a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN 
 <SqlLogicTest id="sql/statements/alter_table/index/example_035" />
 
 The rows already in the table are checked against the new constraint: a duplicate key fails the statement with `could not create unique index "⟨name⟩"`, and a foreign key value missing from the referenced table with the error an `INSERT` of that row would raise.
+
+## `ALTER COLUMN ... SET COMPRESSION`
+
+`SET COMPRESSION codec`, optionally with `(compression_level = N)`, changes the codec a column is written with, as `USING COMPRESSION` sets it in `CREATE TABLE`; `SET COMPRESSION DEFAULT` returns the column to automatic selection. The same codecs and levels are accepted as at creation (see [Columnstore Storage & Compression](../../indexes/inverted/columnstore.md#choosing-a-codec)): the codec has to store the column's type, and only a codec that has levels takes one. A generated column takes a codec only when it is `STORED`.
+
+<SqlLogicTest id="sql/statements/alter_table/index/example_039" />
+
+The change applies to the segments written after it and is undone if its transaction rolls back; an older segment keeps its codec until a compaction includes it, which rewrites the column with the named codec and level. A codec that an inverted index names for the column through `INCLUDE` keeps precedence while that index exists.
 
 ## `ENABLE` / `DISABLE TRIGGER`
 

@@ -21,22 +21,22 @@
 #pragma once
 
 #include <algorithm>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/parsed_expression.hpp>
-#include <duckdb/planner/planner_extension.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/planner_extension.hpp>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "auth/role_closure.h"
 #include "pg/catalog/utils/session.h"
 
 namespace sdb::pg {
@@ -73,9 +73,10 @@ duckdb::unique_ptr<duckdb::Expression> BindNull(
   duckdb::FunctionBindExpressionInput& input);
 
 inline duckdb::unique_ptr<duckdb::FunctionLocalState> InitSession(
-  duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
+  duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<SessionState>(&state.GetContext());
+  return duckdb::make_uniq<SessionState>(&state.GetContext(), expr.BoundRole(),
+                                         expr.BoundSearchPath().get());
 }
 
 inline const Session& SessionOf(duckdb::ExpressionState& state) {
@@ -83,11 +84,6 @@ inline const Session& SessionOf(duckdb::ExpressionState& state) {
     ->Cast<SessionState>()
     .session;
 }
-
-void WriteAclTexts(
-  duckdb::VectorWriter<duckdb::VectorListType<duckdb::string_t>>& writer,
-  std::span<const duckdb::AclItem> items, const auth::RoleGraph& roles,
-  std::string& text);
 
 template<typename Row>
 struct RowsState final : duckdb::LocalTableFunctionState {

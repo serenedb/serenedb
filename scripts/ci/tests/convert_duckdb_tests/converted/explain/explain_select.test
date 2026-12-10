@@ -1,0 +1,9 @@
+# description: Query plans are serened's own
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT 1
+----
+physical_plan	<REGEX>:.*PROJECTION.*

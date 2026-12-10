@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test empty map syntax peg parser
+
+statement ok
+CALL check_peg_parser($TEST_PEG_PARSER$SELECT MAP {};$TEST_PEG_PARSER$);

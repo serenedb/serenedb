@@ -1,0 +1,476 @@
+control substitution on
+
+# A type a dictionary's SQL stage names is the one its creator's search_path
+# finds, whichever session uses the dictionary first.
+
+statement ok
+CREATE SCHEMA tn_one
+
+
+statement ok
+CREATE SCHEMA tn_two
+
+
+statement ok
+CREATE TYPE tn_one.mood AS ENUM ('happy')
+
+
+statement ok
+CREATE TYPE tn_two.mood AS ENUM ('sad')
+
+
+statement ok
+SET search_path = tn_one, public
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_mood AS (lambda x: (x::mood)::TEXT)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_moods AS
+    split_text() | filter_tokens(lambda x: x::mood IS NOT NULL)
+
+
+statement ok
+RESET search_path
+
+
+connection other
+statement ok
+SET search_path = tn_two, public
+
+
+connection other
+query
+SELECT ts_lexize('public.tn_mood', 'happy') AS mood, ts_lexize('public.tn_moods', 'happy') AS moods;
+----
+mood	moods
+{happy}	{happy}
+
+
+connection other
+statement error
+SELECT ts_lexize('public.tn_mood', 'sad');
+----
+db error: ERROR: Could not convert string 'sad' to mood when casting from source column input
+
+
+# The stored definition names the type with its schema.
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/sql_stage_type_names';
+
+
+query
+SELECT rtrim(line, ';') AS line
+FROM (SELECT unnest(string_split(content, chr(10))) AS line
+      FROM read_text('${__TEST_DIR__}/sql_stage_type_names/schema.sql'))
+WHERE line LIKE 'CREATE TEXT SEARCH DICTIONARY%'
+ORDER BY 1;
+----
+line
+CREATE TEXT SEARCH DICTIONARY public.tn_mood AS (lambda x: CAST(CAST(x AS tn_one.mood) AS text))
+CREATE TEXT SEARCH DICTIONARY public.tn_moods AS split_text(case := 'none', break := 'alpha') | filter_tokens(lambda x: (CAST(x AS tn_one.mood) IS NOT NULL), min_length := 0, max_length := 0)
+
+
+# A tokenizer value in a query resolves the name through the session's
+# search_path, as the rest of the query does.
+
+connection other
+query
+SELECT ts_lexize((lambda x: (x::mood)::TEXT), 'sad') AS mood;
+----
+mood
+{sad}
+
+
+connection other
+statement ok
+RESET search_path
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_moods
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_mood
+
+
+statement ok
+DROP SCHEMA tn_two CASCADE
+
+
+statement ok
+DROP SCHEMA tn_one CASCADE
+
+
+# A type of another database, or of a nested schema, keeps its whole path.
+
+statement ok
+CREATE DATABASE tn_db_${__DATABASE__}
+
+
+statement ok
+CREATE TYPE tn_db_${__DATABASE__}.public.mood AS ENUM ('calm')
+
+
+statement ok
+CREATE SCHEMA tn_db_${__DATABASE__}.tn_outer
+
+
+statement ok
+CREATE SCHEMA tn_db_${__DATABASE__}.tn_outer.tn_inner
+
+
+statement ok
+CREATE TYPE tn_db_${__DATABASE__}.tn_outer.tn_inner.mood AS ENUM ('deep')
+
+
+query
+SELECT ts_lexize((lambda x: (x::tn_db_${__DATABASE__}.public.mood)::TEXT), 'calm') AS mood;
+----
+mood
+{calm}
+
+
+statement ok
+USE tn_db_${__DATABASE__}
+
+
+query
+SELECT ts_lexize((lambda x: (x::tn_outer.tn_inner.mood)::TEXT), 'deep') AS mood;
+----
+mood
+{deep}
+
+
+statement ok
+USE ${__DATABASE__}
+
+
+statement ok
+DROP DATABASE tn_db_${__DATABASE__}
+
+
+statement error
+SELECT ts_lexize((lambda x: (x::tn_absent_kind)::TEXT), 'calm');
+----
+db error: ERROR: sql: Type with name tn_absent_kind does not exist!
+Did you mean "name"?
+
+
+statement ok
+CREATE SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__}
+
+
+statement ok
+CREATE SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__}.tn_inner
+
+
+statement ok
+CREATE TYPE ${__DATABASE__}.tn_nest_${__DATABASE__}.tn_inner.mood AS ENUM ('deep')
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_deep AS
+    (lambda x: (x::tn_nest_${__DATABASE__}.tn_inner.mood)::TEXT)
+
+
+statement ok
+CREATE DATABASE tn_nest_${__DATABASE__}
+
+
+query
+SELECT ts_lexize('public.tn_deep', 'deep') AS mood;
+----
+mood
+{deep}
+
+
+statement ok
+DROP DATABASE tn_nest_${__DATABASE__}
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_deep
+
+
+statement ok
+DROP SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__} CASCADE
+
+
+# A dictionary binds the types its stages name in its own database, whichever
+# database the session that uses it first, or indexes with it, is in, and a
+# dictionary created from another database keeps the database of the type its
+# creator named.
+
+statement ok
+CREATE DATABASE tn_other_${__DATABASE__}
+
+
+statement ok
+CREATE TYPE public.tn_feel AS ENUM ('happy', 'sad')
+
+
+statement ok
+CREATE TYPE tn_other_${__DATABASE__}.public.tn_feel AS ENUM ('ok', 'happy')
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_feel_dict AS (lambda x: (x::tn_feel)::TEXT)
+
+
+statement ok
+CREATE TABLE public.tn_feelings (id INTEGER PRIMARY KEY, w VARCHAR)
+
+
+statement ok
+USE tn_other_${__DATABASE__}
+
+
+query
+SELECT ts_lexize('${__DATABASE__}.public.tn_feel_dict', 'happy') AS feel;
+----
+feel
+{happy}
+
+
+statement ok
+CREATE INDEX tn_feelings_idx ON ${__DATABASE__}.public.tn_feelings USING inverted (id, w tn_feel_dict)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ${__DATABASE__}.public.tn_far_dict AS (lambda x: (x::tn_feel)::TEXT)
+
+
+statement ok
+USE ${__DATABASE__}
+
+
+query
+SELECT ts_lexize('tn_feel_dict', 'sad') AS feel;
+----
+feel
+{sad}
+
+
+query
+SELECT ts_lexize('tn_far_dict', 'ok') AS far;
+----
+far
+{ok}
+
+
+statement ok
+INSERT INTO tn_feelings VALUES (1, 'sad')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tn_feelings
+
+
+query
+SELECT id FROM tn_feelings_idx WHERE w @@ 'sad' ORDER BY id;
+----
+id
+1
+
+
+# A dictionary named as a stage of another dictionary or of a tokenizer value is
+# one of the current database, as an index's dictionary is one of its table's
+# database; a dictionary built that way in another database binds its types
+# there wherever it is used.
+
+statement ok
+USE tn_other_${__DATABASE__}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tn_other_dict AS (lambda x: (x::tn_feel)::TEXT)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tn_other_wrap AS split_text() | tn_other_dict
+
+
+statement ok
+USE ${__DATABASE__}
+
+
+query
+SELECT ts_lexize('tn_other_${__DATABASE__}.public.tn_other_wrap', 'ok') AS feel;
+----
+feel
+{ok}
+
+
+statement ok
+SET search_path TO public, tn_other_${__DATABASE__}.public
+
+
+statement error
+SELECT ts_lexize(split_text() | 'tn_other_dict', 'ok');
+----
+db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY public.tn_wrap AS split_text() | tn_other_dict
+----
+db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
+
+
+statement error
+CREATE INDEX tn_cross_idx ON public.tn_feelings USING inverted (id, w tn_other_dict)
+----
+db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
+
+
+statement ok
+RESET search_path
+
+
+# An index of the other database takes that database's dictionary and binds its
+# types there.
+
+statement ok
+CREATE TABLE tn_other_${__DATABASE__}.public.tn_other_feelings (id INTEGER PRIMARY KEY, w VARCHAR)
+
+
+statement ok
+CREATE INDEX tn_other_feelings_idx ON tn_other_${__DATABASE__}.public.tn_other_feelings USING inverted (id, w tn_other_dict)
+
+
+statement ok
+INSERT INTO tn_other_${__DATABASE__}.public.tn_other_feelings VALUES (1, 'ok')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tn_other_${__DATABASE__}.public.tn_other_feelings
+
+
+query
+SELECT id FROM tn_other_${__DATABASE__}.public.tn_other_feelings_idx WHERE w @@ 'ok' ORDER BY id;
+----
+id
+1
+
+
+# A stage name resolves in the current database, so a dictionary of the other
+# database that names one of its dictionaries as a stage is created from there.
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_wrap2 AS split_text() | tn_other_dict
+----
+db error: ERROR: text search dictionary "tn_other_dict" does not exist
+
+
+statement ok
+DROP TABLE tn_other_${__DATABASE__}.public.tn_other_feelings CASCADE
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_wrap
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_dict
+
+
+statement ok
+DROP TABLE tn_feelings CASCADE
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_far_dict
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_feel_dict
+
+
+statement ok
+DROP TYPE public.tn_feel
+
+
+statement ok
+DROP DATABASE tn_other_${__DATABASE__}
+
+
+# A tokenizer value written in a CHECK, a DEFAULT or a view names the types of
+# the object's schema, whichever search_path the session that runs it has.
+
+statement ok
+CREATE SCHEMA tn_own
+
+
+statement ok
+CREATE SCHEMA tn_caller
+
+
+statement ok
+CREATE TYPE tn_own.verdict AS ENUM ('happy', 'sad')
+
+
+statement ok
+CREATE TYPE tn_caller.verdict AS ENUM ('ok', 'fine')
+
+
+statement ok
+SET search_path = tn_own
+
+
+statement ok
+CREATE TABLE tn_own.tn_checked (id INT, body VARCHAR CHECK (len(ts_lexize((lambda x: (x::verdict)::text), body)) = 1))
+
+
+statement ok
+CREATE TABLE tn_own.tn_defaulted (id INT, t VARCHAR[] DEFAULT ts_lexize((lambda x: (x::verdict)::text), 'happy'))
+
+
+statement ok
+CREATE VIEW tn_own.tn_viewed AS SELECT ts_lexize((lambda x: (x::verdict)::text), 'sad') AS t
+
+
+statement ok
+SET search_path = tn_caller
+
+
+statement ok
+INSERT INTO tn_own.tn_checked VALUES (1, 'sad')
+
+
+statement error Could not convert string 'ok' to
+INSERT INTO tn_own.tn_checked VALUES (2, 'ok')
+
+
+statement ok
+INSERT INTO tn_own.tn_defaulted (id) VALUES (1)
+
+
+query
+SELECT id, t FROM tn_own.tn_defaulted
+----
+id	t
+1	{happy}
+
+
+query
+SELECT t FROM tn_own.tn_viewed
+----
+t
+{sad}
+
+
+statement ok
+RESET search_path
+
+
+statement ok
+DROP SCHEMA tn_own CASCADE
+
+
+statement ok
+DROP SCHEMA tn_caller CASCADE

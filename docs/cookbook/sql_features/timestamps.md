@@ -1,9 +1,10 @@
 ---
-layout: docu
 redirect_from:
     - /docs/preview/guides/sql_features/timestamps
     - /docs/stable/guides/sql_features/timestamps
-title: Timestamp Issues
+title: "Timestamp Issues: time zones and BETWEEN ranges"
+sidebar_label: Timestamp Issues
+description: "Avoid timestamp mistakes in SQL: date filters that shift with the time zone and BETWEEN on time ranges. Use a calendar table to bin times by time zone."
 split: page
 ---
 

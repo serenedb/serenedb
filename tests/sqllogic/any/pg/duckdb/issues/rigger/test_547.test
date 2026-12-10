@@ -1,0 +1,14 @@
+# description: Issue 547
+
+# Query with SIMILAR TO results in 'Assertion `strlen(dataptr) == length' failed'
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+INSERT INTO t0 VALUES (0);
+
+query
+SELECT * FROM t0 WHERE cast(t0.c0 as varchar) SIMILAR TO '_';
+----
+c0
+0

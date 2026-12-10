@@ -21,15 +21,16 @@
 #pragma once
 
 #include <array>
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/storage/storage_info.hpp>
 #include <functional>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/table_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -177,6 +178,7 @@ struct TsDictRequest {
   TsDictTermUses term_uses = TsDictTermUses::None;
   irs::DictLayout layout = irs::DictLayout::String;
   bool nulls = false;
+  bool bytes = false;
 };
 
 struct TsDictSpec {
@@ -194,7 +196,6 @@ struct DeferredColumn {
 
 struct DeferredClaim {
   std::vector<std::shared_ptr<const duckdb::Expression>> conjuncts;
-  std::vector<std::shared_ptr<const duckdb::Expression>> ranges;
   std::shared_ptr<const std::map<BindingKey, DeferredColumn>> columns;
   std::set<irs::field_id> analyzed_fields;
 };
@@ -255,7 +256,7 @@ struct RelationSpec {
     duckdb::ClientContext& context) const {
     return {context,
             inverted_index ? inverted_index->catalog : table_entry->catalog,
-            *inverted_config};
+            inverted_config};
   }
 };
 
@@ -271,6 +272,7 @@ struct ScanBindData final : duckdb::FunctionData {
   PlanCacheSpec plan_cache;
   LookupSpec lookup;
   std::optional<ViewSpec> view;
+  bool share_payloads = false;
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
     return duckdb::make_uniq<ScanBindData>(*this);
@@ -288,8 +290,7 @@ struct ScanBindData final : duckdb::FunctionData {
     return offsets.requests.empty() && !score.vector;
   }
   bool KeepsColumnForms() const noexcept {
-    return score.vector && score.vector->kind == irs::AnnKind::Hnsw &&
-           score.vector->radius == std::numeric_limits<float>::max();
+    return score.vector && score.vector->ChecksColumns();
   }
   bool ReadsRowsOnlySegments() const noexcept {
     return relation.kind != ScanEntryKind::InvertedIndex && !score.vector;
@@ -308,6 +309,7 @@ struct ScanBindData final : duckdb::FunctionData {
 
   std::string_view ColumnNameById(ColumnId col_id) const;
   duckdb::LogicalType ColumnTypeById(ColumnId col_id) const;
+  duckdb::LogicalType FieldType(ColumnId col_id, irs::DictRef dict) const;
   std::string DisplayColumnName(ColumnId col_id) const;
   bool IsColumnNotNull(ColumnId col_id) const;
   void IterateColumns(const ColumnVisitor& cb) const;
@@ -331,6 +333,8 @@ duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
 inline bool IsSereneDBScan(const duckdb::LogicalGet& get) {
   return get.function.bind == &ScanBind;
 }
+
+void ShareScanPayloads(const duckdb::PhysicalOperator& write_input);
 
 duckdb::TableFunction BindSearchTableScan(
   duckdb::ClientContext& context, catalog::SearchTableEntry& entry,
@@ -357,12 +361,6 @@ uint32_t ClampCandidates(double pool, double k, uint64_t live) noexcept;
 void RefreshVectorKnobs(VectorScorerOptions& vs,
                         duckdb::ClientContext& context);
 
-struct DeferredColumnFilter {
-  ColumnId column;
-  duckdb::LogicalType type;
-  duckdb::unique_ptr<duckdb::TableFilter> filter;
-};
-
 struct DeferredRowFilter {
   std::vector<ColumnId> columns;
   std::vector<duckdb::LogicalType> types;
@@ -373,16 +371,15 @@ struct DeferredBuild {
   std::shared_ptr<const irs::Filter> filter;
   std::shared_ptr<const irs::Filter> index_only;
   std::vector<std::shared_ptr<irs::Scorer>> scorers;
-  std::vector<DeferredColumnFilter> column_filters;
   std::vector<DeferredRowFilter> dual_filters;
   std::vector<DeferredCheck> checks;
 };
 
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
-                                  const irs::CompositeReader& reader);
+                                  const search::StoreVersion& reader);
 
-bool RowsOnlySegment(const irs::SubReader& segment);
+bool RowsOnlySegment(const irs::SegmentView& segment);
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
                                          const irs::Filter& filter);

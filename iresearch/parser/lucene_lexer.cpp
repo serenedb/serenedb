@@ -636,6 +636,7 @@ static const flex_int16_t yy_chk[522] =
 #include "lucene_parser.hpp"
 
 #pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wunreachable-code-break"
 #define YY_FATAL_ERROR(msg) throw std::runtime_error(msg)
 #define YY_NO_INPUT 1
 /* Inside quotes the words are words: `and` is a term there rather than an

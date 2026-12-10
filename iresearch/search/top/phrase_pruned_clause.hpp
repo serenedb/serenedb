@@ -34,7 +34,7 @@ class PhrasePrunedClause : public probe::TwoPhase<Slots, true, true> {
 
  public:
   template<typename... Args>
-  PhrasePrunedClause(const SubReader& segment, const TermReader& field,
+  PhrasePrunedClause(const SegmentView& segment, const TermReader& field,
                      const irs::detail::ScoreArgs& args, bool stored,
                      Args&&... slots)
     : Base{segment, field, args, std::forward<Args>(slots)...},

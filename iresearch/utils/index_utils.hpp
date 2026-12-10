@@ -23,9 +23,22 @@
 
 #pragma once
 
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_writer.hpp"
+#include <functional>
+#include <span>
+#include <vector>
 
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+
+namespace irs {
+
+using Compaction = std::vector<const SegmentView*>;
+using CompactingSegments = containers::FlatHashSet<uint64_t>;
+using CompactionPolicy =
+  std::function<void(Compaction& candidates, std::span<const SegmentView> index,
+                     const CompactingSegments& compacting)>;
+
+}  // namespace irs
 namespace irs::index_utils {
 
 // merge segment if:

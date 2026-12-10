@@ -21,14 +21,14 @@
 #pragma once
 
 #include <array>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/execution/adaptive_filter.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/execution/adaptive_filter.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -36,11 +36,12 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
@@ -56,7 +57,7 @@ namespace irs {
 
 class ColFilterLeaf {
  public:
-  ColFilterLeaf(const Filter& filter, const SubReader& segment);
+  ColFilterLeaf(const Filter& filter, const SegmentView& segment);
 
   bool Contains(doc_id_t doc);
 
@@ -114,7 +115,7 @@ class ColFilterStateCache {
                            const duckdb::TableFilter& filter,
                            std::span<const duckdb::LogicalType> types);
   std::span<ColFilterLeaf> Leaves(
-    const duckdb::TableFilter& filter, const SubReader& segment,
+    const duckdb::TableFilter& filter, const SegmentView& segment,
     std::span<const std::shared_ptr<const Filter>> leaves);
 
  private:
@@ -205,7 +206,7 @@ class ColFilterChain {
   // resolves absent columns (all NULL there) before anything reaches a chain;
   // a multi-column spec reads a column the segment lacks as NULL. Filter
   // states and scratches come from the worker's `states` cache.
-  void Bind(const irs::ColReader& col_reader, irs::ReadContext& ctx,
+  void Bind(const irs::SegmentView& segment, irs::ReadContext& ctx,
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
   // Attaches a projected output slot to the filter bound on `field`; false
@@ -293,8 +294,8 @@ class ColFilterChain {
   // anchor + sel[w]. In-place friendly: the write cursor never passes the
   // read cursor.
   static void CompactByOffsets(const duckdb::SelectionVector& sel,
-                               duckdb::idx_t survivors, uint64_t anchor,
-                               const irs::doc_id_t* docs_in,
+                               duckdb::idx_t count, duckdb::idx_t survivors,
+                               uint64_t anchor, const irs::doc_id_t* docs_in,
                                const irs::score_t* scores_in,
                                irs::doc_id_t* docs_out,
                                irs::score_t* scores_out);
@@ -302,7 +303,7 @@ class ColFilterChain {
  private:
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
-  const irs::ColReader* _col_reader = nullptr;
+  const irs::SegmentReader* _col_reader = nullptr;
   // The one walk behind `FilterMask` and `CountMask`: `Keep` writes the
   // survivors to `out`, otherwise the words are left zeroed.
   template<bool Keep>

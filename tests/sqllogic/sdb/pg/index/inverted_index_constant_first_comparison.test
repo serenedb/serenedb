@@ -1,0 +1,50 @@
+statement ok
+CREATE TABLE iicf (id INT PRIMARY KEY, x INT, body TEXT);
+
+
+statement ok
+CREATE INDEX iicf_idx ON iicf USING inverted (id, x, body);
+
+
+statement ok
+INSERT INTO iicf VALUES (1, 7, 'foo'), (2, 3, 'bar'), (3, 3, 'foo'), (4, 9, 'baz');
+
+
+query
+SELECT id FROM iicf WHERE 7 = x OR body @@ 'bar' ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM iicf WHERE 5 >= x OR body @@ 'baz' ORDER BY id;
+----
+id
+2
+3
+4
+
+
+query
+SELECT id FROM iicf WHERE 7 < x OR body @@ 'bar' ORDER BY id;
+----
+id
+2
+4
+
+
+query
+SELECT id FROM iicf WHERE 3 <> x AND body @@ 'foo' ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM iicf WHERE NOT (7 = x OR body @@ 'bar') ORDER BY id;
+----
+id
+3
+4

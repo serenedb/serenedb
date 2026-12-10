@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/explain_value.hpp>
 #include <functional>
+#include <iresearch/common/explain_value.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <limits>
 #include <string>
@@ -38,6 +38,9 @@ using FieldNameResolver =
 using FieldTypeResolver =
   std::function<duckdb::LogicalType(sdb::connector::ColumnId, DictRef)>;
 using FieldKeyResolver = std::function<bool(sdb::connector::ColumnId)>;
+
+std::string DictTermValue(DictRef dict, bytes_view term,
+                          const duckdb::LogicalType& type);
 
 // Builds the structured filter tree for EXPLAIN: one node per filter with its
 // attributes (field, decoded terms/bounds, max_terms, min_match, boost, ...)

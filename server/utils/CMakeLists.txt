@@ -72,17 +72,18 @@ add_library(
     build_info.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/credits.cpp
     drain_gate.cpp
+    frame_stream.cpp
     init.cpp
     lifecycle.cpp
     lockfile.cpp
-    message_buffer.cpp
-    message_sequence_view.cpp
     metrics.cpp
     number_of_cores.cpp
-    registry.cpp
     signals.cpp
+    stack_trace.cpp
     striped_counters.cpp
+    unique_id.cpp
 )
 add_dependencies(serene serene_build_commit)
 
 target_link_libraries(serene PUBLIC iresearch boost_boost simdjson)
+target_link_libraries(serene PRIVATE unwind-headers)

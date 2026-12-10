@@ -22,13 +22,13 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/default/default_types.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/parser/parsed_data/create_macro_info.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/parser/parser.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/default/default_types.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/parser/parsed_data/create_macro_info.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/parser/parser.hpp>
 #include <span>
 #include <string_view>
 
@@ -48,7 +48,7 @@ struct StaticView {
 };
 
 inline constexpr duckdb::AclItem kPublicSelect{
-  .grantee = kPublicGrantee,
+  .grantee = duckdb::ACL_ID_PUBLIC,
   .grantor = kRootUser,
   .privs = duckdb::AclMode::Select};
 
@@ -64,6 +64,7 @@ const SystemTable* FindSystemTable(duckdb::idx_t oid);
 std::span<SystemTable* const> SystemTableFunctions();
 const StaticView* GetSystemView(std::string_view schema, std::string_view name);
 const StaticView* FindSystemView(duckdb::idx_t oid);
+duckdb::idx_t SystemRuleRelation(duckdb::idx_t rule);
 duckdb::idx_t SystemRelationOid(std::string_view schema, std::string_view name);
 const duckdb::CreateMacroInfo* GetSystemFunction(std::string_view schema,
                                                  std::string_view name,
@@ -71,6 +72,7 @@ const duckdb::CreateMacroInfo* GetSystemFunction(std::string_view schema,
 
 const duckdb::Permissions& SystemPermissions(bool superuser_only);
 const duckdb::Permissions& SchemaPermissions();
+const duckdb::Permissions& PublicSchemaPermissions();
 
 void VisitSystemTables(std::string_view schema,
                        absl::FunctionRef<void(const SystemTable&)> visitor);

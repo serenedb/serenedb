@@ -6,94 +6,6 @@ CREATE TABLE local_t(x INTEGER);
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/db71.duckdb' AS db71;
-
-
-statement ok
-CREATE TABLE db71.main.ext_t(x INTEGER);
-
-
-# serenedb table then attached duckdb in one transaction -> rejected
-statement ok
-BEGIN;
-
-
-statement ok
-INSERT INTO local_t VALUES (1);
-
-
-statement error
-INSERT INTO db71.main.ext_t VALUES (1);
-----
-db error: ERROR: Attempting to write to database "<slt:ignore>" in a transaction that has already modified database "<slt:ignore>" - a single transaction can only write to a single attached database.
-
-
-statement ok
-ROLLBACK;
-
-
-# both sides rolled back
-query
-SELECT count(*) FROM local_t;
-----
-count
-0
-
-
-query
-SELECT count(*) FROM db71.main.ext_t;
-----
-count
-0
-
-
-# the symmetric order is rejected too: attached duckdb then serenedb table
-statement ok
-BEGIN;
-
-
-statement ok
-INSERT INTO db71.main.ext_t VALUES (2);
-
-
-statement error
-INSERT INTO local_t VALUES (2);
-----
-db error: ERROR: Attempting to write to database "<slt:ignore>" in a transaction that has already modified database "<slt:ignore>" - a single transaction can only write to a single attached database.
-
-
-statement ok
-ROLLBACK;
-
-
-# writing only one database per transaction is fine
-statement ok
-INSERT INTO local_t VALUES (3);
-
-
-statement ok
-INSERT INTO db71.main.ext_t VALUES (3);
-
-
-query
-SELECT count(*) FROM local_t;
-----
-count
-1
-
-
-query
-SELECT count(*) FROM db71.main.ext_t;
-----
-count
-1
-
-
-statement ok
-DETACH db71;
-
-
-statement ok
 CREATE DATABASE cdw_other;
 
 
@@ -226,7 +138,3 @@ DROP DATABASE cdw_other;
 
 statement ok
 DROP TABLE local_t;
-
-
-statement ok
-DETACH IF EXISTS db71;

@@ -9,16 +9,17 @@ paths:
 
 # C++
 
-Three kinds of code, with these rules in common: our own (`server/`, `iresearch/`, `tests/`, `examples/` and the in-tree parts of `third_party/`: [cpp-serenedb.md](cpp-serenedb.md)), the DuckDB family ([cpp-duckdb.md](cpp-duckdb.md)) and the other submodules ([cpp-third-party.md](cpp-third-party.md)).
+Two kinds of code, with these rules in common: our own (`server/`, `iresearch/`, `tests/`, `examples/` and the in-tree parts of `third_party/`: [cpp-serenedb.md](cpp-serenedb.md), and [cpp-duckdb.md](cpp-duckdb.md) for the code from DuckDB in `iresearch/`) and the submodules ([cpp-third-party.md](cpp-third-party.md)).
 
 - C++26 everywhere, forks included (the LLVM runtimes excepted): use the standard's facilities directly, never test the language version.
 - Fix a problem where it is. Every submodule is ours to patch, so a dependency's bug or gap is fixed in the dependency, never worked around in its callers.
 - Dependencies use each other (our libc++ inside DuckDB, DuckDB's ICU inside our RE2): reuse the copy we have instead of adding another.
 - Our libc++ defaults `std::map`/`std::set` to `std::less<>`: their lookups (`find`, `contains`, `count`, `lower_bound`, `upper_bound`, `equal_range`) take the key you have, never a temporary; `operator[]`, `at`, `try_emplace` and `erase` still need a `key_type`.
-- Formatting comes from each code's own tooling, never by hand: pre-commit for our code, `scripts/duckdb_family.sh` for the DuckDB family, a submodule's own `.clang-format` where it has one.
+- Formatting comes from each code's own tooling, never by hand: pre-commit for our code, a submodule's own `.clang-format` where it has one. pre-commit skips the code from DuckDB until a change of its own reformats it.
 - Generated files change only through their generator. A generator whose outputs are committed has a check mode, listed in `scripts/check_generated.py`, which pre-commit runs: never a hook of its own.
 - No forward declarations to avoid an include: include the header that defines the type.
 - A hook, virtual function, field, setting or mode arrives with the code that uses it; a setting nothing reads anymore is deleted.
+- A server file is checked where it is opened: every open asks `ClientContext::CheckFileAccess` for `pg_read_server_files` or `pg_write_server_files`. `check-server-file-checks` rejects testing membership in those roles by hand outside the places it lists, which name a file without opening it.
 - Test code isn't refactored unasked: what it covers matters, its style much less.
 
 ## Performance
@@ -26,5 +27,5 @@ Three kinds of code, with these rules in common: our own (`server/`, `iresearch/
 - No unnecessary copy or allocation; none at all in hot paths.
 - Refactors are free at runtime, an absent feature costs nothing, and test-only instrumentation exists only in debug builds.
 - Engine behaviour never depends on measured durations or wall-clock freshness: use exact, structural signals.
-- Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure.
+- Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure. The end-to-end numbers come from the `bench` suite against the merge base ([testing.md](testing.md), "Running").
 - Measure with the `perf` preset (frame pointers, which `bench` lacks), on a quiet machine: the dev machines are shared with CI runners and other developers, so check `top -b -n 2 -d 1 -o %CPU` before each run, never measure while a build or test runs, and discard numbers that overlapped other load.

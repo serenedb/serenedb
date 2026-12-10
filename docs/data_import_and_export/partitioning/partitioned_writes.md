@@ -1,5 +1,7 @@
 ---
-title: Partitioned Writes
+title: "Partitioned Writes: COPY with PARTITION_BY"
+sidebar_label: Partitioned Writes
+description: "Write a table to Hive partitioned folders of Parquet or CSV files with COPY and PARTITION_BY, and control file names, overwrites and appends."
 split: page
 ---
 

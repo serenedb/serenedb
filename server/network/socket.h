@@ -152,8 +152,9 @@ class Socket final {
     return false;
   }
 
-  [[nodiscard]] auto Write(message::SequenceView data) {
-    return Async<std::size_t>([this, data](auto&& handler) {
+  [[nodiscard]] auto Write(message::SequenceView view) {
+    return Async<std::size_t>([this, view](auto&& handler) {
+      const message::AsioBuffers data{view};
       if constexpr (kUpgradeable) {
         if (!_tls) {
           asio_ns::async_write(_stream.next_layer(), data,
@@ -189,17 +190,6 @@ class Socket final {
     requires(kUpgradeable)
   {
     _tls = true;
-  }
-
-  // The ALPN protocol negotiated during the TLS handshake (empty if none) --
-  // lets the HTTP session pick H1 vs a future H2 codec.
-  [[nodiscard]] std::string_view AlpnProtocol() const
-    requires(kSslBacked)
-  {
-    const unsigned char* data = nullptr;
-    unsigned int len = 0;
-    SSL_get0_alpn_selected(_stream.native_handle(), &data, &len);
-    return {reinterpret_cast<const char*>(data), len};
   }
 
   // RFC 5929 tls-server-end-point, for SCRAM-SHA-256-PLUS. The cert's signature

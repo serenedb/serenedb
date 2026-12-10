@@ -24,17 +24,19 @@
 #include "iresearch/search/filters/wildcard_ngram_filter.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <simdutf.h>
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <utf8proc_wrapper.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/wildcard_tokenizer.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
@@ -61,7 +63,7 @@ ByPhrase MakePhraseFilter(irs::field_id field, DictRef dict,
   return phrase;
 }
 
-QueryBuilder::ptr Wrap(const SubReader& segment, const PrepareContext& ctx,
+QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
                        score_t boost,
                        const std::shared_ptr<const re2::RE2>& matcher,
                        field_id store_field_id, QueryBuilder::ptr&& approx) {
@@ -74,8 +76,7 @@ QueryBuilder::ptr Wrap(const SubReader& segment, const PrepareContext& ctx,
     query->SetStats(ctx.Record());
     return query;
   }
-  const auto* col_reader = segment.GetColReader();
-  if (!col_reader || !col_reader->Column(store_field_id)) {
+  if (!segment.Column(store_field_id)) {
     return QueryBuilder::Empty();
   }
   auto query = memory::make_tracked<WildcardNGramQuery>(
@@ -92,7 +93,7 @@ ByPhraseOptions SplitGrams(analysis::Tokenizer& ngram,
     return part;
   }
   for (const auto& token : tokens.terms()) {
-    part.push_back<ByTermOptions>(ByTermOptions{bstring{AsBytesView(token)}});
+    part.push_back<ByTermOptions>(ByTermOptions{bstring{token.AsBytesView()}});
   }
   return part;
 }
@@ -101,24 +102,52 @@ size_t SymbolCount(bytes_view literal, bool bytes) {
   return bytes ? literal.size() : utf8_utils::Length(literal);
 }
 
+struct Literal {
+  bytes_view bytes;
+  bool begin = false;
+  bool end = false;
+};
+
 ByPhraseOptions LiteralGrams(analysis::NGramTokenizer& ngram,
                              ValueAnalyzer& value_analyzer,
-                             ValueTokens<>& tokens, bytes_view literal,
+                             ValueTokens<>& tokens, Literal literal,
                              bool bytes) {
-  SDB_ASSERT(!literal.empty());
-  if (SymbolCount(literal, bytes) >= ngram.min_gram()) {
-    return SplitGrams(ngram, value_analyzer, tokens, ViewCast<char>(literal));
+  SDB_ASSERT(!literal.bytes.empty());
+  if (SymbolCount(literal.bytes, bytes) >= ngram.min_gram()) {
+    return SplitGrams(ngram, value_analyzer, tokens,
+                      ViewCast<char>(literal.bytes));
   }
   ByPhraseOptions part;
-  if (literal.size() != 1 && literal.back() == kBoundary) {
-    part.push_back<ByTermOptions>(ByTermOptions{bstring{literal}});
+  if (literal.end && literal.bytes.size() > 1) {
+    part.push_back<ByTermOptions>(ByTermOptions{bstring{literal.bytes}});
   } else {
     auto& prefix = part.push_back<ByPrefixOptions>();
-    if (literal.size() != 1 || literal.back() != kBoundary) {
-      prefix.term = literal;
+    if (literal.bytes.size() > size_t{literal.begin} + size_t{literal.end}) {
+      prefix.term = literal.bytes;
     }
   }
   return part;
+}
+
+Literal WholeCharacters(Literal literal) {
+  const size_t head = literal.begin;
+  auto body = literal.bytes.substr(
+    head, literal.bytes.size() - head - size_t{literal.end});
+  size_t cut = 0;
+  while (cut != body.size() && duckdb::Utf8Proc::IsContinuation(body[cut])) {
+    ++cut;
+  }
+  body.remove_prefix(cut);
+  const auto* chars = reinterpret_cast<const char*>(body.data());
+  const auto whole = simdutf::trim_partial_utf8(chars, body.size());
+  if (!simdutf::validate_utf8(chars, whole)) {
+    return {};
+  }
+  const bool begin = literal.begin && cut == 0;
+  const bool end = literal.end && whole == body.size();
+  const size_t from = begin ? 0 : head + cut;
+  const size_t to = end ? literal.bytes.size() : head + cut + whole;
+  return {literal.bytes.substr(from, to - from), begin, end};
 }
 
 bool SplitLiterals(const GramQuery& query, analysis::NGramTokenizer& ngram,
@@ -126,9 +155,15 @@ bool SplitLiterals(const GramQuery& query, analysis::NGramTokenizer& ngram,
                    bool has_pos, bool bytes,
                    std::vector<ByPhraseOptions>& grams) {
   if (query.kind == GramQuery::Kind::Literal) {
-    grams.emplace_back(
-      LiteralGrams(ngram, value_analyzer, tokens, query.literal, bytes));
-    return SymbolCount(query.literal, bytes) < ngram.min_gram() || has_pos;
+    Literal literal{query.literal, query.begin, query.end};
+    if (!bytes) {
+      literal = WholeCharacters(literal);
+    }
+    const auto& part = grams.emplace_back(
+      literal.bytes.empty()
+        ? ByPhraseOptions{}
+        : LiteralGrams(ngram, value_analyzer, tokens, literal, bytes));
+    return part.size() == 1 || has_pos;
   }
   bool exact = true;
   for (const auto& child : query.children) {
@@ -140,11 +175,11 @@ bool SplitLiterals(const GramQuery& query, analysis::NGramTokenizer& ngram,
 
 class GramQueryPreparer {
  public:
-  GramQueryPreparer(const ByWildcardNGram& filter, const SubReader& segment,
+  GramQueryPreparer(const ByWildcardNGram& filter, const SegmentView& segment,
                     const PrepareContext& ctx, const PrepareContext& sub_ctx)
     : _filter{filter},
       _segment{segment},
-      _reader{segment.field(filter.field_id(), filter.dict())},
+      _reader{segment.Field(filter.field_id(), filter.dict())},
       _ctx{ctx},
       _sub_ctx{sub_ctx} {}
 
@@ -224,7 +259,7 @@ class GramQueryPreparer {
   }
 
   const ByWildcardNGram& _filter;
-  const SubReader& _segment;
+  const SegmentView& _segment;
   const TermReader* _reader;
   const PrepareContext& _ctx;
   const PrepareContext& _sub_ctx;
@@ -255,7 +290,7 @@ PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
 }
 
 QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   const auto& opts = options();
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
@@ -288,7 +323,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
     return;
   }
   std::optional<analysis::NGramTokenizer> byte_ngram;
-  if (bytes) {
+  if (analyzer.BinaryTerms()) {
     byte_ngram.emplace(analysis::NGramTokenizer::Options{
       ngram.min_gram(),
       ngram.max_gram(),
@@ -302,7 +337,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
   ValueTokens tokens;
   const bool decided =
     SplitLiterals(query, byte_ngram ? *byte_ngram : ngram, value_analyzer,
-                  tokens, has_pos, bytes, grams) &&
+                  tokens, has_pos, analyzer.BinaryTerms(), grams) &&
     plan.exact;
   if (decided && !bytes && !analyzer.BinaryTerms()) {
     return;

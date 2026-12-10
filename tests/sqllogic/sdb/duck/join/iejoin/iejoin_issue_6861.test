@@ -1,0 +1,70 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Issue #6861: Index out of bound for all-NULL case.
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE test(x INT);
+
+statement ok
+SET merge_join_threshold=0
+
+statement ok
+SET nested_loop_join_threshold=0;
+
+statement ok
+INSERT INTO test(x) VALUES (1), (2), (3), (NULL), (NULL), (NULL);
+
+statement ok
+CREATE TABLE all_null AS SELECT * FROM test;
+
+statement ok
+UPDATE all_null SET x=(NULL);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN
+SELECT * 
+FROM all_null AS a, all_null AS b 
+WHERE (a.x BETWEEN b.x AND b.x);
+----
+physical_plan	<REGEX>:.*IE_JOIN.*
+
+query
+SELECT * 
+FROM all_null AS a, all_null AS b 
+WHERE (a.x BETWEEN b.x AND b.x);
+----
+
+query
+EXPLAIN
+SELECT * 
+FROM test AS a, all_null AS b 
+WHERE (a.x BETWEEN b.x AND b.x);
+----
+physical_plan	<REGEX>:.*IE_JOIN.*
+
+query
+SELECT * 
+FROM test AS a, all_null AS b 
+WHERE (a.x BETWEEN b.x AND b.x);
+----
+
+query
+EXPLAIN
+SELECT * 
+FROM all_null AS a, test AS b 
+WHERE (a.x BETWEEN b.x AND b.x);
+----
+physical_plan	<REGEX>:.*IE_JOIN.*
+
+query
+SELECT * 
+FROM all_null AS a, test AS b 
+WHERE (a.x BETWEEN b.x AND b.x);
+----

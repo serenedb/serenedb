@@ -22,10 +22,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/parser/column_definition.hpp>
-#include <duckdb/planner/column_binding.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/parser/column_definition.hpp>
+#include <iresearch/planner/column_binding.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -83,12 +83,14 @@ inline constexpr ColumnId kInvertedIndexTermCountId =
   kFirstSyntheticColumnId + 6;
 inline constexpr ColumnId kInvertedIndexTermScoreId =
   kFirstSyntheticColumnId + 7;
+inline constexpr ColumnId kInvertedIndexExplainId = kFirstSyntheticColumnId + 8;
 inline constexpr ColumnId kFirstIndexFieldId = kFirstSyntheticColumnId + 0x100;
 
 // The SQL-visible names of those synthetic columns. The score is a whole
 // column name; the rest are prefixes a column name is appended to after a '$',
 // because one scan can expose the same kind for several indexed columns.
 inline constexpr std::string_view kScoreName = "sdb_inverted_index_score";
+inline constexpr std::string_view kExplainName = "sdb_inverted_index_explain";
 inline constexpr std::string_view kOffsetsPrefix =
   "sdb_inverted_index_offsets$";
 inline constexpr std::string_view kTermName = "sdb_inverted_index_term$";
@@ -112,8 +114,6 @@ inline constexpr duckdb::column_t kColumnIdentifierPkRowNumber =
   UINT64_C(9223372036854775813);
 inline constexpr duckdb::column_t kColumnIdentifierDocAddress =
   UINT64_C(9223372036854775814);
-inline constexpr duckdb::column_t kColumnIdentifierPrimaryKeyBase =
-  UINT64_C(9223372036854775815);
 
 // Offsets come back as one flat list of start/end pairs per row, which is the
 // return type ts_offsets is registered with.

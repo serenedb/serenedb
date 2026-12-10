@@ -27,15 +27,26 @@
 
 #include <atomic>
 #include <cstdio>
-#include <duckdb/common/fault_points.hpp>
 #include <filesystem>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/resource_manager.hpp>
+#include <iresearch/utils/string.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 
 #define SOURCE_LOCATION (__FILE__ ":" IRS_TO_STRING(__LINE__))
+
+namespace irs {
+
+template<typename Char>
+inline constexpr Char kEmptyChar{};
+
+template<typename Char>
+constexpr basic_string_view<Char> kEmptyStringView{&kEmptyChar<Char>, 0};
+
+}  // namespace irs
 
 #define ASSERT_SQL_ERROR(statement, code)                                  \
   do {                                                                     \
@@ -52,7 +63,8 @@ class TestEnv {
  public:
   static const std::string kTestResults;
 
-  static int initialize(int argc, char* argv[]);
+  static int initialize(int argc, char* argv[],
+                        bool (*mine)(std::string_view file));
   static const std::filesystem::path& exec_path() { return gExecPath; }
   static const std::filesystem::path& exec_dir() { return gExecDir; }
   static const std::filesystem::path& exec_file() { return gExecFile; }

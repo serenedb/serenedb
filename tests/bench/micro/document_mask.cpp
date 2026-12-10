@@ -28,7 +28,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -841,7 +841,7 @@ void BmMergeBitset(benchmark::State& state) {
         words[w] |= src[w];
       }
     }
-    benchmark::DoNotOptimize(irs::detail::CountBits(mask));
+    benchmark::DoNotOptimize(irs::CountBits(mask.Words(), mask.WordCount()));
   }
 }
 

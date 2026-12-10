@@ -20,11 +20,12 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <memory>
 
@@ -37,14 +38,16 @@ namespace sdb::connector {
 
 std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::ClientContext& context, const duckdb::Expression& tsquery_expr,
-  ColumnId column_id, const catalog::TokenizerRef& dict_tokenizer);
+  ColumnId column_id,
+  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
+  duckdb::optional_ptr<duckdb::Binder> binder);
 
 struct OffsetsBindData final : duckdb::FunctionData {
   std::shared_ptr<const catalog::InvertedIndexConfig> config;
   catalog::IndexTokenizers tokenizers;
   ColumnId column_id{};
 
-  catalog::TokenizerRef dict_tokenizer;
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> dict_tokenizer;
 
   size_t limit = 0;
   std::shared_ptr<const irs::Filter> filter;

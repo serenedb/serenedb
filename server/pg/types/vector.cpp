@@ -25,9 +25,10 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <duckdb/common/operator/cast_operators.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
+#include <iresearch/common/text_parse.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -51,22 +52,23 @@ std::optional<irs::pg::SqlErrorData> TryParseInt2At(std::string_view text,
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("invalid input syntax for type smallint: \"", rest, "\""));
   };
-  const auto number = ParseNumber(text, pos);
-  if (number.end == pos) {
+  int16_t number = 0;
+  const auto parsed =
+    duckdb::TextParse::IntegerPrefix(rest.data(), rest.size(), number);
+  if (parsed.failure == duckdb::TextFailure::SYNTAX) {
     return syntax_error();
   }
-  const uint64_t limit = number.negative ? 32768 : 32767;
-  if (number.out_of_range || number.magnitude > limit) {
+  if (!parsed.Ok()) {
     return SQL_ERROR_DATA(
       ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("value \"", rest, "\" is out of range for type smallint"));
   }
-  if (number.end != text.size() && text[number.end] != ' ') {
+  const auto end = pos + parsed.position;
+  if (end != text.size() && text[end] != ' ') {
     return syntax_error();
   }
-  const auto magnitude = static_cast<int32_t>(number.magnitude);
-  value = static_cast<int16_t>(number.negative ? -magnitude : magnitude);
-  pos = number.end;
+  value = number;
+  pos = end;
   return std::nullopt;
 }
 
@@ -117,7 +119,7 @@ bool TextToVector(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::list_entry_t>(
     source, result, count,
     [&](duckdb::string_t raw) -> std::optional<duckdb::list_entry_t> {
-      if (auto error = Parse({raw.GetData(), raw.GetSize()}, values)) {
+      if (auto error = Parse(raw.AsView(), values)) {
         InputError(std::move(*error), parameters);
         converted = false;
         return std::nullopt;
@@ -138,6 +140,7 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters&) {
   const auto elements = duckdb::ListVector::GetChild(source).Values<T>();
   std::string text;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::list_entry_t, duckdb::string_t>(
     source, result, count, [&](duckdb::list_entry_t list) {
       text.clear();
@@ -145,7 +148,7 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
         absl::StrAppend(&text, i == 0 ? "" : " ",
                         elements[list.offset + i].GetValueUnsafe());
       }
-      return duckdb::StringVector::AddString(result, text);
+      return heap.AddString(text);
     });
   return true;
 }

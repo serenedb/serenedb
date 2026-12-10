@@ -21,16 +21,18 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
 #include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
-#include "iresearch/utils/blocking_once.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
+#include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
@@ -53,53 +55,44 @@ struct HnswSearchLimits {
   bool inclusive = false;
 };
 
-class HnswIndex final : public AnnIndex {
+class HnswIndex final {
  public:
-  HnswIndex(HnswMeta meta, field_id field, HnswBases* bases,
+  HnswIndex(HnswMeta meta, field_id field, HnswBases& bases,
             const duckdb::InputFile& file) noexcept
-    : _meta{meta}, _field{field}, _bases{bases}, _file{file} {}
+    : _meta{std::move(meta)}, _field{field}, _bases{bases}, _file{file} {}
 
-  AnnKind Kind() const noexcept final { return AnnKind::Hnsw; }
-
-  uint32_t Dim() const noexcept final { return _meta.header.d; }
-
-  bool Empty() const noexcept final { return _meta.header.rows == 0; }
-
-  bool SupportsFilter() const noexcept final { return true; }
-
-  bool SupportsRange() const noexcept final { return true; }
-
-  QueryBuilder::ptr PrepareKnn(const SubReader& segment,
+  QueryBuilder::ptr PrepareKnn(const SegmentView& segment,
                                const PrepareContext& ctx,
                                const VectorFilterOptions& opts, uint32_t effort,
-                               AnnQueryCache* cache) const final;
+                               AnnQueryCache* cache) const;
 
-  QueryBuilder::ptr PrepareRange(const SubReader& segment,
+  QueryBuilder::ptr PrepareRange(const SegmentView& segment,
                                  const PrepareContext& ctx,
                                  const VectorFilterOptions& opts, float radius,
                                  bool inclusive, uint32_t effort,
-                                 AnnQueryCache* cache) const final;
+                                 AnnQueryCache* cache) const;
 
-  AnnExactCodes PrepareExact(std::span<const float> query,
-                             VectorMetric metric) const final;
+  AnnExactCodes PrepareExact(const PrepareContext& ctx,
+                             std::span<const float> query,
+                             VectorMetric metric) const;
 
-  std::shared_ptr<const HnswData> Load() const;
+  const HnswData& Load(Parallel parallel) const;
 
   const HnswHeader& Header() const noexcept { return _meta.header; }
 
  private:
-  QueryBuilder::ptr PrepareSearch(const SubReader& segment,
+  QueryBuilder::ptr PrepareSearch(const SegmentView& segment,
                                   const PrepareContext& ctx,
                                   const VectorFilterOptions& opts,
                                   HnswSearchLimits limits,
                                   AnnQueryCache* cache) const;
+  HnswData Decode(duckdb::InputFileReader& in, Parallel parallel) const;
 
   HnswMeta _meta;
   field_id _field;
-  HnswBases* _bases;
+  HnswBases& _bases;
   const duckdb::InputFile& _file;
-  mutable BlockingOnce _load;
-  mutable std::shared_ptr<const HnswData> _data;
+  Lazy<HnswData> _data;
 };
 
 }  // namespace irs

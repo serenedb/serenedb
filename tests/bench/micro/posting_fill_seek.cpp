@@ -20,11 +20,11 @@
 
 // Microbenchmark: the posting decode paths, one block encoding per shape.
 //
-// Built through `irs::IndexWriter` and driven through filters, so nothing here
-// touches the codec's internals -- but the corpus is chosen so that a given
-// term's blocks all take one encoding, and the index is committed exactly once
-// with no compaction, so a run measures one path and not a mixture. What each
-// shape gets out of `WriteTailDelta`, which picks the smallest encoding:
+// Built through `irs::SegmentSession` and driven through filters, so nothing
+// here touches the codec's internals -- but the corpus is chosen so that a
+// given term's blocks all take one encoding, and the index is committed exactly
+// once with no compaction, so a run measures one path and not a mixture. What
+// each shape gets out of `WriteTailDelta`, which picks the smallest encoding:
 //
 //   run    -- every document but one   -> deltas all 1, nothing on disk
 //                                         (`de_delta_all_equal_to_1`)
@@ -57,20 +57,21 @@
 // Reported as items/s = documents/s, so the shapes are comparable to each other
 // directly.
 
+#include <absl/cleanup/cleanup.h>
 #include <benchmark/benchmark.h>
 
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/window.hpp>
 #include <iresearch/search/docs/make.hpp>
@@ -87,7 +88,7 @@
 #include <string_view>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 
 namespace {
@@ -225,14 +226,18 @@ struct BodyField {
 
 struct Index {
   std::filesystem::path path;
-  irs::CompositeReader reader;
+  tests::Reader reader;
 };
 
 // One segment, one commit, no compaction: the block encodings a query walks are
 // then a property of the corpus alone.
+std::map<std::pair<size_t, bool>, Index>& Indexes() {
+  static std::map<std::pair<size_t, bool>, Index> indexes;
+  return indexes;
+}
+
 const Index& IndexOf(size_t docs, bool zipf = false) {
-  static std::map<std::pair<size_t, bool>, Index> gCache;
-  auto [it, added] = gCache.try_emplace(std::pair{docs, zipf});
+  auto [it, added] = Indexes().try_emplace(std::pair{docs, zipf});
   auto& index = it->second;
   if (!added) {
     return index;
@@ -248,24 +253,23 @@ const Index& IndexOf(size_t docs, bool zipf = false) {
   const auto root = index.path.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions opts;
-  opts.column_options = [](irs::field_id) -> irs::ColumnOptions { return {}; };
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(opts));
+  tests::IndexOptions opts;
+  opts.fields =
+    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions { return {}; });
+  auto writer = dir.Session(std::move(opts));
 
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     BodyField field;
     for (size_t i = 0; i != docs; ++i) {
       field.value = zipf ? MakeZipfBody(i) : MakeBody(i, docs);
       auto doc = trx.Insert();
       tests::InsertField(doc, field);
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
-  index.reader = tests::OpenReader(dir, irs::IndexReaderOptions{});
+  index.reader = dir.Read();
   SDB_ASSERT(index.reader.size() == 1,
              "corpus must be one segment or the encodings get mixed");
   return index;
@@ -290,7 +294,7 @@ irs::Filter::ptr Both(std::string_view lhs, std::string_view rhs) {
 struct Prepared {
   irs::QueryBuilder::ptr query;
 
-  Prepared(const irs::SubReader& segment, const irs::Filter& filter)
+  Prepared(const irs::SegmentView& segment, const irs::Filter& filter)
     : query{filter.PrepareSegment(segment, {})} {}
 
   irs::lead::Node::ptr Lead() const { return query->PlanLead({}); }
@@ -371,8 +375,8 @@ void BmEmit(benchmark::State& state, std::string_view term) {
 
   size_t docs = 0;
   for (auto _ : state) {
-    docs += Emit(prepared.Docs(),
-                 static_cast<irs::doc_id_t>(index.reader[0].docs_count()));
+    docs +=
+      Emit(prepared.Docs(), static_cast<irs::doc_id_t>(index.reader[0].Docs()));
   }
   Report(state, docs);
 }
@@ -454,8 +458,7 @@ void BmConj(benchmark::State& state, std::string_view lhs,
 
   size_t docs = 0;
   for (auto _ : state) {
-    docs +=
-      Emit(prepared.Docs(), static_cast<irs::doc_id_t>(segment.docs_count()));
+    docs += Emit(prepared.Docs(), static_cast<irs::doc_id_t>(segment.Docs()));
   }
   Report(state, docs);
 }
@@ -575,7 +578,11 @@ BENCHMARK(BmConjGenDense)->Apply(Sizes);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
+  absl::Cleanup shutdown = [] {
+    Indexes().clear();
+    sdb::bench::StopEngine();
+  };
 
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
@@ -583,8 +590,6 @@ static int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
-
-  irs::DuckDBEngine::Instance().Shutdown();
   return 0;
 }
 

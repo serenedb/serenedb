@@ -1,0 +1,48 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Issue #4644: Incomplete checkpoints issue
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+DROP SCHEMA s1;
+
+statement ok
+CHECKPOINT;
+
+# We abort the CHECKPOINT after writing to the free list.
+
+statement ok
+CREATE SCHEMA s3;
+
+statement error
+CHECKPOINT;
+----
+<REGEX>:.*Checkpoint aborted.*checkpoint_abort flag.*
+
+
+statement error
+CHECKPOINT;
+----
+<REGEX>:.*Checkpoint aborted.*checkpoint_abort flag.*
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE TABLE s3.integers(i INTEGER)

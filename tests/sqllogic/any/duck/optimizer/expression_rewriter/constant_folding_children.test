@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Constant folding folds every foldable subtree, including the siblings of a child that cannot fold, and nothing above that child
+
+statement ok
+CREATE TABLE t AS SELECT i::INTEGER AS i, i::VARCHAR AS s, [i::INTEGER, (i + 1)::INTEGER] AS l FROM range(100) tbl(i);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY
+
+# a parameter doesn't fold, its foldable sibling does
+statement ok
+PREPARE p AS SELECT $1::INTEGER + (2 * 3)
+
+query
+EXECUTE p(1)
+----
+7

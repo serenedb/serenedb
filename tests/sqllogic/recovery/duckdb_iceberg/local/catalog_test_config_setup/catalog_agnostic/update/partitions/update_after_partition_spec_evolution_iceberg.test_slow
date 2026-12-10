@@ -1,0 +1,55 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: An update to a data file written under a previous partition spec must not leave the old version of the row visible alongside the new one
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_update_after_spec_evolution;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_update_after_spec_evolution (id INT, ts TIMESTAMP, val VARCHAR)
+PARTITIONED BY (day(ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_update_after_spec_evolution VALUES
+    (1, '2021-05-01 09:00:00'::TIMESTAMP, 'a'),
+    (2, '2021-05-01 10:30:00'::TIMESTAMP, 'b');
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_update_after_spec_evolution SET PARTITIONED BY (hour(ts));
+
+# An update writes the new row under the current spec and a delete file hiding the old one, which
+# belongs with the spec of the data file it targets.
+statement count 1
+UPDATE my_datalake.default_${__DATABASE__}.test_update_after_spec_evolution SET val = 'updated' WHERE val = 'b';
+
+query
+SELECT id, ts, val FROM my_datalake.default_${__DATABASE__}.test_update_after_spec_evolution ORDER BY id, val;
+----
+1	2021-05-01 09:00:00	a
+2	2021-05-01 10:30:00	updated
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_update_after_spec_evolution;
+----
+2
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_update_after_spec_evolution;

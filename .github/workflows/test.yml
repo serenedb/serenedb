@@ -64,13 +64,15 @@ jobs:
       matrix:
         shard: ${{ fromJSON(inputs.SHARDS) }}
     steps:
-      - name: Reap containers left on this runner
+      - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
           filter="label=serenedb.owner=ci-${RUNNER_NAME}"
           docker ps -a --filter "$filter" --format '{{.Names}}' | xargs -r docker rm -fv || true
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
+          [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git config --global --add safe.directory '*'
 
       - name: Checkout
@@ -83,7 +85,6 @@ jobs:
 
       - name: Clean the checkout
         run: |
-          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
           git fetch -q --no-tags --depth=1000 origin main "$(git rev-parse HEAD)"
@@ -125,6 +126,7 @@ jobs:
             out/test-*/results.jsonl
             out/test-*/summary.txt
             out/test-*/meta.json
+            out/test-*/pg-regress/
           if-no-files-found: ignore
           retention-days: 14
 

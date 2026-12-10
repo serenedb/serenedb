@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: first_value window crash
+
+statement ok
+CREATE TABLE t1 (c0 INT);
+
+query
+SELECT first_value((1 || mode() WITHIN GROUP (ORDER BY 1)) IGNORE NULLS) OVER () FROM t1;
+----
+NULL

@@ -1,0 +1,54 @@
+query
+SELECT '0o17'::int AS octal, '-0x10'::int AS negative_hex, '+0x10'::int AS plus_hex, '0O17'::int AS upper_octal,
+       '0X1f'::int AS upper_hex, '0B101'::int AS upper_binary, ' -0b101 '::int AS spaces, '0x_1F'::int AS after_prefix,
+       '0o1_7'::int AS separated;
+----
+octal	negative_hex	plus_hex	upper_octal	upper_hex	upper_binary	spaces	after_prefix	separated
+15	-16	16	15	31	5	-5	31	15
+
+
+query
+SELECT '-0x8000'::smallint AS int2_min, '0o77777'::smallint AS int2_max, '-0x8000_0000'::int AS int4_min,
+       '0x7FFF_FFFF'::int AS int4_max, '-0x8000_0000_0000_0000'::bigint AS int8_min, '-0o17'::bigint AS int8;
+----
+int2_min	int2_max	int4_min	int4_max	int8_min	int8
+-32768	32767	-2147483648	2147483647	-9223372036854775808	-15
+
+
+query
+SELECT '{0x10,-0o17,0b_11}'::int[] AS arr, CAST('-0x10' AS bigint) AS cast_form, ('0o10')::int + 1 AS arithmetic;
+----
+arr	cast_form	arithmetic
+{16,-15,3}	-16	9
+
+
+statement error (invalid input syntax for type integer|Could not convert string '0x' to INT32)
+SELECT '0x'::int;
+
+
+statement error (invalid input syntax for type integer|Could not convert string '0x1_' to INT32)
+SELECT '0x1_'::int;
+
+
+statement error (invalid input syntax for type integer|Could not convert string '0x1__2' to INT32)
+SELECT '0x1__2'::int;
+
+
+statement error (invalid input syntax for type integer|Could not convert string '0o8' to INT32)
+SELECT '0o8'::int;
+
+
+statement error (invalid input syntax for type integer|Could not convert string '- 0x10' to INT32)
+SELECT '- 0x10'::int;
+
+
+statement error (invalid input syntax for type integer|Could not convert string '--0x10' to INT32)
+SELECT '--0x10'::int;
+
+
+statement error (out of range for type integer|Could not convert string '0x8000_0000' to INT32)
+SELECT '0x8000_0000'::int;
+
+
+statement error (out of range for type smallint|Could not convert string '-0x8001' to INT16)
+SELECT '-0x8001'::smallint;

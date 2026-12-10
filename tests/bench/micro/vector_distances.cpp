@@ -22,8 +22,8 @@
 #include <faiss/utils/distances.h>
 
 #include <cmath>
-#include <core_functions/array_kernels.hpp>
 #include <cstddef>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <memory>
 #include <vector>
 

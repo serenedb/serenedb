@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>

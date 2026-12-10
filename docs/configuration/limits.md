@@ -1,6 +1,7 @@
 ---
-layout: docu
-title: Limits
+title: "Limits: maximum columns, parameters and string sizes"
+sidebar_label: Limits
+description: "Look up SereneDB's limits, such as 32767 columns per result, 65535 parameters per statement and 4 GB per string, and what happens past them."
 split: page
 ---
 

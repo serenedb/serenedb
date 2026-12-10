@@ -1,0 +1,32 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test all settings profiling settings.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET profiling_mode='all';
+
+statement ok
+SELECT unnest(['Maia', 'Thijs', 'Mark', 'Hannes', 'Tom', 'Max', 'Carlo', 'Sam', 'Tania']) AS names ORDER BY random();
+
+statement ok
+PRAGMA disable_profiling;
+
+query
+SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
+----
+*
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SELECT operator[1].extra_info, operator[1].intermediate_size_bytes, query.cpu_time,  query.total_time FROM metrics_output;

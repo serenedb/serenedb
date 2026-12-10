@@ -1,5 +1,6 @@
 ---
 title: What to Index
+description: "Plan an inverted index: choose indexed or INCLUDE columns, index expressions such as lower(s), and index arrays. See what adds to the index size."
 sidebar_position: 3
 split: headings
 ---

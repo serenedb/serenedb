@@ -1,5 +1,7 @@
 ---
-title: IN Operator
+title: "IN Operator: lists, subqueries and NOT IN"
+sidebar_label: IN Operator
+description: "Check if a value is in a list of values or a subquery result with IN and NOT IN. See how NULL changes the result, and use IN with maps and strings."
 split: headings
 ---
 

@@ -1,5 +1,7 @@
 ---
-title: Array Functions
+title: "Array Functions: cosine similarity and distances"
+sidebar_label: Array Functions
+description: "Compute the cosine similarity, distance or inner product of two ARRAY values in SQL. Every LIST function also accepts the ARRAY type."
 split: headings
 ---
 

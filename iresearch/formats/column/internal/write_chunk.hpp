@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <span>
 
 namespace irs {

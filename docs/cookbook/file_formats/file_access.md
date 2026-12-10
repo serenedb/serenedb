@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/file_formats/file_access
 - /docs/preview/guides/file_formats/file_access
 - /docs/stable/guides/file_formats/file_access
-title: 'File Access with the file: Protocol'
+title: "Local File Paths and file: URLs"
+sidebar_label: 'File Access with the file: Protocol'
+description: "Access local files in SereneDB with file: URLs. See the accepted forms, such as file:///path, and the unsupported ones, such as relative paths and remote hosts."
 split: page
 ---
 

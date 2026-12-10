@@ -2,9 +2,23 @@ control substitution on
 
 # description: Data files, labels, connections and the test directory
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+skipif postgres
 connection con1
 statement ok
-CREATE TABLE f AS SELECT * FROM read_csv('${RESOURCES}/tests/duckdb/data/csv/sample.csv')
+SET SESSION preserve_insertion_order = true;
+
+connection con1
+statement ok
+CREATE TABLE f AS SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/sample.csv')
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con2
 query
@@ -12,12 +26,12 @@ SELECT count(*) FROM f
 ----
 3
 
-query nosort q1
+query rowsort q1
 SELECT count(*) FROM f
 ----
 
-query nosort q1
-SELECT count(*) FROM read_csv('${RESOURCES}/tests/duckdb/data/csv/sample.csv')
+query rowsort q1
+SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/sample.csv')
 ----
 
 statement maybe .*
@@ -29,13 +43,13 @@ COPY f TO '${__TEST_DIR__}/out.csv'
 query
 SELECT * FROM read_csv('${__TEST_DIR__}/out.csv')
 ----
-<FILE>:${RESOURCES}/tests/duckdb/data/csv/sample.csv
+<FILE>:${TEST_RESOURCES}/duckdb/data/csv/sample.csv
 
 statement ok
 COPY f TO '${__TEST_DIR__}/out.csv'
 
 system ok
-gzip -dc ${RESOURCES}/tests/duckdb/data/csv/sample.csv.gz > ${__TEST_DIR__}/unzipped.csv
+gzip -dc ${TEST_RESOURCES}/duckdb/data/csv/sample.csv.gz > ${__TEST_DIR__}/unzipped.csv
 
 query
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/unzipped.csv')
@@ -43,6 +57,6 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/unzipped.csv')
 3
 
 query
-SELECT replace(filename, '${RESOURCES}/tests/duckdb/data/csv/', 'data/') FROM read_csv('${RESOURCES}/tests/duckdb/data/csv/sample.csv', filename = true) LIMIT 1
+SELECT replace(filename, '${TEST_RESOURCES}/duckdb/data/csv/', 'data/') FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/sample.csv', filename = true) LIMIT 1
 ----
 <slt:ignore>data/sample.csv

@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Test RESET setting for 'threads'
+
+# Check default value of threads
+query rowsort default_value
+select current_setting('threads')
+----
+
+# Set the 'threads' setting to something else
+statement ok
+pragma threads=42
+
+statement ok
+RESET threads;
+
+# Verify that the result is the same as the default
+query rowsort default_value
+select current_setting('threads')
+----

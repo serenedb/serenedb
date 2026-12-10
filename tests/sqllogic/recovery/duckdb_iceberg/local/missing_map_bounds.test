@@ -1,0 +1,26 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ducklake updates
+
+statement ok
+set timezone='UTC';
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+query
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/map_stats/default.db/map_stats', version='00002-0e059d4b-e5e8-41af-a763-76cbf3a3d0bc', allow_moved_paths=true) order by all;
+----
+2026-01-01 00:00:00+00	hello	world	{"(key,value1)"}
+2026-01-02 00:00:00+00	hello	world	{"(key,value1)"}
+
+query
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/map_stats/default.db/map_stats', version='00002-0e059d4b-e5e8-41af-a763-76cbf3a3d0bc', allow_moved_paths=true) where timestamp >= '2026-01-01' AND timestamp < '2026-01-02' AND metadata['key'] = 'value1' order by all;
+----
+2026-01-01 00:00:00+00	hello	world	{"(key,value1)"}

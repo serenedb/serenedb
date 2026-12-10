@@ -1,6 +1,7 @@
 ---
 title: Highlighting Search Results
 sidebar_label: Highlighting
+description: "Highlight matched terms in search results with ts_highlight, using your own tags and short snippets around each hit, or get raw offsets with ts_offsets."
 sidebar_position: 24
 split: page
 ---
@@ -61,5 +62,5 @@ Other options tune the output: `MaxFragments` returns several passages joined by
 ## See also
 
 - [Highlighting reference](../../sql/functions/search/highlighting.md): every `ts_highlight` option, `ts_offsets` and the standalone dictionary forms
-- [BM25/TFIDF Ranking](./ranking.md): order the results before you highlight them
+- [BM25 vs TF-IDF](./ranking.md): order the results before you highlight them
 - [Phrase and Proximity Search](./phrase-and-proximity-search.md): the phrase queries that highlight as one span

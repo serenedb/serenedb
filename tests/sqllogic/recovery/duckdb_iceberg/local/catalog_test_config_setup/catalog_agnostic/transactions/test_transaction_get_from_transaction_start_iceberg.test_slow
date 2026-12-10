@@ -1,0 +1,60 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Perform an INSERT and COMMIT it
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_read;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_read (a int, b int);
+
+# make sure the table has a snapshot id to start
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_read select 0, 0;
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_read select 2, 2;
+
+connection con2
+statement ok
+commit
+
+# Snapshot isolation defaults to reconstructing the metadata at transaction start,
+# even when the table is first resolved after another transaction commits.
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_read order by all;
+----
+0	0
+
+connection con1
+statement ok
+rollback

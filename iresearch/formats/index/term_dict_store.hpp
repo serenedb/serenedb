@@ -22,8 +22,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_format.hpp"

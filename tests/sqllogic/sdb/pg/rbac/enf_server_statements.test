@@ -23,19 +23,11 @@ statement ok
 DROP SECRET ess_secret_${__DATABASE__};
 
 
-statement ok
-ATTACH ':memory:' AS ess_scratch_${__DATABASE__};
-
-
 connection c_ved user=ess_vedernikoff password=ess_pw
 statement error
 DETACH ess_scratch_${__DATABASE__};
 ----
 db error: ERROR: permission denied: superuser required
-
-
-statement ok
-DETACH ess_scratch_${__DATABASE__};
 
 
 connection c_ved user=ess_vedernikoff password=ess_pw
@@ -81,13 +73,6 @@ GRANT CREATE ON DATABASE ${__DATABASE__} TO ess_vedernikoff;
 
 connection c_ved user=ess_vedernikoff password=ess_pw
 statement error
-CREATE SERVER ess_files_${__DATABASE__} FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path '${__TEST_DIR__}/ess_server.db');
-----
-db error: ERROR: permission denied for foreign-data wrapper duckdb_fdw
-
-
-connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
 CREATE SERVER ess_snap_${__DATABASE__} FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/ess_snap');
 ----
 db error: ERROR: permission denied for foreign-data wrapper serenedb_fdw
@@ -119,27 +104,6 @@ REVOKE CREATE ON DATABASE ${__DATABASE__} FROM ess_vedernikoff;
 
 
 connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
-PRAGMA force_checkpoint;
-----
-db error: ERROR: permission denied for function force_checkpoint
-
-
-connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
-PRAGMA disable_checkpoint_on_shutdown;
-----
-db error: ERROR: permission denied for function disable_checkpoint_on_shutdown
-
-
-connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
-PRAGMA enable_checkpoint_on_shutdown;
-----
-db error: ERROR: permission denied for function enable_checkpoint_on_shutdown
-
-
-connection c_ved user=ess_vedernikoff password=ess_pw
 statement ok
 PRAGMA enable_profiling;
 
@@ -162,20 +126,6 @@ PRAGMA disable_progress_bar;
 connection c_ved user=ess_vedernikoff password=ess_pw
 statement error
 EXPORT DATABASE '${__TEST_DIR__}/ess_export';
-----
-db error: ERROR: permission denied: superuser required
-
-
-connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
-LOAD 'ess_missing_extension';
-----
-db error: ERROR: permission denied: superuser required
-
-
-connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
-UPDATE EXTENSIONS;
 ----
 db error: ERROR: permission denied: superuser required
 

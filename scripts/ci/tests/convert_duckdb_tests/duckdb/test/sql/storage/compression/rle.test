@@ -1,5 +1,5 @@
 # name: test/sql/storage/compression/rle.test
-# description: DuckDB's storage internals
+# description: DuckDB's compression setting goes, the queries run on our storage
 # group: [compression]
 
 statement ok

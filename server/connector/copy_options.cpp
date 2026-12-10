@@ -22,8 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/formats/copy_options.hpp>
-#include <duckdb/planner/binder.hpp>
+#include <iresearch/formats/copy_options.hpp>
+#include <iresearch/planner/binder.hpp>
 
 namespace sdb::connector {
 

@@ -1,0 +1,31 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+
+# description: Issue #10008 - DuckDB SIGSEGV when creating table with DEFAULT ?
+
+onlyif duckdb
+statement error
+CREATE TABLE t0 ( c1 INT DEFAULT ? );
+----
+Binder Error: DEFAULT values cannot contain parameters
+
+
+# DUCKDB_ERROR: Binder Error: DEFAULT values cannot contain parameters
+skipif duckdb
+statement error
+CREATE TABLE t0 ( c1 INT DEFAULT ? );
+
+
+# error messages for `enable_verification`=(false|true)
+statement error
+CREATE TABLE t0 ( c1 INT CHECK (?) );
+----
+<REGEX>:.* were not provided.*
+
+
+statement ok
+set variable x = 5; 
+
+# Default values can still not contain parameters
+statement error DEFAULT values cannot contain parameters
+CREATE TABLE t0 (c1 BIGINT DEFAULT $x); 

@@ -1,0 +1,79 @@
+show-column-names false
+
+control substitution on
+
+# description: Explicit MARK joins admit native comparison families and reject general conjunctions
+
+foreach disable false true
+
+statement ok
+SET debug_disable_optimizer=${disable};
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a=b AND c>d;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a<b AND c>d;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a<b AND c>d AND a<>b;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a=b AND a+b>0;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a+b=3;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a=b AND NULL::BOOLEAN;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a=b AND c IS NOT DISTINCT FROM d;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a<2 AND a>2;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a IS DISTINCT FROM b AND c IS DISTINCT FROM d;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a=b-1 AND a=a+1;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a=b-1 AND 1=a+b;
+
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON TRUE;
+
+query
+SELECT 1 = ANY(SELECT 1);
+----
+t
+
+query
+SELECT NULL::INTERVAL IN (SELECT INTERVAL 1 DAY);
+----
+NULL
+
+query
+SELECT a,__mark_join_marker FROM (VALUES (1,NULL::INT),(2,3)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,NULL::INT)) b(b,d) ON a IS NOT DISTINCT FROM b AND c IS NOT DISTINCT FROM d ORDER BY a;
+----
+1	t
+2	f
+
+query
+SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,2)) b(b,d) ON a=b AND c=d;
+----
+t
+
+# Subqueries in an explicit MARK condition must fail before physical binding.
+statement error Unsupported explicit MARK join conditions
+SELECT __mark_join_marker FROM (VALUES (1)) p(a) JOIN BY(TYPE MARK) (VALUES (1)) b(b) ON a=(SELECT b);
+
+# Group-only MARK is membership, including NULL group keys and duplicate rows.
+query
+WITH probes(id,g,h) AS (VALUES (0,1,NULL::INT),(1,2,3),(2,NULL,4),(3,1,NULL::INT)), candidates(g,h) AS (VALUES (1,NULL::INT),(NULL,4),(NULL,4)), actual AS (SELECT id,__mark_join_marker m FROM probes p JOIN BY(TYPE MARK) candidates c ON p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h), expected AS (SELECT id,EXISTS(SELECT 1 FROM candidates c WHERE p.g IS NOT DISTINCT FROM c.g AND p.h IS NOT DISTINCT FROM c.h) m FROM probes p) SELECT count(*) FROM actual a JOIN expected e USING(id) WHERE a.m IS DISTINCT FROM e.m;
+----
+0
+
+endloop

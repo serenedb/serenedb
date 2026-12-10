@@ -1,0 +1,76 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Test ST_IsEmpty for geometry types
+
+# Geometry
+statement ok
+CREATE TABLE types (geom GEOMETRY);
+
+statement ok
+INSERT INTO types VALUES
+    (ST_GeomFromText('POINT EMPTY')),
+    (ST_GeomFromText('POINT(0 0)')),
+    (ST_GeomFromText('LINESTRING EMPTY')),
+    (ST_GeomFromText('LINESTRING(0 0, 1 1)')),
+    (ST_GeomFromText('POLYGON EMPTY')),
+    (ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')),
+    (ST_GeomFromText('MULTIPOINT EMPTY')),
+    (ST_GeomFromText('MULTIPOINT(0 0, 1 1)')),
+    (ST_GeomFromText('MULTILINESTRING EMPTY')),
+    (ST_GeomFromText('MULTILINESTRING((0 0, 1 1), (2 2, 3 3))')),
+    (ST_GeomFromText('MULTIPOLYGON EMPTY')),
+    (ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))')),
+    (ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')),
+    (ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'));
+
+query rowsort
+SELECT ST_IsEmpty(geom) FROM types
+----
+f
+f
+f
+f
+f
+f
+f
+t
+t
+t
+t
+t
+t
+t
+
+# LineString2D
+statement ok
+CREATE TABLE lines (geom LINESTRING_2D);
+
+statement ok
+INSERT INTO lines VALUES
+	(ST_GeomFromText('LINESTRING EMPTY')),
+	(ST_GeomFromText('LINESTRING(0 0, 1 1)'));
+
+query rowsort
+SELECT ST_IsEmpty(geom) FROM lines
+----
+f
+t
+
+# Polygon2D
+statement ok
+CREATE TABLE polys (geom POLYGON_2D);
+
+statement ok
+INSERT INTO polys VALUES
+	(ST_GeomFromText('POLYGON EMPTY')),
+	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'));
+
+query rowsort
+SELECT ST_IsEmpty(geom) FROM polys
+----
+f
+t

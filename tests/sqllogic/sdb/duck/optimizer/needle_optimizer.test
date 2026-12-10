@@ -1,0 +1,22 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test move constants
+
+statement ok
+CREATE TABLE test(S VARCHAR);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# empty prefix/suffix/contains is transformed to this case statement
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort no_output
+EXPLAIN SELECT PREFIX(S, '') FROM test
+----
+
+query nosort no_output
+EXPLAIN SELECT CONTAINS(S, '') FROM test
+----

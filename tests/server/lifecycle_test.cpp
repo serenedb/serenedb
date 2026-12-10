@@ -20,8 +20,8 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
 #include <string>
 
 #include "server/utils/lifecycle.h"

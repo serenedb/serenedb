@@ -298,9 +298,8 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
   bool settle_log = false;
   {
     absl::MutexLock lock{&targets.mutex};
-    std::erase_if(targets.all, [](const auto& target) {
-      return target->store.expired();
-    });
+    std::erase_if(targets.all,
+                  [](const auto& target) { return target->store.expired(); });
     targets.count.store(targets.all.size(), std::memory_order_release);
     settle_log = targets.settle_log.load(std::memory_order_acquire) &&
                  absl::c_none_of(targets.all, [](const auto& target) {

@@ -26,13 +26,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <duckdb/common/types/decimal.hpp>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/aggregate/distributive_function_utils.hpp>
-#include <duckdb/function/aggregate_function.hpp>
-#include <duckdb/function/cast/cast_function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
+#include <iresearch/common/types/decimal.hpp>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/aggregate/distributive_function_utils.hpp>
+#include <iresearch/function/aggregate_function.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -212,20 +212,20 @@ std::string CashWords(int64_t money) {
 
 void CashWordsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::hugeint_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::hugeint_t money) {
-      return duckdb::StringVector::AddString(result,
-                                             CashWords(MoneyCents(money)));
+      return heap.AddString(CashWords(MoneyCents(money)));
     });
 }
 
 bool MoneyToText(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters&) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::hugeint_t, duckdb::string_t>(
     source, result, count, [&](duckdb::hugeint_t money) {
       char buffer[kMoneyText];
-      return duckdb::StringVector::AddString(result, buffer,
-                                             WriteMoney(money, buffer));
+      return heap.AddString(buffer, WriteMoney(money, buffer));
     });
   return true;
 }

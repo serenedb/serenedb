@@ -3016,35 +3016,14 @@ statement ok
 DROP TABLE rx_list
 
 query
-EXPLAIN SELECT id FROM rx_idx WHERE v @@ ts_regexp('foo.*ba[rz]')
+EXPLAIN (FORMAT compact) SELECT id FROM rx_idx WHERE v @@ ts_regexp('foo.*ba[rz]')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: rx_idx                                │
-│ Lookup: search                               │
-│ Index Filter:                                │
-│ ╭─ Wildcard NGram ─────────────────────────╮ │
-│ │ Field: v(string)                         │ │
-│ │ Pattern: foo.*ba[rz]                     │ │
-│ │ Syntax: perl                             │ │
-│ │ Has Pos: false                           │ │
-│ │ Query:                                   │ │
-│ │ And("\\xfffoo", Or("bar\\xff", "baz\\xff")) │ │
-│ │ Verify: false                            │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Table Filter:                                │
-│ ╭─ Wildcard NGram ─────────────────────────╮ │
-│ │ Field: v(string)                         │ │
-│ │ Pattern: foo.*ba[rz]                     │ │
-│ │ Syntax: perl                             │ │
-│ │ Has Pos: false                           │ │
-│ │ Query:                                   │ │
-│ │ And("\\xfffoo", Or("bar\\xff", "baz\\xff")) │ │
-│ │ Verify: table filter                     │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~7 rows                                      │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=7) Index: rx_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: v(string); Pattern: foo.*ba[rz]; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xfffoo\\", Or(\\"bar\\\\xff\\", \\"baz\\\\xff\\"))"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: v(string); Pattern: foo.*ba[rz]; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xfffoo\\", Or(\\"bar\\\\xff\\", \\"baz\\\\xff\\"))"; Verify: table filter}
 
 # The dictionary marks both ends of a term with the byte 0x1F. A pattern that
 # holds that byte itself matches the terms that have it, and no others.

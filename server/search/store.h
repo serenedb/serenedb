@@ -29,16 +29,16 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parser/column_list.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parser/column_list.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/store/storage.hpp>
@@ -174,7 +174,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool keep_deleted);
   uint64_t LiveDocs() const;
   uint64_t ByteSize() const;
-  irs::WrittenSegment OpenSegment(const LoggedSegment& segment) const;
+  irs::WrittenSegment OpenSegment(const irs::SegmentEntry& segment) const;
 
   struct Memory {
     std::vector<std::shared_ptr<const StoreEntry>> pieces;
@@ -292,6 +292,7 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   bool Settle();
   void Pack();
+  void AwaitStorage() const;
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
                                            uint32_t target_segments);
 

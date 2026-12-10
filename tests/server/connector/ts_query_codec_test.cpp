@@ -29,6 +29,11 @@ namespace {
 
 using namespace sdb::connector;
 
+std::string ValueText(const TSQueryRowView& parts) {
+  std::string scratch;
+  return std::string{RenderTSQueryValueText(parts, scratch)};
+}
+
 TEST(ts_query_codec_test, plain_value_round_trips_as_bare_text) {
   const auto value = MakeTSQueryValue(MakeTSQueryType(), "quick brown fox");
   const auto parts = TryGetTSQueryParts(value);
@@ -49,16 +54,16 @@ TEST(ts_query_codec_test, parts_for_a_bare_type_are_defaults) {
 }
 
 TEST(ts_query_codec_test, unmodified_value_renders_bare_text) {
-  EXPECT_EQ("fox", RenderTSQueryValueText({.text = "fox"}));
+  EXPECT_EQ("fox", ValueText({.text = "fox"}));
 }
 
 TEST(ts_query_codec_test, modifiers_render_into_the_sql_form) {
-  const auto sql = RenderTSQueryValueText({.text = "fox",
-                                           .tokenizer = "en",
-                                           .scorer = "bm25(1.2, 0.75)",
-                                           .slop = 3,
-                                           .boost = 2.5f,
-                                           .merge = TSQueryMerge::Max});
+  const auto sql = ValueText({.text = "fox",
+                              .tokenizer = "en",
+                              .scorer = "bm25(1.2, 0.75)",
+                              .slop = 3,
+                              .boost = 2.5f,
+                              .merge = TSQueryMerge::Max});
   EXPECT_NE(std::string::npos, sql.find("fox"));
   EXPECT_NE(std::string::npos, sql.find("en"));
   EXPECT_NE(std::string::npos, sql.find("bm25(1.2, 0.75)"));
@@ -67,22 +72,19 @@ TEST(ts_query_codec_test, modifiers_render_into_the_sql_form) {
 }
 
 TEST(ts_query_codec_test, unscored_renders_as_score_null) {
-  EXPECT_EQ("fox", RenderTSQueryValueText({.text = "fox"}));
-  EXPECT_EQ(
-    "'fox'::score(NULL)",
-    RenderTSQueryValueText(
-      {.text = "fox", .scorer = std::string{irs::Unscored::type_name()}}));
+  EXPECT_EQ("fox", ValueText({.text = "fox"}));
+  EXPECT_EQ("'fox'::score(NULL)",
+            ValueText({.text = "fox", .scorer = irs::Unscored::type_name()}));
 }
 
 TEST(ts_query_codec_test, named_scorer_renders_with_its_parameters) {
-  EXPECT_EQ(
-    "'fox'::score('bm25(1.2, 0.75)')",
-    RenderTSQueryValueText({.text = "fox", .scorer = "bm25(1.2, 0.75)"}));
+  EXPECT_EQ("'fox'::score('bm25(1.2, 0.75)')",
+            ValueText({.text = "fox", .scorer = "bm25(1.2, 0.75)"}));
 }
 
 TEST(ts_query_codec_test, min_match_renders_as_its_modifier) {
   EXPECT_EQ("'quick fox'::min_match(2)",
-            RenderTSQueryValueText({.text = "quick fox", .min_match = 2}));
+            ValueText({.text = "quick fox", .min_match = 2}));
 }
 
 duckdb::LogicalType TruncatedTSQueryType(size_t n) {

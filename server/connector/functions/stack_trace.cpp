@@ -23,17 +23,16 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "auth/enforce.h"
 #include "query/config.h"
 #include "server/utils/stack_trace.h"
 
@@ -51,7 +50,6 @@ duckdb::unique_ptr<duckdb::FunctionData> StackTraceBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
-  auth::RequireSuperuser(context, kSdbStackTrace);
   const auto add = [&](std::string_view name, duckdb::LogicalType type) {
     names.emplace_back(name);
     return_types.emplace_back(std::move(type));
@@ -108,8 +106,10 @@ void StackTraceExecute(duckdb::ClientContext& context,
 
 void RegisterStackTraceFunction(duckdb::DatabaseInstance& db) {
   duckdb::ExtensionLoader loader{db, "serenedb"};
-  loader.RegisterFunction(duckdb::TableFunction{
-    kSdbStackTrace, {}, StackTraceExecute, StackTraceBind, StackTraceInit});
+  duckdb::TableFunction function{
+    kSdbStackTrace, {}, StackTraceExecute, StackTraceBind, StackTraceInit};
+  function.required_capability = duckdb::RoleCapability::Superuser;
+  loader.RegisterFunction(std::move(function));
 }
 
 }  // namespace sdb::connector

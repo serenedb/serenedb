@@ -159,6 +159,7 @@ jobs:
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
           [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -222,8 +223,8 @@ jobs:
             fi
             [[ -z "${!digest}" ]] || digests+=("${!digest}")
           done
-          echo "ready=$ready" >> "$GITHUB_OUTPUT"
           echo "digests=${digests[*]}" >> "$GITHUB_OUTPUT"
+          [[ "$ready" == true ]]
 
       - name: Prepare packages
         run: |
@@ -248,7 +249,7 @@ jobs:
           echo "CHART_FILE=$(basename "$CHART")" >> "$GITHUB_ENV"
 
       - name: Publish the image
-        if: inputs.PUSH_IMAGES_2_REGISTRY && steps.check.outputs.ready == 'true'
+        if: inputs.PUSH_IMAGES_2_REGISTRY
         env:
           DOCKER_REGISTRY: serenedb
           DOCKER_USERNAME: serenedb
@@ -259,7 +260,7 @@ jobs:
         run: ./packages/push_docker.bash
 
       - name: Create GitHub Release
-        if: inputs.CREATE_GITHUB_RELEASE && steps.check.outputs.ready == 'true'
+        if: inputs.CREATE_GITHUB_RELEASE
         env:
           GH_TOKEN: ${{ github.token }}
           DOCKER_TAG: ${{ env.DOCKER_TAG }}

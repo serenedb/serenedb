@@ -20,28 +20,28 @@
 
 #include "connector/functions/ts_query.h"
 
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/extension_type_info.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/cast/bound_cast_data.hpp>
-#include <duckdb/function/cast/default_casts.hpp>
-#include <duckdb/function/combine_types_rule.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/optimizer/optimizer_extension.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/logical_operator_visitor.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/extension_type_info.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/cast/bound_cast_data.hpp>
+#include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/function/combine_types_rule.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/logical_operator_visitor.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -403,21 +403,14 @@ duckdb::BoundCastInfo BindTSQueryBoostCast(duckdb::BindCastInput&,
 bool TSQueryToVarcharCast(duckdb::Vector& source, duckdb::Vector& result,
                           duckdb::idx_t count, duckdb::CastParameters&) {
   source.Flatten(count);
+  std::string scratch;
   for (duckdb::idx_t i = 0; i < count; ++i) {
     auto parts = ReadTSQueryRow(source, i);
     if (!parts) {
       duckdb::FlatVector::SetNull(result, i, true);
       continue;
     }
-    const auto rendered = RenderTSQueryValueText(TSQueryParts{
-      .text = std::string{parts->text},
-      .tokenizer = std::string{parts->tokenizer},
-      .scorer = std::string{parts->scorer},
-      .slop = parts->slop,
-      .boost = parts->boost,
-      .merge = parts->merge,
-      .min_match = parts->min_match,
-    });
+    const auto rendered = RenderTSQueryValueText(*parts, scratch);
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result)[i] =
       duckdb::StringVector::AddString(result, rendered);
   }

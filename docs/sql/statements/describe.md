@@ -1,5 +1,6 @@
 ---
 title: DESCRIBE
+description: "Show the columns and types of a table, view or query with DESCRIBE. SHOW TABLE returns the same result for a table."
 split: headings
 ---
 

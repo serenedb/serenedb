@@ -1,0 +1,133 @@
+show-column-names false
+
+statement ok
+CREATE TABLE arrays (a INTEGER[3])
+
+statement ok
+INSERT INTO arrays VALUES ([1, 2, 3]), ([1, 2, 4]), ([7, 8, 9]), ([-1, -2, -3]), (NULL), ([4, NULL, 2])
+
+query rowsort
+SELECT a[3] FROM arrays
+----
+-3
+2
+3
+4
+9
+NULL
+
+query
+SELECT DISTINCT a FROM arrays ORDER BY ALL
+----
+{-1,-2,-3}
+{1,2,3}
+{1,2,4}
+{4,NULL,2}
+{7,8,9}
+NULL
+
+query
+SELECT DISTINCT a FROM arrays WHERE a[1] > 0 ORDER BY ALL
+----
+{1,2,3}
+{1,2,4}
+{4,NULL,2}
+{7,8,9}
+
+query
+SELECT * FROM (
+    SELECT a FROM ARRAYS
+    UNION
+    SELECT a FROM ARRAYS
+)
+ORDER BY ALL
+----
+{-1,-2,-3}
+{1,2,3}
+{1,2,4}
+{4,NULL,2}
+{7,8,9}
+NULL
+
+query
+SELECT * FROM (
+    SELECT a FROM ARRAYS WHERE a[1] > 0
+    UNION
+    SELECT a FROM ARRAYS WHERE a[1] > 0
+)
+ORDER BY ALL
+----
+{1,2,3}
+{1,2,4}
+{4,NULL,2}
+{7,8,9}
+
+query
+SELECT first(DISTINCT a ORDER BY a) FROM arrays
+----
+{-1,-2,-3}
+
+query
+SELECT a::VARCHAR FROM arrays ORDER BY ALL
+----
+[-1, -2, -3]
+[1, 2, 3]
+[1, 2, 4]
+[4, NULL, 2]
+[7, 8, 9]
+NULL
+
+query
+SELECT TRY_CAST(a::INTEGER[] AS INTEGER[3]) FROM ARRAYS ORDER BY ALL
+----
+{-1,-2,-3}
+{1,2,3}
+{1,2,4}
+{4,NULL,2}
+{7,8,9}
+NULL
+
+query rowsort
+SELECT a[2:-1] FROM arrays
+----
+NULL
+{-2,-3}
+{2,3}
+{2,4}
+{8,9}
+{NULL,2}
+
+query rowsort
+SELECT a[3:99] FROM arrays
+----
+NULL
+{-3}
+{2}
+{3}
+{4}
+{9}
+
+query
+DESCRIBE SELECT * FROM arrays
+----
+a	INTEGER[3]	YES	NULL	NULL	NULL
+
+query rowsort
+SELECT a.filter(lambda x: x > 0) FROM arrays
+----
+NULL
+{1,2,3}
+{1,2,4}
+{4,2}
+{7,8,9}
+{}
+
+query rowsort
+SELECT a.apply(lambda x: x + 1)::INTEGER[3] FROM arrays
+----
+NULL
+{0,-1,-2}
+{2,3,4}
+{2,3,5}
+{5,NULL,3}
+{8,9,10}

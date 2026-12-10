@@ -1,0 +1,64 @@
+statement ok
+CREATE TABLE dko_pk (id INT PRIMARY KEY DEFERRED, v INT)
+
+statement ok
+CREATE TABLE dko_uq (id INT, k INT NOT NULL UNIQUE DEFERRED, v INT)
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO dko_pk VALUES (1, 3), (1, 1), (1, 2)
+
+statement ok
+INSERT INTO dko_uq VALUES (1, 7, 3), (2, 7, 1), (3, 7, 2)
+
+query
+SELECT id, v FROM dko_pk ORDER BY id, v
+----
+id	v
+1	1
+1	2
+1	3
+
+query
+SELECT v FROM dko_pk ORDER BY id, v LIMIT 2
+----
+v
+1
+2
+
+query
+SELECT v, row_number() OVER (PARTITION BY id, v) AS n FROM dko_pk ORDER BY v
+----
+v	n
+1	1
+2	1
+3	1
+
+query
+SELECT v, row_number() OVER (ORDER BY id, v) AS n FROM dko_pk ORDER BY v
+----
+v	n
+1	1
+2	2
+3	3
+
+query
+SELECT v, count(*) OVER (ORDER BY id RANGE BETWEEN CURRENT ROW AND CURRENT ROW) AS n FROM dko_pk ORDER BY v
+----
+v	n
+1	3
+2	3
+3	3
+
+query
+SELECT k, v FROM dko_uq ORDER BY k, v
+----
+k	v
+7	1
+7	2
+7	3
+
+statement ok
+ROLLBACK

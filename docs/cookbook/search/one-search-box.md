@@ -1,5 +1,6 @@
 ---
 title: One Search Box
+description: "Search every column of a table from one search box: index a generated column built with concat_ws, rank matches with BM25 and boost the name field."
 sidebar_position: 11
 split: page
 ---

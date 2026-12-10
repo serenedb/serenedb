@@ -26,15 +26,16 @@
 #include <absl/base/internal/endian.h>
 #include <simdutf.h>
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <utf8proc_wrapper.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/wildcard_tokenizer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
@@ -133,7 +134,7 @@ Literal WholeCharacters(Literal literal) {
   auto body = literal.bytes.substr(
     head, literal.bytes.size() - head - size_t{literal.end});
   size_t cut = 0;
-  while (cut != body.size() && (body[cut] & 0xC0) == 0x80) {
+  while (cut != body.size() && duckdb::Utf8Proc::IsContinuation(body[cut])) {
     ++cut;
   }
   body.remove_prefix(cut);

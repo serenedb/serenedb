@@ -58,17 +58,10 @@ id
 8
 
 query
-EXPLAIN SELECT id FROM jc_idx WHERE (doc->'v')::INT = 42;
+EXPLAIN (FORMAT compact) SELECT id FROM jc_idx WHERE (doc->'v')::INT = 42;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: jc_idx                                │
-│ Lookup: search                               │
-│ Projections: id                              │
-│ Column Filter:                               │
-│ CAST(json_extract(doc, 'v') AS INTEGER) = 42 │
-│ ~2 rows                                      │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id; Column Filter: (CAST(json_extract(doc, 'v') AS INTEGER) = 42)
 
 query
 SELECT id FROM jcs WHERE (doc->'v')::INT = 42 ORDER BY id;
@@ -81,16 +74,10 @@ id
 8
 
 query
-EXPLAIN SELECT id FROM jcs WHERE (doc->'v')::INT = 42;
+EXPLAIN (FORMAT compact) SELECT id FROM jcs WHERE (doc->'v')::INT = 42;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Table: jcs                                   │
-│ Projections: id                              │
-│ Column Filter:                               │
-│ CAST(json_extract(doc, 'v') AS INTEGER) = 42 │
-│ ~2 rows                                      │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: jcs; Projections: id; Column Filter: (CAST(json_extract(doc, 'v') AS INTEGER) = 42)
 
 query
 SELECT id FROM jc_idx WHERE (doc->'v')::INT IN (0, 42) ORDER BY id;
@@ -166,17 +153,10 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM jc_idx WHERE (doc->'v')::VARCHAR = '42';
+EXPLAIN (FORMAT compact) SELECT id FROM jc_idx WHERE (doc->'v')::VARCHAR = '42';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────╮
-│ Index: jc_idx                                  │
-│ Lookup: search                                 │
-│ Projections: id                                │
-│ Column Filter:                                 │
-│ CAST(json_extract(doc, 'v') AS VARCHAR) = '42' │
-│ ~2 rows                                        │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id; Column Filter: (CAST(json_extract(doc, 'v') AS VARCHAR) = '42')
 
 query
 SELECT id FROM jc_idx WHERE (doc->'v')::BLOB = '42'::BLOB ORDER BY id;
@@ -211,20 +191,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM jc_idx WHERE (doc->'v')::DOUBLE = 42;
+EXPLAIN (FORMAT compact) SELECT id FROM jc_idx WHERE (doc->'v')::DOUBLE = 42;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────╮
-│ Index: jc_idx                    │
-│ Lookup: search                   │
-│ Index Filter:                    │
-│ ╭─ Term ───────────────────────╮ │
-│ │ Field: (doc -> 'v')(numeric) │ │
-│ │ Value: 42                    │ │
-│ ╰──────────────────────────────╯ │
-│ Projections: id                  │
-│ ~2 rows                          │
-╰──────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (doc -> 'v')(numeric); Value: 42}
 
 query
 SELECT id FROM jcs WHERE (doc->'v')::DOUBLE = 42 ORDER BY id;
@@ -272,20 +244,12 @@ id
 9
 
 query
-EXPLAIN SELECT id FROM jc_idx WHERE (doc->'v')::BOOLEAN = true;
+EXPLAIN (FORMAT compact) SELECT id FROM jc_idx WHERE (doc->'v')::BOOLEAN = true;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Index: jc_idx                 │
-│ Lookup: search                │
-│ Index Filter:                 │
-│ ╭─ Term ────────────────────╮ │
-│ │ Field: (doc -> 'v')(bool) │ │
-│ │ Value: true               │ │
-│ ╰───────────────────────────╯ │
-│ Projections: id               │
-│ ~2 rows                       │
-╰───────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (doc -> 'v')(bool); Value: true}
 
 # An index that also holds the cast expression answers that cast from it.
 
@@ -303,21 +267,12 @@ id
 8
 
 query
-EXPLAIN SELECT id FROM jc_both_idx WHERE (doc->'v')::INT = 42;
+EXPLAIN (FORMAT compact) SELECT id FROM jc_both_idx WHERE (doc->'v')::INT = 42;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: jc_both_idx                         │
-│ Lookup: search                             │
-│ Index Filter:                              │
-│ ╭─ Term ─────────────────────────────────╮ │
-│ │ Field:                                 │ │
-│ │ CAST((doc -> 'v') AS INTEGER)(numeric) │ │
-│ │ Value: 42                              │ │
-│ ╰────────────────────────────────────────╯ │
-│ Projections: id                            │
-│ ~2 rows                                    │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: jc_both_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: CAST((doc -> 'v') AS INTEGER)(numeric); Value: 42}
 
 statement ok
 CREATE TABLE jb (id INTEGER PRIMARY KEY, doc JSON);
@@ -357,17 +312,10 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM jd_idx WHERE (doc->'v')::DATE = DATE '2024-01-01';
+EXPLAIN (FORMAT compact) SELECT id FROM jd_idx WHERE (doc->'v')::DATE = DATE '2024-01-01';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────╮
-│ Index: jd_idx                                             │
-│ Lookup: search                                            │
-│ Projections: id                                           │
-│ Column Filter:                                            │
-│ CAST(json_extract(doc, 'v') AS DATE) = '2024-01-01'::DATE │
-│ ~1 row                                                    │
-╰───────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: jd_idx; Lookup: search; Projections: id; Column Filter: (CAST(json_extract(doc, 'v') AS DATE) = '2024-01-01'::DATE)
 
 query
 SELECT id FROM jd_idx WHERE (doc->'v')::TIMESTAMP < TIMESTAMP '2024-01-02' ORDER BY id;

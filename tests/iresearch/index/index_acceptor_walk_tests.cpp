@@ -775,10 +775,10 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_conjunction_past_a_pattern_row_budget) {
     pattern(".*r.*", 1),
     pattern("b.*", irs::RegexpAcceptor::kDefaultMaxDfaMem),
   };
+  const auto description = irs::MakeParametricDescription(2, true);
   const auto fuzzy =
     std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      irs::MakeParametricDescription(2, true),
-      irs::kEmptyStringView<irs::byte_type>,
+      description, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("burden"sv));
   const WholeConjunction conjunction{patterns, fuzzy};
   ASSERT_TRUE(irs::FuzzyConjunction::Unknown(conjunction.Start()));

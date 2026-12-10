@@ -159,15 +159,10 @@ id
 
 
 query
-EXPLAIN SELECT id FROM temp_docs WHERE tag = 'gameplay';
+EXPLAIN (FORMAT compact) SELECT id FROM temp_docs WHERE tag = 'gameplay';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: temp_docs                │
-│ Projections: id                 │
-│ Column Filter: tag = 'gameplay' │
-│ ~1 row                          │
-╰─────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: temp_docs; Projections: id; Column Filter: (tag = 'gameplay')
 
 
 connection other
@@ -252,10 +247,10 @@ DROP INDEX temp_tag_idx;
 
 
 # The dictionary of a temporary table's index is looked up in the session's
-# database, so the index does not find it from an attached DuckDB one.
+# database, so the index does not find it from another database.
 
 statement ok
-ATTACH ':memory:' AS temp_elsewhere_${__DATABASE__};
+CREATE DATABASE temp_elsewhere_${__DATABASE__};
 
 
 statement ok
@@ -273,7 +268,7 @@ USE ${__DATABASE__};
 
 
 statement ok
-DETACH temp_elsewhere_${__DATABASE__};
+DROP DATABASE temp_elsewhere_${__DATABASE__};
 
 
 query

@@ -300,51 +300,26 @@ id
 10
 
 query
-EXPLAIN SELECT id FROM pj_json_idx WHERE (doc->'title') @@ ts_phrase('quick brown fox');
+EXPLAIN (FORMAT compact) SELECT id FROM pj_json_idx WHERE (doc->'title') @@ ts_phrase('quick brown fox');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: pj_json_idx                                       │
-│ Lookup: search                                           │
-│ Index Filter:                                            │
-│ ╭─ And ───────────────────────────╮                      │
-│ ╰────────────────┬────────────────╯                      │
-│ ╭─ Terms ────────┴────────────────╮                      │
-│ │ Field: (doc -> 'title')(string) │                      │
-│ │ Values: 'brown', 'fox', 'quick' │                      │
-│ ╰─────────────────────────────────╯                      │
-│ Table Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field: (doc -> 'title')(string)                      │ │
-│ │ Parts:                                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);  │ │
-│ │ Verify: table filter                                 │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~2 rows                                                  │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: pj_json_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: (doc -> 'title')(string); Values: 'brown', 'fox', 'quick'}
+  Table Filter:
+    Phrase {Field: (doc -> 'title')(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM pj_json_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pj_json_idx
 WHERE (doc->'title') @@ ts_phrase('quick brown fox') OR (doc->'title') @@ ts_phrase('lazy cat');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: pj_json_idx                                                                                     │
-│ Lookup: search                                                                                         │
-│ Index Filter:                                                                                          │
-│ ╭─ Or ─────────────────────────────────────────────────╮                                               │
-│ ╰───────────────────────────┬──────────────────────────╯                                               │
-│                             ├───────────────────────────────────────────────────╮                      │
-│ ╭─ Phrase ──────────────────┴──────────────────────────╮  ╭─ Phrase ────────────┴────────────────────╮ │
-│ │ Field: (doc -> 'title')(string)                      │  │ Field: (doc -> 'title')(string)          │ │
-│ │ Parts:                                               │  │ Parts: Term:lazy(0, 0); Term:cat(1, 1);  │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);  │  │ Verify: inline                           │ │
-│ │ Verify: inline                                       │  ╰──────────────────────────────────────────╯ │
-│ ╰──────────────────────────────────────────────────────╯                                               │
-│ Projections: id                                                                                        │
-│ ~2 rows                                                                                                │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: pj_json_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Phrase {Field: (doc -> 'title')(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Verify: inline}
+      Phrase {Field: (doc -> 'title')(string); Parts: "Term:lazy(0, 0); Term:cat(1, 1);"; Verify: inline}
 
 statement ok
 VACUUM (COMPACT_TABLE) pj;

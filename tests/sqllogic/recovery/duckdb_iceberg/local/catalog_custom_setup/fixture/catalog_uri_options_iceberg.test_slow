@@ -1,0 +1,143 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test canonical catalog URI options and the deprecated ENDPOINT alias
+
+# Do not ignore 'HTTP' error messages!
+# Test catalog secret and storage secret
+statement ok
+CALL enable_logging(level='debug', storage='memory')
+
+statement ok
+CREATE SECRET storage_secret(
+	TYPE S3,
+	KEY_ID '${MINIO_ACCESS_KEY}',
+	SECRET '${MINIO_SECRET_KEY}',
+	ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+	URL_STYLE 'path',
+	USE_SSL 0
+);
+
+statement ok
+CREATE SECRET iceberg_secret (
+	TYPE ICEBERG,
+	CLIENT_ID 'admin',
+	CLIENT_SECRET 'password',
+	URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	SECRET iceberg_secret
+);
+
+statement error
+use my_datalake
+----
+<REGEX>:.*No catalog.*
+
+
+statement ok
+DETACH my_datalake
+
+statement ok
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	SECRET iceberg_secret,
+	DEFAULT_SCHEMA 'default_${__DATABASE__}'
+);
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.catalog_uri_test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.catalog_uri_test AS select 'hello world' a;
+
+query
+select a from my_datalake.default_${__DATABASE__}.catalog_uri_test;
+----
+hello world
+
+query
+SELECT message FROM sdb_logs() where type = 'Iceberg' and message like '%uri% is inferred%' order by timestamp
+----
+'uri' is inferred from the ICEBERG secret 'iceberg_secret'
+'uri' is inferred from the ICEBERG secret 'iceberg_secret'
+
+statement ok
+DETACH my_datalake
+
+statement ok
+DROP SECRET iceberg_secret
+
+# ENDPOINT remains a deprecated alias for ICEBERG secrets, but new secrets store URI canonically.
+statement ok
+CALL truncate_sdb_logs()
+
+statement ok
+CREATE SECRET legacy_iceberg_secret (
+	TYPE ICEBERG,
+	CLIENT_ID 'admin',
+	CLIENT_SECRET 'password',
+	ENDPOINT '${ICEBERG_REST_URL}'
+)
+
+query
+SELECT count(*) FROM sdb_logs()
+WHERE message = 'The ICEBERG secret option ''endpoint'' is deprecated; use ''uri'' instead'
+----
+1
+
+query
+SELECT count(*) FROM sdb_secrets(redact=false)
+WHERE name = 'legacy_iceberg_secret'
+  AND secret_string LIKE '%;uri=${ICEBERG_REST_URL}%'
+  AND secret_string NOT LIKE '%;endpoint=%'
+----
+1
+
+statement ok
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	SECRET legacy_iceberg_secret,
+	DEFAULT_SCHEMA 'default_${__DATABASE__}'
+)
+
+query
+SELECT a FROM my_datalake.default_${__DATABASE__}.catalog_uri_test
+----
+hello world
+
+statement ok
+DETACH my_datalake
+
+statement ok
+DROP SECRET legacy_iceberg_secret
+
+# The alias collision is rejected during normalized ATTACH OR REPLACE comparison too.
+statement error Both 'uri' and deprecated 'endpoint' were provided for Iceberg attach; use only 'uri'
+ATTACH OR REPLACE '' AS my_datalake (
+	TYPE ICEBERG,
+	URI '${ICEBERG_REST_URL}',
+	ENDPOINT '${ICEBERG_REST_URL}',
+	AUTHORIZATION_TYPE 'none'
+)
+
+statement error Both 'uri' and deprecated 'endpoint' were provided for an ICEBERG secret; use only 'uri'
+CREATE SECRET invalid_aliases (
+	TYPE ICEBERG,
+	URI '${ICEBERG_REST_URL}',
+	ENDPOINT '${ICEBERG_REST_URL}',
+	TOKEN 'unused'
+)
+
+statement error Missing 'uri' option for Iceberg attach
+ATTACH '' AS missing_uri (
+	TYPE ICEBERG,
+	AUTHORIZATION_TYPE 'none'
+)

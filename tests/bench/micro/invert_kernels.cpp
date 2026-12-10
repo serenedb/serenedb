@@ -26,11 +26,11 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
-#include <duckdb/common/types/vector.hpp>
 #include <iresearch/analysis/numeric_terms.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/index/inverter/columnar_flush.hpp>
 #include <iresearch/index/inverter/columnar_readers.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -1956,7 +1956,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   }
   analysis::TokenizerOptions cfg;
   cfg.config = std::move(popts);
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::Connection con{db};
   auto analyzer =
     tests::MakeBound(cfg, duckdb::LogicalType::VARCHAR, *con.context);
@@ -2096,7 +2096,7 @@ BENCHMARK(BM_DictFusedLowCard)->Unit(benchmark::kMillisecond);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;

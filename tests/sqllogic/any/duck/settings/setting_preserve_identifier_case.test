@@ -1,0 +1,103 @@
+show-column-names false
+
+control substitution on
+
+# description: Test preserve_identifier_case setting
+
+# 'preserve_case' keeps the case as written
+statement ok
+CREATE SCHEMA MySchema;
+
+statement ok
+CREATE TABLE MySchema.Integers(I INTEGER);
+
+statement ok
+DROP SCHEMA MySchema CASCADE
+
+# 'lowercase' lowercases non-quoted identifiers
+statement ok
+SET preserve_identifier_case TO 'lowercase';
+
+statement ok
+CREATE SCHEMA MySchema;
+
+statement ok
+CREATE TABLE MySchema.Integers(I INTEGER);
+
+statement ok
+DROP SCHEMA myschema CASCADE
+
+# 'uppercase' uppercases non-quoted identifiers
+statement ok
+SET preserve_identifier_case TO 'uppercase';
+
+statement ok
+CREATE SCHEMA MySchema;
+
+statement ok
+CREATE TABLE MySchema.Integers(I INTEGER);
+
+statement ok
+DROP SCHEMA MYSCHEMA CASCADE
+
+# quoted identifiers are preserved exactly regardless of the mode
+statement ok
+CREATE TABLE "QuotedName"("MixedCol" INTEGER);
+
+statement ok
+DROP TABLE "QuotedName"
+
+# string literals are not folded
+query
+SELECT 'MyString';
+----
+MyString
+
+# a single-quoted path in a table position is a path, not an identifier, so it keeps its case.
+# the error message is checked rather than a successful read, so that this also fails on a
+# case-insensitive filesystem, where a folded path would still resolve.
+statement error
+SELECT * FROM '${__TEST_DIR__}/NoSuch/Mixed/File.csv';
+----
+<REGEX>:.*NoSuch/Mixed/File\.csv.*
+
+
+statement ok
+SET preserve_identifier_case TO 'lowercase';
+
+statement error
+SELECT * FROM '${__TEST_DIR__}/NoSuch/Mixed/File.csv';
+----
+<REGEX>:.*NoSuch/Mixed/File\.csv.*
+
+
+# RESET restores the default
+statement ok
+SET preserve_identifier_case TO 'uppercase';
+
+statement ok
+RESET preserve_identifier_case;
+
+# the setting used to be a BOOLEAN - every legacy boolean spelling is kept as a backwards-compatible alias
+foreach truthy true 1 't' 'y' 'yes'
+
+statement ok
+SET preserve_identifier_case TO ${truthy};
+
+endloop
+
+foreach falsy false 0 'f' 'n' 'no'
+
+statement ok
+SET preserve_identifier_case TO ${falsy};
+
+endloop
+
+statement ok
+RESET preserve_identifier_case;
+
+# non-boolean garbage is still rejected
+statement error
+SET preserve_identifier_case TO 'yesnt';
+----
+<REGEX>:.*expected one of: preserve_case, lowercase, uppercase.*

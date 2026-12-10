@@ -1,6 +1,7 @@
 ---
 title: Tokenizer Functions
 sidebar_label: Tokenizers
+description: "Run any text search dictionary template, such as split_text, stem_words or generate_ngrams, as a SQL function to tokenize text and preview a dictionary."
 sidebar_position: 2
 split: headings
 ---

@@ -1,0 +1,100 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: RETURN_STATS records container counts and distinguishes empty containers from NULL
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.container_stats;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.container_stats (
+    s STRUCT(x INTEGER, n STRUCT(y INTEGER)),
+    l INTEGER[],
+    m MAP(INTEGER, INTEGER)
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.container_stats VALUES
+    (NULL, NULL, NULL),
+    ({'x': NULL, 'n': NULL}, [], MAP()),
+    ({'x': 7, 'n': {'y': NULL}}, [NULL], MAP([1], [NULL])),
+    ({'x': 9, 'n': {'y': 2}}, [2, 3], MAP([2], [3]));
+
+# Counts belong to the containers, independently of their children.
+query rowsort
+SELECT column_name, value_count, null_value_count, lower_bound, upper_bound
+FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.container_stats')
+WHERE column_name IN ('s', 'l', 'm');
+----
+l	4	1	NULL	NULL
+m	4	1	NULL	NULL
+s	4	1	NULL	NULL
+
+# Nested container counts exclude absent parents and include their own NULLs.
+query
+SELECT value_count, null_value_count
+FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.container_stats') WHERE column_name = 'n';
+----
+3	1
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.container_stats VALUES (NULL, NULL, NULL);
+
+statement ok
+CALL iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.container_stats', min_input_files => 2);
+
+query rowsort
+SELECT column_name, value_count, null_value_count, lower_bound, upper_bound
+FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.container_stats')
+WHERE status = 'ADDED' AND column_name IN ('s', 'l', 'm');
+----
+l	5	2	NULL	NULL
+m	5	2	NULL	NULL
+s	5	2	NULL	NULL
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.container_stats;
+
+# An empty map and a map with a NULL value satisfy NOT NULL on the map itself.
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.required_containers;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.required_containers (
+    s STRUCT(x INTEGER) NOT NULL,
+    l INTEGER[] NOT NULL,
+    m MAP(INTEGER, INTEGER) NOT NULL
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.required_containers VALUES
+    ({'x': NULL}, [], MAP()),
+    ({'x': 7}, [NULL], MAP([1], [NULL]));
+
+statement error NOT NULL constraint failed
+INSERT INTO my_datalake.default_${__DATABASE__}.required_containers VALUES (NULL, [], MAP());
+
+statement error NOT NULL constraint failed
+INSERT INTO my_datalake.default_${__DATABASE__}.required_containers VALUES ({'x': 1}, NULL, MAP());
+
+statement error NOT NULL constraint failed
+INSERT INTO my_datalake.default_${__DATABASE__}.required_containers VALUES ({'x': 1}, [], NULL);
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.required_containers;
+----
+2
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.required_containers;

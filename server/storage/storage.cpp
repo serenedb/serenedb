@@ -23,12 +23,12 @@
 
 #include <absl/flags/flag.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/path.hpp>
-#include <duckdb/main/database.hpp>
 #include <exception>
 #include <filesystem>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -41,6 +41,7 @@
 #include "catalog/database_directory.h"
 #include "catalog/transaction.h"
 #include "network/pg/hba.h"
+#include "network/pg/ident_map.h"
 #include "runtime/runtime.h"
 #include "server/utils/lifecycle.h"
 
@@ -51,6 +52,11 @@ ABSL_FLAG(std::string, server_directory, "serenedb-data",
 ABSL_FLAG(std::string, hba_config, "",
           "Path to the host-based authentication config file. Empty (the "
           "default) uses <server directory>/pg_hba.conf; a relative path is "
+          "resolved against the server directory.");
+
+ABSL_FLAG(std::string, ident_config, "",
+          "Path to the user name map file (pg_ident.conf syntax). Empty (the "
+          "default) uses <server directory>/pg_ident.conf; a relative path is "
           "resolved against the server directory.");
 
 ABSL_FLAG(std::string, wal_directory, "",
@@ -134,13 +140,15 @@ StorageConfig ReadStorageConfig() {
   } else if (duckdb::Path::IsRemote(config.layout.wal)) {
     RequireLocal("wal_directory", config.layout.wal, directory);
   }
-  if (const std::string hba = absl::GetFlag(FLAGS_hba_config); hba.empty()) {
-    config.hba_config = fs.JoinPath(directory, "pg_hba.conf");
-  } else if (fs.IsPathAbsolute(hba)) {
-    config.hba_config = hba;
-  } else {
-    config.hba_config = fs.JoinPath(directory, hba);
-  }
+  const auto resolve = [&](std::string path, std::string_view name) {
+    if (path.empty()) {
+      return fs.JoinPath(directory, std::string{name});
+    }
+    return fs.IsPathAbsolute(path) ? path : fs.JoinPath(directory, path);
+  };
+  config.hba_config = resolve(absl::GetFlag(FLAGS_hba_config), "pg_hba.conf");
+  config.ident_config =
+    resolve(absl::GetFlag(FLAGS_ident_config), "pg_ident.conf");
   return config;
 }
 
@@ -149,6 +157,7 @@ Storage::Storage(Runtime& runtime, const StorageConfig& config)
   if (!config.layout.InMemory()) {
     Lock(config.layout);
     network::pg::hba::SetHbaConfig(config.hba_config);
+    network::pg::hba::SetIdentConfig(config.ident_config);
   }
   try {
     catalog::InitCatalog({.default_database = config.default_database,
@@ -170,13 +179,15 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   auto& fs = catalog::StorageFileSystem();
   const auto& directory = layout.directory;
   const auto create = [&](const std::string& path) {
+    bool created = false;
     try {
-      return fs.CreateDirectoryExtended(
+      created = fs.CreateDirectoryExtended(
         path, {.mode = duckdb::CreateDirectoryMode::RECURSIVE});
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());
     }
+    return created;
   };
   const auto take = [](const std::string& path) {
     auto lock = FileLock::Take(path, FileLock::Mode::Exclusive);

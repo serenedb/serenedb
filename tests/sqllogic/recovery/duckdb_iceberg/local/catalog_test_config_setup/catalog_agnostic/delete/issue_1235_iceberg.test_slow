@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.dl_target;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.dl_probe;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.dl_target (
+	id INTEGER,
+	data VARCHAR
+) WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.dl_target VALUES
+	(1, 'a'),
+	(2, 'b'),
+	(3, 'c'),
+	(4, 'd'),
+	(5, 'e');
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.dl_probe (
+	id INTEGER
+) WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.dl_probe SELECT
+	2
+UNION ALL SELECT
+	i + 1000
+FROM range(100_000) t(i);
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.dl_target
+WHERE id IN (
+	SELECT
+		id
+	FROM my_datalake.default_${__DATABASE__}.dl_probe WHERE file_row_number < 1000000
+);
+
+query rowsort
+select * from my_datalake.default_${__DATABASE__}.dl_target;
+----
+1	a
+3	c
+4	d
+5	e
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.dl_target
+WHERE file_row_number IN (
+	SELECT
+		3
+	FROM (
+		SELECT
+			filename,
+			file_row_number
+		FROM my_datalake.default_${__DATABASE__}.dl_probe
+	)
+);
+
+# id=4 was the 3rd remaining row in the table
+query rowsort
+select * from my_datalake.default_${__DATABASE__}.dl_target;
+----
+1	a
+3	c
+5	e

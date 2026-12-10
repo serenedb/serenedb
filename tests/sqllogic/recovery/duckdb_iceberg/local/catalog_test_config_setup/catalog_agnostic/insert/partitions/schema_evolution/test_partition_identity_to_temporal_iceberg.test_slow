@@ -1,0 +1,119 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test evolving from identity partition to temporal partition and back
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_identity_to_temporal;
+
+# Start with identity partition on ts
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_identity_to_temporal (id int, ts TIMESTAMP)
+PARTITIONED BY (ts);
+
+# Insert with identity partition
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_identity_to_temporal
+select range, make_timestamp(2020, 1, (range % 5) + 1, 12, 0, 0)
+from range(10);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_identity_to_temporal;
+----
+10
+
+# Evolve to year partition
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_identity_to_temporal SET PARTITIONED BY (year(ts));
+
+# Insert with year partition
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_identity_to_temporal
+select 100 + range, make_timestamp(2021, (range % 12) + 1, 15, 12, 0, 0)
+from range(10);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_identity_to_temporal;
+----
+20
+
+# Evolve to month partition
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_identity_to_temporal SET PARTITIONED BY (month(ts));
+
+# Insert with month partition
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_identity_to_temporal
+select 200 + range, make_timestamp(2022, (range % 6) + 1, 15, 12, 0, 0)
+from range(10);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_identity_to_temporal;
+----
+30
+
+# Evolve to day partition
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_identity_to_temporal SET PARTITIONED BY (day(ts));
+
+# Insert with day partition
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_identity_to_temporal
+select 300 + range, make_timestamp(2023, 3, (range % 10) + 1, 12, 0, 0)
+from range(10);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_identity_to_temporal;
+----
+40
+
+# Revert back to identity partition
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_identity_to_temporal SET PARTITIONED BY (ts);
+
+# Insert with identity partition again
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_identity_to_temporal
+select 400 + range, make_timestamp(2024, 7, (range % 3) + 1, 12, 0, 0)
+from range(10);
+
+# Total: 10 + 10 + 10 + 10 + 10 = 50
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_identity_to_temporal;
+----
+50
+
+# Verify correctness
+statement ok
+create table local_ident_temporal as
+select range as id, make_timestamp(2020, 1, (range % 5) + 1, 12, 0, 0) as ts from range(10)
+union all
+select 100 + range, make_timestamp(2021, (range % 12) + 1, 15, 12, 0, 0) from range(10)
+union all
+select 200 + range, make_timestamp(2022, (range % 6) + 1, 15, 12, 0, 0) from range(10)
+union all
+select 300 + range, make_timestamp(2023, 3, (range % 10) + 1, 12, 0, 0) from range(10)
+union all
+select 400 + range, make_timestamp(2024, 7, (range % 3) + 1, 12, 0, 0) from range(10);
+
+query nosort expected_result
+select * from local_ident_temporal order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_identity_to_temporal order by id;
+----

@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: A date cast of timestamp text keeps the date as written and takes an era word after the time
+
+query
+SELECT CAST('2024-01-02 10:00:00+03 BC' AS DATE), CAST('2020-01-01 24:00:00 BC' AS DATE), CAST('2020-01-01 24:00:00 AD' AS DATE)
+----
+2024-01-02 (BC)	2020-01-01 (BC)	2020-01-01
+
+query
+SELECT CAST('294247-01-11 00:00:00 BC' AS DATE)
+----
+294247-01-11 (BC)
+
+statement error
+SELECT CAST('2024-01-02 AD 10:00:00 BC' AS DATE)

@@ -22,10 +22,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/parser/column_definition.hpp>
-#include <duckdb/planner/column_binding.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/parser/column_definition.hpp>
+#include <iresearch/planner/column_binding.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -114,8 +114,6 @@ inline constexpr duckdb::column_t kColumnIdentifierPkRowNumber =
   UINT64_C(9223372036854775813);
 inline constexpr duckdb::column_t kColumnIdentifierDocAddress =
   UINT64_C(9223372036854775814);
-inline constexpr duckdb::column_t kColumnIdentifierPrimaryKeyBase =
-  UINT64_C(9223372036854775815);
 
 // Offsets come back as one flat list of start/end pairs per row, which is the
 // return type ts_offsets is registered with.

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/function/macro_function.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/function/macro_function.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <string>
@@ -49,6 +49,8 @@ bool RequiresQuotes(std::string_view ident);
 
 std::string QuoteIdentifier(std::string_view ident);
 std::string QuoteLiteral(std::string_view value);
+
+int32_t ParseInt4(std::string_view text);
 
 std::string MacroBody(const duckdb::MacroFunction& macro);
 

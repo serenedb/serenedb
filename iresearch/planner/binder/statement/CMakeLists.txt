@@ -19,7 +19,6 @@ add_library_unity(
   bind_grant.cpp
   bind_insert.cpp
   bind_job.cpp
-  bind_load.cpp
   bind_logical_plan.cpp
   bind_merge_into.cpp
   bind_pragma.cpp
@@ -32,7 +31,6 @@ add_library_unity(
   bind_summarize.cpp
   bind_transaction.cpp
   bind_update.cpp
-  bind_update_extensions.cpp
   bind_vacuum.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_bind_statement>

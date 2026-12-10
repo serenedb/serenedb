@@ -550,8 +550,6 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {},
     {},
     {},
-    {},
-    {},
     {.message = "permission denied to create tablespace \"%s\"",
      .named = true,
      .hint = "Must be superuser to create a tablespace."},

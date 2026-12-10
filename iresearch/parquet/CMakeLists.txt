@@ -1,4 +1,3 @@
-set_extension_version_sources(parquet parquet_extension.cpp)
 
 include_directories(${CMAKE_SOURCE_DIR}/third_party/parquet)
 

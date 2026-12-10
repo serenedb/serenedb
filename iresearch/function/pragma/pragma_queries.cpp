@@ -7,7 +7,6 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
@@ -153,12 +152,6 @@ static string PragmaVersion(ClientContext &context, const FunctionParameters &pa
 	return "SELECT * FROM pragma_version();";
 }
 
-static string PragmaExtensionVersions(ClientContext &context, const FunctionParameters &parameters) {
-	return StringUtil::Format(
-	    "select extension_name, extension_version, install_mode, installed_from from %s() where installed",
-	    DBConfig::GetConfig(context).SystemObjectName("extensions"));
-}
-
 static string PragmaPlatform(ClientContext &context, const FunctionParameters &parameters) {
 	return "SELECT * FROM pragma_platform();";
 }
@@ -237,9 +230,6 @@ void PragmaQueries::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(PragmaFunction::PragmaCall(
 	    "show", PragmaShow, FunctionSignature().AddPositionalOnly("table_name", LogicalType::VARCHAR)));
 	set.AddFunction(PragmaFunction::PragmaStatement("version", PragmaVersion));
-	if (set.ManagesExtensions()) {
-		set.AddFunction(PragmaFunction::PragmaStatement("extension_versions", PragmaExtensionVersions));
-	}
 	set.AddFunction(PragmaFunction::PragmaStatement("platform", PragmaPlatform));
 	set.AddFunction(PragmaFunction::PragmaStatement("database_size", PragmaDatabaseSize));
 	set.AddFunction(PragmaFunction::PragmaStatement("functions", PragmaFunctionsQuery));

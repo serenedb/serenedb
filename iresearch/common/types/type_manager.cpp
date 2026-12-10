@@ -83,9 +83,7 @@ static LogicalType TransformStringToUnboundType(const string &str, ClientContext
 	return column_list.GetColumn(LogicalIndex(0)).Type();
 }
 
-// This has to be called with a level of indirection (through "parse_function") in order to avoid being included in
-// extensions that statically link the core DuckDB library.
-static LogicalType ParseLogicalTypeInternal(const string &type_str, ClientContext &context) {
+LogicalType TypeManager::ParseLogicalType(const string &type_str, ClientContext &context) const {
 	auto type = TransformStringToUnboundType(type_str, context);
 	if (type.IsUnbound()) {
 		if (!context.transaction.HasActiveTransaction()) {
@@ -98,10 +96,6 @@ static LogicalType ParseLogicalTypeInternal(const string &type_str, ClientContex
 	return type;
 }
 
-LogicalType TypeManager::ParseLogicalType(const string &type_str, ClientContext &context) const {
-	return parse_function(type_str, context);
-}
-
 TypeManager &TypeManager::Get(DatabaseInstance &db) {
 	return DBConfig::GetConfig(db).GetTypeManager();
 }
@@ -112,7 +106,6 @@ TypeManager &TypeManager::Get(ClientContext &context) {
 
 TypeManager::TypeManager(DBConfig &config_p) {
 	cast_functions = make_uniq<CastFunctionSet>(config_p);
-	parse_function = ParseLogicalTypeInternal;
 }
 
 TypeManager::~TypeManager() {

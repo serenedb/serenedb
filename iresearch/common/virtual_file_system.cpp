@@ -11,7 +11,6 @@
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension_helper.hpp"
 
 namespace duckdb {
 
@@ -31,20 +30,20 @@ VirtualFileSystem::~VirtualFileSystem() {
 unique_ptr<MemoryMappedFile> VirtualFileSystem::MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
                                                               const MMapOptions &options,
                                                               optional_ptr<FileOpener> opener) {
-	return FindFileSystem(path.path, opener).MemoryMapFile(path, flags, options, opener);
+	return FindFileSystem(path.path).MemoryMapFile(path, flags, options, opener);
 }
 
 shared_ptr<InputFile> VirtualFileSystem::OpenBlockFile(const string &path) {
-	return FindFileSystem(path, nullptr).OpenBlockFile(path);
+	return FindFileSystem(path).OpenBlockFile(path);
 }
 
 unique_ptr<FileWriter> VirtualFileSystem::OpenFileWriter(const string &path, optional_ptr<FileOpener> opener) {
-	return FindFileSystem(path, opener).OpenFileWriter(path, opener);
+	return FindFileSystem(path).OpenFileWriter(path, opener);
 }
 
 void VirtualFileSystem::Compact(const vector<string> &paths) {
 	D_ASSERT(!paths.empty());
-	FindFileSystem(paths[0], nullptr).Compact(paths);
+	FindFileSystem(paths[0]).Compact(paths);
 }
 
 FileSystem &VirtualFileSystem::GetDefaultFileSystem() {
@@ -107,7 +106,7 @@ unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileInfo &f
 	// open the base file handle in UNCOMPRESSED mode
 	flags.SetCompression(FileCompressionType::UNCOMPRESSED);
 
-	auto &internal_filesystem = FindFileSystem(file.path, opener);
+	auto &internal_filesystem = FindFileSystem(file.path);
 
 	// File handle gets created.
 	unique_ptr<FileHandle> file_handle = nullptr;
@@ -191,7 +190,7 @@ FileMetadata VirtualFileSystem::Stats(FileHandle &handle) {
 }
 
 optional<FileMetadata> VirtualFileSystem::GetStatsIfExists(const OpenFileInfo &file, optional_ptr<FileOpener> opener) {
-	return FindFileSystem(file.path, opener).GetStatsIfExists(file, opener);
+	return FindFileSystem(file.path).GetStatsIfExists(file, opener);
 }
 
 void VirtualFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
@@ -207,14 +206,14 @@ void VirtualFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t 
 }
 
 void VirtualFileSystem::SyncDirectory(const string &directory, optional_ptr<FileOpener> opener) {
-	FindFileSystem(directory, opener).SyncDirectory(directory, opener);
+	FindFileSystem(directory).SyncDirectory(directory, opener);
 }
 
 void VirtualFileSystem::SyncFiles(const vector<string> &paths, optional_ptr<FileOpener> opener) {
 	using Batch = pair<reference<FileSystem>, vector<string>>;
 	vector<Batch> batches;
 	for (auto &path : paths) {
-		auto &fs = FindFileSystem(path, opener);
+		auto &fs = FindFileSystem(path);
 		auto batch = std::find_if(batches.begin(), batches.end(),
 		                          [&](const Batch &entry) { return RefersToSameObject(entry.first.get(), fs); });
 		if (batch == batches.end()) {
@@ -231,7 +230,7 @@ void VirtualFileSystem::SyncFiles(const vector<string> &paths, optional_ptr<File
 FileExistence VirtualFileSystem::TryDirectoryExists(const string &directory, optional_ptr<FileOpener> opener,
                                                     optional_ptr<ErrorData> error) {
 	try {
-		return FindFileSystem(directory, opener).TryDirectoryExists(directory, opener, error);
+		return FindFileSystem(directory).TryDirectoryExists(directory, opener, error);
 	} catch (std::exception &ex) {
 		return ClassifyExistenceFailure(ex, error);
 	}
@@ -242,7 +241,7 @@ void VirtualFileSystem::CreateDirectory(const string &directory, optional_ptr<Fi
 
 bool VirtualFileSystem::CreateDirectoryExtended(const string &directory, const CreateDirectoryOptions &options,
                                                 optional_ptr<FileOpener> opener) {
-	return FindFileSystem(directory, opener).CreateDirectoryExtended(directory, options, opener);
+	return FindFileSystem(directory).CreateDirectoryExtended(directory, options, opener);
 }
 
 void VirtualFileSystem::CreateDirectoriesRecursive(const string &path, optional_ptr<FileOpener> opener) {
@@ -255,48 +254,48 @@ void VirtualFileSystem::RemoveDirectory(const string &directory, optional_ptr<Fi
 
 bool VirtualFileSystem::RemoveDirectoryExtended(const string &directory, const RemoveDirectoryOptions &options,
                                                 optional_ptr<FileOpener> opener) {
-	return FindFileSystem(directory, opener).RemoveDirectoryExtended(directory, options, opener);
+	return FindFileSystem(directory).RemoveDirectoryExtended(directory, options, opener);
 }
 
 bool VirtualFileSystem::ListFilesExtended(const string &directory,
                                           const std::function<void(OpenFileInfo &info)> &callback,
                                           optional_ptr<FileOpener> opener, const ListFilesOptions &options) {
-	return FindFileSystem(directory, opener).ListFiles(directory, callback, opener, options);
+	return FindFileSystem(directory).ListFiles(directory, callback, opener, options);
 }
 
 void VirtualFileSystem::MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
-	FindFileSystem(source, opener).MoveFile(source, target, opener);
+	FindFileSystem(source).MoveFile(source, target, opener);
 }
 
 void VirtualFileSystem::CopyFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
-	FindFileSystem(source, opener).CopyFile(source, target, opener);
+	FindFileSystem(source).CopyFile(source, target, opener);
 }
 
 FileExistence VirtualFileSystem::TryFileExists(const string &filename, optional_ptr<FileOpener> opener,
                                                optional_ptr<ErrorData> error) {
 	try {
-		return FindFileSystem(filename, opener).TryFileExists(filename, opener, error);
+		return FindFileSystem(filename).TryFileExists(filename, opener, error);
 	} catch (std::exception &ex) {
 		return ClassifyExistenceFailure(ex, error);
 	}
 }
 
 bool VirtualFileSystem::IsPipe(const string &filename, optional_ptr<FileOpener> opener) {
-	return FindFileSystem(filename, opener).IsPipe(filename, opener);
+	return FindFileSystem(filename).IsPipe(filename, opener);
 }
 
 void VirtualFileSystem::RemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
-	FindFileSystem(filename, opener).RemoveFile(filename, opener);
+	FindFileSystem(filename).RemoveFile(filename, opener);
 }
 
 bool VirtualFileSystem::TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
-	return FindFileSystem(filename, opener).TryRemoveFile(filename, opener);
+	return FindFileSystem(filename).TryRemoveFile(filename, opener);
 }
 
 void VirtualFileSystem::RemoveFiles(const vector<string> &filenames, optional_ptr<FileOpener> opener) {
 	reference_map_t<FileSystem, vector<string>> files_by_fs;
 	for (const auto &filename : filenames) {
-		auto &fs = FindFileSystem(filename, opener);
+		auto &fs = FindFileSystem(filename);
 		files_by_fs[fs].push_back(filename);
 	}
 	for (auto &entry : files_by_fs) {
@@ -305,16 +304,16 @@ void VirtualFileSystem::RemoveFiles(const vector<string> &filenames, optional_pt
 }
 
 string VirtualFileSystem::PathSeparator(const string &path) {
-	return FindFileSystem(path, nullptr).PathSeparator(path);
+	return FindFileSystem(path).PathSeparator(path);
 }
 
 string VirtualFileSystem::CanonicalizePath(const string &path_p, optional_ptr<FileOpener> opener) {
-	return FindFileSystem(path_p, opener).CanonicalizePath(path_p, opener);
+	return FindFileSystem(path_p).CanonicalizePath(path_p, opener);
 }
 
 unique_ptr<MultiFileList> VirtualFileSystem::GlobFilesExtended(const string &path, const FileGlobInput &input,
                                                                optional_ptr<FileOpener> opener) {
-	return FindFileSystem(path, opener).Glob(path, input, opener);
+	return FindFileSystem(path).Glob(path, input, opener);
 }
 
 void VirtualFileSystem::RegisterSubSystem(unique_ptr<FileSystem> fs) {
@@ -463,15 +462,8 @@ bool VirtualFileSystem::IsDisabledForPath(const string &path) {
 	return FindSubSystem(path).sub_system.get().disabled;
 }
 
-FileSystem &VirtualFileSystem::FindFileSystem(const string &path, optional_ptr<FileOpener> opener) {
+FileSystem &VirtualFileSystem::FindFileSystem(const string &path) {
 	auto match = FindSubSystem(path);
-	if (RefersToSameObject(match.sub_system.get(), default_file_system)) {
-		auto db_instance = FileOpener::TryGetDatabase(opener);
-		if (db_instance) {
-			ExtensionHelper::AutoLoadExtensionForPath(*db_instance, path);
-			match = FindSubSystem(path);
-		}
-	}
 	auto &fs = match.file_system.get();
 	if (match.sub_system.get().disabled) {
 		throw PermissionException("File system %s has been disabled by configuration", fs.GetName());

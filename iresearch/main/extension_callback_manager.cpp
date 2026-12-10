@@ -1,5 +1,6 @@
 #include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/optimizer/optimizer_extension.hpp"
 #include "iresearch/planner/operator_extension.hpp"
 #include "iresearch/planner/planner_extension.hpp"
@@ -162,8 +163,30 @@ void OperatorExtension::Register(DBConfig &config, shared_ptr<OperatorExtension>
 	config.GetCallbackManager().Register(std::move(extension));
 }
 
-optional_ptr<StorageExtension> StorageExtension::Find(const DBConfig &config, const string &extension_name) {
-	return config.GetCallbackManager().FindStorageExtension(extension_name);
+string StorageExtension::ApplyAlias(const string &type) {
+	static constexpr std::pair<const char *, const char *> ALIASES[] = {
+	    {"http", "httpfs"},
+	    {"https", "httpfs"},
+	    {"md", "motherduck"},
+	    {"mysql", "mysql_scanner"},
+	    {"odbc", "odbc_scanner"},
+	    {"s3", "httpfs"},
+	    {"postgres", "postgres_scanner"},
+	    {"sqlite", "sqlite_scanner"},
+	    {"sqlite3", "sqlite_scanner"},
+	    {"uc_catalog", "unity_catalog"},
+	};
+	auto name = StringUtil::Lower(type);
+	for (auto &alias : ALIASES) {
+		if (name == alias.first) {
+			return alias.second;
+		}
+	}
+	return name;
+}
+
+optional_ptr<StorageExtension> StorageExtension::Find(const DBConfig &config, const string &type) {
+	return config.GetCallbackManager().FindStorageExtension(ApplyAlias(type));
 }
 
 void ExtensionCallback::Register(DBConfig &config, shared_ptr<ExtensionCallback> extension) {

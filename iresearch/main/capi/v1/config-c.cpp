@@ -1,7 +1,6 @@
 #include "iresearch/main/capi/capi_internal.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/main/extension_helper.hpp"
 
 using duckdb::DBConfig;
 using duckdb::Value;
@@ -23,8 +22,7 @@ duckdb_state duckdb_create_config(duckdb_config *out_config) {
 }
 
 size_t duckdb_config_count() {
-	return DBConfig::GetOptionCount() + DBConfig::GetAliasCount() +
-	       duckdb::ExtensionHelper::ArraySize(duckdb::EXTENSION_SETTINGS);
+	return DBConfig::GetOptionCount() + DBConfig::GetAliasCount();
 }
 
 duckdb_state duckdb_get_config_flag(size_t index, const char **out_name, const char **out_description) {
@@ -51,20 +49,7 @@ duckdb_state duckdb_get_config_flag(size_t index, const char **out_name, const c
 		}
 		return DuckDBSuccess;
 	}
-	index -= DBConfig::GetAliasCount();
-
-	// extension index
-	auto entry = duckdb::ExtensionHelper::GetArrayEntry(duckdb::EXTENSION_SETTINGS, index);
-	if (!entry) {
-		return DuckDBError;
-	}
-	if (out_name) {
-		*out_name = entry->name;
-	}
-	if (out_description) {
-		*out_description = entry->extension;
-	}
-	return DuckDBSuccess;
+	return DuckDBError;
 }
 
 duckdb_state duckdb_set_config(duckdb_config config, const char *name, const char *option) {

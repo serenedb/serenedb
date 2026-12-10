@@ -70,7 +70,7 @@ echo "SELECT 'piped' AS src;" | serenedb shell
 
 The shell speaks the same SQL as a SereneDB server: `/` between two integers truncates, unquoted identifiers fold to lower case, `COPY ... TO` writes a CSV header only with `HEADER`, `COPY ... FROM STDIN` and `COPY ... TO STDOUT` use the `text` format unless `FORMAT` names another, `SHOW <name>` prints a setting, `EXPLAIN` prints plans in the server's format, and a table that a view reads cannot be dropped without `CASCADE`. The PostgreSQL data types, their casts and the SQL functions that need no server, such as `to_char` and the AI functions, work the same way in both, and so do the settings they read: `extra_float_digits`, `bytea_output`, `xmloption` and the `sdb_ai_*` settings.
 
-What lives in a server's catalog or session needs a server: the `pg_catalog` and `information_schema` objects, roles and privileges, search, jobs, replication, and the parameters of the server and its sessions, such as `statement_timeout`, `DateStyle` and `hba`. Extensions are built in, and the shell never installs or loads one on demand.
+What lives in a server's catalog or session needs a server: the `pg_catalog` and `information_schema` objects, roles and privileges, search, jobs, replication, and the parameters of the server and its sessions, such as `statement_timeout`, `DateStyle` and `hba`. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 ## Safe mode
 
@@ -403,7 +403,6 @@ one and `.docs --kind command` lists them all.
 | `.tables` | `?TABLE?` | List the tables whose names match the `LIKE` pattern `TABLE`. |
 | `.thousand_sep` | `SEP` | Set the thousands separator used to render numbers in `duckbox` mode. |
 | `.timer` | `on\|off` | Turn the SQL timer on or off. |
-| `.ui_command` | `[command]` | Set the command that opens the web interface. |
 | `.version` | | Show the version. |
 | `.width` | `NUM1 NUM2 ...` | Set the minimum column widths for columnar output. |
 
@@ -590,8 +589,6 @@ The interactive line editor takes these keys, which `.help shortcuts` also lists
 | Option                   | Description                                          |
 | :----------------------- | :--------------------------------------------------- |
 | `--safe`                 | Start in [safe mode](#safe-mode)                     |
-| `--unsigned`             | Allow loading unsigned extensions                    |
-| `--ui`                   | Launch a web interface via the `ui` extension        |
 
 :::note
 The flags `-h`, `-s` and `--list` differ from [`serenedb psql`](./serened-psql.md): in the shell, `-h` shows the help message, `-s` is an alias for `-c`, and `--list` selects the `list` output mode. `-l` lists the databases in both.

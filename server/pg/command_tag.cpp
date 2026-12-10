@@ -275,8 +275,6 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
                     : "SET");
     case StatementType::VARIABLE_SET_STATEMENT:
       return make("SET");
-    case StatementType::LOAD_STATEMENT:
-      return make("LOAD");
     case StatementType::CALL_STATEMENT: {
       const auto& function = statement.Cast<duckdb::CallStatement>()
                                .function->Cast<duckdb::FunctionExpression>();

@@ -17,8 +17,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension_helper.hpp"
-#include "iresearch/main/extension_entries.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/main/settings.hpp"
@@ -250,15 +248,7 @@ bool Binder::TryBindShowSetting(ShowRef &ref, BoundStatement &result) {
 	auto setting_name = ref.GetTableName();
 	Value setting_value;
 	if (!context.TryGetCurrentSetting(setting_name, setting_value)) {
-		// The setting might be provided by an extension that has not been loaded yet (e.g. "timezone" -> icu).
-		// If this is not a known setting at all, fall back to describing a table with this name.
-		if (ExtensionHelper::FindExtensionInEntries(setting_name, EXTENSION_SETTINGS).empty()) {
-			return false;
-		}
-		// It is a known extension setting: autoload the extension (this throws a helpful error if autoloading is
-		// disabled or the extension is unavailable) and then read the value, mirroring current_setting().
-		Catalog::AutoloadExtensionByConfigName(context, setting_name);
-		context.TryGetCurrentSetting(setting_name, setting_value);
+		return false;
 	}
 	result = BindShowSetting(setting_name);
 	return true;

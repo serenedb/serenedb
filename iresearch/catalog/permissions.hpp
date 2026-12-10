@@ -89,8 +89,6 @@ struct PrivilegeTarget {
 
 enum class StatementRule : uint8_t {
 	Export,
-	Load,
-	UpdateExtensions,
 	CopyDatabase,
 	Connect,
 	ExternalResource,

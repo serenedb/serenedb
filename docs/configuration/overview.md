@@ -85,7 +85,7 @@ Who may change an option:
 
 - Changing an option for every session (`SET GLOBAL`, `RESET GLOBAL`, a plain `SET` or `RESET` of a `GLOBAL` option, `set_config` of one) requires a superuser; anyone else gets `permission denied to set parameter`.
 - For a single session, anyone may change the options whose `context` in `pg_settings` is `user`: query behavior, output formats, planner and search tuning, and the defaults of index and table options. Every other option can be set or reset only by a superuser, also for a single session, while `RESET ALL` returns it to its default for anyone: among them the options that name server files or control logging and profiling output (`allowed_directories`, `allowed_paths`, `enable_logging`, `enabled_log_types`, `file_search_path`, `home_directory`, `log_query_path`, `logging_level`, `logging_storage`, `profiling_output`, `secret_directory`), the `debug_*` options, storage and checkpoint options such as `auto_checkpoint_skip_wal_threshold`, the AI default secrets (`sdb_ai_text_default_secret`, `sdb_ai_embedding_default_secret`, `sdb_ai_system_one_default_secret`), `sdb_ai_allow_insecure_endpoint`, and the options of the database connectors and object stores (for example `s3_region` or `s3_secret_access_key`).
-- The connector and object store options and `http_proxy_username` and `http_proxy_password` hold credentials, `hba` holds the authentication rules, and the options that name server directories and files (`temp_directory`, `secret_directory`, `home_directory`, `file_search_path`, `log_query_path`, `profiling_output`, `allowed_directories`, `allowed_paths` and the extension directories) show where the server keeps its data: only a superuser or a member of `pg_read_all_settings` can read them (`current_setting`, `SHOW`), and listings such as `sdb_settings()` and `pg_settings` leave them out for everyone else.
+- The connector and object store options and `http_proxy_username` and `http_proxy_password` hold credentials, `hba` holds the authentication rules, and the options that name server directories and files (`temp_directory`, `secret_directory`, `home_directory`, `file_search_path`, `log_query_path`, `profiling_output`, `allowed_directories` and `allowed_paths`) show where the server keeps its data: only a superuser or a member of `pg_read_all_settings` can read them (`current_setting`, `SHOW`), and listings such as `sdb_settings()` and `pg_settings` leave them out for everyone else.
 
 To search the reference rather than read it, query the catalog -- every option on this page is a `setting` object:
 
@@ -472,13 +472,6 @@ Defaults for the CSV, Parquet, JSON, Arrow and Iceberg readers and writers.
 | `parquet_prefetch_column_gap` | Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it). | `UBIGINT` | `SESSION` |  |
 | `produce_arrow_string_view` | Deprecated. Whether Arrow strings should be produced by SereneDB in Utf8View format instead of Utf8 | `BOOLEAN` | `GLOBAL` | `false` |
 | `unsafe_enable_version_guessing` | Find the latest metadata version of an Iceberg table without a version hint by listing its files. This can read an uncommitted version. | `BOOLEAN` | `SESSION` | `off` |
-
-### Extensions
-
-Installing and loading extensions.
-
-| Name | Description | Type | Scope | Default value |
-| --- | --- | --- | --- | --- |
 
 ### Debugging and unsafe options
 

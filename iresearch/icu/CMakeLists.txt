@@ -1,4 +1,3 @@
-set_extension_version_sources(icu icu_extension.cpp)
 
 set(ICU_EXTENSION_FILES
     collation/collation_collator.cpp

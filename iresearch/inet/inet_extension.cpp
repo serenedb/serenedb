@@ -1,4 +1,4 @@
-#include "iresearch/inet/inet_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include "iresearch/inet/inet_ipaddress.hpp"
 #include "iresearch/inet/inet_html.hpp"
@@ -1205,18 +1205,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	loader.RegisterFunction(html_escape);
 	loader.RegisterFunction(
 	    ScalarFunction("html_unescape", {LogicalType::VARCHAR}, LogicalType::VARCHAR, HtmlUnescapeFunction));
-}
-
-void InetExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-
-std::string InetExtension::Name() {
-	return "inet";
-}
-
-std::string InetExtension::Version() const {
-	return "v1.0.0";
 }
 
 } // namespace duckdb

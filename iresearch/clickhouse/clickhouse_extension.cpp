@@ -1,4 +1,3 @@
-#define DUCKDB_BUILD_LOADABLE_EXTENSION
 #include "iresearch/duckdb.hpp"
 
 #include "iresearch/logging/log_manager.hpp"
@@ -9,7 +8,6 @@
 
 #include "iresearch/clickhouse/clickhouse_logging.hpp"
 #include "iresearch/clickhouse/clickhouse_scanner.hpp"
-#include "iresearch/clickhouse/clickhouse_scanner_extension.hpp"
 #include "iresearch/clickhouse/clickhouse_filter_pushdown.hpp"
 #include "iresearch/clickhouse/clickhouse_secrets.hpp"
 #include "iresearch/clickhouse/clickhouse_storage.hpp"
@@ -160,10 +158,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 
 	// Rebind-on-stale-schema recovery (registers ClickHouseExtensionState per connection).
 	ExtensionCallback::Register(config, make_shared_ptr<ClickHouseExtensionCallback>());
-}
-
-void ClickhouseScannerExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
 }
 
 extern "C" {

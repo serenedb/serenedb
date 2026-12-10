@@ -51,10 +51,6 @@ std::string_view StatementTypeToString(StatementType type) {
 		return "CALL";
 	case StatementType::SET_STATEMENT:
 		return "SET";
-	case StatementType::LOAD_STATEMENT:
-		return "LOAD";
-	case StatementType::EXTENSION_STATEMENT:
-		return "EXTENSION";
 	case StatementType::LOGICAL_PLAN_STATEMENT:
 		return "LOGICAL_PLAN";
 	case StatementType::ATTACH_STATEMENT:
@@ -63,8 +59,6 @@ std::string_view StatementTypeToString(StatementType type) {
 		return "DETACH";
 	case StatementType::MULTI_STATEMENT:
 		return "MULTI";
-	case StatementType::UPDATE_EXTENSIONS_STATEMENT:
-		return "UPDATE_EXTENSIONS";
 	case StatementType::MERGE_INTO_STATEMENT:
 		return "MERGE_INTO";
 	case StatementType::CONNECT_STATEMENT:

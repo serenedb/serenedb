@@ -118,7 +118,6 @@
         "iresearch/duckdb.hpp",
         "iresearch/duckdb_extension.h",
         "iresearch/duckdb_extension_v2.h",
-        "iresearch/duckdb_static_extension.h",
         "iresearch/duckdb_v2.h",
         "iresearch/execution",
         "iresearch/formats/arena_span.hpp",

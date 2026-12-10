@@ -317,15 +317,12 @@ void Planner::CreatePlan(unique_ptr<SQLStatement> statement) {
 	case StatementType::EXPORT_STATEMENT:
 	case StatementType::PRAGMA_STATEMENT:
 	case StatementType::SET_STATEMENT:
-	case StatementType::LOAD_STATEMENT:
-	case StatementType::EXTENSION_STATEMENT:
 	case StatementType::PREPARE_STATEMENT:
 	case StatementType::EXECUTE_STATEMENT:
 	case StatementType::LOGICAL_PLAN_STATEMENT:
 	case StatementType::ATTACH_STATEMENT:
 	case StatementType::DETACH_STATEMENT:
 	case StatementType::COPY_DATABASE_STATEMENT:
-	case StatementType::UPDATE_EXTENSIONS_STATEMENT:
 	case StatementType::MERGE_INTO_STATEMENT:
 	case StatementType::CONNECT_STATEMENT:
 	case StatementType::DISCONNECT_STATEMENT:

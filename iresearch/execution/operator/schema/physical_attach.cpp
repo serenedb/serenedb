@@ -7,7 +7,6 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/main/database_path_and_type.hpp"

@@ -7,7 +7,8 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/storage/statistics/node_statistics.hpp"
 #include "iresearch/tpcds/dsdgen/dsdgen.hpp"
-#include "iresearch/tpcds/tpcds_extension.hpp"
+#include "iresearch/duckdb.hpp"
+#include "iresearch/main/client_context.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -269,7 +270,7 @@ static void TPCDSQueryAnswerFunction(ClientContext &context, TableFunctionInput 
 	while (data.offset < total_answers && chunk_count < STANDARD_VECTOR_SIZE) {
 		idx_t cur_query = data.offset % tpcds_queries;
 		idx_t cur_sf = data.offset / tpcds_queries;
-		auto answer = TpcdsExtension::GetAnswer(scale_factors[cur_sf], cur_query + 1);
+		auto answer = tpcds::DSDGenWrapper::GetAnswer(scale_factors[cur_sf], cur_query + 1);
 		query_nr.Append(Value::INTEGER((int32_t)cur_query + 1));
 		scale_factor.Append(Value::DOUBLE(scale_factors[cur_sf]));
 		answer_col.Append(Value(answer));
@@ -333,38 +334,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 
 	loader.RegisterFunction(tpcds_query_answer_func);
 }
-
-// LCOV_EXCL_START
-void TpcdsExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-// LCOV_EXCL_STOP
-
-std::string TpcdsExtension::GetQuery(int query) {
-	return tpcds::DSDGenWrapper::GetQuery(query);
-}
-
-std::string TpcdsExtension::GetQuery(int query, double sf) {
-	return tpcds::DSDGenWrapper::GetQuery(query, sf);
-}
-
-std::string TpcdsExtension::GetAnswer(double sf, int query) {
-	return tpcds::DSDGenWrapper::GetAnswer(sf, query);
-}
-
-// LCOV_EXCL_START
-std::string TpcdsExtension::Name() {
-	return "tpcds";
-}
-
-std::string TpcdsExtension::Version() const {
-#ifdef EXT_VERSION_TPCDS
-	return EXT_VERSION_TPCDS;
-#else
-	return "";
-#endif
-}
-// LCOV_EXCL_STOP
 
 } // namespace duckdb
 

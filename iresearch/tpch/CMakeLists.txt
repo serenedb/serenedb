@@ -1,4 +1,3 @@
-set_extension_version_sources(tpch tpch_extension.cpp)
 
 add_subdirectory(dbgen)
 

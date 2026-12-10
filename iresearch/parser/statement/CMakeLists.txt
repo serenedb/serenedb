@@ -18,7 +18,6 @@ add_library_unity(
   explain_statement.cpp
   export_statement.cpp
   insert_statement.cpp
-  load_statement.cpp
   merge_into_statement.cpp
   multi_statement.cpp
   pragma_statement.cpp
@@ -28,7 +27,6 @@ add_library_unity(
   set_statement.cpp
   transaction_statement.cpp
   update_statement.cpp
-  update_extensions_statement.cpp
   vacuum_statement.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_statement>

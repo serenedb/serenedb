@@ -1,4 +1,4 @@
-#include "iresearch/parser/peg/autocomplete_extension.hpp"
+#include "iresearch/duckdb.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/parser/peg/sql_formatter.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -707,20 +707,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	format_sql_set.AddFunction(format_sql_binary);
 	loader.RegisterFunction(format_sql_set);
 }
-
-// LCOV_EXCL_START
-void AutocompleteExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-
-std::string AutocompleteExtension::Name() {
-	return "autocomplete";
-}
-
-std::string AutocompleteExtension::Version() const {
-	return DefaultVersion();
-}
-// LCOV_EXCL_STOP
 
 } // namespace duckdb
 extern "C" {

@@ -16,7 +16,6 @@
 #include "iresearch/parser/peg/ast/partition_sorted_options.hpp"
 #include "iresearch/parser/peg/ast/distinct_clause.hpp"
 #include "iresearch/parser/peg/ast/describe_target.hpp"
-#include "iresearch/parser/peg/ast/extension_repository_info.hpp"
 #include "iresearch/parser/peg/ast/generated_column_definition.hpp"
 #include "iresearch/parser/peg/ast/generic_copy_option.hpp"
 #include "iresearch/parser/peg/ast/generic_copy_option_value.hpp"

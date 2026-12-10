@@ -1,4 +1,4 @@
-#include "iresearch/json/json_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_functions.hpp"
@@ -95,24 +95,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 		loader.RegisterFunction(*info);
 	}
 }
-
-// LCOV_EXCL_START
-void JsonExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-
-std::string JsonExtension::Name() {
-	return "json";
-}
-
-std::string JsonExtension::Version() const {
-#ifdef EXT_VERSION_JSON
-	return EXT_VERSION_JSON;
-#else
-	return "";
-#endif
-}
-// LCOV_EXCL_STOP
 
 } // namespace duckdb
 

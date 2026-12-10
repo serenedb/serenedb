@@ -119,8 +119,8 @@ static void ShellHistoryFunction(ClientContext &context, TableFunctionInput &dat
 	data.offset += chunk_count;
 }
 
-void ShellExtension::Load(ExtensionLoader &loader) {
-	loader.SetDescription("Adds CLI-specific support and functionalities");
+void RegisterShellExtension(DatabaseInstance &db) {
+	ExtensionLoader loader(db, "shell");
 	ScalarFunction getenv_fun("getenv", {}, LogicalType::VARCHAR, GetEnvFunction, GetEnvBind);
 	getenv_fun.GetSignature().AddParameter("name", LogicalType::VARCHAR);
 	loader.RegisterFunction(getenv_fun);
@@ -140,14 +140,6 @@ void ShellExtension::Load(ExtensionLoader &loader) {
 	duckdb_shell::RegisterProfilerHighlighting(config);
 
 	duckdb_shell::RegisterCopyFileSystem(loader.GetDatabaseInstance());
-}
-
-std::string ShellExtension::Name() {
-	return "shell";
-}
-
-std::string ShellExtension::Version() const {
-	return DefaultVersion();
 }
 
 } // namespace duckdb

@@ -1,11 +1,9 @@
-#define DUCKDB_BUILD_LOADABLE_EXTENSION
 #include "iresearch/duckdb.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/config.hpp"
 
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/postgres/postgres_storage.hpp"
-#include "iresearch/postgres/postgres_scanner_extension.hpp"
 #include "iresearch/postgres/postgres_binary_copy.hpp"
 #include "iresearch/postgres/postgres_secrets.hpp"
 
@@ -308,10 +306,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	auto &instance = loader.GetDatabaseInstance();
 	auto &log_manager = instance.GetLogManager();
 	log_manager.RegisterLogType(make_uniq<PostgresQueryLogType>());
-}
-
-void PostgresScannerExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
 }
 
 extern "C" {

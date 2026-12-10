@@ -177,10 +177,7 @@ void Settings::CheckValue(ClientContext &context, const Identifier &name, const 
 		if (IsCustomName(name)) {
 			return;
 		}
-		Catalog::AutoloadExtensionByConfigName(context, name);
-		if (!config.TryGetExtensionOption(name, extension_option)) {
-			throw InvalidInputException("Extension parameter %s was not found after autoloading", name);
-		}
+		throw Catalog::UnrecognizedConfigurationError(context, name);
 	}
 	value.CastAs(context, extension_option.type);
 }

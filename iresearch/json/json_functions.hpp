@@ -11,6 +11,7 @@
 #include "iresearch/common/message_buffer.hpp"
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/json_raw_reader.hpp"

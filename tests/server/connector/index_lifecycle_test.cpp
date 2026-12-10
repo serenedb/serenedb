@@ -110,7 +110,7 @@ class ProbeIndex final : public duckdb::BoundIndex {
               duckdb::Vector& row_ids) final {
     Log().Record(ProbeEvent::Delete, chunk, row_ids);
   }
-  idx_t TryDelete(
+  duckdb::idx_t TryDelete(
     duckdb::IndexLock& l, duckdb::DataChunk& chunk, duckdb::Vector& row_ids,
     duckdb::optional_ptr<duckdb::SelectionVector> deleted_sel,
     duckdb::optional_ptr<duckdb::SelectionVector> non_deleted_sel) final {
@@ -122,7 +122,8 @@ class ProbeIndex final : public duckdb::BoundIndex {
     }
     return chunk.size();
   }
-  std::string GetConstraintViolationMessage(duckdb::VerifyExistenceType, idx_t,
+  std::string GetConstraintViolationMessage(duckdb::VerifyExistenceType,
+                                            duckdb::idx_t,
                                             duckdb::DataChunk&) const final {
     return "probe constraint violation";
   }
@@ -131,7 +132,7 @@ class ProbeIndex final : public duckdb::BoundIndex {
     return true;
   }
   void Vacuum(duckdb::IndexLock&) final {}
-  idx_t GetInMemorySize(duckdb::IndexLock&) const final { return 0; }
+  duckdb::idx_t GetInMemorySize(duckdb::IndexLock&) const final { return 0; }
   void Verify(duckdb::IndexLock&) final {}
   std::string ToString(duckdb::IndexLock&, bool) final { return "probe"; }
   void VerifyAllocations(duckdb::IndexLock&) final {}

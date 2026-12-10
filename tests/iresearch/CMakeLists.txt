@@ -229,7 +229,6 @@ target_link_libraries(
     iresearch-tests
     PRIVATE iresearch-test-support iresearch-test-writer search-benchmark-common
 )
-sdb_link_duckdb_extensions(iresearch-tests)
 
 add_executable(iresearch-load-tests search/load_test.cpp)
 target_link_libraries(
@@ -240,4 +239,3 @@ target_link_libraries(
         search-benchmark-common
         serene
 )
-sdb_link_duckdb_extensions(iresearch-load-tests)

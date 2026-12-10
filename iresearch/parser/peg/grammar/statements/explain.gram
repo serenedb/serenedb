@@ -18,7 +18,6 @@ ExplainableStatements <-
     DropStatement /
     ExecuteStatement /
     InsertStatement /
-    LoadStatement /
     MergeIntoStatement /
     PragmaStatement /
     PrepareStatement /

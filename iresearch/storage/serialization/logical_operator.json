@@ -1200,22 +1200,6 @@
     ]
   },
   {
-    "class": "LogicalLoad",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_LOAD",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "LoadInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
     "class": "LogicalAttach",
     "base": "LogicalOperator",
     "enum": "LOGICAL_ATTACH",

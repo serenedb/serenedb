@@ -199,6 +199,7 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
 	//! Signal to other threads that a file failed to open, letting every thread abort.
 	//! Atomic because a cancelled file open settles it while the scheduling thread may hold the lock.
 	atomic<bool> error_opening_file {false};
+	atomic<idx_t> claim_budget {DConstants::INVALID_INDEX};
 	//! Signalled when an async file open settles, waking the threads waiting for the front file
 	absl::CondVar async_open_settled;
 

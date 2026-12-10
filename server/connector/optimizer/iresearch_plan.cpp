@@ -1441,7 +1441,8 @@ bool ClaimSearchConjuncts(
   }
   if (grouped) {
     scan.search.filter = std::move(grouped->filter);
-    scan.search.deferred = connector::MakeChecks(std::move(grouped_deferral));
+    scan.search.deferred = connector::MakeChecks(std::move(grouped_deferral),
+                                                 grouped->deferred_groups);
     scan.search.filter_scorers = std::move(filter_scorers);
     return true;
   }

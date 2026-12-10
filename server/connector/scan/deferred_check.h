@@ -60,7 +60,8 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitCheck(
     *bind_data->Cast<SharedCheckBind<Data>>().data);
 }
 
-std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral);
+std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral,
+                                      std::span<const uint8_t> groups = {});
 
 void AddDeferredChecks(ScanGlobalState& state,
                        std::span<const DeferredCheck> checks);

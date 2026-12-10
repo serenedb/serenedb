@@ -536,15 +536,19 @@ uint64_t ChooseChecked(std::span<const QueryBuilder::ptr> groups,
     return groups[l]->EstimateMatches() < groups[r]->EstimateMatches();
   });
   const auto all = static_cast<double>(docs);
+  const auto words = detail::SegmentWords(docs);
   double candidates = all;
   uint64_t checked = 0;
   for (size_t i = 0; i != size; ++i) {
     const auto g = order[i];
     const auto& query = *groups[g];
     if (i != 0 && (checkable >> g & 1) != 0) {
+      const uint64_t leaves = std::max(query.Leaves(), uint32_t{1});
+      const auto fold =
+        leaves * detail::FoldRead(query.Postings() / leaves, docs, words);
       const auto index =
-        std::min(static_cast<double>(query.Postings()),
-                 candidates * static_cast<double>(query.Leaves()) *
+        std::min(static_cast<double>(fold),
+                 candidates * static_cast<double>(leaves) *
                    static_cast<double>(detail::kProbePostings));
       if (candidates * static_cast<double>(detail::kColumnCheck) < index) {
         checked |= uint64_t{1} << g;

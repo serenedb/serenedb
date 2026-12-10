@@ -20,6 +20,8 @@
 
 #include "connector/scan/col_filter_verify.h"
 
+#include <absl/algorithm/container.h>
+
 #include <duckdb/planner/filter/expression_filter.hpp>
 #include <duckdb/storage/table/column_segment.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -115,7 +117,7 @@ void ClassifySegmentColFilters(
     return;
   }
   for (const auto& cf : filters) {
-    if ((groups >> cf.group & 1) == 0) {
+    if (cf.group != irs::ClauseGroups::kNone && (groups >> cf.group & 1) == 0) {
       continue;
     }
     irs::ColFilterSpec spec{
@@ -218,6 +220,14 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   if (const auto groups =
         seg_cls.segment_dead ? 0 : CheckedGroups(g, *this, seg);
       groups != 0) {
+    if (absl::c_any_of(g.col_filters,
+                       [&](const ScanGlobalState::ColFilter& cf) {
+                         return cf.group != irs::ClauseGroups::kNone &&
+                                (groups >> cf.group & 1) != 0;
+                       })) {
+      ClassifySegmentColFilters(segment, g, g.col_filters, filter_states,
+                                seg_cls, true, ~groups);
+    }
     ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
                               column_form_cls, true, groups);
     if (column_form_cls.segment_dead) {

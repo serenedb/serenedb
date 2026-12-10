@@ -898,6 +898,9 @@ std::optional<GroupedClaim> GroupClaim(
     irs::Filter::ptr filter = std::move(nodes[g]);
     EnsureIncludeSides(*filter);
     irs::Optimize(filter, optimize);
+    if (optimize.deferral) {
+      out.deferred_groups.resize(optimize.deferral->filters.size(), g);
+    }
     if (filter->type() == irs::Type<irs::Empty>::id()) {
       return std::nullopt;
     }
@@ -1059,7 +1062,10 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
     out.filter = std::shared_ptr<const irs::Filter>{std::move(filter)};
   }
   out.scorers = std::move(scorers);
-  out.checks = MakeChecks(std::move(deferral));
+  out.checks =
+    MakeChecks(std::move(deferral),
+               grouped ? std::span<const uint8_t>{grouped->deferred_groups}
+                       : std::span<const uint8_t>{});
   if (!out.dual_filters.empty() && !index_only.empty()) {
     auto rest = std::make_unique<irs::BooleanFilter>();
     FilterScorers rest_scorers;

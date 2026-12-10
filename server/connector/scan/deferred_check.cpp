@@ -53,7 +53,9 @@ DeferredCheck Split(const irs::Filter& source, irs::field_id column,
     .check = std::make_shared<const duckdb::ExpressionFilter>(std::move(expr))};
 }
 
-std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral) {
+std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral,
+                                      std::span<const uint8_t> groups) {
+  SDB_ASSERT(groups.empty() || groups.size() == deferral.filters.size());
   std::vector<DeferredCheck> checks;
   checks.reserve(deferral.filters.size());
   for (auto& deferred : deferral.filters) {
@@ -80,6 +82,9 @@ std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral) {
           deferred.column, deferred.type));
         break;
     }
+    if (!groups.empty()) {
+      checks.back().group = groups[checks.size() - 1];
+    }
   }
   return checks;
 }
@@ -94,6 +99,7 @@ void AddDeferredChecks(ScanGlobalState& state,
     cf.field = check.column;
     cf.filter = check.check.get();
     cf.row_gather = true;
+    cf.group = check.group;
   }
   auto& filters = state.col_filters;
   const auto added = filters.end() - checks.size();

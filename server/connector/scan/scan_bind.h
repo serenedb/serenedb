@@ -82,6 +82,7 @@ struct DeferredCheck {
   const irs::Filter* source;
   irs::field_id column;
   std::shared_ptr<const duckdb::TableFilter> check;
+  uint8_t group = irs::ClauseGroups::kNone;
 };
 
 struct SearchSpec {
@@ -404,6 +405,7 @@ struct GroupedClaim {
   irs::Filter::ptr filter;
   std::shared_ptr<const irs::ClauseGroups> groups;
   std::vector<uint8_t> conjunct_groups;
+  std::vector<uint8_t> deferred_groups;
 };
 
 std::optional<GroupedClaim> GroupClaim(

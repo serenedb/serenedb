@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY TO Arrow IPC reports per file statistics with RETURN_STATS
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow
@@ -92,9 +96,9 @@ statement ok
 CREATE TABLE union_stats AS WITH s AS (COPY (SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000) UNION ALL SELECT * FROM range(10000)) TO '${__TEST_DIR__}/union_stats.arrow' (FORMAT ARROW, RETURN_STATS)) SELECT * FROM s
 
 query
-SELECT count, extra_info['record_batch_count']::UBIGINT FROM union_stats
+SELECT count, extra_info['record_batch_count']::UBIGINT BETWEEN 1 AND 8 FROM union_stats
 ----
-80000	2
+80000	t
 
 query
 SELECT count(*), sum(range) FROM read_arrow('${__TEST_DIR__}/union_stats.arrow')

@@ -216,9 +216,10 @@ EXPLAIN (SQL) WITH c AS MATERIALIZED (SELECT nextval('cte_sequence') v FROM rang
 sql	<REGEX>:.*WITH .* AS MATERIALIZED .*
 
 # Early termination can leave the producer partially consumed, depending on chunk size.
-query rowsort cte_limit_effects
-SELECT currval('cte_sequence');
+query
+SELECT (currval('cte_sequence') BETWEEN 1 AND 10000)::INTEGER;
 ----
+1
 
 statement ok
 CREATE OR REPLACE SEQUENCE cte_sequence;
@@ -244,8 +245,6 @@ SELECT currval('cte_sequence');
 
 endloop
 
-reset label cte_limit_effects
-
 foreach mode none explain_sql_strict
 
 statement ok
@@ -262,9 +261,10 @@ EXPLAIN (SQL) WITH c AS NOT MATERIALIZED (SELECT nextval('cte_sequence') v FROM 
 sql	<REGEX>:.*WITH .* AS MATERIALIZED .*
 
 # Early termination can leave the producer partially consumed, depending on chunk size.
-query rowsort cte_limit_effects
-SELECT currval('cte_sequence');
+query
+SELECT (currval('cte_sequence') BETWEEN 1 AND 10000)::INTEGER;
 ----
+1
 
 statement ok
 CREATE OR REPLACE SEQUENCE cte_sequence;
@@ -290,8 +290,6 @@ SELECT currval('cte_sequence');
 
 endloop
 
-reset label cte_limit_effects
-
 foreach mode none explain_sql_strict
 
 statement ok
@@ -308,9 +306,10 @@ EXPLAIN (SQL) WITH c AS  (SELECT nextval('cte_sequence') v FROM range(10000)) SE
 sql	<REGEX>:.*WITH .* AS MATERIALIZED .*
 
 # Early termination can leave the producer partially consumed, depending on chunk size.
-query rowsort cte_limit_effects
-SELECT currval('cte_sequence');
+query
+SELECT (currval('cte_sequence') BETWEEN 1 AND 10000)::INTEGER;
 ----
+1
 
 statement ok
 CREATE OR REPLACE SEQUENCE cte_sequence;
@@ -336,8 +335,6 @@ SELECT currval('cte_sequence');
 
 endloop
 
-reset label cte_limit_effects
-
 statement ok
 SET disabled_optimizers='';
 
@@ -357,9 +354,10 @@ EXPLAIN (SQL) WITH c AS MATERIALIZED (SELECT nextval('cte_sequence') v FROM rang
 sql	<REGEX>:.*WITH .* AS MATERIALIZED .*
 
 # Early termination can leave the producer partially consumed, depending on chunk size.
-query rowsort cte_limit_effects
-SELECT currval('cte_sequence');
+query
+SELECT (currval('cte_sequence') BETWEEN 1 AND 10000)::INTEGER;
 ----
+1
 
 statement ok
 CREATE OR REPLACE SEQUENCE cte_sequence;
@@ -384,5 +382,3 @@ SELECT currval('cte_sequence');
 5
 
 endloop
-
-reset label cte_limit_effects

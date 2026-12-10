@@ -20,26 +20,18 @@
 
 #pragma once
 
-#include <cstdint>
 #include <string>
 #include <string_view>
 
 namespace sdb::lifecycle {
-
-enum class Request : uint8_t {
-  kNone,
-  kReload,
-  kStop,
-};
 
 bool IsStopping() noexcept;
 
 void BeginShutdown() noexcept;
 void BeginHandover() noexcept;
 bool HandoverRequested() noexcept;
-void RequestReload() noexcept;
 
-Request WaitForRequest() noexcept;
+void WaitForShutdown() noexcept;
 
 void SetServerDirArg(std::string_view arg);
 

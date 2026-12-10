@@ -22,8 +22,9 @@
 
 namespace sdb::signals {
 
-// Must run after irs::CrashHandler::installCrashHandler: absl's failure
-// handler claims SIGTERM and would dump a crash stack on a plain `docker stop`.
-void InstallSignalHandlers();
+// Routes SIGTERM/SIGINT/SIGQUIT into lifecycle::BeginShutdown(). Must run
+// after irs::CrashHandler::installCrashHandler: absl's failure handler claims
+// SIGTERM and would dump a crash stack on a plain `docker stop`.
+void InstallShutdownHandlers();
 
 }  // namespace sdb::signals

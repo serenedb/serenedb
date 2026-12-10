@@ -105,7 +105,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   auto rc = EXIT_FAILURE;
   try {
     irs::CrashHandler::installCrashHandler();
-    signals::InstallSignalHandlers();
+    signals::InstallShutdownHandlers();
     irs::CrashHandler::SetState("starting");
     rc = body();
   } catch (const std::exception& ex) {

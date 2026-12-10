@@ -46,7 +46,6 @@ enum class Stop : uint8_t {
 };
 
 std::atomic<Stop> gStop = Stop::kRunning;
-std::atomic<Request> gRequest = Request::kNone;
 std::string gServerDirArg;
 
 // eventfd-backed wakeup channel. Created at static-init time so that
@@ -102,14 +101,6 @@ void WakeShutdown() noexcept {
   }
 }
 
-void Send(Request request) noexcept {
-  auto pending = gRequest.load();
-  while (pending < request &&
-         !gRequest.compare_exchange_weak(pending, request)) {
-  }
-  WakeShutdown();
-}
-
 }  // namespace
 
 bool IsStopping() noexcept {
@@ -122,30 +113,33 @@ void BeginShutdown() noexcept {
   auto running = Stop::kRunning;
   gStop.compare_exchange_strong(running, Stop::kShutdown,
                                 std::memory_order_acq_rel);
-  Send(Request::kStop);
+  WakeShutdown();
 }
 
 void BeginHandover() noexcept {
   gStop.store(Stop::kHandover, std::memory_order_release);
-  Send(Request::kStop);
+  WakeShutdown();
 }
 
 bool HandoverRequested() noexcept {
   return gStop.load(std::memory_order_acquire) == Stop::kHandover;
 }
 
-void RequestReload() noexcept { Send(Request::kReload); }
-
-Request WaitForRequest() noexcept {
-  uint64_t v = 0;
-  ssize_t r = 0;
-  do {
-    r = ::read(gShutdownFd, &v, sizeof(v));
-  } while (r < 0 && errno == EINTR);
-  if (r != sizeof(v)) {
+void WaitForShutdown() noexcept {
+  uint64_t v;
+  while (true) {
+    ssize_t r = ::read(gShutdownFd, &v, sizeof(v));
+    if (r == sizeof(v)) {
+      return;
+    }
+    if (r < 0 && errno == EINTR) {
+      continue;
+    }
+    // Unexpected: eventfd reads return either 8 bytes or -1/EAGAIN
+    // (only when EFD_NONBLOCK, which we don't use). Anything else is
+    // a kernel-side surprise we can't recover from.
     SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
   }
-  return gRequest.exchange(Request::kNone);
 }
 
 void SetServerDirArg(std::string_view arg) { gServerDirArg = arg; }

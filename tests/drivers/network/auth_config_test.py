@@ -7,9 +7,7 @@ Runnable standalone:
 
 import argparse
 import os
-import signal
 import sys
-import time
 
 import psycopg
 
@@ -116,18 +114,6 @@ def run(binary):
             f"hba config file '{hba}': line 1: invalid authentication "
             'method "bogus"'])
         check("old rules kept", refusal("worker1"), "connected")
-
-        reloaded = ("include_dir hba.d\nhost all worker3 127.0.0.1/32 trust\n"
-                    "host all all 127.0.0.1/32 reject\n")
-        write(hba, reloaded)
-        srv.proc.send_signal(signal.SIGHUP)
-        deadline = time.monotonic() + 30
-        while (sql("SHOW hba").fetchone()[0] != reloaded
-               and time.monotonic() < deadline):
-            time.sleep(0.1)
-        check("SIGHUP reloads", sql("SHOW hba").fetchone()[0], reloaded)
-        check("SIGHUP rule", refusal("worker3"), "connected")
-        check("SIGHUP keeps serened running", srv.proc.poll(), None)
 
         write(os.path.join(srv.datadir, "pg_ident.conf"),
               "office alice worker1\n" r"office /^(.*)@corp$ \1" "\n")

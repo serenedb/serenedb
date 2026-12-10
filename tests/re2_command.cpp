@@ -18,21 +18,30 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/registry.h"
+#include <gtest/gtest.h>
 
-#include <absl/strings/str_cat.h>
-
-#include <cstdio>
 #include <cstdlib>
+#include <iresearch/utils/command.hpp>
+#include <string_view>
 
-namespace sdb {
+#include "gtest_command.h"
 
-void RegisteredTwice(std::string_view kind, std::string_view name) {
-  std::fputs(
-    absl::StrCat("serenedb: the ", kind, " ", name, " is registered twice\n")
-      .c_str(),
-    stderr);
-  std::abort();
+namespace sdb::test {
+namespace {
+
+int RunRe2Tests(int argc, char** argv) {
+  auto args = CommandArgv(argc, argv, "re2-test");
+  int count = static_cast<int>(args.size()) - 1;
+  ::testing::InitGoogleTest(&count, args.data());
+  if (!SelectTests([](std::string_view file) {
+        return file.find("third_party/re2/") != std::string_view::npos;
+      })) {
+    return EXIT_FAILURE;
+  }
+  return RUN_ALL_TESTS();
 }
 
-}  // namespace sdb
+SDB_COMMAND kRe2Test{"re2-test", &RunRe2Tests};
+
+}  // namespace
+}  // namespace sdb::test

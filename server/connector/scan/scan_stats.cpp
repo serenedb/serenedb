@@ -26,6 +26,7 @@
 #include <iresearch/function/cast/cast_statistics.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/storage/statistics/struct_stats.hpp>
 #include <iresearch/storage/statistics/variant_stats.hpp>
@@ -76,15 +77,6 @@ uint64_t DistinctWith(const search::FieldTermRange& terms, uint64_t unseen) {
                                once / sampled * static_cast<double>(unseen));
 }
 
-bool ExactBounds(const duckdb::BaseStatistics& stats) {
-  const auto exact = [](duckdb::StringStatsType type) {
-    return type == duckdb::StringStatsType::EXACT_STATS ||
-           type == duckdb::StringStatsType::EMPTY_STATS;
-  };
-  return exact(duckdb::StringStats::GetMinType(stats)) &&
-         exact(duckdb::StringStats::GetMaxType(stats));
-}
-
 duckdb::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
   const ScanBindData& bind, const search::StoreVersion& reader,
   duckdb::idx_t column_index, uint64_t& distinct) {
@@ -102,12 +94,10 @@ duckdb::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
     duckdb::StringStats::CreateEmpty(duckdb::LogicalType::VARCHAR).ToUnique();
   if (const auto* terms =
         reader.TermRange(field_id, irs::StringLayout::kStrings)) {
-    duckdb::StringStats::SetMin(
-      *bounds, duckdb::string_t{irs::ViewCast<char>(terms->min)},
-      duckdb::StringStatsType::EXACT_STATS);
-    duckdb::StringStats::SetMax(
-      *bounds, duckdb::string_t{irs::ViewCast<char>(terms->max)},
-      duckdb::StringStatsType::EXACT_STATS);
+    duckdb::StatsWriter<duckdb::string_t> writer{duckdb::LogicalType::VARCHAR};
+    writer.Update(duckdb::string_t{irs::ViewCast<char>(terms->min)});
+    writer.Update(duckdb::string_t{irs::ViewCast<char>(terms->max)});
+    writer.Merge(*bounds);
     distinct = DistinctWith(*terms, RowsOnlyDocs(reader));
   }
   for (const auto& segment : reader.Segments()) {
@@ -115,7 +105,7 @@ duckdb::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
       continue;
     }
     const auto* values = segment.Column(column);
-    if (!values || !ExactBounds(values->MergedStatistics())) {
+    if (!values) {
       return nullptr;
     }
     bounds->Merge(values->MergedStatistics());
@@ -164,9 +154,9 @@ duckdb::unique_ptr<duckdb::BaseStatistics> ColumnStats(
                 .ToUnique();
     }
     duckdb::StringStats::SetMin(*stats, duckdb::StringStats::Min(*bounds),
-                                duckdb::StringStatsType::EXACT_STATS);
+                                duckdb::StringStats::GetMinType(*bounds));
     duckdb::StringStats::SetMax(*stats, duckdb::StringStats::Max(*bounds),
-                                duckdb::StringStatsType::EXACT_STATS);
+                                duckdb::StringStats::GetMaxType(*bounds));
   }
   if (stats && stats->GetDistinctCount() == 0) {
     auto distinct = KeyDistinct(bind, reader, column);

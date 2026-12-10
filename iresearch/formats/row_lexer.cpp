@@ -901,15 +901,17 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 		uint64_t partial_starts[3] = {};
 		if (delimiter_size > 1) {
 			memset(lookahead, 0, sizeof(lookahead));
+			idx_t ahead = 0;
 			if (size == CSV_BLOCK_BYTES) {
-				memcpy(lookahead, block + CSV_BLOCK_BYTES,
-				       MinValue<idx_t>(delimiter_size - 1, end - (c.pos + CSV_BLOCK_BYTES)));
+				ahead = MinValue<idx_t>(delimiter_size - 1, end - (c.pos + CSV_BLOCK_BYTES));
+				memcpy(lookahead, block + CSV_BLOCK_BYTES, ahead);
 			}
 			const CsvVector next(lookahead);
+			const uint64_t next_valid = BlockMask(ahead);
 			for (idx_t i = 1; i < delimiter_size; i++) {
 				const char byte = d.delimiter_tail[i - 1];
-				const uint64_t longer =
-				    delimiter & ((vector.Equal(byte) >> i) | (next.Equal(byte) << (CSV_BLOCK_BYTES - i)));
+				const uint64_t longer = delimiter & (((vector.Equal(byte) & valid) >> i) |
+				                                     ((next.Equal(byte) & next_valid) << (CSV_BLOCK_BYTES - i)));
 				partial_starts[i - 1] = delimiter & ~longer & valid;
 				delimiter = longer;
 			}

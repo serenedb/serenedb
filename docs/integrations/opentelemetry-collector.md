@@ -149,7 +149,7 @@ SereneDB stores each export in one transaction, and its [batching guidance](../d
 - `max_size`: the exporter splits a larger batch, at 100000 items in the example.
 - `sizer: items`: the sizes count log records, spans and metric data points.
 
-Older configurations batch with the `batch` processor, which collector v0.167.0 deprecates.
+Older configurations batch with the `batch` processor, which collector v0.167.0 deprecates. Its `send_batch_size`, `send_batch_max_size` and `timeout` correspond to `min_size`, `max_size` and `flush_timeout`. With it, the example's batches are `send_batch_size: 50000`, `send_batch_max_size: 100000` and `timeout: 5s`.
 
 A request is at most 100 MiB, also after decompression. A larger one gets `413`, which the collector does not retry. With large records, lower `max_size`, or set `sizer: bytes`, under which `min_size` and `max_size` count bytes of serialized data. Sizing by bytes costs the collector more work.
 

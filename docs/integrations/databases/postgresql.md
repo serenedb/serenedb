@@ -12,11 +12,17 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 Attach a PostgreSQL database to query, join and write its tables from SereneDB. To keep PostgreSQL tables in SereneDB, subscribe to a publication or copy the database once.
 
+PostgreSQL support is built into SereneDB. Queries read the tables on the PostgreSQL server, so nothing is exported or copied first.
+
 ## Attach a PostgreSQL database {#attach-a-database}
 
 `ATTACH` with `TYPE postgres` connects to a PostgreSQL database by its [connection string](#connection-string):
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/attach" />
+
+Another SereneDB server attaches the same way, since SereneDB speaks the PostgreSQL protocol.
+
+Without `TYPE postgres`, `ATTACH` reads the connection string as a file name, and creates a DuckDB file of that name. A connection string that starts with `postgres:`, such as `'postgres:host=localhost dbname=shop'`, needs no `TYPE`.
 
 The tables of the attached database are named `pg.<schema>.<table>`. These statements create a table on the PostgreSQL server and read it back:
 
@@ -54,6 +60,8 @@ The connection string is a list of `key=value` pairs separated by spaces. `ATTAC
 | `dbname` | Database | the user name |
 | `passfile` | File with passwords | `~/.pgpass` of the operating system user that runs SereneDB |
 | `sslmode` | When to use TLS, such as `require` or `verify-full` | `prefer` |
+
+`ATTACH` and `postgres_scan` also take a URI, such as `postgresql://postgres@localhost:5432/shop`. [The PostgreSQL documentation](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) describes both forms and every key.
 
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 

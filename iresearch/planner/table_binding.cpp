@@ -348,10 +348,8 @@ BindResult TableBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 			return BindResult(std::move(result));
 		}
 		if (column_index == COLUMN_IDENTIFIER_CTID) {
-			auto row_id =
-			    !row_id_columns.empty() ? row_id_columns[0] : entry->Cast<TableCatalogEntry>().GetRowIdColumns()[0];
 			auto row_id_ref = make_uniq<BoundColumnRefExpression>(Identifier(colref.GetName()), LogicalType::ROW_TYPE,
-			                                                      GetColumnBinding(row_id), depth);
+			                                                      GetColumnBinding(RowIdColumn().GetIndex()), depth);
 			auto result = BoundCastExpression::Create(std::move(row_id_ref), ventry->second.type,
 			                                          BoundCastInfo(DefaultCasts::ReinterpretCast));
 			result->SetAlias(Identifier(colref.GetName()));
@@ -370,6 +368,19 @@ BindResult TableBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 
 optional_ptr<StandardEntry> TableBinding::GetStandardEntry() {
 	return entry;
+}
+
+optional_idx TableBinding::RowIdColumn() const {
+	if (!row_id_columns.empty()) {
+		return row_id_columns[0];
+	}
+	if (entry && entry->type == CatalogType::TABLE_ENTRY) {
+		return entry->Cast<TableCatalogEntry>().GetRowIdColumns()[0];
+	}
+	if (virtual_columns.find(COLUMN_IDENTIFIER_ROW_ID) != virtual_columns.end()) {
+		return COLUMN_IDENTIFIER_ROW_ID;
+	}
+	return optional_idx();
 }
 
 ErrorData TableBinding::ColumnNotFoundError(const Identifier &column_name) const {

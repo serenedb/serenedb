@@ -224,6 +224,8 @@ Returns the number of rows. Alias: `count(*)`.
 
 Returns the number of rows where `arg` is not `NULL`.
 
+`count(t.*)` counts the rows that come from `t`: a row whose columns are all `NULL` counts, a row an outer join adds where `t` has no match does not.
+
 <SqlLogicTest id="sql/functions/aggregates/index/count" />
 
 #### `countif(arg)`

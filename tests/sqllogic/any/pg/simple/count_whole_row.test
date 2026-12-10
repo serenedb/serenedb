@@ -1,0 +1,52 @@
+# COUNT(t.*) counts the rows of t: a row whose columns are all NULL counts, a row an outer join NULL-extends does not
+
+statement ok
+CREATE TABLE count_whole_row_a (id INT, v INT)
+
+statement ok
+CREATE TABLE count_whole_row_b (id INT, v INT)
+
+statement ok
+INSERT INTO count_whole_row_a VALUES (1, 10), (2, 20), (NULL, NULL)
+
+statement ok
+INSERT INTO count_whole_row_b VALUES (2, 200), (3, NULL), (NULL, NULL)
+
+query
+SELECT count(*) AS all_rows, count(a.*) AS a_rows, count(b.*) AS b_rows, count(b.id) AS b_ids
+FROM count_whole_row_a a FULL JOIN count_whole_row_b b ON a.id = b.id
+----
+all_rows	a_rows	b_rows	b_ids
+5	3	3	2
+
+query
+SELECT count(*) AS all_rows, count(a.*) AS a_rows, count(b.*) AS b_rows
+FROM count_whole_row_a a LEFT JOIN count_whole_row_b b ON a.id IS NOT DISTINCT FROM b.id
+----
+all_rows	a_rows	b_rows
+3	3	2
+
+query
+SELECT count(*) AS all_rows, count(a.*) AS a_rows, count(b.*) AS b_rows
+FROM count_whole_row_a a RIGHT JOIN count_whole_row_b b ON a.id IS NOT DISTINCT FROM b.id
+----
+all_rows	a_rows	b_rows
+3	2	3
+
+query
+SELECT a.id, count(b.*) AS b_rows
+FROM count_whole_row_a a FULL JOIN count_whole_row_b b ON a.id = b.id
+GROUP BY a.id
+ORDER BY a.id NULLS LAST
+----
+id	b_rows
+1	0
+2	1
+NULL	2
+
+query
+SELECT DISTINCT count(b.*) OVER () AS b_rows
+FROM count_whole_row_a a FULL JOIN count_whole_row_b b ON a.id = b.id
+----
+b_rows
+3

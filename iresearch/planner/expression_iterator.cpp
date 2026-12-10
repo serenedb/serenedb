@@ -1,0 +1,38 @@
+#include "iresearch/planner/expression_iterator.hpp"
+
+#include "iresearch/planner/expression/bound_lambda_expression.hpp"
+
+namespace duckdb {
+
+static void ReplaceExpressionInPlace(unique_ptr<Expression> &expr, const Expression &target,
+                                     const Expression &replacement) {
+	if (expr->Equals(target)) {
+		expr = replacement.Copy();
+		return;
+	}
+	ExpressionIterator::EnumerateChildren(
+	    *expr, [&](unique_ptr<Expression> &child) { ReplaceExpressionInPlace(child, target, replacement); });
+}
+
+unique_ptr<Expression> ExpressionIterator::ReplaceExpression(const Expression &expr, const Expression &target,
+                                                             const Expression &replacement) {
+	auto result = expr.Copy();
+	ReplaceExpressionInPlace(result, target, replacement);
+	return result;
+}
+
+bool ExpressionIterator::CapturesErrors(const Expression &expr, bool lazy_arguments) {
+	if (expr.GetExpressionType() == ExpressionType::OPERATOR_TRY) {
+		return true;
+	}
+	if (expr.GetExpressionClass() == ExpressionClass::BOUND_LAMBDA) {
+		auto lambda_expr = expr.Cast<BoundLambdaExpression>().LambdaExpr();
+		return lazy_arguments && lambda_expr && CapturesErrors(*lambda_expr, lazy_arguments);
+	}
+	if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
+		lazy_arguments = lazy_arguments || expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments();
+	}
+	return AnyChild(expr, [&](const Expression &child) { return CapturesErrors(child, lazy_arguments); });
+}
+
+} // namespace duckdb

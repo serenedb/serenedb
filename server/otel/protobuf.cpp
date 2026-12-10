@@ -24,8 +24,8 @@
 #include <simdutf.h>
 
 #include <cstdint>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/formats/protobuf.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/formats/protobuf.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>

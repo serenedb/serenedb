@@ -1,0 +1,12 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test duckdb_optimizers function
+
+statement ok
+SELECT * FROM sdb_optimizers();
+
+query
+SELECT name FROM sdb_optimizers() WHERE name='join_order';
+----
+join_order

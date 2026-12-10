@@ -1,6 +1,7 @@
 ---
-title: Highlighting
+title: Highlighting Functions
 sidebar_label: Highlighting
+description: "Highlight matched search terms and build result snippets with ts_highlight and ts_offsets. Options set the markup tags and fragment length."
 sidebar_position: 6
 split: headings
 ---

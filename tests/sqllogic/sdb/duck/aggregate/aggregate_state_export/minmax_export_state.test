@@ -1,0 +1,14 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+control comparemode duckdb
+
+# description: Test min/max EXPORT_STATE for string inputs
+
+# stress test - min export/import roundtrips for all types
+statement ok
+SELECT min(COLUMNS(*)) EXPORT_STATE FROM test_all_types();
+
+query
+SELECT list_bool_and([*COLUMNS(*)]) FROM (SELECT finalize(min(COLUMNS(*)) EXPORT_STATE) = min(COLUMNS(*)) FROM test_all_types());
+----
+t

@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: NULL checkpoint
+
+statement error Database cannot be NULL
+CALL checkpoint(NULL)

@@ -1,5 +1,6 @@
 ---
 title: SET ROLE
+description: "Switch the current role of a session with SET ROLE so privilege checks apply to that role, and return to your login role with RESET ROLE."
 split: headings
 ---
 

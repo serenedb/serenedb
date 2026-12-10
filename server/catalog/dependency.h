@@ -22,14 +22,15 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_map.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/dependency.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/parsed_data/create_trigger_info.hpp>
-#include <duckdb/parser/parsed_expression.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_map.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/dependency.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/parsed_data/create_trigger_info.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
 #include <string>
@@ -84,6 +85,9 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       const duckdb::Identifier& new_schema,
                       std::span<const duckdb::idx_t> moving,
                       std::vector<PendingDefault>& defaults);
+
+size_t ColumnPart(const duckdb::CatalogEntry& relation,
+                  const duckdb::ColumnRefExpression& reference);
 
 bool IsNested(duckdb::CatalogTransaction transaction,
               const duckdb::CatalogEntry& schema);

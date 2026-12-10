@@ -23,15 +23,15 @@
 
 #include <array>
 #include <atomic>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
 #include <filesystem>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/detail/search_range.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
@@ -420,7 +420,7 @@ DEFINE_FILTER_VARIANTS(Not, irs::BooleanFilter, SetUpNot);
 #undef DEFINE_FILTER_VARIANTS
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
 
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
@@ -429,7 +429,7 @@ static int Main(int argc, char** argv) {
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
 
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

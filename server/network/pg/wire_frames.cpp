@@ -25,8 +25,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <duckdb/common/number_text.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/number_text.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <utility>
 #include <vector>
@@ -42,10 +42,6 @@ namespace sdb::network::pg {
 namespace {
 
 constexpr std::string_view kNull{"\0", 1};
-
-std::string_view ToAlias(std::string_view name) {
-  return name.substr(0, name.find_last_of(':'));
-}
 
 // Backend frame layout: [type:1][length:int32][body]. The int32 length counts
 // itself plus the body but never the type tag, so a length backpatch is
@@ -304,9 +300,7 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
   const auto default_format =
     formats.empty() ? sdb::pg::VarFormat::Text : formats[0];
   for (uint16_t i = 0; i < num_fields; ++i) {
-    // ToAlias is a pure view (substr of the name); write it straight out,
-    // no per-query vector<string> of owned copies.
-    w.Write(ToAlias(names[i].GetIdentifierName()));
+    w.Write(names[i].GetIdentifierName());
     w.Write(kNull);
     absl::big_endian::Store32(w.Alloc(kInt32), 0);
     absl::big_endian::Store16(w.Alloc(kInt16), 0);
@@ -445,6 +439,7 @@ void WriteEmptyFrame(message::Buffer& out, char type) {
 
 void WriteParameterDescription(message::Buffer& out,
                                std::span<const uint64_t> oids) {
+  sdb::pg::CheckParameterCount(oids.size());
   message::Writer w{out};
   const auto count = static_cast<uint16_t>(oids.size());
   auto* prefix = w.Alloc(kFrameHeader + kInt16);

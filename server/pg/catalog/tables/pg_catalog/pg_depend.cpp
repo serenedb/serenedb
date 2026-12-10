@@ -20,24 +20,23 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/dependency.hpp>
-#include <duckdb/catalog/dependency_manager.hpp>
-#include <duckdb/parser/constraints/list.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/star_expression.hpp>
-#include <duckdb/parser/expression/subquery_expression.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/parser/qualified_name.hpp>
-#include <duckdb/parser/statement/select_statement.hpp>
-#include <duckdb/parser/tableref/basetableref.hpp>
-#include <duckdb/parser/tableref/joinref.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/dependency.hpp>
+#include <iresearch/parser/constraints/list.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/expression/subquery_expression.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 
 #include "pg/catalog/engine/system_table.h"
@@ -258,18 +257,11 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       if (object.type == duckdb::CatalogType::TABLE_ENTRY) {
         const auto& table = object.Cast<duckdb::TableCatalogEntry>();
         const auto collect = [&](const duckdb::ParsedExpression& expression) {
-          duckdb::ParsedExpressionIterator::VisitExpression<
-            duckdb::ColumnRefExpression>(
-            expression, [&](const duckdb::ColumnRefExpression& ref) {
-              const auto& name = ref.GetColumnName();
-              if (!table.ColumnExists(name)) {
-                return;
-              }
-              const auto attnum = Attnum(table.GetColumn(name));
-              if (!absl::c_contains(attnums, attnum)) {
-                attnums.push_back(attnum);
-              }
-            });
+          for (const auto attnum : ExpressionAttnums(table, expression)) {
+            if (!absl::c_contains(attnums, attnum)) {
+              attnums.push_back(attnum);
+            }
+          }
         };
         for (const auto& expression : index.parsed_expressions) {
           collect(*expression);

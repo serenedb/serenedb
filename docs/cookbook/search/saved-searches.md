@@ -1,5 +1,6 @@
 ---
 title: Saved Searches
+description: "Reverse search for alerts in SQL: match an incoming document against saved keyword queries with ts_dict_agg and see which alerts fire."
 sidebar_position: 27
 split: page
 ---

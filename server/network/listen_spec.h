@@ -74,7 +74,7 @@ struct ListenSpec {
   std::optional<uint32_t> keepcnt;
   std::optional<uint32_t> max_connections;
   ProxyMode proxy = ProxyMode::Off;
-  std::vector<pg::hba::AddrMatcher> proxy_from;
+  std::vector<pg::hba::Subnet> proxy_from;
 
   std::shared_ptr<const ListenOptions> options;
 };

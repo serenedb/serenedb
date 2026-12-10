@@ -1,0 +1,95 @@
+show-column-names false
+
+# description: Test collations in the LIKE clause
+
+query
+SELECT 'a' LIKE 'A' COLLATE NOCASE
+----
+t
+
+query
+SELECT 'a' NOT LIKE 'A' COLLATE NOCASE
+----
+f
+
+query
+SELECT 'A' COLLATE NOCASE LIKE 'a'
+----
+t
+
+# like optimization rules
+query
+SELECT 'a' LIKE 'A%' COLLATE NOCASE
+----
+t
+
+query
+SELECT 'A' COLLATE NOCASE LIKE '%A' COLLATE NOCASE
+----
+t
+
+query
+SELECT 'a' COLLATE NOCASE LIKE '%A%' COLLATE NOCASE
+----
+t
+
+query
+SELECT 'OX' COLLATE NOACCENT.NOCASE LIKE 'ö%'
+----
+t
+
+#### Testing LIKE with collated columns
+statement ok
+CREATE TABLE t1 (c1 VARCHAR, pattern VARCHAR)
+
+statement ok
+INSERT INTO t1 VALUES('A', 'a'),('a', 'A'),('AAAA', 'AaAa'),('aaaa', 'baba')
+
+query
+SELECT c1 FROM t1 WHERE c1 LIKE pattern
+----
+
+query rowsort
+SELECT c1 FROM t1 WHERE c1 LIKE pattern COLLATE NOCASE
+----
+A
+AAAA
+a
+
+# like escape
+query
+SELECT 'a%ö' COLLATE NOACCENT LIKE 'a$%ö' ESCAPE '$'
+----
+t
+
+query
+SELECT 'a%ö' COLLATE NOACCENT NOT LIKE 'a$%ö' ESCAPE '$'
+----
+f
+
+# ilike
+query
+SELECT 'oX' ILIKE 'Ö%'
+----
+f
+
+query
+SELECT 'OX' COLLATE NOACCENT ILIKE 'ö%'
+----
+t
+
+query
+SELECT 'öX' COLLATE NOACCENT NOT ILIKE 'Ö%'
+----
+f
+
+# glob
+query
+SELECT 'oX' GLOB 'O*'
+----
+f
+
+query
+SELECT 'oX' COLLATE NOCASE GLOB 'O*'
+----
+t

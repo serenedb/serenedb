@@ -29,7 +29,7 @@ namespace irs {
 const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
   return _overlay.Get([&] {
-    const auto& base = segment.Columns();
+    const auto& base = segment.Reader();
     Overlay overlay;
     overlay.patched.reserve(_fields.size());
     for (const auto& [field, patch] : _fields) {

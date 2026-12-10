@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Reading and Writing Arrow IPC Files
+sidebar_label: Overview
+description: Write tables and query results to Arrow IPC files and streams with COPY, read them back by file name or with read_arrow, and stream tables between servers.
 sidebar_position: 1
 split: headings
 ---

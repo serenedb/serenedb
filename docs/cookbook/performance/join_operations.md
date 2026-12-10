@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/join_operations
 - /docs/preview/guides/performance/join_operations
 - /docs/stable/guides/performance/join_operations
-title: Join Operations
+title: "Join Operations: how to force a join order"
+sidebar_label: Join Operations
+description: "Force the join order of a SereneDB query by turning off the join order optimizer, or by splitting the query into steps with temporary tables."
 split: page
 ---
 

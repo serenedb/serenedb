@@ -280,6 +280,34 @@ id	ints	texts
 
 
 query
+SELECT id, array_to_string(j, ',') AS json, array_to_string(b, ',') AS jsonb, array_to_string(n, ',') AS name
+FROM (VALUES (0, '{{1,2},{3,4}}'::json[][], '{{1,2},{3,4}}'::jsonb[][], '{{a,b},{c,d}}'::name[][]),
+             (1, '{{5,6},{7,8}}'::json[][], '{{5,6},{7,8}}'::jsonb[][], '{{e,f},{g,h}}'::name[][])) t(id, j, b, n)
+WHERE id >= 1;
+----
+id	json	jsonb	name
+1	5,6,7,8	5,6,7,8	e,f,g,h
+
+
+statement ok
+CREATE TABLE array_to_string_documents AS
+SELECT i AS id, ARRAY[ARRAY[('{"v":' || (i % 1000) || '}')::json, '2'::json], ARRAY['3'::json, '4'::json]] AS j
+FROM generate_series(1, 50000) g(i);
+
+
+query
+SELECT count(*) AS wrong FROM array_to_string_documents
+WHERE array_to_string(j, ',') <> '{"v":' || (id % 1000) || '},2,3,4';
+----
+wrong
+0
+
+
+statement ok
+DROP TABLE array_to_string_documents;
+
+
+query
 SELECT array_position(ARRAY[10, 20, 30, 40], 30);
 ----
 array_position

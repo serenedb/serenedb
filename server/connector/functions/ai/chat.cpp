@@ -25,7 +25,7 @@
 #include <simdjson.h>
 
 #include <cmath>
-#include <duckdb/common/types/value.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <tuple>

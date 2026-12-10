@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -146,5 +146,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   std::vector<uint32_t> _shingle_sizes;
   std::vector<uint32_t> _tok_psum;
 };
+
+extern template class TypedTokenizer<ShingleTokenizer>;
 
 }  // namespace irs::analysis

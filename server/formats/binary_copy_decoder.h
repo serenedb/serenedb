@@ -69,7 +69,6 @@ class BinaryCopyDecoder {
   bool Failed() const noexcept { return static_cast<bool>(_error.error); }
   const CopyRowError& Error() const noexcept { return _error; }
   uint64_t Lines() const noexcept { return _lines; }
-  uint64_t WalkStart() const noexcept { return _walk_start; }
 
  private:
   std::span<std::string_view> Column(size_t column, size_t rows) noexcept {
@@ -102,7 +101,6 @@ class BinaryCopyDecoder {
   std::vector<std::string_view> _gathered;
   CopyRowError _error;
   uint64_t _lines = 0;
-  uint64_t _walk_start = 0;
   std::exception_ptr _walk_error;
   const pg::CopyBatch* _batch = nullptr;
   uint64_t _seq = 0;

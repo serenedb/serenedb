@@ -289,7 +289,6 @@ duckdb::idx_t BinaryCopyDecoder::Parse(duckdb::DataChunk& output,
       }
     }
     if (rows != 0) {
-      _walk_start = _lines;
       const auto decoded =
         _filters ? DecodeFiltered(output, rows) : Decode(output, row, rows);
       if (_filters && decoded == 0) {

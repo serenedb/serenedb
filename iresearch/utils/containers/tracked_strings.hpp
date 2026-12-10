@@ -28,7 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <limits>
 #include <span>
 #include <string_view>

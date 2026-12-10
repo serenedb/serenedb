@@ -22,7 +22,6 @@
 
 #include <array>
 #include <cstring>
-#include <duckdb.hpp>
 #include <functional>
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
@@ -49,6 +48,7 @@
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/inverter/columnar_flush.hpp>
 #include <iresearch/index/inverter/fields_inverter.hpp>
 #include <memory>
@@ -789,7 +789,7 @@ std::vector<duckdb::string_t> AsValues(const std::vector<std::string>& corpus) {
 }
 
 struct Binder {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::Connection con{db};
 };
 
@@ -1882,10 +1882,10 @@ TOKENIZER_BENCH(wordnet_synonyms_large, MakeWordnetSynonymsLarge,
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   const int rc = sdb::bench::RunBenchmarks(argc, argv);
   gBinder.reset();
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return rc;
 }
 

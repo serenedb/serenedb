@@ -25,11 +25,11 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
 #include <limits>
 #include <map>
 #include <memory>
 #include <string>
-#include <text_locale.hpp>
 #include <vector>
 
 #include "bound_config.hpp"

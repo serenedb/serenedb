@@ -24,7 +24,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <limits>
 #include <magic_enum/magic_enum_switch.hpp>
 #include <span>

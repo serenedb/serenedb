@@ -30,9 +30,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/codecs/bytes/lz4.hpp>
 #include <iresearch/formats/column/codecs/bytes/zstd.hpp>
 #include <iresearch/formats/column/col_writer.hpp>

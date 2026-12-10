@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <span>
 #include <string_view>
 

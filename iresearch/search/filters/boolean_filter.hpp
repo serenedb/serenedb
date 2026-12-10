@@ -26,7 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <span>
 #include <tuple>
 #include <utility>

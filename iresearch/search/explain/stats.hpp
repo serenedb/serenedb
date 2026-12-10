@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <span>
 
 #include "iresearch/types.hpp"

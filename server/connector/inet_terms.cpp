@@ -28,9 +28,9 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/inet/inet_ipaddress.hpp>
-#include <duckdb/inet/inet_type.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/inet/inet_ipaddress.hpp>
+#include <iresearch/inet/inet_type.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <utility>
 

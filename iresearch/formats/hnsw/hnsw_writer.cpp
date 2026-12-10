@@ -28,12 +28,12 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <core_functions/array_kernels.hpp>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <optional>
 #include <tuple>
 

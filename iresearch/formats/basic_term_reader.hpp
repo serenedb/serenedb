@@ -24,7 +24,7 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <span>
 
 #include "iresearch/index/field_meta.hpp"

@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
@@ -69,5 +69,9 @@ inline irs::analysis::MakeContext MakeCtx(
 }
 
 duckdb::ClientContext& EngineContext();
+
+duckdb::DuckDB NewInstance(duckdb::DBConfig& config);
+
+duckdb::DuckDB NewInstance();
 
 }  // namespace tests

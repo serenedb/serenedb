@@ -21,13 +21,13 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/exception.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/numeric_terms.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <span>
 

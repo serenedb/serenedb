@@ -21,7 +21,7 @@
 #pragma once
 
 #include <bit>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"

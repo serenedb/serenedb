@@ -24,12 +24,10 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <functional>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
 #include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
@@ -41,6 +39,8 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/index_utils.hpp>

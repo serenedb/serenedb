@@ -21,7 +21,7 @@
 #pragma once
 
 #include <array>
-#include <duckdb_versions/storage_version.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <memory>
 #include <span>
 #include <utility>

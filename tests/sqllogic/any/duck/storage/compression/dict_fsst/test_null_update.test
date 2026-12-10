@@ -1,0 +1,22 @@
+show-column-names false
+
+statement ok
+CREATE OR REPLACE TABLE t(
+	compressed VARCHAR USING COMPRESSION 'DICT_FSST'
+);
+
+statement ok
+INSERT INTO t VALUES
+	('Error3');
+
+statement ok
+UPDATE t SET compressed = NULL;
+
+# Only the validity is changed, no data changes occurred
+statement ok
+CHECKPOINT;
+
+query
+SELECT * FROM t AS e WHERE e.compressed IS NULL;
+----
+NULL

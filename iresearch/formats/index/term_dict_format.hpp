@@ -26,8 +26,8 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/serializer/read_stream.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/read_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iterator>
 #include <limits>
 #include <span>

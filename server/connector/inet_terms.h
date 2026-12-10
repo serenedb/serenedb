@@ -26,8 +26,8 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/value.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/shared.hpp>

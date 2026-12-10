@@ -500,7 +500,7 @@ TEST(wordnet_synonyms_tests, parsing_crlf_lines) {
 }
 
 TEST(wordnet_synonyms_tests, state_is_shared_between_instances) {
-  duckdb::DuckDB db{nullptr};
+  auto db = tests::NewInstance();
   auto& cache = db.instance->GetSharedObjectCache();
   constexpr std::string_view kText =
     "s(100000001,1,'come',v,1,0).\n"

@@ -30,10 +30,10 @@
 
 #include <array>
 #include <cmath>
-#include <duckdb/common/stack_depth.hpp>
-#include <duckdb/common/types/variant/variant_builder.hpp>
-#include <duckdb/common/types/variant_iterator.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/stack_depth.hpp>
+#include <iresearch/common/types/variant/variant_builder.hpp>
+#include <iresearch/common/types/variant_iterator.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>

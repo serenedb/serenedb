@@ -23,7 +23,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/search/count/make.hpp>

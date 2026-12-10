@@ -23,18 +23,19 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/compression.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
@@ -236,8 +237,7 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   delta.rows.push_back(std::move(rows));
   auto record = Record(delta);
 
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   auto& context = *connection.context;
   sdb::search::StoreReplay replay;
   duckdb::MemoryStream stream{
@@ -263,8 +263,7 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
   }
   auto record = Record(delta);
 
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
@@ -291,8 +290,7 @@ StoreDelta Added(duckdb::StorageVersion version) {
 
 std::optional<irs::SegmentEntry> Replayed(std::string record,
                                           duckdb::StorageVersion file) {
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   auto& context = *connection.context;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
@@ -479,8 +477,7 @@ TEST(SearchLogEntry, AReplayWithoutATableChecksNoSegment) {
     record = Record(Added(tests::SdbVersion(1)));
   }
   const tests::FakeBuild newer{2, 2, 2};
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};

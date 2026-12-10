@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <optional>
 #include <span>

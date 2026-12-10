@@ -20,12 +20,11 @@
 
 #include "iresearch/formats/column/variant_column_reader.hpp"
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/function/scalar/variant_utils.hpp>
-#include <duckdb/storage/statistics/variant_stats.hpp>
-#include <duckdb/storage/table/variant_column_data.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/function/scalar/variant_utils.hpp>
+#include <iresearch/storage/statistics/variant_stats.hpp>
 #include <memory>
 #include <utility>
 
@@ -153,7 +152,7 @@ const ColumnReader* VariantColumnReader::FindShreddedLeaf(
   if (path.empty()) {
     if (node.Type().id() == duckdb::LogicalTypeId::STRUCT) {
       const auto& tv =
-        node.StructField(duckdb::VariantColumnData::TYPED_VALUE_INDEX);
+        node.StructField(duckdb::VariantStats::TYPED_VALUE_INDEX);
       return tv.Type().IsNested() ? nullptr : &tv;
     }
     return node.Type().IsNested() ? nullptr : &node;
@@ -161,8 +160,7 @@ const ColumnReader* VariantColumnReader::FindShreddedLeaf(
   if (node.Type().id() != duckdb::LogicalTypeId::STRUCT) {
     return nullptr;
   }
-  const auto& tv =
-    node.StructField(duckdb::VariantColumnData::TYPED_VALUE_INDEX);
+  const auto& tv = node.StructField(duckdb::VariantStats::TYPED_VALUE_INDEX);
   if (tv.Type().id() != duckdb::LogicalTypeId::STRUCT) {
     return nullptr;
   }

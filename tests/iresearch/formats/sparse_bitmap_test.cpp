@@ -40,11 +40,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>

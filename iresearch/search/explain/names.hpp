@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"

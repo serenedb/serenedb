@@ -22,7 +22,7 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>

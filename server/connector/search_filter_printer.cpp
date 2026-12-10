@@ -24,8 +24,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/common/types/decimal.hpp>
-#include <duckdb/common/types/uuid.hpp>
+#include <iresearch/common/types/decimal.hpp>
+#include <iresearch/common/types/uuid.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <iresearch/search/detail/search_range.hpp>
 #include <iresearch/search/filters/all_filter.hpp>

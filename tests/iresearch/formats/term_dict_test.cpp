@@ -23,11 +23,9 @@
 #include <absl/strings/str_cat.h>
 
 #include <concepts>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
@@ -38,6 +36,8 @@
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>

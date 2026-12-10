@@ -21,9 +21,9 @@
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
-#include <duckdb/common/exception.hpp>
 #include <iresearch/analysis/text/dict/stem_cache.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/utils/snowball_stemmer.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <optional>

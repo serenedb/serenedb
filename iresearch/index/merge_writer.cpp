@@ -28,7 +28,7 @@
 #include <absl/strings/internal/resize_uninitialized.h>
 
 #include <bit>
-#include <duckdb/common/exception.hpp>
+#include <iresearch/common/exception.hpp>
 #include <optional>
 #include <span>
 #include <vector>

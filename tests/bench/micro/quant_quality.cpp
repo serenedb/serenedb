@@ -30,8 +30,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <fstream>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>

@@ -24,10 +24,10 @@
 #include <absl/hash/hash.h>
 
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <functional>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <optional>
 #include <span>

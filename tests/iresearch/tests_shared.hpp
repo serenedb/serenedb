@@ -27,8 +27,8 @@
 
 #include <atomic>
 #include <cstdio>
-#include <duckdb/common/fault_points.hpp>
 #include <filesystem>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>

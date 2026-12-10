@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types/vector_buffer.hpp>
+#include <iresearch/common/types/vector_buffer.hpp>
 
 #include "iresearch/utils/tracked.hpp"
 

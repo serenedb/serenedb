@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"

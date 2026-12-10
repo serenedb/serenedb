@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <span>
 
 #include "iresearch/analysis/text/term_view.hpp"

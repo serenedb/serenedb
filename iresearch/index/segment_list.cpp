@@ -22,10 +22,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/json_document.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
-#include <json_deserializer.hpp>
-#include <json_serializer.hpp>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/json/json_deserializer.hpp>
+#include <iresearch/json/json_serializer.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"

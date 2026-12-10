@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <functional>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <memory>
 #include <span>
 #include <utility>

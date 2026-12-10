@@ -30,10 +30,9 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/page_residency.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/page_residency.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/exclusion_of.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
@@ -46,6 +45,7 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
 #include <iresearch/search/scorers/indri_dirichlet.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>

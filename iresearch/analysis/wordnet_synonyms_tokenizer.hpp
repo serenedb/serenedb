@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <span>
 #include <string>
 #include <string_view>

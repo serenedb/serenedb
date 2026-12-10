@@ -23,13 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
 #include <ranges>
 #include <utility>
 

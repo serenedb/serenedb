@@ -28,10 +28,10 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/icu/text/text_casing.hpp>
+#include <iresearch/icu/text/text_normalizer.hpp>
+#include <iresearch/icu/text/text_utf8.hpp>
 #include <random>
-#include <text_casing.hpp>
-#include <text_normalizer.hpp>
-#include <text_utf8.hpp>
 #include <vector>
 
 #include "gtest/gtest.h"

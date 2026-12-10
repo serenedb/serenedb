@@ -19,11 +19,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <duckdb.hpp>
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
 #include <memory>
 #include <optional>
 #include <random>

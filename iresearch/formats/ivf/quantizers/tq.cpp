@@ -22,7 +22,7 @@
 #include <faiss/utils/random.h>
 
 #include <cmath>
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <numbers>
 #include <numeric>

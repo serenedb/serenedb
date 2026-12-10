@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <optional>
 #include <span>
 #include <utility>

@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test pragma with named parameter that should throw normal exception
+
+statement error PRAGMA statement
+PRAGMA e=r=0,0;

@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Test boolean filters
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT backlink_count FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1589.parquet') LIMIT 1
+----
+NULL
+
+statement ok
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1589.parquet')

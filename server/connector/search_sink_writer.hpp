@@ -24,11 +24,11 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_session.hpp>

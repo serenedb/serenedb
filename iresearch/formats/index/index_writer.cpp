@@ -22,9 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types.hpp>
 #include <utility>
 #include <vector>
 

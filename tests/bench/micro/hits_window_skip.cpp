@@ -23,9 +23,9 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -208,10 +208,10 @@ BENCHMARK_CAPTURE(BmScan, sparse_whole, "e", "f", kWhole)->Apply(Sizes);
 BENCHMARK_CAPTURE(BmScan, sparse_head, "e", "f", kHead)->Apply(Sizes);
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     Indexes().clear();
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {

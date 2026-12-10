@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
 #include <memory>
 #include <optional>
 #include <span>

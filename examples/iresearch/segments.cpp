@@ -22,7 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/file_system.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/merge_writer.hpp>

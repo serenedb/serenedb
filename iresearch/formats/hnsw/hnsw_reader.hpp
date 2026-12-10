@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
 #include <vector>
 

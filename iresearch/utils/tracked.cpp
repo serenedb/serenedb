@@ -26,9 +26,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/string_util.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/string_util.hpp>
 
 #include "iresearch/utils/assert.hpp"
 

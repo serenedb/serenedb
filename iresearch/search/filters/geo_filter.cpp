@@ -28,9 +28,9 @@
 #include <s2/s2point_region.h>
 
 #include <array>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <span>
 #include <string>
 #include <string_view>

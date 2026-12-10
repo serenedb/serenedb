@@ -23,7 +23,7 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>

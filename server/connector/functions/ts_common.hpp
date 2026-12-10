@@ -23,14 +23,14 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/catalog/role_graph.hpp>
-#include <duckdb/planner/column_binding_map.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/catalog/role_graph.hpp>
+#include <iresearch/planner/column_binding_map.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>

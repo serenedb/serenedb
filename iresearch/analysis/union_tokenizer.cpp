@@ -20,7 +20,7 @@
 
 #include "union_tokenizer.hpp"
 
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>

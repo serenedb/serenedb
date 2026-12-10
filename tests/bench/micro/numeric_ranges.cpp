@@ -30,9 +30,9 @@
 #include <bit>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/radix.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/radix.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/index_meta.hpp>
@@ -783,7 +783,7 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
 }
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
 
   for (const auto& shape : kShapes) {
     for (size_t l = 0; l != std::size(kLadders); ++l) {

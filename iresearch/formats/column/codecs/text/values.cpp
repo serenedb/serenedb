@@ -23,8 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"

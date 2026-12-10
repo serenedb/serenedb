@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/serializer/write_stream.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/geo/geo_json.hpp>
 #include <iresearch/utils/type_limits.hpp>

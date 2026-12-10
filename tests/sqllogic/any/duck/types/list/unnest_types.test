@@ -1,0 +1,116 @@
+show-column-names false
+
+control substitution on
+
+# description: Test unnest with different types
+
+# integers
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint
+
+statement ok
+create table a as select list(i::${type}) AS l from range(1, 6, 1) t1(i)
+
+query
+select l from a order by 1;
+----
+{1,2,3,4,5}
+
+query
+select unnest(l) from a order by 1
+----
+1
+2
+3
+4
+5
+
+statement ok
+drop table a
+
+endloop
+
+# decimals
+foreach type decimal(4,1) decimal(8,1) decimal(12,1) decimal(18,1)
+
+statement ok
+create table a as select list(i::${type}) AS l from range(1, 6, 1) t1(i)
+
+query
+select l from a order by 1;
+----
+{1.0,2.0,3.0,4.0,5.0}
+
+query
+select unnest(l) from a order by 1
+----
+1.0
+2.0
+3.0
+4.0
+5.0
+
+statement ok
+drop table a
+
+endloop
+
+foreach type float double
+
+statement ok
+create table a as select list(('1e'||i::varchar)::${type}) AS l from range(1, 6, 1) t1(i)
+
+query
+select unnest(l) from a order by 1
+----
+10
+100
+1000
+10000
+100000
+
+statement ok
+drop table a
+
+endloop
+
+# intervals
+statement ok
+create table a as select list(interval (i) years) AS l from range(1, 6, 1) t1(i)
+
+query
+select l from a order by 1;
+----
+{"1 year","2 years","3 years","4 years","5 years"}
+
+query
+select unnest(l) from a order by 1
+----
+1 year
+2 years
+3 years
+4 years
+5 years
+
+statement ok
+drop table a
+
+# bools
+statement ok
+create table a as select list(i%2=0) AS l from range(1, 6, 1) t1(i);
+
+query
+select l from a order by 1;
+----
+{f,t,f,t,f}
+
+query
+select unnest(l) from a order by 1;
+----
+f
+f
+f
+t
+t
+
+statement ok
+drop table a

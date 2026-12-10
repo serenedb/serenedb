@@ -25,7 +25,7 @@
 #include <s2/s2point_region.h>
 
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <span>
 #include <string_view>
 #include <type_traits>

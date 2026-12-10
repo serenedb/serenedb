@@ -20,9 +20,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
 #include <functional>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <span>
 
 #include "iresearch/formats/column/column_reader.hpp"

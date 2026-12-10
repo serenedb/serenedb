@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <duckdb/common/exception.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/formats/empty_term_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/segment_view.hpp>

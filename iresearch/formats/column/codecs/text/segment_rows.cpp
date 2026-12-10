@@ -25,8 +25,8 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
 #include <limits>
 #include <span>
 #include <string_view>

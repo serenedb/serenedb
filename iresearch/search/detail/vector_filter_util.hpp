@@ -23,8 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <core_functions/array_kernels.hpp>
 #include <cstdint>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <memory>
 #include <span>
 

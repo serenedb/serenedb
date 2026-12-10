@@ -39,13 +39,13 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>

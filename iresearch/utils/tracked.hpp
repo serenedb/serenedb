@@ -26,7 +26,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
+#include <iresearch/common/allocator.hpp>
 #include <limits>
 #include <memory>
 #include <new>

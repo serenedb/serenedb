@@ -27,8 +27,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
 #include <functional>
+#include <iresearch/common/types/string_type.hpp>
 #include <memory>
 #include <span>
 #include <type_traits>

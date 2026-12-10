@@ -22,7 +22,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstring>
-#include <duckdb/common/exception.hpp>
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
@@ -40,6 +39,7 @@
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <vector>
 

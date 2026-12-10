@@ -21,8 +21,8 @@
 #pragma once
 
 #include <bit>
-#include <duckdb/common/serializer/serialization_traits.hpp>
-#include <duckdb_versions/storage_version.hpp>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <memory>
 #include <span>
 #include <string>

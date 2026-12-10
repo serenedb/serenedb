@@ -20,8 +20,8 @@
 
 #include "iresearch/search/detail/row_values.hpp"
 
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
 
 namespace irs {
 

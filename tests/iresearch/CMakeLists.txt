@@ -23,7 +23,13 @@ target_include_directories(
 )
 target_link_libraries(
     iresearch-test-support
-    PUBLIC iresearch iresearch-test-object-store gtest simdjson simdutf
+    PUBLIC
+        sereneserver
+        iresearch
+        iresearch-test-object-store
+        gtest
+        simdjson
+        simdutf
 )
 
 add_executable(
@@ -79,6 +85,7 @@ add_executable(
     analysis/union_tokenizer_tests.cpp
     analysis/wildcard_tokenizer_tests.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/catalog_less_instance_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/validity_mask_tests.cpp
     formats/column/col_codec_corruption_test.cpp
@@ -225,14 +232,6 @@ target_link_libraries(
     iresearch-tests
     PRIVATE iresearch-test-support iresearch-test-writer search-benchmark-common
 )
-target_include_directories(
-    iresearch-tests
-    SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-)
-sdb_link_duckdb_extensions(iresearch-tests)
 
 add_executable(iresearch-load-tests search/load_test.cpp)
 target_link_libraries(
@@ -243,4 +242,3 @@ target_link_libraries(
         search-benchmark-common
         serene
 )
-sdb_link_duckdb_extensions(iresearch-load-tests)

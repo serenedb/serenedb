@@ -24,8 +24,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/conjunction_acceptor.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>

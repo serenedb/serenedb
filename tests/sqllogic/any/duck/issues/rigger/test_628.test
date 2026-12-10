@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Issue 628
+
+# DROP column results in an assertion failure unique.index < base.columns.size()
+statement ok
+CREATE TABLE t0(c0 INT, c1 INT UNIQUE);
+
+statement error
+ALTER TABLE t0 DROP c1;
+----
+<REGEX>:.*Cannot drop column.*

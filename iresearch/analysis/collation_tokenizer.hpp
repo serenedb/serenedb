@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <collation_collator.hpp>
+#include <iresearch/icu/collation/collation_collator.hpp>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/utils/locale_serde.hpp"

@@ -22,7 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <streambuf>
 #include <string>

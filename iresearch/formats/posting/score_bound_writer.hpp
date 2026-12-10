@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <optional>
 #include <variant>
 

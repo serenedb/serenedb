@@ -20,14 +20,14 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb.hpp>
-#include <duckdb/storage/buffer/buffer_pool.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/stopword_set.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <vector>
 
 #include "test_resources.hpp"
@@ -38,7 +38,7 @@ using irs::analysis::StopwordSet;
 using irs::analysis::TokenizerPool;
 
 struct SharedResourcesTest : ::testing::Test {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
   duckdb::ObjectCache& object_cache{db.instance->GetObjectCache()};
   duckdb::BufferPool& pool{
@@ -194,7 +194,7 @@ TEST(tokenizer_pool_test, pool_outlives_database) {
   duckdb::shared_ptr<TokenizerPool> survivor;
   TokenizerPool::Lease late;
   {
-    duckdb::DuckDB db{nullptr};
+    duckdb::DuckDB db = tests::NewInstance();
     survivor = GetPool(*db.instance, "42");
     late = TokenizerPool::Acquire(survivor, nullptr);
     Recycle(survivor);

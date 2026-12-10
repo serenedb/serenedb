@@ -21,9 +21,9 @@
 #pragma once
 
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
 #include <memory>
 #include <string>
-#include <text_locale.hpp>
 #include <utility>
 #include <vector>
 

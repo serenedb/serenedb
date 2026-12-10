@@ -28,11 +28,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
@@ -52,6 +52,7 @@
 
 #include "index_dir.hpp"
 #include "memory_output.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 using namespace irs;

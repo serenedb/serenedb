@@ -23,7 +23,7 @@
 
 #include <array>
 #include <cstring>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/compression.hpp>
 #include <magic_enum/magic_enum.hpp>

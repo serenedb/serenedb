@@ -22,10 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/main/config.hpp>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/registry.hpp"

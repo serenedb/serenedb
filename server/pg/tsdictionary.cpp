@@ -31,8 +31,6 @@
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/main/database.hpp>
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
@@ -59,7 +57,11 @@
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/icu/text/text_normalizer.hpp>
+#include <iresearch/icu/text/text_utf8.hpp>
 #include <iresearch/index/index_features.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/attribute_provider.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -75,8 +77,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <text_normalizer.hpp>
-#include <text_utf8.hpp>
 #include <type_traits>
 #include <utility>
 #include <variant>

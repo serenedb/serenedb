@@ -20,8 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"

@@ -21,8 +21,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>

@@ -274,7 +274,7 @@ TEST(token_stopwords_stream_tests, column_fill_filters) {
 }
 
 TEST(token_stopwords_stream_tests, stopword_set_is_shared_between_instances) {
-  duckdb::DuckDB db{nullptr};
+  auto db = tests::NewInstance();
   auto& cache = db.instance->GetSharedObjectCache();
   const auto make = [&](std::vector<std::string> mask) {
     irs::analysis::StopwordsTokenizer::Options opts;

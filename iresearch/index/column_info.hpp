@@ -25,7 +25,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <memory>
 #include <optional>
 #include <span>

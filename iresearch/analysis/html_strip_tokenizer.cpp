@@ -29,7 +29,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <duckdb/inet/inet_html_table.hpp>
+#include <iresearch/inet/inet_html_table.hpp>
 #include <string_view>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"

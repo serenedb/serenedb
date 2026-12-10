@@ -30,12 +30,11 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/flush_state.hpp>
@@ -50,6 +49,7 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/storage_versions.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>

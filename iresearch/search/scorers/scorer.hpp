@@ -27,7 +27,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <limits>
 #include <optional>
 #include <span>

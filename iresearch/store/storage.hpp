@@ -27,10 +27,10 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/main/database.hpp>
 #include <memory>
 #include <span>
 #include <string>

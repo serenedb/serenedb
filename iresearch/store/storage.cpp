@@ -23,12 +23,12 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/open_file_info.hpp>
-#include <duckdb/common/path.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/database_file_opener.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/open_file_info.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/database_file_opener.hpp>
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"

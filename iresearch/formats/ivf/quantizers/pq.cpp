@@ -25,7 +25,7 @@
 #include <faiss/utils/distances.h>
 #include <faiss/utils/fp16.h>
 
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
 #include <pcg_random.hpp>

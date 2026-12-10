@@ -24,7 +24,7 @@
 #include <s2/s2cap.h>
 #include <s2/s2region_term_indexer.h>
 
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <memory>
 #include <span>
 #include <string>

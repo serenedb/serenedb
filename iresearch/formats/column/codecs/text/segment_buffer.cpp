@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <new>
 #include <utility>
 

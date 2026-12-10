@@ -47,10 +47,10 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -1411,12 +1411,12 @@ void RegisterAll() {
 
 static int Main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   RegisterAll();
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   gCorpora = {};
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

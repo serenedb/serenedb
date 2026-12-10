@@ -100,5 +100,21 @@ y	ym	same
 -1 years -6 mons	1 year 8 mons 15 days	t
 
 
+query
+SELECT interval 'PT0.0000001H' AS h, interval 'PT0.1234567S' AS s, interval 'PT0.0000005S' AS half,
+       interval 'PT0.0000015S' AS one_and_half, interval '0.0000005 seconds' AS word_half;
+----
+h	s	half	one_and_half	word_half
+00:00:00.00036	00:00:00.123457	00:00:00	00:00:00.000001	00:00:00
+
+
 statement error (invalid input syntax for type interval|Could not convert string 'PT1D' to INTERVAL)
 SELECT interval 'PT1D';
+
+
+statement error (invalid input syntax for type interval|Could not convert string 'PT1Y' to INTERVAL)
+SELECT interval 'PT1Y';
+
+
+statement error (invalid input syntax for type interval|Could not convert string 'PT1W' to INTERVAL)
+SELECT interval 'PT1W';

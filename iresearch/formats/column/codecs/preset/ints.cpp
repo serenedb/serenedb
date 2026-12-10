@@ -764,7 +764,7 @@ constexpr double kBpDirect = 8;
 constexpr double kBpUnpack = 0.25;
 constexpr double kPatchHeadBits = 2 * 24 * 8;
 constexpr double kPatchHeadBytes = 4;
-constexpr double kPatchNs = 3;
+constexpr double kPatchNs = 1.5;
 constexpr double kPrefixRow = 0.3;
 constexpr double kResolveRow = 1.0;
 constexpr double kLookbackHeads = 0.95;
@@ -3543,10 +3543,24 @@ void IntReader::LoadRuns(size_t k) {
     std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
   const auto lengths = _codes.Prefix(k, len);
   _run_ends.resize(len);
+  const auto* l = lengths.data();
+  auto* ends = _run_ends.data();
   auto end = _starts[k];
-  for (size_t j = 0; j < len; ++j) {
-    end += lengths[j] + 1;
-    _run_ends[j] = static_cast<uint32_t>(end);
+  size_t j = 0;
+  for (; j + 4 <= len; j += 4) {
+    const auto a = l[j] + 1;
+    const auto ab = a + (l[j + 1] + 1);
+    const auto c = l[j + 2] + 1;
+    const auto abcd = ab + c + (l[j + 3] + 1);
+    ends[j] = static_cast<uint32_t>(end + a);
+    ends[j + 1] = static_cast<uint32_t>(end + ab);
+    ends[j + 2] = static_cast<uint32_t>(end + ab + c);
+    ends[j + 3] = static_cast<uint32_t>(end + abcd);
+    end += abcd;
+  }
+  for (; j < len; ++j) {
+    end += l[j] + 1;
+    ends[j] = static_cast<uint32_t>(end);
   }
   const auto values = _values.Values(k, len);
   _run_values.resize(len + numeric::kRunPad);

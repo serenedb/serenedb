@@ -27,8 +27,8 @@ SCRIPT_TESTS = ("sqllogic:", "recovery:", "postgres:", "duck:")
 DRIVER_DIRS = {"network": ("network:hba",), "spec": ("drivers:*",), "run.sh": ("drivers:*",),
                "stress": ("stress:*",), "sqlsmith": ("sqlsmith",)}
 CPP_SOURCES = (".cpp", ".cc", ".h", ".hpp")
-SUITES = ("sqllogic", "recovery", "cancellation", "gtest", "iresearch", "iresearch-load", "drivers",
-          "re2", "croaring", "sqlsmith", "stress", "postgres", "duck", "pg-regress", "bench")
+SUITES = ("sqllogic", "recovery", "internet", "cancellation", "gtest", "iresearch", "iresearch-load",
+          "drivers", "re2", "croaring", "sqlsmith", "stress", "postgres", "duck", "pg-regress", "bench")
 DEFAULT_SUITES = tuple(s for s in SUITES if s not in ("postgres", "duck", "pg-regress", "bench"))
 REFERENCE_SUITES = ("postgres", "duck")
 
@@ -168,10 +168,10 @@ def parse_args(argv):
 
 def build_units(ctx, args, suites, skips):
     units = []
-    if "sqllogic" in suites:
-        units += sqllogic.sqllogic_units(ctx, args, skips)
-    if "recovery" in suites and ctx.build.fault_injection:
-        units += sqllogic.recovery_units(ctx, args, skips)
+    if "sqllogic" in suites or "internet" in suites:
+        units += [u for u in sqllogic.sqllogic_units(ctx, args, skips) if u.suite in suites]
+    if ("recovery" in suites or "internet" in suites) and ctx.build.fault_injection:
+        units += [u for u in sqllogic.recovery_units(ctx, args, skips) if u.suite in suites]
     if "cancellation" in suites:
         units += fuzz.cancellation_units(ctx, args, skips)
     if "postgres" in suites:

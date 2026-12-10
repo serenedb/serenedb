@@ -249,6 +249,10 @@ def retry_seconds(path, env):
     return seconds
 
 
+def suite_of(path, suite):
+    return "internet" if "_internet" in path.name.split(".", 1)[0] else suite
+
+
 def changes_the_server(path):
     return SERVER_WIDE.search(path.read_text(errors="replace")) is not None
 
@@ -300,7 +304,8 @@ def sqllogic_units(ctx, args, skips):
                 cpus = 1 + sum(INFERENCE_CPUS[f] for f in inference)
                 if inference:
                     timeout = max(timeout, INFERENCE_TIMEOUT)
-                units.append(Unit(uid, "sqllogic", _sqllogic_run(ctx, args, rel, engine, alone=alone),
+                units.append(Unit(uid, suite_of(path, "sqllogic"),
+                                  _sqllogic_run(ctx, args, rel, engine, alone=alone),
                                   cpus=cpus, mem_gb=OWN_SERVER_MEM_GB if alone else 0.3,
                                   fixtures=pool + fixtures, shared=() if alone else shared, cost=cost,
                                   timeout=timeout, group=f"sqllogic:{rel}"))
@@ -457,7 +462,7 @@ def recovery_units(ctx, args, skips):
             continue
         cost, timeout = plan(ctx, uid, 60.0 if rel.endswith(".test_slow") else 10.0)
         timeout = unit_timeout(args, timeout, path, RECOVERY_RETRY)
-        units.append(Unit(uid, "recovery", _recovery_run(ctx, args, rel), cpus=2, mem_gb=1.5,
+        units.append(Unit(uid, suite_of(path, "recovery"), _recovery_run(ctx, args, rel), cpus=2, mem_gb=1.5,
                           fixtures=fixtures, cost=cost, timeout=timeout))
     return units
 

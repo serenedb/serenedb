@@ -3,9 +3,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import shutil
 import socket
 import ssl
 import struct
+import tempfile
 from pathlib import Path
 
 import psycopg
@@ -26,6 +28,7 @@ PASSWORD = "drv-pg-login-pw"
 CERT = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
 
 RULES = """
+local all drv_pg_login_password password
 hostssl all drv_pg_login_cert 127.0.0.1/32 scram-sha-256 clientcert=verify-ca
 host all drv_pg_login_scram 127.0.0.1/32 scram-sha-256
 host all drv_pg_login_md5 127.0.0.1/32 md5
@@ -35,18 +38,24 @@ host all drv_pg_login_oauth 127.0.0.1/32 oauth issuer=https://issuer.invalid sco
 """
 
 
-class _TlsOptional(Serened):
+class _Server(Serened):
+    def __init__(self, socket_dir: str, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.socket_dir = socket_dir
+
     def argv(self):
         return [self.binary, self.datadir,
                 f"--listen=postgres://{self.host}:{self.port}"
-                f"?sslmode=prefer&cert={CERT}&key={CERT}"]
+                f"?sslmode=prefer&cert={CERT}&key={CERT},"
+                f"postgres://{self.socket_dir}?port=5432"]
 
 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
     root = tmp_path_factory.mktemp("pg_login")
-    serened = _TlsOptional(SERENED_BIN, datadir_root=str(root),
-                           log_path=str(root / "serened.log"))
+    socket_dir = tempfile.mkdtemp(prefix="sdb-pg-login-")
+    serened = _Server(socket_dir, SERENED_BIN, datadir_root=str(root),
+                      log_path=str(root / "serened.log"))
     serened.start()
     try:
         with psycopg.connect(serened.dsn(), autocommit=True) as conn:
@@ -61,12 +70,19 @@ def server(tmp_path_factory):
         yield serened
     finally:
         serened.stop()
+        shutil.rmtree(socket_dir, ignore_errors=True)
 
 
 class _Wire:
-    def __init__(self, server: Serened, user: str, tls: bool = False) -> None:
-        self._sock = socket.create_connection(("127.0.0.1", server.port),
-                                              timeout=30)
+    def __init__(self, server: _Server, user: str, tls: bool = False,
+                 unix: bool = False) -> None:
+        if unix:
+            self._sock = socket.socket(socket.AF_UNIX)
+            self._sock.settimeout(30)
+            self._sock.connect(f"{server.socket_dir}/.s.PGSQL.5432")
+        else:
+            self._sock = socket.create_connection(("127.0.0.1", server.port),
+                                                  timeout=30)
         if tls:
             self._sock.sendall(struct.pack("!II", 8, 80877103))
             assert self._sock.recv(1) == b"S"
@@ -203,6 +219,14 @@ def test_a_query_inside_a_login_exchange_is_refused(server, role, steps, what):
         wire.send(b"Q", b"SELECT 1\0")
         assert wire.error() == (
             "08P01", f"expected {what} response, got message type 81")
+
+
+def test_a_query_at_the_password_prompt_is_refused(server):
+    with _Wire(server, "drv_pg_login_password", unix=True) as wire:
+        assert wire.request()[0] == 3
+        wire.send(b"Q", b"SELECT 1\0")
+        assert wire.error() == (
+            "08P01", "expected password response, got message type 81")
 
 
 @pytest.mark.parametrize("role", ["drv_pg_login_password", "drv_pg_login_radius"])

@@ -200,6 +200,44 @@ filename	tickets
 /data/by_product/product=billing/data_0.parquet	1
 /data/by_product/product=search/data_0.parquet	3
 
+# DOCS_TEST: read_list
+
+# DOCS_TEST_RAW
+#| SELECT count(*) AS tickets
+#| FROM read_parquet([
+#|     '/data/by_product/product=api/data_0.parquet',
+#|     '/data/by_product/product=billing/data_0.parquet',
+#|     '/data/by_product/product=search/data_0.parquet'
+#| ]);
+#|
+#| SELECT product, count(*) AS tickets
+#| FROM read_parquet(['/data/by_product/product=api/*.parquet', '/data/by_product/product=search/*.parquet'])
+#| GROUP BY product
+#| ORDER BY product;
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*) AS tickets
+FROM read_parquet([
+    '${__TEST_DIR__}/by_product/product=api/data_0.parquet',
+    '${__TEST_DIR__}/by_product/product=billing/data_0.parquet',
+    '${__TEST_DIR__}/by_product/product=search/data_0.parquet'
+]);
+----
+tickets
+5
+
+query
+SELECT product, count(*) AS tickets
+FROM read_parquet(['${__TEST_DIR__}/by_product/product=api/*.parquet', '${__TEST_DIR__}/by_product/product=search/*.parquet'])
+GROUP BY product
+ORDER BY product;
+----
+product	tickets
+api	1
+search	3
+
 # DOCS_TEST: union_by_name
 
 # DOCS_TEST_RAW
@@ -453,6 +491,44 @@ Possible solutions:
 * Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"
 
 
+# DOCS_TEST: adjust_schema
+
+# DOCS_TEST_RAW
+#| CREATE TABLE ticket_triage AS
+#|     SELECT *
+#|     FROM (VALUES (NULL::BIGINT, NULL::TEXT, NULL::TEXT)) AS t(id, priority, assignee)
+#|     WHERE false
+#|     UNION ALL BY NAME
+#|     SELECT id, priority
+#|     FROM '/data/tickets.parquet';
+#|
+#| SELECT id, priority, assignee, pg_typeof(id) AS id_type
+#| FROM ticket_triage
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE ticket_triage AS
+    SELECT *
+    FROM (VALUES (NULL::BIGINT, NULL::TEXT, NULL::TEXT)) AS t(id, priority, assignee)
+    WHERE false
+    UNION ALL BY NAME
+    SELECT id, priority
+    FROM '${__TEST_DIR__}/tickets.parquet';
+
+query
+SELECT id, priority, assignee, pg_typeof(id) AS id_type
+FROM ticket_triage
+ORDER BY id;
+----
+id	priority	assignee	id_type
+1	high	NULL	bigint
+2	low	NULL	bigint
+3	medium	NULL	bigint
+4	high	NULL	bigint
+5	low	NULL	bigint
+
 # DOCS_TEST: to_csv
 
 # DOCS_TEST_RAW
@@ -464,6 +540,32 @@ Possible solutions:
 statement ok
 COPY (SELECT * FROM '${__TEST_DIR__}/tickets.parquet')
 TO '${__TEST_DIR__}/tickets.csv' (HEADER);
+
+# DOCS_TEST: csv_to_parquet
+
+# DOCS_TEST_RAW
+#| COPY (SELECT * FROM '/data/tickets.csv')
+#| TO '/data/tickets_from_csv.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+#|
+#| SELECT column_name, column_type
+#| FROM (DESCRIBE SELECT * FROM '/data/tickets_from_csv.parquet');
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT * FROM '${__TEST_DIR__}/tickets.csv')
+TO '${__TEST_DIR__}/tickets_from_csv.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+
+query
+SELECT column_name, column_type
+FROM (DESCRIBE SELECT * FROM '${__TEST_DIR__}/tickets_from_csv.parquet');
+----
+column_name	column_type
+id	BIGINT
+opened_on	DATE
+product	VARCHAR
+priority	VARCHAR
+body	VARCHAR
 
 # DOCS_TEST: dictionary
 
@@ -562,6 +664,40 @@ COPY urgent_tickets TO '${__TEST_DIR__}/urgent_zstd.parquet' (COMPRESSION zstd, 
 db error: ERROR: Compression level for zstd must be between -131072 and 22
 
 
+# DOCS_TEST: write_codecs
+
+# DOCS_TEST_RAW
+#| COPY urgent_tickets TO '/data/codec_snappy.parquet' (COMPRESSION snappy);
+#|
+#| COPY urgent_tickets TO '/data/codec_brotli.parquet' (COMPRESSION brotli);
+#|
+#| COPY urgent_tickets TO '/data/codec_zstd_fast.parquet' (COMPRESSION zstd, COMPRESSION_LEVEL 1);
+#|
+#| SELECT DISTINCT parse_filename(file_name) AS file, compression
+#| FROM parquet_metadata('/data/codec_*.parquet')
+#| ORDER BY file;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY urgent_tickets TO '${__TEST_DIR__}/codec_snappy.parquet' (COMPRESSION snappy);
+
+statement ok
+COPY urgent_tickets TO '${__TEST_DIR__}/codec_brotli.parquet' (COMPRESSION brotli);
+
+statement ok
+COPY urgent_tickets TO '${__TEST_DIR__}/codec_zstd_fast.parquet' (COMPRESSION zstd, COMPRESSION_LEVEL 1);
+
+query
+SELECT DISTINCT parse_filename(file_name) AS file, compression
+FROM parquet_metadata('${__TEST_DIR__}/codec_*.parquet')
+ORDER BY file;
+----
+file	compression
+codec_brotli.parquet	BROTLI
+codec_snappy.parquet	SNAPPY
+codec_zstd_fast.parquet	ZSTD
+
 # DOCS_TEST: row_group_size
 
 # DOCS_TEST_RAW
@@ -614,6 +750,60 @@ FROM '${__TEST_DIR__}/numbers_split/*.parquet';
 ----
 numbers
 1000000
+
+# DOCS_TEST: per_thread_output
+
+# DOCS_TEST_RAW
+#| COPY (SELECT i AS id, i % 1000 AS k FROM range(1000000) t(i))
+#| TO '/data/numbers_threads' (FORMAT parquet, PER_THREAD_OUTPUT true);
+#|
+#| SELECT count(*) AS numbers
+#| FROM '/data/numbers_threads/*.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT i AS id, i % 1000 AS k FROM range(1000000) t(i))
+TO '${__TEST_DIR__}/numbers_threads' (FORMAT parquet, PER_THREAD_OUTPUT true);
+
+query
+SELECT count(*) AS numbers
+FROM '${__TEST_DIR__}/numbers_threads/*.parquet';
+----
+numbers
+1000000
+
+# DOCS_TEST: write_v2
+
+# DOCS_TEST_RAW
+#| COPY (SELECT i AS id FROM range(1000) t(i))
+#| TO '/data/numbers_v2.parquet' (PARQUET_VERSION V2);
+#|
+#| SELECT format_version
+#| FROM parquet_file_metadata('/data/numbers_v2.parquet');
+#|
+#| SELECT DISTINCT encodings
+#| FROM parquet_metadata('/data/numbers_v2.parquet');
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT i AS id FROM range(1000) t(i))
+TO '${__TEST_DIR__}/numbers_v2.parquet' (PARQUET_VERSION V2);
+
+query
+SELECT format_version
+FROM parquet_file_metadata('${__TEST_DIR__}/numbers_v2.parquet');
+----
+format_version
+2
+
+query
+SELECT DISTINCT encodings
+FROM parquet_metadata('${__TEST_DIR__}/numbers_v2.parquet');
+----
+encodings
+DELTA_BINARY_PACKED
 
 # DOCS_TEST: kv_metadata
 

@@ -91,7 +91,7 @@ The results on this page come from a smaller table of 12 films, so the numbers y
 
 To search by *meaning* as well as by keywords, turn each overview into an embedding vector. [`ai_embed`](../sql/functions/ai.md#ai_embed) calls an embedding model from SQL and returns a vector you store in a fixed-size `FLOAT[N]` column, with no pipeline and no separate vector service.
 
-`ai_embed` reaches the model through a secret. For OpenAI, the secret needs only your API key:
+`ai_embed` reaches the model through a secret, which [`CREATE SECRET`](../sql/statements/create_secret/index.md) makes. For OpenAI, the secret needs only your API key:
 
 <SqlLogicTest id="get-started/quick-start/openai_secret" hideResult />
 
@@ -103,7 +103,7 @@ Any OpenAI-compatible endpoint works, including a local [Ollama](https://ollama.
 
 ### Index for full-text and vector search
 
-A single [inverted index](../sql/indexes/inverted/index.md) covers both kinds of search: a [text analyzer](../sql/indexes/inverted/text-analysis.md) over the text columns and an `ivf` index over the embedding. Without embeddings, index the text columns only:
+A single [inverted index](../sql/indexes/inverted/index.md) covers both kinds of search: a [text analyzer](../sql/indexes/inverted/text-analysis.md) over the text columns and an `ivf` index over the embedding. The index is stored with the table, beside its [columnar data](../sql/indexes/inverted/columnstore.md), so `movies` keeps serving analytical queries. Without embeddings, index the text columns only:
 
 <Tabs>
 <TabItem value="vector" label="Full-text and vector" default>
@@ -130,7 +130,7 @@ Hybrid search needs the embeddings. A full-text predicate narrows the rows to th
 
 <SqlLogicTest id="get-started/quick-start/example_006" />
 
-Of the four films whose overview mentions "space", the three closest to the query embedding come back. Which three depends on the embedding model.
+Of the four films whose overview mentions "space", the three closest to the query embedding come back. In the result above, the one left out is WALL-E, an animated film for children that is set in space. Which three depends on the embedding model.
 
 To try vector search without an embedding endpoint, run [demo4](https://github.com/serenedb/serenedb/tree/main/examples/demo4): its dataset comes with embeddings.
 

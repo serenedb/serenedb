@@ -13,10 +13,11 @@ This page contains SereneDB's built-in limit values. To check the value of a set
 |---|---|---|---|
 | Array size | 100000 | - | The size `n` of a fixed-size array type `type[n]`; a list (`type[]`) has no such limit. |
 | BLOB size | 4 GB | - | |
+| Bit string size | 4 GB | - | About 34 billion bits. |
 | Columns of a result | 32767 | - | A query whose result has more columns, or a `COPY ... (FORMAT binary)` to a file of more columns, fails with `row exceeds maximum allowed number of columns (32767)` (SQLSTATE `54000`) before it sends anything. A `text` `COPY` to a file has no such limit. |
 | Columns of a `COPY` over the wire | 14996 | - | `COPY ... FROM STDIN` and `COPY ... TO STDOUT` of more columns fail with `row exceeds maximum allowed number of columns (14996)` (SQLSTATE `54000`) before they send anything, and the connection stays usable. The message that starts such a `COPY` carries two bytes per column, and libpq reads none longer than 30,000 bytes. |
 | Memory allocation for a vector | 128 GB | - | |
-| Memory use | 80% of RAM | [`memory_limit`](../reference/settings.md#memory-limit) | Note: This limit only applies to the buffer manager. |
+| Memory use | 80% of RAM | [`memory_limit`](../reference/settings.md#memory-limit) | Some operations use memory beyond this limit: see [Out-of-memory issues](../cookbook/performance/oom.md). |
 | Message from a client | 64 MiB | `--pg_max_message_bytes` server flag | One message, such as the text of a statement or a bound parameter value. A larger message closes the connection with `incoming message exceeds maximum size`. `COPY ... FROM STDIN` streams its data and is not limited. |
 | Nesting depth | Stack of the thread | - | A statement whose expressions, subqueries, joins, set operations or types nest deeper than the stack of the thread running it can hold fails with `stack depth limit exceeded` (SQLSTATE `54001`), as does nesting that builds up while it runs, such as a recursive macro's expansion or a nested JSON document. |
 | Parameters of a statement | 65535 | - | The PostgreSQL wire protocol counts a statement's parameters in 16 bits: describing a statement with more fails with `statement exceeds maximum allowed number of parameters (65535)` (SQLSTATE `54000`), and it cannot be bound. |

@@ -94,6 +94,51 @@ x
 statement ok
 RESET SESSION default_order;
 
+# DOCS_TEST: set_scope_error
+
+# DOCS_TEST_BODY
+
+statement error
+SET SESSION s3_url_scheme_aliases = ['oss'];
+----
+db error: ERROR: parameter "s3_url_scheme_aliases" cannot be set locally
+
+
+# DOCS_TEST: reset_all
+
+# DOCS_TEST_BODY
+
+statement ok
+SET http_timeout = 60;
+
+statement ok
+SET ROLE settings_analyst;
+
+statement error
+RESET http_timeout;
+----
+db error: ERROR: permission denied to set parameter "http_timeout"
+DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
+
+
+statement ok
+RESET ALL;
+
+query
+SELECT current_user AS role;
+----
+role
+settings_analyst
+
+statement ok
+RESET ROLE;
+
+query
+SHOW http_timeout;
+----
+http_timeout
+30
+
 # DOCS_TEST: show_all
 
 # DOCS_TEST_BODY
@@ -177,12 +222,76 @@ RESET ROLE;
 statement ok
 RESET statement_timeout;
 
+# DOCS_TEST: read_denied
+
+# DOCS_TEST_BODY
+
+statement ok
+SET ROLE settings_analyst;
+
+statement error
+SHOW temp_directory;
+----
+db error: ERROR: permission denied to examine "temp_directory"
+DETAIL: Only roles with privileges of the "pg_read_all_settings" role may examine this parameter.
+
+
+statement ok
+RESET ROLE;
+
+# DOCS_TEST: read_all_settings
+
+# DOCS_TEST_BODY
+
+statement ok
+GRANT pg_read_all_settings TO settings_analyst;
+
+statement ok
+SET ROLE settings_analyst;
+
+statement ok
+SHOW temp_directory;
+
+statement error
+SHOW hba;
+----
+db error: ERROR: permission denied to examine "hba"
+DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
+
+
+statement ok
+RESET ROLE;
+
+# DOCS_TEST_END
+
+statement ok
+REVOKE pg_read_all_settings FROM settings_analyst;
+
 # DOCS_TEST: memory_limit
 
 # DOCS_TEST_BODY
 
 statement ok
 SET memory_limit = '10GB';
+
+# DOCS_TEST: memory_limit_exceeded
+
+# DOCS_TEST_BODY
+
+statement ok
+SET memory_limit = '100MB';
+
+statement error
+SELECT length(string_agg(repeat('x', 1000), '')) AS total_length
+FROM range(300000);
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB')
+
 
 # DOCS_TEST_END
 
@@ -234,12 +343,21 @@ SET enable_profiling = 'query_tree';
 
 # DOCS_TEST_BODY
 
+query
+SHOW profiling_coverage;
+----
+profiling_coverage
+SELECT
+
 statement ok
 SET profiling_coverage = 'ALL';
 
 # DOCS_TEST: profiling_format
 
 # DOCS_TEST_BODY
+
+statement ok
+SET enable_profiling = 'query_tree_optimizer';
 
 statement ok
 SET enable_profiling = 'json';
@@ -254,6 +372,38 @@ SET enable_profiling = 'json';
 statement ok
 SET profiling_output = '${__TEST_DIR__}/profile.json';
 
+# DOCS_TEST: profiling_output_extension
+
+# DOCS_TEST_BODY
+
+statement error
+SET profiling_output = 'profile.html';
+----
+db error: ERROR: Profiler file type (profile.html) must either have the same file extension as the profiling output type (json), or be a '.txt' file. Set "enable_profiling = 'html'" first.
+
+
+# DOCS_TEST: pragma_profiling
+
+# DOCS_TEST_BODY
+
+statement ok
+PRAGMA disable_profiling;
+
+query
+SHOW enable_profiling;
+----
+enable_profiling
+NULL
+
+statement ok
+PRAGMA enable_profiling;
+
+query
+SHOW enable_profiling;
+----
+enable_profiling
+json
+
 # DOCS_TEST: disable_profiling
 
 # DOCS_TEST_BODY
@@ -264,10 +414,34 @@ RESET enable_profiling;
 # DOCS_TEST_END
 
 statement ok
+PRAGMA enable_profiling;
+
+query
+SHOW enable_profiling;
+----
+enable_profiling
+query_tree
+
+statement ok
+RESET enable_profiling;
+
+statement ok
 RESET profiling_coverage;
 
 statement ok
 RESET profiling_output;
+
+# DOCS_TEST: profiling_no_output
+
+# DOCS_TEST_BODY
+
+statement ok
+SET enable_profiling = 'no_output';
+
+# DOCS_TEST_END
+
+statement ok
+RESET enable_profiling;
 
 # DOCS_TEST: disabled_optimizers
 
@@ -291,6 +465,27 @@ RESET disabled_optimizers;
 
 statement ok
 SET SESSION enable_optimizer = false;
+
+# DOCS_TEST_END
+
+statement ok
+RESET SESSION enable_optimizer;
+
+# DOCS_TEST: pragma_optimizer
+
+# DOCS_TEST_BODY
+
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SHOW enable_optimizer;
+----
+enable_optimizer
+off
+
+statement ok
+PRAGMA enable_optimizer;
 
 # DOCS_TEST_END
 
@@ -344,6 +539,38 @@ x
 NULL
 1
 2
+
+# DOCS_TEST_END
+
+statement ok
+RESET SESSION default_null_order;
+
+# DOCS_TEST: null_order_direction
+
+# DOCS_TEST_BODY
+
+statement ok
+SET SESSION default_null_order = 'nulls_last_on_asc_first_on_desc';
+
+query
+SELECT x
+FROM (VALUES (1), (NULL), (2)) AS t(x)
+ORDER BY x;
+----
+x
+1
+2
+NULL
+
+query
+SELECT x
+FROM (VALUES (1), (NULL), (2)) AS t(x)
+ORDER BY x DESC;
+----
+x
+NULL
+2
+1
 
 # DOCS_TEST_END
 
@@ -404,7 +631,13 @@ RESET order_by_non_integer_literal;
 # DOCS_TEST_BODY
 
 statement ok
+SET explain_output = 'optimized_only';
+
+statement ok
 SET explain_output = 'all';
+
+statement ok
+SET explain_output = 'physical_only';
 
 # DOCS_TEST_END
 
@@ -429,6 +662,34 @@ RESET enable_progress_bar_print;
 statement ok
 RESET progress_bar_time;
 
+# DOCS_TEST: progress_bar_pragmas
+
+# DOCS_TEST_BODY
+
+statement ok
+PRAGMA enable_print_progress_bar;
+
+statement ok
+PRAGMA disable_print_progress_bar;
+
+statement ok
+PRAGMA disable_progress_bar;
+
+statement ok
+PRAGMA enable_progress_bar;
+
+# DOCS_TEST_END
+
+query
+SELECT name, value
+FROM sdb_settings()
+WHERE name IN ('enable_progress_bar', 'enable_progress_bar_print')
+ORDER BY name;
+----
+name	value
+enable_progress_bar	on
+enable_progress_bar_print	off
+
 # DOCS_TEST: log_query_path
 
 # DOCS_TEST_RAW
@@ -442,6 +703,123 @@ SET log_query_path = '${__TEST_DIR__}/queries.log';
 
 statement ok
 RESET log_query_path;
+
+# DOCS_TEST_END
+
+statement ok
+SET log_query_path = '${__TEST_DIR__}/queries.log';
+
+query
+SELECT 1 AS settings_log_probe;
+----
+settings_log_probe
+1
+
+statement ok
+RESET log_query_path;
+
+query
+SELECT content LIKE 'RESET log_query_path;%SELECT 1 AS settings_log_probe;%' AS appended
+FROM read_text('${__TEST_DIR__}/queries.log');
+----
+appended
+t
+
+# DOCS_TEST: write_log
+
+# DOCS_TEST_BODY
+
+statement ok
+CALL enable_logging(level = 'debug', storage = 'memory');
+
+query
+SELECT write_log('A new client has connected.', level := 'debug', scope := 'connection') AS result;
+----
+result
+NULL
+
+statement ok
+SELECT write_log('A new client has connected to SereneDB.', level := 'debug', scope := 'connection', log_type := 'serenedb.docs.example');
+
+query
+SELECT log_level, type, scope, message
+FROM sdb_logs
+WHERE log_level = 'DEBUG' AND message LIKE 'A new client%'
+ORDER BY message;
+----
+log_level	type	scope	message
+DEBUG	serenedb.docs.example	CONNECTION	A new client has connected to SereneDB.
+DEBUG	(empty)	CONNECTION	A new client has connected.
+
+# DOCS_TEST: logging_query_log
+
+# DOCS_TEST_BODY
+
+query
+SELECT 42 AS answer;
+----
+answer
+42
+
+query
+SELECT log_level, message
+FROM sdb_logs
+WHERE type = 'QueryLog' AND message LIKE 'SELECT 42%';
+----
+log_level	message
+DEBUG	SELECT 42 AS answer;
+
+# DOCS_TEST: logging_settings
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, value
+FROM sdb_settings()
+WHERE name LIKE '%logging%'
+ORDER BY name;
+----
+name	value
+enable_logging	1
+iceberg_logging_post_body_truncate_limit	10000
+logging_level	DEBUG
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+# DOCS_TEST_END
+
+statement ok
+SET enable_profiling = 'no_output';
+
+query
+SELECT 7 AS settings_metrics_probe;
+----
+settings_metrics_probe
+7
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT count(*) > 0 AS logged
+FROM sdb_logs
+WHERE type = 'Metrics' AND message LIKE '%settings_metrics_probe%';
+----
+logged
+t
+
+statement ok
+CALL enable_logging(level = 'info', storage = 'stdout');
+
+query
+SELECT name, value
+FROM sdb_settings()
+WHERE name IN ('logging_level', 'logging_storage')
+ORDER BY name;
+----
+name	value
+logging_level	INFO
+logging_storage	stdout
 
 # DOCS_TEST: compression
 
@@ -473,6 +851,29 @@ SET default_block_size = 16384;
 statement ok
 RESET default_block_size;
 
+# DOCS_TEST: pragma_database_list
+
+# DOCS_TEST_BODY
+
+query
+PRAGMA database_list;
+----
+seq	name	file
+<slt:ignore>	postgres	<slt:ignore>
+
+# DOCS_TEST: pragma_show_databases
+
+# DOCS_TEST_RAW
+#| PRAGMA show_databases;
+#| ----
+#| database_name
+#| postgres
+
+# DOCS_TEST_BODY
+
+statement ok
+PRAGMA show_databases;
+
 # DOCS_TEST: pragma_show_tables
 
 statement ok
@@ -489,6 +890,22 @@ PRAGMA show_tables;
 name
 items
 
+# DOCS_TEST: pragma_show_tables_expanded
+
+# DOCS_TEST_RAW
+#| PRAGMA show_tables_expanded;
+#| ----
+#| database	schema	name	column_names	column_types	temporary
+#| postgres	public	items	{id,name,price}	{INTEGER,VARCHAR,"DECIMAL(10,2)"}	f
+
+# DOCS_TEST_BODY
+
+query
+PRAGMA show_tables_expanded;
+----
+database	schema	name	column_names	column_types	temporary
+<slt:ignore>	public	items	{id,name,price}	{INTEGER,VARCHAR,"DECIMAL(10,2)"}	f
+
 # DOCS_TEST: pragma_table_info
 
 # DOCS_TEST_BODY
@@ -500,6 +917,52 @@ cid	name	type	notnull	dflt_value	pk
 0	id	INTEGER	t	NULL	t
 1	name	VARCHAR	t	NULL	f
 2	price	DECIMAL(10,2)	f	0	f
+
+# DOCS_TEST: catalog_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT *
+FROM item;
+----
+db error: ERROR: Table with name item does not exist!
+Did you mean "items"?
+
+
+# DOCS_TEST: catalog_error_max_schemas
+
+# DOCS_TEST_BODY
+
+statement ok
+SET SESSION catalog_error_max_schemas = 10;
+
+# DOCS_TEST_END
+
+statement ok
+RESET SESSION catalog_error_max_schemas;
+
+# DOCS_TEST: pragma_functions
+
+# DOCS_TEST_BODY
+
+statement ok
+PRAGMA functions;
+
+# DOCS_TEST: pragma_collations
+
+# DOCS_TEST_BODY
+
+query
+SELECT collname
+FROM pragma_collations()
+WHERE collname LIKE 'no%'
+ORDER BY collname;
+----
+collname
+no
+noaccent
+nocase
 
 # DOCS_TEST: pragma_storage_info
 
@@ -522,6 +985,31 @@ price	DECIMAL(10,2)	2	Uncompressed
 statement ok
 PRAGMA database_size;
 
+# DOCS_TEST: pragma_metadata_info
+
+statement ok
+ATTACH '${__TEST_DIR__}/notes.duckdb' AS settings_notes;
+
+statement ok
+CREATE TABLE settings_notes.notes AS SELECT range AS id FROM range(1000);
+
+# DOCS_TEST_BODY
+
+statement ok
+CHECKPOINT settings_notes;
+
+query
+SELECT block_id, total_blocks, free_blocks
+FROM pragma_metadata_info('settings_notes');
+----
+block_id	total_blocks	free_blocks
+0	64	61
+
+# DOCS_TEST_END
+
+statement ok
+DETACH settings_notes;
+
 # DOCS_TEST: pragma_version
 
 # DOCS_TEST_BODY
@@ -531,6 +1019,25 @@ PRAGMA version;
 ----
 library_version	source_id	codename
 <slt:ignore>	<slt:ignore>	NULL
+
+# DOCS_TEST: pragma_user_agent
+
+# DOCS_TEST_BODY
+
+query
+PRAGMA user_agent;
+----
+user_agent
+<slt:ignore>
+
+# DOCS_TEST_END
+
+query
+SELECT user_agent LIKE 'serenedb/%(linux\_%) cpp' AS matches
+FROM pragma_user_agent();
+----
+matches
+t
 
 # DOCS_TEST: force_checkpoint
 
@@ -550,6 +1057,35 @@ PRAGMA disable_checkpoint_on_shutdown;
 
 statement ok
 PRAGMA enable_checkpoint_on_shutdown;
+
+statement ok
+ATTACH '${__TEST_DIR__}/shutdown.duckdb' AS settings_shutdown;
+
+statement ok
+CREATE TABLE settings_shutdown.t AS SELECT 1 AS x;
+
+query
+SELECT count(*) AS files
+FROM glob('${__TEST_DIR__}/shutdown.duckdb*');
+----
+files
+2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT parse_filename(file) AS name
+FROM glob('${__TEST_DIR__}/shutdown.duckdb*');
+----
+name
+shutdown.duckdb
 
 statement ok
 DROP TABLE items;

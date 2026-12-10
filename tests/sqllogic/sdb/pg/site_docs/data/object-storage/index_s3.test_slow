@@ -97,6 +97,25 @@ Germany	162.00
 Spain	99.90
 France	95.50
 
+# DOCS_TEST: path_in_from
+
+# DOCS_TEST_RAW
+#| SELECT city, country
+#| FROM 's3://⟨my-bucket⟩/cities.csv'
+#| ORDER BY city;
+
+# DOCS_TEST_BODY
+
+query
+SELECT city, country
+FROM 's3://${MINIO_BUCKET}/${__DATABASE__}_os/cities.csv'
+ORDER BY city;
+----
+city	country
+Berlin	Germany
+Madrid	Spain
+Paris	France
+
 # DOCS_TEST: glob
 
 # DOCS_TEST_RAW

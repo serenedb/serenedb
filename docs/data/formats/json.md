@@ -23,6 +23,8 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
+JSON is a text format for objects, which hold named values, and for arrays. People can read it and most systems can write it, so it is common for exchanging data, though it stores tables less efficiently than a columnar format such as [Parquet](parquet.md).
+
 SereneDB reads JSON files as tables. It works out how the file is laid out, which keys become columns and what type each column has, so a `SELECT` over the file's path is all it takes. It reads newline-delimited JSON (NDJSON, JSON Lines), arrays of objects and files of concatenated JSON values, and it writes query results back as JSON with `COPY ... TO`.
 
 ## Read a JSON file
@@ -58,7 +60,8 @@ SereneDB gives each key a type from the values it sees:
 - Strings become `VARCHAR`, unless every value has one of these forms:
     - a date, which becomes `DATE`
     - a time, which becomes `TIME`
-    - a timestamp, which becomes `TIMESTAMP`, or `TIMESTAMP WITH TIME ZONE` when it has an offset
+    - a timestamp such as `2024-01-01 12:00:00.5`, which becomes `TIMESTAMP`
+    - a timestamp with an offset or `Z`, such as `2024-01-01T12:00:00+05:00` or `2024-01-01T12:00:00.123Z`, which becomes `TIMESTAMP WITH TIME ZONE`
     - a UUID, which becomes `UUID`
 - Arrays become lists, and objects become composite types.
 - A key whose values have different types becomes `JSON`.
@@ -79,7 +82,7 @@ SereneDB finds the types from the first 20,480 records, across at most 32 files.
 
 <SqlLogicTest id="data/formats/json/columns" />
 
-A key matches a column name in any case, and an exact match wins. A record without the key gets `NULL`.
+A key matches a column name in any case, and an exact match wins. A record without the key gets `NULL`. The names in `columns` follow the rules for identifiers: `{userId: 'BIGINT'}` reads the key `userId` into a column named `userid`, and `{"userId": 'BIGINT'}` keeps the case.
 
 Dates and timestamps in another format need `dateformat` and `timestampformat`, written with the [format specifiers](../../sql/functions/dateformat.md) of `strptime`:
 
@@ -91,11 +94,11 @@ Dates and timestamps in another format need `dateformat` and `timestampformat`, 
 
 | `format` | The file holds |
 | :-- | :-- |
-| `newline_delimited` (or `nd`) | one JSON value per line |
+| `newline_delimited` (or `nd`) | one JSON value per line, as [NDJSON](https://github.com/ndjson/ndjson-spec) defines |
 | `array` | one JSON array, whose elements are the records |
 | `unstructured` | JSON values one after another, each of which may span several lines |
 
-An array of objects reads like NDJSON:
+An array of objects, such as this `people.json`, reads like NDJSON:
 
 ```json
 [
@@ -106,6 +109,21 @@ An array of objects reads like NDJSON:
 
 <SqlLogicTest id="data/formats/json/format_array" />
 
+In `people_pretty.json`, each object spans several lines. `auto` finds this layout too, and `format = 'unstructured'` names it:
+
+```json
+{
+  "id": 1,
+  "name": "Ada"
+}
+{
+  "id": 2,
+  "name": "Bob"
+}
+```
+
+<SqlLogicTest id="data/formats/json/format_unstructured" />
+
 A `format` that does not match the file fails, and the error suggests another:
 
 <SqlLogicTest id="data/formats/json/format_error" />
@@ -114,7 +132,9 @@ A `format` that does not match the file fails, and the error suggests another:
 
 <SqlLogicTest id="data/formats/json/records_false" />
 
-`records = true` fails on values that are not objects, and `records = false` puts each whole value into the `json` column, objects too.
+`records = true` reads each object as a record, as `auto` does, and fails on any other value. `records = false` puts each whole value into the `json` column, objects too. An object then becomes a composite value, whose fields a query reads with a dot:
+
+<SqlLogicTest id="data/formats/json/records_false_objects" />
 
 `read_json_objects` returns each JSON value as it is in the file, in a `json` column of type `json`, and leaves the parsing to the query:
 
@@ -122,7 +142,11 @@ A `format` that does not match the file fails, and the error suggests another:
 
 ## Many and compressed files
 
-`read_json` reads a glob pattern, such as `'/data/logs/*.json'`, or a list of paths as one table. Keys from all the files become columns, and a file without a key gets `NULL` in that column. The parameters `filename`, `hive_partitioning` and `union_by_name` work as for [many Parquet files](parquet.md#tips-for-reading-parquet-files); see [Multiple Files](../../data_import_and_export/multiple_files/overview.md).
+`read_json` reads a glob pattern, such as `'/data/logs/*.json'`, or a list of paths as one table, and a bare path can be a glob too. Keys from all the files become columns, and a file without a key gets `NULL` in that column. Here `day_2.json` has a `coupon` key that `day_1.json` lacks:
+
+<SqlLogicTest id="data/formats/json/many_files" />
+
+A query can name the `filename` column, the path of the file each row came from, without asking for it. `SELECT *` includes it only with `filename = true`. The parameters `hive_partitioning` and `union_by_name` work as for [many Parquet files](parquet.md#tips-for-reading-parquet-files); see [Multiple Files](../../data_import_and_export/multiple_files/overview.md).
 
 A file whose name ends in `.gz` or `.zst` is decompressed while it is read. For other names, `compression` names the codec, `gzip` or `zstd`:
 
@@ -142,7 +166,13 @@ SereneDB reads standard JSON and accepts three more forms by default: the number
 
 <SqlLogicTest id="data/formats/json/strict" />
 
-A parse error names the file, the line or the record, and the byte at which parsing stopped, counted from 1. A byte order mark at the start of a file is skipped, and anywhere else it fails with `byte order mark (BOM) is not supported`. Values may nest to any depth.
+A parse error names the file, the line or the record, and the byte at which parsing stopped, counted from 1. A byte order mark at the start of a file is skipped, and anywhere else it fails with `byte order mark (BOM) is not supported`.
+
+Values may nest to any depth. This `deep.json` holds one array nested 100,000 levels deep:
+
+<SqlLogicTest id="data/formats/json/deep_nesting" />
+
+A single value larger than 16 MiB can fail the query with an error that suggests raising `maximum_object_size`.
 
 `ignore_errors = true` turns a value that does not convert to its column's type into `NULL`. In a newline-delimited file, it also turns a line that is not valid JSON into a row of `NULL`s. In this `broken.json`, the second line breaks off and the fourth has a string `id`:
 
@@ -163,6 +193,10 @@ SereneDB applies the conditions of the `WHERE` clause while it reads a JSON file
 
 <SqlLogicTest id="data/formats/json/filter_explain" />
 
+A condition on a field of a nested object is applied the same way:
+
+<SqlLogicTest id="data/formats/json/filter_nested" />
+
 The other columns of a record are converted only when the record passes the filter. A value that does not convert therefore causes no error when its record is filtered out. In `readings.json` above, the third `reading` is `"n/a"`:
 
 <SqlLogicTest id="data/formats/json/filter_skips_values" />
@@ -181,6 +215,8 @@ The other columns of a record are converted only when the record passes the filt
 
 <SqlLogicTest id="data/formats/json/copy_from_option" />
 
+`COPY ... FROM` finds the layout of the file as `read_json` does. `ARRAY true` names the array layout, and `ARRAY false` or `AUTO_DETECT false` the newline-delimited one, which then fails on a file in another layout.
+
 `COPY ... FROM STDIN (FORMAT json)` loads JSON that the client sends, as with `psql`:
 
 ```bash
@@ -194,11 +230,19 @@ In the local shell, `serenedb shell`, `read_json('/dev/stdin')` reads what a pip
 cat events.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 ```
 
+`INSERT INTO ... SELECT` adds the rows of a query to a table, so it can filter or change them on the way:
+
+<SqlLogicTest id="data/formats/json/insert_select" />
+
 ## Write JSON files
 
 `COPY ... TO` a name that ends in `.json` writes one JSON object per row, one per line, with the column names as keys:
 
 <SqlLogicTest id="data/formats/json/copy_to" />
+
+A table name in place of the query writes the whole table:
+
+<SqlLogicTest id="data/formats/json/copy_table_to" />
 
 `ARRAY true` writes one JSON array that holds the objects:
 
@@ -213,6 +257,10 @@ The file holds:
 	{"id":3,"customer":"ana"}
 ]
 ```
+
+`COPY ... FROM` loads the file back into a table:
+
+<SqlLogicTest id="data/formats/json/copy_from_array" />
 
 Values are written as follows:
 
@@ -234,7 +282,7 @@ A name that ends in `.json.gz` or `.json.zst` writes a compressed file, and `COM
 
 | Option | Default | Description |
 | :-- | :-- | :-- |
-| `ARRAY` | `false` | Writes one JSON array of the rows. Without it, each row is a line of its own. |
+| `ARRAY` | `false` | Writes one JSON array of the rows. Without it, each row is a line of its own. `ARRAY` alone means `ARRAY true`. |
 | `COMPRESSION` | from the name | `gzip`, `zstd` or `none`. A name ending in `.gz` or `.zst` selects `gzip` or `zstd`. |
 | `COMPRESSION_LEVEL` | `6` for `gzip`, `3` for `zstd` | The level of the codec: 0 to 9 for `gzip`, -131072 to 22 for `zstd`. |
 | `DATEFORMAT` | `YYYY-MM-DD` | The [format](../../sql/functions/dateformat.md) of dates. |
@@ -242,6 +290,14 @@ A name that ends in `.json.gz` or `.json.zst` writes a compressed file, and `COM
 | `ENCODING` | `UTF8` | The character encoding of the file; see [Encoding](../../sql/statements/copy/index.md#encoding). |
 
 An option that does not apply to JSON, such as `HEADER`, fails with `Unknown option for COPY ... TO ... (FORMAT JSON)`.
+
+### Export a whole database
+
+`EXPORT DATABASE` with `FORMAT json` writes each table of a database to a JSON file in a folder. Beside the files it writes `schema.sql`, which creates the tables, and `load.sql`, which loads the files into them. `IMPORT DATABASE` runs both on a folder:
+
+<SqlLogicTest id="data/formats/json/export_database" />
+
+See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../sql/statements/export_and_import_database/index.md).
 
 ## GeoJSON
 
@@ -267,7 +323,21 @@ The same key read as a list counts from 1, as every SQL array does:
 
 <SqlLogicTest id="data/formats/json/query_list" />
 
-Comparisons of `json` values compare their text. Values that differ in spacing, number format or key order are not equal:
+A table column of type `json` holds the same values. Square brackets take a key or a position, as `->` does, and a negative position counts from the end. `#>` and `#>>` take a path of keys and positions, and return `json` and text:
+
+<SqlLogicTest id="data/formats/json/json_column" />
+
+`->` and `->>` take a key as it is written, so a key with characters such as `.` or `[` needs no escaping:
+
+<SqlLogicTest id="data/formats/json/json_special_keys" />
+
+A path after `->` matches no key and returns `NULL`. `json_value` finds a value by a JSONPath, such as `$.species[0]`, or by a [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as `/species/0`. A JSONPath counts from the end with `#-1`. On text, `json_extract` and `json_extract_string` take a JSONPath with the wildcard `*` and return a list:
+
+<SqlLogicTest id="data/formats/json/json_path" />
+
+A path only looks values up, and a filter expression such as `[?(@ == "duck")]` fails: SQL does the rest. It is best to choose one of the two path syntaxes and use it everywhere in an application.
+
+Comparisons and sorting of `json` values use their text. Values that differ in spacing, number format or key order are not equal, and `9` sorts after `10`:
 
 <SqlLogicTest id="data/formats/json/json_equality" />
 
@@ -287,12 +357,13 @@ Comparisons of `json` values compare their text. Values that differ in spacing, 
 | Parameter | Type | Default | Description |
 | :-- | :-- | :-- | :-- |
 | `format` | `VARCHAR` | `auto` | The [layout](#format-settings) of the file: `auto`, `newline_delimited` (`nd`), `array` or `unstructured`. |
-| `compression` | `VARCHAR` | `auto` | `auto`, `gzip`, `zstd` or `none`. `auto` decides by the file name. |
+| `compression` | `VARCHAR` | `auto` | `auto`, `gzip`, `zstd` or `none`. `auto` decides by the file name. `auto_detect` and `uncompressed` are other names for `auto` and `none`. |
+| `maximum_object_size` | `UINTEGER` | `16777216` | The size in bytes up to which a single JSON value always reads. A larger value can fail the query. A setting below the default keeps the default. |
 | `ignore_errors` | `BOOLEAN` | `false` | Turns values that do not convert, and lines that do not parse in newline-delimited files, into `NULL`. |
 | `strict` | `BOOLEAN` | `false` | Refuses `NaN`, `Infinity` and trailing commas. |
 | `utf8_validation` | `VARCHAR` | `strict` | What text that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte into `?`, and `ignore` drops it. |
 | `rendering` | `VARCHAR` | `duckdb` | How strings convert to the column types. With `postgres`, they are read with PostgreSQL's input functions, so `"on"` reads as `true` in a `BOOLEAN` column; see [Rendering](../../sql/statements/copy/index.md#rendering). |
-| `filename` | `BOOLEAN` | `false` | Adds a `filename` column with the path of the file each row came from. |
+| `filename` | `BOOLEAN` | `false` | Adds the `filename` column, the path of the file each row came from, to `SELECT *`. A query can name the column without it. |
 | `hive_partitioning` | `BOOLEAN` | detected | Turns `key=value` folder names in the paths into columns. |
 | `hive_types` | `STRUCT` | none | The types of the partition columns, such as `{'year': 'SMALLINT'}`. |
 | `hive_types_autocast` | `BOOLEAN` | `true` | Gives partition columns the type their values fit. With `false`, they are text. |

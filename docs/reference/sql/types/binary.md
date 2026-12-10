@@ -23,9 +23,11 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | `BYTEA` | `BLOB`, `BINARY`, `VARBINARY` | A sequence of bytes. |
 | `BIT` | `BITSTRING`, `BIT VARYING`, `VARBIT` | A sequence of bits. |
 
-An alias names the same type: a `BLOB` column is a `BYTEA` column, and clients see a `BIT` column as `bit varying`.
+An alias names the same type: a `BLOB` column is a `BYTEA` column, and clients see a `BIT` column as `bit varying`. The name `BLOB` is short for binary large object.
 
-A `BYTEA` value holds up to 4 GB. [Limits](../../../configuration/limits.md) gives the largest value a client can send and receive. `BYTEA` takes no length:
+A `BYTEA` value holds up to 4 GB. [Limits](../../../configuration/limits.md) gives the largest value a client can send and receive. Keep very large files out of the database: store each file on disk or in [object storage](../../../data/object-storage/index.md), and its path in a `TEXT` column.
+
+`BYTEA` takes no length:
 
 <SqlLogicTest id="reference/sql/types/binary/no_length" />
 
@@ -45,6 +47,10 @@ A hex string fails when it has an odd number of digits or a character that isn't
 <SqlLogicTest id="reference/sql/types/binary/input_odd" />
 
 <SqlLogicTest id="reference/sql/types/binary/input_digit" />
+
+Write `\x` once, at the start of the string. A `\x` before each byte fails, because the second backslash isn't a hex digit:
+
+<SqlLogicTest id="reference/sql/types/binary/input_prefix" />
 
 In escape format, a backslash that starts neither `\\` nor three octal digits fails. A Windows path is a common case:
 
@@ -94,6 +100,20 @@ A string with any other character fails:
 <SqlLogicTest id="reference/sql/types/binary/bit_error" />
 
 `X'...'` writes a `BYTEA` value, so a bit string in hex is written as a string with `x`, such as `'x7'::BIT`.
+
+`BIT`, `BIT VARYING` and `BITSTRING` accept a length, such as `BIT(8)`, and ignore it. A value keeps its own length, shorter or longer than the one declared:
+
+<SqlLogicTest id="reference/sql/types/binary/bits_length" />
+
+`VARBIT` takes no length:
+
+<SqlLogicTest id="reference/sql/types/binary/bits_length_error" />
+
+A bit string takes one byte for every eight bits, rounded up, plus a few bytes per value. `octet_length` counts the bytes of the bits:
+
+<SqlLogicTest id="reference/sql/types/binary/bits_size" />
+
+A bit string can be as large as a `BYTEA` value: up to 4 GB, which is about 34 billion bits.
 
 This function builds a bit string of a given length:
 

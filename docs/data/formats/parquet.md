@@ -107,6 +107,10 @@ A glob reads every file in the tree. With `hive_partitioning = true`, the `produ
 
 <SqlLogicTest id="data/formats/parquet/read_glob_filename" />
 
+A list reads the files it names, and a list of globs reads the files of several folders. The second query gets a `product` column, because its paths follow the `product=…` layout:
+
+<SqlLogicTest id="data/formats/parquet/read_list" />
+
 By default, every file must have the columns of the first file. SereneDB matches them by name, drops columns that only later files have, and fails the query when a file lacks one of them.
 
 When files have different columns, `union_by_name = true` lines them up by name and fills the missing ones with NULL. Here a second file has a `team` column and no `priority`:
@@ -191,6 +195,14 @@ Without the list, a file with a different number of columns fails the `COPY`, an
 
 <SqlLogicTest id="data/formats/parquet/copy_from_mismatch" />
 
+Of the [read options](#read_parquet-function), `COPY ... FROM` takes `BINARY_AS_STRING`, `FILE_ROW_NUMBER` and `ENCRYPTION_CONFIG`. The others fail with `Unrecognized option`.
+
+### Change the schema while loading
+
+A file can also load into a schema of your own, with more columns or wider types. Start with an empty row source that has the columns you want, and add the file's rows with `UNION ALL BY NAME`. The columns match by name, a column the file lacks stays `NULL`, and each column gets a type that holds the values of both sides:
+
+<SqlLogicTest id="data/formats/parquet/adjust_schema" />
+
 ### Convert it to CSV
 
 `COPY … TO` writes the result of any query to CSV. Spreadsheet tools such as Excel open the CSV file directly:
@@ -217,7 +229,7 @@ The index holds a snapshot of the files. After files are added, changed or remov
 
 <SqlLogicTest id="data/formats/parquet/reindex" />
 
-[Indexing External Data](../../cookbook/search/indexing-external-data.md) and the [external data reference](../../sql/indexes/inverted/external-data.md) cover phrase queries, automatic refresh and indexes over S3.
+[Indexing External Data](../../cookbook/search/indexing-external-data.md) and the [external data reference](../../sql/indexes/inverted/external-data.md) cover phrase queries and filters. They also cover automatic refresh and indexes over S3.
 
 The same index can also hold an embedding column from the Parquet file, for nearest-neighbor and hybrid search next to BM25. Cast the column to a fixed-size array such as `FLOAT[384]` in the view, because Parquet stores it as a list; see [Vector Search](../../sql/indexes/inverted/vector-search.md) and [Hybrid Search](../../cookbook/search/hybrid-search.md).
 
@@ -228,6 +240,10 @@ The same index can also hold an embedding column from the Parquet file, for near
 <SqlLogicTest id="data/formats/parquet/write_table" />
 
 The file keeps the column names and types, so reading it back gives the same columns. Columns of PostgreSQL types that Parquet has no type for are written as text; see [PostgreSQL types](#postgresql-types).
+
+The rows can come from any query, so converting a CSV file to Parquet takes one statement. This one also writes the file without compression:
+
+<SqlLogicTest id="data/formats/parquet/csv_to_parquet" />
 
 ### Compression
 
@@ -243,7 +259,9 @@ Each codec takes levels in its own range:
 
 <SqlLogicTest id="data/formats/parquet/compression_level_range" />
 
-`snappy` and `uncompressed` take no level.
+`snappy` and `uncompressed` take no level. `parquet_metadata` shows the codec of each column chunk. Here `COMPRESSION_LEVEL 1` makes `zstd` write quickly, at some cost in size:
+
+<SqlLogicTest id="data/formats/parquet/write_codecs" />
 
 ### Row groups {#selecting-a-row_group_size}
 
@@ -253,7 +271,13 @@ A Parquet file stores its rows in row groups, and each row group keeps min/max s
 
 <SqlLogicTest id="data/formats/parquet/row_group_size" />
 
-Smaller row groups let a selective filter skip more of the file.
+The size is a trade-off:
+
+- Each row group has its own dictionaries and compressed pages, so larger row groups usually make a smaller file.
+- A thread holds a row group in memory until it writes it, so larger row groups take more memory while writing.
+- SereneDB reads the row groups of a file in parallel and skips those a filter rules out. Smaller row groups give it more to split and skip, but each one adds metadata to read.
+
+A file should have at least as many row groups as the CPU threads that query it. More row groups than that speed up selective queries and slow down queries that read the whole file, such as aggregations. [Parquet File Sizes](../../cookbook/performance/file_formats.md#parquet-file-sizes) covers how the number and size of files, their codec and their row groups affect speed.
 
 ### Split the output into several files {#enabling-per_thread_output}
 
@@ -267,6 +291,16 @@ These options of `COPY ... TO` write a folder of Parquet files. The target path 
 The files are named `data_0.parquet`, `data_1.parquet` and so on, and a glob reads them back as one table:
 
 <SqlLogicTest id="data/formats/parquet/row_groups_per_file" />
+
+Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several threads write. A file can grow past `FILE_SIZE_BYTES` by up to one row group. When the number of files does not matter, `PER_THREAD_OUTPUT true` writes a large result fastest:
+
+<SqlLogicTest id="data/formats/parquet/per_thread_output" />
+
+### Version 2 data pages
+
+`PARQUET_VERSION V2` writes version 2 data pages, with encodings such as `DELTA_BINARY_PACKED`. `parquet_file_metadata` shows the version of a file, and `parquet_metadata` the encodings of its column chunks:
+
+<SqlLogicTest id="data/formats/parquet/write_v2" />
 
 [Partitioned Writes](../../data_import_and_export/partitioning/partitioned_writes.md) and [`COPY ... TO` options](../../sql/statements/copy/index.md#copy--to-options) describe the options shared with the other formats, such as `OVERWRITE` and `FILENAME_PATTERN`.
 
@@ -344,7 +378,7 @@ The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails,
 
 The columns `filename`, `file_row_number` and `file_index` can also be selected by name without these options. `file_index` is the position of the file among the files read, counted from 0.
 
-SereneDB reads Parquet files written with any of the codecs in [Write options](#tips-for-writing-parquet-files). Files compressed with LZO are not supported.
+SereneDB reads Parquet files written with any of the codecs in [Write options](#tips-for-writing-parquet-files). It also reads the older `LZ4` codec, both in Hadoop's framing and as a plain LZ4 block. Files compressed with LZO are not supported.
 
 ### Choose the columns with `schema`
 
@@ -364,7 +398,7 @@ SereneDB reads only the columns a query uses, and applies the conditions of the 
 
 <SqlLogicTest id="data/formats/parquet/filter_pushdown" />
 
-Before it reads a row group, SereneDB compares the filter with the row group's min/max statistics and skips the row group when no row can match. Here the file from [Row groups](#selecting-a-row_group_size) has about ten row groups, and only the first can hold `id = 5`. `EXPLAIN ANALYZE` reports how many row groups a query read, as in `Row Groups Scanned: 1 / 10`.
+Before it reads a row group, SereneDB compares the filter with the row group's min/max statistics and skips the row group when no row can match. These statistics work like the [zonemaps](../../cookbook/performance/indexing.md#zonemaps) of a table, and `COPY ... TO` writes them. Row groups of a file written without them cannot be skipped. Here the file from [Row groups](#selecting-a-row_group_size) has about ten row groups, and only the first can hold `id = 5`. `EXPLAIN ANALYZE` reports how many row groups a query read, as in `Row Groups Scanned: 1 / 10`.
 
 ## PostgreSQL types
 
@@ -383,7 +417,7 @@ A PostgreSQL type that Parquet has no type for is written as its text, the text 
 - the geometric types `point`, `line`, `lseg`, `box`, `path`, `polygon` and `circle`
 - `tid`, `pg_lsn` and the `reg*` types such as `regclass` and `regtype`
 
-These types are written as text inside arrays and records too, so a `macaddr[]` column becomes a list of strings.
+These types are written as text inside arrays and records too, so a `macaddr[]` column becomes a list of strings. [Arrow](../../data_import_and_export/arrow/overview.md) files hold them the same way.
 
 <SqlLogicTest id="data/formats/parquet/pg_types_write" />
 
@@ -397,7 +431,7 @@ Text that is not a valid value of the column's type fails the `COPY`. The error 
 
 ## Metadata and encryption
 
-[Parquet Metadata](../../data_import_and_export/parquet/metadata.md) covers the functions that read a file's schema, row groups, statistics and key-value metadata. [Parquet Encryption](../../data_import_and_export/parquet/encryption.md) covers writing and reading encrypted files.
+[Parquet Metadata](../../data_import_and_export/parquet/metadata.md) covers the functions that read a file's schema, row groups, statistics and key-value metadata. [Parquet Encryption](../../data_import_and_export/parquet/encryption.md) covers writing and reading encrypted files. The Parquet project's [implementation status](https://parquet.apache.org/docs/file-format/implementationstatus/) page lists the features of the format.
 
 ## FAQ
 

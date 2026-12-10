@@ -170,6 +170,34 @@ Interstellar	Science Fiction
 Gravity	Science Fiction
 Hidden Figures	Drama
 
+# DOCS_TEST_END
+
+query
+SELECT title, genre
+FROM movies_idx
+WHERE overview @@ 'space'
+ORDER BY title;
+----
+title	genre
+Gravity	Science Fiction
+Hidden Figures	Drama
+Interstellar	Science Fiction
+WALL-E	Animation
+
+query
+SELECT genre, COUNT(*) AS films
+FROM movies
+GROUP BY genre
+ORDER BY genre;
+----
+genre	films
+Action	1
+Animation	2
+Drama	2
+Horror	1
+Romance	2
+Science Fiction	4
+
 # DOCS_TEST: example_007
 
 # DOCS_TEST_BODY

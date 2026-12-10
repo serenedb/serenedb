@@ -278,6 +278,87 @@ table_type	relations
 BASE TABLE	4
 VIEW	65
 
+# DOCS_TEST: view_names
+
+# DOCS_TEST_BODY
+
+query
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'information_schema'
+ORDER BY table_name;
+----
+table_name
+_pg_foreign_data_wrappers
+_pg_foreign_servers
+_pg_foreign_table_columns
+_pg_foreign_tables
+_pg_user_mappings
+administrable_role_authorizations
+applicable_roles
+attributes
+character_sets
+check_constraint_routine_usage
+check_constraints
+collation_character_set_applicability
+collations
+column_column_usage
+column_domain_usage
+column_options
+column_privileges
+column_udt_usage
+columns
+constraint_column_usage
+constraint_table_usage
+data_type_privileges
+domain_constraints
+domain_udt_usage
+domains
+element_types
+enabled_roles
+foreign_data_wrapper_options
+foreign_data_wrappers
+foreign_server_options
+foreign_servers
+foreign_table_options
+foreign_tables
+information_schema_catalog_name
+key_column_usage
+parameters
+referential_constraints
+role_column_grants
+role_routine_grants
+role_table_grants
+role_udt_grants
+role_usage_grants
+routine_column_usage
+routine_privileges
+routine_routine_usage
+routine_sequence_usage
+routine_table_usage
+routines
+schemata
+sequences
+sql_features
+sql_implementation_info
+sql_parts
+sql_sizing
+table_constraints
+table_privileges
+tables
+transforms
+triggered_update_columns
+triggers
+udt_privileges
+usage_privileges
+user_defined_types
+user_mapping_options
+user_mappings
+view_column_usage
+view_routine_usage
+view_table_usage
+views
+
 # DOCS_TEST: types
 
 # DOCS_TEST_BODY
@@ -317,7 +398,211 @@ implementation_info_name	character_value
 DBMS NAME	SereneDB
 DBMS VERSION	<slt:ignore>
 
+# DOCS_TEST: character_sets
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM information_schema.character_sets;
+----
+character_set_catalog	character_set_schema	character_set_name	character_repertoire	form_of_use	default_collate_catalog	default_collate_schema	default_collate_name
+NULL	NULL	UTF8	UCS	UTF8	<slt:ignore>	NULL	NULL
+
 # DOCS_TEST_END
+
+query
+SELECT default_collate_catalog = current_catalog AS current_database
+FROM information_schema.character_sets;
+----
+current_database
+t
+
+# DOCS_TEST: table_details
+
+# DOCS_TEST_BODY
+
+query
+SELECT table_name, is_insertable_into, is_typed, user_defined_type_name, commit_action
+FROM information_schema.tables
+WHERE table_schema = 'public'
+ORDER BY table_name;
+----
+table_name	is_insertable_into	is_typed	user_defined_type_name	commit_action
+customers	YES	NO	NULL	NULL
+large_orders	NO	NO	NULL	NULL
+orders	YES	NO	NULL	NULL
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS filled
+FROM information_schema.tables
+WHERE self_referencing_column_name IS NOT NULL
+   OR reference_generation IS NOT NULL
+   OR user_defined_type_catalog IS NOT NULL
+   OR user_defined_type_schema IS NOT NULL
+   OR user_defined_type_name IS NOT NULL
+   OR is_typed <> 'NO'
+   OR commit_action IS NOT NULL;
+----
+filled
+0
+
+statement ok
+CREATE TYPE point_pair AS (x INTEGER, y INTEGER);
+
+statement error
+CREATE TABLE points OF point_pair;
+----
+db error: ERROR: syntax error at or near "OF"
+
+
+# DOCS_TEST: temporary_tables
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEMP TABLE drafts (
+    body TEXT
+);
+
+query
+SELECT count(*) AS listed
+FROM information_schema.tables
+WHERE table_name = 'drafts';
+----
+listed
+0
+
+query
+SELECT database_name, schema_name, table_name, temporary
+FROM sdb_tables()
+WHERE temporary;
+----
+database_name	schema_name	table_name	temporary
+temp	pg_temp	drafts	t
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TEMP VIEW draft_bodies AS
+SELECT body
+FROM drafts;
+
+query
+SELECT
+    (SELECT count(*) FROM information_schema.columns WHERE table_name = 'drafts') AS in_columns,
+    (SELECT count(*) FROM information_schema.views WHERE table_name = 'draft_bodies') AS in_views,
+    (SELECT count(*) FROM pg_class WHERE relname IN ('drafts', 'draft_bodies')) AS in_pg_class;
+----
+in_columns	in_views	in_pg_class
+0	0	0
+
+query
+SELECT database_name, schema_name, view_name
+FROM sdb_views()
+WHERE temporary
+  AND view_name = 'draft_bodies';
+----
+database_name	schema_name	view_name
+temp	pg_temp	draft_bodies
+
+statement ok
+DROP VIEW draft_bodies;
+
+statement ok
+DROP TABLE drafts;
+
+# DOCS_TEST: key_columns
+
+# DOCS_TEST_BODY
+
+query
+SELECT constraint_name, column_name, ordinal_position, position_in_unique_constraint
+FROM information_schema.key_column_usage
+WHERE table_name IN ('customers', 'orders')
+ORDER BY constraint_name, ordinal_position;
+----
+constraint_name	column_name	ordinal_position	position_in_unique_constraint
+customers_email_key	email	1	NULL
+customers_pkey	id	1	NULL
+orders_customer_id_fkey	customer_id	1	1
+orders_pkey	id	1	NULL
+
+# DOCS_TEST: lengths
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE labels (
+    code CHAR(3),
+    name VARCHAR(255),
+    flags BIT(8),
+    image BYTEA
+);
+
+query
+SELECT column_name, data_type, character_maximum_length, character_octet_length
+FROM information_schema.columns
+WHERE table_name = 'labels'
+ORDER BY ordinal_position;
+----
+column_name	data_type	character_maximum_length	character_octet_length
+code	text	NULL	1073741824
+name	text	NULL	1073741824
+flags	bit varying	NULL	NULL
+image	bytea	NULL	NULL
+
+# DOCS_TEST: restrict
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE refunds (
+    order_id BIGINT REFERENCES orders (id) ON DELETE RESTRICT
+);
+
+query
+SELECT constraint_name, update_rule, delete_rule
+FROM information_schema.referential_constraints
+WHERE constraint_name = 'refunds_order_id_fkey';
+----
+constraint_name	update_rule	delete_rule
+refunds_order_id_fkey	NO ACTION	NO ACTION
+
+# DOCS_TEST_END
+
+statement ok
+INSERT INTO customers VALUES (1, 'ann@example.com', 'NL', DEFAULT);
+
+statement ok
+INSERT INTO orders VALUES (10, 1, 5, NULL);
+
+statement ok
+INSERT INTO refunds VALUES (10);
+
+statement error
+DELETE FROM orders WHERE id = 10;
+----
+db error: ERROR: update or delete on table "orders" violates foreign key constraint "refunds_order_id_fkey" on table "refunds"
+DETAIL: Key (id)=(10) is still referenced from table "refunds".
+
+
+statement error
+UPDATE orders SET id = 11 WHERE id = 10;
+----
+db error: ERROR: update or delete on table "orders" violates foreign key constraint "refunds_order_id_fkey" on table "refunds"
+DETAIL: Key (id)=(10) is still referenced from table "refunds".
+
+
+statement error
+CREATE TABLE returns (
+    order_id BIGINT REFERENCES orders (id) ON UPDATE CASCADE
+);
+----
+db error: ERROR: FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT
+
 
 statement ok
 REVOKE SELECT ON customers FROM information_schema_reader;

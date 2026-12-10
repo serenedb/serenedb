@@ -179,7 +179,7 @@ A foreign key may reference either a `PRIMARY KEY` or a `UNIQUE` column of the r
 
 Foreign keys have the following limitations.
 
-Referential actions are not supported: a `FOREIGN KEY` cannot use `ON DELETE` or `ON UPDATE` with `CASCADE`, `SET NULL` or `SET DEFAULT`.
+Referential actions are not supported: a `FOREIGN KEY` cannot use `ON DELETE` or `ON UPDATE` with `CASCADE`, `SET NULL` or `SET DEFAULT`. `NO ACTION` and `RESTRICT` are accepted, and both refuse to delete or change a key that rows still reference.
 
 <SqlLogicTest id="sql/statements/create_table/index/example_030" />
 

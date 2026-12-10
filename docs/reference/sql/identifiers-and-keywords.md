@@ -163,7 +163,15 @@ A query result can have several columns with the same name, such as the two `id`
 
 - Database names follow the rules for identifiers: `CREATE DATABASE Sales` creates `sales`.
 - [`ATTACH`](../../sql/statements/attach/index.md) names a database after its file, without the extension and with its case kept: `'My-Data.db'` gives `My-Data`, which needs quotes in a query.
-- A file named `temp.db` gives `temp_db`. `AS` gives the database another name.
+- A file named `temp.db` or `temp.duckdb` gives `temp_db`.
 - `temp` is the name of the database that holds temporary objects, and no other database can take it.
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/temp_name" />
+
+[`sdb_databases()`](../../sql/functions/metadata.md#sdb_databases) lists the databases. Here it shows `temp` and the database attached from `temp.duckdb`:
+
+<SqlLogicTest id="reference/sql/identifiers-and-keywords/temp_database" />
+
+`AS` gives an attached database another name, and [`USE`](../../sql/statements/use/index.md) makes it the current database:
+
+<SqlLogicTest id="reference/sql/identifiers-and-keywords/attach_alias" hideResult />

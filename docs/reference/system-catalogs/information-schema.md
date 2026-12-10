@@ -24,7 +24,8 @@ The `email` column is declared `VARCHAR` and shows `text`: [`columns`](#columns-
 
 - Write the schema name in every query: `information_schema` is not on the default `search_path`.
 - The views describe the database you are connected to. Columns such as `table_catalog` hold its name, which [`current_catalog`](../../sql/functions/catalog.md) also returns.
-- Other databases on the server and databases attached with `ATTACH` are not listed. A superuser finds them with [`sdb_tables()`](../../sql/functions/metadata.md#sdb_tables) and the other [`sdb_` functions](../../sql/functions/metadata.md).
+- Other databases on the server, databases attached with `ATTACH` and [temporary tables and views](#tables-tables-and-views) are not listed. A superuser finds them with [`sdb_tables()`](../../sql/functions/metadata.md#sdb_tables) and the other [`sdb_` functions](../../sql/functions/metadata.md).
+- The `sdb_` functions also show details that the views lack, such as the `CREATE TABLE` statement of a table and its number of indexes. The [catalog functions](../../sql/functions/catalog.md) return the current schema and the schemas on the search path.
 - The system schemas `pg_catalog` and `information_schema` are listed too. Leave them out with `WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`.
 - A role sees the objects it owns or holds a privilege on, and a superuser sees all of them.
 - Some views list only the objects the role owns, such as `check_constraints`, `constraint_column_usage` and `view_table_usage`.
@@ -58,6 +59,10 @@ A `yes_or_no` column holds text, so compare it with `'YES'` or `'NO'`:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/catalog_contents" />
 
+The same filter lists them by name:
+
+<SqlLogicTest id="reference/system-catalogs/information-schema/view_names" hideResult />
+
 The sections below group them by topic and list the columns of each in order. Five views whose names start with `_pg_` are helpers outside the SQL standard, and they are not described here. The [system table compatibility](../../compatibility/system-table-compatibility.md#information-schema) page compares each view with PostgreSQL's.
 
 ## Schemas, tables and views
@@ -72,11 +77,19 @@ Columns: `catalog_name`, `schema_name`, `schema_owner`, `default_character_set_c
 
 ### tables {#tables-tables-and-views}
 
-One row for each table and view. `table_type` is `BASE TABLE` for a table and `VIEW` for a view. `is_insertable_into` is `YES` for a table and `NO` for a view.
+One row for each table and view, except temporary ones. `table_type` is `BASE TABLE` for a table and `VIEW` for a view. `is_insertable_into` is `YES` for a table and `NO` for a view.
 
 List the tables and views outside the system schemas:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/tables" />
+
+SereneDB has no typed tables, so `is_typed` is `NO` and the three `user_defined_type_*` columns are empty. `self_referencing_column_name`, `reference_generation` and `commit_action` are always empty:
+
+<SqlLogicTest id="reference/system-catalogs/information-schema/table_details" />
+
+Temporary tables and temporary views are left out of `tables`, `columns` and the other views. A superuser finds them with [`sdb_tables()`](../../sql/functions/metadata.md#sdb_tables) and [`sdb_views()`](../../sql/functions/metadata.md#sdb_views), in the `pg_temp` schema of the `temp` database:
+
+<SqlLogicTest id="reference/system-catalogs/information-schema/temporary_tables" />
 
 Columns: `table_catalog`, `table_schema`, `table_name`, `table_type`, `self_referencing_column_name`, `reference_generation`, `user_defined_type_catalog`, `user_defined_type_schema`, `user_defined_type_name`, `is_insertable_into`, `is_typed`, `commit_action`
 
@@ -94,6 +107,8 @@ One row for each column of a table or view, numbered from 1 by `ordinal_position
 
 - `data_type` names the type as PostgreSQL clients know it, and `udt_name` names the exact type. [Data type compatibility](../../compatibility/data-type-compatibility.md) says which PostgreSQL types SereneDB supports.
 - `VARCHAR`, `CHAR` and `TEXT` columns show `text`. Their `character_maximum_length` is empty, since SereneDB does not enforce a declared length.
+- `character_octet_length` is 1073741824, which is 1 GB, for every text column, whatever length it declares. A text value can be longer, up to the string size in [Limits](../../configuration/limits.md). For the other types, `character_octet_length` is empty.
+- `BIT` columns show `bit varying`, and their `character_maximum_length` is empty too: SereneDB ignores a length such as `BIT(8)`, as [Bit strings](../sql/types/binary.md#bit-strings) explains.
 - An array column shows `ARRAY`, and its `udt_name` is the name of the array type, such as `_text` for `TEXT[]`. [`element_types`](#element_types) gives the type of the elements.
 - A column of an enum, or of a struct type created with `CREATE TYPE`, shows `USER-DEFINED`, with the type's name in `udt_name`. A column declared as `STRUCT(...)` shows `record`.
 - `numeric_precision` counts bits for integer and floating-point types, where `numeric_precision_radix` is 2. For `NUMERIC` it counts decimal digits, the radix is 10, and `numeric_scale` gives the digits after the decimal point.
@@ -105,6 +120,10 @@ One row for each column of a table or view, numbered from 1 by `ordinal_position
 - `is_updatable` is `YES` for the column of a table and `NO` for the column of a view.
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/data_types" />
+
+The lengths of text, bit string and `BYTEA` columns:
+
+<SqlLogicTest id="reference/system-catalogs/information-schema/lengths" />
 
 Columns: `table_catalog`, `table_schema`, `table_name`, `column_name`, `ordinal_position`, `column_default`, `is_nullable`, `data_type`, `character_maximum_length`, `character_octet_length`, `numeric_precision`, `numeric_precision_radix`, `numeric_scale`, `datetime_precision`, `interval_type`, `interval_precision`, `character_set_catalog`, `character_set_schema`, `character_set_name`, `collation_catalog`, `collation_schema`, `collation_name`, `domain_catalog`, `domain_schema`, `domain_name`, `udt_catalog`, `udt_schema`, `udt_name`, `scope_catalog`, `scope_schema`, `scope_name`, `maximum_cardinality`, `dtd_identifier`, `is_self_referencing`, `is_identity`, `identity_generation`, `identity_start`, `identity_increment`, `identity_maximum`, `identity_minimum`, `identity_cycle`, `is_generated`, `generation_expression`, `is_updatable`
 
@@ -162,7 +181,9 @@ Columns: `constraint_catalog`, `constraint_schema`, `constraint_name`, `check_cl
 
 ### key_column_usage {#key_column_usage-key-column-usage}
 
-The columns of each primary key, unique constraint and foreign key, numbered from 1 by `ordinal_position` within the constraint. For a foreign key, `position_in_unique_constraint` gives the position of the referenced column in the key it references.
+The columns of each primary key, unique constraint and foreign key, numbered from 1 by `ordinal_position` within the constraint. For a foreign key, `position_in_unique_constraint` gives the position of the referenced column in the key it references. For a primary key or a unique constraint, it is empty:
+
+<SqlLogicTest id="reference/system-catalogs/information-schema/key_columns" />
 
 Columns: `constraint_catalog`, `constraint_schema`, `constraint_name`, `table_catalog`, `table_schema`, `table_name`, `column_name`, `ordinal_position`, `position_in_unique_constraint`
 
@@ -173,6 +194,10 @@ One row for each foreign key, with the primary key or unique constraint it refer
 Join it to `key_column_usage` twice to pair each foreign key column with the column it references:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/foreign_keys" />
+
+`RESTRICT` is accepted and works as `NO ACTION` does: both refuse to delete or change a key that rows still reference. A foreign key declared with `RESTRICT` shows `NO ACTION` too:
+
+<SqlLogicTest id="reference/system-catalogs/information-schema/restrict" />
 
 Columns: `constraint_catalog`, `constraint_schema`, `constraint_name`, `unique_constraint_catalog`, `unique_constraint_schema`, `unique_constraint_name`, `match_option`, `update_rule`, `delete_rule`
 
@@ -324,7 +349,9 @@ Columns: `collation_catalog`, `collation_schema`, `collation_name`, `character_s
 
 ### character_sets {#character_sets-character-sets}
 
-One row for the encoding of the database: `character_set_name` and `form_of_use` are `UTF8`, and `character_repertoire` is `UCS`.
+One row for the encoding of the database: `character_set_name` and `form_of_use` are `UTF8`, and `character_repertoire` is `UCS`. `character_set_catalog` and `character_set_schema` are empty. `default_collate_catalog` holds the name of the current database, and `default_collate_schema` and `default_collate_name` are empty.
+
+<SqlLogicTest id="reference/system-catalogs/information-schema/character_sets" />
 
 Columns: `character_set_catalog`, `character_set_schema`, `character_set_name`, `character_repertoire`, `form_of_use`, `default_collate_catalog`, `default_collate_schema`, `default_collate_name`
 

@@ -6,7 +6,7 @@ redirect_from:
 - /docs/stable/guides/network_cloud_storage/gcs_import
 title: "Google Cloud Storage Import: query gs:// files"
 sidebar_label: Google Cloud Storage Import
-description: "Read files from Google Cloud Storage in SereneDB: declare HMAC keys in a GCS secret, query gs:// paths with read_parquet, and attach a database file read-only."
+description: "Read and write files in Google Cloud Storage with SereneDB: declare HMAC keys in a GCS secret, query gs:// paths with read_parquet, write them with COPY, and attach a database file read-only."
 split: page
 ---
 
@@ -26,6 +26,12 @@ You need to create [HMAC keys](https://console.cloud.google.com/storage/settings
 After setting up the GCS credentials, you can query the GCS data using:
 
 <SqlLogicTest id="cookbook/network_cloud_storage/gcs_import/example_002" />
+
+## Writing
+
+`COPY ... TO` writes a table or a query result to a `gs://` path, with the same secret:
+
+<SqlLogicTest id="cookbook/network_cloud_storage/gcs_import_s3/write" />
 
 ## Attaching to a Database
 

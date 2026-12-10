@@ -101,8 +101,8 @@ t	t
 # DOCS_TEST_RAW
 #| CREATE SECRET tigris (
 #|     TYPE s3,
-#|     KEY_ID '⟨access key ID⟩',
-#|     SECRET '⟨secret access key⟩',
+#|     KEY_ID 'tid_⟨…⟩',
+#|     SECRET 'tsec_⟨…⟩',
 #|     REGION 'auto',
 #|     ENDPOINT 't3.storage.dev'
 #| );
@@ -112,8 +112,8 @@ t	t
 statement ok
 CREATE OR REPLACE SECRET os_tigris_${__DATABASE__} (
     TYPE s3,
-    KEY_ID 'example-tigris-key-id',
-    SECRET 'example-tigris-secret',
+    KEY_ID 'tid_example',
+    SECRET 'tsec_example',
     REGION 'auto',
     ENDPOINT 't3.storage.dev',
     SCOPE 's3://os-tigris-${__DATABASE__}'

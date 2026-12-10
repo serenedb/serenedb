@@ -156,6 +156,10 @@ Returns the `TIMESTAMPTZ` for the given date and time of day in the session time
 
 Returns the `TIMESTAMPTZ` for the given date and time of day in the time zone `timezone`, such as `'Asia/Tokyo'`.
 
+The time zone can also be an abbreviation, such as `'CET'`. An abbreviation has the same offset all year, so in summer `'CET'` gives a moment one hour later than `'Europe/Paris'`:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/make_timestamptz_abbreviation" />
+
 ## Convert to and from Unix time
 
 Unix time counts the time since 1970-01-01 00:00:00 UTC. These functions turn a count of seconds, or of a smaller unit, into a timestamp:
@@ -223,6 +227,16 @@ Write a fixed interval as a literal. Build one from numbers with `make_interval`
 The functions take column values, so each row can add a different length:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/interval_from_column" />
+
+### Interval literals
+
+An interval literal is a quoted list of counts and units, such as `INTERVAL '1 year 2 months'`, or a single count and unit, such as `INTERVAL 2 QUARTER`. Its units are the parts from `millennium` to `microsecond` in [Part names](#part-names), under any of their names. A `week` is seven days, and a `quarter` is three months:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/interval_units" />
+
+The other parts, such as `dow` and `epoch`, are an error in an interval literal:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/interval_unit_error" />
 
 ### make_interval(years, months, weeks, days, hours, mins, secs)
 
@@ -326,7 +340,7 @@ Most parts are `BIGINT` whole numbers. `second` drops the fraction of a second, 
 
 ### extract(part FROM value) {#extractfield-from-timestamp}
 
-Returns one part of the value. The part is a name from [Part names](#part-names), such as `YEAR` in `EXTRACT(YEAR FROM order_date)`.
+Returns one part of the value. The part is a name from [Part names](#part-names), such as `YEAR` in `EXTRACT(YEAR FROM order_date)`. It can also be quoted text, as in `EXTRACT('year' FROM order_date)`.
 
 ### date_part
 
@@ -387,6 +401,10 @@ The parts a value has depend on its type:
 - `TIMESTAMP` and `TIMESTAMPTZ`: every part. A `TIMESTAMPTZ` is taken apart in the session time zone, and a `TIMESTAMP` has an offset of 0.
 - `TIME` and `TIMETZ`: the parts from `hour` to `microsecond`, `epoch` and the time zone parts. A `TIME` has an offset of 0.
 - `INTERVAL`: the parts from `millennium` to `microsecond` except `week`, and `epoch`.
+
+This example takes the parts of a `TIME` and of an `INTERVAL`. An interval of `14 months` has the year 1 and the month 2:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/parts_by_type" />
 
 A part the type doesn't have is an error:
 
@@ -636,6 +654,10 @@ In a `SELECT` list, `generate_series` returns a row for each value, and `range` 
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/range_list" />
 
+The start and the stop must be finite. An infinite bound is an error:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/series_infinite_error" />
+
 ### generate_series(timestamp, timestamp, interval)
 
 Returns a row for each `TIMESTAMP` from the start to the stop, both included, in steps of the interval. A `DATE` start and stop give `TIMESTAMP` rows too.
@@ -672,7 +694,7 @@ Add an interval to move a date or a timestamp, and subtract two values to get th
 | `TIMESTAMP + INTERVAL`, `TIMESTAMP - INTERVAL` | `TIMESTAMP` |
 | `TIMESTAMP - TIMESTAMP` | `INTERVAL` |
 | `TIMESTAMPTZ + INTERVAL`, `TIMESTAMPTZ - INTERVAL` | `TIMESTAMPTZ`, counted in the session time zone |
-| `TIMESTAMPTZ - TIMESTAMPTZ` | `INTERVAL` |
+| `TIMESTAMPTZ - TIMESTAMPTZ` | `INTERVAL`, with whole days counted in the session time zone |
 | `TIME + INTERVAL`, `TIME - INTERVAL` | `TIME`, wrapping around midnight |
 | `TIMETZ + INTERVAL`, `TIMETZ - INTERVAL` | `TIMETZ` |
 | `INTERVAL + INTERVAL`, `INTERVAL - INTERVAL` | `INTERVAL` |
@@ -684,6 +706,12 @@ Add an interval to move a date or a timestamp, and subtract two values to get th
 Adding months or years keeps the day of the month. When the target month is shorter, the result is its last day:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/month_end" />
+
+An interval with several parts is applied in a fixed order: first the months, then the days, then the time. Subtraction uses the same order:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/interval_order" />
+
+So January 30 plus `1 month 1 day` is March 1: the month comes first and gives February 29, and the day then gives March 1.
 
 Adding days, months or years to a `TIMESTAMPTZ` keeps the time of day in the session time zone, as in [Daylight saving time](#daylight-saving-time).
 
@@ -717,6 +745,10 @@ Returns how many boundaries of the part lie between `startdate` and `enddate`, a
 
 The part is one of the parts from `decade` to `microsecond` in [Part names](#part-names). The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone.
 
+Between two times of day:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/date_diff_time" />
+
 For `week`, `date_diff` counts whole weeks of seven days:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_diff_weeks" />
@@ -743,9 +775,13 @@ Same as `date_sub`.
 
 Returns the `INTERVAL` from the second timestamp to the first, in whole years, months and days and the time left over. It takes two `TIMESTAMP` or two `TIMESTAMPTZ` values.
 
+Two `TIMESTAMPTZ` values are compared in the session time zone. In `America/Los_Angeles`, noon on March 1 to noon on July 1 is 4 months, even though the clocks go forward in between. In UTC, the same two moments are an hour short of 4 months:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/age_time_zone" />
+
 #### age(timestamp)
 
-Returns the `INTERVAL` from the timestamp to midnight of the current date, the same as `age(current_date::TIMESTAMP, timestamp)`.
+Returns the `INTERVAL` from the timestamp to midnight of the current date, the same as `age(current_date::TIMESTAMP, timestamp)`. For a `TIMESTAMPTZ`, the midnight is the one in the session time zone, the same as `age(current_date::TIMESTAMPTZ, timestamptz)`.
 
 ## Compare dates and times
 
@@ -777,9 +813,21 @@ Returns true when a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` is `infinity` or `-infi
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/infinity" />
 
+### Infinite values
+
+A `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` can be `infinity` or `-infinity`. Adding or subtracting days or an interval leaves such a value as it is. Functions that return a date or a timestamp, such as `greatest`, `date_trunc` and `time_bucket`, return the infinite value too:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/infinite_values" />
+
+Functions that need the parts of the value, such as `year`, `dayname` and `date_diff`, return NULL:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/infinite_parts" />
+
+`generate_series` and `range` don't take an infinite start or stop, as in [Generate a series of timestamps](#generate-a-series-of-timestamps).
+
 ### timetz_byte_comparable(timetz)
 
-Returns a number that sorts `TIMETZ` values in the same order as `ORDER BY` on the values themselves.
+Returns a [`UBIGINT`](../../../sql/data_types/numeric.md) that sorts `TIMETZ` values in the same order as `ORDER BY` on the values themselves. Clients receive it as a `numeric`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/timetz_sort_key" />
 
@@ -803,6 +851,16 @@ Set `TimeZone` to a time zone name, and `RESET TimeZone` to go back to the defau
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone" />
 
+The zone can also be an offset from UTC with a sign, such as `'+02'` or `'-05:30'`. A plus sign means west of UTC, so `'+02'` is two hours behind UTC, and a minus sign means east of UTC:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone_offsets" />
+
+An offset without a sign, such as `'0200'`, is an error:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone_error" />
+
+An `INTERVAL` works as the zone only for a `TIMETZ`, as in `timezone(offset, timetz)`.
+
 ### timezone
 
 The `timezone` function does the same as `AT TIME ZONE`:
@@ -823,13 +881,25 @@ Returns the same moment as a `TIMETZ` with the offset of `zone`. Same as `timetz
 
 #### timezone(offset, timetz)
 
-Returns the same moment as a `TIMETZ` with the fixed offset `offset`, an `INTERVAL` such as `INTERVAL '3 hours'`.
+Returns the same moment as a `TIMETZ` with the fixed offset `offset`, an `INTERVAL` such as `INTERVAL '3 hours'`. Same as `timetz AT TIME ZONE offset`.
 
 ### Daylight saving time
 
 Adding days, months or years to a `TIMESTAMPTZ` keeps the wall-clock time in the session time zone. Adding hours adds elapsed time. On the day the clocks go forward, a day is 23 hours long:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/dst" />
+
+Subtracting one `TIMESTAMPTZ` from another counts whole days in the session time zone and the rest as elapsed time. So noon to noon across the change is `1 day`, even though only 23 hours pass:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/dst_subtract" />
+
+On the days the clocks change, some wall-clock times are skipped and others occur twice. When a `TIMESTAMP` is read in a time zone, with a cast to `TIMESTAMPTZ`, `timezone` or `AT TIME ZONE`, a time in the skipped hour moves one hour later. A time in the repeated hour gets the offset that applies after the clocks go back. Adding days that land in the skipped hour also moves the result one hour later:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/dst_local_times" />
+
+Two moments an hour apart show the same wall-clock time in the repeated hour. `date_part` with a list of parts returns the offset along with the hour, which keeps the two moments apart:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/dst_repeated_hour" />
 
 ### Time zone names
 
@@ -838,6 +908,12 @@ Time zones have names such as `Europe/Berlin` and `America/New_York`. The `pg_ti
 <SqlLogicTest id="reference/sql/functions/date-and-time/time_zone_names" />
 
 [Time zones](../../../sql/data_types/timezones.md) has more on the names and their abbreviations.
+
+### Calendar
+
+The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility) picks the calendar for the parts of a `TIMESTAMPTZ`. Its default is `gregorian`, and `icu_calendar_names()` lists the calendars. `EXTRACT`, `date_part` and the part functions take a `TIMESTAMPTZ` apart in that calendar: with `japanese`, `era` gives the Japanese era and `year` the year within it. The parts of a `DATE` and a `TIMESTAMP` stay Gregorian, and every value is shown and formatted in the Gregorian calendar:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/calendar" />
 
 ## Format and parse
 
@@ -859,7 +935,7 @@ A `TIMESTAMPTZ` is written in the session time zone, and `%Z` writes the name of
 
 ### strptime(text, format)
 
-Returns the `TIMESTAMP` that the text holds in the given format. With `%z` or `%Z` in the format, returns a `TIMESTAMPTZ`.
+Returns the `TIMESTAMP` that the text holds in the given format. With `%z` or `%Z` in the format, returns a `TIMESTAMPTZ`. `%z` reads an offset such as `+02:00`, and `%Z` reads a time zone name such as `Europe/Berlin` or an abbreviation such as `PST`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/strptime" />
 

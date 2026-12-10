@@ -115,6 +115,18 @@ new_york_9am	tokyo_9am
 statement ok
 RESET TimeZone;
 
+# DOCS_TEST: make_timestamptz_abbreviation
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    make_timestamptz(2024, 7, 4, 9, 0, 0, 'CET') AS cet,
+    make_timestamptz(2024, 7, 4, 9, 0, 0, 'Europe/Paris') AS paris;
+----
+cet	paris
+2024-07-04 08:00:00+00	2024-07-04 07:00:00+00
+
 # DOCS_TEST: from_unix_time
 
 # DOCS_TEST_BODY
@@ -201,6 +213,33 @@ ORDER BY started_at;
 started_at	trial_days	trial_ends_at
 2024-02-20 10:00:00	14	2024-03-05 10:00:00
 2024-03-01 16:30:00	30	2024-03-31 16:30:00
+
+# DOCS_TEST: interval_units
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    INTERVAL '2 centuries' AS centuries,
+    INTERVAL '3 decades' AS decades,
+    INTERVAL '2 quarters' AS quarters,
+    INTERVAL '1 week' AS week,
+    INTERVAL '90 mins' AS minutes,
+    INTERVAL '5 ms' AS milliseconds,
+    INTERVAL 2 QUARTER AS count_and_unit;
+----
+centuries	decades	quarters	week	minutes	milliseconds	count_and_unit
+200 years	30 years	6 mons	7 days	01:30:00	00:00:00.005	6 mons
+
+# DOCS_TEST: interval_unit_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT INTERVAL '1 dow';
+----
+db error: ERROR: extract specifier "dow" not supported for interval
+
 
 # DOCS_TEST: make_interval
 
@@ -357,6 +396,22 @@ isoyear	2024
 era	1
 julian	2460370.5732667823
 timezone	0
+
+# DOCS_TEST: parts_by_type
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    EXTRACT('hour' FROM TIME '14:21:13') AS hour,
+    date_part('minute', TIME '14:21:13') AS minute,
+    datepart('second', TIME '14:21:13') AS second,
+    date_part('epoch', TIME '14:21:13') AS seconds_since_midnight,
+    EXTRACT(MONTH FROM INTERVAL '14 months') AS interval_month,
+    date_part('year', INTERVAL '14 months') AS interval_year;
+----
+hour	minute	second	seconds_since_midnight	interval_month	interval_year
+14	21	13	51673	2	1
 
 # DOCS_TEST: part_error
 
@@ -702,6 +757,17 @@ SELECT
 days
 {"2024-02-29 00:00:00","2024-03-01 00:00:00"}
 
+# DOCS_TEST: series_infinite_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT ts
+FROM generate_series(TIMESTAMP '2024-02-29', TIMESTAMP 'infinity', INTERVAL '1 day') AS days(ts);
+----
+db error: ERROR: RANGE with infinite bounds is not supported
+
+
 # DOCS_TEST: date_operators
 
 # DOCS_TEST_BODY
@@ -726,10 +792,11 @@ SELECT
     TIMESTAMP '2024-02-29 13:45:30' + INTERVAL '90 minutes' AS later,
     TIMESTAMP '2024-02-29 13:45:30' - INTERVAL '1 day' AS day_before,
     TIMESTAMP '2024-03-01 09:00:00' - TIMESTAMP '2024-02-29 13:45:30' AS elapsed,
+    TIMESTAMPTZ '2024-03-01 09:00:00+01' - TIMESTAMPTZ '2024-02-28 09:00:00+01' AS elapsed_tz,
     TIME '23:30:00' + INTERVAL '45 minutes' AS past_midnight;
 ----
-later	day_before	elapsed	past_midnight
-2024-02-29 15:15:30	2024-02-28 13:45:30	19:14:30	00:15:00
+later	day_before	elapsed	elapsed_tz	past_midnight
+2024-02-29 15:15:30	2024-02-28 13:45:30	19:14:30	2 days	00:15:00
 
 # DOCS_TEST: interval_operators
 
@@ -738,12 +805,13 @@ later	day_before	elapsed	past_midnight
 query
 SELECT
     INTERVAL '1 day 6 hours' + INTERVAL '20 hours' AS sum,
+    INTERVAL '5 hours' - INTERVAL '1 hour' AS difference,
     INTERVAL '1 day 6 hours' * 2 AS doubled,
     INTERVAL '1 day' / 4 AS quarter_day,
     -INTERVAL '3 days' AS negated;
 ----
-sum	doubled	quarter_day	negated
-1 day 26:00:00	2 days 12:00:00	06:00:00	-3 days
+sum	difference	doubled	quarter_day	negated
+1 day 26:00:00	04:00:00	2 days 12:00:00	06:00:00	-3 days
 
 # DOCS_TEST: month_end
 
@@ -757,6 +825,20 @@ SELECT
 ----
 from_january_31	from_leap_day	back_from_march_31
 2024-02-29 00:00:00	2025-02-28 00:00:00	2024-02-29 00:00:00
+
+# DOCS_TEST: interval_order
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2024-01-30 00:00:00' + INTERVAL '1 month 1 day' AS month_then_day,
+    TIMESTAMP '2024-01-30 23:00:00' + INTERVAL '1 month 1 day 2 hours' AS then_the_time,
+    TIMESTAMP '2024-03-31 00:00:00' - INTERVAL '1 month 1 day' AS subtracted,
+    TIMESTAMPTZ '2024-01-30 00:00:00+00' + INTERVAL '1 month 1 day' AS with_timestamptz;
+----
+month_then_day	then_the_time	subtracted	with_timestamptz
+2024-03-01 00:00:00	2024-03-02 01:00:00	2024-02-28 00:00:00	2024-03-01 00:00:00+00
 
 # DOCS_TEST: date_add
 
@@ -806,6 +888,19 @@ SELECT
 months_crossed	whole_months	years_crossed	whole_years	hours_crossed
 1	0	1	0	1
 
+# DOCS_TEST: date_diff_time
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    date_diff('hour', TIME '08:59:00', TIME '17:30:00') AS hours_crossed,
+    date_diff('minute', TIME '08:59:00', TIME '17:30:00') AS minutes_crossed,
+    datediff('minute', TIME '17:30:00', TIME '08:59:00') AS minutes_back;
+----
+hours_crossed	minutes_crossed	minutes_back
+9	511	-511
+
 # DOCS_TEST: date_diff_weeks
 
 # DOCS_TEST_BODY
@@ -839,10 +934,31 @@ months	days	hours
 query
 SELECT
     age(TIMESTAMP '2024-02-29 13:45:30', TIMESTAMP '2023-01-15 08:00:00') AS between_two,
-    age(TIMESTAMP '2000-01-01') = age(current_date::TIMESTAMP, TIMESTAMP '2000-01-01') AS from_today;
+    age(TIMESTAMP '2000-01-01') = age(current_date::TIMESTAMP, TIMESTAMP '2000-01-01') AS from_today,
+    age(TIMESTAMPTZ '2000-01-01 00:00:00+00') = age(current_date::TIMESTAMPTZ, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS from_today_tz;
 ----
-between_two	from_today
-1 year 1 mon 14 days 05:45:30	t
+between_two	from_today	from_today_tz
+1 year 1 mon 14 days 05:45:30	t	t
+
+# DOCS_TEST: age_time_zone
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+query
+SELECT
+    age(TIMESTAMPTZ '2013-07-01 12:00:00', TIMESTAMPTZ '2013-03-01 12:00:00') AS in_los_angeles,
+    age(TIMESTAMPTZ '2013-07-01 12:00:00' AT TIME ZONE 'UTC', TIMESTAMPTZ '2013-03-01 12:00:00' AT TIME ZONE 'UTC') AS in_utc;
+----
+in_los_angeles	in_utc
+4 mons	3 mons 30 days 23:00:00
+
+# DOCS_TEST_END
+
+statement ok
+RESET TimeZone;
 
 # DOCS_TEST: greatest_least
 
@@ -882,6 +998,37 @@ SELECT
 ----
 finite_date	infinite_date	negative_infinity	year_of_infinity
 t	f	t	NULL
+
+# DOCS_TEST: infinite_values
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    DATE 'infinity' + 5 AS date_plus_days,
+    TIMESTAMP '-infinity' - INTERVAL '1 month' AS timestamp_minus_month,
+    TIMESTAMPTZ 'infinity' + INTERVAL '1 hour' AS timestamptz_plus_hour,
+    greatest(DATE 'infinity', DATE '2024-02-29') AS greatest,
+    date_trunc('month', TIMESTAMP '-infinity') AS date_trunc,
+    time_bucket(INTERVAL '1 day', TIMESTAMP 'infinity') AS time_bucket;
+----
+date_plus_days	timestamp_minus_month	timestamptz_plus_hour	greatest	date_trunc	time_bucket
+infinity	-infinity	infinity	infinity	-infinity	infinity
+
+# DOCS_TEST: infinite_parts
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    year(DATE 'infinity') AS year,
+    dayname(TIMESTAMP '-infinity') AS dayname,
+    last_day(DATE 'infinity') AS last_day,
+    epoch(TIMESTAMP 'infinity') AS epoch,
+    date_diff('day', DATE '2024-02-29', DATE 'infinity') AS days;
+----
+year	dayname	last_day	epoch	days
+NULL	NULL	NULL	NULL	NULL
 
 # DOCS_TEST: timetz_sort_key
 
@@ -939,6 +1086,31 @@ SELECT
 new_york_9am	kolkata_wall_clock
 2024-02-29 14:00:00+00	2024-02-29 19:30:00
 
+# DOCS_TEST: at_time_zone_offsets
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE '+02' AS read_two_hours_west,
+    TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE '+02:00' AS same_with_minutes,
+    TIMESTAMPTZ '2024-02-29 09:00:00+00' AT TIME ZONE '-05:30' AS shown_east_of_utc;
+----
+read_two_hours_west	same_with_minutes	shown_east_of_utc
+2024-02-29 11:00:00+00	2024-02-29 11:00:00+00	2024-02-29 14:30:00
+
+# DOCS_TEST: at_time_zone_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE '0200';
+----
+db error: ERROR: Unknown TimeZone '0200'!
+
+Candidate time zones: "GMT0"
+
+
 # DOCS_TEST: timezone_function
 
 # DOCS_TEST_BODY
@@ -974,6 +1146,75 @@ plus_one_day	plus_24_hours
 statement ok
 RESET TimeZone;
 
+# DOCS_TEST: dst_subtract
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT
+    TIMESTAMPTZ '2024-03-31 12:00:00+02' - TIMESTAMPTZ '2024-03-30 12:00:00+01' AS noon_to_noon,
+    TIMESTAMPTZ '2024-03-31 12:00:00+02' - TIMESTAMPTZ '2024-03-30 13:00:00+01' AS one_to_noon,
+    epoch(TIMESTAMPTZ '2024-03-31 12:00:00+02') - epoch(TIMESTAMPTZ '2024-03-30 12:00:00+01') AS elapsed_seconds;
+----
+noon_to_noon	one_to_noon	elapsed_seconds
+1 day	22:00:00	82800
+
+# DOCS_TEST_END
+
+statement ok
+RESET TimeZone;
+
+# DOCS_TEST: dst_local_times
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+skipif pg-wire-extended
+query
+SELECT
+    TIMESTAMP '2024-03-10 02:30:00'::TIMESTAMPTZ AS skipped_hour,
+    TIMESTAMP '2024-11-03 01:30:00'::TIMESTAMPTZ AS repeated_hour,
+    timezone('America/New_York', TIMESTAMP '2024-03-10 02:30:00') AS skipped_with_timezone,
+    TIMESTAMPTZ '2024-03-09 02:30:00-05' + INTERVAL '1 day' AS day_into_skipped_hour;
+----
+skipped_hour	repeated_hour	skipped_with_timezone	day_into_skipped_hour
+2024-03-10 03:30:00-04	2024-11-03 01:30:00-05	2024-03-10 03:30:00-04	2024-03-10 03:30:00-04
+
+# DOCS_TEST_END
+
+statement ok
+RESET TimeZone;
+
+# DOCS_TEST: dst_repeated_hour
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT
+    t AT TIME ZONE 'America/New_York' AS wall_clock,
+    date_part(['hour', 'timezone_hour'], t) AS hour_and_offset
+FROM (VALUES
+    (TIMESTAMPTZ '2024-11-03 05:30:00+00'),
+    (TIMESTAMPTZ '2024-11-03 06:30:00+00')) AS v(t)
+ORDER BY t;
+----
+wall_clock	hour_and_offset
+2024-11-03 01:30:00	(1,-4)
+2024-11-03 01:30:00	(1,-5)
+
+# DOCS_TEST_END
+
+statement ok
+RESET TimeZone;
+
 # DOCS_TEST: time_zone_names
 
 # DOCS_TEST_BODY
@@ -990,6 +1231,29 @@ name	utc_offset
 Asia/Kolkata	05:30:00
 Asia/Tokyo	09:00:00
 Australia/Brisbane	10:00:00
+
+# DOCS_TEST: calendar
+
+# DOCS_TEST_BODY
+
+statement ok
+SET Calendar = 'japanese';
+
+query
+SELECT
+    TIMESTAMPTZ '2024-02-29 12:00:00+00' AS shown,
+    era(TIMESTAMPTZ '2024-02-29 12:00:00+00') AS era,
+    year(TIMESTAMPTZ '2024-02-29 12:00:00+00') AS year_of_era,
+    year(TIMESTAMP '2024-02-29 12:00:00') AS timestamp_year,
+    strftime(TIMESTAMPTZ '2024-02-29 12:00:00+00', '%Y-%m-%d') AS formatted;
+----
+shown	era	year_of_era	timestamp_year	formatted
+2024-02-29 12:00:00+00	236	6	2024	2024-02-29
+
+# DOCS_TEST_END
+
+statement ok
+RESET Calendar;
 
 # DOCS_TEST: strftime
 
@@ -1030,10 +1294,12 @@ RESET TimeZone;
 query
 SELECT
     strptime('04/07/2024 18:05', '%d/%m/%Y %H:%M') AS local_timestamp,
-    strptime('2024-07-04 18:05:09 +02:00', '%Y-%m-%d %H:%M:%S %z') AS with_offset;
+    strptime('2024-07-04 18:05:09 +02:00', '%Y-%m-%d %H:%M:%S %z') AS with_offset,
+    strptime('2024-07-04 18:05:09 Europe/Berlin', '%Y-%m-%d %H:%M:%S %Z') AS with_zone_name,
+    strptime('2024-01-04 18:05:09 PST', '%Y-%m-%d %H:%M:%S %Z') AS with_abbreviation;
 ----
-local_timestamp	with_offset
-2024-07-04 18:05:00	2024-07-04 16:05:09+00
+local_timestamp	with_offset	with_zone_name	with_abbreviation
+2024-07-04 18:05:00	2024-07-04 16:05:09+00	2024-07-04 16:05:09+00	2024-01-05 02:05:09+00
 
 # DOCS_TEST: strptime_error
 
@@ -1252,8 +1518,28 @@ query
 SELECT
     date_trunc('isoyear', DATE '2027-01-01') AS iso_year_start,
     INTERVAL '1 day' + DATE '2024-02-29' AS interval_first,
-    2 * INTERVAL '1 day 6 hours' AS number_first,
-    date_diff('hour', TIME '08:59:00', TIME '17:30:00') AS time_hours;
+    2 * INTERVAL '1 day 6 hours' AS number_first;
 ----
-iso_year_start	interval_first	number_first	time_hours
-2025-12-29 00:00:00	2024-03-01 00:00:00	2 days 12:00:00	9
+iso_year_start	interval_first	number_first
+2025-12-29 00:00:00	2024-03-01 00:00:00	2 days 12:00:00
+
+statement error
+SELECT TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE INTERVAL '2 hours';
+----
+db error: ERROR: No function matches the given name and argument types 'timezone(INTERVAL, TIMESTAMP)'. <slt:ignore>
+
+
+statement error
+SELECT TIMESTAMPTZ '2024-02-29 09:00:00+00' AT TIME ZONE INTERVAL '2 hours';
+----
+db error: ERROR: No function matches the given name and argument types 'timezone(INTERVAL, TIMESTAMP WITH TIME ZONE)'. <slt:ignore>
+
+
+query
+SELECT
+    typeof(timetz_byte_comparable(TIMETZ '10:00:00+02')) AS sql_type,
+    pg_typeof(timetz_byte_comparable(TIMETZ '10:00:00+02')) AS client_type,
+    TIMETZ '10:00:00+02' AT TIME ZONE INTERVAL '3 hours' AS timetz_at_interval;
+----
+sql_type	client_type	timetz_at_interval
+UBIGINT	numeric	11:00:00+03

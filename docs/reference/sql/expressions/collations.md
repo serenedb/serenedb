@@ -8,12 +8,18 @@ split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
+import RailroadDiagram from "@site/src/components/RailroadDiagram";
+import CollateSyntax from "./collate_diagram.js";
 
 A collation is a set of rules that decides when two strings are equal and how they sort. Text without a collation compares byte by byte, so `'hello'` and `'HELLO'` are different strings. Write `COLLATE` and a collation name after a text value to compare it by that collation's rules:
+
+<RailroadDiagram source={CollateSyntax} production="rrdiagram" />
 
 <SqlLogicTest id="reference/sql/expressions/collations/intro" />
 
 A collation can also belong to a table column or apply to every query on the server. See [Column collations](#column-collations) and [Default collation](#default-collation).
+
+Text without a collation compares and sorts fastest, so give text a collation only where a query needs its rules. A collation can make a sort take up to about five times as long, and a comparison ten times as long or more. On text without accents, `nocase`, `noaccent` and `nfc` cost the least. On text with accented letters, `nocase` costs the least, and `noaccent` and `nfc` cost the most.
 
 ## Collations
 
@@ -21,11 +27,15 @@ A collation can also belong to a table column or apply to every query on the ser
 | --- | --- |
 | `nocase` | Ignores the difference between uppercase and lowercase letters. |
 | `noaccent` | Ignores accents, so `é` equals `e`. |
-| `nfc` | Compares text in Unicode normalization form NFC, so an accented letter equals the same letter written with a combining accent. |
+| `nfc` | Compares text in [Unicode normalization form](https://www.unicode.org/reports/tr15/) NFC, so an accented letter equals the same letter written with a combining accent. |
 | `icu_noaccent` | Ignores accents and sorts in alphabetical order. |
 | `de`, `fr`, `sv` and the other language codes | Compare and sort by the rules of a language or region. See [Language collations](#language-collations). |
 | `C`, `POSIX`, `"binary"` | Compare bytes, whatever the default collation. |
 | `"default"` | Takes away the collation of a value. See [Mixed collations](#mixed-collations). |
+
+`pg_collation` lists these collations, except `"binary"`:
+
+<SqlLogicTest id="reference/sql/expressions/collations/list_builtin" />
 
 This example compares three pairs of strings with `nocase`, `noaccent` and both:
 
@@ -41,11 +51,11 @@ This example compares three pairs of strings with `nocase`, `noaccent` and both:
 
 ## Language collations
 
-A language collation compares and sorts text by the rules of a language. Its name is a language code, such as `de` for German, or a language and a region, such as `de_at` for German in Austria. German sorts `Ä` with `A`:
+A language collation compares and sorts text by the rules of a language. The rules are those of the [Unicode Collation Algorithm](https://www.unicode.org/reports/tr10/), with the changes for each language from the [CLDR](https://cldr.unicode.org/) locale data. The name of a language collation is a language code, such as `de` for German, or a language and a region, such as `de_at` for German in Austria. German sorts `Ä` with `A`:
 
 <SqlLogicTest id="reference/sql/expressions/collations/order" />
 
-Each language can sort the same strings in its own order. Swedish puts `Ä` after `Z`. Without a collation, the bytes decide: uppercase letters come before lowercase ones, and `Ä` comes last.
+Each language can sort the same strings in its own order. Swedish puts `Ä` after `Z`, and Lithuanian puts `y` between `i` and `j`. Without a collation, the bytes decide: uppercase letters come before lowercase ones, and `Ä` comes last.
 
 <SqlLogicTest id="reference/sql/expressions/collations/order_languages" />
 
@@ -87,7 +97,7 @@ A `PRIMARY KEY` or `UNIQUE` column with a collation rejects a value that the col
 
 <SqlLogicTest id="reference/sql/expressions/collations/column_duplicate" hideResult />
 
-The `collation_name` column of `information_schema.columns` shows the collation of each column, and so does psql's `\d`. A combination such as `nocase.noaccent` has no row in `pg_collation`, so the catalog shows no collation for its column:
+The `collation_name` column of `information_schema.columns` shows the collation of each column, and so does psql's `\d`. In `pg_attribute`, `attcollation` holds the oid of the column's collation in `pg_collation`, which is `default` for a column declared without one. A combination such as `nocase.noaccent` has no row in `pg_collation`, so the catalogs show no collation for its column:
 
 <SqlLogicTest id="reference/sql/expressions/collations/catalog" />
 
@@ -108,6 +118,10 @@ A `COLLATE` on the other side of the comparison doesn't replace the column's col
 Write the `COLLATE` on the column to replace its collation:
 
 <SqlLogicTest id="reference/sql/expressions/collations/mixed_fix" />
+
+A join on two columns with different collations fails too. Write the same `COLLATE` on both columns:
+
+<SqlLogicTest id="reference/sql/expressions/collations/mixed_join" />
 
 `COLLATE "C"` compares the bytes of the column. `COLLATE "default"` takes away the column's collation, so the comparison uses the collation of the other side:
 

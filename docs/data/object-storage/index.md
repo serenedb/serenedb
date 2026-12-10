@@ -48,6 +48,10 @@ The examples on this page use a bucket with two files of orders, `orders/2025-01
 
 <SqlLogicTest id="data/object-storage/index_s3/join_csv" />
 
+A path to a CSV, JSON or Parquet file can also take the place of a table name:
+
+<SqlLogicTest id="data/object-storage/index_s3/path_in_from" />
+
 `glob` lists the files that a pattern matches:
 
 <SqlLogicTest id="data/object-storage/index_s3/glob" />
@@ -89,7 +93,7 @@ To search the files with an index, without loading them into a table, see [Index
 
 ## Amazon S3 {#credentials-and-configuration}
 
-The first example on this page creates an `s3` secret for Amazon S3. Requests go to the S3 endpoint of the secret's `REGION`, and a secret without `REGION` uses `us-east-1`.
+The first example on this page creates an `s3` secret for Amazon S3. The secret's `REGION` selects the endpoint `s3.⟨region⟩.amazonaws.com`, and a secret without `REGION` uses `us-east-1`.
 
 When a bucket is in another region, SereneDB finds the bucket's region and sends the request again. Set `REGION` to the bucket's region to save that extra request.
 
@@ -117,23 +121,51 @@ The server does not renew them: when they expire, create the secret again with f
 
 ### S3 Express One Zone
 
-A directory bucket in S3 Express One Zone has the endpoint of its availability zone, `s3express-⟨zone ID⟩.⟨region⟩.amazonaws.com`. The zone ID, such as `use1-az5`, is part of the bucket name.
+[S3 Express One Zone](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-express-one-zone.html) is a fast Amazon S3 storage class, which AWS [announced](https://aws.amazon.com/about-aws/whats-new/2023/11/amazon-s3-express-one-zone-storage-class/) in 2023. It keeps the data of a directory bucket in one availability zone.
+
+A directory bucket has the endpoint of its availability zone, `s3express-⟨zone ID⟩.⟨region⟩.amazonaws.com`. The zone ID, such as `use1-az5`, is part of the bucket name.
 
 Give a secret that endpoint, and a `SCOPE` with the bucket so that other buckets keep their usual endpoint:
 
 <SqlLogicTest id="data/object-storage/index/express_secret" />
 
-Then query the bucket like any other. Requests are fastest from a server in the same availability zone as the bucket.
+Then query the bucket like any other, as in `SELECT * FROM 's3://⟨my-bucket⟩--⟨use1-az5⟩--x-s3/⟨file⟩.parquet'`.
+
+Requests are fastest from a server in the same availability zone as the bucket. AWS maps zone names such as `us-east-1f` to zone IDs differently in each account. The AWS CLI shows the zone ID of a zone name in your account:
+
+```bash
+aws ec2 describe-availability-zones --output json \
+    | jq -r '.AvailabilityZones[] | select(.ZoneName == "us-east-1f") | .ZoneId'
+```
+
+```text
+use1-az5
+```
+
+It also shows the zone name of a zone ID:
+
+```bash
+aws ec2 describe-availability-zones --output json \
+    | jq -r '.AvailabilityZones[] | select(.ZoneId == "use1-az5") | .ZoneName'
+```
+
+```text
+us-east-1f
+```
+
+To compare how fast servers in different places read a bucket, time the same query on each. [`EXPLAIN ANALYZE`](../../cookbook/performance/profiling.md#the-explain-analyze-statement) times the read alone: it runs the query without returning the rows, and shows the time it took and the number of HTTP requests. To time a load into a table, run the query in `CREATE TABLE ... AS`.
 
 ## Cloudflare R2
 
-Create an R2 API token in the Cloudflare dashboard. Put its access key ID and secret access key in an `r2` secret, with your Cloudflare account ID:
+Cloudflare R2 has an [S3-compatible API](https://developers.cloudflare.com/r2/api/s3/api/). Create an [R2 API token](https://developers.cloudflare.com/r2/api/tokens/) in the Cloudflare dashboard. Put its access key ID and secret access key in an `r2` secret, with your Cloudflare account ID of 32 hexadecimal characters:
 
 <SqlLogicTest id="data/object-storage/index/r2_secret" />
 
 `ACCOUNT_ID` sets the endpoint to `⟨account ID⟩.r2.cloudflarestorage.com`. Read and write R2 files with `r2://` paths:
 
 <SqlLogicTest id="data/object-storage/index_s3/r2_read" />
+
+An `r2` secret needs `ACCOUNT_ID` or `ENDPOINT`. A secret without either is created, but queries on its paths fail with `R2 requires an endpoint`.
 
 ## MinIO
 
@@ -145,17 +177,21 @@ An `ENDPOINT` that starts with `http://` or `https://` decides TLS by itself, so
 
 ## Tigris
 
-Tigris serves all its regions from one endpoint, `t3.storage.dev`. Create an access key in the Tigris dashboard, and set `REGION` to `auto`:
+[Tigris](https://www.tigrisdata.com/) has an [S3-compatible API](https://www.tigrisdata.com/docs/api/s3/). It serves all its regions from one endpoint, `t3.storage.dev`, and routes the requests itself. Create an [access key](https://www.tigrisdata.com/docs/iam/manage-access-key/) in the Tigris dashboard. Requests are signed with the secret's `REGION`, but Tigris does not route by it, so set it to `auto`:
 
 <SqlLogicTest id="data/object-storage/index/tigris_secret" />
 
+The secret needs no `URL_STYLE`: Tigris takes the bucket name in the host name, which is the default.
+
+Apps on [Fly.io](https://fly.io/) can also use `fly.storage.tigris.dev`, the endpoint that `fly storage create` sets up. It reaches the same buckets.
+
 ## Fastly Object Storage
 
-Fastly has an endpoint per region, `⟨region⟩.object.fastlystorage.app`. Set `REGION` to the region of the endpoint, and `URL_STYLE` to `path`, since Fastly takes the bucket name in the path:
+[Fastly Object Storage](https://docs.fastly.com/products/object-storage) has an S3-compatible API with an endpoint per region, `⟨region⟩.object.fastlystorage.app`, such as `eu-central-1.object.fastlystorage.app`. [Create an access key](https://www.fastly.com/documentation/guides/platform/object-storage/working-with-object-storage/#creating-an-access-key) in the Fastly control panel. Set `REGION` to the region of the endpoint, and `URL_STYLE` to `path`, since Fastly takes the bucket name in the path:
 
 <SqlLogicTest id="data/object-storage/index/fastly_secret" />
 
-Fastly lists its regions in its guide to [Object Storage](https://docs.fastly.com/en/guides/working-with-object-storage).
+Fastly lists its regions in its guide to [Object Storage](https://www.fastly.com/documentation/guides/platform/object-storage/working-with-object-storage/#managing-object-storage-buckets-and-objects).
 
 ## Other S3-compatible services
 
@@ -201,6 +237,8 @@ These options work in `s3` and `r2` secrets:
 | `EXTRA_HTTP_HEADERS` | A `MAP` of HTTP headers to add to each request. |
 
 The `s3_*` settings, such as `s3_region` and `s3_endpoint`, fill in the options a secret leaves out. Only a superuser can change them. They are listed in [Files, object stores and caching](../../reference/settings.md#files-object-stores-and-caching).
+
+A query fails with `Could not connect to server` when SereneDB cannot reach the endpoint of its secret. Check the secret's `ENDPOINT`, `REGION` and `USE_SSL`.
 
 ## Who can read and write
 

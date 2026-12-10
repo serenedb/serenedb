@@ -209,6 +209,150 @@ SELECT
 null_date	null_type	timestamp_to_timestamptz	timestamptz_to_time
 NULL	DATE	2024-03-15	14:30:00
 
+# DOCS_TEST: cast_table
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO cast_kind(value, model) AS
+    CASE
+        WHEN typeof(value) = typeof(model) THEN NULL
+        WHEN TRY(cast_to_type(value, model)) IS NULL THEN '-'
+        WHEN can_cast_implicitly(value, model) THEN 'auto'
+        ELSE 'CAST'
+    END;
+
+statement ok
+CREATE MACRO cast_row(value) AS TABLE
+    SELECT
+        cast_kind(value, NULL::BOOLEAN) AS "BOOLEAN",
+        cast_kind(value, NULL::TINYINT) AS "TINYINT",
+        cast_kind(value, NULL::SMALLINT) AS "SMALLINT",
+        cast_kind(value, NULL::INTEGER) AS "INTEGER",
+        cast_kind(value, NULL::BIGINT) AS "BIGINT",
+        cast_kind(value, NULL::HUGEINT) AS "HUGEINT",
+        cast_kind(value, NULL::UTINYINT) AS "UTINYINT",
+        cast_kind(value, NULL::USMALLINT) AS "USMALLINT",
+        cast_kind(value, NULL::UINTEGER) AS "UINTEGER",
+        cast_kind(value, NULL::UBIGINT) AS "UBIGINT",
+        cast_kind(value, NULL::DECIMAL) AS "DECIMAL",
+        cast_kind(value, NULL::FLOAT) AS "FLOAT",
+        cast_kind(value, NULL::DOUBLE) AS "DOUBLE",
+        cast_kind(value, NULL::DATE) AS "DATE",
+        cast_kind(value, NULL::TIME) AS "TIME",
+        cast_kind(value, NULL::TIMESTAMP) AS "TIMESTAMP",
+        cast_kind(value, NULL::TIMESTAMPTZ) AS "TIMESTAMPTZ",
+        cast_kind(value, NULL::INTERVAL) AS "INTERVAL",
+        cast_kind(value, NULL::TEXT) AS "TEXT",
+        cast_kind(value, NULL::BLOB) AS "BLOB",
+        cast_kind(value, NULL::BIT) AS "BIT",
+        cast_kind(value, NULL::UUID) AS "UUID";
+
+query
+SELECT * EXCLUDE (n)
+FROM (
+    SELECT 1 AS n, 'BOOLEAN' AS "from", * FROM cast_row(TRUE)
+    UNION ALL
+    SELECT 2, 'TINYINT', * FROM cast_row(1::TINYINT)
+    UNION ALL
+    SELECT 3, 'SMALLINT', * FROM cast_row(1::SMALLINT)
+    UNION ALL
+    SELECT 4, 'INTEGER', * FROM cast_row(1::INTEGER)
+    UNION ALL
+    SELECT 5, 'BIGINT', * FROM cast_row(1::BIGINT)
+    UNION ALL
+    SELECT 6, 'HUGEINT', * FROM cast_row(1::HUGEINT)
+    UNION ALL
+    SELECT 7, 'UTINYINT', * FROM cast_row(1::UTINYINT)
+    UNION ALL
+    SELECT 8, 'USMALLINT', * FROM cast_row(1::USMALLINT)
+    UNION ALL
+    SELECT 9, 'UINTEGER', * FROM cast_row(1::UINTEGER)
+    UNION ALL
+    SELECT 10, 'UBIGINT', * FROM cast_row(1::UBIGINT)
+    UNION ALL
+    SELECT 11, 'DECIMAL', * FROM cast_row(1.5::DECIMAL)
+    UNION ALL
+    SELECT 12, 'FLOAT', * FROM cast_row(1.5::FLOAT)
+    UNION ALL
+    SELECT 13, 'DOUBLE', * FROM cast_row(1.5::DOUBLE)
+    UNION ALL
+    SELECT 14, 'DATE', * FROM cast_row(DATE '2024-03-15')
+    UNION ALL
+    SELECT 15, 'TIME', * FROM cast_row(TIME '14:30:00')
+    UNION ALL
+    SELECT 16, 'TIMESTAMP', * FROM cast_row(TIMESTAMP '2024-03-15 14:30:00')
+    UNION ALL
+    SELECT 17, 'TIMESTAMPTZ', * FROM cast_row(TIMESTAMPTZ '2024-03-15 14:30:00+00')
+    UNION ALL
+    SELECT 18, 'INTERVAL', * FROM cast_row(INTERVAL '1 day')
+    UNION ALL
+    SELECT
+        19,
+        'TEXT',
+        cast_kind('true'::TEXT, NULL::BOOLEAN),
+        cast_kind('1'::TEXT, NULL::TINYINT),
+        cast_kind('1'::TEXT, NULL::SMALLINT),
+        cast_kind('1'::TEXT, NULL::INTEGER),
+        cast_kind('1'::TEXT, NULL::BIGINT),
+        cast_kind('1'::TEXT, NULL::HUGEINT),
+        cast_kind('1'::TEXT, NULL::UTINYINT),
+        cast_kind('1'::TEXT, NULL::USMALLINT),
+        cast_kind('1'::TEXT, NULL::UINTEGER),
+        cast_kind('1'::TEXT, NULL::UBIGINT),
+        cast_kind('1.5'::TEXT, NULL::DECIMAL),
+        cast_kind('1.5'::TEXT, NULL::FLOAT),
+        cast_kind('1.5'::TEXT, NULL::DOUBLE),
+        cast_kind('2024-03-15'::TEXT, NULL::DATE),
+        cast_kind('14:30:00'::TEXT, NULL::TIME),
+        cast_kind('2024-03-15 14:30:00'::TEXT, NULL::TIMESTAMP),
+        cast_kind('2024-03-15 14:30:00+00'::TEXT, NULL::TIMESTAMPTZ),
+        cast_kind('1 day'::TEXT, NULL::INTERVAL),
+        cast_kind('x'::TEXT, NULL::TEXT),
+        cast_kind('\x01'::TEXT, NULL::BLOB),
+        cast_kind('101'::TEXT, NULL::BIT),
+        cast_kind('4b9a1c1e-1f0e-4b5a-9c3d-2e7f8a6b5c4d'::TEXT, NULL::UUID)
+    UNION ALL
+    SELECT 20, 'BLOB', * FROM cast_row('\x4b9a1c1e1f0e4b5a9c3d2e7f8a6b5c4d'::BLOB)
+    UNION ALL
+    SELECT 21, 'BIT', * FROM cast_row('101'::BIT)
+    UNION ALL
+    SELECT 22, 'UUID', * FROM cast_row('4b9a1c1e-1f0e-4b5a-9c3d-2e7f8a6b5c4d'::UUID)
+)
+ORDER BY n;
+----
+from	BOOLEAN	TINYINT	SMALLINT	INTEGER	BIGINT	HUGEINT	UTINYINT	USMALLINT	UINTEGER	UBIGINT	DECIMAL	FLOAT	DOUBLE	DATE	TIME	TIMESTAMP	TIMESTAMPTZ	INTERVAL	TEXT	BLOB	BIT	UUID
+BOOLEAN	NULL	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	-	-	-	-	-	CAST	-	CAST	-
+TINYINT	CAST	NULL	auto	auto	auto	auto	CAST	CAST	CAST	CAST	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+SMALLINT	CAST	CAST	NULL	auto	auto	auto	CAST	CAST	CAST	CAST	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+INTEGER	CAST	CAST	CAST	NULL	auto	auto	CAST	CAST	CAST	CAST	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+BIGINT	CAST	CAST	CAST	CAST	NULL	auto	CAST	CAST	CAST	CAST	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+HUGEINT	CAST	CAST	CAST	CAST	CAST	NULL	CAST	CAST	CAST	CAST	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+UTINYINT	CAST	CAST	auto	auto	auto	auto	NULL	auto	auto	auto	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+USMALLINT	CAST	CAST	CAST	auto	auto	auto	CAST	NULL	auto	auto	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+UINTEGER	CAST	CAST	CAST	CAST	auto	auto	CAST	CAST	NULL	auto	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+UBIGINT	CAST	CAST	CAST	CAST	CAST	auto	CAST	CAST	CAST	NULL	auto	auto	auto	-	-	-	-	-	CAST	-	CAST	-
+DECIMAL	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	NULL	auto	auto	-	-	-	-	-	CAST	-	-	-
+FLOAT	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	NULL	auto	-	-	-	-	-	CAST	-	CAST	-
+DOUBLE	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	NULL	-	-	-	-	-	CAST	-	CAST	-
+DATE	-	-	-	-	-	-	-	-	-	-	-	-	-	NULL	-	auto	auto	-	CAST	-	-	-
+TIME	-	-	-	-	-	-	-	-	-	-	-	-	-	-	NULL	-	-	CAST	CAST	-	-	-
+TIMESTAMP	-	-	-	-	-	-	-	-	-	-	-	-	-	CAST	CAST	NULL	auto	-	CAST	-	-	-
+TIMESTAMPTZ	-	-	-	-	-	-	-	-	-	-	-	-	-	CAST	CAST	CAST	NULL	-	CAST	-	-	-
+INTERVAL	-	-	-	-	-	-	-	-	-	-	-	-	-	-	CAST	-	-	NULL	CAST	-	-	-
+TEXT	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	NULL	CAST	CAST	CAST
+BLOB	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	CAST	NULL	CAST	CAST
+BIT	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	CAST	-	CAST	CAST	-	-	-	-	-	CAST	CAST	NULL	-
+UUID	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	CAST	CAST	-	NULL
+
+query
+SELECT
+    CAST('\x4b9a1c1e1f0e4b5a9c3d2e7f8a6b5c4d'::BLOB AS UUID) AS sixteen_bytes,
+    TRY_CAST('\x01'::BLOB AS UUID) AS one_byte;
+----
+sixteen_bytes	one_byte
+4b9a1c1e-1f0e-4b5a-9c3d-2e7f8a6b5c4d	NULL
+
 # DOCS_TEST: numbers
 
 # DOCS_TEST_BODY
@@ -1068,6 +1212,39 @@ person	person_type
 (1,)	STRUCT(id INTEGER, "name" VARCHAR)
 (,Ann)	STRUCT(id INTEGER, "name" VARCHAR)
 
+# DOCS_TEST: combine_nested_structs
+
+# DOCS_TEST_BODY
+
+query
+SELECT [{'person': {'id': 1}}, {'person': {'name': 'Ann'}, 'role': 'admin'}]::TEXT AS members;
+----
+members
+[{'person': {'id': 1, 'name': NULL}, 'role': NULL}, {'person': {'id': NULL, 'name': Ann}, 'role': admin}]
+
+# DOCS_TEST_END
+
+query
+SELECT typeof([{'person': {'id': 1}}, {'person': {'name': 'Ann'}, 'role': 'admin'}]) AS members_type;
+----
+members_type
+STRUCT(person STRUCT(id INTEGER, "name" VARCHAR), "role" VARCHAR)[]
+
+query
+SELECT
+    c::TEXT AS c,
+    typeof(c) AS c_type
+FROM (
+    SELECT {'outer1': {'inner1': 42, 'inner2': 42}} AS c
+    UNION
+    SELECT {'outer1': {'inner2': 'hello', 'inner3': 'world'}, 'outer2': '100'}
+)
+ORDER BY c::TEXT;
+----
+c	c_type
+{'outer1': {'inner1': 42, 'inner2': 42, 'inner3': NULL}, 'outer2': NULL}	STRUCT(outer1 STRUCT(inner1 INTEGER, inner2 VARCHAR, inner3 VARCHAR), outer2 VARCHAR)
+{'outer1': {'inner1': NULL, 'inner2': hello, 'inner3': world}, 'outer2': 100}	STRUCT(outer1 STRUCT(inner1 INTEGER, inner2 VARCHAR, inner3 VARCHAR), outer2 VARCHAR)
+
 # DOCS_TEST: assignment
 
 # DOCS_TEST_BODY
@@ -1141,10 +1318,63 @@ SELECT
 whole	whole_type	fractional	fractional_type
 15	INTEGER	15.75	DOUBLE
 
-# DOCS_TEST_END
+# DOCS_TEST: cast_to_type_model
+
+# DOCS_TEST_BODY
 
 query
 SELECT cast_to_type('42', NULL::INTEGER) AS answer;
 ----
 answer
 42
+
+# DOCS_TEST: cast_to_type_case
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE stock (qty INTEGER, item TEXT);
+
+statement ok
+INSERT INTO stock VALUES (42, 'lamp');
+
+statement ok
+CREATE MACRO add_to_integers(value, amount) AS
+    CASE
+        WHEN typeof(value) = 'INTEGER' THEN cast_to_type(value::INTEGER + amount, value)
+        ELSE value
+    END;
+
+query
+SELECT add_to_integers(COLUMNS(*), 100)
+FROM stock;
+----
+qty	item
+142	lamp
+
+# DOCS_TEST: cast_to_type_case_error
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO add_without_cast(value, amount) AS
+    CASE
+        WHEN typeof(value) = 'INTEGER' THEN value::INTEGER + amount
+        ELSE value
+    END;
+
+statement error
+SELECT add_without_cast(COLUMNS(*), 100)
+FROM stock;
+----
+db error: ERROR: Cannot mix values of type VARCHAR and INTEGER in CASE expression - an explicit cast is required
+
+
+# DOCS_TEST_END
+
+query
+SELECT add_without_cast(qty, 100) AS qty_only
+FROM stock;
+----
+qty_only
+142

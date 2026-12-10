@@ -9,6 +9,8 @@ split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
+import RailroadDiagram from "@site/src/components/RailroadDiagram";
+import CastSyntax from "./cast_diagram.js";
 
 A cast converts a value to another data type. Write it as `CAST(value AS type)` or as `value::type`. `TRY_CAST(value AS type)` works like `CAST`, but returns `NULL` when the value doesn't convert:
 
@@ -17,6 +19,8 @@ A cast converts a value to another data type. Write it as `CAST(value AS type)` 
 SereneDB also casts values on its own where an expression needs another type, as described in [Implicit casts](#implicit-casting).
 
 ## Cast syntax {#explicit-casting}
+
+<RailroadDiagram source={CastSyntax} production="rrdiagram" />
 
 A cast has one of these forms:
 
@@ -90,6 +94,39 @@ A number doesn't cast to a date or a timestamp. Use [`to_timestamp`](../function
 
 ## Casts by type {#casting-operations-matrix}
 
+This table shows which types have a cast between them. Each row is the type of a value, and each column is the type that the value is cast to:
+
+- `auto`: SereneDB also applies the cast on its own, as an [implicit cast](#implicit-casting).
+- `CAST`: the cast works only when it is written, with `CAST`, `::` or `TRY_CAST`.
+- `-`: the two types have no cast between them.
+
+| From | `BOOLEAN` | `TINYINT` | `SMALLINT` | `INTEGER` | `BIGINT` | `HUGEINT` | `UTINYINT` | `USMALLINT` | `UINTEGER` | `UBIGINT` | `DECIMAL` | `FLOAT` | `DOUBLE` | `DATE` | `TIME` | `TIMESTAMP` | `TIMESTAMPTZ` | `INTERVAL` | `TEXT` | `BLOB` | `BIT` | `UUID` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `BOOLEAN` |   | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | - | - | - | - | - | CAST | - | CAST | - |
+| `TINYINT` | CAST |   | auto | auto | auto | auto | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `SMALLINT` | CAST | CAST |   | auto | auto | auto | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `INTEGER` | CAST | CAST | CAST |   | auto | auto | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `BIGINT` | CAST | CAST | CAST | CAST |   | auto | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `HUGEINT` | CAST | CAST | CAST | CAST | CAST |   | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `UTINYINT` | CAST | CAST | auto | auto | auto | auto |   | auto | auto | auto | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `USMALLINT` | CAST | CAST | CAST | auto | auto | auto | CAST |   | auto | auto | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `UINTEGER` | CAST | CAST | CAST | CAST | auto | auto | CAST | CAST |   | auto | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `UBIGINT` | CAST | CAST | CAST | CAST | CAST | auto | CAST | CAST | CAST |   | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `DECIMAL` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST |   | auto | auto | - | - | - | - | - | CAST | - | - | - |
+| `FLOAT` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST |   | auto | - | - | - | - | - | CAST | - | CAST | - |
+| `DOUBLE` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST |   | - | - | - | - | - | CAST | - | CAST | - |
+| `DATE` | - | - | - | - | - | - | - | - | - | - | - | - | - |   | - | auto | auto | - | CAST | - | - | - |
+| `TIME` | - | - | - | - | - | - | - | - | - | - | - | - | - | - |   | - | - | CAST | CAST | - | - | - |
+| `TIMESTAMP` | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST | CAST |   | auto | - | CAST | - | - | - |
+| `TIMESTAMPTZ` | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST | CAST | CAST |   | - | CAST | - | - | - |
+| `INTERVAL` | - | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST | - | - |   | CAST | - | - | - |
+| `TEXT` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST |   | CAST | CAST | CAST |
+| `BLOB` | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST |   | CAST | CAST |
+| `BIT` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | - | CAST | CAST | - | - | - | - | - | CAST | CAST |   | - |
+| `UUID` | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST | CAST | - |   |
+
+A cast that the table allows can still fail for a value, as described in [Errors of failed casts](#errors-of-failed-casts). For example, a `BLOB` casts to `UUID` only when it holds exactly 16 bytes.
+
 Each pair of types has its own rules. The sections below give them for the common types.
 
 ### Numbers
@@ -152,13 +189,30 @@ Casts between `TIMESTAMPTZ` and the types without a time zone use the [`TimeZone
 
 ### To TEXT
 
-Values of every type cast to `TEXT`. Each type has its own text form, and casting the text back to the type gives the same value:
+Values of every type cast to [`TEXT`](../../../sql/data_types/text.md). Each type has its own text form, and casting the text back to the type gives the same value:
 
 <SqlLogicTest id="reference/sql/expressions/casting/to_text" />
 
 `UNION` and `VARIANT` values are the exception: their text doesn't record the member or the type that the value had.
 
 The length in `VARCHAR(n)` has no effect, so the cast keeps the whole text.
+
+[`serenedb shell`](../../../clients/serened-shell.md) displays each value in its `TEXT` form:
+
+```sh
+serenedb shell -c "SELECT [1, 2, 3] AS list, {'id': 7} AS struct, TRUE AS flag;"
+```
+
+```text
+┌───────────┬────────────────────┬─────────┐
+│   list    │       struct       │  flag   │
+│  int32[]  │ struct(id integer) │ boolean │
+├───────────┼────────────────────┼─────────┤
+│ [1, 2, 3] │ {'id': 7}          │ true    │
+└───────────┴────────────────────┴─────────┘
+```
+
+A client that connects to the server, such as psql, receives the PostgreSQL text form of these values by default: `{1,2,3}`, `(7)` and `t`. With the [`sdb_rendering`](../../settings.md#configuration-reference) setting set to `duckdb`, text-format results use the `TEXT` form.
 
 ### JSON
 
@@ -189,7 +243,7 @@ A `ROW(...)` value has no field names, so its fields match by position:
 
 <SqlLogicTest id="reference/sql/expressions/casting/structs" />
 
-The value and the target type need at least one field in common:
+The value and the target type need at least one field in common. A cast between structs with no common field is most likely a mistake, so it fails:
 
 <SqlLogicTest id="reference/sql/expressions/casting/struct_no_common_field" />
 
@@ -214,7 +268,7 @@ Where an expression needs a value of another type, SereneDB casts the value on i
 - values combined into one column or list
 - values written to a table
 
-Where no implicit cast exists, the query fails with an error, and an explicit cast fixes it.
+Where no implicit cast exists, the query fails with an error, and an explicit cast fixes it. Each implicit cast also works as an explicit cast.
 
 ### String constants
 
@@ -253,7 +307,7 @@ A function or an operator casts an argument of another type when this table has 
 
 <SqlLogicTest id="reference/sql/expressions/casting/widening" />
 
-An integer constant casts to every integer type that holds its value, so `1::SMALLINT + 1` is a `SMALLINT`.
+An integer constant casts to every integer type that holds its value, so `1::SMALLINT + 1` is a `SMALLINT`. [Literal types](../../../sql/data_types/literal_types.md) gives the rules for integer and string constants.
 
 Values of other types don't cast to `TEXT` on their own. Cast a number to `TEXT` to pass it to a text function:
 
@@ -301,6 +355,10 @@ Structs with different fields combine into a struct with all of their fields. A 
 
 <SqlLogicTest id="reference/sql/expressions/casting/combine_structs" />
 
+The fields of nested structs combine the same way, at every level:
+
+<SqlLogicTest id="reference/sql/expressions/casting/combine_nested_structs" />
+
 ### INSERT and UPDATE
 
 `INSERT` and `UPDATE` cast each value to the type of its column, as an explicit cast does. A value that doesn't convert fails the statement:
@@ -309,6 +367,18 @@ Structs with different fields combine into a struct with all of their fields. A 
 
 ## cast_to_type
 
-`cast_to_type(value, model)` casts `value` to the type of `model`. Only the type of `model` matters, so `NULL::INTEGER` works as a model. In a [macro](../../../sql/statements/create_macro/index.md), it keeps a result in the type of an argument:
+`cast_to_type(value, model)` casts `value` to the type of `model`. Only the type of `model` matters, so `NULL::INTEGER` works as a model:
+
+<SqlLogicTest id="reference/sql/expressions/casting/cast_to_type_model" />
+
+In a [macro](../../../sql/statements/create_macro/index.md), it keeps a result in the type of an argument:
 
 <SqlLogicTest id="reference/sql/expressions/casting/cast_to_type" />
+
+A `CASE` returns one type from all of its branches. In a macro that takes values of several types, `cast_to_type` casts the result of a branch back to the type of the argument. This macro adds a number to the `INTEGER` columns of a table and keeps the other columns as they are. [`COLUMNS(*)`](../../../sql/expressions/star/index.md#columns-expression) applies it to each column:
+
+<SqlLogicTest id="reference/sql/expressions/casting/cast_to_type_case" />
+
+Without `cast_to_type`, the branches of the `CASE` have different types for the `TEXT` column, and the query fails:
+
+<SqlLogicTest id="reference/sql/expressions/casting/cast_to_type_case_error" />

@@ -84,6 +84,26 @@ FROM (VALUES ('Zoe'), ('Ärger'), ('apple'), ('Bob')) AS t(name);
 bytes	german	swedish
 Bob, Zoe, apple, Ärger	apple, Ärger, Bob, Zoe	apple, Bob, Zoe, Ärger
 
+# DOCS_TEST_END
+
+query
+SELECT
+    string_agg(letter, ', ' ORDER BY letter COLLATE lt) AS lithuanian,
+    string_agg(letter, ', ' ORDER BY letter COLLATE en) AS english
+FROM (VALUES ('i'), ('y'), ('j'), ('x'), ('z')) AS t(letter);
+----
+lithuanian	english
+i, y, j, x, z	i, j, x, y, z
+
+query
+SELECT
+    string_agg(name, ', ' ORDER BY name COLLATE da) AS danish,
+    string_agg(name, ', ' ORDER BY name COLLATE en) AS english
+FROM (VALUES ('Aarhus'), ('Odense'), ('Zealand')) AS t(name);
+----
+danish	english
+Odense, Zealand, Aarhus	Aarhus, Odense, Zealand
+
 # DOCS_TEST: locale_case
 
 # DOCS_TEST_BODY
@@ -116,6 +136,25 @@ zh_hk
 zh_mo
 zh_sg
 zh_tw
+
+# DOCS_TEST: list_builtin
+
+# DOCS_TEST_BODY
+
+query
+SELECT collname
+FROM pg_collation
+WHERE collname IN ('nocase', 'noaccent', 'nfc', 'icu_noaccent', 'C', 'POSIX', 'default', 'binary')
+ORDER BY collname;
+----
+collname
+C
+POSIX
+default
+icu_noaccent
+nfc
+noaccent
+nocase
 
 # DOCS_TEST: names
 
@@ -273,6 +312,21 @@ city	de
 country	NULL
 code	NULL
 
+query
+SELECT
+    a.attname,
+    c.collname
+FROM pg_attribute AS a
+LEFT JOIN pg_collation AS c ON c.oid = a.attcollation
+WHERE a.attrelid = 'places'::regclass
+  AND a.attnum > 0
+ORDER BY a.attnum;
+----
+attname	collname
+city	de
+country	NULL
+code	default
+
 # DOCS_TEST: alter
 
 # DOCS_TEST_BODY
@@ -336,6 +390,44 @@ WHERE name COLLATE nocase.noaccent = 'zurich';
 ----
 name
 Zürich
+
+# DOCS_TEST: mixed_join
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE towns (name VARCHAR COLLATE nocase);
+
+statement ok
+INSERT INTO towns VALUES ('ZURICH'), ('bern');
+
+statement error
+SELECT cities.name
+FROM cities
+JOIN towns ON cities.name = towns.name;
+----
+db error: ERROR: Cannot combine types with different collation!
+
+
+query
+SELECT cities.name
+FROM cities
+JOIN towns ON cities.name COLLATE nocase.noaccent = towns.name COLLATE nocase.noaccent
+ORDER BY cities.name;
+----
+name
+Bern
+Zürich
+
+# DOCS_TEST_END
+
+statement error
+SELECT cities.name
+FROM cities
+JOIN towns ON cities.name COLLATE nocase.noaccent = towns.name;
+----
+db error: ERROR: Cannot combine types with different collation!
+
 
 # DOCS_TEST: bytes
 

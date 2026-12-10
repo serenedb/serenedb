@@ -31,7 +31,6 @@ cookbook/performance/join_operations.md unlinked
 cookbook/performance/my_workload_is_slow.md copied
 cookbook/performance/my_workload_is_slow.md unlinked
 cookbook/performance/oom.md copied
-cookbook/performance/oom.md unlinked
 cookbook/sql_features/asof_join.md copied
 cookbook/sql_features/asof_join.md unlinked
 cookbook/sql_features/merge.md copied

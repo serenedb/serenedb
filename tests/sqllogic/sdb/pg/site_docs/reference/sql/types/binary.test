@@ -100,6 +100,16 @@ SELECT '\xZZ'::BYTEA;
 db error: ERROR: invalid hexadecimal digit: "Z"
 
 
+# DOCS_TEST: input_prefix
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '\xAA\xAB\xAC'::BYTEA;
+----
+db error: ERROR: invalid hexadecimal digit: "\"
+
+
 # DOCS_TEST: input_escape
 
 # DOCS_TEST_BODY
@@ -262,6 +272,62 @@ SELECT '102'::BIT;
 ----
 db error: ERROR: Invalid character encountered in string -> bit conversion: '2'
 
+
+# DOCS_TEST: bits_length
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE masks (
+    mask BIT(8)
+);
+
+statement ok
+INSERT INTO masks VALUES ('101'), ('1111000011');
+
+query
+SELECT mask, length(mask) AS bits
+FROM masks
+ORDER BY mask;
+----
+mask	bits
+101	3
+1111000011	10
+
+# DOCS_TEST_END
+
+query
+SELECT
+    length('101'::BIT VARYING(8)) AS bit_varying,
+    length('101'::BITSTRING(8)) AS bitstring,
+    length('1011'::BIT(3)) AS longer;
+----
+bit_varying	bitstring	longer
+3	3	4
+
+# DOCS_TEST: bits_length_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '101'::VARBIT(8);
+----
+db error: ERROR: Type "varbit" does not take any type parameters
+
+
+# DOCS_TEST: bits_size
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    octet_length(B'1') AS one_bit,
+    octet_length(B'11111111') AS eight_bits,
+    octet_length(B'111111111') AS nine_bits,
+    octet_length(repeat('1', 1000000)::BIT) AS million_bits;
+----
+one_bit	eight_bits	nine_bits	million_bits
+1	1	2	125000
 
 # DOCS_TEST: bitstring
 

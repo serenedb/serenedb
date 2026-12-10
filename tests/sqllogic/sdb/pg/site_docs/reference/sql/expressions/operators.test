@@ -72,6 +72,52 @@ SELECT 1 < 5 AND 5 < 10 AS in_range;
 in_range
 t
 
+# DOCS_TEST: mixed_types
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 = TRUE AS number_and_boolean,
+    1 = '1.1' AS text_rounded_down,
+    1 = '1.6' AS text_rounded_up;
+----
+number_and_boolean	text_rounded_down	text_rounded_up
+t	t	f
+
+# DOCS_TEST: strict_types
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO strict_eq(a, b) AS
+    CASE
+        WHEN typeof(a) = typeof(b) THEN a = b
+        ELSE error('cannot compare ' || typeof(a) || ' with ' || typeof(b))
+    END;
+
+query
+SELECT
+    strict_eq(1, 2) AS same_types,
+    strict_eq('lamp', 'lamp') AS same_text;
+----
+same_types	same_text
+f	t
+
+statement error
+SELECT strict_eq(1, '1.1');
+----
+db error: ERROR: cannot compare INTEGER with VARCHAR
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT strict_eq(1, TRUE);
+----
+db error: ERROR: cannot compare INTEGER with BOOLEAN
+
+
 # DOCS_TEST: text_order
 
 # DOCS_TEST_BODY
@@ -168,6 +214,28 @@ SELECT
 asymmetric	not_symmetric	null_low	null_high_decided	not_between_decided	null_value
 t	f	NULL	f	t	NULL
 
+# DOCS_TEST: between_types
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 BETWEEN '1.1' AND 1.5 AS between_form,
+    1 >= '1.1' AND 1 <= 1.5 AS comparisons;
+----
+between_form	comparisons
+f	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    1 NOT BETWEEN '1.1' AND 1.5 AS not_between_form,
+    2 BETWEEN '1.5' AND 3 AS same_result;
+----
+not_between_form	same_result
+t	t
+
 # DOCS_TEST: between_timestamps
 
 # DOCS_TEST_BODY
@@ -230,6 +298,14 @@ SELECT
 one_pair_differs	undecided	decided_by_first	order_undecided	nulls_match
 f	NULL	t	NULL	t
 
+query
+SELECT
+    (1, NULL) BETWEEN (1, 0) AND (2, 0) AS between_rows,
+    (1, NULL) BETWEEN SYMMETRIC (1, 0) AND (2, 0) AS symmetric_rows;
+----
+between_rows	symmetric_rows
+NULL	t
+
 # DOCS_TEST_END
 
 query
@@ -265,6 +341,43 @@ SELECT (1, 2) = (1, 2, 3);
 ----
 db error: ERROR: unequal number of entries in row expressions
 
+
+query
+SELECT
+    (2, 5) BETWEEN SYMMETRIC (3, 0) AND (1, 0) AS symmetric_reversed,
+    (NULL, 1) BETWEEN SYMMETRIC (0, 0) AND (2, 2) AS null_field_largest,
+    (1, 2) BETWEEN SYMMETRIC (1, NULL) AND (0, 0) AS null_in_bound,
+    (1, NULL) NOT BETWEEN SYMMETRIC (1, 0) AND (2, 0) AS not_symmetric;
+----
+symmetric_reversed	null_field_largest	null_in_bound	not_symmetric
+t	f	t	f
+
+statement ok
+CREATE SEQUENCE row_ids;
+
+query
+SELECT (1, nextval('row_ids')) < (2, 0) AS decided_by_first;
+----
+decided_by_first
+t
+
+statement error
+SELECT currval('row_ids');
+----
+db error: ERROR: currval: sequence is not yet defined in this session
+
+
+query
+SELECT (1, nextval('row_ids')) < (1, 0) AS second_pair_used;
+----
+second_pair_used
+f
+
+query
+SELECT currval('row_ids') AS last_value;
+----
+last_value
+1
 
 # DOCS_TEST: keyset
 
@@ -345,8 +458,6 @@ SELECT
 ----
 found	not_found	not_found_with_null	not_in_with_null
 t	f	NULL	NULL
-
-# DOCS_TEST_END
 
 query
 SELECT
@@ -429,8 +540,6 @@ id	tagged_sql	untagged_sql
 1	t	f
 2	f	t
 3	NULL	NULL
-
-# DOCS_TEST_END
 
 query
 SELECT

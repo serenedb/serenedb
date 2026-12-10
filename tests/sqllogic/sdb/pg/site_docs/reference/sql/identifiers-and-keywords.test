@@ -280,6 +280,85 @@ ATTACH '${__TEST_DIR__}/idkw_scratch_${__DATABASE__}.db' AS temp;
 db error: ERROR: Attached database name "temp" cannot be used because it is a reserved name
 
 
+# DOCS_TEST: temp_database
+
+statement ok
+DETACH IF EXISTS temp_db;
+
+# DOCS_TEST_RAW
+#| ATTACH 'temp.duckdb';
+#|
+#| SELECT database_name
+#| FROM sdb_databases()
+#| WHERE database_name IN ('temp', 'temp_db')
+#| ORDER BY database_name;
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/temp.duckdb';
+
+query
+SELECT database_name
+FROM sdb_databases()
+WHERE database_name IN ('temp', 'temp_db')
+ORDER BY database_name;
+----
+database_name
+temp
+temp_db
+
+# DOCS_TEST_END
+
+statement ok
+DETACH temp_db;
+
+statement ok
+ATTACH '${__TEST_DIR__}/temp.db';
+
+query
+SELECT database_name
+FROM sdb_databases()
+WHERE database_name = 'temp_db';
+----
+database_name
+temp_db
+
+statement ok
+DETACH temp_db;
+
+# DOCS_TEST: attach_alias
+
+statement ok
+DETACH IF EXISTS idkw_sales;
+
+# DOCS_TEST_RAW
+#| ATTACH 'sales.db' AS sales;
+#|
+#| USE sales;
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/idkw_sales.db' AS idkw_sales;
+
+statement ok
+USE idkw_sales;
+
+query
+SELECT current_database();
+----
+current_database
+idkw_sales
+
+# DOCS_TEST_END
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DETACH idkw_sales;
+
 # DOCS_TEST: duckdb_files
 
 # DOCS_TEST_RAW

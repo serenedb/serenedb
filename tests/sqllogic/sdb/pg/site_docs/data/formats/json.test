@@ -166,6 +166,29 @@ id	name
 1	Ada
 2	Bob
 
+# DOCS_TEST: format_unstructured
+
+statement ok
+COPY (
+    SELECT E'{\n  "id": 1,\n  "name": "Ada"\n}\n{\n  "id": 2,\n  "name": "Bob"\n}' AS line
+) TO '${__TEST_DIR__}/people_pretty.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_json('/data/people_pretty.json', format = 'unstructured')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_json('${__TEST_DIR__}/people_pretty.json', format = 'unstructured')
+ORDER BY id;
+----
+id	name
+1	Ada
+2	Bob
+
 # DOCS_TEST: format_error
 
 # DOCS_TEST_RAW
@@ -205,6 +228,24 @@ batch	size
 {1,2,3}	3
 {4,5}	2
 
+# DOCS_TEST: records_false_objects
+
+# DOCS_TEST_RAW
+#| SELECT json, json.name AS name
+#| FROM read_json('/data/people.json', records = false)
+#| ORDER BY json.id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT json, json.name AS name
+FROM read_json('${__TEST_DIR__}/people.json', records = false)
+ORDER BY json.id;
+----
+json	name
+(1,Ada)	Ada
+(2,Bob)	Bob
+
 # DOCS_TEST: json_objects
 
 # DOCS_TEST_RAW
@@ -221,6 +262,45 @@ WHERE json ->> 'action' = 'purchase';
 ----
 json
 {"id": 2, "customer": "ben", "action": "purchase", "at": "2026-03-02 09:20:00", "device": {"os": "ios", "mobile": true}, "amount": 49.9}
+
+# DOCS_TEST: many_files
+
+statement ok
+COPY (
+    SELECT E'{"id": 1, "customer": "ana"}\n{"id": 2, "customer": "ben"}' AS line
+) TO '${__TEST_DIR__}/day_1.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (
+    SELECT E'{"id": 3, "customer": "cy", "coupon": "SPRING"}' AS line
+) TO '${__TEST_DIR__}/day_2.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT id, customer, coupon, parse_filename(filename) AS file
+#| FROM '/data/day_*.json'
+#| ORDER BY id;
+#|
+#| SELECT count(*) AS orders
+#| FROM read_json(['/data/day_1.json', '/data/day_2.json']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, customer, coupon, parse_filename(filename) AS file
+FROM '${__TEST_DIR__}/day_*.json'
+ORDER BY id;
+----
+id	customer	coupon	file
+1	ana	NULL	day_1.json
+2	ben	NULL	day_1.json
+3	cy	SPRING	day_2.json
+
+query
+SELECT count(*) AS orders
+FROM read_json(['${__TEST_DIR__}/day_1.json', '${__TEST_DIR__}/day_2.json']);
+----
+orders
+3
 
 # DOCS_TEST: compressed
 
@@ -277,6 +357,26 @@ FROM read_json('${__TEST_DIR__}/lenient.json', strict = true);
 db error: ERROR: Malformed JSON in file "<slt:ignore>", at byte 7 in record/value 1: unexpected character.
 
 
+# DOCS_TEST: deep_nesting
+
+statement ok
+COPY (
+    SELECT repeat('[', 100000) || repeat(']', 100000) AS line
+) TO '${__TEST_DIR__}/deep.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT json_array_length(json) AS length
+#| FROM read_ndjson_objects('/data/deep.json');
+
+# DOCS_TEST_BODY
+
+query
+SELECT json_array_length(json) AS length
+FROM read_ndjson_objects('${__TEST_DIR__}/deep.json');
+----
+length
+1
+
 # DOCS_TEST: ignore_errors
 
 statement ok
@@ -327,6 +427,25 @@ WHERE price > 100;
 ----
 QUERY PLAN
 READ_JSON (est=1) Function: READ_JSON; Projections: name; Column Filter: (price > 100)
+
+# DOCS_TEST: filter_nested
+
+# DOCS_TEST_RAW
+#| EXPLAIN (FORMAT compact)
+#| SELECT id
+#| FROM read_json('/data/events.json')
+#| WHERE device.os = 'ios';
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id
+FROM read_json('${__TEST_DIR__}/events.json')
+WHERE device.os = 'ios';
+----
+QUERY PLAN
+READ_JSON (est=1) Function: READ_JSON; Projections: id; Column Filter: (struct_extract(device, 'os') = 'ios')
 
 # DOCS_TEST: filter_skips_values
 
@@ -414,6 +533,37 @@ COPY purchases FROM '${__TEST_DIR__}/events.json' (FILENAME true);
 db error: ERROR: Unsupported option for COPY FROM: "filename"
 
 
+# DOCS_TEST: insert_select
+
+# DOCS_TEST_RAW
+#| CREATE TABLE sales (customer TEXT, amount NUMERIC(10,2));
+#|
+#| INSERT INTO sales
+#|     SELECT customer, amount
+#|     FROM read_json('/data/events.json')
+#|     WHERE action = 'purchase';
+#|
+#| SELECT customer, amount
+#| FROM sales;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE sales (customer TEXT, amount NUMERIC(10,2));
+
+statement ok
+INSERT INTO sales
+    SELECT customer, amount
+    FROM read_json('${__TEST_DIR__}/events.json')
+    WHERE action = 'purchase';
+
+query
+SELECT customer, amount
+FROM sales;
+----
+customer	amount
+ben	49.90
+
 # DOCS_TEST: copy_to
 
 # DOCS_TEST_RAW
@@ -444,6 +594,26 @@ line
 {"id":2,"customer":"ben","at":"2026-03-02 09:20:00","device":{"os":"ios","mobile":true}}
 {"id":3,"customer":"ana","at":"2026-03-02 10:05:00","device":{"os":"linux","mobile":false}}
 
+# DOCS_TEST: copy_table_to
+
+# DOCS_TEST_RAW
+#| COPY events TO '/data/events_all.json';
+#|
+#| SELECT count(*) AS events
+#| FROM '/data/events_all.json';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY events TO '${__TEST_DIR__}/events_all.json';
+
+query
+SELECT count(*) AS events
+FROM '${__TEST_DIR__}/events_all.json';
+----
+events
+3
+
 # DOCS_TEST: copy_to_array
 
 # DOCS_TEST_RAW
@@ -471,6 +641,35 @@ FROM read_text('${__TEST_DIR__}/customers.json');
 matches
 t
 
+# DOCS_TEST: copy_from_array
+
+# DOCS_TEST_RAW
+#| CREATE TABLE customers (id INTEGER, customer TEXT);
+#|
+#| COPY customers FROM '/data/customers.json' (ARRAY true);
+#|
+#| SELECT id, customer
+#| FROM customers
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE customers (id INTEGER, customer TEXT);
+
+statement ok
+COPY customers FROM '${__TEST_DIR__}/customers.json' (ARRAY true);
+
+query
+SELECT id, customer
+FROM customers
+ORDER BY id;
+----
+id	customer
+1	ana
+2	ben
+3	ana
+
 # DOCS_TEST: copy_to_formats
 
 # DOCS_TEST_RAW
@@ -494,6 +693,25 @@ FROM read_text('${__TEST_DIR__}/visits_out.json');
 ----
 content
 {"id":1,"day":"02/03/2026","at":"02/03/2026 10:30"}
+
+# DOCS_TEST: export_database
+
+# DOCS_TEST_RAW
+#| EXPORT DATABASE '/data/backup' (FORMAT json);
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/json_backup' (FORMAT json);
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS events
+FROM '${__TEST_DIR__}/json_backup/public_events.json';
+----
+events
+3
 
 # DOCS_TEST: geojson
 
@@ -578,6 +796,55 @@ id	first_tag
 1	web
 2	app
 
+# DOCS_TEST: json_column
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE birds (id INTEGER, info JSON);
+
+statement ok
+INSERT INTO birds VALUES
+    (1, '{"family": "anatidae", "species": ["duck", "goose", "swan"]}');
+
+query
+SELECT
+    info['family'] AS family,
+    info['species'][0] AS first,
+    info['species'][-1] AS last,
+    info #>> '{species,1}' AS second
+FROM birds;
+----
+family	first	last	second
+"anatidae"	"duck"	"swan"	goose
+
+# DOCS_TEST: json_special_keys
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '{"a.b": 1, "c[0]": 2}'::JSON -> 'a.b' AS dotted,
+    '{"a.b": 1, "c[0]": 2}'::JSON ->> 'c[0]' AS bracketed;
+----
+dotted	bracketed
+1	2
+
+# DOCS_TEST: json_path
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    json_value(info, '$.species[0]') AS by_path,
+    json_value(info, '/species/0') AS by_pointer,
+    json_value(info, '$.species[#-1]') AS from_end,
+    json_extract_string(info::TEXT, '$.species[*]') AS every_species
+FROM birds;
+----
+by_path	by_pointer	from_end	every_species
+"duck"	"duck"	"swan"	{duck,goose,swan}
+
 # DOCS_TEST: json_equality
 
 # DOCS_TEST_BODY
@@ -586,7 +853,8 @@ query
 SELECT
     '[1,2]'::JSON = '[1, 2]'::JSON AS spacing,
     '1'::JSON = '1.0'::JSON AS number_form,
-    '{"a":1,"b":2}'::JSON = '{"b":2,"a":1}'::JSON AS key_order;
+    '{"a":1,"b":2}'::JSON = '{"b":2,"a":1}'::JSON AS key_order,
+    '9'::JSON < '10'::JSON AS nine_before_ten;
 ----
-spacing	number_form	key_order
-f	f	f
+spacing	number_form	key_order	nine_before_ten
+f	f	f	f

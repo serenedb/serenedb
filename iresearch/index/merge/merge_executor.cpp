@@ -123,8 +123,8 @@ void FinishUnit(MergeWorkGlobalState& global, StageUnit unit, uint64_t memory,
       global.run.failed = true;
       global.run.plan.Abort();
     }
-    global.UnblockTasks();
   }
+  global.waker->Wake();
   global.admission->Wake();
 }
 
@@ -222,10 +222,7 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
   const bool more = local.item->Step();
   std::move(failed).Cancel();
   if (_run.plan.Memory().TakeReleased()) {
-    {
-      Guard guard{global.lock};
-      global.UnblockTasks();
-    }
+    global.waker->Wake();
     global.admission->Wake();
   }
   if (more) {

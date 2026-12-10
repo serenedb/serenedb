@@ -134,6 +134,7 @@ struct Due {
 struct Targets {
   absl::Mutex mutex;
   std::vector<std::shared_ptr<Target>> all ABSL_GUARDED_BY(mutex);
+  std::atomic<size_t> count{0};
   std::atomic<bool> settle_log{false};
   absl::Mutex wake_mutex;
   yaclib::Promise<> wake ABSL_GUARDED_BY(wake_mutex);
@@ -269,6 +270,7 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   auto& targets = GetTargets();
   absl::MutexLock lock{&targets.mutex};
   targets.all.push_back(std::move(target));
+  targets.count.store(targets.all.size(), std::memory_order_release);
 }
 
 void WakeMaintenance() noexcept {
@@ -283,80 +285,93 @@ void WakeMaintenance() noexcept {
   }
 }
 
+bool HasMaintenanceWork(const Targets& targets) noexcept {
+  return targets.count.load(std::memory_order_acquire) != 0 ||
+         targets.settle_log.load(std::memory_order_acquire);
+}
+
+Clock::time_point RunMaintenanceTurn(Targets& targets,
+                                     duckdb::transaction_t& settled_commit) {
+  const auto now = Clock::now();
+  auto next = Clock::time_point::max();
+  std::vector<Due> due;
+  bool settle_log = false;
+  {
+    absl::MutexLock lock{&targets.mutex};
+    std::erase_if(targets.all, [](const auto& target) {
+      return target->store.expired();
+    });
+    targets.count.store(targets.all.size(), std::memory_order_release);
+    settle_log = targets.settle_log.load(std::memory_order_acquire) &&
+                 absl::c_none_of(targets.all, [](const auto& target) {
+                   const auto store = target->store.lock();
+                   return store && store->Unsettled();
+                 });
+    for (const auto& target : targets.all) {
+      const auto store = target->store.lock();
+      if (!store) {
+        continue;
+      }
+      const auto& settings = store->GetTasksSettings();
+      const size_t compaction_interval = settings.compaction_interval_msec;
+      if (compaction_interval != target->compaction_interval) {
+        target->compaction_interval = compaction_interval;
+        target->backoff = {};
+        target->cascade = false;
+        target->compaction_at = now + ToDuration(compaction_interval);
+      }
+      NoteWrite(*target, *store, now);
+      if (compaction_interval == 0 || target->merging) {
+        continue;
+      }
+      const auto generation = store->CompactionGeneration();
+      if (target->cascade || generation != target->generation ||
+          now >= target->compaction_at) {
+        target->generation = generation;
+        target->cascade = false;
+        due.push_back({.target = target, .store = store});
+      } else {
+        next = std::min(next, target->compaction_at);
+      }
+    }
+  }
+  for (const auto& [target, store] : due) {
+    if (ShouldStop()) {
+      break;
+    }
+    ClaimMerge(target, store);
+  }
+  if (settle_log) {
+    const auto commit = catalog::Transactions::Get().LastCommit();
+    if (commit == settled_commit) {
+      targets.settle_log.store(false, std::memory_order_release);
+      catalog::Transactions::Get().SettleLog();
+    }
+    settled_commit = commit;
+  }
+  return next;
+}
+
 yaclib::Future<> MaintenanceLoop() {
   auto& s = Runtime::Get();
   auto& targets = GetTargets();
   duckdb::transaction_t settled_commit = 0;
   try {
-    co_await yaclib::On(s.Background());
     while (!ShouldStop()) {
       auto [woken, wake] = yaclib::MakeContract<>();
       {
         absl::MutexLock lock{&targets.wake_mutex};
         targets.wake = std::move(wake);
       }
-      const auto now = Clock::now();
-      auto next = now + kPoll;
-      std::vector<Due> due;
-      bool settle_log = false;
-      {
-        absl::MutexLock lock{&targets.mutex};
-        std::erase_if(targets.all, [](const auto& target) {
-          return target->store.expired();
-        });
-        settle_log = targets.settle_log.load(std::memory_order_acquire) &&
-                     absl::c_none_of(targets.all, [](const auto& target) {
-                       const auto store = target->store.lock();
-                       return store && store->Unsettled();
-                     });
-        for (const auto& target : targets.all) {
-          const auto store = target->store.lock();
-          if (!store) {
-            continue;
-          }
-          const auto& settings = store->GetTasksSettings();
-          const size_t compaction_interval = settings.compaction_interval_msec;
-          if (compaction_interval != target->compaction_interval) {
-            target->compaction_interval = compaction_interval;
-            target->backoff = {};
-            target->cascade = false;
-            target->compaction_at = now + ToDuration(compaction_interval);
-          }
-          NoteWrite(*target, *store, now);
-          if (compaction_interval == 0 || target->merging) {
-            continue;
-          }
-          const auto generation = store->CompactionGeneration();
-          if (target->cascade || generation != target->generation ||
-              now >= target->compaction_at) {
-            target->generation = generation;
-            target->cascade = false;
-            due.push_back({.target = target, .store = store});
-          } else {
-            next = std::min(next, target->compaction_at);
-          }
-        }
-      }
-      for (const auto& [target, store] : due) {
-        if (ShouldStop()) {
-          break;
-        }
-        ClaimMerge(target, store);
-      }
-      due.clear();
-      if (settle_log) {
-        const auto commit = catalog::Transactions::Get().LastCommit();
-        if (commit == settled_commit) {
-          targets.settle_log.store(false, std::memory_order_release);
-          catalog::Transactions::Get().SettleLog();
-        }
-        settled_commit = commit;
+      auto next = Clock::time_point::max();
+      if (HasMaintenanceWork(targets)) {
+        co_await yaclib::On(s.Background());
+        next = RunMaintenanceTurn(targets, settled_commit);
       }
       co_await yaclib::WhenAny(
         s.Delay(std::clamp<Clock::duration>(
           next - Clock::now(), std::chrono::milliseconds{1}, kPoll)),
         std::move(woken));
-      co_await yaclib::On(s.Background());
     }
   } catch (const yaclib::ResultError<yaclib::StopError>&) {
     SDB_TRACE(SEARCH, "maintenance loop stopped");

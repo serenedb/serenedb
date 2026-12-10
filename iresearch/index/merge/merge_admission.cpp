@@ -32,12 +32,18 @@
 namespace irs {
 
 void MergeWaker::Wake() {
-  absl::MutexLock lock{&_mutex};
-  if (!_state) {
-    return;
+  duckdb::vector<duckdb::InterruptState> blocked;
+  {
+    absl::MutexLock lock{&_mutex};
+    if (!_state) {
+      return;
+    }
+    duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{_state->lock};
+    blocked = _state->TakeBlockedTasks();
   }
-  duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{_state->lock};
-  _state->UnblockTasks();
+  for (const auto& task : blocked) {
+    task.Callback();
+  }
 }
 
 void MergeWaker::Detach() noexcept {

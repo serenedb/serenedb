@@ -45,8 +45,14 @@ enum class Stop : uint8_t {
   kHandover,
 };
 
+enum class Request : uint8_t {
+  kNone,
+  kReload,
+  kStop,
+};
+
 std::atomic<Stop> gStop = Stop::kRunning;
-std::atomic_bool gReload = false;
+std::atomic<Request> gRequest = Request::kNone;
 std::string gServerDirArg;
 
 // eventfd-backed wakeup channel. Created at static-init time so that
@@ -102,15 +108,28 @@ void Wake() noexcept {
   }
 }
 
-void AwaitWake() {
-  uint64_t v = 0;
-  ssize_t r = 0;
-  do {
-    r = ::read(gWakeFd, &v, sizeof(v));
-  } while (r < 0 && errno == EINTR);
-  if (r != sizeof(v)) {
-    SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
+void Send(Request request) noexcept {
+  auto pending = gRequest.load();
+  while (pending < request &&
+         !gRequest.compare_exchange_weak(pending, request)) {
   }
+  Wake();
+}
+
+Request Receive() {
+  auto request = Request::kNone;
+  while (request == Request::kNone) {
+    uint64_t v = 0;
+    const auto r = ::read(gWakeFd, &v, sizeof(v));
+    if (r < 0 && errno == EINTR) {
+      continue;
+    }
+    if (r != sizeof(v)) {
+      SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
+    }
+    request = gRequest.exchange(Request::kNone);
+  }
+  return request;
 }
 
 }  // namespace
@@ -125,28 +144,23 @@ void BeginShutdown() noexcept {
   auto running = Stop::kRunning;
   gStop.compare_exchange_strong(running, Stop::kShutdown,
                                 std::memory_order_acq_rel);
-  Wake();
+  Send(Request::kStop);
 }
 
 void BeginHandover() noexcept {
   gStop.store(Stop::kHandover, std::memory_order_release);
-  Wake();
+  Send(Request::kStop);
 }
 
 bool HandoverRequested() noexcept {
   return gStop.load(std::memory_order_acquire) == Stop::kHandover;
 }
 
-void RequestReload() noexcept {
-  gReload.store(true, std::memory_order_release);
-  Wake();
-}
+void RequestReload() noexcept { Send(Request::kReload); }
 
 void WaitForShutdown(absl::FunctionRef<void()> reload) {
-  for (AwaitWake(); !IsStopping(); AwaitWake()) {
-    if (gReload.exchange(false, std::memory_order_acq_rel)) {
-      reload();
-    }
+  while (Receive() == Request::kReload) {
+    reload();
   }
 }
 

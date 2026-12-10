@@ -26,35 +26,20 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/scan_memory.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace irs {
 
-struct VariantRgScan {
-  std::unique_ptr<ColumnReader::ScanState> unshredded;
-  std::unique_ptr<ColumnReader::ScanState> shredded;
-  std::unique_ptr<ColumnReader::VectorScratch> intermediate;
-  uint64_t local_pos = 0;
-  std::unique_ptr<ColumnReader::ScanState> leaf;
-  const ColumnReader* leaf_reader = nullptr;
-};
-
-struct VariantScanState {
-  std::vector<VariantRgScan> rgs;
-  uint64_t cursor = 0;
-  std::unique_ptr<ColumnReader::VectorScratch> scratch;
-  int8_t leaf_resolved = -1;
-  duckdb::LogicalType leaf_type;
-  std::vector<bool> rg_leaf;
-};
-
 class VariantColumnReader final : public ColumnReader {
  public:
-  VariantColumnReader(field_id id, duckdb::LogicalType type,
-                      std::unique_ptr<ColumnReader> validity,
-                      std::span<const VariantRgMeta> rgs, uint64_t cache_id);
+  VariantColumnReader(field_id id, duckdb::LogicalType type, Owned validity,
+                      std::span<const VariantRgMeta> rgs, uint64_t cache_id,
+                      ArenaAllocator& arena);
 
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
-    return s.variant ? s.variant->cursor : 0;
+    const auto* vs = VariantOf(s);
+    return vs ? vs->cursor : 0;
   }
 
   duckdb::idx_t Scan(ScanState& s, duckdb::Vector& result,
@@ -75,14 +60,14 @@ class VariantColumnReader final : public ColumnReader {
     auto& vs = VariantState(s);
     if (vs.leaf_resolved < 0) {
       vs.leaf_resolved =
-        ResolveUniformShreddedLeaf(path, vs.leaf_type, vs.rg_leaf) ? 1 : 0;
+        ResolveUniformShreddedLeaf(path, vs.leaf_type, vs.rgs) ? 1 : 0;
     }
     leaf_type = vs.leaf_type;
     return vs.leaf_resolved == 1;
   }
 
   bool RgLeafOk(ScanState& s, size_t rg) const {
-    return VariantState(s).rg_leaf[rg];
+    return VariantState(s).rgs[rg].leaf_ok;
   }
 
   std::pair<const ColumnReader*, ScanState*> ShreddedLeafScan(
@@ -95,7 +80,7 @@ class VariantColumnReader final : public ColumnReader {
   }
 
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
-                         std::vector<duckdb::FileRange>& out) const final;
+                         TrackedVector<duckdb::FileRange>& out) const final;
 
   BlockWindow VariantRgSpan(uint64_t row) const {
     const auto it = absl::c_upper_bound(_variant_offsets, row);
@@ -119,22 +104,22 @@ class VariantColumnReader final : public ColumnReader {
 
  private:
   struct VariantRg {
-    std::unique_ptr<ColumnReader> unshredded;
-    std::unique_ptr<ColumnReader> shredded;
+    Owned unshredded;
+    Owned shredded;
     duckdb::LogicalType intermediate_type;
   };
 
   VariantScanState& VariantState(ScanState& s) const {
-    if (!s.variant) {
-      s.variant = std::make_unique<VariantScanState>();
-      s.variant->rgs.resize(_variant_rgs.size());
+    if (auto* vs = VariantOf(s)) [[likely]] {
+      return *vs;
     }
-    return *s.variant;
+    return s.memory->nested.emplace<VariantScanState>(s.ctx->Allocator(),
+                                                      _variant_rgs.size());
   }
 
   bool ResolveUniformShreddedLeaf(std::span<const std::string_view> path,
                                   duckdb::LogicalType& leaf_type,
-                                  std::vector<bool>& rg_leaf) const;
+                                  std::span<VariantRgScan> rgs) const;
   void SeekVariantRg(ScanState& s, size_t rg, duckdb::idx_t target_local) const;
   void ReconstructVariantRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
                              duckdb::idx_t run, duckdb::Vector& result,
@@ -144,8 +129,8 @@ class VariantColumnReader final : public ColumnReader {
                          bool fresh) const;
   static const ColumnReader* FindShreddedLeaf(
     const ColumnReader& node, std::span<const std::string_view> path);
-  std::vector<VariantRg> _variant_rgs;
-  std::vector<uint64_t> _variant_offsets;
+  containers::Fixed<VariantRg> _variant_rgs;
+  std::span<const uint64_t> _variant_offsets;
 };
 
 }  // namespace irs

@@ -41,6 +41,10 @@ using Files = std::vector<std::string>;
 
 std::span<uint8_t> Whole(std::span<uint8_t> payload) { return payload; }
 
+std::vector<duckdb::string_t> Names(const Files& files) {
+  return {files.begin(), files.end()};
+}
+
 std::vector<std::vector<uint8_t>> Keep(
   std::span<const std::span<uint8_t>> parts) {
   std::vector<std::vector<uint8_t>> kept;
@@ -99,9 +103,9 @@ TEST(PinsTest, ParkedFilesAreFreedWithTheLastPinThatHoldsThem) {
   pins.Add("b", Segments{2});
   const Files one{"1.doc", "1.idx"};
   const Files two{"2.doc"};
-  EXPECT_TRUE(pins.ParkIfHeld("/root", 1, one));
-  EXPECT_TRUE(pins.ParkIfHeld("/root", 2, two));
-  EXPECT_FALSE(pins.ParkIfHeld("/root", 3, Files{"3.doc"}));
+  EXPECT_TRUE(pins.ParkIfHeld("/root", 1, Names(one)));
+  EXPECT_TRUE(pins.ParkIfHeld("/root", 2, Names(two)));
+  EXPECT_FALSE(pins.ParkIfHeld("/root", 3, Names(Files{"3.doc"})));
 
   auto freed = pins.Remove("a");
   ASSERT_EQ(freed.size(), 1);

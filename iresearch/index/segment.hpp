@@ -105,6 +105,7 @@ class Segment {
 
  private:
   friend std::shared_ptr<const Segment> OpenWritten(
+    TrackedAllocator<> alloc,
     const std::shared_ptr<const SegmentDirectory>& directory,
     FileTracker& tracker, uint64_t id, doc_id_t docs,
     std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);
@@ -117,6 +118,7 @@ class Segment {
 };
 
 std::shared_ptr<const Segment> OpenWritten(
+  TrackedAllocator<> alloc,
   const std::shared_ptr<const SegmentDirectory>& directory,
   FileTracker& tracker, uint64_t id, doc_id_t docs,
   std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);

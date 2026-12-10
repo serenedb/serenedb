@@ -52,7 +52,7 @@ struct AheadScratch {
   irs::ColFilterClassification& cls;
   RowGroupChecks& checks;
   duckdb::ClientContext& context;
-  std::vector<duckdb::FileRange>& extents;
+  irs::TrackedVector<duckdb::FileRange>& extents;
 };
 
 uint32_t Claim(std::atomic_uint32_t& mark, uint32_t end) noexcept {
@@ -70,7 +70,7 @@ UnitRows RowGroupRows(const SegmentRowGroups& groups, uint32_t rg) {
 
 uint64_t CollectRowGroup(const irs::SegmentReader& col_reader,
                          std::span<const irs::field_id> fields, UnitRows group,
-                         std::vector<duckdb::FileRange>& extents) {
+                         irs::TrackedVector<duckdb::FileRange>& extents) {
   const auto from = extents.size();
   for (const auto field : fields) {
     if (const auto* column = col_reader.Column(field)) {
@@ -267,10 +267,12 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   if (g.ahead_fields.empty()) {
     return;
   }
-  irs::ColFilterStateCache states;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ColFilterStateCache states{budget};
   irs::ColFilterClassification cls;
   RowGroupChecks checks;
-  std::vector<duckdb::FileRange> extents;
+  irs::TrackedVector<duckdb::FileRange> extents{
+    irs::TrackedAllocator<>{budget}};
   uint64_t rg_bytes = 0;
   for (auto i = g.segment_order.begin();
        i != g.segment_order.end() && rg_bytes == 0; ++i) {

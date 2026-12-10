@@ -24,7 +24,9 @@
 #include <s2/s2cap.h>
 #include <s2/s2region_term_indexer.h>
 
+#include <iresearch/common/types/string_type.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -32,8 +34,10 @@
 #include "iresearch/search/detail/search_range.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -108,20 +112,25 @@ struct GeoPlan {
   };
 
   Kind kind = Kind::Empty;
-  std::vector<std::string> terms;
+  std::span<const duckdb::string_t> terms;
   GeoAcceptor acceptor;
 };
 
 struct GeoFilterOptionsBase {
-  std::string prefix;
+  explicit GeoFilterOptionsBase(TrackedAllocator<> alloc)
+    : prefix{TrackedAllocator<char>{alloc}},
+      point_latitude{alloc},
+      point_longitude{alloc} {}
+
+  TrackedString prefix;
   S2RegionTermIndexer::Options options;
   StoredType stored{StoredType::Source};
   irs::geo::coding::Options coding{irs::geo::coding::Options::Invalid};
   field_id store_field_id{irs::field_limits::invalid()};
   bool source_is_wkb{false};
   bool source_is_point{false};
-  std::vector<std::string> point_latitude;
-  std::vector<std::string> point_longitude;
+  containers::TrackedStrings point_latitude;
+  containers::TrackedStrings point_longitude;
   std::shared_ptr<const GeoPlan> plan;
 };
 
@@ -136,6 +145,9 @@ class GeoFilter;
 struct GeoFilterOptions : GeoFilterOptionsBase {
   using FilterType = GeoFilter;
 
+  explicit GeoFilterOptions(TrackedAllocator<> alloc)
+    : GeoFilterOptionsBase{alloc}, shape{alloc} {}
+
   bool operator==(const GeoFilterOptions& rhs) const noexcept {
     return type == rhs.type && shape.equals(rhs.shape);
   }
@@ -146,6 +158,8 @@ struct GeoFilterOptions : GeoFilterOptionsBase {
 
 class GeoFilter final : public FilterWithField<GeoFilterOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
@@ -159,6 +173,9 @@ class GeoDistanceFilter;
 struct GeoDistanceFilterOptions : GeoFilterOptionsBase {
   using FilterType = GeoDistanceFilter;
 
+  explicit GeoDistanceFilterOptions(TrackedAllocator<> alloc)
+    : GeoFilterOptionsBase{alloc} {}
+
   bool operator==(const GeoDistanceFilterOptions& rhs) const noexcept {
     return origin == rhs.origin && range == rhs.range;
   }
@@ -170,6 +187,8 @@ struct GeoDistanceFilterOptions : GeoFilterOptionsBase {
 class GeoDistanceFilter final
   : public FilterWithField<GeoDistanceFilterOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
@@ -178,8 +197,10 @@ class GeoDistanceFilter final
                                           uint32_t threads) const final;
 };
 
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options);
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options,
+                                       LocalBudget budget);
 
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options);
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options,
+                                       LocalBudget budget);
 
 }  // namespace irs

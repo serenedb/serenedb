@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
@@ -35,11 +36,12 @@
 #include "iresearch/search/filters/filter_visitor.hpp"
 #include "iresearch/search/queries/multiterm_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -47,41 +49,52 @@ class MultiTermCollector final : public FieldPrepareCollector {
  public:
   MultiTermCollector(const Scorer* scorer, StatsArena& stats, uint32_t threads)
     : FieldPrepareCollector{scorer, stats, threads, 0, false},
+      _account{stats.Allocator()},
       _slot{StatsSlot(scorer)},
-      _threads(threads) {}
+      _threads{PerThread<Thread>(stats, threads)} {}
 
   const byte_type* Collect(uint32_t thread, bytes_view term,
                            const PostingMeta& meta) {
     SDB_ASSERT(thread < _threads.size());
     auto& own = _threads[thread];
-    auto [it, inserted] = own.terms.try_emplace(term);
-    if (inserted) {
-      it->second.stats = Allocate(own);
-    }
-    it->second.counter.Collect(meta);
-    return it->second.stats;
+    auto& slot =
+      Intern(own.terms, own.keys, term, _slot, [&](byte_type* stats) noexcept {
+        std::memset(stats, 0, _slot);
+        return Slot{.stats = stats};
+      });
+    slot.counter.Collect(meta);
+    return slot.stats;
   }
 
   void Finish(StatsArena& stats) final {
     const auto field = _counters.TotalField();
+    struct Copy {
+      byte_type* stats;
+      Copy* next;
+    };
     struct Merged {
       TermCollector counter;
-      std::vector<byte_type*> slots;
+      byte_type* first = nullptr;
+      Copy* copies = nullptr;
     };
-    TermMap<Merged> merged;
+    auto local = ArenaAllocator{stats.Arena().Account()};
+    TermMap<Merged> merged{_account};
     for (auto& own : _threads) {
       for (auto& [term, slot] : own.terms) {
         auto& one = merged[term];
         one.counter.docs_with_term += slot.counter.docs_with_term;
         one.counter.total_term_freq += slot.counter.total_term_freq;
-        one.slots.push_back(slot.stats);
+        if (!one.first) {
+          one.first = slot.stats;
+        } else {
+          one.copies = ArenaNew<Copy>(local, slot.stats, one.copies);
+        }
       }
     }
     for (auto& [term, one] : merged) {
-      auto* const first = one.slots.front();
-      _scorer->collect(first, &field, &one.counter, stats);
-      for (size_t i = 1; i != one.slots.size(); ++i) {
-        std::memcpy(one.slots[i], first, _slot);
+      _scorer->collect(one.first, &field, &one.counter, stats);
+      for (const auto* copy = one.copies; copy; copy = copy->next) {
+        std::memcpy(copy->stats, one.first, _slot);
       }
     }
   }
@@ -91,7 +104,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   template<typename Visitor>
   void VisitTerms(Visitor&& visitor) const {
-    TermMap<TermCollector> merged;
+    TermMap<TermCollector> merged{_account};
     for (const auto& own : _threads) {
       for (const auto& [term, slot] : own.terms) {
         Accumulate(merged[term], slot.counter);
@@ -99,36 +112,20 @@ class MultiTermCollector final : public FieldPrepareCollector {
     }
     for (const auto& own : _threads) {
       for (const auto& [term, slot] : own.terms) {
-        visitor(bytes_view{term}, merged.find(term)->second, slot.stats);
+        visitor(term, merged.find(term)->second, slot.stats);
       }
     }
   }
 
  private:
-  static constexpr size_t kChunkSlots = 64;
-
   struct Slot {
     TermCollector counter;
     byte_type* stats = nullptr;
   };
 
-  struct Thread {
-    TermMap<Slot> terms;
-    std::vector<std::unique_ptr<byte_type[]>> chunks;
-    size_t used = 0;
-  };
+  using Thread = TermThread<Slot>;
 
-  byte_type* Allocate(Thread& own) {
-    if (own.used == own.chunks.size() * kChunkSlots) {
-      own.chunks.emplace_back(
-        std::make_unique<byte_type[]>(_slot * kChunkSlots));
-    }
-    auto* const slot =
-      own.chunks.back().get() + (own.used % kChunkSlots) * _slot;
-    ++own.used;
-    return slot;
-  }
-
+  TrackedAllocator<> _account;
   size_t _slot;
   containers::Fixed<Thread> _threads;
 };
@@ -137,11 +134,13 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
  public:
   BlendedTermsCollector(const Scorer* scorer, StatsArena& stats,
                         uint32_t threads)
-    : FieldPrepareCollector{scorer, stats, threads}, _threads(threads) {}
+    : FieldPrepareCollector{scorer, stats, threads},
+      _account{stats.Allocator()},
+      _threads{PerThread<Thread>(stats, threads)} {}
 
   void Collect(uint32_t thread, bytes_view term, const PostingMeta& meta) {
     SDB_ASSERT(thread < _threads.size());
-    _threads[thread].try_emplace(term).first->second.Collect(meta);
+    _threads[thread].Intern(term).Collect(meta);
   }
 
   void Finish(StatsArena& stats) final {
@@ -154,9 +153,9 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
                 explain::StatsIndex& out) const final;
 
   TermCollector Blended() const {
-    Terms merged;
-    for (const auto& terms : _threads) {
-      for (const auto& [term, counter] : terms) {
+    TermMap<TermCollector> merged{_account};
+    for (const auto& own : _threads) {
+      for (const auto& [term, counter] : own.terms) {
         Accumulate(merged[term], counter);
       }
     }
@@ -170,9 +169,10 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
   }
 
  private:
-  using Terms = TermMap<TermCollector>;
+  using Thread = TermThread<TermCollector>;
 
-  containers::Fixed<Terms> _threads;
+  TrackedAllocator<> _account;
+  containers::Fixed<Thread> _threads;
 };
 
 class MultiTermVisitor : util::Noncopyable {
@@ -219,9 +219,10 @@ inline PrepareCollector::ptr MakeMultiTermCollector(const Scorer* scorer,
                                                     StatsArena& stats,
                                                     uint32_t threads) {
   if (!ScoresPerDoc(scorer)) {
-    return std::make_unique<AllCollector>(scorer, stats);
+    return MakeArenaUnique<AllCollector>(stats.Arena(), scorer, stats);
   }
-  return std::make_unique<MultiTermCollector>(scorer, stats, threads);
+  return MakeArenaUnique<MultiTermCollector>(stats.Arena(), scorer, stats,
+                                             threads);
 }
 
 }  // namespace irs

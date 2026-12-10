@@ -77,6 +77,8 @@ public:
 	}
 
 protected:
+	shared_ptr<BlockHandle> TryGetBlock(block_id_t block_id);
+
 	//! A flag to be flipped in the destructor of the subclass, which is called first.
 	//! Relevant for some Windows edge cases.
 	bool in_destruction = false;

@@ -49,7 +49,7 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
 }
 
 duckdb::Vector& GatherScratch(
-  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
+  std::optional<irs::ColumnReader::VectorScratch>& slot,
   const duckdb::LogicalType& type) {
   auto& scratch = ResetScratch(slot, type);
   duckdb::FlatVector::ValidityMutable(scratch).Reset();
@@ -93,7 +93,7 @@ void ExtractBinding::Bind(const irs::ColumnReader& column,
                           const duckdb::LogicalType& scan_type,
                           duckdb::ClientContext* context) {
   _reader = &column;
-  _state = std::make_unique<irs::ColumnReader::ScanState>(column.InitScan(ctx));
+  _state = column.InitScan(ctx);
   _extract_path = path;
   _extract_scan_type = scan_type;
   _context = context;
@@ -102,7 +102,7 @@ void ExtractBinding::Bind(const irs::ColumnReader& column,
 
 void ExtractBinding::Resolve() {
   const auto* leaf = _reader;
-  auto* leaf_st = _state.get();
+  auto* leaf_st = &_state;
   for (size_t pi = 0; pi < _extract_path.size(); ++pi) {
     if (leaf->Type().id() == duckdb::LogicalTypeId::VARIANT) {
       _extract_kind = ExtractKind::Variant;
@@ -359,7 +359,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
 void ExtractBinding::PlaceCast(
   duckdb::Vector& src, const duckdb::LogicalType& scan_type,
   duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
-  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot, bool entire) const {
+  std::optional<irs::ColumnReader::VectorScratch>& slot, bool entire) const {
   if (entire && at == 0) {
     duckdb::VectorOperations::Cast(*_context, src, out_vec, n);
     return;

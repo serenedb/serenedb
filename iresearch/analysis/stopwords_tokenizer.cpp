@@ -27,21 +27,23 @@
 namespace irs::analysis {
 
 StopwordsTokenizer::StopwordsTokenizer(
+  TrackedAllocator<> alloc,
   duckdb::shared_ptr<const StopwordSet> stopwords) noexcept
-  : TypedTokenizer{kTraits}, _stopwords{std::move(stopwords)} {
+  : TypedTokenizer{alloc, kTraits}, _stopwords{std::move(stopwords)} {
   SDB_ASSERT(_stopwords);
 }
 
 Tokenizer::ptr StopwordsTokenizer::Make(const Options& opts,
                                         const MakeContext& ctx) {
-  auto stopwords = duckdb::make_uniq<StopwordSet>(opts.mask);
+  duckdb::unique_ptr<StopwordSet> stopwords{
+    new (GlobalAccount()) StopwordSet{GlobalAccount(), opts.mask}};
   if (!opts.stopwords_path.empty()) {
-    dict::LoadStopwords(*stopwords, opts.stopwords_path);
+    dict::LoadStopwords(*stopwords, opts.stopwords_path, ctx.alloc);
   }
   stopwords->ShrinkToFit();
 
-  return std::make_unique<StopwordsTokenizer>(
-    StopwordSet::GetOrBuild(ctx.cache, std::move(stopwords)));
+  return MakeTrackedObject<StopwordsTokenizer>(
+    ctx.alloc, StopwordSet::GetOrBuild(ctx.cache, std::move(stopwords)));
 }
 
 template<TokenLayout Layout, typename Sink>

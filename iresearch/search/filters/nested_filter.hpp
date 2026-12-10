@@ -28,6 +28,7 @@
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/node.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -55,14 +56,16 @@ static constexpr Match kMatchNone{0, 0};
 static constexpr Match kMatchAny{1};
 
 struct ParentDocs : lead::Node {
-  using ptr = memory::managed_ptr<ParentDocs>;
+  using ptr = ArenaUniquePtr<ParentDocs>;
 
   virtual doc_id_t Prev() const noexcept = 0;
 };
 
-using ParentProvider = std::function<ParentDocs::ptr(const SegmentView&)>;
+using ParentProvider =
+  std::function<ParentDocs::ptr(PlanMemory&, const SegmentView&)>;
 
-using MatchProvider = std::function<lead::Node::ptr(const SegmentView&)>;
+using MatchProvider =
+  std::function<lead::Node::ptr(PlanMemory&, const SegmentView&)>;
 
 struct ByNestedOptions {
   using FilterType = ByNestedFilter;
@@ -99,6 +102,8 @@ bool IsValidMatch(const ByNestedOptions::MatchType& match) noexcept;
 
 class ByNestedFilter final : public FilterWithOptions<ByNestedOptions> {
  public:
+  using FilterWithOptions::FilterWithOptions;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 

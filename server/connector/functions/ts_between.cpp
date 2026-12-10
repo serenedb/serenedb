@@ -36,10 +36,11 @@ namespace {
 // No tokens means no match, which is distinct from an unbounded NULL.
 bool AnalyzeRangeBound(irs::analysis::Tokenizer& analyzer,
                        const duckdb::Value& value, std::string_view label,
-                       irs::bstring& out) {
+                       irs::TrackedBstring& out) {
   const auto& text = duckdb::StringValue::Get(value);
-  irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens tokens;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
+  irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, text, tokens)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -99,9 +100,9 @@ void AddRange(BoolTarget parent, const FilterContext& ctx,
   }
 
   if (IsText(col_type)) {
-    irs::ByRangeOptions options;
+    irs::ByRangeOptions options{parent.node->get_allocator()};
     const auto analyze = [&](const duckdb::Value* value, bool inclusive,
-                             irs::bstring& term, irs::BoundType& type) {
+                             irs::TrackedBstring& term, irs::BoundType& type) {
       if (!value) {
         return true;
       }

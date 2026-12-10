@@ -21,17 +21,20 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <memory>
 #include <span>
-#include <vector>
+#include <utility>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -46,6 +49,9 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
 
 class HotChunkStats final {
  public:
+  explicit HotChunkStats(TrackedAllocator<> alloc)
+    : _buffers{DuckAllocator(alloc)}, _full{alloc}, _full_distinct{alloc} {}
+
   duckdb::BaseStatistics Get(const duckdb::LogicalType& type,
                              const WriteChunk& chunk);
   void Seed(const WriteChunk& chunk, const duckdb::BaseStatistics& stats);
@@ -53,9 +59,16 @@ class HotChunkStats final {
                      duckdb::DistinctStatistics& out);
 
  private:
-  containers::NodeHashMap<const void*, duckdb::BaseStatistics> _full;
-  containers::FlatHashMap<const void*,
-                          std::unique_ptr<duckdb::DistinctStatistics>>
+  duckdb::Allocator _buffers;
+  containers::NodeHashMap<
+    const void*, duckdb::BaseStatistics, absl::Hash<const void*>,
+    std::equal_to<const void*>,
+    TrackedAllocator<std::pair<const void* const, duckdb::BaseStatistics>>>
+    _full;
+  containers::NodeHashMap<
+    const void*, duckdb::DistinctStatistics, absl::Hash<const void*>,
+    std::equal_to<const void*>,
+    TrackedAllocator<std::pair<const void* const, duckdb::DistinctStatistics>>>
     _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
@@ -67,18 +80,17 @@ struct HotColumnPart {
 
 class HotColumnReader final : public ColumnReader {
  public:
-  static std::unique_ptr<ColumnReader> Make(duckdb::DatabaseInstance& db,
-                                            StagedColumn&& column,
-                                            HotChunkStats* stats);
+  static Owned Make(duckdb::DatabaseInstance& db, StagedColumn&& column,
+                    HotChunkStats* stats, ArenaAllocator& arena);
 
-  static std::unique_ptr<ColumnReader> Concat(
-    duckdb::DatabaseInstance& db, field_id id, const duckdb::LogicalType& type,
-    DistinctStats distinct, std::span<const HotColumnPart> parts);
+  static Owned Concat(duckdb::DatabaseInstance& db, field_id id,
+                      const duckdb::LogicalType& type, DistinctStats distinct,
+                      std::span<const HotColumnPart> parts,
+                      ArenaAllocator& arena);
 
-  HotColumnReader(field_id id, duckdb::LogicalType type,
-                  std::vector<ColumnBlockMeta> blocks,
-                  std::vector<WriteChunk> chunks,
-                  std::vector<std::unique_ptr<ColumnReader>> children);
+  HotColumnReader(ArenaAllocator& arena, field_id id, duckdb::LogicalType type,
+                  BlockMetas&& blocks, containers::Fixed<WriteChunk> chunks,
+                  Children&& children);
 
   size_t Bytes() const noexcept;
 
@@ -120,23 +132,24 @@ class HotColumnReader final : public ColumnReader {
   void NewOutputVector(ScanState&) const final {}
 
  private:
-  static std::unique_ptr<HotColumnReader> Build(duckdb::DatabaseInstance& db,
-                                                StagedColumn&& column,
-                                                HotChunkStats* stats);
+  static ArenaUniquePtr<HotColumnReader> Build(duckdb::DatabaseInstance& db,
+                                               StagedColumn&& column,
+                                               HotChunkStats* stats,
+                                               ArenaAllocator& arena);
 
   size_t ChunkOf(uint64_t row) const noexcept;
   void CopyRows(uint64_t row, duckdb::idx_t count, duckdb::Vector& out,
                 duckdb::idx_t out_offset, bool share_strings) const;
   void AdoptDistinct(
-    std::unique_ptr<duckdb::DistinctStatistics> distinct) noexcept {
+    TrackedUniquePtr<duckdb::DistinctStatistics> distinct) noexcept {
     _owned_distinct = std::move(distinct);
     _distinct = _owned_distinct.get();
   }
 
-  std::vector<ColumnBlockMeta> _blocks;
-  std::vector<WriteChunk> _chunks;
-  std::vector<uint64_t> _starts;
-  std::unique_ptr<duckdb::DistinctStatistics> _owned_distinct;
+  BlockMetas _blocks;
+  containers::Fixed<WriteChunk> _chunks;
+  std::span<const uint64_t> _starts;
+  TrackedUniquePtr<duckdb::DistinctStatistics> _owned_distinct;
 };
 
 }  // namespace irs

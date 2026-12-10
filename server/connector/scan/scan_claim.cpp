@@ -527,7 +527,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
                               ConstantCount(*where);
   const auto unique = UniqueBound(g, where.get());
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
-  irs::ColFilterStateCache states;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ColFilterStateCache states{budget};
   irs::ColFilterClassification cls;
   std::vector<duckdb::RowGroupOrderKey> keys;
   if (ordered) {

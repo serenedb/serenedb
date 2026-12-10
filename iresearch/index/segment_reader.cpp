@@ -21,9 +21,9 @@
 #include "iresearch/index/segment_reader.hpp"
 
 #include <atomic>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
@@ -42,83 +42,79 @@ constinit std::atomic<uint64_t> gNextCacheId{1};
 
 }  // namespace
 
-SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
+SegmentReader::SegmentReader(TrackedAllocator<> alloc,
+                             duckdb::DatabaseInstance& db,
                              duckdb::FileSystem& fs, std::string_view root,
                              const SegmentFiles& files, SegmentMeta&& meta,
                              HnswBases& hnsw)
-  : SegmentReader{db,
+  : SegmentReader{alloc, db,
                   format_utils::OpenInput(
                     fs, root, FileName(FileName(files.Id(kColFile)), kColFile),
                     files.Size(kColFile), duckdb::MappedFileAccess::RANDOM),
-                  SegmentMeta{
-                    .columns = std::move(meta.columns),
-                    .row_group_starts = std::move(meta.row_group_starts),
-                  }} {
+                  std::move(meta)} {
   const auto open = [&](uint8_t kind) {
     return format_utils::OpenInput(
       fs, root, FileName(FileName(files.Id(kind)), kind), files.Size(kind),
       duckdb::MappedFileAccess::RANDOM);
   };
-  IndexInputs inputs{
-    .file = open(kIdxFile),
-    .meta =
-      {
-        .terms = std::move(meta.terms),
-        .norms = std::move(meta.norms),
-        .hnsw = std::move(meta.hnsw),
-        .ivf = std::move(meta.ivf),
-      },
-    .postings =
-      {
-        .doc = open(kDocFile),
-        .pos = open(kPosFile),
-        .pay = open(kPayFile),
-      },
-  };
-  inputs.norms = SegmentNorms{open(kNrmFile), inputs.meta.norms};
-  Adopt(std::move(inputs), hnsw, FileName(files.id));
+  Adopt(open(kIdxFile), _meta,
+        PostingsInputs{
+          .doc = open(kDocFile),
+          .pos = open(kPosFile),
+          .pay = open(kPayFile),
+        },
+        WrittenNorms{.file = open(kNrmFile), .specs = _meta.norms}, hnsw,
+        FileName(files.id));
 }
 
-SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
+SegmentReader::SegmentReader(TrackedAllocator<> alloc,
+                             duckdb::DatabaseInstance& db,
                              duckdb::shared_ptr<duckdb::InputFile>&& file,
                              SegmentMeta&& meta)
-  : _db{&db},
+  : _budget{alloc},
+    _db{&db},
     _file{std::move(file)},
-    _ctx{db, _file.get()},
-    _row_group_starts{std::move(meta.row_group_starts)},
-    _column_metas{std::move(meta.columns)} {
+    _ctx{db, _file.get(), Account()},
+    _meta{std::move(meta)} {
   MakeReaders();
 }
 
-SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
-                             std::vector<std::unique_ptr<ColumnReader>> columns)
-  : _db{&db}, _ctx{db, nullptr} {
-  _columns.reserve(columns.size());
-  for (auto& column : columns) {
-    AddColumn(std::move(column));
-  }
+SegmentReader::SegmentReader(TrackedAllocator<> alloc,
+                             duckdb::DatabaseInstance& db, Build build)
+  : _budget{alloc}, _db{&db}, _ctx{db, nullptr, Account()}, _meta{alloc} {
+  AddColumns(build(_arena));
 }
 
 SegmentReader::~SegmentReader() = default;
 
 void SegmentReader::MakeReaders() {
-  const auto cache_id = gNextCacheId.fetch_add(1, std::memory_order_relaxed);
-  _columns.reserve(_column_metas.size());
-  for (const auto& column : _column_metas) {
-    AddColumn(ColumnReader::Make(column, cache_id));
+  const std::span<const ColumnMeta> metas = _meta.columns;
+  if (metas.empty()) {
+    return;
   }
+  const auto cache_id = gNextCacheId.fetch_add(1, std::memory_order_relaxed);
+  AddColumns(Readers{_arena, metas.size(), [&](auto& reader, size_t i) {
+                       reader = ColumnReader::Make(metas[i], cache_id, _arena);
+                     }});
 }
 
-void SegmentReader::AddColumn(std::unique_ptr<const ColumnReader> column) {
-  const auto* added = column.get();
-  const bool ok = _by_id.try_emplace(added->Id(), std::move(column)).second;
-  SDB_ENSURE(ok, "columns: duplicate column field_id ", added->Id());
-  _columns.push_back(added);
+void SegmentReader::AddColumns(Readers readers) {
+  _column_readers = std::move(readers);
+  const std::span<const ColumnReader*> columns =
+    _arena.Span<const ColumnReader*>(_column_readers.size());
+  _by_id.reserve(columns.size());
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const auto* column = _column_readers[i].get();
+    columns[i] = column;
+    const bool ok = _by_id.try_emplace(column->Id(), column).second;
+    SDB_ENSURE(ok, "columns: duplicate column field_id ", column->Id());
+  }
+  _columns = columns;
 }
 
 const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
   const auto it = _by_id.find(id);
-  return it == _by_id.end() ? nullptr : it->second.get();
+  return it == _by_id.end() ? nullptr : it->second;
 }
 
 void WriteSegmentColumns(duckdb::BinarySerializer& out,
@@ -138,11 +134,18 @@ void WriteSegmentColumns(duckdb::BinarySerializer& out,
                             duckdb::idx_t i) { list.WriteElement(starts[i]); });
 }
 
-void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
+void SegmentReader::OpenIndex(IndexInputs inputs, HnswBases& hnsw) {
+  auto& meta = _index_meta.emplace(std::move(inputs.meta));
+  Adopt(std::move(inputs.file), meta, std::move(inputs.postings),
+        std::move(inputs.norms), hnsw, {});
+}
+
+void SegmentReader::Adopt(duckdb::shared_ptr<duckdb::InputFile> file,
+                          SegmentMeta& meta, PostingsInputs postings,
+                          WrittenNorms norms, HnswBases& hnsw,
                           std::string_view name) {
-  _index_file = std::move(inputs.file);
-  OpenNorms(std::move(inputs.norms));
-  auto& meta = inputs.meta;
+  _index_file = std::move(file);
+  OpenNorms(std::move(norms));
   const auto missing = [&] {
     if (!_index_file) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
@@ -151,61 +154,70 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
     }
   };
 #ifndef IRESEARCH_NO_VECTOR
-  for (auto& [id, entry] : meta.hnsw) {
+  auto& entries = meta.hnsw;
+  if (!entries.empty()) {
     missing();
-    _hnsw.emplace(id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw,
-                                                  *_index_file));
+  }
+  const auto alloc = Allocator();
+  _hnsw = containers::Fixed<HnswIndex>{
+    _arena, entries.size(), std::piecewise_construct, [&](size_t i) {
+      return std::forward_as_tuple(std::move(entries[i].meta), entries[i].id,
+                                   hnsw, *_index_file, alloc);
+    }};
+  _hnsw_by_field.reserve(_hnsw.size());
+  for (size_t i = 0; i != _hnsw.size(); ++i) {
+    _hnsw_by_field.try_emplace(entries[i].id, &_hnsw[i]);
   }
   for (const auto& [id, ivf] : meta.ivf) {
     missing();
-    _centroids.emplace(id,
-                       std::make_unique<CentroidsTree>(ivf, id, *_index_file));
+    _centroids.try_emplace(id, ivf, id, *_index_file, Account());
   }
 #else
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
 #endif
-  auto& terms = meta.terms;
-  _store.Open(_index_file.get(), duckdb::BufferManager::GetBufferManager(*_db));
-  auto& heads = terms.fields;
+  const auto& terms = meta.terms;
+  _store.Open(_index_file.get());
+  const std::span<const term_dict::FieldHead> heads{terms.fields};
   if (terms.blocks != 0) {
     missing();
   }
   if (!heads.empty()) {
     _store.Bind(terms);
   }
-  OpenPostings(std::move(inputs.postings));
+  OpenPostings(std::move(postings));
   _by_field.reserve(heads.size());
   _dicts.reserve(heads.size());
-  size_t keyed = 0;
-  for (const auto& head : heads) {
-    keyed += head.term_count == 1 ? 0 : 1 + head.levels.size();
-  }
-  _keyed.reserve(keyed);
-  bstring prefix;
   uint32_t ordinal = 0;
-  for (auto& head : heads) {
-    const auto id = head.id;
+  for (const auto& head : heads) {
     if (head.term_count == 1) {
-      AddDict(id, _singles.emplace_back(*this, std::move(head)));
+      AddDict(head.id, MakeArenaUnique<term_dict::SingleTermReader>(
+                         _arena, *this, head));
       continue;
     }
     const uint32_t own = ordinal++;
-    const auto first = _keyed.size();
-    for (auto& level : head.levels) {
-      prefix.clear();
-      term_dict::AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
-      _keyed.emplace_back(*this, std::move(level), prefix);
+    std::span<const term_dict::TermReaderImpl*> levels;
+    if (!head.levels.empty()) {
+      levels =
+        _arena.Span<const term_dict::TermReaderImpl*>(head.levels.size());
     }
-    const std::span<const term_dict::TermReaderImpl> levels{
-      _keyed.data() + first, head.levels.size()};
-    prefix.clear();
-    term_dict::AppendOrdinal(prefix, own, terms.ordinal_bytes);
-    AddDict(id, _keyed.emplace_back(*this, std::move(head), prefix, levels));
+    for (size_t i = 0; i != levels.size(); ++i) {
+      const term_dict::OrdinalPrefix prefix{ordinal++, terms.ordinal_bytes};
+      auto reader = MakeArenaUnique<term_dict::TermReaderImpl>(
+        _arena, *this, head.levels[i], prefix.View());
+      levels[i] = reader.get();
+      _readers.push_back(std::move(reader));
+    }
+    const term_dict::OrdinalPrefix prefix{own, terms.ordinal_bytes};
+    AddDict(head.id, MakeArenaUnique<term_dict::TermReaderImpl>(
+                       _arena, *this, head, prefix.View(), levels));
   }
 }
 
-void SegmentReader::AddDict(field_id field, const TermReader& dict) {
-  _dicts.push_back(&dict);
+void SegmentReader::AddDict(field_id field,
+                            ArenaUniquePtr<const TermReader> dict) {
+  const auto* raw = dict.get();
+  _readers.push_back(std::move(dict));
+  _dicts.push_back(raw);
   ++_by_field
       .try_emplace(
         field, FieldDicts{.first = static_cast<uint32_t>(_dicts.size() - 1)})
@@ -228,8 +240,8 @@ const HnswIndex* SegmentReader::Hnsw(
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
 #else
-  const auto it = _hnsw.find(field);
-  return it == _hnsw.end() ? nullptr : it->second.get();
+  const auto it = _hnsw_by_field.find(field);
+  return it == _hnsw_by_field.end() ? nullptr : it->second;
 #endif
 }
 
@@ -239,27 +251,28 @@ const CentroidsTree* SegmentReader::Centroids(
   return nullptr;
 #else
   const auto it = _centroids.find(field);
-  return it == _centroids.end() ? nullptr : it->second.get();
+  return it == _centroids.end() ? nullptr : &it->second;
 #endif
 }
 
-PieceTermReader& SegmentReader::AddPiece(FieldMeta meta, uint32_t width) {
-  return _pieces.emplace_back(*this, std::move(meta), width);
-}
-
-void SegmentReader::SealPiece(PieceTermReader& reader, uint64_t docs,
-                              uint64_t total_freq) {
-  SDB_ASSERT(&reader == &_pieces.back() && reader.size() != 0);
-  reader.Seal(docs, total_freq);
-  AddDict(reader.meta().id, reader);
-}
-
-size_t SegmentReader::PieceBytes() const noexcept {
-  size_t bytes = _dicts.capacity() * sizeof(const TermReader*);
-  for (const auto& reader : _pieces) {
-    bytes += sizeof(PieceTermReader) + reader.Bytes();
+void SegmentReader::AddPiece(FieldMeta meta, uint32_t width,
+                             TrackedScratchVector<byte_type>&& terms,
+                             TrackedVector<PieceTermReader::Entry>&& entries,
+                             uint64_t docs, uint64_t total_freq) {
+  if (entries.empty()) {
+    return;
   }
-  return bytes;
+  auto reader = MakeArenaUnique<PieceTermReader>(
+    _arena, *this, std::move(meta), width, std::move(terms), std::move(entries),
+    docs, total_freq);
+  _piece_bytes += reader->Bytes();
+  const auto id = reader->meta().id;
+  AddDict(id, std::move(reader));
+}
+
+size_t SegmentReader::ReaderBytes() const noexcept {
+  return _dicts.capacity() * sizeof(const TermReader*) +
+         _arena.AllocationSize() + _piece_bytes;
 }
 
 }  // namespace irs

@@ -34,7 +34,7 @@ class MemoryIndex {
 
   template<typename WriteDocs>
   irs::WrittenSegment IndexChunk(size_t row_count, WriteDocs&& write_docs) {
-    irs::SegmentSession session{_directory, {}, _ids, {}};
+    irs::SegmentSession session{_directory, {}, _ids, {}, irs::GlobalAccount()};
     session.SetHot(irs::NextSegmentId(_ids));
     {
       auto doc = session.Insert(static_cast<irs::doc_id_t>(row_count));

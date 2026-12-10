@@ -40,7 +40,7 @@
 namespace irs::top {
 
 template<typename InputType, typename Excludes, typename Table>
-class Posting : public Root {
+class Posting final : public Root {
  public:
   static constexpr bool kTable = !std::is_same_v<Table, utils::Empty>;
   static constexpr bool kExcludes = !std::is_same_v<Excludes, utils::Empty>;

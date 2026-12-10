@@ -59,6 +59,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <utility>
 #include <vector>
 
@@ -786,9 +787,10 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
   if (const auto& store = entry->SearchStore()) {
     store->MergeIndexConfig(entry->oid, entry->Config());
   } else {
-    entry->AdoptStorage(std::make_shared<search::Store>(
-      _directory, StoragePath(transaction, *entry, entry->Tablespace()),
-      InMemory(), GetAttached().IsReadOnly(), GetOid(), entry->oid,
+    entry->AdoptStorage(irs::MakeTrackedShared<search::Store>(
+      irs::GlobalAccount(), _directory,
+      StoragePath(transaction, *entry, entry->Tablespace()), InMemory(),
+      GetAttached().IsReadOnly(), GetOid(), entry->oid,
       ResolveSettings(entry->options), entry->Config()->top_k_scorer, false));
   }
   return entry;

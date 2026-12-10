@@ -34,8 +34,9 @@ struct VectorSimilarityScorer final : ScorerBase<VectorSimilarityScorer, void> {
     bool operator==(const Options&) const = default;
   };
 
-  static std::unique_ptr<VectorSimilarityScorer> Make(const Options&) {
-    return std::make_unique<VectorSimilarityScorer>();
+  static TrackedUniquePtr<VectorSimilarityScorer> Make(TrackedAllocator<> alloc,
+                                                       const Options&) {
+    return MakeTrackedUnique<VectorSimilarityScorer>(alloc);
   }
 
   ScoreFunction PrepareScorer(const ScoreContext& ctx) const final;

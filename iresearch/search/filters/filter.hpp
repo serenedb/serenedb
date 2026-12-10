@@ -51,9 +51,11 @@
 #include "iresearch/search/scorers/unscored.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/resource_manager.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -61,8 +63,8 @@ struct PreparedStateVisitor;
 class QueryProfile;
 
 struct PrepareContext {
+  QueryMemory& memory;
   PrepareCollector* collector = nullptr;
-  IResourceManager& memory = IResourceManager::gNoop;
   const AttributeProvider* ctx = nullptr;
   score_t boost = kNoBoost;
   uint32_t thread = 0;
@@ -94,9 +96,9 @@ enum class QueryKind : uint32_t {
   Ann,
 };
 
-class QueryBuilder : public memory::Managed {
+class QueryBuilder : public memory::ArenaOnly {
  public:
-  using ptr = memory::managed_ptr<const QueryBuilder>;
+  using ptr = ArenaUniquePtr<const QueryBuilder>;
 
   QueryBuilder(const SegmentView& segment) noexcept
     : _segment{segment},
@@ -146,9 +148,9 @@ class QueryBuilder : public memory::Managed {
 
   uint32_t ProfileNode() const noexcept { return _profile_node; }
 
-  ~QueryBuilder() override = default;
+  virtual ~QueryBuilder() = default;
 
-  static QueryBuilder::ptr Empty();
+  static QueryBuilder::ptr Empty(QueryMemory& memory);
 
   static bool IsEmpty(const QueryBuilder& query) noexcept;
 
@@ -193,9 +195,12 @@ class QueryBuilder : public memory::Managed {
 
 class Filter {
  public:
-  using ptr = std::unique_ptr<Filter>;
+  using ptr = TrackedUniquePtr<Filter>;
 
+  explicit Filter(TrackedAllocator<> alloc) noexcept : _alloc{alloc} {}
   virtual ~Filter() = default;
+
+  TrackedAllocator<> get_allocator() const noexcept { return _alloc; }
 
   IRS_FORCE_INLINE bool operator==(const Filter& rhs) const noexcept {
     return equals(rhs);
@@ -237,9 +242,8 @@ class Filter {
 
   virtual TermPredicate::ptr CompileTermPredicate() const { return nullptr; }
 
-  virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
-
-  static Filter::ptr empty();
+  virtual TermIterator::ptr CompileTermIterator(const TermReader& reader,
+                                                ArenaAllocator& arena) const;
 
  protected:
   virtual PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
@@ -251,6 +255,7 @@ class Filter {
   }
 
  private:
+  TrackedAllocator<> _alloc;
   const Scorer* _scorer = nullptr;
   score_t _boost = kNoBoost;
 };
@@ -264,11 +269,11 @@ class PreparedCollector {
   PrepareCollector* Get() const noexcept { return _root.get(); }
 
   const Scorer* GetScorer() const noexcept {
-    return _root != nullptr ? _root->GetScorer() : nullptr;
+    return _root ? _root->GetScorer() : nullptr;
   }
 
   void Finish() {
-    if (_root != nullptr) {
+    if (_root) {
       _root->Finish(_stats);
     }
   }
@@ -283,6 +288,8 @@ class FilterWithType : public Filter {
  public:
   using FilterType = Type;
 
+  using Filter::Filter;
+
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<Type>::id();
   }
@@ -294,6 +301,9 @@ class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
   using options_type = Options;
   using FilterType = typename options_type::FilterType;
 
+  explicit FilterWithOptions(TrackedAllocator<> alloc)
+    : FilterWithType<FilterType>{alloc}, _options{MakeOptions(alloc)} {}
+
   const options_type& options() const noexcept { return _options; }
   options_type* mutable_options() noexcept { return &_options; }
 
@@ -304,6 +314,14 @@ class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
   }
 
  private:
+  static options_type MakeOptions(TrackedAllocator<> alloc) {
+    if constexpr (std::is_constructible_v<options_type, TrackedAllocator<>>) {
+      return options_type{alloc};
+    } else {
+      return options_type{};
+    }
+  }
+
   [[no_unique_address]] options_type _options;
 };
 
@@ -312,6 +330,8 @@ class FilterWithField : public FilterWithOptions<Options> {
  public:
   using options_type = typename FilterWithOptions<Options>::options_type;
   using FilterType = typename options_type::FilterType;
+
+  using FilterWithOptions<Options>::FilterWithOptions;
 
   irs::field_id field_id() const noexcept { return _field_id; }
   irs::field_id* mutable_field_id() noexcept { return &_field_id; }
@@ -331,7 +351,8 @@ class FilterWithField : public FilterWithOptions<Options> {
     if (!reader) {
       return;
     }
-    if (auto terms = this->CompileTermIterator(*reader)) {
+    auto local = ArenaAllocator{out.Arena().Account()};
+    if (auto terms = this->CompileTermIterator(*reader, local)) {
       out.AddAll(*reader, *terms);
     }
   }
@@ -352,8 +373,10 @@ class FilterWithField : public FilterWithOptions<Options> {
 
 class Empty final : public FilterWithType<Empty> {
  public:
+  using FilterWithType<Empty>::FilterWithType;
+
   TermPredicate::ptr CompileTermPredicate() const final {
-    return MakeTermPredicate(AcceptNoTerms{});
+    return MakeTermPredicate(get_allocator(), AcceptNoTerms{});
   }
 
  public:

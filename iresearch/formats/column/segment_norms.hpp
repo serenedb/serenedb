@@ -23,40 +23,72 @@
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 inline constexpr std::string_view kNormExt = "nrm";
 
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
-                                     uint64_t file_size);
+                                     uint64_t file_size, ArenaAllocator& arena);
 
 class SegmentNorms final {
  public:
   SegmentNorms() = default;
-  SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
+  SegmentNorms(TrackedAllocator<> alloc,
+               duckdb::shared_ptr<duckdb::InputFile> file,
                std::span<const NormColumnSpec> specs);
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 
   const NormColumnReader* Column(field_id id) const;
-  NormReader::ptr Reader(field_id id) const;
+  NormReader::ptr Reader(PlanMemory& memory, field_id id) const;
 
  private:
+  struct OpenColumn {
+    static constexpr ArenaChunks kChunks{.first = 512};
+
+    OpenColumn(LocalBudget& budget, field_id id, const NormColumnMeta& meta,
+               const duckdb::InputFile* file)
+      : arena{budget, kChunks}, reader{id, meta, file, arena} {}
+
+    ArenaAllocator arena;
+    NormColumnReader reader;
+  };
+
   struct LazyColumn {
+    LazyColumn(TrackedAllocator<> alloc, const NormColumnMeta& meta) noexcept
+      : meta{meta}, budget{alloc} {}
+
     NormColumnMeta meta;
-    Lazy<NormColumnReader> reader;
+    mutable LocalBudget budget;
+    Lazy<OpenColumn> reader;
+  };
+
+  struct Columns {
+    explicit Columns(BudgetRef budget) : arena{budget} {}
+
+    ArenaAllocator arena;
+    ArenaNodeHashMap<field_id, LazyColumn> by_id{arena};
   };
 
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  containers::FlatHashMap<field_id, std::unique_ptr<LazyColumn>> _columns;
+  TrackedUniquePtr<Columns> _columns;
+};
+
+struct WrittenNorms {
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  std::span<const NormColumnSpec> specs;
+  std::optional<SegmentNorms> readable;
 };
 
 }  // namespace irs

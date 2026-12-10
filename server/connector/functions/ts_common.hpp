@@ -41,10 +41,13 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <span>
+#include <string_view>
 #include <utility>
 
 #include "connector/functions/ts_query_codec.h"
@@ -253,10 +256,35 @@ void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info, std::string_view text);
 bool MatchesPhrases(const SearchColumnInfo& column_info);
 
-using TokenGroups = std::vector<std::vector<irs::bstring>>;
+class TokenGroups {
+ public:
+  explicit TokenGroups(irs::TrackedAllocator<> alloc)
+    : _terms{alloc}, _ends{irs::TrackedAllocator<uint32_t>{alloc}} {}
 
-void AppendTokenGroups(std::span<const duckdb::string_t> terms,
-                       std::span<const uint32_t> pos, TokenGroups& groups);
+  void Append(std::span<const duckdb::string_t> terms,
+              std::span<const uint32_t> pos);
+  void Push(std::string_view term);
+
+  size_t size() const noexcept { return _ends.size(); }
+  bool empty() const noexcept { return _ends.empty(); }
+
+  size_t Begin(size_t group) const noexcept {
+    return group == 0 ? 0 : _ends[group - 1];
+  }
+  size_t End(size_t group) const noexcept { return _ends[group]; }
+
+  std::span<const duckdb::string_t> Group(size_t group) const noexcept {
+    return std::span{_terms.begin(), _terms.end()}.subspan(
+      Begin(group), End(group) - Begin(group));
+  }
+
+  irs::containers::TrackedStrings& Terms() noexcept { return _terms; }
+
+ private:
+  irs::containers::TrackedStrings _terms;
+  irs::TrackedVector<uint32_t> _ends;
+};
+
 void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
                     TokenGroups& groups, size_t min_match, irs::score_t boost,
                     const irs::Scorer* scorer = nullptr);

@@ -19,8 +19,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <limits>
+#include <optional>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -453,11 +455,13 @@ void OsqPack(const OsqLayout& lay, const uint8_t* k, uint8_t* out) noexcept {
 template<VectorMetric M>
 class OsqQuantizerWriter final : public QuantizerWriter {
  public:
-  OsqQuantizerWriter(uint32_t d, uint32_t bits, uint32_t query_bits)
+  OsqQuantizerWriter(uint32_t d, uint32_t bits, uint32_t query_bits,
+                     TrackedAllocator<> alloc)
     : _lay{MakeOsqLayout(d, bits, query_bits)},
-      _centroid(d, 0.f),
-      _res(d),
-      _codes(d) {}
+      _centroid(d, 0.f, alloc),
+      _res(d, alloc),
+      _codes(d, alloc),
+      _row{alloc} {}
 
   void Train(const float* /*vecs*/, size_t /*n*/) final {}
 
@@ -484,9 +488,10 @@ class OsqQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode() const final {
-    auto out =
-      std::make_unique<OsqQuantizerWriter>(_lay.d, _lay.bits, _lay.query_bits);
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+    TrackedAllocator<> alloc) const final {
+    auto out = MakeTrackedUnique<OsqQuantizerWriter>(alloc, _lay.d, _lay.bits,
+                                                     _lay.query_bits, alloc);
     out->_centroid = _centroid;
     return out;
   }
@@ -523,10 +528,10 @@ class OsqQuantizerWriter final : public QuantizerWriter {
   }
 
   OsqLayout _lay;
-  std::vector<float> _centroid;
-  std::vector<float> _res;
-  std::vector<uint8_t> _codes;
-  std::vector<byte_type> _row;
+  TrackedVector<float> _centroid;
+  TrackedVector<float> _res;
+  TrackedVector<uint8_t> _codes;
+  TrackedVector<byte_type> _row;
 };
 
 template<VectorMetric M>
@@ -545,7 +550,7 @@ class OsqQuantizerStats final : public QuantizerStats {
   }
 
   std::shared_ptr<const QuantizerCodebook> MakeCodebook(
-    std::span<const float> query) const final;
+    TrackedAllocator<> alloc, std::span<const float> query) const final;
 
   const OsqLayout& Layout() const noexcept { return _lay; }
 
@@ -556,15 +561,18 @@ class OsqQuantizerStats final : public QuantizerStats {
 template<VectorMetric M>
 class OsqQuantizerCodebook final : public QuantizerCodebook {
  public:
-  OsqQuantizerCodebook(std::shared_ptr<const OsqQuantizerStats<M>> stats,
+  OsqQuantizerCodebook(TrackedAllocator<> account,
+                       std::shared_ptr<const OsqQuantizerStats<M>> stats,
                        std::span<const float> query)
-    : _stats{std::move(stats)}, _query(query.begin(), query.end()) {}
+    : _budget{account},
+      _stats{std::move(stats)},
+      _query(query.begin(), query.end(), TrackedAllocator<>{_budget}) {}
 
   void Rekey(std::span<const float> query) {
     _query.assign(query.begin(), query.end());
   }
 
-  std::unique_ptr<QuantizerReader> MakeReader() const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const std::shared_ptr<const OsqQuantizerStats<M>>& StatsPtr() const noexcept {
     return _stats;
@@ -573,20 +581,23 @@ class OsqQuantizerCodebook final : public QuantizerCodebook {
   std::span<const float> Query() const noexcept { return _query; }
 
  private:
+  LocalBudget _budget;
   std::shared_ptr<const OsqQuantizerStats<M>> _stats;
-  std::vector<float> _query;
+  TrackedVector<float> _query;
 };
 
 template<VectorMetric M>
 class OsqQuantizerReader final : public QuantizerReader {
  public:
-  explicit OsqQuantizerReader(std::shared_ptr<const OsqQuantizerCodebook<M>> cb)
-    : _cb{std::move(cb)},
+  OsqQuantizerReader(TrackedAllocator<> alloc,
+                     std::shared_ptr<const OsqQuantizerCodebook<M>> cb)
+    : QuantizerReader{alloc},
+      _cb{std::move(cb)},
       _cur{_cb.get()},
       _lay{_cb->Stats().Layout()},
-      _q(_lay.query_size, 0),
-      _res(_lay.d),
-      _codes(_lay.d) {}
+      _q(_lay.query_size, 0, alloc),
+      _res(_lay.d, alloc),
+      _codes(_lay.d, alloc) {}
 
   PayloadBlockSetting BlockSetting() const noexcept final {
     return {.group_size = 1, .record_size = _lay.record_size};
@@ -663,8 +674,8 @@ class OsqQuantizerReader final : public QuantizerReader {
 
   bool SetQuery(std::span<const float> query) final {
     if (!_own) {
-      _own = std::make_unique<OsqQuantizerCodebook<M>>(_cb->StatsPtr(), query);
-      _cur = _own.get();
+      _own.emplace(Allocator(), _cb->StatsPtr(), query);
+      _cur = &*_own;
     } else {
       _own->Rekey(query);
     }
@@ -677,7 +688,7 @@ class OsqQuantizerReader final : public QuantizerReader {
   bool SupportsPairScores() const noexcept final { return _cluster; }
 
   bool PreparePairTerms(const byte_type* /*base*/, uint32_t /*record_size*/,
-                        uint64_t rows, std::vector<float>& terms) final {
+                        uint64_t rows, TrackedVector<float>& terms) final {
     if (!SupportsPairScores()) {
       return false;
     }
@@ -795,42 +806,47 @@ class OsqQuantizerReader final : public QuantizerReader {
 
   std::shared_ptr<const OsqQuantizerCodebook<M>> _cb;
   const OsqQuantizerCodebook<M>* _cur;
-  std::unique_ptr<OsqQuantizerCodebook<M>> _own;
+  std::optional<OsqQuantizerCodebook<M>> _own;
   OsqLayout _lay;
   const float* _cluster = nullptr;
   float _centroid_dot = 0.f;
   double _query_norm2 = 0.0;
   OsqTerms _query;
-  std::vector<int8_t> _q;
-  std::vector<float> _res;
-  std::vector<uint8_t> _codes;
+  TrackedVector<int8_t> _q;
+  TrackedVector<float> _res;
+  TrackedVector<uint8_t> _codes;
 };
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> OsqQuantizerCodebook<M>::MakeReader() const {
-  return MakeReaderT<OsqQuantizerCodebook<M>, OsqQuantizerReader<M>>(this);
+QuantizerReader::ptr OsqQuantizerCodebook<M>::MakeReader(
+  ArenaAllocator& arena) const {
+  return MakeReaderT<OsqQuantizerCodebook<M>, OsqQuantizerReader<M>>(this,
+                                                                     arena);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook> OsqQuantizerStats<M>::MakeCodebook(
-  std::span<const float> query) const {
-  return MakeCodebookT<OsqQuantizerStats<M>, OsqQuantizerCodebook<M>>(this,
-                                                                      query);
+  TrackedAllocator<> alloc, std::span<const float> query) const {
+  return MakeCodebookT<OsqQuantizerStats<M>, OsqQuantizerCodebook<M>>(
+    this, alloc, query);
 }
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeOsqWriter(VectorMetric metric, uint32_t d,
-                                               uint32_t nb_bits,
-                                               uint32_t query_bits) {
+TrackedUniquePtr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
+                                                VectorMetric metric, uint32_t d,
+                                                uint32_t nb_bits,
+                                                uint32_t query_bits) {
   const uint32_t bits = nb_bits == 0 ? kOSQDefaultBits : nb_bits;
   return MakeWriterWithMetric<OsqQuantizerWriter>(
-    metric, d, bits, query_bits == 0 ? OSQDefaultQueryBits(bits) : query_bits);
+    alloc, metric, d, bits,
+    query_bits == 0 ? OSQDefaultQueryBits(bits) : query_bits);
 }
 
 std::shared_ptr<const QuantizerStats> MakeOsqStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> stats) {
-  return MakeStatsWithMetric<OsqQuantizerStats>(metric, d, stats);
+  VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
+  TrackedAllocator<> alloc) {
+  return MakeStatsWithMetric<OsqQuantizerStats>(alloc, metric, d, stats);
 }
 
 }  // namespace irs::quantizers

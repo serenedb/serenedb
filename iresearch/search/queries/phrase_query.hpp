@@ -42,11 +42,11 @@ class PhraseQuery : public QueryBuilder {
   static constexpr IndexFeatures kRequiredFeatures =
     IndexFeatures::Freq | IndexFeatures::Pos;
 
-  PhraseQuery(const SegmentView& segment, PhraseState&& state,
+  PhraseQuery(const SegmentView& segment, const PhraseState& state,
               Positions&& positions, score_t boost,
               PosAttr::value_t slop = 0) noexcept
     : QueryBuilder{segment},
-      state{std::move(state)},
+      state{state},
       positions{std::move(positions)},
       boost{boost},
       slop{this->positions.size() > 1 ? slop : PosAttr::value_t{0}},
@@ -60,8 +60,7 @@ class PhraseQuery : public QueryBuilder {
     double density = 1.0;
     uint64_t postings = 0;
     uint32_t leaves = 0;
-    const std::span<const PostingMeta> metas{this->state.metas.data(),
-                                             this->state.metas.size()};
+    const auto metas = this->state.metas;
     const bool fixed = this->state.Fixed();
     for (size_t i = 0, n = this->state.Slots(); i != n; ++i) {
       uint64_t slot = 0;
@@ -101,10 +100,10 @@ class PhraseQueryOf
   using Base = QueryBuilderImpl<PhraseQueryOf, PhraseQuery>;
 
  public:
-  PhraseQueryOf(const SegmentView& segment, PhraseState&& state,
+  PhraseQueryOf(const SegmentView& segment, const PhraseState& state,
                 PhraseQuery::Positions&& positions, score_t boost,
                 PosAttr::value_t slop = 0) noexcept
-    : Base{segment, std::move(state), std::move(positions), boost, slop} {
+    : Base{segment, state, std::move(positions), boost, slop} {
     SDB_ASSERT(this->state.Fixed() == Fixed);
   }
 

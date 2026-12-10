@@ -20,31 +20,37 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstring>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class StatsArena {
  public:
-  explicit StatsArena(duckdb::Allocator& allocator)
-    : _arena{allocator, kInitialCapacity} {}
+  explicit StatsArena(LocalBudget& budget) : _arena{budget} {}
+
+  StatsArena(const StatsArena&) = delete;
+  StatsArena& operator=(const StatsArena&) = delete;
 
   byte_type* Allocate(size_t bytes) {
     SDB_ASSERT(bytes >= 1);
-    auto* raw = _arena.AllocateAligned(bytes);
+    auto* raw = static_cast<byte_type*>(
+      _arena.AllocateAligned(bytes, alignof(std::max_align_t)));
     std::memset(raw, 0, bytes);
     return raw;
   }
 
- private:
-  static constexpr duckdb::idx_t kInitialCapacity = 128;
+  TrackedAllocator<> Allocator() noexcept { return _arena.Account(); }
 
-  duckdb::ArenaAllocator _arena;
+  ArenaAllocator& Arena() noexcept { return _arena; }
+
+ private:
+  ArenaAllocator _arena;
 };
 
 }  // namespace irs

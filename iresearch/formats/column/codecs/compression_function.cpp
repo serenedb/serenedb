@@ -104,11 +104,12 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
 }
 
 CompressedSegment::CompressedSegment(const Codec& codec,
-                                     const duckdb::LogicalType& type)
+                                     const duckdb::LogicalType& type,
+                                     TrackedAllocator<> alloc)
   : stats{duckdb::BaseStatistics::CreateEmpty(type)},
     _codec{codec},
     _type{type},
-    _buffer{std::make_unique_for_overwrite<duckdb::data_t[]>(kBlockSize)} {}
+    _buffer(kBlockSize, alloc) {}
 
 void CompressedSegment::Reset() {
   count = 0;
@@ -128,7 +129,7 @@ void CompressedSegment::Flush(ColumnDataCheckpointData& checkpoint_data,
   } else {
     stored += size;
     checkpoint_data.flush(_codec, std::move(stats), count,
-                          {reinterpret_cast<const char*>(_buffer.get()), size},
+                          {reinterpret_cast<const char*>(_buffer.data()), size},
                           {});
   }
   Reset();

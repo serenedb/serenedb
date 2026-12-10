@@ -37,6 +37,7 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/levenshtein_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs {
@@ -84,11 +85,18 @@ class LevenshteinAcceptor {
   decltype(auto) Visit(F&& f) const;
 
  protected:
-  LevenshteinAcceptor(const ParametricDescription& description,
+  LevenshteinAcceptor(TrackedAllocator<> alloc,
+                      const ParametricDescription& description,
                       bytes_view prefix, bytes_view target, bool bytes)
     : _description{&description},
       _transitions{description.transitions()},
-      _prefix{prefix},
+      _prefix{prefix, TrackedAllocator<byte_type>{alloc}},
+      _target{alloc},
+      _chars{alloc},
+      _chi{alloc},
+      _wide{alloc},
+      _partials{alloc},
+      _steps{alloc},
       _chi_size{static_cast<uint32_t>(description.chi_size())},
       _mask{description.chi_max() - 1},
       _no_distance{static_cast<byte_type>(description.max_distance() + 1)},
@@ -265,7 +273,8 @@ class LevenshteinAcceptor {
       }
     }
     std::array<uint8_t, 256> bytemap{};
-    std::vector<int32_t> classes_of(_slots, -1);
+    TrackedVector<int32_t> classes_of(
+      _slots, -1, TrackedAllocator<int32_t>{_steps.get_allocator()});
     std::array<int32_t, kKinds> kinds;
     kinds.fill(-1);
     uint32_t classes = 0;
@@ -493,16 +502,16 @@ class LevenshteinAcceptor {
 
   const ParametricDescription* _description;
   std::span<const ParametricDescription::transition_t> _transitions;
-  bstring _prefix;
-  std::vector<char32_t> _target;
-  std::vector<TargetChar> _chars;
-  std::vector<uint64_t> _chi;
-  std::vector<WideSlot> _wide;
-  std::vector<uint64_t> _partials;
+  TrackedBstring _prefix;
+  TrackedVector<char32_t> _target;
+  TrackedVector<TargetChar> _chars;
+  TrackedVector<uint64_t> _chi;
+  TrackedVector<WideSlot> _wide;
+  TrackedVector<uint64_t> _partials;
   std::array<int32_t, kNarrowMax> _narrow;
   std::array<bool, 256> _leads{};
   KeyBytes _bytes;
-  mutable std::vector<uint32_t> _steps;
+  mutable TrackedVector<uint32_t> _steps;
   size_t _slots{0};
   size_t _offsets{0};
   size_t _stride{0};
@@ -518,11 +527,12 @@ class BasicLevenshteinAcceptor final : public LevenshteinAcceptor {
  public:
   static constexpr bool kByteMode = kBytes;
 
-  BasicLevenshteinAcceptor(const ParametricDescription& description,
+  BasicLevenshteinAcceptor(TrackedAllocator<> alloc,
+                           const ParametricDescription& description,
                            bytes_view prefix, bytes_view target)
-    : LevenshteinAcceptor{description, prefix, target, kBytes} {}
-  BasicLevenshteinAcceptor(const ParametricDescription&&, bytes_view,
-                           bytes_view) = delete;
+    : LevenshteinAcceptor{alloc, description, prefix, target, kBytes} {}
+  BasicLevenshteinAcceptor(TrackedAllocator<>, const ParametricDescription&&,
+                           bytes_view, bytes_view) = delete;
 
   State Step(const State& state, byte_type label) const noexcept {
     if constexpr (kBytes) {
@@ -571,16 +581,17 @@ decltype(auto) LevenshteinAcceptor::Visit(F&& f) const {
 
 inline std::shared_ptr<const LevenshteinAcceptor> MakeLevenshteinAcceptor(
   const ParametricDescription& description, bytes_view prefix,
-  bytes_view target, bool bytes) {
+  bytes_view target, bool bytes, TrackedAllocator<> alloc) {
   return Resolve(
     bytes, [&]<bool kBytes> -> std::shared_ptr<const LevenshteinAcceptor> {
-      return std::make_shared<const BasicLevenshteinAcceptor<kBytes>>(
-        description, prefix, target);
+      return MakeTrackedShared<const BasicLevenshteinAcceptor<kBytes>>(
+        alloc, alloc, description, prefix, target);
     });
 }
 
 std::shared_ptr<const LevenshteinAcceptor> MakeLevenshteinAcceptor(
-  const ParametricDescription&&, bytes_view, bytes_view, bool) = delete;
+  const ParametricDescription&&, bytes_view, bytes_view, bool,
+  TrackedAllocator<>) = delete;
 
 class LevenshteinPrefixAcceptor {
  public:
@@ -710,12 +721,13 @@ decltype(auto) LevenshteinPrefixAcceptor::Visit(F&& f) const {
 }
 
 inline std::shared_ptr<const LevenshteinPrefixAcceptor>
-MakeLevenshteinPrefixAcceptor(
-  std::shared_ptr<const LevenshteinAcceptor> inner) {
+MakeLevenshteinPrefixAcceptor(std::shared_ptr<const LevenshteinAcceptor> inner,
+                              TrackedAllocator<> alloc) {
   return inner->Visit(
     [&]<bool kBytes>(const BasicLevenshteinAcceptor<kBytes>& fuzzy)
       -> std::shared_ptr<const LevenshteinPrefixAcceptor> {
-      return std::make_shared<const BasicLevenshteinPrefixAcceptor<kBytes>>(
+      return MakeTrackedShared<const BasicLevenshteinPrefixAcceptor<kBytes>>(
+        alloc,
         std::shared_ptr<const BasicLevenshteinAcceptor<kBytes>>{inner, &fuzzy});
     });
 }

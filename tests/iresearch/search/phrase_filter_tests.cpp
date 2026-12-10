@@ -24,6 +24,7 @@
 #include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -57,7 +58,7 @@ auto StoreName() {
   };
 }
 
-irs::Filter::ptr Lower(std::unique_ptr<irs::ByPhrase> q,
+irs::Filter::ptr Lower(irs::TrackedUniquePtr<irs::ByPhrase> q,
                        const irs::Scorer* scorer = nullptr) {
   irs::Filter::ptr f = std::move(q);
   irs::Optimize(f, {.scored = scorer != nullptr});
@@ -109,12 +110,14 @@ class CapturingScorer final : public irs::Scorer {
     return _impl.PrepareScorer(ctx);
   }
 
-  irs::ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final {
-    return _impl.PrepareScoreBoundWriter();
+  irs::ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    irs::TrackedAllocator<> alloc) const final {
+    return _impl.PrepareScoreBoundWriter(alloc);
   }
 
-  irs::ScoreBoundSource::ptr PrepareScoreBoundSource() const final {
-    return _impl.PrepareScoreBoundSource();
+  irs::ScoreBoundSource::ptr PrepareScoreBoundSource(
+    irs::PlanMemory& memory) const final {
+    return _impl.PrepareScoreBoundSource(memory);
   }
 
   bool Compatible(const irs::ScorerOptions& persisted) const noexcept final {
@@ -154,21 +157,55 @@ TEST(ExpandedSlotsCollectorTest, CollectsExpandedTermsInTermOrder) {
   constexpr size_t kTerms = 64;
   constexpr uint32_t kThreads = 2;
   TermOrderScorer scorer;
-  irs::StatsArena arena{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena arena{TestBudget()};
   irs::ExpandedSlotsCollector collector{&scorer, 0, 1, arena, kThreads};
 
   for (size_t i = kTerms; i-- != 0;) {
     const auto term = absl::StrCat("term", 100 + i);
-    auto& counter = collector.Expanded(
-      i % kThreads,
-      0)[irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{term})}];
-    counter.docs_with_term = i + 1;
+    collector.CollectExpanded(
+      i % kThreads, 0, irs::ViewCast<irs::byte_type>(std::string_view{term}),
+      irs::PostingMeta{.docs_count = static_cast<uint32_t>(i + 1)});
   }
   collector.Finish(arena);
 
   std::vector<uint64_t> expected(kTerms);
   std::iota(expected.begin(), expected.end(), 1);
   EXPECT_EQ(expected, scorer.docs_with_term);
+}
+
+TEST(ExpandedSlotsCollectorTest, ChargesItsCountersToTheStatsArena) {
+  constexpr size_t kBlocks = 4096;
+  constexpr size_t kTerms = kBlocks * irs::CounterBlock::kTerms;
+  constexpr uint32_t kThreads = 16;
+  constexpr size_t kMiB = size_t{1} << 20;
+  irs::ByPhrase filter{TestAccount()};
+  *filter.mutable_field_id() = kPhrase;
+  auto& set = filter.mutable_options()->push_back<irs::TermSetOptions>().terms;
+  for (size_t i = 0; i != kTerms; ++i) {
+    set.push_back(absl::StrCat("term", i));
+  }
+  set.SortUnique();
+  filter.mutable_options()->push_back<irs::ByPrefixOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"fo"});
+  const irs::BM25 scorer;
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget budget{TestAccount()};
+    irs::StatsArena stats{budget};
+    const auto collector = filter.MakeCollector(scorer, stats, kThreads);
+    ASSERT_NE(nullptr, collector);
+    constexpr auto kCounters = kThreads * kBlocks * sizeof(irs::CounterBlock);
+    EXPECT_LE(base + static_cast<int64_t>(kCounters), TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+  {
+    irs::LocalBudget budget{TestAccount()};
+    irs::StatsArena stats{budget};
+    MemoryLimit limit{kMiB};
+    EXPECT_THROW(filter.MakeCollector(scorer, stats, kThreads),
+                 duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(base, TrackedMemory());
 }
 
 }  // namespace
@@ -216,7 +253,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // empty field
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
 
     tests::PreparedFilter prepared{q, rdr};
 
@@ -228,7 +265,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // empty phrase
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
 
     tests::PreparedFilter prepared{q, rdr};
@@ -241,7 +278,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // equals to term_filter "fox"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -308,7 +345,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // prefix_filter "fo*"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -405,11 +442,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // wildcard_filter "fo%"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -503,11 +540,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // wildcard_filter "%ox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("%ox"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("%ox"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -571,11 +608,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // wildcard_filter "f%x"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("_ox"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("_ox"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -639,11 +676,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // wildcard_filter "f_x"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("f_x"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f_x"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -707,11 +744,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // wildcard_filter "fo_"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("fo_"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo_"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -775,11 +812,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // wildcard_filter "fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("fox"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fox"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -843,7 +880,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // levenshtein_filter "fox" max_distance = 0
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 0;
@@ -911,7 +948,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // levenshtein_filter "fol"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 1;
@@ -979,10 +1016,10 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // TermSetOptions "fox"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-    st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("fox")));
+    st.terms.push_back("fox");
 
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
@@ -1046,11 +1083,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // TermSetOptions "fox|that"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-    st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("fox")));
-    st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("that")));
+    st.terms.push_back("fox");
+    st.terms.push_back("that");
 
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
@@ -1124,7 +1161,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // by_range_filter_options "[x0, x0]"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1159,7 +1196,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // ByRangeOptions "(x0, x0]"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1185,7 +1222,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // ByRangeOptions "[x0, x0)"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1211,7 +1248,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // ByRangeOptions "(x0, x0)"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1237,7 +1274,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // by_range_filter_options "[x0, x2]"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1292,7 +1329,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // ByRangeOptions "(x0, x2]"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1342,7 +1379,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // ByRangeOptions "[x0, x2)"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1387,7 +1424,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
 
   // ByRangeOptions "(x0, x2)"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1428,7 +1465,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // search "fox" on field without positions
   // which is ok for single word phrases
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhrase;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -1458,7 +1495,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // search "fo*" on field without positions
   // which is ok for the first word in phrase
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhrase;
     auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -1503,11 +1540,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // search "fo%" on field without positions
   // which is ok for first word in phrase
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhrase;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     // check single word phrase optimization
@@ -1547,11 +1584,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // search "f_x%" on field without positions
   // which is ok for first word in phrase
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhrase;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("f_x%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f_x%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     // check single word phrase optimization
@@ -1591,7 +1628,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // search "fxo" on field without positions
   // which is ok for single word phrases
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhrase;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 1;
@@ -1626,7 +1663,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // search ByRangeOptions "[x0, x1]" on field without positions
   // which is ok for first word in phrase
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhrase;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -1667,7 +1704,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // term_filter "fox" with phrase offset
   // which does not matter
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()
       ->push_back<irs::ByTermOptions>(
@@ -1739,7 +1776,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // prefix_filter "fo*" with phrase offset
   // which does not matter
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
@@ -1843,12 +1880,12 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // wildcard_filter "fo%" with phrase offset
   // which does not matter
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     // check single word phrase optimization
@@ -1948,12 +1985,12 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // wildcard_filter "f%x" with phrase offset
   // which does not matter
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("f%x"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f%x"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     // check single word phrase optimization
@@ -2023,7 +2060,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // wildcard_filter "f%x" with phrase offset
   // which does not matter
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
@@ -2098,7 +2135,7 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   // search ByRangeOptions "[x0, x1]" with phrase offset
   // which does not matter
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
@@ -2161,7 +2198,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick brown fox"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -2203,7 +2240,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui* brown fox"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
@@ -2250,11 +2287,11 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui% brown fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -2298,11 +2335,11 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "q%ck brown fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("q%ck"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("q%ck"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -2341,7 +2378,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick brown fox" simple term max_distance = 0
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 0;
@@ -2384,7 +2421,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quck brown fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 1;
@@ -2427,7 +2464,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "[x0, x1] x0 x2
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -2461,7 +2498,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick bro* fox"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -2508,13 +2545,13 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick bro% fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
 
@@ -2556,13 +2593,13 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick b%w_ fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("b%w_"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("b%w_"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
 
@@ -2599,7 +2636,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick brkln fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -2642,7 +2679,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "x1 [x0, x1] x2"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("x1"));
@@ -2676,7 +2713,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick brown fo*"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -2723,7 +2760,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick brown fo%"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -2731,7 +2768,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -2771,7 +2808,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick brown f_x"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -2779,7 +2816,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("f_x"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f_x"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -2814,7 +2851,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick brown fxo"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -2858,7 +2895,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "x1 x0 [x1, x2]"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("x1"));
@@ -2892,7 +2929,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui* bro* fox"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt1 = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
@@ -2949,14 +2986,14 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui% bro% fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
 
@@ -3008,14 +3045,14 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui% b%o__ fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("b%o__"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("b%o__"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
 
@@ -3057,7 +3094,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui bro fox"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt1 = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt1.max_distance = 2;
@@ -3106,7 +3143,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "[x0, x1] [x0, x1] x2"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt1 = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt1.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -3143,7 +3180,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui* brown fo*"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt1 = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
@@ -3200,16 +3237,16 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui% brown fo%"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -3259,16 +3296,16 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "q_i% brown f%x"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("q_i%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("q_i%"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("f%x"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f%x"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -3308,7 +3345,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "[x0, x1] x0 [x1, x2]"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt1 = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt1.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -3345,14 +3382,14 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qoick br__nn fix"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt1 = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt1.max_distance = 1;
     lt1.term = irs::ViewCast<irs::byte_type>(std::string_view("qoick"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("br__n"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("br__n"))};
     auto& lt2 = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt2.max_distance = 1;
     lt2.term = irs::ViewCast<irs::byte_type>(std::string_view("fix"));
@@ -3390,7 +3427,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick bro* fo*"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -3447,16 +3484,16 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick bro% fo%"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -3506,16 +3543,16 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick b_o% f_%"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("b_o%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("b_o%"))};
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("f_%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f_%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -3565,7 +3602,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "x1 [x0, x1] [x1, x2]"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("x1"));
@@ -3602,7 +3639,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "qui* bro* fo*"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt1 = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
@@ -3680,17 +3717,17 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
   // "qui% bro% fo%"
   {
     auto make_q = [] {
-      auto q = std::make_unique<irs::ByPhrase>();
+      auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
       *q->mutable_field_id() = kPhraseAnl;
       auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
       wt1 = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
       auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
       wt2 = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
       auto& wt3 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
       wt3 = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
       return q;
     };
     size_t finish_count = 0;
@@ -3734,17 +3771,17 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
       ASSERT_NE(nullptr, unscored.Execute(0));
     }
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -3844,17 +3881,17 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "q%ic_ br_wn _%x"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("q%ic_"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("q%ic_"))};
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("br_wn"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("br_wn"))};
     auto& wt3 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt3 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("_%x"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("_%x"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
 
@@ -3890,18 +3927,19 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick|quilt|hhh brown|brother fox"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& st1 = q.mutable_options()->push_back<irs::TermSetOptions>();
-    st1.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("quick")));
-    st1.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("quilt")));
-    st1.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("hhh")));
+    st1.terms.push_back("quick");
+    st1.terms.push_back("quilt");
+    st1.terms.push_back("hhh");
+    st1.terms.SortUnique();
     auto& st2 = q.mutable_options()->push_back<irs::TermSetOptions>();
-    st2.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("brown")));
-    st2.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("brother")));
+    st2.terms.push_back("brown");
+    st2.terms.push_back("brother");
+    st2.terms.SortUnique();
     auto& st3 = q.mutable_options()->push_back<irs::TermSetOptions>();
-    st3.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("fox")));
+    st3.terms.push_back("fox");
 
     tests::PreparedFilter prepared{q, rdr};
     auto sub = rdr.begin();
@@ -3951,7 +3989,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "[x0, x1] [x0, x1] [x1, x2]"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt1 = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt1.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -3991,7 +4029,7 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
 
   // "quick brown fox" with order
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -4038,16 +4076,16 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
     it = docs.get();
 
@@ -4097,7 +4135,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fox ... quick"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -4132,7 +4170,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fo* ... quick"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -4169,11 +4207,11 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "f_x ... quick"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("f_x"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f_x"))};
     q->mutable_options()->push_back<irs::ByTermOptions>(1).term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
 
@@ -4205,7 +4243,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fpx ... quick"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 1;
@@ -4241,7 +4279,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fox ... qui*"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -4276,13 +4314,13 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fox ... qui%ck"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>(1);
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qui%ck"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%ck"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
 
@@ -4312,7 +4350,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fo* ... qui*"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt1 = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -4347,14 +4385,14 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "f%x ... qui%ck"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("f%x"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f%x"))};
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>(1);
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qui%ck"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%ck"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
 
@@ -4384,7 +4422,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fx ... quik"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt1 = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt1.max_distance = 1;
@@ -4421,7 +4459,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fx ... quik"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt1 = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt1.max_distance = 1;
@@ -4430,7 +4468,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     lt2.max_distance = 1;
     lt2.term = irs::ViewCast<irs::byte_type>(std::string_view("quik"));
 
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
 
     BlockAttrs attrs;
     BlockAttrs seek_attrs;
@@ -4442,9 +4480,9 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     const auto* scale = attrs.scale;
@@ -4452,9 +4490,9 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_FLOAT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4487,13 +4525,13 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // TermSetOptions "fox|that" with scorer: a set slot carries no boost,
   // so nothing is reported per document
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-    st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("fox")));
-    st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("that")));
+    st.terms.push_back("fox");
+    st.terms.push_back("that");
 
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
 
     BlockAttrs attrs;
     BlockAttrs seek_attrs;
@@ -4504,17 +4542,17 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(attrs.scale);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4622,14 +4660,14 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // =============================
   // "fo* ... qui*" with scorer
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt1 = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
     auto& pt2 = q.mutable_options()->push_back<irs::ByPrefixOptions>(1);
     pt2.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
 
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
 
     BlockAttrs attrs;
     BlockAttrs seek_attrs;
@@ -4640,16 +4678,16 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4678,19 +4716,17 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // =============================
   // jumps ... (jumps|hotdog|the) with scorer: set slots carry no boost
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pos0 = q.mutable_options()->push_back<irs::TermSetOptions>();
-    pos0.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("jumps")));
+    pos0.terms.push_back("jumps");
     auto& pos1 = q.mutable_options()->push_back<irs::TermSetOptions>(1);
-    pos1.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("jumps")));
-    pos1.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("hotdog")));
-    pos1.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("the")));
+    pos1.terms.push_back("jumps");
+    pos1.terms.push_back("hotdog");
+    pos1.terms.push_back("the");
+    pos1.terms.SortUnique();
 
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
 
     BlockAttrs attrs;
     BlockAttrs seek_attrs;
@@ -4701,17 +4737,17 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(attrs.scale);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4766,13 +4802,13 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // TermSetOptions "fox|that" with scorer
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-    st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("fox")));
-    st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("that")));
+    st.terms.push_back("fox");
+    st.terms.push_back("that");
 
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
 
     BlockAttrs attrs;
     BlockAttrs seek_attrs;
@@ -4783,16 +4819,16 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4900,20 +4936,20 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // test disjunctions (unary, basic, small, disjunction)
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("%las"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("%las"))};
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("%nd"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("%nd"))};
     auto& pt1 = q->mutable_options()->push_back<irs::ByPrefixOptions>();
     pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("go"));
     auto& pt2 = q->mutable_options()->push_back<irs::ByPrefixOptions>();
     pt2.term = irs::ViewCast<irs::byte_type>(std::string_view("like"));
 
-    auto scorer = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+    auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
 
     BlockAttrs attrs;
     BlockAttrs seek_attrs;
@@ -4925,16 +4961,16 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -4955,7 +4991,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fox ... quick" with phrase offset
   // which is does not matter
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()
       ->push_back<irs::ByTermOptions>(
@@ -4993,7 +5029,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fox quick"
   // const_max and zero offset
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()
       ->push_back<irs::ByTermOptions>(
@@ -5026,7 +5062,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fox* quick*"
   // const_max and zero offset
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt1 = q.mutable_options()->push_back<irs::ByPrefixOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
@@ -5058,7 +5094,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fo* ... quick" with phrase offset
   // which is does not matter
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
@@ -5095,12 +5131,12 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "f_x ... quick" with phrase offset
   // which is does not matter
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("f_x"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f_x"))};
     q->mutable_options()->push_back<irs::ByTermOptions>(1).term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
 
@@ -5133,7 +5169,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fox ... qui*" with phrase offset
   // which is does not matter
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()
       ->push_back<irs::ByTermOptions>(
@@ -5171,7 +5207,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fox ... qui%k" with phrase offset
   // which is does not matter
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()
       ->push_back<irs::ByTermOptions>(
@@ -5179,7 +5215,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
       .term = irs::ViewCast<irs::byte_type>(std::string_view("fox"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>(1);
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qui%k"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%k"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
 
@@ -5210,7 +5246,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fo* ... qui*" with phrase offset
   // which is does not matter
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt1 = q.mutable_options()->push_back<irs::ByPrefixOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
@@ -5247,15 +5283,15 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fo% ... qui%" with phrase offset
   // which is does not matter
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>(1);
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qui%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
 
@@ -5286,12 +5322,12 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   // "fo% ... quik" with phrase offset
   // which is does not matter
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>(
       std::numeric_limits<irs::PosAttr::value_t>::max());
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>(1);
     lt.max_distance = 1;
     lt.term = irs::ViewCast<irs::byte_type>(std::string_view("quik"));
@@ -5324,7 +5360,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fox ... ... ... ... ... ... ... ... ... ... quick"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -5341,7 +5377,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fox ... ... ... ... ... ... ... ... ... ... qui*"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -5358,13 +5394,13 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fox ... ... ... ... ... ... ... ... ... ... qu_ck"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>(10);
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("qu_ck"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("qu_ck"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
 
@@ -5376,7 +5412,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "fox ... ... ... ... ... ... ... ... ... ... quc"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -5394,7 +5430,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "eye ... eye"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("eye"));
@@ -5424,7 +5460,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "as in the past we are looking forward"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("as"));
@@ -5465,7 +5501,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "as in % past we ___ looking forward"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 2;
@@ -5474,19 +5510,17 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
       irs::ViewCast<irs::byte_type>(std::string_view("in"));
     auto& wt1 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt1 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("%"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("past"));
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("we"));
     auto& wt2 = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt2 = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("___"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("___"))};
     auto& st = q->mutable_options()->push_back<irs::TermSetOptions>();
-    st.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("looking")));
-    st.terms.emplace(
-      irs::ViewCast<irs::byte_type>(std::string_view("searching")));
+    st.terms.push_back("looking");
+    st.terms.push_back("searching");
     auto& pt = q->mutable_options()->push_back<irs::ByPrefixOptions>();
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
 
@@ -5512,7 +5546,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "as in the past we are looking forward" with order
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("as"));
@@ -5547,7 +5581,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     it = docs.get();
     auto score = docs->PrepareScore();
@@ -5555,9 +5589,9 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -5579,7 +5613,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // "as in the p_st we are look* forward" with order
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("as"));
@@ -5589,7 +5623,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
       irs::ViewCast<irs::byte_type>(std::string_view("the"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("p_st"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("p_st"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("we"));
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -5615,7 +5649,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
     it = docs.get();
     auto score = docs->PrepareScore();
@@ -5623,9 +5657,9 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -5647,7 +5681,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // fox quick
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -5681,7 +5715,7 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // fox quick with order
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -5705,17 +5739,17 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -5734,11 +5768,11 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // wildcard_filter "zo\\_%"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("zo\\_%"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("zo\\_%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -5762,11 +5796,11 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // wildcard_filter "\\_oo"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("\\_oo"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("\\_oo"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -5790,11 +5824,11 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // wildcard_filter "z\\_o"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("z\\_o"))};
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("z\\_o"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
     auto sub = rdr.begin();
@@ -5818,12 +5852,13 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // wildcard_filter "elephant giraff\\_%"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("elephant"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
+      TestAccount(),
       irs::ViewCast<irs::byte_type>(std::string_view("giraff\\_%"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
@@ -5848,12 +5883,13 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // wildcard_filter "elephant \\_iraffe"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("elephant"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
+      TestAccount(),
       irs::ViewCast<irs::byte_type>(std::string_view("\\_iraffe"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
@@ -5878,12 +5914,13 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
 
   // wildcard_filter "elephant gira\\_fe"
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("elephant"));
     auto& wt = q->mutable_options()->push_back<irs::ByWildcardOptions>();
     wt = irs::ByWildcardOptions{
+      TestAccount(),
       irs::ViewCast<irs::byte_type>(std::string_view("gira\\_fe"))};
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
@@ -5920,7 +5957,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
   // "fox ... quick"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -5970,7 +6007,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
   // "fox ... quick ... brown"
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -6018,7 +6055,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
   // "pox ... quick ... brown" check for proper accounting of interval
   // adjustments
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("pox"));
@@ -6037,7 +6074,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
   // mix interval and single
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -6072,16 +6109,16 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
   }
 
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
     q.mutable_options()->push_back<irs::ByTermOptions>(1, 3).term =
       irs::ViewCast<irs::byte_type>(std::string_view("second"));
 
-    irs::BooleanFilter disjunction;
+    irs::BooleanFilter disjunction{TestAccount()};
     auto add_phrase = [&](size_t off) {
-      auto phrase = std::make_unique<irs::ByPhrase>();
+      auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
       auto& ph = *phrase;
       *ph.mutable_field_id() = kPhraseAnl;
       ph.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -6113,23 +6150,23 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
-    irs::ColumnArgsFetcher disj_fetcher;
+    TestFetcher disj_fetcher;
     auto disj_docs = disj_prepared.ExecuteScored(0, disj_fetcher);
     auto disj_score = disj_docs->PrepareScore();
     irs::score_t score_val;
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
 
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -6222,16 +6259,16 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
       CapturingScorer capture{scorer, attrs};
       tests::PreparedFilter prepared{q, rdr, &capture};
 
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(0, fetcher);
       auto score = docs->PrepareScore();
       const auto* freq = attrs.freq;
       ASSERT_TRUE(freq);
       ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
       capture.Target(seek_attrs);
-      irs::ColumnArgsFetcher seek_fetcher;
+      TestFetcher seek_fetcher;
       auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-      auto seek_score = docs_seek->PrepareScore();
+      docs_seek->PrepareScore();
       ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
 
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -6249,7 +6286,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     };
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("konstantin"));
@@ -6263,7 +6300,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("alfa"));
@@ -6275,7 +6312,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByPrefixOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("alf"));
@@ -6287,7 +6324,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("quebec"));
@@ -6299,7 +6336,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("quebec"));
@@ -6311,7 +6348,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("quebec"));
@@ -6323,7 +6360,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("tangoq"));
@@ -6333,7 +6370,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("romeor"));
@@ -6345,7 +6382,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("romeor"));
@@ -6363,7 +6400,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      auto q = std::make_unique<irs::ByPhrase>();
+      auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
       *q->mutable_field_id() = kPhraseAnl;
       q->mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("delta"));
@@ -6379,9 +6416,9 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
       CapturingScorer capture{scorer, attrs};
       tests::PreparedFilter prepared{*Lower(std::move(q), &scorer), rdr,
                                      &capture};
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(0, fetcher);
-      auto score = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* freq = attrs.freq;
       ASSERT_TRUE(freq);
       const auto* scale = attrs.scale;
@@ -6396,7 +6433,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("papa"));
@@ -6408,7 +6445,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("uniform"));
@@ -6422,7 +6459,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     }
 
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("uniform"));
@@ -6444,7 +6481,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
   // mix interval and single
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("long"));
@@ -6481,7 +6518,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
   }
 
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -6535,7 +6572,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
   // fixed interval ordered
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -6544,9 +6581,9 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     q.mutable_options()->push_back<irs::ByTermOptions>(2, 4).term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
 
-    irs::BooleanFilter disjunction;
+    irs::BooleanFilter disjunction{TestAccount()};
     auto add_phrase = [&](size_t off1, size_t off2) {
-      auto phrase = std::make_unique<irs::ByPhrase>();
+      auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
       auto& ph = *phrase;
       *ph.mutable_field_id() = kPhraseAnl;
       ph.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -6584,22 +6621,22 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
     const auto* freq_seek = seek_attrs.freq;
     ASSERT_TRUE(freq_seek);
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
-    irs::ColumnArgsFetcher disj_fetcher;
+    TestFetcher disj_fetcher;
     auto disj_docs = disj_prepared.ExecuteScored(0, disj_fetcher);
     auto disj_score = disj_docs->PrepareScore();
     irs::score_t score_val;
@@ -6660,7 +6697,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
   // variadic interval ordered
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -6669,9 +6706,9 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     q.mutable_options()->push_back<irs::ByPrefixOptions>(2, 3).term =
       irs::ViewCast<irs::byte_type>(std::string_view("bro"));
 
-    irs::BooleanFilter disjunction;
+    irs::BooleanFilter disjunction{TestAccount()};
     auto add_phrase = [&](size_t off1, size_t off2) {
-      auto phrase = std::make_unique<irs::ByPhrase>();
+      auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
       auto& ph = *phrase;
       *ph.mutable_field_id() = kPhraseAnl;
       ph.mutable_options()->push_back<irs::ByPrefixOptions>().term =
@@ -6704,22 +6741,22 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
     const auto* freq_seek = seek_attrs.freq;
     ASSERT_TRUE(freq_seek);
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
-    irs::ColumnArgsFetcher disj_fetcher;
+    TestFetcher disj_fetcher;
     auto disj_docs = disj_prepared.ExecuteScored(0, disj_fetcher);
     auto disj_score = disj_docs->PrepareScore();
     irs::score_t score_val;
@@ -6780,7 +6817,7 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
 
   // fixed interval ordered last only repeated
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("zoo"));
@@ -6789,9 +6826,9 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     q.mutable_options()->push_back<irs::ByTermOptions>(1, 4).term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
 
-    irs::BooleanFilter disjunction;
+    irs::BooleanFilter disjunction{TestAccount()};
     auto add_phrase = [&](size_t off1, size_t off2) {
-      auto phrase = std::make_unique<irs::ByPhrase>();
+      auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
       auto& ph = *phrase;
       *ph.mutable_field_id() = kPhraseAnl;
       ph.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -6824,22 +6861,22 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
     const auto* column = sub->Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{*sub, *column};
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     it = docs.get();
     ASSERT_FALSE(irs::doc_limits::valid(docs->Value()));
     capture.Target(seek_attrs);
-    irs::ColumnArgsFetcher seek_fetcher;
+    TestFetcher seek_fetcher;
     auto docs_seek = prepared.ExecuteScored(0, seek_fetcher);
-    auto seek_score = docs_seek->PrepareScore();
+    docs_seek->PrepareScore();
     ASSERT_FALSE(irs::doc_limits::valid(docs_seek->Value()));
     const auto* freq_seek = seek_attrs.freq;
     ASSERT_TRUE(freq_seek);
 
     tests::sort::FrequencyScore freq_score;
     tests::PreparedFilter disj_prepared{disjunction, rdr, &freq_score};
-    irs::ColumnArgsFetcher disj_fetcher;
+    TestFetcher disj_fetcher;
     auto disj_docs = disj_prepared.ExecuteScored(0, disj_fetcher);
     auto disj_score = disj_docs->PrepareScore();
     irs::score_t score_val;
@@ -6869,13 +6906,13 @@ TEST_P(PhraseFilterTestCase, fuzzy_slot_scale_varies_by_term) {
   }
   auto rdr = open_reader();
 
-  auto q = std::make_unique<irs::ByPhrase>();
+  auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *q->mutable_field_id() = kPhraseAnl;
   auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
   lt.max_distance = 1;
   lt.term = irs::ViewCast<irs::byte_type>(std::string_view("the"));
 
-  auto scorer = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{.b = 0.0f});
 
   BlockAttrs attrs;
   CapturingScorer capture{*scorer, attrs};
@@ -6886,9 +6923,9 @@ TEST_P(PhraseFilterTestCase, fuzzy_slot_scale_varies_by_term) {
   const auto* column = sub->Column(kName);
   ASSERT_NE(nullptr, column);
   irs::tests::BlobPointReader values{*sub, *column};
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
-  auto score = docs->PrepareScore();
+  docs->PrepareScore();
   const auto* freq = attrs.freq;
   ASSERT_TRUE(freq);
   const auto* scale = attrs.scale;
@@ -6913,7 +6950,7 @@ TEST_P(PhraseFilterTestCase, fuzzy_slot_scale_varies_by_term) {
 
 TEST(by_phrase_test, single_part_lowering_stops_when_scored) {
   const auto make = [] {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByPrefixOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("qui"));
@@ -6922,12 +6959,12 @@ TEST(by_phrase_test, single_part_lowering_stops_when_scored) {
 
   ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), Lower(make())->type());
 
-  auto scorer = irs::BM25::Make(irs::BM25::Options{});
+  auto scorer = irs::BM25::Make(TestAccount(), irs::BM25::Options{});
   ASSERT_EQ(irs::Type<irs::ByPhrase>::id(),
             Lower(make(), scorer.get())->type());
 
   const auto term = [] {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -6938,12 +6975,12 @@ TEST(by_phrase_test, single_part_lowering_stops_when_scored) {
 }
 
 TEST(by_phrase_test, term_set_options) {
-  irs::TermSetOptions opts;
+  irs::TermSetOptions opts{TestAccount()};
   ASSERT_TRUE(opts.terms.empty());
 }
 
 TEST(by_phrase_test, options) {
-  irs::ByPhraseOptions opts;
+  irs::ByPhraseOptions opts{TestAccount()};
   ASSERT_TRUE(opts.simple());
   ASSERT_TRUE(opts.empty());
   ASSERT_EQ(0, opts.size());
@@ -6951,7 +6988,7 @@ TEST(by_phrase_test, options) {
 }
 
 TEST(by_phrase_test, options_clear) {
-  irs::ByPhraseOptions opts;
+  irs::ByPhraseOptions opts{TestAccount()};
   ASSERT_TRUE(opts.simple());
   ASSERT_TRUE(opts.empty());
   ASSERT_EQ(0, opts.size());
@@ -6974,10 +7011,10 @@ TEST(by_phrase_test, options_clear) {
 }
 
 TEST(by_phrase_test, ctor) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByPhrase>::id(), q.type());
   ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
-  ASSERT_EQ(irs::ByPhraseOptions{}, q.options());
+  ASSERT_EQ(irs::ByPhraseOptions{TestAccount()}, q.options());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 
   static_assert((irs::IndexFeatures::Freq | irs::IndexFeatures::Pos) ==
@@ -6988,7 +7025,7 @@ TEST(by_phrase_test, ctor) {
 
 TEST(by_phrase_test, boost) {
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = 1;
 
     tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
@@ -6997,7 +7034,7 @@ TEST(by_phrase_test, boost) {
 
   // single term
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = 1;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7008,7 +7045,7 @@ TEST(by_phrase_test, boost) {
 
   // multiple terms
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = 1;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7021,12 +7058,11 @@ TEST(by_phrase_test, boost) {
 
   // with boost
   {
-    MaxMemoryCounter counter;
     irs::score_t boost = 1.5f;
 
     // no terms, return empty query
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = 1;
       q.SetBoost(boost);
 
@@ -7036,7 +7072,7 @@ TEST(by_phrase_test, boost) {
 
     // single term
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = 1;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7045,17 +7081,14 @@ TEST(by_phrase_test, boost) {
 
       // a segment without the field matches nothing, and nothing carries no
       // boost -- so the boost is only observable where the field exists
-      tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
-                                     counter};
+      tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr};
       ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    counter.Reset();
 
     // single multiple terms
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = 1;
       q.mutable_options()->push_back<irs::ByTermOptions>().term =
         irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7069,20 +7102,21 @@ TEST(by_phrase_test, boost) {
 
     // prefix, wildcard, levenshtein, set, range
     {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = 1;
       auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>();
       pt.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
       auto& wt = q.mutable_options()->push_back<irs::ByWildcardOptions>();
-      wt = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("qu__k"))};
+      wt = irs::ByWildcardOptions{TestAccount(), irs::ViewCast<irs::byte_type>(
+                                                   std::string_view("qu__k"))};
       auto& lt = q.mutable_options()->push_back<irs::ByEditDistanceOptions>();
       lt.max_distance = 1;
       lt.term = irs::ViewCast<irs::byte_type>(std::string_view("brwn"));
       q.SetBoost(boost);
       auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-      st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("fox")));
-      st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("dob")));
+      st.terms.push_back("fox");
+      st.terms.push_back("dob");
+      st.terms.SortUnique();
       auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
       rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("forward"));
       rt.range.max = irs::ViewCast<irs::byte_type>(std::string_view("forward"));
@@ -7096,7 +7130,7 @@ TEST(by_phrase_test, boost) {
 }
 
 TEST(by_phrase_test, push_back) {
-  irs::ByPhraseOptions q;
+  irs::ByPhraseOptions q{TestAccount()};
 
   // push_back
   {
@@ -7115,56 +7149,55 @@ TEST(by_phrase_test, push_back) {
       ASSERT_NE(it, q.end());
       const auto& st1 = std::get<irs::ByTermOptions>(it->part);
       ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("quick")),
-                st1.term);
+                st1.term.AsBytesView());
       ++it;
       ASSERT_NE(it, q.end());
       const auto& st2 = std::get<irs::ByTermOptions>(it->part);
       ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("brown")),
-                st2.term);
+                st2.term.AsBytesView());
       ++it;
       ASSERT_NE(it, q.end());
       const auto& st3 = std::get<irs::ByTermOptions>(it->part);
       ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("fox")),
-                st3.term);
+                st3.term.AsBytesView());
       ++it;
       ASSERT_EQ(it, q.end());
     }
 
     // push term
     {
-      irs::ByTermOptions st1;
+      irs::ByTermOptions st1{TestAccount()};
       st1.term = irs::ViewCast<irs::byte_type>(std::string_view("squirrel"));
       q.push_back(st1);
       const auto& st2 = std::get<irs::ByTermOptions>((--q.end())->part);
       ASSERT_EQ(st1, st2);
 
-      irs::ByPrefixOptions pt1;
+      irs::ByPrefixOptions pt1{TestAccount()};
       pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("cat"));
       q.push_back(pt1);
       const auto& pt2 = std::get<irs::ByPrefixOptions>((--q.end())->part);
       ASSERT_EQ(pt1, pt2);
 
-      irs::ByWildcardOptions wt1;
+      irs::ByWildcardOptions wt1{TestAccount()};
       wt1 = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("dog"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("dog"))};
       q.push_back(wt1);
       const auto& wt2 = std::get<irs::ByWildcardOptions>((--q.end())->part);
       ASSERT_EQ(wt1, wt2);
 
-      irs::ByEditDistanceOptions lt1;
+      irs::ByEditDistanceOptions lt1{TestAccount()};
       lt1.term = irs::ViewCast<irs::byte_type>(std::string_view("whale"));
       q.push_back(lt1);
       const auto& lt2 = std::get<irs::ByEditDistanceOptions>((--q.end())->part);
       ASSERT_EQ(lt1, lt2);
 
-      irs::TermSetOptions ct1;
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("bird")));
+      irs::TermSetOptions ct1{TestAccount()};
+      ct1.terms.push_back("bird");
       q.push_back(ct1);
       const auto& ct2 = std::get<irs::TermSetOptions>((--q.end())->part);
       ASSERT_EQ(ct1, ct2);
 
-      irs::ByRangeOptions rt1;
+      irs::ByRangeOptions rt1{TestAccount()};
       rt1.range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("elephant"));
       rt1.range.max =
@@ -7180,17 +7213,17 @@ TEST(by_phrase_test, push_back) {
 }
 
 TEST(by_phrase_test, equal) {
-  ASSERT_EQ(irs::ByPhrase(), irs::ByPhrase());
+  ASSERT_EQ(irs::ByPhrase{TestAccount()}, irs::ByPhrase{TestAccount()});
 
   {
-    irs::ByPhrase q0;
+    irs::ByPhrase q0{TestAccount()};
     *q0.mutable_field_id() = 1;
     q0.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
     q0.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
 
-    irs::ByPhrase q1;
+    irs::ByPhrase q1{TestAccount()};
     *q1.mutable_field_id() = 1;
     q1.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7200,19 +7233,18 @@ TEST(by_phrase_test, equal) {
   }
 
   {
-    irs::ByPhrase q0;
+    irs::ByPhrase q0{TestAccount()};
     {
       *q0.mutable_field_id() = 1;
       auto& pt1 = q0.mutable_options()->push_back<irs::ByPrefixOptions>();
       pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
       auto& ct1 = q0.mutable_options()->push_back<irs::TermSetOptions>();
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("light")));
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("dark")));
+      ct1.terms.push_back("light");
+      ct1.terms.push_back("dark");
+      ct1.terms.SortUnique();
       auto& wt1 = q0.mutable_options()->push_back<irs::ByWildcardOptions>();
-      wt1 = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("br_wn"))};
+      wt1 = irs::ByWildcardOptions{TestAccount(), irs::ViewCast<irs::byte_type>(
+                                                    std::string_view("br_wn"))};
       auto& lt1 = q0.mutable_options()->push_back<irs::ByEditDistanceOptions>();
       lt1.max_distance = 2;
       lt1.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -7225,19 +7257,18 @@ TEST(by_phrase_test, equal) {
       rt1.range.max_type = irs::BoundType::Inclusive;
     }
 
-    irs::ByPhrase q1;
+    irs::ByPhrase q1{TestAccount()};
     {
       *q1.mutable_field_id() = 1;
       auto& pt1 = q1.mutable_options()->push_back<irs::ByPrefixOptions>();
       pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
       auto& ct1 = q1.mutable_options()->push_back<irs::TermSetOptions>();
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("light")));
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("dark")));
+      ct1.terms.push_back("light");
+      ct1.terms.push_back("dark");
+      ct1.terms.SortUnique();
       auto& wt1 = q1.mutable_options()->push_back<irs::ByWildcardOptions>();
-      wt1 = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("br_wn"))};
+      wt1 = irs::ByWildcardOptions{TestAccount(), irs::ViewCast<irs::byte_type>(
+                                                    std::string_view("br_wn"))};
       auto& lt1 = q1.mutable_options()->push_back<irs::ByEditDistanceOptions>();
       lt1.max_distance = 2;
       lt1.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -7254,14 +7285,14 @@ TEST(by_phrase_test, equal) {
   }
 
   {
-    irs::ByPhrase q0;
+    irs::ByPhrase q0{TestAccount()};
     *q0.mutable_field_id() = 1;
     q0.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
     q0.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("squirrel"));
 
-    irs::ByPhrase q1;
+    irs::ByPhrase q1{TestAccount()};
     *q1.mutable_field_id() = 1;
     q1.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7271,14 +7302,14 @@ TEST(by_phrase_test, equal) {
   }
 
   {
-    irs::ByPhrase q0;
+    irs::ByPhrase q0{TestAccount()};
     *q0.mutable_field_id() = 2;
     q0.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
     q0.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
 
-    irs::ByPhrase q1;
+    irs::ByPhrase q1{TestAccount()};
     *q1.mutable_field_id() = 1;
     q1.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7288,12 +7319,12 @@ TEST(by_phrase_test, equal) {
   }
 
   {
-    irs::ByPhrase q0;
+    irs::ByPhrase q0{TestAccount()};
     *q0.mutable_field_id() = 1;
     q0.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
 
-    irs::ByPhrase q1;
+    irs::ByPhrase q1{TestAccount()};
     *q1.mutable_field_id() = 1;
     q1.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7303,19 +7334,18 @@ TEST(by_phrase_test, equal) {
   }
 
   {
-    irs::ByPhrase q0;
+    irs::ByPhrase q0{TestAccount()};
     {
       *q0.mutable_field_id() = 1;
       auto& pt1 = q0.mutable_options()->push_back<irs::ByPrefixOptions>();
       pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("quil"));
       auto& ct1 = q0.mutable_options()->push_back<irs::TermSetOptions>();
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("light")));
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("dark")));
+      ct1.terms.push_back("light");
+      ct1.terms.push_back("dark");
+      ct1.terms.SortUnique();
       auto& wt1 = q0.mutable_options()->push_back<irs::ByWildcardOptions>();
-      wt1 = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("br_wn"))};
+      wt1 = irs::ByWildcardOptions{TestAccount(), irs::ViewCast<irs::byte_type>(
+                                                    std::string_view("br_wn"))};
       auto& lt1 = q0.mutable_options()->push_back<irs::ByEditDistanceOptions>();
       lt1.max_distance = 2;
       lt1.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -7328,19 +7358,18 @@ TEST(by_phrase_test, equal) {
       rt1.range.max_type = irs::BoundType::Inclusive;
     }
 
-    irs::ByPhrase q1;
+    irs::ByPhrase q1{TestAccount()};
     {
       *q1.mutable_field_id() = 1;
       auto& pt1 = q1.mutable_options()->push_back<irs::ByPrefixOptions>();
       pt1.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
       auto& ct1 = q1.mutable_options()->push_back<irs::TermSetOptions>();
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("light")));
-      ct1.terms.emplace(
-        irs::ViewCast<irs::byte_type>(std::string_view("dark")));
+      ct1.terms.push_back("light");
+      ct1.terms.push_back("dark");
+      ct1.terms.SortUnique();
       auto& wt1 = q1.mutable_options()->push_back<irs::ByWildcardOptions>();
-      wt1 = irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("br_wn"))};
+      wt1 = irs::ByWildcardOptions{TestAccount(), irs::ViewCast<irs::byte_type>(
+                                                    std::string_view("br_wn"))};
       auto& lt1 = q1.mutable_options()->push_back<irs::ByEditDistanceOptions>();
       lt1.max_distance = 2;
       lt1.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -7359,26 +7388,27 @@ TEST(by_phrase_test, equal) {
 
 TEST(by_phrase_test, copy_move) {
   {
-    irs::ByTermOptions st;
+    irs::ByTermOptions st{TestAccount()};
     st.term = irs::ViewCast<irs::byte_type>(std::string_view("very"));
-    irs::ByPrefixOptions pt;
+    irs::ByPrefixOptions pt{TestAccount()};
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
-    irs::TermSetOptions ct;
-    ct.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("light")));
-    ct.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("dark")));
-    irs::ByWildcardOptions wt;
+    irs::TermSetOptions ct{TestAccount()};
+    ct.terms.push_back("light");
+    ct.terms.push_back("dark");
+    ct.terms.SortUnique();
+    irs::ByWildcardOptions wt{TestAccount()};
     wt = irs::ByWildcardOptions{
-      irs::ViewCast<irs::byte_type>(std::string_view("br_wn"))};
-    irs::ByEditDistanceOptions lt;
+      TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("br_wn"))};
+    irs::ByEditDistanceOptions lt{TestAccount()};
     lt.max_distance = 2;
     lt.term = irs::ViewCast<irs::byte_type>(std::string_view("fo"));
-    irs::ByRangeOptions rt;
+    irs::ByRangeOptions rt{TestAccount()};
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("elephant"));
     rt.range.max = irs::ViewCast<irs::byte_type>(std::string_view("elephant"));
     rt.range.min_type = irs::BoundType::Inclusive;
     rt.range.max_type = irs::BoundType::Inclusive;
 
-    irs::ByPhrase q0;
+    irs::ByPhrase q0{TestAccount()};
     *q0.mutable_field_id() = 1;
     q0.mutable_options()->push_back(st);
     q0.mutable_options()->push_back(pt);
@@ -7410,7 +7440,7 @@ TEST_P(PhraseFilterTestCase, sequential_negation_regression) {
   auto rdr = open_reader();
 
   auto make_phrase = [] {
-    auto phrase = std::make_unique<irs::ByPhrase>();
+    auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *phrase->mutable_field_id() = kPhraseAnl;
     phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7422,8 +7452,9 @@ TEST_P(PhraseFilterTestCase, sequential_negation_regression) {
   auto make_not_phrase = [&] {
     // Excluding needs something to exclude from: a node holding nothing but a
     // negation has no include side and so matches nothing.
-    auto not_phrase = std::make_unique<irs::BooleanFilter>();
-    not_phrase->Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    auto not_phrase = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
+    not_phrase->Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                    irs::Occur::Must);
     not_phrase->Add(make_phrase(), irs::Occur::MustNot);
     irs::Filter::ptr f = std::move(not_phrase);
     irs::Optimize(f, {});
@@ -7486,7 +7517,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "quick fox" slop=1: A,G,I,T: d=1. N: d=0.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7529,7 +7560,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "quick fox" slop=100: all docs with both terms.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7555,7 +7586,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "quick moved" slop=3: I d=2, S,T,U,X d=3, W d=1.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7581,7 +7612,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "quick moved" slop=2: I d=2, W d=1.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7610,7 +7641,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "brown dog" slop=1: A has distance=5. No match.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
@@ -7626,7 +7657,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "brown dog" slop=5: A matches (d=5 == slop).
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
@@ -7651,7 +7682,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "brown dog" slop=4: A has d=5 > slop. No match.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
@@ -7667,7 +7698,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "fox fox" slop=0: only N has adjacent foxes.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -7692,7 +7723,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "fox fox" slop=4: still only N (other docs have at most one fox).
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -7717,7 +7748,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
 
   // "quick quick" slop=0: only N has adjacent quicks.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7752,7 +7783,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_reversal) {
 
   // "fox brown" slop=2: A,G,I,S d=2 (reversal). L,T d=0.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -7778,7 +7809,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_reversal) {
 
   // "fox brown" slop=1: reversal costs 2. Only L,T (d=0).
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -7807,7 +7838,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_reversal) {
 
   // "fox quick" slop=2: L d=1 (forward), N d=2.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -7846,7 +7877,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
 
   // "quick brown fox" slop=1: A,G,I d=0. S d=1.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7874,7 +7905,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
 
   // "quick fox moved" slop=1: only I (d=1).
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7901,7 +7932,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
 
   // "quick fox moved" slop=2: I d=1, S,T d=2.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -7929,7 +7960,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
 
   // "brown quick fox" slop=1: no match, the transposed pair alone costs 2.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
@@ -7947,7 +7978,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
 
   // "brown quick fox" slop=2: A,G,I d=2 (shifts {1,-1,0}). L,S d=3. T d=4.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
@@ -7975,7 +8006,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
 
   // "brown quick fox" slop=4: A,G,I d=2. L,S d=3. T d=4.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
@@ -8003,7 +8034,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
 
   // "fox brown quick" slop=4: L d=0. A,G,I,T d=4.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -8041,7 +8072,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_four_terms) {
 
   // "quick brown fox jumps" slop=0: exact. Only A.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8070,7 +8101,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_four_terms) {
 
   // "quick brown fox moved" slop=1: I d=0, S d=1.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8114,7 +8145,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_prefix_and_wildcard) {
   // "qui* fox" slop=1: qui* matches quick, quilt.
   // A,G,I,T,V: d=1. N: d=0. S: d=1 (via quilt).
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
@@ -8140,14 +8171,14 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_prefix_and_wildcard) {
 
   // "fo% bro%" slop=2: fo% -> fox/forward, bro% -> brown/brother.
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("fo%"))};
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
     q->mutable_options()->set_slop(2);
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
@@ -8180,7 +8211,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic) {
   // levenshtein("qoick",1) + "fox" slop=1: matches quick.
   // A,G,I,T: d=1. N: d=0.
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& lt = q->mutable_options()->push_back<irs::ByEditDistanceOptions>();
     lt.max_distance = 1;
@@ -8207,13 +8238,13 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic) {
 
   // prefix("qui") + wildcard("f%x") slop=1.
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& pt = q->mutable_options()->push_back<irs::ByPrefixOptions>();
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("f%x"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("f%x"))};
     q->mutable_options()->set_slop(1);
 
     tests::PreparedFilter prepared{*Lower(std::move(q)), rdr};
@@ -8234,11 +8265,11 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic) {
 
   // "bro% dog" slop=1: only A has dog, d=5. No match.
   {
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     q->mutable_options()->push_back<irs::ByWildcardOptions>() =
       irs::ByWildcardOptions{
-        irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
+        TestAccount(), irs::ViewCast<irs::byte_type>(std::string_view("bro%"))};
     q->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("dog"));
     q->mutable_options()->set_slop(1);
@@ -8251,7 +8282,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic) {
 
   // range [x0, x1] + "x2" slop=1: X3, X4.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& rt = q.mutable_options()->push_back<irs::ByRangeOptions>();
     rt.range.min = irs::ViewCast<irs::byte_type>(std::string_view("x0"));
@@ -8293,7 +8324,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
 
   // slop=0 falls through to exact path. "quick brown" -> A, G, I, U.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8320,7 +8351,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
   // Single term + slop: Prepare returns a plain term query.
   // "fox" slop=5 -> A, G, I, K, L, N, S, T, V.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
@@ -8346,11 +8377,11 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
   // match exactly what the same query matches at slop 0.
   {
     const auto collect = [&](irs::PosAttr::value_t slop) {
-      irs::ByPhrase q;
+      irs::ByPhrase q{TestAccount()};
       *q.mutable_field_id() = kPhraseAnl;
       auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-      st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("fox")));
-      st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("that")));
+      st.terms.push_back("fox");
+      st.terms.push_back("that");
       q.mutable_options()->set_slop(slop);
 
       tests::PreparedFilter prepared{q, rdr};
@@ -8369,7 +8400,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
 
   // Empty field + slop.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fox"));
     q.mutable_options()->set_slop(5);
@@ -8383,7 +8414,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
 
   // Empty phrase + slop.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->set_slop(5);
 
@@ -8396,7 +8427,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
 
   // Term not in index + large slop.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8425,7 +8456,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_explicit_gap) {
 
   // slop=0: only W has moved exactly two positions after quick.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8452,7 +8483,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_explicit_gap) {
 
   // slop=1: + I (delta=3, cost=1).
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8496,7 +8527,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_scoring) {
     sort.scorer_score = [](const irs::ScoreOperator*, irs::score_t* score,
                            size_t) { *score = 1.f; };
 
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8508,9 +8539,9 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_scoring) {
     CapturingScorer capture{sort, attrs};
     tests::PreparedFilter prepared{q, rdr, &capture};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
 
@@ -8559,7 +8590,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_seek_interleave) {
 
   // "quick brown" slop=1: A, G, I, S, U. Test seek + next interleaving.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8619,7 +8650,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_count) {
 
   // "quick brown" slop=1: A,G,I,S,U -> count=5.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8631,7 +8662,8 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_count) {
 
     const auto* query = prepared.Query(0);
     ASSERT_NE(nullptr, query);
-    auto count = query->PlanCount({});
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto count = query->PlanCount({.memory = plan_memory});
     ASSERT_NE(nullptr, count);
     ASSERT_EQ(5, count->Run(irs::doc_limits::min(), irs::doc_limits::eof()));
   }
@@ -8653,7 +8685,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_segments) {
 
   // "quick brown fox" slop=1: A,G,I,S per segment -> total=4.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -8701,7 +8733,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_scoring) {
     sort.scorer_score = [](const irs::ScoreOperator*, irs::score_t* score,
                            size_t) { *score = 1.f; };
 
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
@@ -8714,9 +8746,9 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_scoring) {
     tests::PreparedFilter prepared{q, rdr, &capture};
     auto sub = rdr.begin();
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prepared.ExecuteScored(0, fetcher);
-    auto score = docs->PrepareScore();
+    docs->PrepareScore();
     const auto* freq = attrs.freq;
     ASSERT_TRUE(freq);
 
@@ -8839,7 +8871,7 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
   for (const auto& c : kCases) {
     SCOPED_TRACE(c.label);
 
-    auto q = std::make_unique<irs::ByPhrase>();
+    auto q = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *q->mutable_field_id() = kPhraseAnl;
     auto& opts = *q->mutable_options();
     const size_t max1 = c.intervals ? 3 : 2;
@@ -8883,15 +8915,16 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     ASSERT_NE(nullptr, query);
 
     if (c.entry == Entry::kOffsets) {
-      irs::offsets::Root::ptr offs;
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
+      irs::offsets::Root::ptr offs = nullptr;
       if (const auto* fixed =
             dynamic_cast<const irs::FixedPhraseQuery*>(query)) {
-        offs = irs::offsets::Make(*fixed);
+        offs = irs::offsets::Make(plan_memory, *fixed);
       } else {
         const auto* variadic =
           dynamic_cast<const irs::VariadicPhraseQuery*>(query);
         ASSERT_NE(nullptr, variadic);
-        offs = irs::offsets::Make(*variadic);
+        offs = irs::offsets::Make(plan_memory, *variadic);
       }
       ASSERT_NE(nullptr, offs);
 
@@ -8912,10 +8945,10 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     }
 
     if (scored) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(0, fetcher);
       ASSERT_NE(nullptr, docs);
-      auto score = docs->PrepareScore();
+      docs->PrepareScore();
 
       const auto* freq = attrs.freq;
       const auto* scale = attrs.scale;
@@ -8956,7 +8989,7 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
   auto rdr = open_reader();
 
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("alfa"));
@@ -8973,7 +9006,8 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    auto offs = irs::offsets::Make(*phrase_query);
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
     const auto* column = sub->Column(kName);
@@ -8991,7 +9025,7 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
   }
 
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("uniform"));
@@ -9010,7 +9044,8 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    auto offs = irs::offsets::Make(*phrase_query);
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
     const auto* column = sub->Column(kName);
@@ -9040,7 +9075,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_execute_with_offsets) {
   // "quick fox" slop=1 with offsets.
   // A: expected offsets start=0 (quick), end=15 (fox).
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
@@ -9056,7 +9091,8 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    auto offs = irs::offsets::Make(*phrase_query);
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
     const auto* column = sub->Column(kName);
@@ -9116,7 +9152,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_execute_with_offsets) {
   // "qui* fox" slop=1 with offsets via ExecuteWithOffsets.
   // Variadic phrase: qui* matches quick, quilt.
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     auto& pt = q.mutable_options()->push_back<irs::ByPrefixOptions>();
     pt.term = irs::ViewCast<irs::byte_type>(std::string_view("qui"));
@@ -9132,7 +9168,8 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_execute_with_offsets) {
     auto sub = rdr.begin();
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    auto offs = irs::offsets::Make(*phrase_query);
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
     const auto* column = sub->Column(kName);
@@ -9200,7 +9237,7 @@ class OverlapField : public tests::FieldBase {
   OverlapField(std::string_view name, irs::field_id field_id)
     : _stream(irs::analysis::SolrSynonymsTokenizer::Make(
         irs::analysis::SolrSynonymsTokenizer::Options{
-          .synonyms_text = "foo,bar",
+          .synonyms_text = TestString("foo,bar"),
         },
         tests::MakeCtx())) {
     this->Name(std::string(name));
@@ -9286,7 +9323,7 @@ namespace {
 size_t MatchCount(std::span<const irs::SegmentView> rdr, irs::field_id field,
                   std::string_view t0, std::string_view t1,
                   irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = field;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -9343,7 +9380,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_overlap_same_position_with_offsets) {
   }
   auto rdr = open_reader();
 
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kPhraseAnl;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(std::string_view("foo"));
@@ -9358,7 +9395,8 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_overlap_same_position_with_offsets) {
 
   auto docs = prepared.Execute(0);
   ASSERT_NE(nullptr, docs);
-  auto offs = irs::offsets::Make(*phrase_query);
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
+  auto offs = irs::offsets::Make(plan_memory, *phrase_query);
   ASSERT_NE(nullptr, offs);
 
   ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -9391,7 +9429,8 @@ class FixedTokensStream final
   }
 
   explicit FixedTokensStream(std::span<const Token> tokens) noexcept
-    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true, .offsets = true}},
+    : TypedTokenizer{TestAccount(),
+                     irs::TokenTraits{.explicit_pos = true, .offsets = true}},
       _tokens(tokens) {}
 
   template<irs::TokenLayout L>
@@ -9496,7 +9535,7 @@ namespace {
 size_t MatchCount3(std::span<const irs::SegmentView> rdr, irs::field_id field,
                    std::string_view t0, std::string_view t1,
                    std::string_view t2, irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = field;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -9551,7 +9590,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_repeat_same_position_with_offsets) {
   auto rdr = open_reader();
 
   const auto run = [&](irs::PosAttr::value_t slop, size_t want_matches) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("foo"));
@@ -9568,7 +9607,8 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_repeat_same_position_with_offsets) {
 
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    auto offs = irs::offsets::Make(*phrase_query);
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto offs = irs::offsets::Make(plan_memory, *phrase_query);
     ASSERT_NE(nullptr, offs);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -9594,7 +9634,7 @@ class OverlapPrefixField : public tests::FieldBase {
   OverlapPrefixField(std::string_view name, irs::field_id field_id)
     : _stream(irs::analysis::SolrSynonymsTokenizer::Make(
         irs::analysis::SolrSynonymsTokenizer::Options{
-          .synonyms_text = "foo,fooa",
+          .synonyms_text = TestString("foo,fooa"),
         },
         tests::MakeCtx())) {
     this->Name(std::string(name));
@@ -9644,7 +9684,7 @@ namespace {
 size_t PrefixPhraseMatchCount(std::span<const irs::SegmentView> rdr,
                               irs::field_id field, std::string_view p0,
                               std::string_view p1, irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = field;
   q.mutable_options()->push_back<irs::ByPrefixOptions>().term =
     irs::ViewCast<irs::byte_type>(p0);
@@ -9675,7 +9715,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_overlap_same_position) {
   // Positive control: a SINGLE "fo*" slot must find the doc (proves the prefix
   // expansion is wired to this field; foo/fooa are present).
   {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("fo"));
@@ -9753,13 +9793,14 @@ size_t TermsPhraseMatchCount(
   std::span<const irs::SegmentView> rdr, irs::field_id field,
   const std::vector<std::vector<std::string_view>>& slots,
   irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = field;
   for (const auto& slot : slots) {
     auto& part = q.mutable_options()->push_back<irs::TermSetOptions>();
     for (const auto t : slot) {
-      part.terms.emplace(irs::ViewCast<irs::byte_type>(t));
+      part.terms.push_back(t);
     }
+    part.terms.SortUnique();
   }
   q.mutable_options()->set_slop(slop);
 
@@ -9845,13 +9886,14 @@ TEST_P(PhraseFilterTestCase,
   const auto run = [&](const std::vector<std::vector<std::string_view>>& slots,
                        irs::PosAttr::value_t slop, size_t want_matches,
                        uint32_t want_start, uint32_t want_end) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kPhraseAnl;
     for (const auto& slot : slots) {
       auto& part = q.mutable_options()->push_back<irs::TermSetOptions>();
       for (const auto t : slot) {
-        part.terms.emplace(irs::ViewCast<irs::byte_type>(t));
+        part.terms.push_back(t);
       }
+      part.terms.SortUnique();
     }
     q.mutable_options()->set_slop(slop);
 
@@ -9866,8 +9908,9 @@ TEST_P(PhraseFilterTestCase,
 
     auto docs = prepared.Execute(0);
     ASSERT_NE(nullptr, docs);
-    auto offs =
-      variadic ? irs::offsets::Make(*variadic) : irs::offsets::Make(*fixed);
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto offs = variadic ? irs::offsets::Make(plan_memory, *variadic)
+                         : irs::offsets::Make(plan_memory, *fixed);
     ASSERT_NE(nullptr, offs);
 
     ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));

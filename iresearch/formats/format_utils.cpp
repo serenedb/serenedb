@@ -34,8 +34,10 @@
 #include <span>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/compression.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::format_utils {
 namespace {
@@ -67,15 +69,19 @@ void ReadMeta(duckdb::InputFileReader& stream, MetaReader read) {
   deserializer.End();
 }
 
+using TrackedFileWriter = TrackedOf<duckdb::BufferedFileWriter>;
+
 }  // namespace
 
-duckdb::MemoryStream Serialized(MetaWriter write) {
-  duckdb::MemoryStream raw;
+duckdb::MemoryStream Serialized(MetaWriter write,
+                                duckdb::Allocator& allocator) {
+  duckdb::MemoryStream raw{allocator};
   WriteMeta(raw, write);
   return raw;
 }
 
-void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object) {
+void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
+              TrackedAllocator<> alloc) {
   const auto plain = [&] {
     out.WriteData(object.GetData(), object.GetPosition());
   };
@@ -84,7 +90,7 @@ void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object) {
     return;
   }
   const auto packed = compression::Compress(
-    compression::kLz4, {object.GetData(), object.GetPosition()});
+    compression::kLz4, {object.GetData(), object.GetPosition()}, alloc);
   if (sizeof(duckdb::field_id_t) + compression::PackedBytes(packed) >=
       object.GetPosition() - sizeof(duckdb::field_id_t)) {
     plain();
@@ -98,25 +104,30 @@ void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object) {
   });
 }
 
-void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
+void UnpackMeta(MetaName what, std::string_view meta, TrackedAllocator<> alloc,
+                MetaReader read) {
   duckdb::InputFileReader stream{std::span{
     reinterpret_cast<const duckdb::data_t*>(meta.data()), meta.size()}};
   try {
     ReadMeta(stream, [&](duckdb::BinaryDeserializer& deserializer,
                          duckdb::InputFileReader& in) {
+      ArenaAllocator sizes{alloc, compression::kSizeChunks};
       compression::Packed packed;
       const auto present = deserializer.ReadOptionalObject(
         kMetaFieldPacked, "packed", [&](duckdb::BinaryDeserializer& object) {
-          packed = compression::ReadPacked(object, in);
+          packed = compression::ReadPacked(object, in, sizes);
         });
       if (!present) {
         read(deserializer, in);
         return;
       }
-      const auto raw = compression::Decompress(packed);
+      const auto size = packed.frames.raw_bytes;
+      const auto raw = MakeTrackedUniqueForOverwrite<byte_type[]>(alloc, size);
+      compression::Decompress(packed.frames, packed.stored, {raw.get(), size},
+                              alloc);
       duckdb::InputFileReader unpacked{
         std::span{reinterpret_cast<const duckdb::data_t*>(raw.get()),
-                  static_cast<size_t>(packed.frames.raw_bytes)}};
+                  static_cast<size_t>(size)}};
       ReadMeta(unpacked, read);
     });
   } catch (const duckdb::SerializationException& e) {
@@ -138,19 +149,19 @@ duckdb::shared_ptr<duckdb::InputFile> OpenInput(
   return file;
 }
 
-std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
-                                                       std::string_view root,
-                                                       std::string_view name) {
+std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(
+  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
+  TrackedAllocator<> alloc) {
   auto path = fs.JoinPath(root, name);
   auto writer = fs.OpenFileWriter(path);
-  return std::make_unique<duckdb::BufferedFileWriter>(fs, std::move(path),
-                                                      std::move(writer));
+  return std::unique_ptr<duckdb::BufferedFileWriter>{
+    new (alloc) TrackedFileWriter(fs, std::move(path), std::move(writer))};
 }
 
-std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
-                                                          uint8_t kind) {
-  auto out =
-    OpenOutput(tracker.Fs(), tracker.Root(), FileName(tracker.Name(), kind));
+std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(
+  FileTracker& tracker, uint8_t kind, TrackedAllocator<> alloc) {
+  auto out = OpenOutput(tracker.Fs(), tracker.Root(),
+                        FileName(tracker.Name(), kind), alloc);
   tracker.Add(kind);
   return out;
 }
@@ -170,7 +181,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
 
 void LazyOutput::Open() {
   SDB_ASSERT(_tracker);
-  _out = PrepareOutput(*_tracker, _kind);
+  _out = PrepareOutput(*_tracker, _kind, _alloc);
 }
 
 duckdb::shared_ptr<duckdb::InputFile> LazyOutput::Close() {

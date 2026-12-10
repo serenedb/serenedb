@@ -38,10 +38,13 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -161,11 +164,11 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
-  irs::SegmentMeta meta;
+  std::optional<irs::SegmentMeta> meta;
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
-    irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter writer{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
     irs::ColumnWriterOptions options;
     options.codec_params.segment_target = SegmentTarget();
     auto& cw = writer.OpenColumn(kField, duckdb::LogicalType::VARCHAR, options);
@@ -183,26 +186,31 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     }
     writer.Commit(c->windows * kWindow);
     const auto reader = writer.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                                 irs::format_utils::View(irs::WriteSegment(
-                                   tracker, [&](duckdb::BinarySerializer& out) {
-                                     irs::WriteSegmentColumns(out, *reader);
-                                   })));
+    auto buffers = irs::DuckAllocator(TestAccount());
+    meta.emplace(
+      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker,
+                              [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, *reader);
+                              },
+                              TestAlloc(), buffers)),
+                            TestAccount()));
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
+    TestAccount(), CsDb(),
     irs::format_utils::OpenInput(
       c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
       duckdb::MappedFileAccess::SEQUENTIAL),
-    std::move(meta));
+    std::move(*meta));
   c->col = c->reader->Column(kField);
   if (!c->col) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);
     std::abort();
   }
-  c->ctx = std::make_unique<irs::ReadContext>(*c->reader);
+  c->ctx = std::make_unique<irs::ReadContext>(*c->reader, TestAlloc());
   const auto blocks = c->col->DataBlocks();
   std::fprintf(stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n",
                shape.name, shape.codec,

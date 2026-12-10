@@ -34,21 +34,43 @@ namespace sdb::connector {
 namespace {
 
 struct GeoCheckData {
+  GeoCheckData(const irs::GeoFilterOptionsBase& options,
+               const irs::GeoAcceptor& acceptor)
+    : parser{irs::ParserOf(options, arena, irs::TrackedAllocator<>{budget})},
+      acceptor{acceptor} {}
+
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ArenaAllocator arena{budget};
   irs::GeoParser parser;
   irs::GeoAcceptor acceptor;
 };
+
+irs::GeoParser CopyParser(const irs::GeoParser& parser,
+                          irs::TrackedAllocator<> alloc) {
+  return std::visit(
+    [&]<typename Parser>(const Parser& p) {
+      if constexpr (std::uses_allocator_v<Parser, irs::TrackedAllocator<>>) {
+        return irs::GeoParser{std::in_place_type<Parser>, p, alloc};
+      } else {
+        return irs::GeoParser{std::in_place_type<Parser>, p};
+      }
+    },
+    parser);
+}
 
 using GeoCheckBind = SharedCheckBind<GeoCheckData>;
 
 struct GeoCheckState final : duckdb::FunctionLocalState {
   explicit GeoCheckState(const GeoCheckData& data)
-    : data{data}, parser{data.parser} {
+    : data{data},
+      parser{CopyParser(data.parser, irs::TrackedAllocator<>{budget})} {
     std::visit([&](const auto& p) { irs::SeedShape(p, shape); }, parser);
   }
 
   const GeoCheckData& data;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   irs::GeoParser parser;
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{irs::TrackedAllocator<>{budget}};
 };
 
 void CheckGeo(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -73,9 +95,8 @@ DeferredCheck MakeGeoCheck(const irs::Filter& source,
                            irs::field_id column,
                            const duckdb::LogicalType& type) {
   SDB_ASSERT(options.plan);
-  auto bind =
-    duckdb::make_uniq<GeoCheckBind>(std::make_shared<const GeoCheckData>(
-      GeoCheckData{irs::ParserOf(options), options.plan->acceptor}));
+  auto bind = duckdb::make_uniq<GeoCheckBind>(
+    std::make_shared<const GeoCheckData>(options, options.plan->acceptor));
   return Split(source, column, type, "sdb_geo_check", CheckGeo, std::move(bind),
                InitCheck<GeoCheckState, GeoCheckData>);
 }

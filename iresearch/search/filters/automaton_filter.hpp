@@ -27,6 +27,7 @@
 #include "iresearch/search/detail/term_acceptor.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -36,14 +37,17 @@ struct FilterVisitor;
 struct AutomatonOptions {
   using FilterType = AutomatonFilter;
 
-  bstring pattern;
+  TrackedBstring pattern;
   TermAcceptorSource::ptr source;
   PatternKind kind{PatternKind::RegexpPerl};
   ScoreMergeType merge{ScoreMergeType::Max};
 
-  AutomatonOptions() = default;
-  AutomatonOptions(bytes_view pattern, PatternKind kind);
-  AutomatonOptions(bytes_view pattern, TermAcceptorSource::ptr source);
+  explicit AutomatonOptions(TrackedAllocator<> alloc)
+    : pattern{TrackedAllocator<byte_type>{alloc}} {}
+  AutomatonOptions(TrackedAllocator<> alloc, bytes_view pattern,
+                   PatternKind kind);
+  AutomatonOptions(TrackedAllocator<> alloc, bytes_view pattern,
+                   TermAcceptorSource::ptr source);
 
   bool operator==(const AutomatonOptions& rhs) const noexcept {
     return pattern == rhs.pattern && kind == rhs.kind && merge == rhs.merge;
@@ -52,9 +56,13 @@ struct AutomatonOptions {
 
 class AutomatonFilter final : public FilterWithField<AutomatonOptions> {
  public:
-  AutomatonFilter() noexcept { SetScorer(&DefaultConstScore()); }
+  explicit AutomatonFilter(TrackedAllocator<> alloc) noexcept
+    : FilterWithField{alloc} {
+    SetScorer(&DefaultConstScore());
+  }
 
-  static field_visitor visitor(TermAcceptorSource::ptr source);
+  static field_visitor visitor(TermAcceptorSource::ptr source,
+                               ArenaAllocator& arena);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
@@ -65,7 +73,8 @@ class AutomatonFilter final : public FilterWithField<AutomatonOptions> {
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator::ptr CompileTermIterator(const TermReader& reader,
+                                        ArenaAllocator& arena) const final;
 };
 
 }  // namespace irs

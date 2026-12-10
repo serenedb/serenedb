@@ -58,8 +58,10 @@ class TFIDF final : public irs::ScorerBase<TFIDF, TFIDFStats> {
     return opts.with_norms ? ScoreBoundType::DivNorm : ScoreBoundType::MaxFreq;
   }
 
-  static std::unique_ptr<TFIDF> Make(const Options& opts) {
-    return std::make_unique<TFIDF>(opts.with_norms, opts.boost_as_score);
+  static TrackedUniquePtr<TFIDF> Make(TrackedAllocator<> alloc,
+                                      const Options& opts) {
+    return MakeTrackedUnique<TFIDF>(alloc, opts.with_norms,
+                                    opts.boost_as_score);
   }
 
   explicit TFIDF(bool normalize = WITH_NORMS(),
@@ -82,9 +84,10 @@ class TFIDF final : public irs::ScorerBase<TFIDF, TFIDFStats> {
   void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
                explain::Node& out) const final;
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<> alloc) const final;
 
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
+  ScoreBoundSource::ptr PrepareScoreBoundSource(PlanMemory& memory) const final;
 
   bool HasScoreBounds() const noexcept final { return true; }
 

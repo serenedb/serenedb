@@ -31,6 +31,7 @@
 #include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::ann {
@@ -64,20 +65,24 @@ Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
     });
 }
 
-class ExactChain : public Root {
+class ExactChain final : public Root {
  public:
   ExactChain(const ExactVectorQuery& query, const irs::detail::ScoreArgs& score,
              const Route& route)
-    : _scanner{query, route.prefilter, false},
+    : _scanner{route.ctx.memory, query, route.prefilter, false},
       _codes{query.Codes()},
       _fetcher{route.ctx.fetcher},
       _table{route.ctx.table},
+      _floor{route.ctx.memory},
       _boost{score.boost},
       _k{route.ctx.k},
       _ranked{_codes.bound && !_table && score.boost > 0.f && _k != 0 &&
               _k < query.Segment().LiveDocs()} {
     _score = irs::detail::PrepareBlockScorer(
       score, query.Segment(), irs::detail::NoField(), _provider, _block);
+    if (_ranked) {
+      _floor.reserve(_k);
+    }
   }
 
   void Run(Collector& collector) final {
@@ -164,7 +169,7 @@ class ExactChain : public Root {
       }
     }
     const auto bar = Bar(collector);
-    const auto floor = _floor.size() == _k
+    const auto floor = _ranked && _floor.size() == _k
                          ? _floor.front()
                          : std::numeric_limits<score_t>::lowest();
     uint32_t kept = 0;
@@ -198,7 +203,7 @@ class ExactChain : public Root {
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
   irs::detail::TableFilter* _table;
-  std::vector<score_t> _floor;
+  ArenaVector<score_t> _floor;
   score_t _boost;
   uint32_t _k;
   bool _ranked;
@@ -210,12 +215,13 @@ namespace irs {
 
 ann::Root::ptr ExactVectorQuery::PlanAnn(const ann::Context& ctx) const {
   const auto record = Stats(ann::ScoredOf(ctx));
-  const detail::ScoreArgs score{.scorer = record.scorer,
+  const detail::ScoreArgs score{.memory = &ctx.memory,
+                                .scorer = record.scorer,
                                 .stats = record.stats,
                                 .fetcher = &ctx.fetcher,
                                 .boost = Boost()};
-  return memory::make_managed<ann::ExactChain>(*this, score,
-                                               ann::ExactRouteOf(*this, ctx));
+  return MakeArenaUnique<ann::ExactChain>(ctx.memory, *this, score,
+                                          ann::ExactRouteOf(*this, ctx));
 }
 
 }  // namespace irs

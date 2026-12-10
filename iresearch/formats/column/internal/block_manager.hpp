@@ -26,6 +26,8 @@
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 
+#include "iresearch/utils/tracked.hpp"
+
 namespace duckdb {
 
 class DatabaseInstance;
@@ -33,30 +35,36 @@ class DatabaseInstance;
 }  // namespace duckdb
 namespace irs {
 
+using TrackedBlock = TrackedOf<duckdb::Block>;
+
 class BlockManager : public duckdb::BlockManager {
  public:
   BlockManager(duckdb::DatabaseInstance& db,
                duckdb::optional_idx block_alloc_size,
-               duckdb::idx_t block_header_size) noexcept
+               duckdb::idx_t block_header_size,
+               TrackedAllocator<> alloc) noexcept
     : duckdb::BlockManager{duckdb::BufferManager::GetBufferManager(db),
                            block_alloc_size, block_header_size},
       _db{&db},
-      _allocator{&duckdb::BlockAllocator::Get(db)} {}
+      _allocator{&duckdb::BlockAllocator::Get(db)},
+      _alloc{alloc} {}
 
   duckdb::DatabaseInstance& Database() noexcept { return *_db; }
 
   duckdb::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
     if (source_buffer) {
-      return duckdb::make_uniq<duckdb::Block>(*source_buffer, block_id,
-                                              GetBlockHeaderSize());
+      return duckdb::unique_ptr<duckdb::Block>{new (_alloc) TrackedBlock(
+        *source_buffer, block_id, GetBlockHeaderSize())};
     }
-    return duckdb::make_uniq<duckdb::Block>(*_allocator, block_id, *this);
+    return duckdb::unique_ptr<duckdb::Block>{
+      new (_alloc) TrackedBlock(*_allocator, block_id, *this)};
   }
 
  protected:
   duckdb::DatabaseInstance* _db;
   duckdb::BlockAllocator* _allocator;
+  TrackedAllocator<> _alloc;
 };
 
 }  // namespace irs

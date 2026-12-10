@@ -58,9 +58,12 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -100,7 +103,7 @@ struct Blk {
   duckdb::MemoryFileSystem fs;
   std::unique_ptr<irs::SegmentReader> reader;
   std::unique_ptr<irs::ReadContext> ctx;
-  std::unique_ptr<irs::codecs::ColumnSegment> block;
+  irs::TrackedUniquePtr<irs::codecs::ColumnSegment> block;
   duckdb::LogicalType type;
   uint64_t rows = 0;  // rows in block 0 (== W unless the codec split it)
 };
@@ -117,11 +120,11 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     std::abort();
   }
   const auto col_type = qr->GetTypes()[0];
-  irs::SegmentMeta meta;
+  std::optional<irs::SegmentMeta> meta;
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{blk->fs, kRoot, kSegName};
-    irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter writer{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
     auto& cw = writer.OpenColumn(kField, col_type);
     uint64_t pos = 0;
     while (auto chunk = qr->Fetch()) {
@@ -135,19 +138,24 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     }
     writer.Commit(w);
     const auto reader = writer.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                                 irs::format_utils::View(irs::WriteSegment(
-                                   tracker, [&](duckdb::BinarySerializer& out) {
-                                     irs::WriteSegmentColumns(out, *reader);
-                                   })));
+    auto buffers = irs::DuckAllocator(TestAccount());
+    meta.emplace(
+      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker,
+                              [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, *reader);
+                              },
+                              TestAlloc(), buffers)),
+                            TestAccount()));
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   blk->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
+    TestAccount(), CsDb(),
     irs::format_utils::OpenInput(
       blk->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
       duckdb::MappedFileAccess::SEQUENTIAL),
-    std::move(meta));
+    std::move(*meta));
   const auto* col = blk->reader->Column(kField);
   if (col == nullptr) {
     std::fprintf(stderr, "BuildBlk(%s): column missing\n", shape.name);
@@ -161,7 +169,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     }
   }
   blk->type = col->Type();
-  blk->ctx = std::make_unique<irs::ReadContext>(*blk->reader);
+  blk->ctx = std::make_unique<irs::ReadContext>(*blk->reader, TestAlloc());
   blk->block = col->OpenSegment(0, *blk->ctx);
   blk->rows = blk->block->count;
   const auto& fn = blk->block->function;
@@ -257,9 +265,11 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
     // 2048-capacity result and throws above it. Probe once: where the codec
     // can't take a block-sized window the arm is simply unavailable.
     try {
+      irs::ArenaAllocator probe_arena{TestAlloc().Budget()};
       irs::codecs::ColumnScanState probe_st;
       duckdb::Vector probe{blk.type};
-      probe_st.scan_state = fn.init_scan(segment);
+      const auto probe_scan = fn.init_scan(segment, probe_arena);
+      probe_st.scan_state = probe_scan.get();
       fn.select(segment, probe_st, w, probe, 0, sel, k,
                 duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
     } catch (const std::exception&) {
@@ -272,13 +282,15 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
                                 blk.type};
   duckdb::Vector out{out_cache};
   duckdb::Vector scratch{blk.type, static_cast<duckdb::idx_t>(w)};
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
 
   for (auto _ : state) {
     out_cache.ResetFromCache(out);
     irs::codecs::ColumnScanState st;
+    irs::codecs::SegmentScanStatePtr scan;
     switch (arm) {
       case Arm::Fetch: {
-        irs::codecs::ColumnFetchState fs;
+        irs::codecs::ColumnFetchState fs{.arena = &arena};
         for (uint64_t j = 0; j < k; ++j) {
           const duckdb::idx_t row = sel.get_index(j);
           fn.fetch_rows(segment, fs, &row, 1, out,
@@ -287,12 +299,14 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         break;
       }
       case Arm::Select:
-        st.scan_state = fn.init_scan(segment);
+        scan = fn.init_scan(segment, arena);
+        st.scan_state = scan.get();
         fn.select(segment, st, w, out, 0, sel, k,
                   duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
         break;
       case Arm::Entire: {
-        st.scan_state = fn.init_scan(segment);
+        scan = fn.init_scan(segment, arena);
+        st.scan_state = scan.get();
         if (w <= kVec) {
           fn.scan(segment, st, w, out, 0,
                   duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
@@ -317,7 +331,8 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         break;
       }
       case Arm::Partial1: {
-        st.scan_state = fn.init_scan(segment);
+        scan = fn.init_scan(segment, arena);
+        st.scan_state = scan.get();
         for (uint64_t j = 0; j < k; ++j) {
           st.offset_in_column = sel.get_index(j);
           skip(st);
@@ -329,7 +344,8 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         break;
       }
       case Arm::PartialRun: {
-        st.scan_state = fn.init_scan(segment);
+        scan = fn.init_scan(segment, arena);
+        st.scan_state = scan.get();
         duckdb::idx_t out_off = 0;
         for (const auto& [start, len] : runs) {
           st.offset_in_column = start;
@@ -344,6 +360,8 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
       }
     }
     benchmark::DoNotOptimize(out);
+    scan.reset();
+    arena.Rewind();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations()));
   state.counters["hits"] = static_cast<double>(k);

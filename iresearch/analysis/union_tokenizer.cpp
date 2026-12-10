@@ -21,6 +21,9 @@
 #include "union_tokenizer.hpp"
 
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <ranges>
+#include <span>
+#include <string_view>
 
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
@@ -28,8 +31,8 @@
 
 namespace irs::analysis {
 
-UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
-  : Tokenizer{kTraits}, _subs{std::move(options)} {
+UnionTokenizer::UnionTokenizer(TrackedAllocator<> alloc, Tokenizers options)
+  : Tokenizer{alloc, kTraits}, _subs{std::move(options)} {
   for (size_t i = 0; i < _subs.size(); ++i) {
     SDB_ASSERT(_subs[i]);
     const auto traits = _subs[i]->Traits();
@@ -50,62 +53,63 @@ TokenizerOptions UnionTokenizer::Bind(Options def,
             .term_type = TextOrBytes(type_name(), input)};
   }
   auto term_type = duckdb::LogicalTypeId::VARCHAR;
+  Options out{.children = Options::Children{def.children.size()}};
   for (auto& child : def.children) {
-    if (!child) {
-      THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
-    }
-    BindChild(child, input, ctx);
-    if (term_type != child->term_type) {
+    auto bound = BindConfig(std::move(child), input, ctx);
+    if (term_type != bound.term_type) {
       term_type = duckdb::LogicalTypeId::BLOB;
     }
+    out.children.Append(std::move(bound));
   }
-  return {.config = std::move(def), .term_type = term_type};
+  return {.config = std::move(out), .term_type = term_type};
 }
 
 Tokenizer::ptr UnionTokenizer::Make(const Options& options,
                                     const MakeContext& ctx) {
-  return std::make_unique<UnionTokenizer>(
-    CreateTokenizers(options.children, ctx.cache));
+  return MakeTrackedObject<UnionTokenizer>(
+    ctx.alloc, CreateTokenizers(options.children, ctx.cache, ctx.alloc));
 }
-
-struct UnionTokenizer::SubSink {
-  struct SubTokens {
-    std::unique_ptr<ValueTokens<TokenLayout::TermsPos>> tokens;
-    const duckdb::string_t* terms = nullptr;
-    const uint32_t* pos = nullptr;
-    uint32_t count = 0;
-    uint32_t next = 0;
-    bool interned = false;
-  };
-
-  ValueAnalyzer analyzer;
-  std::vector<SubTokens> subs;
-};
 
 UnionTokenizer::~UnionTokenizer() = default;
 
+void UnionTokenizer::SubTokens::Consume(TokenBatch& batch, DocRuns) {
+  if (_window.AppendTerms(batch, terms, _arena)) {
+    _interned = true;
+    _sub_interned = true;
+  }
+  _window.AppendPos(batch, pos);
+}
+
 void UnionTokenizer::CollectSubs(duckdb::string_t data) {
+  if (!_state) {
+    _state = MakeTrackedUniqueForOverwrite<Sub[]>(Scratch(), _subs.size());
+    for (size_t k = 0; k < _subs.size(); ++k) {
+      _state[k].dense = !_subs[k]->Traits().explicit_pos;
+    }
+  }
+  _tokens.Reset();
   for (size_t k = 0; k < _subs.size(); ++k) {
-    auto& sub = _sub_sink->subs[k];
-    sub.next = 0;
-    _sub_sink->analyzer.Analyze(*_subs[k], data, *sub.tokens);
-    sub.terms = sub.tokens->terms().data();
-    sub.pos = sub.tokens->pos().data();
-    sub.count = static_cast<uint32_t>(sub.tokens->terms().size());
-    sub.interned = sub.tokens->interned();
+    auto& sub = _state[k];
+    sub.next = static_cast<uint32_t>(_tokens.terms.size());
+    _tokens.Begin(sub.dense);
+    _analyzer.Analyze(*_subs[k], data, _tokens);
+    sub.end = static_cast<uint32_t>(_tokens.terms.size());
+    sub.interned = _tokens.Interned();
   }
 }
 
 template<TokenLayout Layout>
 void UnionTokenizer::EmitMerged(TokenSink& sink, duckdb::string_t raw) {
-  auto& subs = _sub_sink->subs;
+  const std::span<Sub> subs{_state.get(), _subs.size()};
+  const auto* const terms = _tokens.terms.data();
+  const auto* const pos = _tokens.pos.data();
   const auto* const vbeg = raw.GetData();
   const auto* const vend = vbeg + raw.GetSize();
   for (;;) {
     uint32_t min_pos = std::numeric_limits<uint32_t>::max();
     for (const auto& sub : subs) {
-      if (sub.next < sub.count && sub.pos[sub.next] < min_pos) {
-        min_pos = sub.pos[sub.next];
+      if (sub.next < sub.end && pos[sub.next] < min_pos) {
+        min_pos = pos[sub.next];
       }
     }
     if (min_pos == std::numeric_limits<uint32_t>::max()) {
@@ -113,14 +117,14 @@ void UnionTokenizer::EmitMerged(TokenSink& sink, duckdb::string_t raw) {
     }
     for (auto& sub : subs) {
       if (!sub.interned) [[likely]] {
-        while (sub.next < sub.count && sub.pos[sub.next] == min_pos) {
-          sink.Emit<Layout>(sub.terms[sub.next], min_pos);
+        while (sub.next < sub.end && pos[sub.next] == min_pos) {
+          sink.Emit<Layout>(terms[sub.next], min_pos);
           ++sub.next;
         }
         continue;
       }
-      while (sub.next < sub.count && sub.pos[sub.next] == min_pos) {
-        const auto term = sub.terms[sub.next];
+      while (sub.next < sub.end && pos[sub.next] == min_pos) {
+        const auto term = terms[sub.next];
         const auto size = static_cast<uint32_t>(term.GetSize());
         const auto* const data = term.GetData();
         if (size <= duckdb::string_t::INLINE_LENGTH ||
@@ -135,21 +139,8 @@ void UnionTokenizer::EmitMerged(TokenSink& sink, duckdb::string_t raw) {
   }
 }
 
-void UnionTokenizer::Prepare() {
-  if (_sub_sink) {
-    return;
-  }
-  _sub_sink = std::make_unique<SubSink>();
-  _sub_sink->subs.resize(_subs.size());
-  for (size_t k = 0; k < _subs.size(); ++k) {
-    _sub_sink->subs[k].tokens =
-      std::make_unique<ValueTokens<TokenLayout::TermsPos>>(_subs[k]->Traits());
-  }
-}
-
 bool UnionTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
                           FillCtx ctx) {
-  Prepare();
   CollectSubs(value);
   Resolve(ctx.layout, [&]<TokenLayout Layout>()
                         IRS_FORCE_INLINE { EmitMerged<Layout>(sink, value); });
@@ -159,7 +150,6 @@ bool UnionTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
 void UnionTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
                           uint32_t count, doc_id_t first_doc, TokenSink& sink,
                           FillCtx ctx) {
-  Prepare();
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   Resolve(ctx.layout, [&]<TokenLayout Layout>() IRS_FORCE_INLINE {

@@ -38,6 +38,7 @@
 #include <iresearch/search/lead/node.hpp>
 #include <iresearch/search/lead/posting_docs.hpp>
 #include <memory>
+#include <optional>
 #include <unordered_set>
 
 #include "index/index_tests.hpp"
@@ -71,7 +72,7 @@ inline size_t ReadRecord(const irs::byte_type* in, irs::IndexFeatures features,
 
 class SeekPostings : public irs::lead::Node {
  public:
-  using ptr = irs::memory::managed_ptr<SeekPostings>;
+  using ptr = irs::ArenaUniquePtr<SeekPostings>;
 
   irs::doc_id_t Value() const noexcept { return _doc; }
 
@@ -84,7 +85,7 @@ class SeekPostings : public irs::lead::Node {
 };
 
 template<typename Leaf>
-class SeekPostingsImpl : public SeekPostings {
+class SeekPostingsImpl final : public SeekPostings {
  public:
   template<typename... Args>
   explicit SeekPostingsImpl(Args&&... args) {
@@ -134,7 +135,8 @@ inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
   };
 }
 
-inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
+inline SeekPostings::ptr MakeSeekPostings(irs::PlanMemory& memory,
+                                          const irs::PostingMeta& meta,
                                           const irs::PostingsHandles& handles,
                                           irs::IndexFeatures layout,
                                           irs::IndexFeatures required,
@@ -142,21 +144,21 @@ inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
   return irs::Resolve<irs::InputAxis>(
     handles.doc, [&]<typename Input> -> SeekPostings::ptr {
       if (irs::IndexFeatures::None == (required & irs::IndexFeatures::Pos)) {
-        return irs::memory::make_managed<
+        return irs::MakeArenaUnique<
           SeekPostingsImpl<irs::detail::PostingLead<Input>>>(
-          meta, handles.doc, layout, has_score_bounds);
+          memory, meta, handles.doc, layout, has_score_bounds);
       }
       return irs::Resolve<irs::detail::BoundsAxis>(
         has_score_bounds, [&]<bool Bounds> -> SeekPostings::ptr {
           if (irs::IndexFeatures::None !=
               (required & irs::IndexFeatures::Offs)) {
-            return irs::memory::make_managed<
+            return irs::MakeArenaUnique<
               SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, true>>>(
-              meta, handles.doc, layout, *handles.pos, handles.pay);
+              memory, meta, handles.doc, layout, *handles.pos, handles.pay);
           }
-          return irs::memory::make_managed<
+          return irs::MakeArenaUnique<
             SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, false>>>(
-            meta, handles.doc, layout, *handles.pos, handles.pay);
+            memory, meta, handles.doc, layout, *handles.pos, handles.pay);
         });
     });
 }
@@ -220,7 +222,7 @@ class BatchingTermIterator final : public irs::TermOnlyIterator {
 
   irs::bytes_view value() const noexcept final { return _it->value(); }
   bool next() final { return _it->next(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures features) const final {
+  irs::TermPostings& postings(irs::IndexFeatures features) final {
     return _it->postings(features);
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id type) noexcept final {
@@ -278,9 +280,7 @@ class MockTermReader final : public irs::BasicTermReader {
     : _it{it}, _meta{std::move(meta)} {}
 
  private:
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   const irs::FieldMeta& meta() const { return _meta; }
   irs::field_id id() const final { return meta().id; }
   irs::FieldProperties properties() const final { return meta(); }
@@ -456,9 +456,8 @@ class FormatTestCase : public IndexTestBase {
     // the same too.
     const irs::PostingMeta& cookie() const noexcept final { return _meta; }
 
-    irs::TermPostings::ptr postings(
-      irs::IndexFeatures /*features*/) const final {
-      return irs::memory::make_managed<FormatTestCase::TestPostings>(_docs);
+    irs::TermPostings& postings(irs::IndexFeatures) final {
+      return _postings.emplace(_docs);
     }
 
     irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -471,6 +470,7 @@ class FormatTestCase : public IndexTestBase {
     docs_type _docs;
     It _next;
     It _end;
+    std::optional<FormatTestCase::TestPostings> _postings;
   };
 
   template<typename Actual>

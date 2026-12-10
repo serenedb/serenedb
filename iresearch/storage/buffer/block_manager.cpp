@@ -10,6 +10,15 @@ BlockManager::BlockManager(BufferManager &buffer_manager, const optional_idx blo
     : buffer_manager(buffer_manager), block_alloc_size(block_alloc_size_p), block_header_size(block_header_size_p) {
 }
 
+shared_ptr<BlockHandle> BlockManager::TryGetBlock(block_id_t block_id) {
+	lock_guard<mutex> lock(blocks_lock);
+	auto entry = blocks.find(block_id);
+	if (entry == blocks.end()) {
+		return nullptr;
+	}
+	return entry->second.lock();
+}
+
 shared_ptr<BlockHandle> BlockManager::RegisterBlock(block_id_t block_id, idx_t block_alloc_size) {
 	lock_guard<mutex> lock(blocks_lock);
 	// check if the block already exists

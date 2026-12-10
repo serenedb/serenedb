@@ -33,7 +33,7 @@
 
 namespace irs::count {
 
-class Subtract : public Root {
+class Subtract final : public Root {
  public:
   Subtract(Root::ptr total, Root::ptr excluded, bool partial) noexcept
     : _total{std::move(total)},
@@ -50,8 +50,8 @@ class Subtract : public Root {
   uint64_t Finish() final { return _total->Finish() - _excluded->Finish(); }
 
  private:
-  Root::ptr _total;
-  Root::ptr _excluded;
+  Root::ptr _total = nullptr;
+  Root::ptr _excluded = nullptr;
   bool _partial;
 };
 

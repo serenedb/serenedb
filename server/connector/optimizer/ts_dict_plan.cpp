@@ -65,6 +65,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -780,8 +781,10 @@ void LimitByScore(duckdb::LogicalLimit& limit,
       with_ties = false;
     }
   }
-  auto capped = std::make_shared<irs::LevenshteinAutomatonFilter>(
-    irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*req.having_filter));
+  const auto& having =
+    irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*req.having_filter);
+  auto capped = irs::MakeTrackedShared<irs::LevenshteinAutomatonFilter>(
+    having.get_allocator(), having);
   capped->mutable_options()->max_terms = rows;
   capped->mutable_options()->with_ties = with_ties;
   req.having_filter = std::move(capped);
@@ -1862,7 +1865,7 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   const connector::ExpressionGetter& expr_getter,
   irs::containers::FlatHashSet<irs::field_id>& analyzed_fields,
   duckdb::ClientContext& context) {
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
   if (!TryClaimIResearchConjunct(*root, conjunct, getter, expr_getter,
                                  context)) {
     return nullptr;
@@ -1871,7 +1874,7 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   connector::EnsureIncludeSides(*one);
   irs::Optimize(one, {.scored = false,
                       .fuse_seekable_acceptors = true,
-                      .analyzed_fields = analyzed_fields});
+                      .analyzed_fields = &analyzed_fields});
   return one;
 }
 
@@ -2016,7 +2019,8 @@ class TsDictFilterClaim {
       _multi_term(filters.size(), false),
       _row_origin(filters.size(), false),
       _having_and(_bind_data.ts_dict.requests.size()),
-      _where_and{std::make_unique<irs::BooleanFilter>()} {
+      _where_and{
+        irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount())} {
     const auto& requests = _bind_data.ts_dict.requests;
     _key_by_field.reserve(requests.size());
     for (size_t r = 0; r < requests.size(); ++r) {
@@ -2059,7 +2063,7 @@ class TsDictFilterClaim {
     irs::Optimize(f, {.scored = false,
                       .fuse_seekable_acceptors = true,
                       .fuse_acceptor_intersections = fuse_intersections,
-                      .analyzed_fields = _getters.analyzed_fields});
+                      .analyzed_fields = &_getters.analyzed_fields});
   }
 
   // Comparisons over the enumerated column are the explicit ts_dict term
@@ -2116,8 +2120,8 @@ class TsDictFilterClaim {
     }
     if (info->tokenizer.analyzer && info->tokenizer.analyzer->type() !=
                                       irs::Type<irs::KeywordTokenizer>::id()) {
-      info->tokenizer.analyzer =
-        catalog::Tokenizer::TokenizerWrapper{new irs::KeywordTokenizer(), {}};
+      info->tokenizer.analyzer = irs::analysis::TokenizerPool::Unpooled(
+        irs::MakeTrackedObject<irs::KeywordTokenizer>(irs::GlobalAccount()));
     }
     return info;
   }
@@ -2143,8 +2147,8 @@ class TsDictFilterClaim {
     auto info = MakeSearchColumnInfo(
       field, _bind_data.relation.inverted_config->FindEntry(field),
       ref.GetReturnType(),
-      {.analyzer = catalog::Tokenizer::TokenizerWrapper{
-         new irs::KeywordTokenizer(), {}}});
+      {.analyzer = irs::analysis::TokenizerPool::Unpooled(
+         irs::MakeTrackedObject<irs::KeywordTokenizer>(irs::GlobalAccount()))});
     info.nullable = false;
     return info;
   }
@@ -2188,7 +2192,8 @@ class TsDictFilterClaim {
         const auto& req = _bind_data.ts_dict.requests[f];
         if (IsCompilableAcceptorOn(*one, req.field_id)) {
           if (!_having_and[f]) {
-            _having_and[f] = std::make_unique<irs::BooleanFilter>();
+            _having_and[f] =
+              irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
           }
           _having_and[f]->Add(std::move(one), irs::Occur::Must);
           const bool exact =
@@ -2366,8 +2371,8 @@ class TsDictFilterClaim {
   std::vector<TsDictRoute> _routes;
   std::vector<bool> _multi_term;
   std::vector<bool> _row_origin;
-  std::vector<std::unique_ptr<irs::BooleanFilter>> _having_and;
-  std::unique_ptr<irs::BooleanFilter> _where_and;
+  std::vector<irs::TrackedUniquePtr<irs::BooleanFilter>> _having_and;
+  irs::TrackedUniquePtr<irs::BooleanFilter> _where_and;
   irs::containers::FlatHashMap<irs::field_id, size_t> _key_by_field;
 };
 

@@ -84,7 +84,7 @@ void AssertBlockTokens(irs::analysis::Tokenizer& stream, std::string_view data,
 
 void AssertBlockTokens(std::string_view delim, std::string_view data,
                        const std::vector<BlockToken>& expected) {
-  irs::analysis::DelimitedTokenizer stream(delim);
+  irs::analysis::DelimitedTokenizer stream(TestAccount(), delim);
   AssertBlockTokens(stream, data, expected);
 }
 
@@ -93,7 +93,7 @@ void AssertBlockTokens(std::string_view delim, std::string_view data,
 TEST_F(DelimitedTokenizerTests, test_delimiter) {
   // a null delimiter behaves like an empty one
   {
-    irs::analysis::DelimitedTokenizer stream(std::string_view{});
+    irs::analysis::DelimitedTokenizer stream(TestAccount(), std::string_view{});
     ASSERT_EQ(irs::Type<irs::analysis::DelimitedTokenizer>::id(),
               stream.type());
     AssertBlockTokens(
@@ -130,7 +130,7 @@ TEST_F(DelimitedTokenizerTests, test_quote) {
       {"abc", 0, 3}, {"def", 4, 9}, {"\"\"ghi", 10, 15}};
     AssertBlockTokens(",", "abc,\"def\",\"\"ghi", expected);
     auto stream = irs::analysis::DelimitedTokenizer::Make(
-      irs::analysis::DelimitedTokenizer::Options{.delimiter = ","},
+      irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(",")},
       tests::MakeCtx());
     AssertBlockTokens(*stream, "abc,\"def\",\"\"ghi", expected);
   }
@@ -226,7 +226,7 @@ TEST_F(DelimitedTokenizerTests, test_load) {
   {
     std::string_view data("abc,def,ghi");  // quoted terms should be honoured
     auto stream = irs::analysis::DelimitedTokenizer::Make(
-      irs::analysis::DelimitedTokenizer::Options{.delimiter = ","},
+      irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(",")},
       tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
@@ -282,13 +282,13 @@ std::vector<PulledToken> PullTokens(irs::analysis::DelimitedTokenizer& stream,
 
 void AssertFillsMatchPull(std::string_view delim,
                           const std::vector<std::string>& values) {
-  irs::analysis::DelimitedTokenizer pull_stream{delim};
+  irs::analysis::DelimitedTokenizer pull_stream{TestAccount(), delim};
   std::vector<std::vector<PulledToken>> expected;
   for (const auto& v : values) {
     expected.push_back(PullTokens(pull_stream, v));
   }
 
-  irs::analysis::DelimitedTokenizer stream{delim};
+  irs::analysis::DelimitedTokenizer stream{TestAccount(), delim};
 
   for (size_t v = 0; v < values.size(); ++v) {
     size_t tok = 0;
@@ -402,7 +402,7 @@ TEST_F(DelimitedTokenizerTests, column_suspension) {
                       static_cast<uint32_t>(values[i].size()));
   }
 
-  irs::analysis::DelimitedTokenizer stream{","};
+  irs::analysis::DelimitedTokenizer stream{TestAccount(), ","};
   std::vector<std::vector<std::string>> got(values.size());
   std::vector<uint32_t> off_cursor(values.size(), 0);
   size_t flushes = 0;

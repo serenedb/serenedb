@@ -31,18 +31,22 @@ namespace irs::term_dict {
 namespace {
 
 template<typename A>
-KeyFilter MakeFilter(const A& a) {
+KeyFilter MakeFilter(const A& a, ArenaAllocator& arena) {
   if constexpr (requires { a.RequiredSuffixes(); }) {
-    return KeyFilter{a.RequiredSuffixes(), a.ExemptKeys(), a.RequiredInfix()};
+    return KeyFilter{a.RequiredSuffixes(), a.ExemptKeys(), a.RequiredInfix(),
+                     arena};
   } else {
-    return KeyFilter{{}, {}, {}};
+    return KeyFilter{{}, {}, {}, arena};
   }
 }
 
+constexpr size_t kMaxBound = 64;
+
 template<typename A>
-bstring UpperBound(const A& a) {
-  constexpr size_t kMaxBound = 64;
-  bstring upper;
+containers::TrackedSmallVector<byte_type, kMaxBound> UpperBound(
+  const A& a, TrackedAllocator<> alloc) {
+  containers::TrackedSmallVector<byte_type, kMaxBound> upper{
+    TrackedAllocator<byte_type>{alloc}};
   for (auto state = a.Start(); upper.size() != kMaxBound;) {
     const auto range = LiveRangeOf(a, state);
     if (range.lo > range.hi) {
@@ -82,8 +86,12 @@ class ColdPlan final : public ColdBlocks {
   using State = typename A::State;
 
   ColdPlan(const TermReaderImpl& field, BlockMasks<A>& masks, const A& a,
-           const PrefixTrie* trie) noexcept
-    : _field{&field}, _masks{&masks}, _a{&a}, _trie{trie} {}
+           const PrefixTrie* trie, TrackedAllocator<> alloc) noexcept
+    : _field{&field},
+      _masks{&masks},
+      _a{&a},
+      _trie{trie},
+      _runs{TrackedAllocator<duckdb::FileRange>{alloc}} {}
 
   void Arm(uint32_t end) noexcept { _end = end; }
 
@@ -243,7 +251,7 @@ class ColdPlan final : public ColdBlocks {
   BlockMasks<A>* _masks;
   const A* _a;
   const PrefixTrie* _trie;
-  containers::SmallVector<duckdb::FileRange, 16> _runs;
+  containers::TrackedSmallVector<duckdb::FileRange, 16> _runs;
   HoldingCursor _holding;
   uint64_t _limit = 0;
   uint32_t _end = 0;
@@ -255,12 +263,15 @@ class ColdPlan final : public ColdBlocks {
 };
 
 template<typename A>
-void Readahead(Cursor& cursor, ColdPlan<A>& plan, const A& a) {
+void Readahead(Cursor& cursor, ColdPlan<A>& plan, const A& a,
+               TrackedAllocator<> alloc) {
   const auto& field = cursor.Field();
-  PaddedKey key;
+  PaddedKey key{alloc};
   const uint32_t begin =
     field.Index().BlockOf(key.Assign(field.KeyPrefix(), a.LowerBound()));
-  const uint32_t end = field.Index().BlockEnd(UpperBound(a));
+  const auto upper = UpperBound(a, alloc);
+  const uint32_t end =
+    field.Index().BlockEnd({upper.data(), upper.size()}, alloc);
   if (begin >= end) {
     cursor.ReadaheadUntil(0, false);
     return;
@@ -276,21 +287,27 @@ class AcceptorIterator : public SeekTermIterator {
  public:
   using State = typename A::State;
 
-  AcceptorIterator(const TermReaderImpl& field, const A& a)
+  AcceptorIterator(ArenaAllocator& arena, const TermReaderImpl& field,
+                   const A& a)
     : _a{&a},
       _trie{UsesTrie(field.Index(), a) ? &field.Index().Trie() : nullptr},
       _k{field.KeyPrefix().size()},
       _by_literal{MatchesByLiteral(a)},
-      _cursor{field},
+      _cursor{field, arena.Account()},
+      _postings{.arena = &arena},
       _masks{field.Index(), a},
-      _plan{field, _masks, a, _trie},
-      _filter{MakeFilter(a)},
-      _targets{a, field.KeyPrefix().size()} {
+      _plan{field, _masks, a, _trie, arena.Account()},
+      _filter{MakeFilter(a, arena)},
+      _targets{a, field.KeyPrefix().size(), arena.Account()},
+      _frames{TrackedAllocator<Frame>{arena.Account()}},
+      _path{arena.Account()},
+      _bound{arena.Account()},
+      _probe{arena.Account()} {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
     if (!field.OneBlock()) {
-      Readahead(_cursor, _plan, a);
+      Readahead(_cursor, _plan, a, arena.Account());
     }
   }
 
@@ -337,14 +354,8 @@ class AcceptorIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
+  TermPostings& postings(IndexFeatures features) final {
+    return _cursor.Field().PostingsOf(features, _cursor.Meta(), _postings);
   }
 
  private:
@@ -1248,14 +1259,15 @@ class AcceptorIterator : public SeekTermIterator {
   TermAttr _term;
   typename A::PayloadType _payload{};
   mutable Cursor _cursor;
+  PostingsSlot _postings;
   BlockMasks<A> _masks;
   ColdPlan<A> _plan;
   PayAttr _pay;
   KeyFilter _filter;
   Targeter<A> _targets;
-  containers::SmallVector<Frame, 32> _frames;
-  bstring _path;
-  bstring _bound;
+  containers::TrackedSmallVector<Frame, 32> _frames;
+  TrackedBstring _path;
+  TrackedBstring _bound;
   PaddedKey _probe;
   Region _region{};
   HoldingCursor _holding;
@@ -1269,34 +1281,36 @@ class AcceptorIterator : public SeekTermIterator {
 };
 
 template<typename A>
-SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a) {
-  return memory::make_managed<AcceptorIterator<A>>(field, a);
+SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a,
+                           ArenaAllocator& arena) {
+  return MakeArenaUnique<AcceptorIterator<A>>(arena, arena, field, a);
 }
 
 }  // namespace
 
-SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpAcceptor& a) const {
-  return Walk(*this, a);
+SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpAcceptor& a,
+                                               ArenaAllocator& arena) const {
+  return Walk(*this, a, arena);
+}
+
+SeekTermIterator::ptr TermReaderImpl::iterator(const LevenshteinAcceptor& a,
+                                               ArenaAllocator& arena) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed, arena); });
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(
-  const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
+  const LevenshteinPrefixAcceptor& a, ArenaAllocator& arena) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed, arena); });
 }
 
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
+SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpConjunction& a,
+                                               ArenaAllocator& arena) const {
+  return Walk(*this, a, arena);
 }
 
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const RegexpConjunction& a) const {
-  return Walk(*this, a);
-}
-
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const FuzzyConjunction& a) const {
-  return Walk(*this, a);
+SeekTermIterator::ptr TermReaderImpl::iterator(const FuzzyConjunction& a,
+                                               ArenaAllocator& arena) const {
+  return Walk(*this, a, arena);
 }
 
 }  // namespace irs::term_dict

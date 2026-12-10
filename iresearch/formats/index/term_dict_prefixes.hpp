@@ -33,14 +33,14 @@
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <limits>
 #include <span>
-#include <string>
-#include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -68,9 +68,12 @@ struct TrieDraft {
     byte_type flags = 0;
   };
 
-  bstring chain;
-  bstring edges;
-  std::vector<Node> nodes;
+  explicit TrieDraft(ArenaAllocator& arena) noexcept
+    : nodes{arena}, edges{arena} {}
+
+  bytes_view chain;
+  ArenaAppender<Node> nodes;
+  ArenaAppender<byte_type> edges;
 };
 
 class PrefixTrie {
@@ -135,21 +138,26 @@ class PrefixTrie {
   };
 
   struct Finger {
-    containers::SmallVector<Step, 32> steps;
-    bstring key;
+    explicit Finger(TrackedAllocator<> alloc)
+      : steps{TrackedAllocator<Step>{alloc}},
+        key{TrackedAllocator<byte_type>{alloc}} {}
+
+    containers::TrackedSmallVector<Step, 32> steps;
+    TrackedBstring key;
   };
 
   PrefixTrie() = default;
-  PrefixTrie(TrieDraft draft, uint32_t separators,
-             absl::FunctionRef<bytes_view(uint32_t)> separator);
-  explicit PrefixTrie(duckdb::ReadStream& in);
+  PrefixTrie(TrieDraft&& draft, uint32_t separators,
+             absl::FunctionRef<bytes_view(uint32_t)> separator,
+             ArenaAllocator& arena);
+  PrefixTrie(duckdb::ReadStream& in, ArenaAllocator& arena);
 
   void Write(duckdb::WriteStream& out) const;
 
   bool Empty() const noexcept { return _nodes == 0; }
   uint32_t Nodes() const noexcept { return _nodes; }
   uint32_t Separators() const noexcept { return _separators; }
-  bytes_view Chain() const noexcept { return _chain; }
+  bytes_view Chain() const noexcept { return {_chain.data(), _chain.size()}; }
   bool Terminal(uint32_t node) const noexcept {
     return Bit(_node_words[node / 64].terminal, node);
   }
@@ -286,14 +294,12 @@ class PrefixTrie {
   }
 
   size_t MemoryBytes() const noexcept {
-    return _dense_words.capacity() * sizeof(uint64_t) +
-           _node_words.capacity() * sizeof(NodeWord) +
-           _route_words.capacity() * sizeof(RouteWord) +
-           (_dense_first.capacity() + _first.capacity() +
-            _edge_offsets.capacity() + _wide_ends.capacity()) *
-             sizeof(uint32_t) +
-           _labels.capacity() + _ends.capacity() + _chain.capacity() +
-           _edge_bytes.capacity() + _anchors.capacity() * sizeof(Anchor);
+    return _dense_words.size_bytes() + _node_words.size_bytes() +
+           _route_words.size_bytes() + _dense_first.size_bytes() +
+           _first.size_bytes() + _edge_offsets.size_bytes() +
+           _wide_ends.size_bytes() + _labels.size_bytes() + _ends.size_bytes() +
+           _chain.size_bytes() + _edge_bytes.size_bytes() +
+           _anchors.size_bytes();
   }
 
  private:
@@ -319,16 +325,25 @@ class PrefixTrie {
   };
 
   struct Bitmaps {
-    std::vector<uint64_t> inner;
-    std::vector<uint64_t> terminal;
-    std::vector<uint64_t> open;
-    std::vector<uint64_t> routes;
-    std::vector<uint64_t> separator;
-    std::vector<uint64_t> edged;
-    std::vector<uint64_t> wide;
+    explicit Bitmaps(TrackedAllocator<> alloc)
+      : inner{alloc},
+        terminal{alloc},
+        open{alloc},
+        routes{alloc},
+        separator{alloc},
+        edged{alloc},
+        wide{alloc} {}
+
+    TrackedVector<uint64_t> inner;
+    TrackedVector<uint64_t> terminal;
+    TrackedVector<uint64_t> open;
+    TrackedVector<uint64_t> routes;
+    TrackedVector<uint64_t> separator;
+    TrackedVector<uint64_t> edged;
+    TrackedVector<uint64_t> wide;
   };
 
-  void Pack(const Bitmaps& bits);
+  void Pack(const Bitmaps& bits, ArenaAllocator& arena);
   bool Sized(const Bitmaps& bits) const noexcept;
   bool Valid(const Bitmaps& bits) const noexcept;
 
@@ -345,7 +360,7 @@ class PrefixTrie {
     }
   };
 
-  void BuildAnchors();
+  void BuildAnchors(ArenaAllocator& arena);
   const Anchor* FindAnchor(bytes_view key, size_t& depth) const noexcept;
 
   struct Reach {
@@ -541,18 +556,18 @@ class PrefixTrie {
     return _dense_first[node] + below;
   }
 
-  std::vector<uint64_t> _dense_words;
-  std::vector<uint32_t> _dense_first;
-  bstring _chain;
-  bstring _labels;
-  std::vector<uint32_t> _first;
-  std::vector<NodeWord> _node_words;
-  bstring _ends;
-  std::vector<RouteWord> _route_words;
-  std::vector<uint32_t> _wide_ends;
-  std::vector<uint32_t> _edge_offsets;
-  bstring _edge_bytes;
-  std::vector<Anchor> _anchors;
+  std::span<const uint64_t> _dense_words;
+  std::span<const uint32_t> _dense_first;
+  std::span<const byte_type> _chain;
+  std::span<const byte_type> _labels;
+  std::span<const uint32_t> _first;
+  std::span<const NodeWord> _node_words;
+  std::span<const byte_type> _ends;
+  std::span<const RouteWord> _route_words;
+  std::span<const uint32_t> _wide_ends;
+  std::span<const uint32_t> _edge_offsets;
+  std::span<const byte_type> _edge_bytes;
+  std::span<const Anchor> _anchors;
   uint32_t _nodes = 0;
   uint32_t _dense = 0;
   uint32_t _separators = 0;
@@ -562,9 +577,16 @@ class PrefixTrie {
 
 class PrefixTrieBuilder {
  public:
+  explicit PrefixTrieBuilder(TrackedAllocator<> alloc)
+    : _nodes{alloc},
+      _open{alloc},
+      _window{alloc},
+      _window_bytes{alloc},
+      _first{alloc} {}
+
   void Add(bytes_view term);
   void SetSpan(uint32_t span) noexcept { _span = span; }
-  TrieDraft Finish();
+  TrieDraft Finish(ArenaAllocator& arena);
   void Reset() noexcept;
 
  private:
@@ -579,17 +601,27 @@ class PrefixTrieBuilder {
     bool expanded = false;
   };
 
+  struct Recent {
+    size_t origin = 0;
+    size_t size = 0;
+  };
+
   uint32_t AppendChild(uint32_t parent, byte_type label);
   void Expand(uint32_t node, size_t from, size_t to);
   void Descend(bytes_view term);
   bool Expands(const Node& node) const noexcept {
     return node.expanded || node.depth < _origin + kTrieFull;
   }
+  bytes_view Stored(size_t slot) const noexcept;
+  byte_type LabelAt(size_t slot, size_t depth) const noexcept;
+  size_t SharedWithLast(bytes_view term, size_t shared) const noexcept;
+  void Remember(bytes_view term);
 
-  std::vector<Node> _nodes;
-  std::vector<uint32_t> _open;
-  std::vector<bstring> _window;
-  bstring _first;
+  TrackedVector<Node> _nodes;
+  TrackedVector<uint32_t> _open;
+  TrackedVector<Recent> _window;
+  TrackedVector<byte_type> _window_bytes;
+  TrackedBstring _first;
   size_t _origin = 0;
   size_t _added = 0;
   uint32_t _span = kTrieSpan;

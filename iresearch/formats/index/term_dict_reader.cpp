@@ -33,6 +33,7 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_rows.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 
 namespace irs::term_dict {
@@ -65,8 +66,8 @@ uint32_t BlocksOf(const BlockStore& store, const FieldHead& head) {
 
 class TermIteratorImpl : public SeekTermIterator {
  public:
-  explicit TermIteratorImpl(const TermReaderImpl& field) noexcept
-    : _cursor{field} {}
+  TermIteratorImpl(ArenaAllocator& arena, const TermReaderImpl& field) noexcept
+    : _cursor{field, arena.Account()}, _postings{.arena = &arena} {}
 
   void ReadaheadUntil(uint32_t end) noexcept {
     _cursor.ReadaheadUntil(end, true);
@@ -102,14 +103,8 @@ class TermIteratorImpl : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
+  TermPostings& postings(IndexFeatures features) final {
+    return _cursor.Field().PostingsOf(features, _cursor.Meta(), _postings);
   }
 
  private:
@@ -131,25 +126,26 @@ class TermIteratorImpl : public SeekTermIterator {
   }
 
   mutable Cursor _cursor;
+  PostingsSlot _postings;
   TermAttr _term;
   Position _position = Position::Before;
 };
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
+TermReaderImpl::TermReaderImpl(SegmentReader& owner, const FieldHead& head,
                                bytes_view prefix,
-                               std::span<const TermReaderImpl> levels)
+                               std::span<const TermReaderImpl* const> levels)
   : _owner{&owner},
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
     _index{prefix,
-           std::move(head.min),
-           std::move(head.max),
+           head.min,
+           head.max,
            BlocksOf(owner.Store(), head),
            GatesTerms(head.member, head.width),
-           std::move(head.index)},
+           DictTrie{head.index}},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
@@ -159,7 +155,6 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
              " exceeds uint32_t::max");
   _freq.value = static_cast<uint32_t>(head.text.total_freq);
 
-  auto& store = owner.Store();
   const auto corrupted = [&] { Corrupted("record", head.id); };
   SDB_ASSERT(head.term_count > 1);
   if (head.width > kMaxStride) {
@@ -167,22 +162,18 @@ TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
   }
   key_width = head.width;
   single_valued = head.single_valued;
-  uint64_t bytes = _index.MemoryBytes();
   _first_block = head.first_block;
   _first_entry = head.first_entry;
   _first_record = head.first_record;
   _last_entry = head.last_entry;
-  if (const auto& table = head.fsst_table; !table.empty()) {
-    _fsst = std::make_unique<duckdb_fsst_decoder_t>();
-    const auto consumed = duckdb_fsst_import(
-      _fsst.get(), reinterpret_cast<const unsigned char*>(table.data()),
-      table.size());
+  if (const auto table = head.fsst_table.AsBytesView(); !table.empty()) {
+    auto* fsst = ArenaNew<duckdb_fsst_decoder_t>(owner.Arena());
+    const auto consumed = duckdb_fsst_import(fsst, table.data(), table.size());
     if (consumed != table.size()) {
       Corrupted("FSST table", head.id);
     }
-    bytes += sizeof(duckdb_fsst_decoder_t);
+    _fsst = fsst;
   }
-  store.Account(bytes);
 }
 
 void TermReaderImpl::SampleTerms(
@@ -193,24 +184,33 @@ void TermReaderImpl::SampleTerms(
   const uint64_t runs = std::max<uint64_t>(1, bytes / kRunBytes);
   const uint32_t step =
     std::max<uint32_t>(1, static_cast<uint32_t>(Blocks() / runs));
-  Cursor cursor{*this};
-  std::array<bstring, kRun> keys;
+  const auto alloc = Account();
+  Cursor cursor{*this, alloc};
+  containers::FlatRows<byte_type> keys{alloc};
   std::array<bytes_view, kRun> run;
   uint64_t taken = 0;
   for (uint32_t block = 0; block < Blocks() && taken < bytes; block += step) {
     cursor.Start(block);
-    size_t n = 0;
+    keys.clear();
     for (;;) {
-      keys[n].assign(cursor.Term());
-      run[n] = keys[n];
-      taken += keys[n].size();
-      if (++n == kRun || cursor.AtBlockEnd()) {
+      const auto term = cursor.Term();
+      absl::c_copy(term, keys.AppendRow(term.size()).begin());
+      taken += term.size();
+      if (keys.size() == kRun || cursor.AtBlockEnd()) {
         break;
       }
       cursor.Advance();
     }
-    visit({run.data(), n});
+    for (size_t i = 0; i != keys.size(); ++i) {
+      const auto key = keys[i];
+      run[i] = {key.data(), key.size()};
+    }
+    visit({run.data(), keys.size()});
   }
+}
+
+TrackedAllocator<> TermReaderImpl::Account() const noexcept {
+  return _owner->Account();
 }
 
 void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
@@ -234,7 +234,7 @@ bool TermReaderImpl::Prefetch(bytes_view term) const {
   if (Excludes(term)) {
     return false;
   }
-  PaddedKey padded;
+  PaddedKey padded{Account()};
   const uint32_t block = _index.BlockOf(padded.Assign(KeyPrefix(), term));
   const uint64_t offset = BlockOffset(block);
   return Store().Input().Hint(offset, BlockOffset(block + 1) - offset);
@@ -255,14 +255,15 @@ const byte_type* TermReaderImpl::PinBlock(size_t block,
   return pinned.pinned.Ptr() + (offset - pinned.start);
 }
 
-SeekTermIterator::ptr TermReaderImpl::iterator() const {
-  return memory::make_managed<TermIteratorImpl>(*this);
+SeekTermIterator::ptr TermReaderImpl::iterator(ArenaAllocator& arena) const {
+  return MakeArenaUnique<TermIteratorImpl>(arena, arena, *this);
 }
 
-SeekTermIterator::ptr TermReaderImpl::IteratorUntil(bytes_view upper) const {
-  auto it = memory::make_managed<TermIteratorImpl>(*this);
+SeekTermIterator::ptr TermReaderImpl::IteratorUntil(
+  bytes_view upper, ArenaAllocator& arena) const {
+  auto it = MakeArenaUnique<TermIteratorImpl>(arena, arena, *this);
   if (!upper.empty() && !OneBlock()) {
-    it->ReadaheadUntil(_index.BlockEnd(upper));
+    it->ReadaheadUntil(_index.BlockEnd(upper, arena.Account()));
   }
   return it;
 }
@@ -276,7 +277,7 @@ PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
   if (Excludes(term)) {
     return {};
   }
-  PaddedKey padded;
+  PaddedKey padded{Account()};
   const auto probe = padded.Assign(KeyPrefix(), term);
   const uint32_t block = _index.BlockHolding(probe);
   if (block == kNoBlock) {
@@ -296,16 +297,20 @@ PostingMeta TermReaderImpl::Lookup(bytes_view term) const {
 
 void TermReaderImpl::LookupBatch(size_t count, TermAt term,
                                  FoundTerm found) const {
+  const auto alloc = Account();
   struct Probed {
     uint32_t index;
     uint32_t block;
     uint32_t key;
     uint32_t size;
   };
-  containers::SmallVector<Probed, kBatchTerms> probes;
-  containers::SmallVector<byte_type, kBatchKeyBytes> keys;
-  containers::SmallVector<duckdb::FileRange, kBatchTerms> blocks;
-  PrefixTrie::Finger finger;
+  containers::TrackedSmallVector<Probed, kBatchTerms> probes{
+    TrackedAllocator<Probed>{alloc}};
+  containers::TrackedSmallVector<byte_type, kBatchKeyBytes> keys{
+    TrackedAllocator<byte_type>{alloc}};
+  containers::TrackedSmallVector<duckdb::FileRange, kBatchTerms> blocks{
+    TrackedAllocator<duckdb::FileRange>{alloc}};
+  PrefixTrie::Finger finger{alloc};
   const auto prefix = KeyPrefix();
   uint32_t last = kNoBlock;
   size_t visited = 0;
@@ -392,6 +397,12 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
                            : records.Read(*this, view, parsed, entry));
     }
   }
+}
+
+void TermReaderImpl::ReadDocs(const PostingMeta& meta,
+                              Acceptor acceptor) const {
+  _owner->Postings().ReadDocs(_meta.index_features, meta, _has_score_bounds,
+                              acceptor);
 }
 
 PostingsHandles TermReaderImpl::Handles() const noexcept {

@@ -104,8 +104,9 @@ std::vector<OffsetMatch> CollectOffsets(const tests::PreparedFilter& prepared,
     if (!phrase_query) {
       continue;
     }
-    auto docs = phrase_query->PlanLead({});
-    auto offsets = irs::offsets::Make(*phrase_query);
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto docs = phrase_query->PlanLead({.memory = plan_memory});
+    auto offsets = irs::offsets::Make(plan_memory, *phrase_query);
     if (!docs || !offsets) {
       continue;
     }
@@ -163,7 +164,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_equivalence_fixed) {
   };
 
   for (const auto& s : specs) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       Term(s.terms[0]);
@@ -195,7 +196,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_equivalence_offsets) {
   }
   auto rdr = open_reader();
 
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kField;
   q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("quick");
   q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("fox");
@@ -245,7 +246,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_equivalence_variadic) {
   };
 
   for (const auto& s : specs) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     auto& opts = *q.mutable_options();
     if (s.first.prefix) {
@@ -288,7 +289,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_equivalence_offsets_variadic) {
   }
   auto rdr = open_reader();
 
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kField;
   q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("qui");
   q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("fox");
@@ -328,7 +329,7 @@ TEST_P(PhraseSlopMatcherTestCase, static_arity_solo_dispatch_equivalence) {
   auto rdr = open_reader();
 
   for (const irs::PosAttr::value_t slop : {1u, 3u}) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("qui");
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("fo");
@@ -392,7 +393,7 @@ TEST_P(PhraseSlopMatcherTestCase, multi_block_postings) {
 
   const auto make = [&](std::vector<std::string_view> terms,
                         irs::PosAttr::value_t slop) {
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     for (const auto t : terms) {
       q.mutable_options()->push_back<irs::ByTermOptions>().term = Term(t);
@@ -460,16 +461,15 @@ TEST_P(PhraseSlopMatcherTestCase, set_slot_stats_keep_terms_apart) {
       }
     };
 
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("aa");
     auto& set = q.mutable_options()->push_back<irs::TermSetOptions>();
-    set.terms.emplace(Term("red"));
-    set.terms.emplace(Term("ref"));
-    set.terms.emplace(Term("reo"));
+    set.terms.push_back("red");
+    set.terms.push_back("ref");
+    set.terms.push_back("reo");
 
-    tests::PreparedFilter prepared{
-      q, rdr, &sort, irs::IResourceManager::gNoop, nullptr, mode};
+    tests::PreparedFilter prepared{q, rdr, &sort, nullptr, mode};
 
     EXPECT_EQ(expected, collected)
       << "mode " << static_cast<int>(mode)
@@ -497,12 +497,13 @@ TEST_P(PhraseSlopMatcherTestCase, set_slot_skips_terms_no_segment_has) {
     }
   };
 
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kField;
   q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("aa");
   auto& set = q.mutable_options()->push_back<irs::TermSetOptions>();
-  set.terms.emplace(Term("red"));
-  set.terms.emplace(Term("gone"));
+  set.terms.push_back("red");
+  set.terms.push_back("gone");
+  set.terms.SortUnique();
 
   tests::PreparedFilter prepared{q, rdr, &sort};
 
@@ -543,13 +544,12 @@ TEST_P(PhraseSlopMatcherTestCase, variadic_slot_stats_merge_by_term) {
       }
     };
 
-    irs::ByPhrase q;
+    irs::ByPhrase q{TestAccount()};
     *q.mutable_field_id() = kField;
     q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("aa");
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("re");
 
-    tests::PreparedFilter prepared{
-      q, rdr, &sort, irs::IResourceManager::gNoop, nullptr, mode};
+    tests::PreparedFilter prepared{q, rdr, &sort, nullptr, mode};
 
     EXPECT_EQ(expected, collected)
       << "mode " << static_cast<int>(mode)
@@ -577,7 +577,8 @@ INSTANTIATE_TEST_SUITE_P(phrase_slop_matcher_test, PhraseSlopMatcherTestCase,
 // postings too).
 
 TEST(SlopOverlapMatcher, n3_distinct_terms_share_position) {
-  spm::MatchScratch scratch;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  spm::MatchScratch scratch{arena, 3};
   const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
     {0}, {0}, {1}};
   const std::vector<irs::PosAttr::value_t> expected_steps = {1, 1};
@@ -600,7 +601,8 @@ TEST(SlopOverlapMatcher, n3_distinct_terms_share_position) {
 }
 
 TEST(SlopOverlapMatcher, n3_repeated_term_never_matches) {
-  spm::MatchScratch scratch;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  spm::MatchScratch scratch{arena, 3};
   const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
     {0}, {0}, {1}};
   const std::vector<irs::PosAttr::value_t> expected_steps = {1, 1};
@@ -618,7 +620,8 @@ TEST(SlopOverlapMatcher, n3_repeated_term_never_matches) {
 // spans 130 positions, so the DFS prunes over a much larger window volume.
 
 TEST(SlopOverlapMatcher, n3_wide_slot_distinct_terms_share_position) {
-  spm::MatchScratch scratch;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  spm::MatchScratch scratch{arena, 3};
   std::vector<irs::PosAttr::value_t> qux;
   for (irs::PosAttr::value_t p = 1; p <= 130; ++p) {
     qux.push_back(p);
@@ -635,7 +638,8 @@ TEST(SlopOverlapMatcher, n3_wide_slot_distinct_terms_share_position) {
 }
 
 TEST(SlopOverlapMatcher, n3_wide_slot_repeated_term_never_matches) {
-  spm::MatchScratch scratch;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  spm::MatchScratch scratch{arena, 3};
   std::vector<irs::PosAttr::value_t> qux;
   for (irs::PosAttr::value_t p = 1; p <= 130; ++p) {
     qux.push_back(p);
@@ -654,7 +658,8 @@ TEST(SlopOverlapMatcher, n3_wide_slot_repeated_term_never_matches) {
 // two slots cannot share a position.
 
 TEST(SlopOverlapMatcher, n3_empty_groups_enforces_position_uniqueness) {
-  spm::MatchScratch scratch;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  spm::MatchScratch scratch{arena, 3};
   const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
     {0}, {0}, {1}};
   const std::vector<irs::PosAttr::value_t> expected_steps = {1, 1};

@@ -30,6 +30,7 @@
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/utils/locale_serde.hpp"
 #include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "tokenizer.hpp"
 
 namespace irs {
@@ -54,7 +55,8 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
     bool accent{true};
     NormForm form{NormForm::Nfc};
     bool fold{false};
-    std::vector<uint32_t> keep_marks;
+    TrackedVector<uint32_t> keep_marks{
+      TrackedAllocator<uint32_t>{GlobalAccount()}};
   };
 
   static ptr Make(const Options& opts, const MakeContext& ctx);
@@ -65,8 +67,8 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
 
   static TokenTraits ResolveTraits(const Options& opts);
 
-  explicit NormalizingTokenizer(Options options,
-                                duckdb::SharedObjectCache& cache);
+  NormalizingTokenizer(TrackedAllocator<> alloc, const Options& options,
+                       duckdb::SharedObjectCache& cache);
 
   std::tuple<Case, bool, bool> PrepareBatch(BlockTraits traits);
 
@@ -108,8 +110,8 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
   Options _options;
   duckdb::text::Transform _transform;
   duckdb::text::TransformBuffer _transform_buf;
-  std::string _norm_buf;
-  std::string _decompose_buf;
+  TrackedString _norm_buf;
+  TrackedString _decompose_buf;
   CasePath _case_path = CasePath::Fast;
 };
 

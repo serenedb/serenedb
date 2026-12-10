@@ -78,10 +78,7 @@ uint64_t Mix(uint64_t g) noexcept {
 
 class FlushedBlocks {
  public:
-  explicit FlushedBlocks(const duckdb::LogicalType& type) {
-    _meta.id = kField;
-    _meta.type = type;
-  }
+  explicit FlushedBlocks(const duckdb::LogicalType& type) : _type{type} {}
 
   void Add(const irs::codecs::Codec& codec, duckdb::BaseStatistics stats,
            uint64_t rows, std::string_view bytes, std::string_view shared) {
@@ -92,7 +89,7 @@ class FlushedBlocks {
       _shared_offset = Append(shared);
       _shared = shared;
     }
-    auto& block = _meta.data.emplace_back(irs::ColumnBlockMeta{
+    auto& block = _blocks.emplace_back(irs::ColumnBlockMeta{
       .statistics = std::move(stats),
       .tuple_count = rows,
       .codec = &codec,
@@ -109,7 +106,7 @@ class FlushedBlocks {
 
   template<typename Self>
   auto& Blocks(this Self& self) noexcept {
-    return self._meta.data;
+    return self._blocks;
   }
 
   irs::SegmentReader Open(const tests::IndexDir& dir) {
@@ -120,11 +117,19 @@ class FlushedBlocks {
                      _file.size());
       out->Close();
     }
-    irs::SegmentMeta footer;
-    footer.columns.push_back(std::move(_meta));
+    irs::SegmentMeta footer{TestAccount()};
+    irs::ColumnMeta meta;
+    meta.id = kField;
+    meta.type = _type;
+    meta.data = irs::MakeArray<irs::ColumnBlockMeta>(
+      footer.arena, _blocks.size(),
+      [&](size_t i) { return std::move(_blocks[i]); });
+    _blocks.clear();
+    footer.columns = irs::MakeArray<irs::ColumnMeta>(
+      footer.arena, 1, [&](size_t) { return std::move(meta); });
     return irs::SegmentReader{
-      dir.Db(), dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL),
-      std::move(footer)};
+      TestAccount(), dir.Db(),
+      dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL), std::move(footer)};
   }
 
  private:
@@ -135,7 +140,8 @@ class FlushedBlocks {
     return at;
   }
 
-  irs::ColumnMeta _meta;
+  duckdb::LogicalType _type;
+  std::vector<irs::ColumnBlockMeta> _blocks;
   std::string _file;
   std::string _shared;
   uint64_t _shared_offset = 0;
@@ -182,7 +188,7 @@ class Rows {
       }
       pos += take;
     }
-    irs::ColumnReader::PointReader reader{r, *col};
+    irs::ColumnReader::PointReader reader{r, *col, TestAlloc()};
     duckdb::Vector one{col->Type(), 1};
     for (uint64_t g = _values.size(); g-- > 0;) {
       if (g % 37 != 0 && g + 1 != _values.size()) {
@@ -253,6 +259,7 @@ class ColCompressionFunctionTest : public ::testing::Test {
     ColumnDataCheckpointData data{
       .type = type,
       .ctx = &ctx,
+      .alloc = TestAlloc(),
       .flush = flush,
       .params = {.tier = tier},
       .tuning = _tuning,
@@ -290,6 +297,7 @@ class ColCompressionFunctionTest : public ::testing::Test {
     ColumnDataCheckpointData data{
       .type = type,
       .ctx = &ctx,
+      .alloc = TestAlloc(),
       .flush = flush,
       .params = params,
       .tuning = tuning,
@@ -740,6 +748,7 @@ TEST_F(ColCompressionFunctionTest,
   ColumnDataCheckpointData data{
     .type = type,
     .ctx = &ctx,
+    .alloc = TestAlloc(),
     .flush = flush,
     .tuning = tuning,
     .rows = {rows.Chunks(), rows.Count()},
@@ -853,6 +862,7 @@ TEST_F(ColCompressionFunctionTest,
     ColumnDataCheckpointData data{
       .type = type,
       .ctx = &scratch.Ctx(),
+      .alloc = TestAlloc(),
       .flush = flush,
       .params = {.tier = irs::WriteTier::Flush},
       .tuning = _tuning,
@@ -892,6 +902,7 @@ TEST_F(ColCompressionFunctionTest,
     ColumnDataCheckpointData data{
       .type = type,
       .ctx = &ctx,
+      .alloc = TestAlloc(),
       .flush = flush,
       .tuning = tuning,
       .rows = {_chunks, kManyRows},

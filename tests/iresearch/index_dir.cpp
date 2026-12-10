@@ -33,6 +33,9 @@
 #include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/tracked.hpp>
+
+#include "test_alloc.hpp"
 
 namespace tests {
 namespace {
@@ -48,15 +51,15 @@ StorageKind KindOf(std::string_view root) {
 }  // namespace
 
 std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
-  irs::ColumnOptionsProvider columns, uint32_t row_group_size,
-  irs::AnnFieldsByColumn anns, irs::NormColumnIdProvider norms) {
+  ColumnOptionsProvider columns, uint32_t row_group_size,
+  irs::AnnFieldsByColumn anns, NormColumnIdProvider norms) {
   if (!norms) {
     norms = [next =
                std::make_shared<std::atomic<irs::field_id>>(0)](irs::field_id) {
       return next->fetch_add(1, std::memory_order_relaxed);
     };
   }
-  return std::make_shared<const irs::FunctionFieldOptions>(
+  return std::make_shared<const FunctionFieldOptions>(
     std::move(columns), std::move(norms), row_group_size, std::move(anns));
 }
 
@@ -66,8 +69,8 @@ irs::WrittenSegment MakeSegment(
   SDB_ASSERT(live <= docs);
   if (!columns) {
     columns = std::make_unique<const irs::SegmentReader>(
-      irs::DuckDBEngine::Instance().instance(),
-      std::vector<std::unique_ptr<irs::ColumnReader>>{});
+      TestAccount(), irs::DuckDBEngine::Instance().instance(), nullptr,
+      irs::SegmentMeta{TestAccount()});
   }
   irs::WrittenSegment written{
     .segment =
@@ -90,9 +93,11 @@ EmptySegment::EmptySegment(irs::doc_id_t docs)
 std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds) {
   auto files = segment.Base().Files();
   files.kinds = kinds;
-  auto names = irs::SegmentFileNames(files);
-  return {std::make_move_iterator(names.begin()),
-          std::make_move_iterator(names.end())};
+  std::set<std::string> names;
+  for (const auto& name : irs::SegmentFileNames(files, TestAccount())) {
+    names.emplace(name.AsView());
+  }
+  return names;
 }
 
 uint64_t Reader::Docs() const noexcept {
@@ -170,7 +175,8 @@ size_t Reader::Merge(
   for (const auto* candidate : candidates) {
     sources.push_back(*candidate);
   }
-  irs::MergeWriter merger{directory, options};
+  irs::LocalBudget budget{TestAccount()};
+  irs::MergeWriter merger{directory, options, irs::TrackedAllocator<>{budget}};
   merger.Reset(sources);
   auto merged = merger.Flush(id, progress);
   if (!merged.segment) {
@@ -213,7 +219,8 @@ IndexDir::State::State(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
     segments{std::move(segments)},
     directory{std::make_shared<const irs::SegmentDirectory>(
       db, fs, this->root, this->segments->released,
-      std::make_shared<irs::HnswBases>(), kind == StorageKind::Memory)} {}
+      std::make_shared<irs::HnswBases>(TestAccount()),
+      kind == StorageKind::Memory)} {}
 
 IndexDir::State::~State() {
   if (kind != StorageKind::Memory || !owner) {
@@ -235,7 +242,7 @@ IndexDir::IndexDir(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
 
 std::unique_ptr<duckdb::BufferedFileWriter> IndexDir::Create(
   std::string_view name) const {
-  return irs::format_utils::OpenOutput(Fs(), Root(), name);
+  return irs::format_utils::OpenOutput(Fs(), Root(), name, TestAccount());
 }
 
 duckdb::shared_ptr<duckdb::InputFile> IndexDir::Open(
@@ -307,7 +314,8 @@ irs::SegmentFiles IndexDir::Written(std::string_view segment) const {
 
 void IndexDir::Seal(std::string_view segment,
                     irs::format_utils::MetaWriter parts) const {
-  irs::WriteSegment(Tracker(segment), parts);
+  auto buffers = irs::DuckAllocator(TestAccount());
+  irs::WriteSegment(Tracker(segment), parts, TestAlloc(), buffers);
 }
 
 void IndexDir::Seal(std::string_view segment, const irs::SegmentReader& columns,
@@ -316,6 +324,11 @@ void IndexDir::Seal(std::string_view segment, const irs::SegmentReader& columns,
     irs::WriteSegmentColumns(out, columns);
     irs::WriteSegmentIndex(out, index);
   });
+}
+
+void IndexDir::Seal(std::string_view segment,
+                    const irs::SegmentReader& columns) const {
+  Seal(segment, columns, irs::SegmentMeta{TestAccount()});
 }
 
 void IndexDir::Seal(std::string_view segment,
@@ -340,7 +353,8 @@ void IndexDir::Seal(std::string_view segment,
 irs::SegmentMeta IndexDir::ReadMeta(std::string_view segment) const {
   const auto bytes = ReadWhole(irs::FileName(segment, irs::kSegFile));
   return irs::ParseSegmentMeta(Db(), Written(segment),
-                               irs::ViewCast<char>(irs::bytes_view{bytes}));
+                               irs::ViewCast<char>(irs::bytes_view{bytes}),
+                               TestAccount());
 }
 
 std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
@@ -361,16 +375,17 @@ std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
         .pay = open(irs::kPayFile),
       },
   };
-  inputs.norms = irs::SegmentNorms{open(irs::kNrmFile), inputs.meta.norms};
+  inputs.norms = {.file = open(irs::kNrmFile), .specs = inputs.meta.norms};
   auto reader = std::make_unique<irs::SegmentReader>(
-    Db(), std::vector<std::unique_ptr<irs::ColumnReader>>{});
+    TestAccount(), Db(), nullptr, irs::SegmentMeta{TestAccount()});
   reader->OpenIndex(std::move(inputs), Directory()->Hnsw());
   return reader;
 }
 
 std::unique_ptr<irs::SegmentReader> IndexDir::CommitNorms(
   std::string_view segment, irs::WrittenNorms norms) const {
-  irs::IndexWriter idx{Tracker(segment)};
+  irs::LocalBudget budget{TestAccount()};
+  irs::IndexWriter idx{Tracker(segment), irs::TrackedAllocator<>{budget}};
   Seal(segment, idx.Commit({}, std::move(norms)).meta);
   return OpenIndex(segment);
 }
@@ -390,7 +405,8 @@ irs::SegmentSession IndexDir::Session(const IndexOptions& options) const {
     Directory(),
     {.scorer = options.scorer, .workers = options.workers},
     SegmentIds(),
-    options.limits};
+    options.limits,
+    TestAccount()};
   session.SetFieldOptions(options.fields);
   return session;
 }
@@ -464,7 +480,9 @@ IndexDir IndexDir::Reopen() const {
 }
 
 WriteScratch::WriteScratch(duckdb::DatabaseInstance& db, std::string_view root)
-  : _dir{db, root}, _ctx{db.GetBufferManager(), _out} {
+  : _dir{db, root},
+    _out{irs::kColFile, TestAlloc()},
+    _ctx{db.GetBufferManager(), _out} {
   _out.Prepare(_dir.Tracker("scratch"));
 }
 

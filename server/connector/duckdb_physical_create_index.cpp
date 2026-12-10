@@ -58,6 +58,7 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 
 #include "catalog/catalog.h"
@@ -309,8 +310,8 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
       } else {
         const auto options = catalog::ResolveSettings(index_entry.options);
         auto& serene = index_entry.catalog.Cast<catalog::SereneDBCatalog>();
-        auto storage = std::make_shared<search::Store>(
-          serene.Directory(),
+        auto storage = irs::MakeTrackedShared<search::Store>(
+          irs::GlobalAccount(), serene.Directory(),
           serene.StoragePath(transaction, index_entry,
                              index_entry.Tablespace()),
           serene.InMemory(), false, serene.GetOid(), index_entry.oid, options,
@@ -515,8 +516,8 @@ duckdb::SinkCombineResultType SereneDBPhysicalCreateIndex::Combine(
   ConnectionContext::Get(context.client)
     .Transaction()
     .SearchTxn()
-    .AddOwnSegments(gstate.index_storage, std::move(lstate.search_trx), flushed,
-                    lstate.version);
+    .AddOwnSegments(gstate.index_storage, std::move(*lstate.search_trx),
+                    flushed, lstate.version);
   return duckdb::SinkCombineResultType::FINISHED;
 }
 

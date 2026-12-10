@@ -51,11 +51,11 @@ namespace {
 irs::ByNGramSimilarity MakeFilter(irs::field_id field_id,
                                   const std::vector<std::string_view>& ngrams,
                                   float threshold = 1.f) {
-  irs::ByNGramSimilarity filter;
+  irs::ByNGramSimilarity filter{TestAccount()};
   *filter.mutable_field_id() = field_id;
   auto* opts = filter.mutable_options();
   for (auto& ngram : ngrams) {
-    opts->ngrams.emplace_back(irs::ViewCast<irs::byte_type>(ngram));
+    opts->ngrams.push_back(ngram);
   }
   opts->threshold = threshold;
   return filter;
@@ -80,7 +80,7 @@ void CaptureNGramAttrs(sort::CustomSort& scorer, NGramAttrs& attrs) {
     [&attrs](const irs::ScoreContext& ctx) -> irs::ScoreFunction {
     attrs.freq = irs::get<irs::FreqBlockAttr>(ctx.doc_attrs);
     attrs.scale = irs::get<irs::ScaleBlockAttr>(ctx.doc_attrs);
-    return irs::ScoreFunction::Constant(0.f);
+    return irs::ScoreFunction::Constant(ctx.memory, 0.f);
   };
 }
 
@@ -95,15 +95,15 @@ irs::score_t GetFilterBoost(const NGramAttrs& attrs, tests::LeadCursor& doc) {
 }  // namespace
 
 TEST(ngram_similarity_base_test, options) {
-  irs::ByNGramSimilarityOptions opts;
+  irs::ByNGramSimilarityOptions opts{TestAccount()};
   ASSERT_TRUE(opts.ngrams.empty());
   ASSERT_EQ(1.f, opts.threshold);
 }
 
 TEST(ngram_similarity_base_test, ctor) {
-  irs::ByNGramSimilarity q;
+  irs::ByNGramSimilarity q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByNGramSimilarity>::id(), q.type());
-  ASSERT_EQ(irs::ByNGramSimilarityOptions{}, q.options());
+  ASSERT_EQ(irs::ByNGramSimilarityOptions{TestAccount()}, q.options());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
   ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
 
@@ -112,7 +112,8 @@ TEST(ngram_similarity_base_test, ctor) {
 }
 
 TEST(ngram_similarity_base_test, equal) {
-  ASSERT_EQ(irs::ByNGramSimilarity(), irs::ByNGramSimilarity());
+  ASSERT_EQ(irs::ByNGramSimilarity{TestAccount()},
+            irs::ByNGramSimilarity{TestAccount()});
 
   {
     constexpr irs::field_id kFieldA = 1;
@@ -175,31 +176,23 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
   auto& segment = rdr[0];
 
   {
-    MaxMemoryCounter counter;
-
     // no terms no field
     {
-      irs::ByNGramSimilarity q;
+      irs::ByNGramSimilarity q{TestAccount()};
 
       tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr, counter};
+                                     nullptr};
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_EQ(counter.max, 0);
-    counter.Reset();
 
     // simple disjunction
     {
       irs::ByNGramSimilarity q = MakeFilter(kFieldFieldId, {"1", "2"}, 0.5f);
 
       tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr, counter};
+                                     nullptr};
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
 
     // multiple terms
     {
@@ -207,32 +200,24 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
         MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
 
       tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr, counter};
+                                     nullptr};
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   // with boost
   {
-    MaxMemoryCounter counter;
-
     irs::score_t boost = 1.5f;
 
     // no terms, return empty query
     {
-      irs::ByNGramSimilarity q;
+      irs::ByNGramSimilarity q{TestAccount()};
       q.SetBoost(boost);
 
       tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr, counter};
+                                     nullptr};
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_EQ(counter.max, 0);
-    counter.Reset();
 
     // simple disjunction
     {
@@ -240,12 +225,9 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
       q.SetBoost(boost);
 
       tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr, counter};
+                                     nullptr};
       ASSERT_EQ(boost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
 
     // multiple terms
     {
@@ -254,12 +236,9 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
       q.SetBoost(boost);
 
       tests::PreparedFilter prepared{*tests::Optimized(std::move(q)), segment,
-                                     nullptr, counter};
+                                     nullptr};
       ASSERT_EQ(boost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 }
 
@@ -281,7 +260,7 @@ TEST_P(NGramSimilarityFilterTestCase, scored_one_ngram_present) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   tests::PreparedFilter prepared{filter, rdr, &sort};
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   ASSERT_NE(nullptr, docs);
   auto score_function = docs->PrepareScore();
@@ -306,8 +285,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_1) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
 
@@ -315,11 +292,11 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_1) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
       ASSERT_FALSE(irs::doc_limits::eof(docs->Value()));
@@ -335,9 +312,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_1) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_2) {
@@ -354,8 +328,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_2) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
 
@@ -363,11 +335,11 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_2) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -385,9 +357,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_2) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_3) {
@@ -402,8 +371,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_3) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
 
@@ -411,11 +378,11 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_3) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -433,9 +400,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_3) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_4) {
@@ -450,19 +414,17 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_4) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(kFieldFieldId, {"1", "1"}, 0.5f);
 
   CustomNGramScorer sort;
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -480,9 +442,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_4) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_5) {
@@ -499,8 +458,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_5) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "1"}, 0.5f);
 
@@ -508,11 +465,11 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_5) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -530,9 +487,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_5) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_6) {
@@ -546,19 +500,17 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_6) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(kFieldFieldId, {"1", "1"}, 1.0f);
 
   CustomNGramScorer sort;
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -576,9 +528,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_6) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_7) {
@@ -594,8 +543,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_7) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
 
@@ -603,11 +550,11 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_7) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -625,9 +572,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_7) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_8) {
@@ -642,8 +586,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_8) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "5", "6", "2"}, 0.5f);
 
@@ -651,11 +593,11 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_8) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -673,9 +615,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_8) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_9) {
@@ -692,8 +631,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_9) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4", "5", "1"}, 0.5f);
 
@@ -701,11 +638,11 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_9) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -723,9 +660,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_9) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, check_matcher_10) {
@@ -737,8 +671,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_10) {
   }
 
   auto rdr = open_reader();
-
-  MaxMemoryCounter counter;
 
   irs::ByNGramSimilarity filter = MakeFilter(kFieldFieldId, {""}, 0.5f);
 
@@ -755,14 +687,14 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_10) {
     }
     const auto* scale_attr = irs::get<irs::ScaleBlockAttr>(ctx.doc_attrs);
     scale = scale_attr != nullptr ? scale_attr->value[0] : irs::kNoBoost;
-    return irs::ScoreFunction::Constant(0.f);
+    return irs::ScoreFunction::Constant(ctx.memory, 0.f);
   };
   {
-    tests::PreparedFilter prepared{filter, rdr, &sort, counter};
+    tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       EXPECT_TRUE(!irs::doc_limits::eof(docs->Next()));
       EXPECT_FALSE(irs::doc_limits::eof(docs->Value()));
       EXPECT_DOUBLE_EQ(1., scale);
@@ -777,9 +709,6 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_10) {
       ++i;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, no_match_case) {
@@ -791,13 +720,11 @@ TEST_P(NGramSimilarityFilterTestCase, no_match_case) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"ee", "we", "qq", "rr", "ff", "never_match"}, 0.1f);
 
   {
-    tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{filter, rdr, nullptr};
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
 
@@ -805,9 +732,6 @@ TEST_P(NGramSimilarityFilterTestCase, no_match_case) {
       ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, no_serial_match_case) {
@@ -819,22 +743,17 @@ TEST_P(NGramSimilarityFilterTestCase, no_serial_match_case) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"ee", "ss", "pa", "rr"}, 0.5f);
 
   {
-    tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{filter, rdr, nullptr};
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
       ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
       ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, one_match_case) {
@@ -846,8 +765,6 @@ TEST_P(NGramSimilarityFilterTestCase, one_match_case) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"ee", "ss", "qq", "rr", "ff", "never_match"}, 0.1f);
 
@@ -855,7 +772,7 @@ TEST_P(NGramSimilarityFilterTestCase, one_match_case) {
   const size_t expected_size = expected.size();
   {
     tests::PreparedFilter prepared{*tests::Optimized(std::move(filter)), rdr,
-                                   nullptr, counter};
+                                   nullptr};
     size_t count = 0;
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
@@ -870,9 +787,6 @@ TEST_P(NGramSimilarityFilterTestCase, one_match_case) {
     ASSERT_EQ(expected_size, count);
     ASSERT_EQ(0, expected.size());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, missed_last_test) {
@@ -884,15 +798,13 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_test) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"at", "tl", "la", "as", "ll", "never_match"}, 0.5f);
 
   Docs expected{1, 2, 5, 8, 11, 12, 13};
   const size_t expected_size = expected.size();
   {
-    tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{filter, rdr, nullptr};
     size_t count = 0;
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
@@ -907,9 +819,6 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_test) {
     ASSERT_EQ(expected_size, count);
     ASSERT_EQ(0, expected.size());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, missed_first_test) {
@@ -921,15 +830,13 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_test) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
 
   Docs expected{1, 2, 5, 8, 11, 12, 13};
   const size_t expected_size = expected.size();
   {
-    tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{filter, rdr, nullptr};
     size_t count = 0;
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
@@ -944,9 +851,6 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_test) {
     ASSERT_EQ(expected_size, count);
     ASSERT_EQ(0, expected.size());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, not_miss_match_for_tail) {
@@ -958,15 +862,13 @@ TEST_P(NGramSimilarityFilterTestCase, not_miss_match_for_tail) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"at", "tl", "la", "as", "ll", "never_match"}, 0.33f);
 
   Docs expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
   const size_t expected_size = expected.size();
   {
-    tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{filter, rdr, nullptr};
     size_t count = 0;
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
@@ -981,9 +883,6 @@ TEST_P(NGramSimilarityFilterTestCase, not_miss_match_for_tail) {
     ASSERT_EQ(expected_size, count);
     ASSERT_EQ(0, expected.size());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, missed_middle_test) {
@@ -995,8 +894,6 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle_test) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"at", "never_match", "la", "as", "ll"}, 0.333f);
 
@@ -1004,7 +901,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle_test) {
   const size_t expected_size = expected.size();
 
   {
-    tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{filter, rdr, nullptr};
     size_t count = 0;
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
@@ -1019,9 +916,6 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle_test) {
     ASSERT_EQ(expected_size, count);
     ASSERT_EQ(0, expected.size());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, missed_middle2_test) {
@@ -1033,8 +927,6 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle2_test) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId,
                {"at", "never_match", "never_match2", "la", "as", "ll"}, 0.5f);
@@ -1043,7 +935,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle2_test) {
   const size_t expected_size = expected.size();
 
   {
-    tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{filter, rdr, nullptr};
     size_t count = 0;
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
@@ -1058,9 +950,6 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle2_test) {
     ASSERT_EQ(expected_size, count);
     ASSERT_EQ(0, expected.size());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, missed_middle3_test) {
@@ -1072,8 +961,6 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle3_test) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId,
     {"at", "never_match", "tl", "never_match2", "la", "as", "ll"}, 0.28f);
@@ -1082,7 +969,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle3_test) {
   const size_t expected_size = expected.size();
 
   {
-    tests::PreparedFilter prepared{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{filter, rdr, nullptr};
     size_t count = 0;
     for (size_t i = 0, end = prepared.size(); i < end; ++i) {
       auto docs = prepared.Execute(i);
@@ -1097,12 +984,9 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle3_test) {
     ASSERT_EQ(expected_size, count);
     ASSERT_EQ(0, expected.size());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
-struct TestScoreFunctionImpl : public irs::ScoreOperator {
+struct TestScoreFunctionImpl final : public irs::ScoreOperator {
   TestScoreFunctionImpl(std::vector<size_t>* f, const irs::FreqBlockAttr* p,
                         std::vector<irs::score_t>* b,
                         const irs::ScaleBlockAttr* sa) noexcept
@@ -1151,7 +1035,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_scored_test) {
   std::vector<size_t> frequency;
   std::vector<irs::score_t> scale_values;
 
-  irs::Scorer::ptr order{std::make_unique<CustomNGramScorer>()};
+  irs::Scorer::ptr order{
+    irs::MakeTrackedUnique<CustomNGramScorer>(TestAccount())};
   auto& scorer = static_cast<CustomNGramScorer&>(*order);
 
   scorer.collectors_collect = [&](irs::byte_type*,
@@ -1171,7 +1056,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_scored_test) {
     auto* freq = irs::get<irs::FreqBlockAttr>(ctx.doc_attrs);
     auto* scale = irs::get<irs::ScaleBlockAttr>(ctx.doc_attrs);
     return irs::ScoreFunction::Make<TestScoreFunctionImpl>(
-      &frequency, freq, &scale_values, scale);
+      ctx.memory, &frequency, freq, &scale_values, scale);
   };
   std::vector<size_t> expected_frequency{1, 1, 2, 1, 1, 1, 1};
   std::vector<irs::score_t> expected_scale{
@@ -1208,7 +1093,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_frequency_test) {
   std::vector<size_t> frequency;
   std::vector<irs::score_t> scale_values;
 
-  irs::Scorer::ptr order{std::make_unique<CustomNGramScorer>()};
+  irs::Scorer::ptr order{
+    irs::MakeTrackedUnique<CustomNGramScorer>(TestAccount())};
   auto& scorer = static_cast<CustomNGramScorer&>(*order);
 
   scorer.collectors_collect = [&](irs::byte_type*,
@@ -1228,7 +1114,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_frequency_test) {
     auto* freq = irs::get<irs::FreqBlockAttr>(ctx.doc_attrs);
     auto* scale = irs::get<irs::ScaleBlockAttr>(ctx.doc_attrs);
     return irs::ScoreFunction::Make<TestScoreFunctionImpl>(
-      &frequency, freq, &scale_values, scale);
+      ctx.memory, &frequency, freq, &scale_values, scale);
   };
   std::vector<size_t> expected_frequency{1, 1, 2, 1, 1, 1, 1};
   std::vector<irs::score_t> expected_scale{
@@ -1263,7 +1149,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_norm_test) {
 
   Docs expected{8, 5, 11, 12, 1, 13, 2};
 
-  irs::Scorer::ptr scorer{std::make_unique<irs::TFIDF>(true)};
+  irs::Scorer::ptr scorer{
+    irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), true)};
 
   CheckQuery(filter, std::span{&scorer, 1}, expected, rdr);
 }
@@ -1281,12 +1168,14 @@ TEST_P(NGramSimilarityFilterTestCase, all_match_ngram_score_test) {
   auto rdr = open_reader();
 
   irs::Scorer::ptr scorers[] = {
-    std::make_unique<irs::TFIDF>(false),
-    std::make_unique<irs::TFIDF>(true),
-    std::make_unique<irs::BM25>(),
-    std::make_unique<irs::BM25>(0.F),                  // BM1
-    std::make_unique<irs::BM25>(irs::BM25::K(), 1.F),  // BM11
-    std::make_unique<irs::BM25>(irs::BM25::K(), 0.F),  // BM15
+    irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), false),
+    irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), true),
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount()),
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), 0.F),  // BM1
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(),
+                                      1.F),  // BM11
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(),
+                                      0.F),  // BM15
   };
 
   std::vector<irs::doc_id_t> ngram;
@@ -1295,7 +1184,7 @@ TEST_P(NGramSimilarityFilterTestCase, all_match_ngram_score_test) {
     irs::ByNGramSimilarity ngram_filter =
       MakeFilter(kFieldFieldId, {"at", "tl", "la", "as"}, 1.F);
 
-    irs::ByPhrase phrase_filter;
+    irs::ByPhrase phrase_filter{TestAccount()};
     *phrase_filter.mutable_field_id() = kFieldFieldId;
     for (const auto term : {"at", "tl", "la", "as"}) {
       phrase_filter.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -1325,7 +1214,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_test) {
 
   Docs expected{11, 12, 13, 1, 2, 8, 5};
 
-  irs::Scorer::ptr scorer{std::make_unique<irs::TFIDF>(false)};
+  irs::Scorer::ptr scorer{
+    irs::MakeTrackedUnique<irs::TFIDF>(TestAccount(), false)};
 
   CheckQuery(filter, std::span{&scorer, 1}, expected, rdr);
 }
@@ -1347,7 +1237,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm25_test) {
 
   Docs expected{8, 11, 12, 1, 5, 13, 2};
 
-  irs::Scorer::ptr scorer{std::make_unique<irs::BM25>()};
+  irs::Scorer::ptr scorer{irs::MakeTrackedUnique<irs::BM25>(TestAccount())};
 
   CheckQuery(filter, std::span{&scorer, 1}, expected, rdr);
 }
@@ -1369,7 +1259,8 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm15_test) {
 
   Docs expected{11, 12, 13, 1, 2, 8, 5};
 
-  irs::Scorer::ptr bm15{std::make_unique<irs::BM25>(irs::BM25::K(), 0.f)};
+  irs::Scorer::ptr bm15{
+    irs::MakeTrackedUnique<irs::BM25>(TestAccount(), irs::BM25::K(), 0.f)};
 
   CheckQuery(filter, std::span{&bm15, 1}, expected, rdr);
 }
@@ -1383,14 +1274,12 @@ TEST_P(NGramSimilarityFilterTestCase, seek_next) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
   Docs expected{1, 2, 5, 8, 11, 12, 13};
   auto expected_it = std::begin(expected);
   {
-    tests::PreparedFilter prepared_filter{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared_filter{filter, rdr, nullptr};
     for (size_t i = 0, end = prepared_filter.size(); i < end; ++i) {
       auto docs = prepared_filter.Execute(i);
       ASSERT_EQ(irs::doc_limits::invalid(), docs->Value());
@@ -1413,9 +1302,6 @@ TEST_P(NGramSimilarityFilterTestCase, seek_next) {
     }
     ASSERT_EQ(expected_it, std::end(expected));
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, seek) {
@@ -1427,14 +1313,12 @@ TEST_P(NGramSimilarityFilterTestCase, seek) {
 
   auto rdr = open_reader();
 
-  MaxMemoryCounter counter;
-
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
   Docs seek_tagrets{2, 5, 8, 13};
   auto seek_it = std::begin(seek_tagrets);
   {
-    tests::PreparedFilter prepared_filter{filter, rdr, nullptr, counter};
+    tests::PreparedFilter prepared_filter{filter, rdr, nullptr};
     for (size_t i = 0, end = prepared_filter.size(); i < end; ++i) {
       while (std::end(seek_tagrets) != seek_it) {
         auto docs = prepared_filter.Execute(i);
@@ -1453,9 +1337,6 @@ TEST_P(NGramSimilarityFilterTestCase, seek) {
     }
     ASSERT_EQ(std::end(seek_tagrets), seek_it);
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(NGramSimilarityFilterTestCase, negation_regression) {
@@ -1486,10 +1367,12 @@ TEST_P(NGramSimilarityFilterTestCase, negation_regression) {
 
   // Excluding needs something to exclude from: a node holding nothing but a
   // negation has no include side and so matches nothing.
-  irs::BooleanFilter not_ngram;
-  not_ngram.Add(std::make_unique<irs::All>(), irs::Occur::Must);
-  not_ngram.Add(std::make_unique<irs::ByNGramSimilarity>(ngram),
-                irs::Occur::MustNot);
+  irs::BooleanFilter not_ngram{TestAccount()};
+  not_ngram.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+                irs::Occur::Must);
+  not_ngram.Add(
+    irs::MakeTrackedUnique<irs::ByNGramSimilarity>(TestAccount(), ngram),
+    irs::Occur::MustNot);
   auto not_ngram_opt = tests::Optimized(std::move(not_ngram));
   const auto not_hits = collect(*not_ngram_opt);
 

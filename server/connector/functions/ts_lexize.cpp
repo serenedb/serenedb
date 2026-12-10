@@ -133,7 +133,8 @@ void TsLexizeFunctionDynamic(duckdb::DataChunk& args,
 
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::ListVector::SetListSize(result, 0);
-  irs::TokenSink writer;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   ListTokenSink sink{
     result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
     duckdb::FlatVector::ValidityMutable(result), writer};
@@ -172,7 +173,8 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
 
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::ListVector::SetListSize(result, 0);
-  irs::TokenSink writer;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   ListTokenSink sink{
     result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
     duckdb::FlatVector::ValidityMutable(result), writer};

@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 
 namespace {
@@ -44,7 +45,7 @@ constexpr size_t kBytesPerInstance = 8 << 10;
 constexpr size_t kMaxIdle = 256;
 
 Tokenizer::ptr MakeTokenizer() {
-  return std::make_unique<irs::KeywordTokenizer>();
+  return irs::MakeTrackedObject<irs::KeywordTokenizer>(TestAccount());
 }
 
 template<bool Accounting>

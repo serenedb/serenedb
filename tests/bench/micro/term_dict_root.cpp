@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
 
@@ -46,6 +47,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -96,7 +99,7 @@ class KeysIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -124,7 +127,8 @@ class KeysIterator : public irs::TermOnlyIterator {
 
 class KeysReader final : public irs::BasicTermReader {
  public:
-  explicit KeysReader(std::span<const bstring> keys) noexcept : _keys{keys} {
+  explicit KeysReader(std::span<const bstring> keys) noexcept
+    : _keys{keys}, _it{keys} {
     const auto width = keys.front().size();
     key_width = absl::c_all_of(
                   keys, [&](const bstring& key) { return key.size() == width; })
@@ -132,10 +136,7 @@ class KeysReader final : public irs::BasicTermReader {
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, KeysIterator>(
-      _keys);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final { return {}; }
 
@@ -165,6 +166,7 @@ class KeysReader final : public irs::BasicTermReader {
 
  private:
   std::span<const bstring> _keys;
+  mutable KeysIterator _it;
 };
 
 struct Data {
@@ -177,7 +179,7 @@ struct Data {
   std::string root;
   duckdb::MemoryStream meta;
   irs::SegmentFiles files;
-  irs::HnswBases hnsw;
+  irs::HnswBases hnsw{TestAccount()};
   std::unique_ptr<irs::SegmentReader> fields;
   const irs::TermReader* field = nullptr;
   std::string error;
@@ -196,38 +198,45 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
+  irs::LocalBudget budget{TestAccount()};
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = data.keys.size(),
+    .alloc = irs::TrackedAllocator<>{budget},
   };
-  irs::IndexWriter idx{tracker};
-  irs::term_dict::FieldWriter writer{false};
+  irs::IndexWriter idx{tracker, state.alloc};
+  irs::term_dict::FieldWriter writer{false, state.alloc};
   state.index = &idx;
   writer.prepare(state, 1);
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();
   const auto index = idx.Commit({}, {});
-  data.meta = irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-    irs::WriteSegmentIndex(out, index.meta);
-  });
+  auto buffers = irs::DuckAllocator(state.alloc);
+  data.meta = irs::WriteSegment(
+    tracker,
+    [&](duckdb::BinarySerializer& out) {
+      irs::WriteSegmentIndex(out, index.meta);
+    },
+    state.alloc, buffers);
   data.files = tracker.Written(kSegment);
 }
 
 void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  auto meta =
-    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+  auto meta = irs::ParseSegmentBody(
+    db, data.files, irs::format_utils::View(data.meta), TestAlloc());
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, data.files, std::move(meta), data.hnsw);
+    TestAlloc(), db, fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
+std::unique_ptr<Data> gData;
+
 const Data& Load(const std::string& base) {
-  static std::unique_ptr<Data> gData;
   if (gData && gData->base == base) {
     return *gData;
   }
@@ -265,11 +274,11 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
   }
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  irs::HnswBases hnsw;
+  irs::HnswBases hnsw{TestAccount()};
   for (auto _ : state) {
-    auto meta = irs::ReadSegment(db, fs, data.root, data.files);
-    irs::SegmentReader fields{db,  fs, data.root, data.files, std::move(meta),
-                              hnsw};
+    auto meta = irs::ReadSegment(db, fs, data.root, data.files, TestAlloc());
+    irs::SegmentReader fields{TestAlloc(),     db,  fs, data.root, data.files,
+                              std::move(meta), hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }
@@ -354,7 +363,8 @@ void Seek(benchmark::State& state, const std::string& base) {
     return;
   }
   const auto views = Views(data.seek);
-  auto it = data.field->iterator();
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  auto it = data.field->iterator(arena);
   for (auto _ : state) {
     size_t sum = 0;
     for (const auto key : views) {
@@ -426,16 +436,19 @@ void Patterns(benchmark::State& state, const std::string& base) {
   for (const auto& target : TargetsOf(data)) {
     const auto word = irs::ViewCast<char>(bytes_view{target});
     acceptors.push_back(std::make_unique<const irs::RegexpAcceptor>(
+      TestAccount(),
       irs::ViewCast<irs::byte_type>(std::string_view{
         absl::StrCat(word.substr(0, 1), ".", word.substr(2), ".*")})));
   }
   size_t terms = 0;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
-      auto it = data.field->iterator(*acceptor);
+      auto it = data.field->iterator(*acceptor, arena);
       while (it->next()) {
         ++terms;
       }
+      arena.Rewind();
     }
   }
   ReportWalks(state, terms, acceptors.size());
@@ -476,19 +489,23 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
   for (const auto& target : targets) {
     fuzzy.push_back(
       std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-        description, bytes_view{}, target));
+        TestAccount(), description, bytes_view{}, target));
     dfas.push_back(
       irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-        fuzzy.back()));
+        TestAccount(), fuzzy.back()));
   }
   size_t terms = 0;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
   for (auto _ : state) {
     for (size_t i = 0; i != targets.size(); ++i) {
-      auto it = dfas[i] ? data.field->iterator(*dfas[i])
-                        : data.field->iterator(*fuzzy[i]);
-      while (it->next()) {
-        ++terms;
+      {
+        auto it = dfas[i] ? data.field->iterator(*dfas[i], arena)
+                          : data.field->iterator(*fuzzy[i], arena);
+        while (it->next()) {
+          ++terms;
+        }
       }
+      arena.Rewind();
     }
   }
   ReportWalks(state, terms, targets.size());
@@ -507,16 +524,18 @@ void Wildcards(benchmark::State& state, const std::string& base,
   std::vector<std::unique_ptr<const irs::RegexpAcceptor>> acceptors;
   for (const auto pattern : patterns) {
     acceptors.push_back(std::make_unique<const irs::RegexpAcceptor>(
-      irs::RegexpAcceptor::WildcardTag{},
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
   size_t terms = 0;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
-      auto it = data.field->iterator(*acceptor);
+      auto it = data.field->iterator(*acceptor, arena);
       while (it->next()) {
         ++terms;
       }
+      arena.Rewind();
     }
   }
   ReportWalks(state, terms, acceptors.size());
@@ -553,7 +572,8 @@ std::string CheckWalk(const Data& data, const A& a, size_t& terms) {
     }
   }
   std::vector<bstring> got;
-  for (auto it = data.field->iterator(a); it->next();) {
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  for (auto it = data.field->iterator(a, arena); it->next();) {
     got.emplace_back(it->value());
   }
   terms += got.size();
@@ -574,7 +594,8 @@ std::string CheckWalk(const Data& data, const A& a, size_t& terms) {
     const auto bound = absl::c_lower_bound(
       want, key,
       [](const bstring& lhs, bytes_view rhs) { return bytes_view{lhs} < rhs; });
-    auto it = data.field->iterator(a);
+    irs::ArenaAllocator seek_arena{TestAlloc().Budget()};
+    auto it = data.field->iterator(a, seek_arena);
     const auto result = it->seek_ge(key);
     const bool end = result == irs::SeekResult::End;
     if (end != (bound == want.end()) ||
@@ -614,17 +635,18 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
     }
     const auto word = irs::ViewCast<char>(bytes_view{target});
     regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
+      TestAccount(),
       irs::ViewCast<irs::byte_type>(std::string_view{
         absl::StrCat(word.substr(0, 1), ".", word.substr(2), ".*")})));
   }
   for (const auto pattern : kInfixes) {
     regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
-      irs::RegexpAcceptor::WildcardTag{},
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
   for (const auto pattern : kSuffixes) {
     regexps.push_back(std::make_unique<const irs::RegexpAcceptor>(
-      irs::RegexpAcceptor::WildcardTag{},
+      TestAccount(), irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
   std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
@@ -637,10 +659,10 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
       for (size_t i = 0; i != std::min(kChecked, targets.size()); ++i) {
         fuzzy.push_back(
           std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-            description, bytes_view{}, targets[i]));
+            TestAccount(), description, bytes_view{}, targets[i]));
         dfas.push_back(
           irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-            fuzzy.back()));
+            TestAccount(), fuzzy.back()));
       }
     }
   }
@@ -695,7 +717,8 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
         return;
       }
     }
-    auto it = field.iterator();
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
+    auto it = field.iterator(arena);
     for (const auto& key : data.seek) {
       ++checked;
       const auto bound = absl::c_lower_bound(
@@ -756,6 +779,10 @@ std::vector<std::string> Bases() {
 
 int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
+  absl::Cleanup shutdown = [&] {
+    gData.reset();
+    sdb::bench::StopEngine();
+  };
 
   for (const auto& base : Bases()) {
     benchmark::RegisterBenchmark(

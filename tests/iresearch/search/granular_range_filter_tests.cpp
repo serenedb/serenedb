@@ -63,7 +63,7 @@ inline irs::field_id FieldIdForName(std::string_view name) {
   return tests::FieldIdFor(name);
 }
 
-void SetGranularTerm(irs::bstring& boundary, irs::bytes_view value) {
+void SetGranularTerm(irs::TrackedBstring& boundary, irs::bytes_view value) {
   boundary.assign(value);
 }
 
@@ -160,11 +160,9 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     auto& segment = (rdr)[0];
 
-    MaxMemoryCounter counter;
-
     // without boost
     {
-      irs::ByGranularRange q;
+      irs::ByGranularRange q{TestAccount()};
       *q.mutable_field_id() = kSeq;
       SetGranularTerm(q.mutable_options()->range.min,
                       irs::ViewCast<irs::byte_type>(std::string_view("A")));
@@ -173,18 +171,15 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       q.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-      tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
-                                     counter};
+      tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr};
       ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    counter.Reset();
 
     // with boost
     {
       irs::score_t boost = 1.5f;
-      irs::ByGranularRange q;
+      irs::ByGranularRange q{TestAccount()};
       *q.mutable_field_id() = tests::TypedFieldId<int32_t>(kValue);
       irs::SetGranularNumericTerm(q.mutable_options()->range.min, int32_t{1});
       irs::SetGranularNumericTerm(q.mutable_options()->range.max,
@@ -212,7 +207,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // range under same granularity value for topmost element, (i.e. last value
     // from numeric_token_stream)
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kValue);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   INT32_C(0));
@@ -239,7 +234,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // range under different granularity value for topmost element, (i.e. last
     // value from numeric_token_stream)
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kValue);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   INT32_C(-1000));
@@ -265,7 +260,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // double - value = [-20000..+20000]
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   double(-20000));
@@ -291,7 +286,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // double - value > 100
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   double(100));
@@ -318,7 +313,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // double - value => 100
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   double(100));
@@ -341,7 +336,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // double - value => 20007 (largest value)
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   double(20007));
@@ -364,7 +359,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // double - value < 10000.123
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       SetGranularTerm(
         query.mutable_options()->range.min,
@@ -391,7 +386,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // double - value <= 10000.123
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       irs::SetGranularNumericTerm(query.mutable_options()->range.max,
                                   double(10000.123));
@@ -414,7 +409,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // all documents
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
 
       tests::PreparedFilter prepared{query, rdr};
@@ -455,7 +450,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(7));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
@@ -487,7 +482,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(7));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
@@ -512,7 +507,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // long - value = [31 .. 32] with same-level granularity (last value in
     // segment)
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   INT64_C(31));
@@ -542,7 +537,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto min_term =
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT64_C(28));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max,
@@ -571,7 +566,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto min_term =
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT64_C(31));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max,
@@ -600,7 +595,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(5));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min,
                       tests::NumericTerm(std::numeric_limits<int64_t>::min()));
@@ -633,7 +628,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(7));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
@@ -665,7 +660,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(7));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
@@ -690,7 +685,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // int - value = [31 .. 32] with same-level granularity (last value in
     // segment)
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   INT32_C(31));
@@ -720,7 +715,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto min_term =
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT32_C(28));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max,
@@ -749,7 +744,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto min_term =
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT32_C(31));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max,
@@ -778,7 +773,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(5));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min,
                       tests::NumericTerm(std::numeric_limits<int32_t>::min()));
@@ -811,7 +806,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)123.f);
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<float>(kValue);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
@@ -843,7 +838,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)123.f);
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<float>(kValue);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
@@ -868,7 +863,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // float - value = [31 .. 32] with same-level granularity (last value in
     // segment)
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<float>(kSeq);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   float(31));
@@ -898,7 +893,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)90.565f);
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<float>(kValue);
       SetGranularTerm(
         query.mutable_options()->range.min,
@@ -928,7 +923,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto min_term =
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, (float)90.565f);
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<float>(kValue);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(
@@ -958,7 +953,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto min_term =
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, float(31));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = tests::TypedFieldId<float>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(
@@ -991,7 +986,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)123.);
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
@@ -1022,7 +1017,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)90.564);
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
@@ -1047,7 +1042,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // double - value = [31 .. 32] with same-level granularity (last value in
     // segment)
     {
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kSeq;
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   double(31));
@@ -1077,7 +1072,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)5.);
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       SetGranularTerm(
         query.mutable_options()->range.min,
@@ -1107,7 +1102,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto min_term =
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, (double)90.543);
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kValue;
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(
@@ -1137,7 +1132,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto min_term =
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, double(31));
 
-      irs::ByGranularRange query;
+      irs::ByGranularRange query{TestAccount()};
       *query.mutable_field_id() = kSeq;
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(
@@ -1295,7 +1290,8 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         }
         const auto* terms = segment.Field(kPk, irs::NumericLayout::kNumbers);
         ASSERT_NE(nullptr, terms);
-        auto it = terms->iterator();
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
+        auto it = terms->iterator(arena);
         while (it->next()) {
           const auto pk =
             irs::numeric_utils::DecodeNumericTerm<int64_t>(it->value());
@@ -1315,7 +1311,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
                                  ? value(field)
                                  : values[gen() % values.size()]);
         };
-        irs::ByGranularRange query;
+        irs::ByGranularRange query{TestAccount()};
         *query.mutable_field_id() = kFields[field];
         auto& range = query.mutable_options()->range;
         range.min_type = static_cast<irs::BoundType>(gen() % 3);
@@ -1378,7 +1374,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     check(1);
     {
-      irs::ByGranularRange removal;
+      irs::ByGranularRange removal{TestAccount()};
       *removal.mutable_field_id() = kPk;
       irs::SetGranularNumericTerm(removal.mutable_options()->range.min,
                                   int64_t{3000});
@@ -1414,7 +1410,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 };
 
 TEST(by_granular_range_test, options) {
-  irs::ByGranularRangeOptions opts;
+  irs::ByGranularRangeOptions opts{TestAccount()};
   ASSERT_TRUE(opts.range.min.empty());
   ASSERT_EQ(irs::BoundType::Unbounded, opts.range.min_type);
   ASSERT_TRUE(opts.range.max.empty());
@@ -1422,14 +1418,14 @@ TEST(by_granular_range_test, options) {
 }
 
 TEST(by_granular_range_test, ctor) {
-  irs::ByGranularRange q;
+  irs::ByGranularRange q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByGranularRange>::id(), q.type());
-  ASSERT_EQ(irs::ByGranularRangeOptions{}, q.options());
+  ASSERT_EQ(irs::ByGranularRangeOptions{TestAccount()}, q.options());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
 
 TEST(by_granular_range_test, equal) {
-  irs::ByGranularRange q0;
+  irs::ByGranularRange q0{TestAccount()};
   *q0.mutable_field_id() = kField;
   SetGranularTerm(q0.mutable_options()->range.min,
                   irs::ViewCast<irs::byte_type>(std::string_view("min_term")));
@@ -1438,7 +1434,7 @@ TEST(by_granular_range_test, equal) {
   q0.mutable_options()->range.min_type = irs::BoundType::Inclusive;
   q0.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-  irs::ByGranularRange q1;
+  irs::ByGranularRange q1{TestAccount()};
   *q1.mutable_field_id() = kField;
   SetGranularTerm(q1.mutable_options()->range.min,
                   irs::ViewCast<irs::byte_type>(std::string_view("min_term")));
@@ -1449,7 +1445,7 @@ TEST(by_granular_range_test, equal) {
 
   ASSERT_EQ(q0, q1);
 
-  irs::ByGranularRange q2;
+  irs::ByGranularRange q2{TestAccount()};
   *q2.mutable_field_id() = kField1;
   SetGranularTerm(q2.mutable_options()->range.min,
                   irs::ViewCast<irs::byte_type>(std::string_view("min_term")));
@@ -1460,7 +1456,7 @@ TEST(by_granular_range_test, equal) {
 
   ASSERT_NE(q0, q2);
 
-  irs::ByGranularRange q3;
+  irs::ByGranularRange q3{TestAccount()};
   *q3.mutable_field_id() = kField;
   SetGranularTerm(q3.mutable_options()->range.min,
                   irs::ViewCast<irs::byte_type>(std::string_view("min_term1")));
@@ -1471,7 +1467,7 @@ TEST(by_granular_range_test, equal) {
 
   ASSERT_NE(q0, q3);
 
-  irs::ByGranularRange q4;
+  irs::ByGranularRange q4{TestAccount()};
   *q4.mutable_field_id() = kField;
   SetGranularTerm(q4.mutable_options()->range.min,
                   irs::ViewCast<irs::byte_type>(std::string_view("min_term")));
@@ -1482,7 +1478,7 @@ TEST(by_granular_range_test, equal) {
 
   ASSERT_NE(q0, q4);
 
-  irs::ByGranularRange q5;
+  irs::ByGranularRange q5{TestAccount()};
   *q5.mutable_field_id() = kField;
   SetGranularTerm(q5.mutable_options()->range.min,
                   irs::ViewCast<irs::byte_type>(std::string_view("min_term")));
@@ -1493,7 +1489,7 @@ TEST(by_granular_range_test, equal) {
 
   ASSERT_NE(q0, q5);
 
-  irs::ByGranularRange q6;
+  irs::ByGranularRange q6{TestAccount()};
   *q6.mutable_field_id() = kField;
   SetGranularTerm(q6.mutable_options()->range.min,
                   irs::ViewCast<irs::byte_type>(std::string_view("min_term")));
@@ -1510,7 +1506,7 @@ TEST(by_granular_range_test, equal) {
 TEST(by_granular_range_test, boost) {
   // no boost
   {
-    irs::ByGranularRange q;
+    irs::ByGranularRange q{TestAccount()};
     *q.mutable_field_id() = kField;
     SetGranularTerm(
       q.mutable_options()->range.min,
@@ -1529,7 +1525,7 @@ TEST(by_granular_range_test, boost) {
   // a boost on a query that matches nothing is not observable
   {
     irs::score_t boost = 1.5f;
-    irs::ByGranularRange q;
+    irs::ByGranularRange q{TestAccount()};
     *q.mutable_field_id() = kField;
     SetGranularTerm(
       q.mutable_options()->range.min,
@@ -1575,7 +1571,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
   auto rdr = open_reader();
 
   // empty query
-  CheckQuery(irs::ByGranularRange(), Docs{}, rdr);
+  CheckQuery(irs::ByGranularRange{TestAccount()}, Docs{}, rdr);
 
   // name = (..;..) test collector call count for field/term/finish
   {
@@ -1586,7 +1582,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
     size_t field_docs = 0;
 
     std::array<irs::Scorer::ptr, 1> scorers{
-      std::make_unique<tests::sort::CustomSort>()};
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& scorer = static_cast<tests::sort::CustomSort&>(*scorers.front());
 
     scorer.collectors_collect = [&finish_count, &field_docs](
@@ -1599,7 +1595,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
       }
     };
 
-    irs::ByGranularRange q;
+    irs::ByGranularRange q{TestAccount()};
     *q.mutable_field_id() = kInvalidField;
     SetGranularTerm(
       q.mutable_options()->range.min,
@@ -1627,7 +1623,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
     uint64_t finish_docs_with_term = 0;
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::CustomSort>()};
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
 
     scorer.collectors_collect = [&](irs::byte_type*,
@@ -1640,7 +1636,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
       finish_docs_with_term += term->docs_with_term;
     };
 
-    irs::ByGranularRange q;
+    irs::ByGranularRange q{TestAccount()};
     *q.mutable_field_id() = kValue;
     SetGranularTerm(
       q.mutable_options()->range.min,
@@ -1663,9 +1659,9 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
     Docs docs{1, 5, 7, 9, 10, 3, 4, 8, 11, 2, 6, 12, 13, 14, 15, 16, 17};
     Costs costs{docs.size()};
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::FrequencySort>()};
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
-    irs::ByGranularRange q;
+    irs::ByGranularRange q{TestAccount()};
     *q.mutable_field_id() = kValue;
     SetGranularTerm(
       q.mutable_options()->range.min,
@@ -1689,9 +1685,9 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
       irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)100.);
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::FrequencySort>()};
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
-    irs::ByGranularRange q;
+    irs::ByGranularRange q{TestAccount()};
     *q.mutable_field_id() = kValue;
     SetGranularTerm(
       q.mutable_options()->range.min,
@@ -1749,9 +1745,9 @@ TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
     Costs costs{docs.size()};
 
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::FrequencySort>()};
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
-    irs::ByGranularRange q;
+    irs::ByGranularRange q{TestAccount()};
     *q.mutable_field_id() = kSeq;
     irs::SetGranularNumericTerm(q.mutable_options()->range.min, (double)begin);
     q.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -1840,7 +1836,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
       }
     }
 
-    irs::ByGranularRange query;
+    irs::ByGranularRange query{TestAccount()};
     *query.mutable_field_id() = kA;
     SetGranularTerm(
       query.mutable_options()->range.min,
@@ -1890,7 +1886,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
       }
     }
 
-    irs::ByGranularRange query;
+    irs::ByGranularRange query{TestAccount()};
     *query.mutable_field_id() = kA;
     irs::SetGranularNumericTerm(query.mutable_options()->range.max, 30.);
     query.mutable_options()->range.max_type = irs::BoundType::Exclusive;
@@ -1936,7 +1932,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
       }
     }
 
-    irs::ByGranularRange query;
+    irs::ByGranularRange query{TestAccount()};
     *query.mutable_field_id() = kA;
     irs::SetGranularNumericTerm(query.mutable_options()->range.min, 30.);
     SetGranularTerm(
@@ -1986,7 +1982,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
       }
     }
 
-    irs::ByGranularRange query;
+    irs::ByGranularRange query{TestAccount()};
     *query.mutable_field_id() = kA;
     irs::SetGranularNumericTerm(query.mutable_options()->range.min, 30.);
     query.mutable_options()->range.min_type = irs::BoundType::Exclusive;

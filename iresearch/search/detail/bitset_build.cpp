@@ -22,26 +22,28 @@
 
 namespace irs::detail {
 
-void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
-                doc_id_t docs_count, BitsetStorage& bits) {
+void FillBitset(PlanMemory& memory, BitsetBuckets& buckets,
+                const duckdb::InputFile* doc, doc_id_t docs_count,
+                BitsetStorage& bits) {
   auto* const words = bits.Words();
   const auto seed = buckets.Seed(docs_count);
+  const auto alloc = memory.Account();
   Resolve(doc, [&]<typename Input> {
     PostingReader<Input> reader{doc};
     if (!buckets.must.empty()) {
       OrBits or_seed{words};
-      ReadTerms(std::span<const PostingClause>{buckets.must[seed]}, nullptr,
-                reader, or_seed);
+      ReadTerms(buckets.must.View()[seed], nullptr, reader, or_seed, alloc);
     }
     for (auto& node : buckets.fills) {
       SDB_ASSERT(node);
       ReadFill(*node, bits.End(), words);
     }
 
+    auto local = ArenaAllocator{memory.Account()};
     std::optional<BitsetStorage> scratch;
     const auto open_scratch = [&]() -> uint64_t* {
       if (!scratch) {
-        scratch.emplace(docs_count);
+        scratch.emplace(local, docs_count);
       } else {
         std::fill_n(scratch->Words(), scratch->Alloc(), uint64_t{0});
       }
@@ -52,17 +54,17 @@ void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
       if (i == seed) {
         continue;
       }
-      const std::span<const PostingClause> clause{buckets.must[i]};
+      const auto clause = buckets.must.View()[i];
       SDB_ASSERT(!clause.empty());
       if (AppliedInPlace(clause, docs_count)) {
         RetainBits retain{words};
-        ReadTerms(clause, nullptr, reader, retain);
+        ReadTerms(clause, nullptr, reader, retain, alloc);
         retain.Finish(bits.WordCount());
         continue;
       }
       auto* const other = open_scratch();
       OrBits or_clause{other};
-      ReadTerms(clause, nullptr, reader, or_clause);
+      ReadTerms(clause, nullptr, reader, or_clause, alloc);
       for (uint32_t w = 0, count = bits.WordCount(); w != count; ++w) {
         words[w] &= other[w];
       }
@@ -70,8 +72,8 @@ void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
 
     if (!buckets.must_not.empty()) {
       ClearBits clear{words};
-      ReadTerms(std::span<const PostingClause>{buckets.must_not}, nullptr,
-                reader, clear);
+      ReadTerms(std::span<const PostingClause>{buckets.must_not.View()},
+                nullptr, reader, clear, alloc);
     }
     if (!buckets.exclude_fills.empty()) {
       auto* const other = open_scratch();

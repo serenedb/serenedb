@@ -181,12 +181,15 @@
 #include <iresearch/analysis/text/dict/string_table.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <random>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -1022,7 +1025,7 @@ struct Table {
       set.Reserve(words.size());
     }
     for (const auto& word : words) {
-      set.Insert(word);
+      set.Insert(bytes, word);
     }
   }
 
@@ -1030,9 +1033,12 @@ struct Table {
     return set.Contains(v);
   }
 
-  size_t MemoryBytes() const noexcept { return set.MemoryBytes(); }
+  size_t MemoryBytes() const noexcept {
+    return set.MemoryBytes() + bytes.SizeInBytes();
+  }
 
-  irs::analysis::dict::StringSet<std::string> set;
+  irs::ArenaAllocator bytes{TestAccount()};
+  irs::analysis::dict::StringSet<> set;
 };
 
 struct RefSet {
@@ -1395,18 +1401,23 @@ struct TableFind {
   explicit TableFind(const std::vector<std::string>& words) {
     uint32_t i = 0;
     for (const auto& word : words) {
-      map[word] = i++;
+      map.Emplace(irs::TrackedAllocator<>{bytes}, word) = i++;
     }
   }
+
+  ~TableFind() { map.FreeLongKeys(irs::TrackedAllocator<>{bytes}); }
 
   IRS_FORCE_INLINE const uint32_t* Find(
     const duckdb::string_t& v) const noexcept {
     return map.Find(v);
   }
 
-  size_t MemoryBytes() const noexcept { return map.MemoryBytes(); }
+  size_t MemoryBytes() const noexcept {
+    return map.MemoryBytes() + bytes.Used();
+  }
 
-  irs::analysis::dict::StringMap<std::string, uint32_t> map;
+  irs::SharedBudget bytes{irs::SharedBudget::kUnlimited - 1};
+  irs::analysis::dict::StringMap<uint32_t> map;
 };
 
 struct MappedEntry {

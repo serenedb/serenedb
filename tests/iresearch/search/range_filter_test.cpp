@@ -50,7 +50,7 @@ namespace {
 irs::ByRange MakeFilter(irs::field_id field, const irs::bytes_view& min,
                         irs::BoundType min_type, const irs::bytes_view& max,
                         irs::BoundType max_type) {
-  irs::ByRange filter;
+  irs::ByRange filter{TestAccount()};
   *filter.mutable_field_id() = field;
   *filter.mutable_dict() = irs::NumericLayout::kNumbers;
 
@@ -137,8 +137,6 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     auto rdr = open_reader();
 
-    MaxMemoryCounter counter;
-
     // long - seq = [7..7]
     {
       irs::byte_type min_stream_buf[irs::numeric_utils::kNumericTermMaxSize];
@@ -153,7 +151,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                                       min_term, irs::BoundType::Inclusive,
                                       max_term, irs::BoundType::Inclusive);
 
-      tests::PreparedFilter prepared{query, rdr, nullptr, counter};
+      tests::PreparedFilter prepared{query, rdr, nullptr};
 
       std::vector<irs::doc_id_t> expected{8};
       std::vector<irs::doc_id_t> actual;
@@ -167,9 +165,6 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       }
       ASSERT_EQ(expected, actual);
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
 
     // long - seq = [1..7]
     {
@@ -595,7 +590,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     auto rdr = open_reader();
 
     // empty query
-    CheckQuery(irs::ByRange(), Docs{}, rdr);
+    CheckQuery(irs::ByRange{TestAccount()}, Docs{}, rdr);
 
     // name = (..;..)
     {
@@ -603,7 +598,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
 
       CheckQuery(*tests::Optimized(filter), docs, costs, rdr);
@@ -611,7 +606,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // invalid_name = (..;..)
     {
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kInvalidNameFieldId;
 
       CheckQuery(*tests::Optimized(filter), Docs{}, rdr);
@@ -623,7 +618,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min_type = irs::BoundType::Inclusive;
 
@@ -636,7 +631,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
 
@@ -648,7 +643,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       filter.mutable_options()->range.max_type = irs::BoundType::Inclusive;
@@ -663,7 +658,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -679,7 +674,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -694,7 +689,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{1, 2, 28, 29, 30, 31, 32};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.max =
         irs::ViewCast<irs::byte_type>(std::string_view("C"));
@@ -709,7 +704,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{1, 2, 3, 28, 29, 30, 31, 32};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.max =
         irs::ViewCast<irs::byte_type>(std::string_view("C"));
@@ -724,7 +719,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{1, 2, 3};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -742,7 +737,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{1, 2};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -760,7 +755,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{1};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -778,7 +773,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{2};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -793,7 +788,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;B)
     // result:
     {
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -811,7 +806,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{1, 2};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -829,7 +824,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{2, 3};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -847,7 +842,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{2};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("A"));
@@ -862,7 +857,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [C;A]
     // result:
     {
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("C"));
@@ -880,7 +875,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{27};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("~"));
@@ -895,7 +890,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (~;..]
     // result:
     {
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("~"));
@@ -910,7 +905,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{27};
       Costs costs{1};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("a"));
@@ -929,7 +924,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("a"));
@@ -948,7 +943,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.max =
         irs::ViewCast<irs::byte_type>(std::string_view("a"));
@@ -960,7 +955,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [DEL;..]
     // result:
     {
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kNameFieldId;
       filter.mutable_options()->range.min =
         irs::ViewCast<irs::byte_type>(std::string_view("\x7f"));
@@ -981,7 +976,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     auto rdr = open_reader();
 
     // empty query
-    CheckQuery(irs::ByRange(), Docs{}, rdr);
+    CheckQuery(irs::ByRange{TestAccount()}, Docs{}, rdr);
 
     // value = (..;..) test collector call count for field/term/finish
     {
@@ -992,7 +987,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       uint64_t finish_docs_with_field = 0;
       uint64_t finish_docs_with_term = 0;
 
-      irs::Scorer::ptr sort{std::make_unique<tests::sort::CustomSort>()};
+      irs::Scorer::ptr sort{
+        irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
       auto& scorer = static_cast<tests::sort::CustomSort&>(*sort);
 
       scorer.collectors_collect = [&](irs::byte_type*,
@@ -1005,7 +1001,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
         finish_docs_with_term += term->docs_with_term;
       };
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kValueFieldId;
       *filter.mutable_dict() = irs::NumericLayout::kNumbers;
       filter.mutable_options()->range.min =
@@ -1027,11 +1023,12 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       Docs docs{1, 5, 7, 9, 10, 3, 4, 8, 11, 2, 6, 12, 13, 14, 15, 16, 17};
       Costs costs{docs.size()};
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kValueFieldId;
       *filter.mutable_dict() = irs::NumericLayout::kNumbers;
 
-      irs::Scorer::ptr sort{std::make_unique<tests::sort::FrequencySort>()};
+      irs::Scorer::ptr sort{
+        irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
       filter.SetScorer(sort.get());
 
       CheckQuery(*tests::Optimized(filter, sort.get()), std::span{&sort, 1},
@@ -1046,7 +1043,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)100.);
 
-      irs::ByRange filter;
+      irs::ByRange filter{TestAccount()};
       *filter.mutable_field_id() = kValueFieldId;
       *filter.mutable_dict() = irs::NumericLayout::kNumbers;
       filter.mutable_options()->range.min =
@@ -1055,7 +1052,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       filter.mutable_options()->range.max = max_term;
       filter.mutable_options()->range.max_type = irs::BoundType::Exclusive;
 
-      irs::Scorer::ptr sort{std::make_unique<tests::sort::FrequencySort>()};
+      irs::Scorer::ptr sort{
+        irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
       filter.SetScorer(sort.get());
       CheckQuery(*tests::Optimized(filter, sort.get()), std::span{&sort, 1},
                  docs, rdr);
@@ -1064,7 +1062,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 };
 
 TEST(by_range_test, options) {
-  irs::ByRangeOptions opts;
+  irs::ByRangeOptions opts{TestAccount()};
   ASSERT_TRUE(opts.range.min.empty());
   ASSERT_EQ(irs::BoundType::Unbounded, opts.range.min_type);
   ASSERT_TRUE(opts.range.max.empty());
@@ -1072,14 +1070,14 @@ TEST(by_range_test, options) {
 }
 
 TEST(by_range_test, ctor) {
-  irs::ByRange q;
+  irs::ByRange q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByRange>::id(), q.type());
-  ASSERT_EQ(irs::ByRangeOptions{}, q.options());
+  ASSERT_EQ(irs::ByRangeOptions{TestAccount()}, q.options());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
 
 TEST(by_range_test, equal) {
-  irs::ByRange q0;
+  irs::ByRange q0{TestAccount()};
   *q0.mutable_field_id() = kFieldFieldId;
   q0.mutable_options()->range.min =
     irs::ViewCast<irs::byte_type>(std::string_view("min_term"));
@@ -1088,7 +1086,7 @@ TEST(by_range_test, equal) {
     irs::ViewCast<irs::byte_type>(std::string_view("max_term"));
   q0.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-  irs::ByRange q1;
+  irs::ByRange q1{TestAccount()};
   *q1.mutable_field_id() = kFieldFieldId;
   q1.mutable_options()->range.min =
     irs::ViewCast<irs::byte_type>(std::string_view("min_term"));
@@ -1099,7 +1097,7 @@ TEST(by_range_test, equal) {
 
   ASSERT_EQ(q0, q1);
 
-  irs::ByRange q2;
+  irs::ByRange q2{TestAccount()};
   *q2.mutable_field_id() = kField1FieldId;
   q2.mutable_options()->range.min =
     irs::ViewCast<irs::byte_type>(std::string_view("min_term"));
@@ -1110,7 +1108,7 @@ TEST(by_range_test, equal) {
 
   ASSERT_NE(q0, q2);
 
-  irs::ByRange q3;
+  irs::ByRange q3{TestAccount()};
   *q3.mutable_field_id() = kFieldFieldId;
   q3.mutable_options()->range.min =
     irs::ViewCast<irs::byte_type>(std::string_view("min_term1"));
@@ -1121,7 +1119,7 @@ TEST(by_range_test, equal) {
 
   ASSERT_NE(q0, q3);
 
-  irs::ByRange q4;
+  irs::ByRange q4{TestAccount()};
   *q4.mutable_field_id() = kFieldFieldId;
   q4.mutable_options()->range.min =
     irs::ViewCast<irs::byte_type>(std::string_view("min_term"));
@@ -1132,7 +1130,7 @@ TEST(by_range_test, equal) {
 
   ASSERT_NE(q0, q4);
 
-  irs::ByRange q5;
+  irs::ByRange q5{TestAccount()};
   *q5.mutable_field_id() = kFieldFieldId;
   q5.mutable_options()->range.min =
     irs::ViewCast<irs::byte_type>(std::string_view("min_term"));
@@ -1143,7 +1141,7 @@ TEST(by_range_test, equal) {
 
   ASSERT_NE(q0, q5);
 
-  irs::ByRange q6;
+  irs::ByRange q6{TestAccount()};
   *q6.mutable_field_id() = kFieldFieldId;
   q6.mutable_options()->range.min =
     irs::ViewCast<irs::byte_type>(std::string_view("min_term"));
@@ -1158,7 +1156,7 @@ TEST(by_range_test, equal) {
 TEST(by_range_test, boost) {
   // no boost
   {
-    irs::ByRange q;
+    irs::ByRange q{TestAccount()};
     *q.mutable_field_id() = kFieldFieldId;
     q.mutable_options()->range.min =
       irs::ViewCast<irs::byte_type>(std::string_view("min_term"));
@@ -1176,7 +1174,7 @@ TEST(by_range_test, boost) {
   {
     irs::score_t boost = 1.5f;
 
-    irs::ByRange q;
+    irs::ByRange q{TestAccount()};
     *q.mutable_field_id() = kFieldFieldId;
     q.mutable_options()->range.min =
       irs::ViewCast<irs::byte_type>(std::string_view("min_term"));
@@ -1227,7 +1225,8 @@ TEST_P(RangeFilterTestCase, by_range_order_multi_segment_field_stats) {
   const irs::FieldCollector* shared_field = nullptr;
   size_t finish_count = 0;
 
-  irs::Scorer::ptr sort{std::make_unique<tests::sort::CustomSort>()};
+  irs::Scorer::ptr sort{
+    irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
   auto& scorer = static_cast<tests::sort::CustomSort&>(*sort);
   scorer.collectors_collect = [&](irs::byte_type*,
                                   const irs::FieldCollector* field,
@@ -1243,7 +1242,7 @@ TEST_P(RangeFilterTestCase, by_range_order_multi_segment_field_stats) {
     ASSERT_EQ(expected_docs_with_field, field->docs_with_field);
   };
 
-  irs::ByRange filter;
+  irs::ByRange filter{TestAccount()};
   *filter.mutable_field_id() = kValueFieldId;
   *filter.mutable_dict() = irs::NumericLayout::kNumbers;
   filter.mutable_options()->range.min =
@@ -1274,7 +1273,8 @@ TEST_P(RangeFilterTestCase, by_range_order_no_match_field_stats) {
   ASSERT_EQ(2, rdr.size());
 
   size_t finish_count = 0;
-  irs::Scorer::ptr sort{std::make_unique<tests::sort::CustomSort>()};
+  irs::Scorer::ptr sort{
+    irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
   auto& scorer = static_cast<tests::sort::CustomSort&>(*sort);
   scorer.collectors_collect = [&](irs::byte_type*, const irs::FieldCollector*,
                                   const irs::TermCollector*) -> void {
@@ -1285,7 +1285,7 @@ TEST_P(RangeFilterTestCase, by_range_order_no_match_field_stats) {
   const auto min_term =
     irs::numeric_utils::EncodeNumericTerm(min_stream_buf, (double)1e9);
 
-  irs::ByRange filter;
+  irs::ByRange filter{TestAccount()};
   *filter.mutable_field_id() = kValueFieldId;
   *filter.mutable_dict() = irs::NumericLayout::kNumbers;
   filter.mutable_options()->range.min = min_term;
@@ -1309,7 +1309,7 @@ TEST_P(RangeFilterTestCase, visit) {
   }
 
   constexpr irs::field_id field = kPrefixFieldId;
-  irs::ByRangeOptions::range_type range;
+  irs::ByRangeOptions::range_type range{TestAccount()};
   range.min = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
   range.max = irs::ViewCast<irs::byte_type>(std::string_view("abcd"));
   range.min_type = irs::BoundType::Inclusive;
@@ -1324,9 +1324,10 @@ TEST_P(RangeFilterTestCase, visit) {
   // get term dictionary for field
   const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
-  irs::ByRangeOptions options;
+  irs::ByRangeOptions options{TestAccount()};
   options.range = range;
-  irs::ByRange::visit(segment, *reader, options, visitor);
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  irs::ByRange::visit(segment, *reader, options, visitor, arena);
   ASSERT_EQ(1, visitor.prepare_calls_counter());
   ASSERT_EQ(2, visitor.visit_calls_counter());
   ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{

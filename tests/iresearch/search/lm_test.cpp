@@ -57,7 +57,8 @@ TEST(lm_test, jm_consts) {
 }
 
 TEST(lm_test, jm_load_default) {
-  auto scorer = irs::LMJelinekMercer::Make(irs::LMJelinekMercer::Options{});
+  auto scorer =
+    irs::LMJelinekMercer::Make(TestAccount(), irs::LMJelinekMercer::Options{});
   ASSERT_NE(nullptr, scorer);
   ASSERT_EQ(irs::Type<irs::LMJelinekMercer>::id(), scorer->type());
   auto& lm = dynamic_cast<irs::LMJelinekMercer&>(*scorer);
@@ -67,16 +68,16 @@ TEST(lm_test, jm_load_default) {
 }
 
 TEST(lm_test, jm_load_object) {
-  auto scorer =
-    irs::LMJelinekMercer::Make(irs::LMJelinekMercer::Options{.lambda = 0.7f});
+  auto scorer = irs::LMJelinekMercer::Make(
+    TestAccount(), irs::LMJelinekMercer::Options{.lambda = 0.7f});
   ASSERT_NE(nullptr, scorer);
   auto& lm = dynamic_cast<irs::LMJelinekMercer&>(*scorer);
   ASSERT_FLOAT_EQ(0.7f, lm.lambda());
 }
 
 TEST(lm_test, jm_load_array) {
-  auto scorer =
-    irs::LMJelinekMercer::Make(irs::LMJelinekMercer::Options{.lambda = 0.3f});
+  auto scorer = irs::LMJelinekMercer::Make(
+    TestAccount(), irs::LMJelinekMercer::Options{.lambda = 0.3f});
   ASSERT_NE(nullptr, scorer);
   auto& lm = dynamic_cast<irs::LMJelinekMercer&>(*scorer);
   ASSERT_FLOAT_EQ(0.3f, lm.lambda());
@@ -85,21 +86,22 @@ TEST(lm_test, jm_load_array) {
 TEST(lm_test, jm_load_invalid) {
   // λ must lie in the open interval (0, 1] -- both `1-lambda` and `lambda`
   // must be positive for the smoothing formula to be defined.
-  EXPECT_ANY_THROW(
-    irs::LMJelinekMercer::Make(irs::LMJelinekMercer::Options{.lambda = 0.f}));
-  EXPECT_ANY_THROW(
-    irs::LMJelinekMercer::Make(irs::LMJelinekMercer::Options{.lambda = -0.1f}));
-  EXPECT_ANY_THROW(
-    irs::LMJelinekMercer::Make(irs::LMJelinekMercer::Options{.lambda = 1.5f}));
+  EXPECT_ANY_THROW(irs::LMJelinekMercer::Make(
+    TestAccount(), irs::LMJelinekMercer::Options{.lambda = 0.f}));
+  EXPECT_ANY_THROW(irs::LMJelinekMercer::Make(
+    TestAccount(), irs::LMJelinekMercer::Options{.lambda = -0.1f}));
+  EXPECT_ANY_THROW(irs::LMJelinekMercer::Make(
+    TestAccount(), irs::LMJelinekMercer::Options{.lambda = 1.5f}));
   // Boundary: λ = 1 is allowed (degenerate but mathematically defined).
-  EXPECT_NE(nullptr, irs::LMJelinekMercer::Make(
-                       irs::LMJelinekMercer::Options{.lambda = 1.f}));
+  EXPECT_NE(nullptr,
+            irs::LMJelinekMercer::Make(
+              TestAccount(), irs::LMJelinekMercer::Options{.lambda = 1.f}));
 }
 
 TEST(lm_test, jm_equals) {
-  auto a = std::make_unique<irs::LMJelinekMercer>(0.5f);
-  auto b = std::make_unique<irs::LMJelinekMercer>(0.5f);
-  auto c = std::make_unique<irs::LMJelinekMercer>(0.7f);
+  auto a = irs::MakeTrackedUnique<irs::LMJelinekMercer>(TestAccount(), 0.5f);
+  auto b = irs::MakeTrackedUnique<irs::LMJelinekMercer>(TestAccount(), 0.5f);
+  auto c = irs::MakeTrackedUnique<irs::LMJelinekMercer>(TestAccount(), 0.7f);
   ASSERT_TRUE(a->equals(*b));
   ASSERT_FALSE(a->equals(*c));
 }
@@ -113,7 +115,8 @@ TEST(lm_test, dirichlet_consts) {
 }
 
 TEST(lm_test, dirichlet_load_default) {
-  auto scorer = irs::LMDirichlet::Make(irs::LMDirichlet::Options{});
+  auto scorer =
+    irs::LMDirichlet::Make(TestAccount(), irs::LMDirichlet::Options{});
   ASSERT_NE(nullptr, scorer);
   ASSERT_EQ(irs::Type<irs::LMDirichlet>::id(), scorer->type());
   auto& lm = dynamic_cast<irs::LMDirichlet&>(*scorer);
@@ -123,7 +126,8 @@ TEST(lm_test, dirichlet_load_default) {
 }
 
 TEST(lm_test, dirichlet_load_object) {
-  auto scorer = irs::LMDirichlet::Make(irs::LMDirichlet::Options{.mu = 500.f});
+  auto scorer = irs::LMDirichlet::Make(TestAccount(),
+                                       irs::LMDirichlet::Options{.mu = 500.f});
   ASSERT_NE(nullptr, scorer);
   auto& lm = dynamic_cast<irs::LMDirichlet&>(*scorer);
   ASSERT_FLOAT_EQ(500.f, lm.mu());
@@ -132,30 +136,32 @@ TEST(lm_test, dirichlet_load_object) {
 TEST(lm_test, dirichlet_load_invalid) {
   // μ must be non-negative -- it scales the collection prior and divides by
   // (dl + μ); a negative μ makes the score uninterpretable.
-  EXPECT_ANY_THROW(
-    irs::LMDirichlet::Make(irs::LMDirichlet::Options{.mu = -1.f}));
-  EXPECT_ANY_THROW(
-    irs::LMDirichlet::Make(irs::LMDirichlet::Options{.mu = -0.001f}));
   EXPECT_ANY_THROW(irs::LMDirichlet::Make(
+    TestAccount(), irs::LMDirichlet::Options{.mu = -1.f}));
+  EXPECT_ANY_THROW(irs::LMDirichlet::Make(
+    TestAccount(), irs::LMDirichlet::Options{.mu = -0.001f}));
+  EXPECT_ANY_THROW(irs::LMDirichlet::Make(
+    TestAccount(),
     irs::LMDirichlet::Options{.mu = std::numeric_limits<float>::quiet_NaN()}));
   EXPECT_ANY_THROW(irs::LMDirichlet::Make(
+    TestAccount(),
     irs::LMDirichlet::Options{.mu = std::numeric_limits<float>::infinity()}));
   // Boundary: μ = 0 is allowed (degenerate -- falls back to MLE).
-  EXPECT_NE(nullptr,
-            irs::LMDirichlet::Make(irs::LMDirichlet::Options{.mu = 0.f}));
+  EXPECT_NE(nullptr, irs::LMDirichlet::Make(
+                       TestAccount(), irs::LMDirichlet::Options{.mu = 0.f}));
 }
 
 TEST(lm_test, dirichlet_equals) {
-  auto a = std::make_unique<irs::LMDirichlet>(1000.f);
-  auto b = std::make_unique<irs::LMDirichlet>(1000.f);
-  auto c = std::make_unique<irs::LMDirichlet>(2000.f);
+  auto a = irs::MakeTrackedUnique<irs::LMDirichlet>(TestAccount(), 1000.f);
+  auto b = irs::MakeTrackedUnique<irs::LMDirichlet>(TestAccount(), 1000.f);
+  auto c = irs::MakeTrackedUnique<irs::LMDirichlet>(TestAccount(), 2000.f);
   ASSERT_TRUE(a->equals(*b));
   ASSERT_FALSE(a->equals(*c));
 }
 
 TEST(lm_test, jm_vs_dirichlet_not_equal) {
-  auto jm = std::make_unique<irs::LMJelinekMercer>();
-  auto dir = std::make_unique<irs::LMDirichlet>();
+  auto jm = irs::MakeTrackedUnique<irs::LMJelinekMercer>(TestAccount());
+  auto dir = irs::MakeTrackedUnique<irs::LMDirichlet>(TestAccount());
   ASSERT_FALSE(jm->equals(*dir));
 }
 
@@ -215,15 +221,14 @@ namespace {
 // Helper: run a filter with the given scorer and return {doc_id -> score}.
 std::map<irs::doc_id_t, irs::score_t> RunQuery(
   std::span<const irs::SegmentView> index, irs::Scorer& scorer) {
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = kBodyFieldId;
   filter.mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view("fox"));
 
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index, &scorer, counter};
+  tests::PreparedFilter prepared{filter, index, &scorer};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 
@@ -243,7 +248,7 @@ std::map<irs::doc_id_t, irs::score_t> RunQuery(
 TEST_P(LMIndexTest, jm_scores_positive_and_ordered) {
   BuildFixture();
 
-  auto impl = std::make_unique<irs::LMJelinekMercer>(0.1f);
+  auto impl = irs::MakeTrackedUnique<irs::LMJelinekMercer>(TestAccount(), 0.1f);
   auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
@@ -268,7 +273,7 @@ TEST_P(LMIndexTest, dirichlet_scores_nonnegative) {
   BuildFixture();
 
   // Small mu for sharper separation on this toy corpus.
-  auto impl = std::make_unique<irs::LMDirichlet>(10.f);
+  auto impl = irs::MakeTrackedUnique<irs::LMDirichlet>(TestAccount(), 10.f);
   auto index = open_reader();
   ASSERT_EQ(1, index.size());
 

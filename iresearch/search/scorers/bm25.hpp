@@ -77,9 +77,10 @@ class BM25 final : public irs::ScorerBase<BM25, BM25Stats> {
     return ScoreBoundType::MinNorm;
   }
 
-  static std::unique_ptr<BM25> Make(const Options& opts) {
-    return std::make_unique<BM25>(opts.k1, opts.b, opts.boost_as_score,
-                                  opts.approximate);
+  static TrackedUniquePtr<BM25> Make(TrackedAllocator<> alloc,
+                                     const Options& opts) {
+    return MakeTrackedUnique<BM25>(alloc, opts.k1, opts.b, opts.boost_as_score,
+                                   opts.approximate);
   }
 
   BM25(score_t k = K(), score_t b = B(), bool boost_as_score = BOOST_AS_SCORE(),
@@ -111,9 +112,10 @@ class BM25 final : public irs::ScorerBase<BM25, BM25Stats> {
   void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
                explain::Node& out) const final;
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<> alloc) const final;
 
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
+  ScoreBoundSource::ptr PrepareScoreBoundSource(PlanMemory& memory) const final;
 
   bool HasScoreBounds() const noexcept final { return !IsBM1(); }
 

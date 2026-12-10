@@ -40,6 +40,7 @@
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -47,11 +48,11 @@ namespace irs::analysis::delim {
 
 inline constexpr size_t kLongNeedleThreshold = 8;
 
-inline ByteSet FirstBytes(const std::vector<bstring>& delimiters) {
+inline ByteSet FirstBytes(const containers::TrackedStrings& delimiters) {
   ByteSet set;
   for (const auto& d : delimiters) {
-    SDB_ASSERT(!d.empty());
-    set.Add(d.front());
+    SDB_ASSERT(d.GetSize() != 0);
+    set.Add(d.AsBytesView().front());
   }
   return set;
 }
@@ -262,14 +263,16 @@ IRS_FORCE_INLINE void ForEachFirstLastMatch(bytes_view data, bytes_view needle,
 }
 
 struct OneStringFinder {
-  bstring delim;
   uint64_t prefix = 0;
   uint64_t mask = 0;
+  uint8_t length = 0;
 
-  explicit OneStringFinder(bstring&& delimiter) : delim{std::move(delimiter)} {
-    SDB_ASSERT(delim.size() >= 2 && delim.size() <= kLongNeedleThreshold);
-    std::memcpy(&prefix, delim.data(), delim.size());
-    mask = ~uint64_t{0} >> (8 * (sizeof(uint64_t) - delim.size()));
+  explicit OneStringFinder(bytes_view delimiter)
+    : length{static_cast<uint8_t>(delimiter.size())} {
+    SDB_ASSERT(delimiter.size() >= 2 &&
+               delimiter.size() <= kLongNeedleThreshold);
+    std::memcpy(&prefix, delimiter.data(), delimiter.size());
+    mask = ~uint64_t{0} >> (8 * (sizeof(uint64_t) - delimiter.size()));
   }
 
   template<typename OnDelim>
@@ -277,6 +280,7 @@ struct OneStringFinder {
                                      OnDelim&& on_delim) const {
     const auto* p = data.data();
     const size_t size = data.size();
+    const bytes_view delim{reinterpret_cast<const byte_type*>(&prefix), length};
     ForEachFirstLastMatch<true>(
       data, delim,
       [&](size_t at) IRS_FORCE_INLINE {
@@ -292,17 +296,18 @@ struct OneStringFinder {
 };
 
 struct OneLongStringFinder {
-  bstring delim;
+  containers::OwnedString delimiter;
 
-  explicit OneLongStringFinder(bstring&& delimiter)
-    : delim{std::move(delimiter)} {
-    SDB_ASSERT(delim.size() > kLongNeedleThreshold);
+  explicit OneLongStringFinder(containers::OwnedString&& delimiter)
+    : delimiter{std::move(delimiter)} {
+    SDB_ASSERT(this->delimiter.size() > kLongNeedleThreshold);
   }
 
   template<typename OnDelim>
   IRS_FORCE_INLINE void ForEachDelim(bytes_view data,
                                      OnDelim&& on_delim) const {
     const auto* p = data.data();
+    const auto delim = ViewCast<byte_type>(delimiter.View());
     const size_t n = delim.size();
     ForEachFirstLastMatch<false>(
       data, delim,
@@ -316,13 +321,17 @@ struct OneLongStringFinder {
 struct MultiStringFinder {
   static constexpr size_t kPrefix = sizeof(uint64_t);
 
-  explicit MultiStringFinder(std::vector<bstring>&& delimiters)
-    : first{FirstBytes(delimiters)} {
-    prefixes.reserve(delimiters.size());
-    masks.reserve(delimiters.size());
-    sizes.reserve(delimiters.size());
-    delims.reserve(delimiters.size());
-    for (auto& d : delimiters) {
+  explicit MultiStringFinder(containers::TrackedStrings&& delimiters)
+    : prefixes{delimiters.get_allocator()},
+      masks{delimiters.get_allocator()},
+      sizes{delimiters.get_allocator()},
+      delims{std::move(delimiters)},
+      first{FirstBytes(delims)} {
+    prefixes.reserve(delims.size());
+    masks.reserve(delims.size());
+    sizes.reserve(delims.size());
+    for (const auto& delim : delims) {
+      const auto d = delim.AsBytesView();
       const size_t head = std::min(d.size(), kPrefix);
       std::array<byte_type, kPrefix> ones{};
       std::fill_n(ones.begin(), head, byte_type{0xFF});
@@ -333,14 +342,14 @@ struct MultiStringFinder {
       prefixes.push_back(prefix);
       masks.push_back(mask);
       sizes.push_back(static_cast<uint32_t>(d.size()));
-      delims.push_back(std::move(d));
     }
   }
 
   IRS_FORCE_INLINE size_t MatchAt(const byte_type* tail, size_t n) const {
     if (n < kPrefix) [[unlikely]] {
       for (size_t j = 0; j < delims.size(); ++j) {
-        if (sizes[j] <= n && BytesEqual(tail, delims[j].data(), sizes[j])) {
+        if (sizes[j] <= n &&
+            BytesEqual(tail, delims[j].AsBytesView().data(), sizes[j])) {
           return sizes[j];
         }
       }
@@ -356,8 +365,9 @@ struct MultiStringFinder {
       if (size <= kPrefix) {
         return size;
       }
-      if (size <= n && BytesEqual(tail + kPrefix, delims[j].data() + kPrefix,
-                                  size - kPrefix)) {
+      if (size <= n &&
+          BytesEqual(tail + kPrefix, delims[j].AsBytesView().data() + kPrefix,
+                     size - kPrefix)) {
         return size;
       }
     }
@@ -421,10 +431,10 @@ struct MultiStringFinder {
     }
   }
 
-  std::vector<uint64_t> prefixes;
-  std::vector<uint64_t> masks;
-  std::vector<uint32_t> sizes;
-  std::vector<bstring> delims;
+  TrackedVector<uint64_t> prefixes;
+  TrackedVector<uint64_t> masks;
+  TrackedVector<uint32_t> sizes;
+  containers::TrackedStrings delims;
   ManyCharsFinder first;
 };
 
@@ -462,9 +472,7 @@ struct FingerprintedStringFinder {
 
   IRS_NO_INLINE void BuildFingerprint() const {
     finder.emplace().Build(strings.delims.size(), [&](size_t i) {
-      const auto& d = strings.delims[i];
-      return std::string_view{reinterpret_cast<const char*>(d.data()),
-                              d.size()};
+      return strings.delims[i].AsView();
     });
   }
 
@@ -483,14 +491,15 @@ using PatternFinder =
                FingerprintedStringFinder>;
 
 template<typename Target>
-Target FinderFor(bstring&& delimiter) {
-  if (delimiter.size() == 1) {
-    return OneCharFinder{delimiter.front()};
+Target FinderFor(containers::OwnedString&& delimiter) {
+  const auto bytes = ViewCast<byte_type>(delimiter.View());
+  if (bytes.size() == 1) {
+    return OneCharFinder{bytes.front()};
   }
-  if (delimiter.size() > kLongNeedleThreshold) {
+  if (bytes.size() > kLongNeedleThreshold) {
     return OneLongStringFinder{std::move(delimiter)};
   }
-  return OneStringFinder{std::move(delimiter)};
+  return OneStringFinder{bytes};
 }
 
 inline PatternFinder FinderFor(const ByteSet& set) {
@@ -508,25 +517,30 @@ inline PatternFinder FinderFor(const ByteSet& set) {
 }
 
 template<typename Target, typename Delimiters>
-  requires std::same_as<std::remove_cvref_t<Delimiters>, std::vector<bstring>>
+  requires std::same_as<std::remove_cvref_t<Delimiters>,
+                        containers::TrackedStrings>
 Target FinderFor(Delimiters&& delimiters) {
   SDB_ASSERT(!delimiters.empty());
   if (absl::c_all_of(delimiters,
-                     [](const auto& delim) { return delim.size() == 1; })) {
+                     [](const auto& delim) { return delim.GetSize() == 1; })) {
     if (delimiters.size() == 1) {
-      return OneCharFinder{delimiters[0][0]};
+      return OneCharFinder{delimiters[0].AsBytesView().front()};
     }
     return ManyCharsFinder{FirstBytes(delimiters)};
   }
   if (delimiters.size() == 1) {
-    return FinderFor<Target>(
-      bstring{std::forward_like<Delimiters>(delimiters[0])});
+    if constexpr (std::is_lvalue_reference_v<Delimiters>) {
+      return FinderFor<Target>(containers::OwnedString{
+        delimiters.get_allocator(), delimiters[0].AsView()});
+    } else {
+      return FinderFor<Target>(delimiters.Take(0));
+    }
   }
   MultiStringFinder strings{
-    std::vector<bstring>{std::forward<Delimiters>(delimiters)}};
+    containers::TrackedStrings{std::forward<Delimiters>(delimiters)}};
   if (strings.delims.size() <= re2::MultiLiteralFinder::kMaxLiterals &&
       absl::c_all_of(strings.delims,
-                     [](const auto& delim) { return delim.size() > 1; })) {
+                     [](const auto& delim) { return delim.GetSize() > 1; })) {
     return FingerprintedStringFinder{std::move(strings)};
   }
   return strings;

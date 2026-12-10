@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -38,8 +39,12 @@ template<typename Parser, typename Acceptor>
 class GeoVerifier {
  public:
   GeoVerifier(const ColumnReader& stored_field, const SegmentReader& col_reader,
-              Parser& parser, Acceptor& acceptor)
-    : _cursor{col_reader, stored_field}, _acceptor{acceptor}, _parser{parser} {
+              Parser& parser, Acceptor& acceptor, TrackedAllocator<> alloc)
+    : _shape{alloc},
+      _cursor{col_reader, stored_field, alloc},
+      _acceptor{acceptor},
+      _parser{std::make_obj_using_allocator<std::remove_const_t<Parser>>(
+        alloc, parser)} {
     SeedShape(_parser, _shape);
   }
 
@@ -64,7 +69,7 @@ class GeoVerifier {
 template<typename Parser, typename Acceptor>
 class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
  public:
-  GeoQuery(const SegmentView& segment, QueryBuilder::ptr&& cells,
+  GeoQuery(const SegmentView& segment, QueryBuilder::ptr cells,
            field_id store_field_id, Parser&& parser, Acceptor&& acceptor,
            score_t boost) noexcept
     : QueryBuilderImpl<GeoQuery>{segment},
@@ -87,19 +92,25 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
     const SegmentReader* col_reader = nullptr;
     const Parser* parser = nullptr;
     const Acceptor* acceptor = nullptr;
+    TrackedAllocator<> alloc;
 
     Verifier Make() const {
-      return Verifier{*stored_field, *col_reader, *parser, *acceptor};
+      return Verifier{*stored_field, *col_reader, *parser, *acceptor, alloc};
     }
   };
 
   const QueryBuilder& Cells() const noexcept { return *_cells; }
 
-  Recipe MakeRecipe() const {
+  Recipe MakeRecipe(TrackedAllocator<> alloc) const {
     const auto* stored_field = this->_segment.Column(_store_field_id);
     SDB_ASSERT(stored_field);
-    return {stored_field, &this->_segment.Base().Reader(), &_parser,
-            &_acceptor};
+    return {
+      .stored_field = stored_field,
+      .col_reader = &this->_segment.Base().Reader(),
+      .parser = &_parser,
+      .acceptor = &_acceptor,
+      .alloc = alloc,
+    };
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}

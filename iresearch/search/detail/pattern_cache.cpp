@@ -20,9 +20,18 @@
 
 #include "iresearch/search/detail/pattern_cache.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/base/no_destructor.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/hash/hash.h>
+
+#include <array>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
+#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -42,39 +51,55 @@ RegexpAcceptor::PartKind BytesPartKind(PatternKind kind) noexcept {
 }
 
 std::shared_ptr<const RegexpAcceptor> Compile(bytes_view pattern,
-                                              PatternKind kind) {
+                                              PatternKind kind,
+                                              TrackedAllocator<> alloc) {
   if (kind == PatternKind::Wildcard) {
-    return std::make_shared<const RegexpAcceptor>(RegexpAcceptor::WildcardTag{},
-                                                  pattern);
+    return MakeTrackedShared<const RegexpAcceptor>(
+      alloc, alloc, RegexpAcceptor::WildcardTag{}, pattern);
   }
   if (kind == PatternKind::Union) {
-    const auto parts = UnionParts(pattern);
-    return std::make_shared<const RegexpAcceptor>(std::span{parts});
+    const auto parts = UnionParts(pattern, alloc);
+    return MakeTrackedShared<const RegexpAcceptor>(alloc, alloc,
+                                                   std::span{parts});
   }
   if (kind == PatternKind::WildcardBytes ||
       kind == PatternKind::RegexpPerlBytes ||
       kind == PatternKind::RegexpPosixEreBytes) {
     const RegexpAcceptor::Part parts[]{{BytesPartKind(kind), pattern}};
-    return std::make_shared<const RegexpAcceptor>(std::span{parts});
+    return MakeTrackedShared<const RegexpAcceptor>(alloc, alloc,
+                                                   std::span{parts});
   }
   SDB_ASSERT(kind == PatternKind::RegexpPerl ||
              kind == PatternKind::RegexpPosixEre);
-  return std::make_shared<const RegexpAcceptor>(
-    pattern, kind == PatternKind::RegexpPerl ? RegexpSyntax::Perl
-                                             : RegexpSyntax::PosixEre);
+  return MakeTrackedShared<const RegexpAcceptor>(alloc, alloc, pattern,
+                                                 kind == PatternKind::RegexpPerl
+                                                   ? RegexpSyntax::Perl
+                                                   : RegexpSyntax::PosixEre);
 }
 
-std::string KeyOf(bytes_view pattern, PatternKind kind) {
-  std::string key;
-  key.reserve(1 + pattern.size());
-  key.push_back(static_cast<char>(kind));
-  key.append(ViewCast<char>(pattern));
-  return key;
+duckdb::string_t StoredKey(TrackedAllocator<> alloc, PatternKind kind,
+                           bytes_view pattern) {
+  const auto size = static_cast<uint32_t>(1 + pattern.size());
+  std::array<char, duckdb::string_t::INLINE_LENGTH> inlined;
+  auto* data = size <= inlined.size()
+                 ? inlined.data()
+                 : static_cast<char*>(TrackedAllocate(alloc, size));
+  data[0] = static_cast<char>(kind);
+  absl::c_copy(ViewCast<char>(pattern), data + 1);
+  return duckdb::string_t{data, size};
+}
+
+std::string_view PatternOf(const duckdb::string_t& key) noexcept {
+  return key.AsView().substr(1);
+}
+
+uint8_t KindOf(const duckdb::string_t& key) noexcept {
+  return static_cast<uint8_t>(key.GetData()[0]);
 }
 
 }  // namespace
 
-void AppendUnionPart(bstring& key, RegexpAcceptor::PartKind kind,
+void AppendUnionPart(TrackedBstring& key, RegexpAcceptor::PartKind kind,
                      bytes_view pattern) {
   key.push_back(static_cast<byte_type>(kind));
   const auto size = static_cast<uint32_t>(pattern.size());
@@ -84,16 +109,19 @@ void AppendUnionPart(bstring& key, RegexpAcceptor::PartKind kind,
   key += pattern;
 }
 
-bstring UnionKey(std::span<const RegexpAcceptor::Part> parts) {
-  bstring key;
+TrackedBstring UnionKey(std::span<const RegexpAcceptor::Part> parts,
+                        TrackedAllocator<> alloc) {
+  TrackedBstring key{TrackedAllocator<byte_type>{alloc}};
   for (const auto& part : parts) {
     AppendUnionPart(key, part.kind, part.pattern);
   }
   return key;
 }
 
-std::vector<RegexpAcceptor::Part> UnionParts(bytes_view key) {
-  std::vector<RegexpAcceptor::Part> parts;
+TrackedVector<RegexpAcceptor::Part> UnionParts(bytes_view key,
+                                               TrackedAllocator<> alloc) {
+  TrackedVector<RegexpAcceptor::Part> parts{
+    TrackedAllocator<RegexpAcceptor::Part>{alloc}};
   while (key.size() > kLengthBytes) {
     const auto kind = static_cast<RegexpAcceptor::PartKind>(key[0]);
     uint32_t size = 0;
@@ -109,9 +137,9 @@ std::vector<RegexpAcceptor::Part> UnionParts(bytes_view key) {
   return parts;
 }
 
-std::string DescribeUnion(bytes_view key) {
+std::string DescribeUnion(bytes_view key, TrackedAllocator<> alloc) {
   std::string out;
-  for (const auto& part : UnionParts(key)) {
+  for (const auto& part : UnionParts(key, alloc)) {
     if (!out.empty()) {
       out.push_back('|');
     }
@@ -137,63 +165,116 @@ std::string DescribeUnion(bytes_view key) {
 }
 
 PatternCache& PatternCache::Instance() {
-  static PatternCache cache;
-  return cache;
+  static absl::NoDestructor<PatternCache> cache{GlobalAccount()};
+  return *cache;
 }
 
-std::shared_ptr<const RegexpAcceptor> PatternCache::Get(bytes_view pattern,
-                                                        PatternKind kind) {
+std::shared_ptr<const RegexpAcceptor> PatternCache::Get(
+  bytes_view pattern, PatternKind kind, TrackedAllocator<> alloc) {
   if (_capacity.load(std::memory_order_relaxed) == 0) {
-    return Compile(pattern, kind);
+    return Compile(pattern, kind, alloc);
   }
-  auto key = KeyOf(pattern, kind);
+  const PatternKey key{kind, pattern};
   {
-    std::lock_guard lock{_mutex};
+    absl::MutexLock lock{&_mutex};
     if (const auto it = _index.find(key); it != _index.end()) {
-      return TouchLocked(it->second);
+      return TouchLocked(*it);
     }
   }
 
-  auto acceptor = Compile(pattern, kind);
-  const size_t bytes = acceptor->MemoryUsage() + key.size();
+  auto acceptor = Compile(pattern, kind, _alloc);
+  const size_t bytes = acceptor->MemoryUsage() + 1 + pattern.size();
 
-  std::lock_guard lock{_mutex};
+  absl::MutexLock lock{&_mutex};
   if (const auto it = _index.find(key); it != _index.end()) {
-    return TouchLocked(it->second);
+    return TouchLocked(*it);
   }
   if (_capacity.load(std::memory_order_relaxed) == 0) {
     return acceptor;
   }
-  _entries.push_front(Entry{std::move(key), acceptor, bytes});
-  _index.emplace(_entries.front().key, _entries.begin());
+  const TrackedAllocator<> index_alloc{_budget};
+  const auto stored = StoredKey(index_alloc, kind, pattern);
+  absl::Cleanup drop = [&] noexcept {
+    containers::FreeString(index_alloc, stored);
+  };
+  auto& node =
+    *_index.try_emplace(stored, Entry{.acceptor = acceptor, .bytes = bytes})
+       .first;
+  std::move(drop).Cancel();
+  PushFront(node);
   _bytes += bytes;
   EvictLocked();
   return acceptor;
 }
 
-std::shared_ptr<const RegexpAcceptor> PatternCache::TouchLocked(
-  Entries::iterator entry) {
-  _entries.splice(_entries.begin(), _entries, entry);
-  const size_t bytes = entry->acceptor->MemoryUsage() + entry->key.size();
-  _bytes = _bytes - entry->bytes + bytes;
-  entry->bytes = bytes;
-  auto acceptor = entry->acceptor;
+PatternCache::~PatternCache() { ClearLocked(); }
+
+size_t PatternCache::KeyHash::operator()(PatternKey key) const noexcept {
+  return absl::HashOf(static_cast<uint8_t>(key.kind),
+                      ViewCast<char>(key.pattern));
+}
+
+size_t PatternCache::KeyHash::operator()(
+  const duckdb::string_t& key) const noexcept {
+  return absl::HashOf(KindOf(key), PatternOf(key));
+}
+
+bool PatternCache::KeyEq::operator()(const duckdb::string_t& lhs,
+                                     PatternKey rhs) const noexcept {
+  return KindOf(lhs) == static_cast<uint8_t>(rhs.kind) &&
+         PatternOf(lhs) == ViewCast<char>(rhs.pattern);
+}
+
+void PatternCache::Unlink(Node& node) noexcept {
+  auto& entry = node.second;
+  (entry.prev ? entry.prev->second.next : _head) = entry.next;
+  (entry.next ? entry.next->second.prev : _tail) = entry.prev;
+  entry.prev = nullptr;
+  entry.next = nullptr;
+}
+
+void PatternCache::PushFront(Node& node) noexcept {
+  node.second.next = _head;
+  (_head ? _head->second.prev : _tail) = &node;
+  _head = &node;
+}
+
+std::shared_ptr<const RegexpAcceptor> PatternCache::TouchLocked(Node& node) {
+  Unlink(node);
+  PushFront(node);
+  auto& entry = node.second;
+  const size_t bytes = entry.acceptor->MemoryUsage() + node.first.GetSize();
+  _bytes = _bytes - entry.bytes + bytes;
+  entry.bytes = bytes;
+  auto acceptor = entry.acceptor;
   EvictLocked();
   return acceptor;
 }
 
 void PatternCache::EvictLocked() {
-  while (_bytes > _capacity.load(std::memory_order_relaxed) &&
-         !_entries.empty()) {
-    auto& victim = _entries.back();
-    _index.erase(victim.key);
-    _bytes -= victim.bytes;
-    _entries.pop_back();
+  while (_bytes > _capacity.load(std::memory_order_relaxed) && _tail) {
+    auto& victim = *_tail;
+    _bytes -= victim.second.bytes;
+    Unlink(victim);
+    const auto key = victim.first;
+    _index.erase(key);
+    containers::FreeString(TrackedAllocator<>{_budget}, key);
   }
 }
 
+void PatternCache::ClearLocked() noexcept {
+  const TrackedAllocator<> alloc{_budget};
+  for (const auto& [key, entry] : _index) {
+    containers::FreeString(alloc, key);
+  }
+  _index.clear();
+  _head = nullptr;
+  _tail = nullptr;
+  _bytes = 0;
+}
+
 void PatternCache::SetCapacity(size_t bytes) {
-  std::lock_guard lock{_mutex};
+  absl::MutexLock lock{&_mutex};
   _capacity.store(bytes, std::memory_order_relaxed);
   EvictLocked();
 }
@@ -203,20 +284,18 @@ size_t PatternCache::Capacity() const {
 }
 
 size_t PatternCache::Bytes() const {
-  std::lock_guard lock{_mutex};
+  absl::MutexLock lock{&_mutex};
   return _bytes;
 }
 
 size_t PatternCache::Size() const {
-  std::lock_guard lock{_mutex};
-  return _entries.size();
+  absl::MutexLock lock{&_mutex};
+  return _index.size();
 }
 
 void PatternCache::Clear() {
-  std::lock_guard lock{_mutex};
-  _index.clear();
-  _entries.clear();
-  _bytes = 0;
+  absl::MutexLock lock{&_mutex};
+  ClearLocked();
 }
 
 }  // namespace irs

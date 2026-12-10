@@ -26,8 +26,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <memory>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -87,16 +89,16 @@ struct AggregatedStatsVisitor : util::Noncopyable {
 
 class LevenshteinIterator : public WrappedTermIterator {
  public:
-  LevenshteinIterator(const TermReader& reader,
+  LevenshteinIterator(ArenaAllocator& arena, const TermReader& reader,
                       const LevenshteinAutomatonOptions& options)
     : LevenshteinIterator{[&] -> SeekTermIterator::ptr {
                             SDB_ENSURE(options.source,
                                        "filter has no acceptor");
-                            return options.source->Iterator(reader);
+                            return options.source->Iterator(reader, arena);
                           }(),
                           options} {}
 
-  LevenshteinIterator(SeekTermIterator::ptr&& impl,
+  LevenshteinIterator(SeekTermIterator::ptr impl,
                       const LevenshteinAutomatonOptions& options)
     : WrappedTermIterator{std::move(impl)},
       _payload{irs::get<PayAttr>(*_impl)},
@@ -161,10 +163,11 @@ class LevenshteinIterator : public WrappedTermIterator {
 };
 
 template<typename Visitor>
-void VisitImpl(const SegmentView& segment, const TermReader& reader,
+void VisitImpl(ArenaAllocator& arena, const SegmentView& segment,
+               const TermReader& reader,
                const LevenshteinAutomatonOptions& options, Visitor&& visitor) {
   SDB_ASSERT(options.parametric);
-  LevenshteinIterator it(reader, options);
+  LevenshteinIterator it{arena, reader, options};
   if (!it.next()) {
     return;
   }
@@ -173,11 +176,11 @@ void VisitImpl(const SegmentView& segment, const TermReader& reader,
 }
 
 template<typename OnTerms, typename OnTerm>
-void WalkTopTerms(const TermReader& reader,
+void WalkTopTerms(ArenaAllocator& arena, const TermReader& reader,
                   const LevenshteinAutomatonOptions& options, size_t limit,
                   OnTerms&& on_terms, OnTerm&& on_term) {
   SDB_ASSERT(options.parametric);
-  std::optional<LevenshteinIterator> it{std::in_place, reader, options};
+  std::optional<LevenshteinIterator> it{std::in_place, arena, reader, options};
   if (!it->next()) {
     return;
   }
@@ -185,7 +188,7 @@ void WalkTopTerms(const TermReader& reader,
   const auto prefix = options.parametric->LowerBound();
   const auto term = bytes_view{options.target}.substr(prefix.size());
   std::shared_ptr<const LevenshteinPrefixAcceptor> narrow;
-  bstring past;
+  TrackedBstring past{TrackedAllocator<byte_type>{arena.Account()}};
   auto distance = static_cast<uint8_t>(options.no_distance - 1);
   std::array<size_t, ParametricDescription::kMaxDistance + 1> reached{};
   const auto reaches = [&](score_t boost, uint8_t d) {
@@ -211,10 +214,14 @@ void WalkTopTerms(const TermReader& reader,
       if (description) {
         distance = narrowed;
         AssignAfterKey(past, it->value());
+        const auto alloc = arena.Account();
         auto acceptor = MakeLevenshteinPrefixAcceptor(
-          MakeLevenshteinAcceptor(description, prefix, term, options.bytes));
-        it.emplace(options.starts_with ? reader.iterator(*acceptor)
-                                       : reader.iterator(*acceptor->Inner()),
+          MakeLevenshteinAcceptor(description, prefix, term, options.bytes,
+                                  alloc),
+          alloc);
+        it.emplace(options.starts_with
+                     ? reader.iterator(*acceptor, arena)
+                     : reader.iterator(*acceptor->Inner(), arena),
                    options);
         narrow = std::move(acceptor);
         if (!it->SeekGe(past)) {
@@ -231,12 +238,13 @@ void WalkTopTerms(const TermReader& reader,
 }
 
 template<typename Selector>
-void SelectTopTerms(const SegmentView& segment, const TermReader& reader,
+void SelectTopTerms(ArenaAllocator& arena, const SegmentView& segment,
+                    const TermReader& reader,
                     const LevenshteinAutomatonOptions& options, size_t limit,
                     AggregatedStatsVisitor& aggregate_stats) {
-  Selector selector{limit};
+  Selector selector{limit, arena};
   WalkTopTerms(
-    reader, options, limit,
+    arena, reader, options, limit,
     [&](TermIterator& terms) { selector.Prepare(segment, reader, terms); },
     [&](score_t key) { selector.Visit(key); });
   selector.Visit([&aggregate_stats](TopTermState<score_t>& s) {
@@ -247,34 +255,35 @@ void SelectTopTerms(const SegmentView& segment, const TermReader& reader,
 }
 
 template<typename Selector>
-std::vector<TopTerm<score_t>> SelectTerms(
-  const TermReader& reader, const LevenshteinAutomatonOptions& options,
-  size_t limit) {
-  Selector selector{limit};
+std::span<const TopTerm<score_t>*> SelectTerms(
+  ArenaAllocator& arena, const TermReader& reader,
+  const LevenshteinAutomatonOptions& options, size_t limit) {
+  auto* selector = ArenaNew<Selector>(arena, limit, arena);
   WalkTopTerms(
-    reader, options, limit,
-    [&](TermIterator& terms) { selector.Prepare(reader, terms); },
-    [&](score_t key) { selector.Visit(key); });
-  std::vector<TopTerm<score_t>> selected;
-  selector.Visit(
-    [&](TopTerm<score_t>& term) { selected.push_back(std::move(term)); });
-  absl::c_sort(selected, [](const auto& lhs, const auto& rhs) {
-    return lhs.term < rhs.term;
+    arena, reader, options, limit,
+    [&](TermIterator& terms) { selector->Prepare(reader, terms); },
+    [&](score_t key) { selector->Visit(key); });
+  ArenaAppender<const TopTerm<score_t>*> selected{arena};
+  selector->Visit(
+    [&](const TopTerm<score_t>& term) { selected.push_back(&term); });
+  const auto terms = selected.Finish();
+  absl::c_sort(terms, [](const auto* lhs, const auto* rhs) {
+    return lhs->term < rhs->term;
   });
-  return selected;
+  return terms;
 }
 
 class SelectedTermsIterator : public TermIterator {
  public:
-  SelectedTermsIterator(SeekTermIterator::ptr&& impl,
-                        std::vector<TopTerm<score_t>>&& terms) noexcept
-    : _impl{std::move(impl)}, _terms{std::move(terms)} {}
+  SelectedTermsIterator(SeekTermIterator::ptr impl,
+                        std::span<const TopTerm<score_t>*> terms) noexcept
+    : _impl{std::move(impl)}, _terms{terms} {}
 
   bytes_view value() const noexcept final { return _impl->value(); }
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     return _impl->postings(features);
   }
 
@@ -287,7 +296,7 @@ class SelectedTermsIterator : public TermIterator {
 
   bool next() final {
     while (_next != _terms.size()) {
-      const auto& selected = _terms[_next++];
+      const auto& selected = *_terms[_next++];
       if (_impl->seek(selected.term)) {
         _boost.value = selected.key;
         return true;
@@ -298,7 +307,7 @@ class SelectedTermsIterator : public TermIterator {
 
  private:
   SeekTermIterator::ptr _impl;
-  std::vector<TopTerm<score_t>> _terms;
+  std::span<const TopTerm<score_t>*> _terms;
   size_t _next{0};
   TermBoost _boost;
 };
@@ -315,11 +324,11 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
   score_t boost) {
   const auto* reader = segment.Field(field, dict);
   if (!reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost * boost, options.merge);
+  auto query = MakeArenaUnique<MultiTermQuery>(
+    ctx.memory, ctx.memory, segment, ctx.boost * boost, options.merge);
   auto* collector =
     ctx.collector ? &irs::utils::downCast<BlendedTermsCollector>(*ctx.collector)
                   : nullptr;
@@ -328,19 +337,20 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
   }
 
   const auto stats = ctx.Record().stats;
+  auto local = ArenaAllocator{ctx.memory.Account()};
   if (!terms_limit) {
     AllTermsVisitor term_collector{query->State(), collector, ctx.thread,
                                    stats};
-    VisitImpl(segment, *reader, options, term_collector);
+    VisitImpl(local, segment, *reader, options, term_collector);
   } else {
     AggregatedStatsVisitor aggregate_stats{query->State(), collector,
                                            ctx.thread, stats};
     if (options.with_ties) {
       SelectTopTerms<TiedTermsSelector<TopTermState<score_t>>>(
-        segment, *reader, options, terms_limit, aggregate_stats);
+        local, segment, *reader, options, terms_limit, aggregate_stats);
     } else {
       SelectTopTerms<TopTermsSelector<TopTermState<score_t>>>(
-        segment, *reader, options, terms_limit, aggregate_stats);
+        local, segment, *reader, options, terms_limit, aggregate_stats);
     }
   }
 
@@ -352,15 +362,10 @@ Filter::ptr MakeLevenshteinFilter(const FieldTarget& target,
                                   const ParametricDescription& d,
                                   size_t max_terms) {
   auto filter = target.Make<LevenshteinAutomatonFilter>();
-  *filter->mutable_options() =
-    LevenshteinAutomatonOptions{d,
-                                opts.provider,
-                                opts.with_transpositions,
-                                opts.starts_with,
-                                opts.bytes,
-                                opts.prefix,
-                                opts.term,
-                                max_terms};
+  *filter->mutable_options() = LevenshteinAutomatonOptions{
+    target.alloc,     d,          opts.provider, opts.with_transpositions,
+    opts.starts_with, opts.bytes, opts.prefix,   opts.term,
+    max_terms};
   filter->mutable_options()->merge = target.merge;
   return filter;
 }
@@ -382,15 +387,16 @@ QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
 }
 
 field_visitor LevenshteinAutomatonFilter::visitor(
-  const LevenshteinAutomatonOptions& options) {
+  const LevenshteinAutomatonOptions& options, ArenaAllocator& arena) {
   if (!options.parametric) {
     return [](const SegmentView&, const TermReader&, FilterVisitor&) {};
   }
 
-  return [options](const SegmentView& segment, const TermReader& field,
-                   FilterVisitor& visitor) {
-    return VisitImpl(segment, field, options, visitor);
-  };
+  return
+    [options, arena = &arena](const SegmentView& segment,
+                              const TermReader& field, FilterVisitor& visitor) {
+      return VisitImpl(*arena, segment, field, options, visitor);
+    };
 }
 
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
@@ -401,15 +407,18 @@ QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
 
 PrepareCollector::ptr LevenshteinAutomatonFilter::MakeCollectorImpl(
   const Scorer* scorer, StatsArena& stats, uint32_t threads) const {
-  return std::make_unique<BlendedTermsCollector>(scorer, stats, threads);
+  return MakeArenaUnique<BlendedTermsCollector>(stats.Arena(), scorer, stats,
+                                                threads);
 }
 
 LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(
-  const ParametricDescription& d, ByEditDistanceAllOptions::pdp_f provider,
-  bool with_transpositions, bool starts_with, bool bytes, bytes_view prefix,
-  bytes_view term, size_t max_terms)
-  : parametric{MakeLevenshteinAcceptor(d, prefix, term, bytes)},
-    source{MakeFuzzySource(parametric, starts_with)},
+  TrackedAllocator<> alloc, const ParametricDescription& d,
+  ByEditDistanceAllOptions::pdp_f provider, bool with_transpositions,
+  bool starts_with, bool bytes, bytes_view prefix, bytes_view term,
+  size_t max_terms)
+  : target{TrackedAllocator<byte_type>{alloc}},
+    parametric{MakeLevenshteinAcceptor(d, prefix, term, bytes, alloc)},
+    source{MakeFuzzySource(parametric, starts_with, alloc)},
     provider{provider ? provider : &DefaultPDP},
     utf8_target_size{Utf8TargetSize(prefix, term, bytes)},
     no_distance{static_cast<byte_type>(d.max_distance() + 1)},
@@ -422,13 +431,17 @@ LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(
   target += term;
 }
 
-Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,
-                             const ByEditDistanceOptions& opts, score_t boost) {
-  const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = opts.merge};
+Filter::ptr LowerLevenshtein(TrackedAllocator<> alloc, irs::field_id id,
+                             DictRef dict, const ByEditDistanceOptions& opts,
+                             score_t boost) {
+  const FieldTarget target{.alloc = alloc,
+                           .id = id,
+                           .dict = dict,
+                           .boost = boost,
+                           .merge = opts.merge};
   return ExecuteLevenshtein(
     opts.max_distance, opts.provider, opts.with_transpositions, opts.prefix,
-    opts.term, [] -> Filter::ptr { return std::make_unique<Empty>(); },
+    opts.term, [&] -> Filter::ptr { return MakeTrackedObject<Empty>(alloc); },
     [&] { return LowerExactLevenshtein(target, opts); },
     [&](const ParametricDescription& d, bytes_view, bytes_view) {
       return MakeLevenshteinFilter(target, opts, d, opts.max_terms);
@@ -448,11 +461,15 @@ Filter::ptr LowerExactLevenshtein(const FieldTarget& target,
     auto filter =
       target.Make<std::conditional_t<kStartsWith, ByPrefix, ByTerm>>();
     auto& options = *filter->mutable_options();
-    options.term.reserve(opts.prefix.size() + opts.term.size());
-    options.term += opts.prefix;
-    options.term += opts.term;
     if constexpr (kStartsWith) {
+      options.term.reserve(opts.prefix.size() + opts.term.size());
+      options.term += opts.prefix;
+      options.term += opts.term;
       options.merge = target.merge;
+    } else {
+      auto* out = options.term.Extend(opts.prefix.size() + opts.term.size());
+      std::memcpy(out, opts.prefix.data(), opts.prefix.size());
+      std::memcpy(out + opts.prefix.size(), opts.term.data(), opts.term.size());
     }
     return filter;
   });
@@ -462,11 +479,12 @@ TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicate() const {
   if (!options().source) {
     return nullptr;
   }
-  return options().source->Predicate();
+  return options().source->Predicate(get_allocator());
 }
 
 TermPredicate::ptr ByEditDistance::CompileTermPredicate() const {
-  auto lowered = LowerLevenshtein(field_id(), dict(), options(), kNoBoost);
+  auto lowered =
+    LowerLevenshtein(get_allocator(), field_id(), dict(), options(), kNoBoost);
   if (!lowered) {
     return nullptr;
   }
@@ -474,28 +492,29 @@ TermPredicate::ptr ByEditDistance::CompileTermPredicate() const {
   if (!predicate) {
     return nullptr;
   }
-  return MakeTermPredicate([lowered = std::move(lowered),
-                            predicate = std::move(predicate)](bytes_view term) {
-    return predicate->Accepts(term);
-  });
+  return MakeTermPredicate(
+    get_allocator(),
+    [lowered = std::move(lowered), predicate = std::move(predicate)](
+      bytes_view term) { return predicate->Accepts(term); });
 }
 
 TermIterator::ptr LevenshteinAutomatonFilter::CompileTermIterator(
-  const TermReader& reader) const {
+  const TermReader& reader, ArenaAllocator& arena) const {
   if (!options().parametric) {
     return nullptr;
   }
   const auto limit = options().max_terms;
   if (limit == 0) {
-    return memory::make_managed<LevenshteinIterator>(reader, options());
+    return MakeArenaUnique<LevenshteinIterator>(arena, arena, reader,
+                                                options());
   }
-  auto selected = options().with_ties
-                    ? SelectTerms<TiedTermsSelector<TopTerm<score_t>>>(
-                        reader, options(), limit)
-                    : SelectTerms<TopTermsSelector<TopTerm<score_t>>>(
-                        reader, options(), limit);
-  return memory::make_managed<SelectedTermsIterator>(reader.iterator(),
-                                                     std::move(selected));
+  const auto selected = options().with_ties
+                          ? SelectTerms<TiedTermsSelector<TopTerm<score_t>>>(
+                              arena, reader, options(), limit)
+                          : SelectTerms<TopTermsSelector<TopTerm<score_t>>>(
+                              arena, reader, options(), limit);
+  return MakeArenaUnique<SelectedTermsIterator>(arena, reader.iterator(arena),
+                                                selected);
 }
 
 }  // namespace irs

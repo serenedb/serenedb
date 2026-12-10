@@ -52,6 +52,7 @@
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -64,6 +65,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 
 namespace {
@@ -153,12 +155,12 @@ irs::analysis::Tokenizer::ptr MakeText() {
 }
 
 irs::analysis::Tokenizer::ptr MakeStem() {
-  std::vector<irs::analysis::Tokenizer::ptr> children;
+  irs::analysis::Tokenizers children{TestAccount()};
   children.push_back(irs::analysis::TextTokenizer::Make({}, tests::MakeCtx()));
   children.push_back(irs::analysis::StemmingTokenizer::Make(
     {.locale = duckdb::text::Locale::FromName("en")}, tests::MakeCtx()));
-  return std::make_unique<irs::analysis::PipelineTokenizer>(
-    std::move(children));
+  return irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), std::move(children));
 }
 
 struct Dictionary {
@@ -249,8 +251,8 @@ const Index& IndexOf(size_t dictionary) {
 
 std::string Analyze(irs::analysis::Tokenizer& tokenizer,
                     std::string_view word) {
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens<irs::TokenLayout::Terms> tokens;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens<irs::TokenLayout::Terms> tokens{TestAlloc()};
   analyzer.Analyze(
     tokenizer,
     duckdb::string_t{word.data(), static_cast<uint32_t>(word.size())}, tokens);
@@ -263,7 +265,7 @@ std::string Analyze(irs::analysis::Tokenizer& tokenizer,
 
 irs::ByPhraseOptions Parse(std::string_view text,
                            irs::analysis::Tokenizer& tokenizer) {
-  irs::ByPhraseOptions phrase;
+  irs::ByPhraseOptions phrase{TestAccount()};
   uint32_t min = 1;
   uint32_t max = 1;
   for (const auto word : absl::StrSplit(text, ' ', absl::SkipEmpty())) {
@@ -286,7 +288,8 @@ irs::ByPhraseOptions Parse(std::string_view text,
     }
     if (word.starts_with('%')) {
       phrase.push_back<irs::ByWildcardOptions>(min, max) =
-        irs::ByWildcardOptions{irs::ViewCast<irs::byte_type>(word)};
+        irs::ByWildcardOptions{TestAccount(),
+                               irs::ViewCast<irs::byte_type>(word)};
     } else if (word.ends_with('*')) {
       phrase.push_back<irs::ByPrefixOptions>(min, max).term =
         irs::ViewCast<irs::byte_type>(word.substr(0, word.size() - 1));
@@ -313,7 +316,7 @@ constexpr Mode kModes[] = {
 irs::Filter::ptr MakeFilter(size_t dictionary,
                             const irs::ByPhraseOptions& phrase,
                             const Mode& mode) {
-  auto filter = std::make_unique<irs::ByPhrase>();
+  auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *filter->mutable_field_id() = mode.positional ? kPositionalId : kPlainId;
   *filter->mutable_options() = phrase;
   if (!mode.positional) {
@@ -328,13 +331,17 @@ irs::Filter::ptr MakeFilter(size_t dictionary,
 }
 
 uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
+  irs::LocalBudget budget{TestAccount()};
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   uint64_t hits = 0;
   for (const auto& segment : reader) {
-    auto query = filter.PrepareSegment(segment, {});
+    plan_memory.Rewind();
+    auto query = filter.PrepareSegment(segment, {.memory = query_memory});
     if (!query) {
       continue;
     }
-    if (auto plan = irs::count::MakeRoot(*query)) {
+    if (auto plan = irs::count::MakeRoot(*query, {.memory = plan_memory})) {
       hits += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
     }
   }
@@ -343,12 +350,15 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
 
 double Scored(const tests::Reader& reader, const irs::Filter& filter,
               uint64_t& hits) {
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::LocalBudget budget{TestAccount()};
+  irs::StatsArena stats{budget};
   irs::PreparedCollector collector{filter, Bm25(), stats, 1};
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   std::vector<irs::QueryBuilder::ptr> queries;
   for (const auto& segment : reader) {
-    queries.emplace_back(
-      filter.PrepareSegment(segment, {.collector = collector.Get()}));
+    queries.emplace_back(filter.PrepareSegment(
+      segment, {.memory = query_memory, .collector = collector.Get()}));
   }
   collector.Finish();
   double total = 0;
@@ -356,8 +366,10 @@ double Scored(const tests::Reader& reader, const irs::Filter& filter,
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       continue;
     }
-    irs::ColumnArgsFetcher fetcher;
-    auto node = query->PlanLead({.scorer = &Bm25(), .fetcher = &fetcher});
+    plan_memory.Rewind();
+    irs::ColumnArgsFetcher fetcher{plan_memory.Account()};
+    auto node = query->PlanLead(
+      {.memory = plan_memory, .scorer = &Bm25(), .fetcher = &fetcher});
     if (!node) {
       continue;
     }

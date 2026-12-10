@@ -35,6 +35,7 @@ void FinishRoot(CountLocalState& l) {
   if (l.root) {
     l.local_count += l.root->Finish();
     l.root.reset();
+    l.plan_memory.Rewind();
     l.root_seg = std::numeric_limits<uint32_t>::max();
   }
 }
@@ -65,11 +66,13 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
         FinishRoot(l);
         const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
         auto* table = BeginVerify(l.col_verify, sub, g, l);
-        auto plan = irs::count::MakeRoot(
-          seg_query,
-          {.table = table, .span = g.UnitSpan(unit), .partial = true});
-        EnsurePlanned(plan != nullptr);
-        l.root = std::move(plan);
+        l.root = irs::count::MakeRoot(seg_query, {
+                                                   .memory = l.plan_memory,
+                                                   .table = table,
+                                                   .span = g.UnitSpan(unit),
+                                                   .partial = true,
+                                                 });
+        EnsurePlanned(l.root != nullptr);
         l.root_seg = unit.seg;
       }
       l.local_count += l.root->Run(range.begin, range.end);

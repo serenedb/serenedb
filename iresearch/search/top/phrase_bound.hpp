@@ -38,7 +38,8 @@ class PhraseBound {
               const irs::detail::ScoreArgs& args, bool stored)
     : _stored{stored} {
     SDB_ASSERT(args.scorer != nullptr);
-    if (auto source = args.scorer->PrepareScoreBoundSource()) {
+    SDB_ASSERT(args.memory);
+    if (auto source = args.scorer->PrepareScoreBoundSource(*args.memory)) {
       _func = irs::detail::PrepareScore(args, segment, field.meta(), *source);
       _source = std::move(source);
     }
@@ -97,7 +98,7 @@ class PhraseBound {
 
  private:
   ScoreFunction _func;
-  ScoreBoundSource::ptr _source;
+  ScoreBoundSource::ptr _source = nullptr;
   uint32_t _block = 0;
   bool _stored;
 };

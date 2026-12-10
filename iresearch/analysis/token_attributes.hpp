@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <functional>
-
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
@@ -107,34 +105,6 @@ class PosAttr : public Attribute, public AttributeProvider {
 
  protected:
   value_t _value{pos_limits::invalid()};
-};
-
-// Subscription for attribute provider change
-class AttrProviderChangeAttr final : public Attribute {
- public:
-  using Callback = std::function<void(AttributeProvider&)>;
-
-  static constexpr std::string_view type_name() noexcept {
-    return "attribute_provider_change";
-  }
-
-  void Subscribe(Callback&& callback) const {
-    _callback = std::move(callback);
-
-    if (!_callback) [[unlikely]] {
-      _callback = &Noop;
-    }
-  }
-
-  void operator()(AttributeProvider& attrs) const {
-    SDB_ASSERT(_callback);
-    _callback(attrs);
-  }
-
- private:
-  static void Noop(AttributeProvider&) noexcept {}
-
-  mutable Callback _callback{&Noop};
 };
 
 // Denotes a position of a value associated with a document.

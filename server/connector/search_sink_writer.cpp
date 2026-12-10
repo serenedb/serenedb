@@ -638,7 +638,7 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
                                               duckdb::idx_t count) {
   SDB_ASSERT(_document);
   _document->NextFieldBatch();
-  _json_strings.Reset();
+  _json_strings.Rewind();
   _json_nums.clear();
   _json_num_docs.clear();
 
@@ -691,7 +691,7 @@ void SearchSinkInsertBaseImpl::WriteJsonListBatch(duckdb::idx_t count,
                                                   duckdb::idx_t array_size) {
   SDB_ASSERT(_document);
   _document->NextFieldBatch();
-  _json_strings.Reset();
+  _json_strings.Rewind();
   _json_nums.clear();
   _json_num_docs.clear();
 

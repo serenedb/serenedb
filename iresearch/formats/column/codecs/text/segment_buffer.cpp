@@ -20,12 +20,11 @@
 
 #include "iresearch/formats/column/codecs/text/segment_buffer.hpp"
 
-#include <absl/cleanup/cleanup.h>
-
 #include <algorithm>
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
 #include <new>
+#include <utility>
 
 namespace irs::codecs::text {
 namespace {
@@ -35,19 +34,13 @@ constexpr size_t kMinCapacity = 64 * 1024;
 }  // namespace
 
 void SegmentBuffer::Grow(size_t need) {
-  const size_t capacity = std::max({need, 2 * _capacity, kMinCapacity});
-  _buffers->ReserveMemory(capacity - _capacity);
-  absl::Cleanup release = [&] {
-    _buffers->FreeReservedMemory(capacity - _capacity);
-  };
+  const size_t capacity = std::max({need, 2 * _data.size(), kMinCapacity});
   SDB_IF_FAILURE("irs::SegmentBufferCannotAllocate") { throw std::bad_alloc{}; }
-  auto data = std::make_unique_for_overwrite<char[]>(capacity);
-  std::move(release).Cancel();
+  TrackedScratchVector<char> data(capacity, _data.get_allocator());
   if (_size != 0) {
-    std::memcpy(data.get(), _data.get(), _size);
+    std::memcpy(data.data(), _data.data(), _size);
   }
   _data = std::move(data);
-  _capacity = capacity;
 }
 
 }  // namespace irs::codecs::text

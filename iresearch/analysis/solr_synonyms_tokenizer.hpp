@@ -23,11 +23,11 @@
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/text/dict/string_table.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis {
 
@@ -36,38 +36,12 @@ class SolrSynonymsTokenizer final
     public TypedTokenExpander<SolrSynonymsTokenizer>,
     private util::Noncopyable {
  public:
-  // synonyms_list represents either a full synonym line from Solr format,
-  // or split halves (left/right side of '=>' for one-way mappings)
-  // Examples:
-  //   Full line:  ["i-pod", "i pod", "ipod"]
-  //   Split form: "i-pod, i pod => ipod"
-  //               |------------|  |----|
-  //                  left side     right side
-  //               ["i-pod", "i pod"] ["ipod"]
-  using SynonymsList = std::vector<std::string_view>;
+  using SynonymsMap =
+    dict::StringMap<dict::TermList, containers::TrackedFlatHashMap>;
 
-  struct SynonymsLine;
-  using SynonymsLines = std::vector<SynonymsLine>;
-  using SynonymsMap = dict::StringMap<std::string_view, const SynonymsList*>;
+  struct State : duckdb::ObjectCacheEntry, Tracked {
+    explicit State(TrackedAllocator<> alloc) noexcept : budget{alloc} {}
 
-  // Represents a parsed synonym line from Solr format.
-  // - If 'in' is empty: this is a bidirectional synonym (full line)
-  //   Example: "i-pod, i pod, ipod" -> in=[], out=["i-pod", "i pod", "ipod"]
-  // - If 'in' is non-empty: this is a one-way mapping ('=>' was present)
-  //   Example: "i-pod, i pod => ipod" -> in=["i-pod", "i pod"], out=["ipod"]
-  struct SynonymsLine final {
-    SynonymsList in;
-    SynonymsList out;
-
-    bool operator==(const SynonymsLine& line) const = default;
-  };
-
-  // `synonyms` long keys are string_views into `text`; its values point at
-  // SynonymsLine elements in `lines`, whose own string_views also reference
-  // `text`.
-  // Members are listed in lifetime order: text must outlive lines,
-  // lines must outlive the synonyms map.
-  struct State : duckdb::ObjectCacheEntry {
     static constexpr std::string_view ObjectType() {
       return "solr_synonyms_state";
     }
@@ -75,19 +49,21 @@ class SolrSynonymsTokenizer final
     std::string GetObjectType() final { return std::string{ObjectType()}; }
 
     duckdb::optional_idx GetEstimatedCacheMemory() const final {
-      return text.size() + lines.capacity() * sizeof(SynonymsLine) +
+      return text.get_deleter().count +
+             words.get_deleter().count * sizeof(std::string_view) +
              synonyms.MemoryBytes();
     }
 
-    std::string text;
-    SynonymsLines lines;
-    SynonymsMap synonyms;
+    LocalBudget budget;
+    TrackedUniquePtr<char[]> text;
+    TrackedUniquePtr<std::string_view[]> words;
+    SynonymsMap synonyms{TrackedAllocator<>{budget}};
   };
 
   struct Options {
     using Owner = SolrSynonymsTokenizer;
     // Inline synonyms file content (Solr format).
-    std::string synonyms_text;
+    TrackedString synonyms_text{TrackedAllocator<char>{GlobalAccount()}};
   };
 
   static constexpr TokenTraits kTraits{
@@ -101,12 +77,11 @@ class SolrSynonymsTokenizer final
     return "expand_solr_synonyms";
   }
 
-  static SynonymsLines ParseSynonymsLines(std::string_view input);
-  static SynonymsMap Parse(const SynonymsLines& lines);
-  static duckdb::unique_ptr<State> MakeState(std::string text);
+  static duckdb::unique_ptr<State> MakeState(TrackedAllocator<> account,
+                                             std::string_view text);
 
-  explicit SolrSynonymsTokenizer(
-    duckdb::shared_ptr<const State> state) noexcept;
+  SolrSynonymsTokenizer(TrackedAllocator<> alloc,
+                        duckdb::shared_ptr<const State> state) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

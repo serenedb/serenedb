@@ -49,18 +49,15 @@ TEST_P(AllFilterTestCase, all_sequential) {
             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
   std::vector<uint64_t> cost{docs.size()};
 
-  CheckQuery(irs::All(), docs, cost, rdr);
+  CheckQuery(irs::All{TestAccount()}, docs, cost, rdr);
 
-  MaxMemoryCounter counter;
   {
-    const irs::All all_filter;
-    tests::PreparedFilter prepared{all_filter, rdr, nullptr, counter};
+    const irs::All all_filter{TestAccount()};
+    tests::PreparedFilter prepared{all_filter, rdr, nullptr};
     auto it = prepared.Execute(0);
     ASSERT_NE(nullptr, it);
     ASSERT_EQ(docs.size(), prepared.Estimate(0));
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
 }
 
 TEST_P(AllFilterTestCase, all_order) {
@@ -80,7 +77,7 @@ TEST_P(AllFilterTestCase, all_order) {
   {
     Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
               17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
-    CheckQuery(irs::All(), docs, Costs{docs.size()}, rdr);
+    CheckQuery(irs::All{TestAccount()}, docs, Costs{docs.size()}, rdr);
   }
 
   // custom order
@@ -91,7 +88,8 @@ TEST_P(AllFilterTestCase, all_order) {
     size_t collector_field_docs = 0;
     size_t scorer_score_count = 0;
 
-    irs::Scorer::ptr bucket{std::make_unique<tests::sort::CustomSort>()};
+    irs::Scorer::ptr bucket{
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto* sort = static_cast<tests::sort::CustomSort*>(bucket.get());
 
     sort->collectors_collect = [&collector_finish_count, &collector_field_docs](
@@ -111,7 +109,7 @@ TEST_P(AllFilterTestCase, all_order) {
       *score = irs::score_t(scorer_score_count & 0xAAAAAAAA);
     };
 
-    CheckQuery(irs::All(), std::span{&bucket, 1}, docs, rdr);
+    CheckQuery(irs::All{TestAccount()}, std::span{&bucket, 1}, docs, rdr);
     ASSERT_EQ(0, collector_field_docs);
     ASSERT_EQ(1, collector_finish_count);
     ASSERT_EQ(1, scorer_score_count);
@@ -122,14 +120,16 @@ TEST_P(AllFilterTestCase, all_order) {
     Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
               17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
 
-    irs::Scorer::ptr bucket{std::make_unique<tests::sort::CustomSort>()};
+    irs::Scorer::ptr bucket{
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& sort = static_cast<tests::sort::CustomSort&>(*bucket);
 
     sort.prepare_scorer =
       [](const irs::ScoreContext& ctx) -> irs::ScoreFunction {
       return irs::ScoreFunction::Default();
     };
-    CheckQuery(irs::All(), std::span{&bucket, 1}, docs, rdr, false);
+    CheckQuery(irs::All{TestAccount()}, std::span{&bucket, 1}, docs, rdr,
+               false);
   }
 
   // frequency order
@@ -137,9 +137,10 @@ TEST_P(AllFilterTestCase, all_order) {
     Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
               17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
 
-    irs::Scorer::ptr sort{std::make_unique<tests::sort::FrequencySort>()};
+    irs::Scorer::ptr sort{
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
 
-    CheckQuery(irs::All(), std::span{&sort, 1}, docs, rdr);
+    CheckQuery(irs::All{TestAccount()}, std::span{&sort, 1}, docs, rdr);
   }
 
   // bm25 order
@@ -147,9 +148,10 @@ TEST_P(AllFilterTestCase, all_order) {
     Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
               17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
 
-    irs::Scorer::ptr sort = irs::BM25::Make(irs::BM25::Options{});
+    irs::Scorer::ptr sort =
+      irs::BM25::Make(TestAccount(), irs::BM25::Options{});
 
-    CheckQuery(irs::All(), std::span{&sort, 1}, docs, rdr);
+    CheckQuery(irs::All{TestAccount()}, std::span{&sort, 1}, docs, rdr);
   }
 
   // tfidf order
@@ -157,8 +159,9 @@ TEST_P(AllFilterTestCase, all_order) {
     Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
               17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
 
-    irs::Scorer::ptr sort = irs::TFIDF::Make(irs::TFIDF::Options{});
-    CheckQuery(irs::All(), std::span{&sort, 1}, docs, rdr);
+    irs::Scorer::ptr sort =
+      irs::TFIDF::Make(TestAccount(), irs::TFIDF::Options{});
+    CheckQuery(irs::All{TestAccount()}, std::span{&sort, 1}, docs, rdr);
   }
 }
 

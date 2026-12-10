@@ -47,7 +47,8 @@ struct SharedResourcesTest : ::testing::Test {
   duckdb::shared_ptr<const StopwordSet> Stopwords(
     std::vector<std::string> words) {
     return StopwordSet::GetOrBuild(
-      cache, duckdb::make_uniq<StopwordSet>(std::move(words)));
+      cache, duckdb::unique_ptr<StopwordSet>{new (TestAccount()) StopwordSet{
+               TestAccount(), tests::StringsOf(words)}});
   }
 };
 
@@ -142,7 +143,8 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
 
 TEST_F(SharedResourcesTest, pool_caps_idle_instances) {
   const auto small =
-    duckdb::make_shared_ptr<TokenizerPool>(*db.instance, KeywordConfig(), 2);
+    duckdb::shared_ptr<TokenizerPool>{new (TestAccount()) TokenizerPool(
+      TestAccount(), *db.instance, KeywordConfig(), 2)};
   std::vector<TokenizerPool::Lease> leases;
   for (size_t i = 0; i < 3; ++i) {
     leases.push_back(TokenizerPool::Acquire(small, nullptr));

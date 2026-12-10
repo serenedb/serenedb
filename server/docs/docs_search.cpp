@@ -61,6 +61,7 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
@@ -216,12 +217,13 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
       ERR_MSG("the documentation index carries no ", kSegmentsFile));
   }
   const auto directory = std::make_shared<const irs::SegmentDirectory>(
-    db, fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
+    db, fs, root, nullptr,
+    std::make_shared<irs::HnswBases>(irs::GlobalAccount()), /*pack=*/false);
   for (auto& segment : irs::OpenSegmentList(
          directory, {reinterpret_cast<const char*>(segments->bytes.data()),
                      segments->bytes.size()})) {
-    version.entries.push_back(std::make_shared<const search::StoreEntry>(
-      search::StoreEntry{.segment = std::move(segment)}));
+    version.entries.push_back(irs::MakeTrackedShared<const search::StoreEntry>(
+      irs::GlobalAccount(), search::StoreEntry{.segment = std::move(segment)}));
   }
   version.SealView();
 }
@@ -270,7 +272,8 @@ irs::analysis::Tokenizer::ptr DocsTokenizer() {
   return irs::analysis::TextTokenizer::Make(
     {},
     {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
+     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache(),
+     .alloc = irs::GlobalAccount()});
 }
 
 duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
@@ -292,7 +295,7 @@ auto WithIndex(duckdb::DatabaseInstance& db, Body&& body)
 
 irs::Filter::ptr Term(irs::field_id field, irs::DictRef dict,
                       std::string_view term) {
-  auto filter = std::make_unique<irs::ByTerm>();
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(irs::GlobalAccount());
   *filter->mutable_field_id() = field;
   *filter->mutable_dict() = dict;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
@@ -301,7 +304,7 @@ irs::Filter::ptr Term(irs::field_id field, irs::DictRef dict,
 
 irs::Filter::ptr Prefix(irs::field_id field, irs::DictRef dict,
                         std::string_view prefix) {
-  auto filter = std::make_unique<irs::ByPrefix>();
+  auto filter = irs::MakeTrackedObject<irs::ByPrefix>(irs::GlobalAccount());
   *filter->mutable_field_id() = field;
   *filter->mutable_dict() = dict;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(prefix);
@@ -331,8 +334,9 @@ const irs::ColumnReader& StoredColumn(const irs::SegmentView& segment,
 
 class BlobScanner {
  public:
-  BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
-    : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
+  BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column,
+              irs::TrackedAllocator<> alloc)
+    : _ctx{store, alloc}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
   irs::bytes_view FetchDoc(irs::doc_id_t doc) {
     const auto row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
@@ -364,15 +368,16 @@ template<typename Reader>
 class EntryFetcher {
  public:
   EntryFetcher(const irs::SegmentView& segment, const Layout& layout,
-               Content content)
-    : _path{segment.Base().Reader(), StoredColumn(segment, layout.path.stored)},
+               Content content, irs::TrackedAllocator<> alloc)
+    : _path{segment.Base().Reader(), StoredColumn(segment, layout.path.stored),
+            alloc},
       _title{segment.Base().Reader(),
-             StoredColumn(segment, layout.title.stored)},
+             StoredColumn(segment, layout.title.stored), alloc},
       _breadcrumb{segment.Base().Reader(),
-                  StoredColumn(segment, layout.breadcrumb.stored)} {
+                  StoredColumn(segment, layout.breadcrumb.stored), alloc} {
     if (content == Content::Include) {
       _content.emplace(segment.Base().Reader(),
-                       StoredColumn(segment, layout.content.stored));
+                       StoredColumn(segment, layout.content.stored), alloc);
     }
   }
 
@@ -409,8 +414,9 @@ using EntryScanner = EntryFetcher<BlobScanner>;
 
 class ObjectFetcher {
  public:
-  ObjectFetcher(const irs::SegmentView& segment, const ObjectLayout& layout)
-    : _columns(Open(segment, layout,
+  ObjectFetcher(const irs::SegmentView& segment, const ObjectLayout& layout,
+                irs::TrackedAllocator<> alloc)
+    : _columns(Open(segment, layout, alloc,
                     std::make_index_sequence<kObjectColumns.size()>{})) {}
 
   Object Fetch(irs::doc_id_t doc) {
@@ -433,9 +439,10 @@ class ObjectFetcher {
 
   template<size_t... I>
   static Columns Open(const irs::SegmentView& segment,
-                      const ObjectLayout& layout, std::index_sequence<I...>) {
+                      const ObjectLayout& layout, irs::TrackedAllocator<> alloc,
+                      std::index_sequence<I...>) {
     return {BlobScanner{segment.Base().Reader(),
-                        StoredColumn(segment, layout.stored[I])}...};
+                        StoredColumn(segment, layout.stored[I]), alloc}...};
   }
 
   Columns _columns;
@@ -444,12 +451,18 @@ class ObjectFetcher {
 template<typename MakeFetcher, typename Fn>
 void ForEachMatchIn(const search::StoreVersion& reader,
                     const irs::Filter& filter, MakeFetcher&& make, Fn&& fn) {
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   for (const auto& segment : reader.Segments()) {
-    auto query = filter.PrepareSegment(segment, {});
+    plan_memory.Rewind();
+    query_memory.Rewind();
+    auto query = filter.PrepareSegment(segment, {.memory = query_memory});
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       continue;
     }
-    auto node = query->PlanFill({}, irs::ScoreMergeType::Noop);
+    auto node =
+      query->PlanFill({.memory = plan_memory}, irs::ScoreMergeType::Noop);
     if (!node) {
       continue;
     }
@@ -458,10 +471,10 @@ void ForEachMatchIn(const search::StoreVersion& reader,
     if (auto* folded = node->Folded()) {
       live.emplace(std::move(*folded), irs::MakeGenericDocsMask(segment));
     } else {
-      live.emplace(std::move(node), docs_count,
+      live.emplace(plan_memory, std::move(node), docs_count,
                    irs::MakeGenericDocsMask(segment));
     }
-    auto fetcher = make(segment);
+    auto fetcher = make(segment, irs::TrackedAllocator<>{budget});
     for (auto doc = live->Probe(irs::doc_limits::min());
          !irs::doc_limits::eof(doc); doc = live->Probe(doc + 1)) {
       fn(fetcher, doc);
@@ -474,8 +487,8 @@ void ForEachMatch(const DocsIndex& index, const irs::Filter& filter,
                   Content content, Fn&& fn) {
   ForEachMatchIn(
     index.Docs(), filter,
-    [&](const irs::SegmentView& segment) {
-      return EntryScanner{segment, index.Fields(), content};
+    [&](const irs::SegmentView& segment, irs::TrackedAllocator<> alloc) {
+      return EntryScanner{segment, index.Fields(), content, alloc};
     },
     std::forward<Fn>(fn));
 }
@@ -485,8 +498,8 @@ std::vector<Object> MatchingObjects(const DocsIndex& index,
   std::vector<Object> objects;
   ForEachMatchIn(
     index.Objects(), filter,
-    [&](const irs::SegmentView& segment) {
-      return ObjectFetcher{segment, index.ObjectFields()};
+    [&](const irs::SegmentView& segment, irs::TrackedAllocator<> alloc) {
+      return ObjectFetcher{segment, index.ObjectFields(), alloc};
     },
     [&](ObjectFetcher& fetcher, irs::doc_id_t doc) {
       objects.push_back(fetcher.Fetch(doc));
@@ -530,8 +543,9 @@ std::vector<Entry> SortedByPath(std::vector<Entry> hits) {
 
 std::vector<std::string> Analyze(irs::analysis::Tokenizer& tokenizer,
                                  std::string_view text) {
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens<> tokens;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ValueAnalyzer analyzer{irs::TrackedAllocator<>{budget}};
+  irs::ValueTokens<> tokens{irs::TrackedAllocator<>{budget}};
   analyzer.Analyze(tokenizer, duckdb::string_t::Unsafe(text), tokens);
   return tokens.terms() | std::views::transform(&duckdb::string_t::GetString) |
          std::ranges::to<std::vector>();
@@ -540,10 +554,10 @@ std::vector<std::string> Analyze(irs::analysis::Tokenizer& tokenizer,
 irs::Filter::ptr OptimizeScored(irs::Filter::ptr filter,
                                 std::span<const irs::field_id> fields) {
   if (filter) {
-    irs::OptimizeContext optimize_ctx;
-    optimize_ctx.scored = true;
-    optimize_ctx.analyzed_fields.insert(fields.begin(), fields.end());
-    irs::Optimize(filter, optimize_ctx);
+    const irs::containers::FlatHashSet<irs::field_id> analyzed_fields{
+      fields.begin(), fields.end()};
+    irs::Optimize(filter,
+                  {.scored = true, .analyzed_fields = &analyzed_fields});
   }
   return filter;
 }
@@ -584,7 +598,9 @@ std::string Similar(std::string_view name) {
 class DocsFields final : public irs::ParserContext::FieldProvider {
  public:
   DocsFields(irs::analysis::Tokenizer& tokenizer, const Layout& layout)
-    : _tokenizer{&tokenizer}, _layout{&layout} {}
+    : _tokenizer{&tokenizer},
+      _layout{&layout},
+      _keyword{irs::GlobalAccount()} {}
 
   bool Resolve(std::string_view name,
                irs::ParserContext::Field& out) const final {
@@ -656,14 +672,15 @@ bool LooksLikeLucene(std::string_view query) {
   return false;
 }
 
-std::unique_ptr<irs::BooleanFilter> Parse(
+irs::TrackedUniquePtr<irs::BooleanFilter> Parse(
   std::string_view query, const DocsIndex& index,
   std::span<const irs::field_id> fields) {
   const auto tokenizer = DocsTokenizer();
   const DocsFields provider{*tokenizer, index.Fields()};
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
   for (const auto field : fields) {
-    auto branch = std::make_unique<irs::BooleanFilter>();
+    auto branch =
+      irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
     auto& branch_ref = *branch;
     root->Add(std::move(branch), irs::Occur::Should);
 
@@ -728,7 +745,7 @@ std::vector<Entry> RunScored(const DocsIndex& index, const irs::Filter& filter,
                              size_t limit, Content content) {
   const auto& version = index.Docs();
   const auto reader = version.Segments();
-  const auto scorer = irs::BM25::Make({});
+  const auto scorer = irs::BM25::Make(irs::GlobalAccount(), {});
   const size_t capacity = std::max<size_t>(version.LiveDocs(), 1);
   std::vector<irs::ScoreDoc> hits(capacity);
   const auto matched = irs::ExecuteTopK(reader, filter, *scorer, capacity,
@@ -740,11 +757,13 @@ std::vector<Entry> RunScored(const DocsIndex& index, const irs::Filter& filter,
            std::tie(rhs.segment_idx, rhs.doc);
   });
 
+  irs::LocalBudget budget{irs::GlobalAccount()};
   std::vector<std::optional<EntryFetcher<BlobReader>>> fetchers(reader.size());
   const auto fetcher = [&](uint32_t segment) -> EntryFetcher<BlobReader>& {
     auto& slot = fetchers[segment];
     if (!slot) {
-      slot.emplace(reader[segment], index.Fields(), content);
+      slot.emplace(reader[segment], index.Fields(), content,
+                   irs::TrackedAllocator<>{budget});
     }
     return *slot;
   };

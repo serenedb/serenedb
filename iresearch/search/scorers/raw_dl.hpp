@@ -34,8 +34,9 @@ class RawDL final : public irs::ScorerBase<RawDL, void> {
     bool operator==(const Options&) const = default;
   };
 
-  static std::unique_ptr<RawDL> Make(const Options&) {
-    return std::make_unique<RawDL>();
+  static TrackedUniquePtr<RawDL> Make(TrackedAllocator<> alloc,
+                                      const Options&) {
+    return MakeTrackedUnique<RawDL>(alloc);
   }
 
   RawDL() noexcept = default;

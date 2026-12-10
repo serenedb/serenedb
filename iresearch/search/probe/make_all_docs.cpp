@@ -29,16 +29,16 @@
 
 namespace irs::probe {
 
-Node::ptr MakeAllDocs(const SegmentView& segment) {
-  return memory::make_managed<Impl<AllDocs>>(segment);
+Node::ptr MakeAllDocs(PlanMemory& memory, const SegmentView& segment) {
+  return MakeArenaUnique<Impl<AllDocs>>(memory, segment);
 }
 
-Node::ptr MakeLiveDocs(const SegmentView& segment) {
-  return ResolveDocsMask(
-    segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Node::ptr {
-      return memory::make_managed<Impl<detail::LiveDocs<Mask>>>(
-        std::move(docs_mask), LiveEnd(segment));
-    });
+Node::ptr MakeLiveDocs(PlanMemory& memory, const SegmentView& segment) {
+  return ResolveDocsMask(segment,
+                         [&]<DocsMaskType Mask>(Mask docs_mask) -> Node::ptr {
+                           return MakeArenaUnique<Impl<detail::LiveDocs<Mask>>>(
+                             memory, std::move(docs_mask), LiveEnd(segment));
+                         });
 }
 
 }  // namespace irs::probe

@@ -132,7 +132,7 @@ void S2MultiPolylineRegion::Encode(Encoder& encoder, Options options) const {
 }
 
 bool S2MultiPolylineRegion::Decode(Decoder& decoder, uint8_t tag,
-                                   std::vector<S2Point>& cache) {
+                                   TrackedVector<S2Point>& cache) {
   _impl.clear();
   uint64_t size = 0;
   if (!decoder.get_varint64(&size)) {

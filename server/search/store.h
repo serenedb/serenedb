@@ -43,6 +43,7 @@
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
@@ -313,7 +314,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::vector<SegmentReplacement> replacements);
 
   StoreReplay* Replay();
-  void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
+  void CollectFiles(irs::containers::TrackedStrings& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
                         duckdb::TaskExecutor& replays);
   bool FinishReplay();
@@ -408,7 +409,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::atomic<bool> _dropped{false};
   std::atomic<uint64_t> _segment_memory_max;
   std::atomic<uint32_t> _segment_docs_max{0};
-  std::unique_ptr<irs::Scorer> _topk_scorer;
+  irs::Scorer::ptr _topk_scorer;
   std::shared_ptr<const irs::SegmentDirectory> _segments;
   std::shared_ptr<const irs::SegmentDirectory> _writes;
   std::shared_ptr<const irs::SegmentDirectory> _pieces;

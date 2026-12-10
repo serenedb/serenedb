@@ -22,11 +22,11 @@
 
 #include <iresearch/common/types.hpp>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -46,8 +46,11 @@ struct DeferredFilter {
 };
 
 struct Deferral {
+  Deferral(TrackedAllocator<> alloc, std::span<const SegmentView> segments)
+    : segments{segments}, filters{TrackedAllocator<DeferredFilter>{alloc}} {}
+
   std::span<const SegmentView> segments;
-  std::vector<DeferredFilter> filters;
+  TrackedVector<DeferredFilter> filters;
 };
 
 }  // namespace irs

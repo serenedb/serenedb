@@ -58,12 +58,12 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
     l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
                                 &l.filter_states, l.seg_cls.active);
   } else if (!g.remote) {
-    l.unit_done = !l.root;
+    l.unit_done = !l.Planned();
     return;
   }
+  l.ReleasePlans();
   const auto& seg_query = EnsureSegmentQuery(g, &l, seg_idx);
   if (irs::QueryBuilder::IsEmpty(seg_query)) {
-    l.root.reset();
     l.unit_done = true;
     return;
   }
@@ -72,16 +72,17 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
   if (l.scored) {
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that emits a score has a scorer to compute it with");
-    l.score_fetcher.Clear();
-    auto root = irs::hits::MakeRoot(
-      seg_query,
-      {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .span = span});
-    EnsurePlanned(root != nullptr);
-    l.root = std::move(root);
+    l.hits_root = irs::hits::MakeRoot(seg_query, {
+                                                   .memory = l.plan_memory,
+                                                   .scorer = *g.scorer_obj,
+                                                   .fetcher = l.score_fetcher,
+                                                   .span = span,
+                                                 });
+    EnsurePlanned(l.hits_root != nullptr);
   } else {
-    auto root = irs::docs::MakeRoot(seg_query, {.span = span});
-    EnsurePlanned(root != nullptr);
-    l.root = std::move(root);
+    l.docs_root =
+      irs::docs::MakeRoot(seg_query, {.memory = l.plan_memory, .span = span});
+    EnsurePlanned(l.docs_root != nullptr);
   }
 }
 
@@ -168,11 +169,9 @@ void PushHits(ScanGlobalState& g, StreamLocalState& l) {
       static_cast<irs::doc_id_t>(std::min<uint64_t>(span, end - row));
     const auto min = irs::doc_limits::min() + static_cast<irs::doc_id_t>(row);
     const auto max = min + width;
-    auto n = l.scored
-               ? irs::utils::downCast<irs::hits::Root>(l.root.get())
-                   ->Run(min, max, batcher.WindowHead(), batcher.ScoreHead())
-               : irs::utils::downCast<irs::docs::Root>(l.root.get())
-                   ->Run(min, max, batcher.WindowHead());
+    auto n = l.scored ? l.hits_root->Run(min, max, batcher.WindowHead(),
+                                         batcher.ScoreHead())
+                      : l.docs_root->Run(min, max, batcher.WindowHead());
     if (sample_rows) {
       n = KeepSampledHits(g, l, n);
     }

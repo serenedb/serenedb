@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -38,12 +39,16 @@
 #include "iresearch/search/detail/token_phrase.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
 #include "iresearch/search/queries/token_phrase_query.hpp"
+#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
-class AnchorFreqs {
+class AnchorFreqs : public memory::ArenaOnly {
  public:
+  using ptr = ArenaUniquePtr<AnchorFreqs>;
+
   virtual ~AnchorFreqs() = default;
 
   virtual uint32_t At(doc_id_t doc) = 0;
@@ -64,29 +69,28 @@ class AnchorFreqsOf final : public AnchorFreqs {
   PostingProbeScored<Input> _posting;
 };
 
-inline std::unique_ptr<AnchorFreqs> MakeAnchorFreqs(
-  const TokenPhraseQuery& query) {
+inline AnchorFreqs::ptr MakeAnchorFreqs(PlanMemory& memory,
+                                        const TokenPhraseQuery& query) {
   const auto* meta = query.Anchor();
   if (!meta) {
     return nullptr;
   }
   const auto& field = query.Reader();
-  return Resolve(DocOf(field),
-                 [&]<typename Input> -> std::unique_ptr<AnchorFreqs> {
-                   return std::make_unique<AnchorFreqsOf<Input>>(
-                     *meta, query.Segment(), field);
-                 });
+  return Resolve(DocOf(field), [&]<typename Input> -> AnchorFreqs::ptr {
+    return MakeArenaUnique<AnchorFreqsOf<Input>>(memory, *meta, query.Segment(),
+                                                 field);
+  });
 }
 
 class PhraseRows {
  public:
-  PhraseRows(const TokenPhraseQuery& query, bool count)
+  PhraseRows(const TokenPhraseQuery& query, bool count, PlanMemory& memory)
     : _col_reader{&query.Segment().Base().Reader()},
-      _ctx{*_col_reader},
+      _ctx{*_col_reader, memory.Account()},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},
       _out{_column->Type()},
-      _check{query.Compiled(), query.Tokenizer(), count} {}
+      _check{memory.Account(), query.Compiled(), query.Tokenizer(), count} {}
 
   PhraseRows(PhraseRows&&) = delete;
   PhraseRows& operator=(PhraseRows&&) = delete;
@@ -101,8 +105,8 @@ class PhraseRows {
     }
     auto& out = _out.Reset();
     const auto span = hits[n - 1] - hits[0] + 1;
-    if (!column_internal::FetchSparse(_point, *_col_reader, *_column,
-                                      hits.first(n), span, out, 0)) {
+    if (!column_internal::FetchSparse(_point, _ctx.Allocator(), *_col_reader,
+                                      *_column, hits.first(n), span, out, 0)) {
       column_internal::GatherRows(*_column, _state, DocRows{hits.first(n)}, out,
                                   0);
     }
@@ -121,7 +125,7 @@ class PhraseRows {
   ColumnReader::ScanState _state;
   ColumnReader::VectorScratch _out;
   PhraseCheck _check;
-  std::unique_ptr<ColumnReader::PointReader> _point;
+  std::optional<ColumnReader::PointReader> _point;
 };
 
 template<typename Approx, bool Sloppy, bool Lead>
@@ -131,19 +135,22 @@ class TokenPhraseSlots {
 
   template<typename ApproxArgs>
   TokenPhraseSlots(std::piecewise_construct_t, ApproxArgs&& approx,
-                   const TokenPhraseQuery& query, bool count)
+                   PlanMemory& memory, const TokenPhraseQuery& query,
+                   bool count)
     : _approx{std::make_from_tuple<Approx>(std::forward<ApproxArgs>(approx))},
-      _rows{query, count},
-      _anchors{MakeAnchorFreqs(query)} {}
+      _rows{query, count, memory},
+      _anchors{MakeAnchorFreqs(memory, query)},
+      _hits{memory} {}
 
   TokenPhraseSlots(TokenPhraseSlots&&) = delete;
   TokenPhraseSlots& operator=(TokenPhraseSlots&&) = delete;
 
   doc_id_t Seek(doc_id_t target) {
-    const auto pending = std::span{_hits}.subspan(_pos);
+    const auto hits = _hits.View();
+    const auto pending = hits.subspan(_pos);
     const auto it = absl::c_lower_bound(pending, target);
-    _pos = static_cast<size_t>(it - std::span{_hits}.begin());
-    if (_pos != _hits.size()) {
+    _pos = static_cast<size_t>(it - hits.begin());
+    if (_pos != hits.size()) {
       return *it;
     }
     _batch = 1;
@@ -152,7 +159,7 @@ class TokenPhraseSlots {
 
   doc_id_t Next(doc_id_t) {
     if (++_pos < _hits.size()) {
-      return _hits[_pos];
+      return _hits.View()[_pos];
     }
     _batch = std::min(_batch * 2, kMaxBatch);
     return Fill(_end ? doc_limits::eof() : _approx.Next());
@@ -163,7 +170,7 @@ class TokenPhraseSlots {
   bool Match(doc_id_t doc) {
     _verdict = {};
     if constexpr (Lead) {
-      SDB_ASSERT(_pos < _hits.size() && _hits[_pos] == doc);
+      SDB_ASSERT(_pos < _hits.size() && _hits.View()[_pos] == doc);
       if (_pos < _gathered) {
         _verdict = _rows.Check(_pos, AnchorsAt(doc));
       }
@@ -198,7 +205,7 @@ class TokenPhraseSlots {
       }
       _hits.emplace_back(doc);
     }
-    _gathered = _rows.Gather(_hits);
+    _gathered = _rows.Gather(_hits.View());
     return first;
   }
 
@@ -206,9 +213,9 @@ class TokenPhraseSlots {
 
   Approx _approx;
   PhraseRows _rows;
-  std::unique_ptr<AnchorFreqs> _anchors;
+  AnchorFreqs::ptr _anchors = nullptr;
   PhraseVerdict _verdict;
-  std::vector<doc_id_t> _hits;
+  ArenaAppender<doc_id_t> _hits;
   size_t _pos = 0;
   size_t _gathered = 0;
   size_t _batch = 1;

@@ -18,11 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
 #include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <span>
 
 #include "gtest/gtest.h"
 #include "test_resources.hpp"
@@ -33,24 +35,42 @@ using SolrSynonymsTokenizer = irs::analysis::SolrSynonymsTokenizer;
 namespace {
 
 using SynonymsEntries = std::initializer_list<
-  std::pair<std::string_view, const SolrSynonymsTokenizer::SynonymsList*>>;
+  std::pair<std::string_view, std::span<const std::string_view>>>;
 
 duckdb::shared_ptr<const SolrSynonymsTokenizer::State> StateFromMap(
   SynonymsEntries entries) {
-  auto state = duckdb::make_shared_ptr<SolrSynonymsTokenizer::State>();
+  auto state = duckdb::shared_ptr<SolrSynonymsTokenizer::State>{
+    new (TestAccount()) SolrSynonymsTokenizer::State(TestAccount())};
   for (const auto& [word, terms] : entries) {
-    state->synonyms[word] = terms;
+    state->synonyms[word] = irs::analysis::dict::TermList{terms};
   }
   return state;
 }
 
 SolrSynonymsTokenizer::SynonymsMap MakeMap(SynonymsEntries entries) {
-  SolrSynonymsTokenizer::SynonymsMap map;
+  SolrSynonymsTokenizer::SynonymsMap map{TestAlloc()};
   for (const auto& [word, terms] : entries) {
-    map[word] = terms;
+    map[word] = irs::analysis::dict::TermList{terms};
   }
   return map;
 }
+
+void ExpectSynonyms(std::string_view text, SynonymsEntries entries) {
+  const auto state = SolrSynonymsTokenizer::MakeState(TestAccount(), text);
+  EXPECT_EQ(MakeMap(entries), state->synonyms) << text;
+}
+
+void ExpectParseError(std::string_view text, std::string_view message) {
+  try {
+    SolrSynonymsTokenizer::MakeState(TestAccount(), text);
+    FAIL() << "expected irs::SqlException";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.message(), message);
+  }
+}
+
+constexpr std::string_view kBadLine1 =
+  "expand_solr_synonyms: failed to parse synonyms: Failed parse line 1";
 
 }  // namespace
 
@@ -64,7 +84,7 @@ TEST(solr_synonyms_tests, test_masking) {
   {
     std::string_view data0("abc");
     std::string_view data1("ghi");
-    SolrSynonymsTokenizer stream(StateFromMap({}));
+    SolrSynonymsTokenizer stream(TestAccount(), StateFromMap({}));
     ASSERT_EQ(irs::Type<SolrSynonymsTokenizer>::id(), stream.type());
 
     {
@@ -88,11 +108,11 @@ TEST(solr_synonyms_tests, test_masking) {
     std::string_view data1("bar");
     std::string_view data2("xyz");
 
-    const SolrSynonymsTokenizer::SynonymsList synonyms{"foo", "bar"};
-    SolrSynonymsTokenizer stream(StateFromMap({
-      {"foo", &synonyms},
-      {"bar", &synonyms},
-    }));
+    const std::array<std::string_view, 2> synonyms{"foo", "bar"};
+    SolrSynonymsTokenizer stream(TestAccount(), StateFromMap({
+                                                  {"foo", synonyms},
+                                                  {"bar", synonyms},
+                                                }));
 
     {
       const auto tokens = tests::Analyze(stream, data0);
@@ -120,238 +140,51 @@ TEST(solr_synonyms_tests, test_masking) {
 }
 
 TEST(solr_synonyms_tests, parsing) {
-  {
-    std::string_view data0("foo,bar\n");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
+  constexpr std::array<std::string_view, 2> kBarFoo{"bar", "foo"};
+  constexpr std::array<std::string_view, 1> kFoo{"foo"};
+  constexpr std::array<std::string_view, 3> kAaaBbbCc{"aaa", "bbb", "cc"};
+
+  ExpectSynonyms("foo,bar\n", {{"foo", kBarFoo}, {"bar", kBarFoo}});
+  ExpectSynonyms("foo,bar=>foo", {{"foo", kFoo}, {"bar", kFoo}});
+  ExpectSynonyms("foo,bar=>foo,bar\n", {{"foo", kBarFoo}, {"bar", kBarFoo}});
+  ExpectSynonyms("foo,bar\n\n#some comment\naaa, bbb, cc", {
+                                                             {"foo", kBarFoo},
+                                                             {"bar", kBarFoo},
+                                                             {"aaa", kAaaBbbCc},
+                                                             {"bbb", kAaaBbbCc},
+                                                             {"cc", kAaaBbbCc},
+                                                           });
+  ExpectSynonyms(
+    "foo,bar=>foo,bar\n\n#some comment\naaa, bbb, cc => aaa, bbb, cc",
     {
-      SolrSynonymsTokenizer::SynonymsLines expected{
-        SolrSynonymsTokenizer::SynonymsLine{{}, {"bar", "foo"}}};
-      ASSERT_EQ(expected, synonyms_lines);
-    }
+      {"foo", kBarFoo},
+      {"bar", kBarFoo},
+      {"aaa", kAaaBbbCc},
+      {"bbb", kAaaBbbCc},
+      {"cc", kAaaBbbCc},
+    });
+  ExpectSynonyms("", {});
 
-    {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
+  ExpectParseError("aaa, bbb, cc => => aaa, bbb, cc",
+                   "expand_solr_synonyms: failed to parse synonyms: More than "
+                   "one explicit mapping specified on the line 1");
+  ExpectParseError("aaa,", kBadLine1);
+  ExpectParseError("aaa=>", kBadLine1);
+  ExpectParseError("aaa,=>aaa", kBadLine1);
+  ExpectParseError("aaa,bbb=>aaa,", kBadLine1);
+  ExpectParseError(
+    "\n#aa\naaa,,bbb=>aaa,bbb",
+    "expand_solr_synonyms: failed to parse synonyms: Failed parse line 3");
 
-      const auto expected = MakeMap({{"foo", &synonyms_lines.back().out},
-                                     {"bar", &synonyms_lines.back().out}});
-      ASSERT_EQ(expected, actual);
-    }
-  }
-
-  {
-    std::string_view data0("foo,bar=>foo");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-    {
-      SolrSynonymsTokenizer::SynonymsLines expected{
-        SolrSynonymsTokenizer::SynonymsLine{{"bar", "foo"}, {"foo"}},
-      };
-      ASSERT_EQ(expected, synonyms_lines);
-    }
-    {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
-
-      const auto expected = MakeMap({{"foo", &synonyms_lines.back().out},
-                                     {"bar", &synonyms_lines.back().out}});
-      ASSERT_EQ(expected, actual);
-    }
-  }
-
-  {
-    std::string_view data0("foo,bar=>foo,bar\n");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-    {
-      SolrSynonymsTokenizer::SynonymsLines expected{
-        SolrSynonymsTokenizer::SynonymsLine{{"bar", "foo"}, {"bar", "foo"}}};
-      ASSERT_EQ(expected, synonyms_lines);
-    }
-
-    {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
-
-      const auto expected = MakeMap({{"foo", &synonyms_lines.back().out},
-                                     {"bar", &synonyms_lines.back().out}});
-      ASSERT_EQ(expected, actual);
-    }
-  }
-
-  {
-    std::string_view data0("foo,bar\n\n#some comment\naaa, bbb, cc");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-    {
-      SolrSynonymsTokenizer::SynonymsLines expected{
-        SolrSynonymsTokenizer::SynonymsLine{{}, {"bar", "foo"}},
-        SolrSynonymsTokenizer::SynonymsLine{{}, {"aaa", "bbb", "cc"}}};
-      ASSERT_EQ(expected, synonyms_lines);
-    }
-
-    {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
-
-      const auto expected = MakeMap({{"foo", &synonyms_lines[0].out},
-                                     {"bar", &synonyms_lines[0].out},
-                                     {"aaa", &synonyms_lines[1].out},
-                                     {"bbb", &synonyms_lines[1].out},
-                                     {"cc", &synonyms_lines[1].out}});
-      ASSERT_EQ(expected, actual);
-    }
-  }
-
-  {
-    std::string_view data0(
-      "foo,bar=>foo,bar\n\n#some comment\naaa, bbb, cc => aaa, bbb, cc");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-    {
-      SolrSynonymsTokenizer::SynonymsLines expected{
-        SolrSynonymsTokenizer::SynonymsLine{{"bar", "foo"}, {"bar", "foo"}},
-        SolrSynonymsTokenizer::SynonymsLine{{"aaa", "bbb", "cc"},
-                                            {"aaa", "bbb", "cc"}}};
-      ASSERT_EQ(expected, synonyms_lines);
-    }
-
-    {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
-
-      const auto expected = MakeMap({{"foo", &synonyms_lines[0].out},
-                                     {"bar", &synonyms_lines[0].out},
-                                     {"aaa", &synonyms_lines[1].out},
-                                     {"bbb", &synonyms_lines[1].out},
-                                     {"cc", &synonyms_lines[1].out}});
-
-      ASSERT_EQ(expected, actual);
-    }
-  }
-
-  {
-    std::string_view data0("");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-    {
-      const auto actual = SolrSynonymsTokenizer::Parse(synonyms_lines);
-
-      const SolrSynonymsTokenizer::SynonymsMap expected;
-
-      ASSERT_EQ(expected, actual);
-    }
-  }
-
-  {
-    std::string_view data0("aaa, bbb, cc => => aaa, bbb, cc");
-    try {
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-      FAIL() << "expected irs::SqlException";
-    } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
-                "expand_solr_synonyms: failed to parse synonyms: More than one "
-                "explicit mapping specified on the line 1");
-    }
-  }
-
-  {
-    std::string_view data0("aaa,");
-    try {
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-      FAIL() << "expected irs::SqlException";
-    } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
-                "expand_solr_synonyms: failed to parse synonyms: Failed "
-                "parse line 1");
-    }
-  }
-
-  {
-    std::string_view data0("aaa=>");
-    try {
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-      FAIL() << "expected irs::SqlException";
-    } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
-                "expand_solr_synonyms: failed to parse synonyms: Failed "
-                "parse line 1");
-    }
-  }
-
-  {
-    std::string_view data0("aaa,=>aaa");
-    try {
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-      FAIL() << "expected irs::SqlException";
-    } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
-                "expand_solr_synonyms: failed to parse synonyms: Failed "
-                "parse line 1");
-    }
-  }
-
-  {
-    std::string_view data0("aaa,bbb=>aaa,");
-    try {
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-      FAIL() << "expected irs::SqlException";
-    } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
-                "expand_solr_synonyms: failed to parse synonyms: Failed "
-                "parse line 1");
-    }
-  }
-  {
-    std::string_view data0("\n#aa\naaa,,bbb=>aaa,bbb");
-    try {
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-      FAIL() << "expected irs::SqlException";
-    } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
-                "expand_solr_synonyms: failed to parse synonyms: Failed "
-                "parse line 3");
-    }
-  }
-
-  {
-    std::string_view data0("foo,bar,foo");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-    {
-      SolrSynonymsTokenizer::SynonymsLines expected{
-        SolrSynonymsTokenizer::SynonymsLine{{}, {"bar", "foo"}},
-      };
-      ASSERT_EQ(expected, synonyms_lines);
-    }
-  }
-
-  {
-    std::string_view data0("foo,bar,foo=>foo,bar");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-    {
-      SolrSynonymsTokenizer::SynonymsLines expected{
-        SolrSynonymsTokenizer::SynonymsLine{{"bar", "foo"}, {"bar", "foo"}},
-      };
-      ASSERT_EQ(expected, synonyms_lines);
-    }
-  }
-
-  {
-    std::string_view data0("foo,bar,foo=>foo,bar");
-    const auto synonyms_lines =
-      SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-    {
-      SolrSynonymsTokenizer::SynonymsLines expected{
-        SolrSynonymsTokenizer::SynonymsLine{{"bar", "foo"}, {"bar", "foo"}},
-      };
-      ASSERT_EQ(expected, synonyms_lines);
-    }
-  }
+  ExpectSynonyms("foo,bar,foo", {{"foo", kBarFoo}, {"bar", kBarFoo}});
+  ExpectSynonyms("foo,bar,foo=>foo,bar", {{"foo", kBarFoo}, {"bar", kBarFoo}});
 }
 
 TEST(solr_synonyms_tests, make_state_owning_storage) {
-  auto state =
-    SolrSynonymsTokenizer::MakeState("ipod, i-pod, i pod\nfoo => bar");
+  auto state = SolrSynonymsTokenizer::MakeState(
+    TestAccount(), "ipod, i-pod, i pod\nfoo => bar");
   ASSERT_NE(nullptr, state);
-  SolrSynonymsTokenizer stream{std::move(state)};
+  SolrSynonymsTokenizer stream{TestAccount(), std::move(state)};
 
   // Bidirectional line: "ipod" expands to all three variants.
   {
@@ -382,9 +215,23 @@ TEST(solr_synonyms_tests, make_state_owning_storage) {
   }
 }
 
+TEST(solr_synonyms_tests, state_bytes_are_counted_through_root) {
+  const auto before = TrackedMemory();
+  auto state = duckdb::shared_ptr<const SolrSynonymsTokenizer::State>{
+    SolrSynonymsTokenizer::MakeState(TestAccount(),
+                                     "ipod, i-pod, i pod\nfoo => bar")};
+  EXPECT_GT(TrackedMemory(), before);
+  EXPECT_GT(state->GetEstimatedCacheMemory().GetIndex(), 0u);
+  auto other = state;
+  state.reset();
+  EXPECT_GT(TrackedMemory(), before);
+  other.reset();
+  EXPECT_EQ(before, TrackedMemory());
+}
+
 TEST(solr_synonyms_tests, make_state_invalid_input) {
   try {
-    SolrSynonymsTokenizer::MakeState("foo,bar=>=>baz");
+    SolrSynonymsTokenizer::MakeState(TestAccount(), "foo,bar=>=>baz");
     FAIL() << "expected irs::SqlException";
   } catch (const irs::SqlException&) {
   }
@@ -393,7 +240,7 @@ TEST(solr_synonyms_tests, make_state_invalid_input) {
 TEST(solr_synonyms_tests, factory_make_json) {
   auto analyzer = SolrSynonymsTokenizer::Make(
     SolrSynonymsTokenizer::Options{
-      .synonyms_text = "ipod, i-pod, i pod",
+      .synonyms_text = TestString("ipod, i-pod, i pod"),
     },
     tests::MakeCtx());
   ASSERT_NE(nullptr, analyzer);
@@ -472,12 +319,14 @@ TEST(solr_synonyms_tokenizer_tests, native_fills_match_pull) {
 }
 
 TEST(solr_synonyms_tests, parsing_crlf_lines) {
-  std::string_view data0("foo,bar\r\nbaz,qux\r\n");
-  const auto synonyms_lines = SolrSynonymsTokenizer::ParseSynonymsLines(data0);
-  SolrSynonymsTokenizer::SynonymsLines expected{
-    SolrSynonymsTokenizer::SynonymsLine{{}, {"bar", "foo"}},
-    SolrSynonymsTokenizer::SynonymsLine{{}, {"baz", "qux"}}};
-  ASSERT_EQ(expected, synonyms_lines);
+  constexpr std::array<std::string_view, 2> kFirst{"bar", "foo"};
+  constexpr std::array<std::string_view, 2> kSecond{"baz", "qux"};
+  ExpectSynonyms("foo,bar\r\nbaz,qux\r\n", {
+                                             {"foo", kFirst},
+                                             {"bar", kFirst},
+                                             {"baz", kSecond},
+                                             {"qux", kSecond},
+                                           });
 }
 
 TEST(solr_synonyms_tests, state_is_shared_between_instances) {
@@ -486,8 +335,10 @@ TEST(solr_synonyms_tests, state_is_shared_between_instances) {
   const auto make = [&](std::string text) {
     SolrSynonymsTokenizer::Options opts;
     opts.synonyms_text = std::move(text);
-    return SolrSynonymsTokenizer::Make(
-      opts, {.input = duckdb::LogicalTypeId::VARCHAR, .cache = cache});
+    return SolrSynonymsTokenizer::Make(opts,
+                                       {.input = duckdb::LogicalTypeId::VARCHAR,
+                                        .cache = cache,
+                                        .alloc = TestAccount()});
   };
   ASSERT_EQ(0u, cache.GetEntryCount());
   auto a = make("fast,quick,speedy");

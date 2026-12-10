@@ -21,6 +21,7 @@
 #include "search/log_entry.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
@@ -37,10 +38,12 @@
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/storage/versions/storage_version.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/tracked_buffer.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -52,6 +55,17 @@
 
 namespace sdb::search {
 namespace {
+
+void Decompress(const irs::compression::Packed& packed, irs::Parallel parallel,
+                irs::TrackedAllocator<> alloc,
+                irs::containers::TrackedBuffer<irs::byte_type>& raw) {
+  const auto size = packed.frames.raw_bytes;
+  raw.Overwrite(alloc, size, [&](irs::byte_type* data) {
+    irs::compression::Decompress(packed.frames, packed.stored, {data, size},
+                                 alloc, parallel);
+    return size;
+  });
+}
 
 [[noreturn]] void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
@@ -74,7 +88,8 @@ std::shared_ptr<const irs::DocumentMask> ReadMask(
   if (size == 0) {
     Corrupted("an empty mask");
   }
-  return std::make_shared<const irs::DocumentMask>(
+  return irs::MakeTrackedShared<const irs::DocumentMask>(
+    irs::GlobalAccount(),
     irs::DocumentMask::ReadFrozen(object.GetStream(), size));
 }
 
@@ -237,7 +252,7 @@ void PackBlobs(std::span<LoggedRows* const> runs,
     [&](size_t i, irs::compression::FrameVisitor visit) {
       raws[i].ForEachFrame(visit);
     },
-    parallel);
+    irs::TrackedAllocator<>{irs::GlobalAccount()}, parallel);
   for (size_t i = 0; i != blobs; ++i) {
     if (!irs::compression::Pays(staged[i])) {
       irs::compression::KeepPlain(staged[i],
@@ -251,8 +266,9 @@ void PackBlobs(std::span<LoggedRows* const> runs,
     runs[i]->scan = nullptr;
   }
   for (size_t j = 0; j != values.size(); ++j) {
-    *values[j].staged = std::make_shared<const irs::compression::Compressed>(
-      std::move(staged[runs.size() + j]));
+    *values[j].staged =
+      irs::MakeTrackedShared<const irs::compression::Compressed>(
+        irs::GlobalAccount(), std::move(staged[runs.size() + j]));
   }
 }
 
@@ -315,9 +331,10 @@ class RowsReader {
     }
     object.ReadObject(
       103, "packed_chunks", [&](duckdb::BinaryDeserializer& packed) {
-        run.packed = irs::compression::ReadPacked(packed, _stream);
+        run.packed = irs::compression::ReadPacked(packed, _stream, _sizes);
       });
     if (!_replay) {
+      _sizes.Rewind();
       return;
     }
     _pending.push_back(std::move(run));
@@ -331,14 +348,21 @@ class RowsReader {
       return;
     }
     const auto parallel = irs::On(_context);
-    std::vector<std::unique_ptr<irs::byte_type[]>> raw(_pending.size());
+    const irs::TrackedAllocator<> alloc{irs::GlobalAccount()};
+    std::vector<irs::containers::TrackedBuffer<irs::byte_type>> raw(
+      _pending.size());
+    absl::Cleanup free = [&] noexcept {
+      for (auto& buffer : raw) {
+        buffer.Free(alloc);
+      }
+    };
     parallel(_pending.size(), [&](size_t i) {
-      raw[i] = irs::compression::Decompress(_pending[i].packed, parallel);
+      Decompress(_pending[i].packed, parallel, alloc, raw[i]);
     });
     for (size_t i = 0; i != _pending.size(); ++i) {
       const auto& run = _pending[i];
       auto row = run.first;
-      duckdb::MemoryStream stream{raw[i].get(), run.packed.frames.raw_bytes};
+      duckdb::MemoryStream stream{raw[i].data(), run.packed.frames.raw_bytes};
       duckdb::BinaryDeserializer deserializer{stream};
       deserializer.ReadListInternal(
         [&](duckdb::BinaryDeserializer::List& chunks, duckdb::idx_t) {
@@ -347,9 +371,10 @@ class RowsReader {
       if (stream.GetPosition() != run.packed.frames.raw_bytes) {
         Corrupted("rows longer than their chunks");
       }
-      raw[i].reset();
+      raw[i].Free(alloc);
     }
     _pending.clear();
+    _sizes.Rewind();
   }
 
  private:
@@ -372,6 +397,8 @@ class RowsReader {
   duckdb::Catalog* _catalog;
   duckdb::MemoryStream& _stream;
   size_t _window;
+  irs::ArenaAllocator _sizes{irs::GlobalAccount(),
+                             irs::compression::kSizeChunks};
   std::vector<Run> _pending;
 };
 
@@ -399,7 +426,8 @@ struct PackedColumn {
 void ReadPatchGroup(duckdb::BinaryDeserializer& group,
                     duckdb::MemoryStream& stream, uint64_t first,
                     std::vector<irs::FieldPatch>& patches,
-                    std::vector<PackedColumn>& packed) {
+                    std::vector<PackedColumn>& packed,
+                    irs::ArenaAllocator& sizes) {
   group.OnPropertyBegin(100, "rows");
   const auto mask = ReadMask(group);
   group.OnPropertyEnd();
@@ -439,7 +467,7 @@ void ReadPatchGroup(duckdb::BinaryDeserializer& group,
               {.at = at,
                .type = std::move(type),
                .rows = rows,
-               .packed = irs::compression::ReadPacked(object, stream)});
+               .packed = irs::compression::ReadPacked(object, stream, sizes)});
           });
       });
     });
@@ -461,12 +489,15 @@ void ReadDeltas(duckdb::BinaryDeserializer& object,
         }
         delta.OnOptionalPropertyEnd(has_deleted);
         std::vector<irs::FieldPatch> patches;
+        irs::ArenaAllocator sizes{irs::GlobalAccount(),
+                                  irs::compression::kSizeChunks};
         std::vector<PackedColumn> packed;
         delta.ReadOptionalList(
           102, "patches",
           [&](duckdb::BinaryDeserializer::List& groups, duckdb::idx_t) {
             groups.ReadObject([&](duckdb::BinaryDeserializer& group) {
-              ReadPatchGroup(group, stream, piece ? id : 0, patches, packed);
+              ReadPatchGroup(group, stream, piece ? id : 0, patches, packed,
+                             sizes);
             });
           });
         if (!replay) {
@@ -474,9 +505,11 @@ void ReadDeltas(duckdb::BinaryDeserializer& object,
         }
         parallel(packed.size(), [&](size_t p) {
           const auto& column = packed[p];
-          const auto raw =
-            irs::compression::Decompress(column.packed, parallel);
-          duckdb::MemoryStream values{raw.get(),
+          const irs::TrackedAllocator<> alloc{irs::GlobalAccount()};
+          irs::containers::TrackedBuffer<irs::byte_type> raw;
+          absl::Cleanup free = [&] noexcept { raw.Free(alloc); };
+          Decompress(column.packed, parallel, alloc, raw);
+          duckdb::MemoryStream values{raw.data(),
                                       column.packed.frames.raw_bytes};
           duckdb::BinaryDeserializer deserializer{values};
           deserializer.Begin();

@@ -27,9 +27,9 @@
 
 namespace {
 
-std::unique_ptr<irs::ByTerm> MakeFilter(std::string_view field,
-                                        std::string_view term) {
-  auto filter = std::make_unique<irs::ByTerm>();
+irs::TrackedUniquePtr<irs::ByTerm> MakeFilter(std::string_view field,
+                                              std::string_view term) {
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *filter->mutable_field_id() = tests::FieldIdFor(field);
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return filter;
@@ -39,7 +39,9 @@ class ColFilterLeafTestCase : public tests::FilterTestCaseBase {
  protected:
   static Docs Members(const irs::Filter& filter,
                       const irs::SegmentView& segment) {
-    irs::ColFilterLeaf leaf{filter, segment};
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    irs::ColFilterLeaf leaf{query_memory, plan_memory, filter, segment};
     const auto end =
       irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
     Docs docs;
@@ -81,7 +83,7 @@ TEST_P(ColFilterLeafTestCase, disjunction) {
   AddSequential();
   auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
-  irs::BooleanFilter any;
+  irs::BooleanFilter any{TestAccount()};
   any.Add(MakeFilter("name", "A"), irs::Occur::Should);
   any.Add(MakeFilter("duplicated", "vczc"), irs::Occur::Should);
   any.SetMinShouldMatch(1);

@@ -23,6 +23,8 @@
 
 #include <absl/container/flat_hash_set.h>
 
+#include "iresearch/utils/tracked.hpp"
+
 namespace irs::containers {
 namespace detail {
 
@@ -56,5 +58,9 @@ template<typename T, typename Hash = typename absl::flat_hash_set<T>::hasher,
 #endif
          >
 using FlatHashSet = absl::flat_hash_set<T, Hash, Eq, Allocator>;
+
+template<typename T, typename Hash = typename FlatHashSet<T>::hasher,
+         typename Eq = typename FlatHashSet<T, Hash>::key_equal>
+using TrackedFlatHashSet = FlatHashSet<T, Hash, Eq, TrackedAllocator<T>>;
 
 }  // namespace irs::containers

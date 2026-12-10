@@ -32,6 +32,7 @@
 
 #include "connector/scan/scan_profile.h"
 #include "gtest/gtest.h"
+#include "test_alloc.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -90,8 +91,8 @@ const duckdb::ExplainValue& Entry(const ScanProfile::Info& info,
 }
 
 TEST(scan_profile, each_report_renders_the_plans_made_so_far) {
-  const irs::All root;
-  const irs::All part;
+  const irs::All root{TestAccount()};
+  const irs::All part{TestAccount()};
   irs::FilterTree tree{.root = duckdb::ExplainNode{"And"}};
   tree.root.children.emplace_back("Phrase");
   tree.boxes.push_back({.filter = &root});
@@ -122,14 +123,16 @@ TEST(scan_profile, each_report_renders_the_plans_made_so_far) {
 }
 
 TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
-  const irs::All root;
-  const irs::All inner;
+  const irs::All root{TestAccount()};
+  const irs::All inner{TestAccount()};
   irs::FilterTree tree{.root = duckdb::ExplainNode{"Vector Similarity"}};
   tree.root.children.emplace_back("Term");
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &inner, .parent = 0, .node = 1});
   ScanProfile profile{std::move(tree), {}, "", false, 0};
-  profile.Query().Prepare(root, irs::SegmentView::Empty(), {});
+  irs::LocalBudget budget{TestAccount()};
+  irs::QueryMemory memory{budget};
+  profile.Query().Prepare(root, irs::SegmentView::Empty(), {.memory = memory});
 
   duckdb::OperatorMetrics metrics;
   profile.Report(metrics);
@@ -151,13 +154,16 @@ TEST(scan_profile, column_filter_shows_what_its_checks_saw) {
                       "", false, 0};
   EvenDocs even;
   irs::detail::TableFilter* table = &even;
-  auto wrapper = profile.Query().WrapTableChecks(table);
+  irs::LocalBudget budget{TestAccount()};
+  irs::PlanMemory memory{budget};
+  irs::QueryProfile::OwnedChecks owned;
+  profile.Query().WrapTableChecks(memory, table, owned);
   std::array<irs::doc_id_t, 4> docs{1, 2, 3, 4};
   EXPECT_EQ(2, table->Narrow(docs.data(), nullptr, 4));
   const uint64_t in = 0b1111111;
   uint64_t out = 0;
   EXPECT_EQ(4, table->Narrow(0, &in, &out, nullptr, 1));
-  wrapper.reset();
+  owned.table.reset();
 
   duckdb::OperatorMetrics metrics;
   profile.Report(metrics);

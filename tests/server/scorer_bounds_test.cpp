@@ -26,6 +26,7 @@
 #include <variant>
 
 #include "search/scorer_options.h"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -48,8 +49,12 @@ void CheckAlternative() {
 
   const bool bounded = irs::BoundTypeOf(own) != BoundType::None;
 
-  EXPECT_EQ(bounded, static_cast<bool>(scorer->PrepareScoreBoundWriter()));
-  EXPECT_EQ(bounded, static_cast<bool>(scorer->PrepareScoreBoundSource()));
+  EXPECT_EQ(bounded,
+            static_cast<bool>(scorer->PrepareScoreBoundWriter(TestAccount())));
+  irs::LocalBudget budget{TestAccount()};
+  irs::PlanMemory memory{budget};
+  EXPECT_EQ(bounded,
+            static_cast<bool>(scorer->PrepareScoreBoundSource(memory)));
   EXPECT_EQ(bounded, scorer->Compatible(own));
 
   // bm25 with 0 < b < 1 stores the argmax for that b under that avg_dl mode,

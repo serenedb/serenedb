@@ -23,12 +23,14 @@
 #pragma once
 
 #include <limits>
+#include <type_traits>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -58,7 +60,7 @@ struct AxisFor<ScoreMergeType> {
   using Type = MergeAxis;
 };
 
-struct ScoreOperator : memory::Managed {
+struct ScoreOperator : memory::ArenaOnly {
   virtual score_t Score() const noexcept {
     score_t result;
     Score(&result, 1);
@@ -82,6 +84,9 @@ struct ScoreOperator : memory::Managed {
   virtual void ScorePostingBlock(score_t* res) const noexcept {
     SDB_ASSERT(false);
   }
+
+ protected:
+  ~ScoreOperator() = default;
 };
 
 template<typename Derived, bool PostingBlock = true>
@@ -124,6 +129,9 @@ struct ScoreOperatorOf : ScoreOperator {
     }
   }
 
+ protected:
+  ~ScoreOperatorOf() = default;
+
  private:
   template<ScoreMergeType M>
   IRS_FORCE_INLINE void ScoreBlockOf(score_t* res) const noexcept {
@@ -160,28 +168,18 @@ class ScoreFunction {
 
  public:
   template<typename T, typename... Args>
-  static ScoreFunction Make(Args&&... args) {
-    return ScoreFunction{memory::make_managed<T>(std::forward<Args>(args)...)};
+  static ScoreFunction Make(PlanMemory& memory, Args&&... args) {
+    return ScoreFunction{ArenaNew<T>(memory, std::forward<Args>(args)...)};
   }
   static ScoreFunction Wrap(ScoreOperator& impl) noexcept {
-    return ScoreFunction{memory::to_managed<ScoreOperator>(impl)};
+    return ScoreFunction{&impl};
   }
   static ScoreFunction Default() noexcept { return ScoreFunction{}; }
-  static ScoreFunction Constant(score_t value) noexcept;
+  static ScoreFunction Constant(PlanMemory& memory, score_t value);
 
-  ScoreFunction() noexcept
-    : ScoreFunction{memory::to_managed<ScoreOperator>(gDefaultScore)} {}
-  ScoreFunction(ScoreFunction&& other) noexcept : ScoreFunction{} {
-    std::swap(_impl, other._impl);
-  }
-  ScoreFunction& operator=(ScoreFunction&& other) noexcept {
-    if (this != &other) {
-      std::swap(_impl, other._impl);
-    }
-    return *this;
-  }
+  ScoreFunction() noexcept = default;
 
-  bool IsDefault() const noexcept { return _impl.get() == &gDefaultScore; }
+  bool IsDefault() const noexcept { return _impl == &gDefaultScore; }
 
   IRS_FORCE_INLINE score_t Score() const noexcept { return _impl->Score(); }
 
@@ -214,12 +212,13 @@ class ScoreFunction {
   bool operator==(const ScoreFunction& rhs) const noexcept = default;
 
  private:
-  explicit ScoreFunction(memory::managed_ptr<ScoreOperator> impl) noexcept
-    : _impl{std::move(impl)} {
+  explicit ScoreFunction(ScoreOperator* impl) noexcept : _impl{impl} {
     SDB_ASSERT(_impl);
   }
 
-  memory::managed_ptr<ScoreOperator> _impl;
+  ScoreOperator* _impl = &gDefaultScore;
 };
+
+static_assert(std::is_trivially_copyable_v<ScoreFunction>);
 
 }  // namespace irs

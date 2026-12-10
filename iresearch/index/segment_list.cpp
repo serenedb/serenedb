@@ -29,6 +29,7 @@
 
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -67,7 +68,8 @@ void CheckSegmentFileSize(uint64_t size, std::string_view source) {
 }
 
 std::string WriteSegmentList(std::span<const Segment* const> segments) {
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  auto allocator = DuckAllocator(GlobalAccount());
+  duckdb::ArenaAllocator arena{allocator};
   duckdb::JSONBuilder builder{arena};
   duckdb::JsonSerializer out{builder, false, false, true};
   out.WriteProperty(kListVersion, "version",
@@ -83,7 +85,7 @@ std::string WriteSegmentList(std::span<const Segment* const> segments) {
   return writer.ToString();
 }
 
-std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+TrackedVector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
   std::string_view json) {
   duckdb::JSONTreeParser parser;
@@ -94,14 +96,15 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   in.ReadProperty(kListVersion, "version", version);
   const auto list_version = duckdb::StorageVersionFromDisk(version);
   CheckStorageVersion([] { return std::string{kSegmentList}; }, list_version);
-  std::vector<std::shared_ptr<const Segment>> segments;
+  TrackedVector<std::shared_ptr<const Segment>> segments{GlobalAccount()};
   in.ReadList(kListSegments, "segments", [&](auto& list, duckdb::idx_t) {
     list.ReadObject([&](auto& entry) {
       const auto segment = ReadSegmentEntry(entry, list_version, kSegmentList);
       CheckStorageVersion(
         [&] { return absl::StrCat("segment ", FileName(segment.Id())); },
         segment.version);
-      segments.push_back(std::make_shared<const Segment>(directory, segment));
+      segments.push_back(
+        MakeTrackedShared<const Segment>(GlobalAccount(), directory, segment));
     });
   });
   return segments;

@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/uuid.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -69,18 +70,18 @@ struct EntryFrames {
       base{handle.GetDataMutable()},
       header{SegmentHeader(base, segment, S, Leaf::kCodec)},
       type{segment.type},
-      length_reader{base + header.off_lengths, header.length_width} {
+      length_reader{base + header.off_lengths, header.length_width},
+      frames{segment.ctx.Allocator()},
+      frame_off{segment.ctx.Allocator()},
+      decoded{segment.ctx.Allocator()} {
     if (!load) {
       return;
     }
     LoadFrames();
+    dictionary = ScanDictionary(type, header.entry_count);
     if constexpr (kDedup) {
-      dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
-        type, header.entry_count);
-    } else {
-      dictionary = duckdb::make_buffer<duckdb::DictionaryEntry>(
-        duckdb::Vector{type, header.entry_count});
-      duckdb::FlatVector::SetSize(dictionary->data, header.entry_count);
+      dictionary->id =
+        duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID());
     }
     auto& dict_data = dictionary->data;
     values = duckdb::FlatVector::GetDataMutable<string_t>(dict_data);
@@ -88,7 +89,8 @@ struct EntryFrames {
       duckdb::StringVector::GetStringAllocator(dict_data).Allocate(
         header.raw_bytes));
     duckdb::StringVector::AddAuxiliaryData(
-      dict_data, duckdb::make_uniq<ImmutablePayloads>());
+      dict_data, duckdb::unique_ptr<ImmutablePayloads>{
+                   new (segment.ctx.Allocator()) ImmutablePayloads()});
     leaf.emplace(segment, *this);
   }
 
@@ -302,9 +304,9 @@ struct EntryFrames {
   duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
-  std::vector<FrameMeta> frames;
-  std::vector<uint64_t> frame_off;
-  std::vector<uint8_t> decoded;
+  TrackedVector<FrameMeta> frames;
+  TrackedVector<uint64_t> frame_off;
+  TrackedVector<uint8_t> decoded;
   size_t decoded_count = 0;
   uint32_t sparse_frame = kNoFrame;
   std::optional<Leaf> leaf;
@@ -312,6 +314,8 @@ struct EntryFrames {
 
 template<typename Leaf>
 struct FetchFrames {
+  explicit FetchFrames(TrackedAllocator<> alloc) : order{alloc}, leaf{alloc} {}
+
   bool Switch(const ColumnSegment& segment, data_ptr_t base, Shape shape) {
     if (switched) {
       return false;
@@ -352,15 +356,16 @@ struct FetchFrames {
   FrameMeta frame{};
   Header header;
   PackedReader lengths{nullptr, 0};
-  ScratchVector<EntryAt> order;
+  TrackedScratchVector<EntryAt> order;
   duckdb::shared_ptr<DecodedDictionary> decoded;
   HeapReference heap_reference;
   typename Leaf::Fetch leaf;
 };
 
 template<typename Scan>
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
-  return std::make_unique<Scan>(segment, segment.Pin());
+SegmentScanStatePtr InitScan(const ColumnSegment& segment,
+                             ArenaAllocator& arena) {
+  return MakeArenaUnique<Scan>(arena, segment, segment.Pin());
 }
 
 template<typename Scan>
@@ -402,8 +407,9 @@ duckdb::shared_ptr<DecodedDictionary> DecodeWhole(
   Scan scan{segment, segment.Pin()};
   scan.EnsureDictionary();
   const auto bytes = scan.entries.CacheBytes();
-  return duckdb::make_shared_ptr<DecodedDictionary>(
-    std::move(scan.entries.dictionary), bytes);
+  return duckdb::shared_ptr<DecodedDictionary>{
+    MakeTrackedShared<DecodedDictionary>(
+      GlobalAccount(), std::move(scan.entries.dictionary), bytes)};
 }
 
 template<typename Scan>
@@ -413,8 +419,10 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   using Fetch = typename Scan::Fetch;
   auto& handle = state.GetOrInsertHandle(segment);
   auto* base = handle.GetDataMutable();
-  auto& fetch = state.GetOrCreateSegmentState<Fetch>(
-    [] { return std::make_unique<Fetch>(); });
+  auto& fetch =
+    state.GetOrCreateSegmentState<Fetch>([&](ArenaAllocator& arena) {
+      return MakeArenaUnique<Fetch>(arena, segment.ctx.Allocator());
+    });
   auto& frames = fetch.frames;
   if (frames.Switch(segment, base, Scan::kShape)) {
     fetch.Reset(segment);

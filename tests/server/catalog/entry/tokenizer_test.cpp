@@ -102,7 +102,7 @@ TEST(TokenizerEntry, OptionMissingFromAnOlderReleaseReadsItsDefault) {
   EXPECT_EQ(options.min_gram, 2u);
   EXPECT_EQ(options.max_gram, 4u);
   EXPECT_FALSE(options.preserve_original);
-  EXPECT_EQ(options.start_marker, irs::bstring{irs::byte_type{'^'}});
+  EXPECT_EQ(irs::ViewCast<char>(irs::bytes_view{options.start_marker}), "^");
   EXPECT_EQ(options.ngram_mode, NGramMode::All);
 }
 
@@ -144,9 +144,10 @@ TEST(TokenizerEntry, TrailingBytesAreRefused) {
 
 TEST(TokenizerEntry, AnAnalyzerKeepsTheInputItWasBoundFor) {
   irs::analysis::WildcardTokenizer::Options options;
-  options.base_analyzer = std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{.config =
-                                      irs::KeywordTokenizer::Options{}});
+  options.base_analyzer =
+    irs::analysis::TreeChild<irs::analysis::TokenizerOptions>{
+      irs::analysis::TokenizerOptions{.config =
+                                        irs::KeywordTokenizer::Options{}}};
   const auto wildcard = std::make_shared<Tokenizer>(
     search::Features{},
     irs::analysis::TokenizerOptions{.config = std::move(options)});

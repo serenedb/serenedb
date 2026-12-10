@@ -33,14 +33,25 @@
 #include "connector/scan/scan_state.h"
 
 namespace sdb::connector {
+namespace {
+
+irs::QueryMemory& QueryMemoryOf(ScanGlobalState& g, ScanLocalState& l) {
+  if (!l.query_memory) {
+    absl::MutexLock lock{&g.query_arenas_mutex};
+    l.query_memory = &g.query_arenas.emplace_back().memory;
+  }
+  return *l.query_memory;
+}
+
+}  // namespace
 
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx) {
+  SDB_ASSERT(l);
   g.segments[seg_idx].prepare.Call([&] {
     irs::PrepareCollector* collector = nullptr;
     if (g.collector) {
-      SDB_ASSERT(l);
       if (l->thread_slot == std::numeric_limits<uint32_t>::max()) {
         l->thread_slot = g.thread_slots.fetch_add(1, std::memory_order_relaxed);
         SDB_ASSERT(l->thread_slot < g.collect_threads);
@@ -50,6 +61,7 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     const auto& segment = g.reader[seg_idx];
     const auto parallel = irs::On(*g.client_context);
     const irs::PrepareContext ctx{
+      .memory = QueryMemoryOf(g, *l),
       .collector = collector,
       .thread = collector != nullptr ? l->thread_slot : 0,
       .needs_terms = g.needs_terms,
@@ -63,7 +75,8 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                            ? irs::PrepareMasked(filter, segment, ctx)
                            : irs::PrepareFilter(*g.filter, segment, ctx);
     if (g.head_prefetch_min != 0) {
-      irs::PrefetchPostingHeads(*g.queries[seg_idx], g.head_prefetch_min);
+      irs::PrefetchPostingHeads(*g.queries[seg_idx], g.head_prefetch_min,
+                                ctx.memory.Account());
     }
   });
   return *g.queries[seg_idx];

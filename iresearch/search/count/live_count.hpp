@@ -38,7 +38,7 @@ namespace irs::count {
 inline constexpr uint32_t kDenseRuns = 4;
 
 template<DocsMaskType Mask>
-class LiveCount : public Root {
+class LiveCount final : public Root {
  public:
   LiveCount(Mask mask, doc_id_t live_end) noexcept
     : _mask{std::move(mask)}, _end{live_end} {}
@@ -58,8 +58,8 @@ class LiveCount : public Root {
 };
 
 template<DocsMaskType Mask, typename InputType>
-class LiveTermCount : public Root,
-                      private detail::PostingBatch<InputType, false> {
+class LiveTermCount final : public Root,
+                            private detail::PostingBatch<InputType, false> {
   using Base = detail::PostingBatch<InputType, false>;
 
   using Base::_last;

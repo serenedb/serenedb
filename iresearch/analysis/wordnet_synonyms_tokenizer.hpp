@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iresearch/storage/shared_object_cache.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +30,7 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/text/dict/string_table.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis {
 
@@ -36,13 +39,16 @@ class WordnetSynonymsTokenizer final
     public TypedTokenExpander<WordnetSynonymsTokenizer>,
     private util::Noncopyable {
  public:
-  using SynonymsGroups = std::vector<std::string_view>;
-  using SynonymsMap = dict::StringMap<std::string_view, SynonymsGroups>;
+  struct Group {
+    uint32_t begin;
+    uint32_t size;
+  };
 
-  // `mapping`'s keys and value string_views reference `text`, whose escaped
-  // lemmas `Parse` unescapes in place.
-  // Members are listed in lifetime order: text must outlive mapping.
-  struct State : duckdb::ObjectCacheEntry {
+  using SynonymsMap = dict::StringMap<Group, containers::TrackedFlatHashMap>;
+
+  struct State : duckdb::ObjectCacheEntry, Tracked {
+    explicit State(TrackedAllocator<> alloc) noexcept : budget{alloc} {}
+
     static constexpr std::string_view ObjectType() {
       return "wordnet_synonyms_state";
     }
@@ -50,21 +56,25 @@ class WordnetSynonymsTokenizer final
     std::string GetObjectType() final { return std::string{ObjectType()}; }
 
     duckdb::optional_idx GetEstimatedCacheMemory() const final {
-      size_t size = text.size() + mapping.MemoryBytes();
-      mapping.ForEachMapped([&](const SynonymsGroups& groups) {
-        size += groups.capacity() * sizeof(std::string_view);
-      });
-      return size;
+      return text.get_deleter().count +
+             ids.get_deleter().count * sizeof(std::string_view) +
+             mapping.MemoryBytes();
     }
 
-    std::string text;
-    SynonymsMap mapping;
+    std::span<const std::string_view> Ids(Group group) const noexcept {
+      return {ids.get() + group.begin, group.size};
+    }
+
+    LocalBudget budget;
+    TrackedUniquePtr<char[]> text;
+    TrackedUniquePtr<std::string_view[]> ids;
+    SynonymsMap mapping{TrackedAllocator<>{budget}};
   };
 
   struct Options {
     using Owner = WordnetSynonymsTokenizer;
     // Inline synonyms file content (Wordnet `s(...)` lines).
-    std::string synonyms_text;
+    TrackedString synonyms_text{TrackedAllocator<char>{GlobalAccount()}};
   };
 
   static constexpr TokenTraits kTraits{
@@ -78,11 +88,11 @@ class WordnetSynonymsTokenizer final
     return "expand_wordnet_synonyms";
   }
 
-  static SynonymsMap Parse(std::string& input);
-  static duckdb::unique_ptr<State> MakeState(std::string text);
+  static duckdb::unique_ptr<State> MakeState(TrackedAllocator<> account,
+                                             std::string_view text);
 
-  explicit WordnetSynonymsTokenizer(
-    duckdb::shared_ptr<const State> state) noexcept;
+  WordnetSynonymsTokenizer(TrackedAllocator<> alloc,
+                           duckdb::shared_ptr<const State> state) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

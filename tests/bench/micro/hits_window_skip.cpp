@@ -25,7 +25,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -38,6 +37,7 @@
 #include <iresearch/search/hits/root.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <map>
@@ -47,6 +47,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -67,7 +68,7 @@ struct BodyField {
   bool Write(duckdb::WriteStream&) const { return true; }
 
   std::string value;
-  mutable irs::analysis::DelimitedTokenizer stream{" "};
+  mutable irs::analysis::DelimitedTokenizer stream{TestAccount(), " "};
 };
 
 std::string MakeBody(size_t i) {
@@ -137,12 +138,12 @@ const Index& IndexOf(size_t docs) {
 }
 
 irs::Filter::ptr Either(std::string_view lhs, std::string_view rhs) {
-  auto filter = std::make_unique<irs::BooleanFilter>();
+  auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   for (const auto term : {lhs, rhs}) {
     filter->Add(
       irs::TermClause{
         .field = kBodyId,
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+        .term = term,
       },
       irs::Occur::Should);
   }
@@ -156,10 +157,13 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& segment = index.reader[0];
   const auto filter = Either(lhs, rhs);
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::LocalBudget budget{TestAccount()};
+  irs::StatsArena stats{budget};
   irs::PreparedCollector collector{*filter, kScorer, stats, 1};
-  const auto query =
-    filter->PrepareSegment(segment, {.collector = collector.Get()});
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
+  const auto query = filter->PrepareSegment(
+    segment, {.memory = query_memory, .collector = collector.Get()});
   collector.Finish();
 
   constexpr uint32_t kCapacity = irs::doc_limits::kMinCapacity;
@@ -169,8 +173,10 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
     irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
   uint64_t hits = 0;
   for (auto _ : state) {
-    irs::ColumnArgsFetcher fetcher;
-    auto plan = query->PlanScored({.scorer = kScorer, .fetcher = fetcher});
+    plan_memory.Rewind();
+    irs::ColumnArgsFetcher fetcher{plan_memory.Account()};
+    auto plan = query->PlanScored(
+      {.memory = plan_memory, .scorer = kScorer, .fetcher = fetcher});
     for (auto window = irs::doc_limits::min(); window < end;
          window += irs::detail::kWindowDocs) {
       const auto stop = std::min<irs::doc_id_t>(window + take, end);

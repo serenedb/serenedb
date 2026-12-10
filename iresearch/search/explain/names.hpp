@@ -20,12 +20,13 @@
 
 #pragma once
 
+#include <iresearch/common/types/string_type.hpp>
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::explain {
@@ -48,19 +49,25 @@ H AbslHashValue(H state, const PostingKey& key) {
 
 class TermNames {
  public:
+  explicit TermNames(ArenaAllocator& arena) : _arena{arena}, _names{arena} {}
+
   void Add(const TermReader& reader, const PostingMeta& meta, bytes_view term);
 
   void AddAll(const TermReader& reader, TermIterator& terms);
 
-  const bstring* Find(const TermReader& reader, const PostingMeta& meta) const;
+  const duckdb::string_t* Find(const TermReader& reader,
+                               const PostingMeta& meta) const;
+
+  ArenaAllocator& Arena() noexcept { return _arena; }
 
  private:
   struct Name {
-    bstring term;
+    duckdb::string_t term;
     bool ambiguous = false;
   };
 
-  containers::NodeHashMap<PostingKey, Name> _names;
+  ArenaAllocator& _arena;
+  ArenaNodeHashMap<PostingKey, Name> _names;
 };
 
 }  // namespace irs::explain

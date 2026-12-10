@@ -82,11 +82,11 @@ namespace {
 template<typename Filter = irs::ByRegexp>
 Filter MakeFilter(std::string_view field, std::string_view value,
                   irs::RegexpSyntax syntax = irs::RegexpSyntax::Perl) {
-  Filter q;
+  Filter q{TestAccount()};
   *q.mutable_field_id() = tests::FieldIdFor(field);
   if constexpr (std::is_same_v<Filter, irs::ByRegexp>) {
-    *q.mutable_options() =
-      irs::ByRegexpOptions{irs::ViewCast<irs::byte_type>(value), syntax};
+    *q.mutable_options() = irs::ByRegexpOptions{
+      TestAccount(), irs::ViewCast<irs::byte_type>(value), syntax};
   } else {
     q.mutable_options()->term = irs::ViewCast<irs::byte_type>(value);
   }
@@ -94,29 +94,29 @@ Filter MakeFilter(std::string_view field, std::string_view value,
 }
 
 irs::Filter::ptr MakeRegexp(std::string_view field, std::string_view value) {
-  auto filter =
-    irs::CreateByRegexp(tests::FieldIdFor(field), irs::StringLayout::kStrings,
-                        irs::ViewCast<irs::byte_type>(value));
+  auto filter = irs::CreateByRegexp(TestAccount(), tests::FieldIdFor(field),
+                                    irs::StringLayout::kStrings,
+                                    irs::ViewCast<irs::byte_type>(value));
   irs::Optimize(filter);
   return filter;
 }
 
 irs::Filter::ptr MakeRegexp(std::string_view field, std::string_view value,
                             const irs::Scorer* scorer) {
-  auto filter =
-    irs::CreateByRegexp(tests::FieldIdFor(field), irs::StringLayout::kStrings,
-                        irs::ViewCast<irs::byte_type>(value));
+  auto filter = irs::CreateByRegexp(TestAccount(), tests::FieldIdFor(field),
+                                    irs::StringLayout::kStrings,
+                                    irs::ViewCast<irs::byte_type>(value));
   filter->SetScorer(scorer);
   irs::Optimize(filter, {.scored = true});
   return filter;
 }
 
-std::unique_ptr<irs::ByRegexp> MakeRegexpPtr(irs::field_id field,
-                                             std::string_view value) {
-  auto q = std::make_unique<irs::ByRegexp>();
+irs::TrackedUniquePtr<irs::ByRegexp> MakeRegexpPtr(irs::field_id field,
+                                                   std::string_view value) {
+  auto q = irs::MakeTrackedObject<irs::ByRegexp>(TestAccount());
   *q->mutable_field_id() = field;
   *q->mutable_options() =
-    irs::ByRegexpOptions{irs::ViewCast<irs::byte_type>(value)};
+    irs::ByRegexpOptions{TestAccount(), irs::ViewCast<irs::byte_type>(value)};
   return q;
 }
 
@@ -127,7 +127,8 @@ irs::Filter::ptr Optimized(irs::Filter::ptr f) {
 
 template<typename F>
 irs::Filter::ptr OptimizedMove(F&& filter) {
-  return Optimized(std::make_unique<std::decay_t<F>>(std::move(filter)));
+  return Optimized(
+    irs::MakeTrackedUnique<std::decay_t<F>>(TestAccount(), std::move(filter)));
 }
 
 }  // namespace
@@ -135,14 +136,14 @@ irs::Filter::ptr OptimizedMove(F&& filter) {
 // Unit tests (no index needed)
 
 TEST(by_regexp_test, options) {
-  irs::ByRegexpOptions opts;
+  irs::ByRegexpOptions opts{TestAccount()};
   ASSERT_TRUE(opts.pattern.empty());
 }
 
 TEST(by_regexp_test, ctor) {
-  irs::ByRegexp q;
+  irs::ByRegexp q{TestAccount()};
   ASSERT_EQ(irs::Type<irs::ByRegexp>::id(), q.type());
-  ASSERT_EQ(irs::ByRegexpOptions{}, q.options());
+  ASSERT_EQ(irs::ByRegexpOptions{TestAccount()}, q.options());
   ASSERT_FALSE(irs::field_limits::valid(q.field_id()));
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
@@ -155,7 +156,6 @@ TEST(by_regexp_test, equal) {
 }
 
 TEST(by_regexp_test, boost) {
-  MaxMemoryCounter counter;
   {
     irs::ByRegexp q = MakeFilter("field", "bar.*");
     ASSERT_EQ(irs::kNoBoost, OptimizedMove(std::move(q))->GetBoost());
@@ -167,47 +167,41 @@ TEST(by_regexp_test, boost) {
     auto lowered = OptimizedMove(std::move(q));
     ASSERT_EQ(boost, lowered->GetBoost());
 
-    tests::PreparedFilter prepared{*lowered, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, irs::SegmentView::Empty(),
+                                   nullptr};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 }
 
 TEST(by_regexp_test, type_of_prepared_query) {
-  MaxMemoryCounter counter;
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByTerm>("foo", "bar"),
-                              irs::SegmentView::Empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "bar")),
-                              irs::SegmentView::Empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
   }
-  counter.Reset();
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByPrefix>("foo", "bar"),
-                              irs::SegmentView::Empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "bar.*")),
-                              irs::SegmentView::Empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
   }
-  counter.Reset();
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByTerm>("foo", ""),
-                              irs::SegmentView::Empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "")),
-                              irs::SegmentView::Empty(), nullptr, counter};
+                              irs::SegmentView::Empty(), nullptr};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
   }
-  counter.Reset();
 }
 
 // Parametrized tests
@@ -546,7 +540,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_custom_sort) {
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::CustomSort>()};
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
     scorer.collectors_collect = [&](irs::byte_type*,
                                     const irs::FieldCollector* field,
@@ -574,13 +568,13 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_frequency_sort) {
   auto rdr = open_reader();
   {
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::FrequencySort>()};
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
     CheckQuery(*MakeRegexp("prefix", ".*", order.front().get()), order,
                Docs{31, 32, 1, 4, 9, 16, 21, 24, 26, 29}, rdr);
   }
   {
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::FrequencySort>()};
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
     CheckQuery(*MakeRegexp("prefix", "a.*", order.front().get()), order,
                Docs{31, 32, 1, 4, 16, 21, 26, 29}, rdr);
   }
@@ -597,7 +591,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_custom_sort) {
     Docs docs{1, 4, 9, 21, 26, 31, 32};
     size_t finish_count = 0, field_docs = 0;
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::CustomSort>()};
+      irs::MakeTrackedUnique<tests::sort::CustomSort>(TestAccount())};
     auto& scorer = static_cast<tests::sort::CustomSort&>(*order.front());
     scorer.collectors_collect = [&](irs::byte_type*,
                                     const irs::FieldCollector* field,
@@ -626,14 +620,13 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_frequency_sort) {
     Docs docs{31, 32, 1, 4, 9, 21, 26};
     Costs costs{docs.size()};
     std::array<irs::Scorer::ptr, 1> order{
-      std::make_unique<tests::sort::FrequencySort>()};
+      irs::MakeTrackedUnique<tests::sort::FrequencySort>(TestAccount())};
     CheckQuery(*MakeRegexp("prefix", ".*c.*", order.front().get()), order, docs,
                rdr);
   }
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_with_boost) {
-  MaxMemoryCounter counter;
   {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
@@ -645,12 +638,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_with_boost) {
     irs::score_t boost = 2.5f;
     auto q = MakeFilter("prefix", ".*c.*");
     q.SetBoost(boost);
-    tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr, nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr, nullptr};
     ASSERT_NE(nullptr, prepared.Query(0));
     ASSERT_EQ(boost, prepared.Query(0)->Boost());
   }
-  counter.Reset();
 }
 
 // Match all / match nothing
@@ -674,8 +665,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_match_all) {
   CheckQuery(*MakeRegexp("same", "x.*z"), all, all_costs, rdr);
   CheckQuery(*MakeRegexp("same", "."), Docs{}, Costs{0}, rdr);
   CheckQuery(*MakeRegexp("same", ".."), Docs{}, Costs{0}, rdr);
-  CheckQuery(*Optimized(std::make_unique<irs::ByRegexp>()), Docs{}, Costs{0},
-             rdr);
+  CheckQuery(*Optimized(irs::MakeTrackedObject<irs::ByRegexp>(TestAccount())),
+             Docs{}, Costs{0}, rdr);
   CheckQuery(*MakeRegexp("", "xyz.*"), Docs{}, Costs{0}, rdr);
   CheckQuery(*MakeRegexp("same1", "xyz.*"), Docs{}, Costs{0}, rdr);
   CheckQuery(*MakeRegexp("same", "xyz_invalid.*"), Docs{}, Costs{0}, rdr);
@@ -780,15 +771,12 @@ TEST_P(RegexpFilterTestCase, by_regexp_invalid_pattern_execution) {
 // Filter reuse
 
 TEST_P(RegexpFilterTestCase, by_regexp_filter_reuse) {
-  MaxMemoryCounter counter;
   auto q = OptimizedMove(MakeFilter("same", ".*"));
   {
-    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty(), nullptr};
     ASSERT_NE(nullptr, prepared.Query(0));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  counter.Reset();
   {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
@@ -964,7 +952,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_boolean_queries) {
   }
   auto rdr = open_reader();
   {
-    irs::BooleanFilter d;
+    irs::BooleanFilter d{TestAccount()};
     d.Add(MakeRegexpPtr(kAltId, "cat"), irs::Occur::Should);
     d.Add(MakeRegexpPtr(kAltId, "dog"), irs::Occur::Should);
     d.SetMinShouldMatch(1);
@@ -972,18 +960,15 @@ TEST_P(RegexpFilterTestCase, by_regexp_boolean_queries) {
                Docs{1, 2, 4, 6, 8, 10, 11, 14, 15, 17, 18, 20}, rdr);
   }
   {
-    irs::BooleanFilter c;
+    irs::BooleanFilter c{TestAccount()};
     c.Add(MakeRegexpPtr(kTermId, "foo.*"), irs::Occur::Must);
     c.Add(MakeRegexpPtr(kAltId, "cat"), irs::Occur::Must);
     CheckQuery(*OptimizedMove(std::move(c)), Docs{1, 4, 8, 14, 20}, rdr);
   }
   {
-    irs::BooleanFilter d;
+    irs::BooleanFilter d{TestAccount()};
     d.Add(MakeRegexpPtr(kTermId, "foobar"), irs::Occur::Should);
-    d.Add(irs::TermClause{.field = kTermId,
-                          .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-                            std::string_view("bar"))}},
-          irs::Occur::Should);
+    d.Add(irs::TermClause{.field = kTermId, .term = "bar"}, irs::Occur::Should);
     d.SetMinShouldMatch(1);
     CheckQuery(*OptimizedMove(std::move(d)), Docs{1, 10}, rdr);
   }
@@ -1001,7 +986,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_determinism) {
   auto q = OptimizedMove(MakeFilter("term", "foo.*bar"));
   Docs run1, run2;
   {
-    tests::PreparedFilter p{*q, rdr, nullptr, irs::IResourceManager::gNoop};
+    tests::PreparedFilter p{*q, rdr, nullptr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = p.Execute(i);
       while (d->Next() != irs::doc_limits::eof()) {
@@ -1011,7 +996,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_determinism) {
     }
   }
   {
-    tests::PreparedFilter p{*q, rdr, nullptr, irs::IResourceManager::gNoop};
+    tests::PreparedFilter p{*q, rdr, nullptr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = p.Execute(i);
       while (d->Next() != irs::doc_limits::eof()) {
@@ -1081,7 +1066,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_compaction) {
     ASSERT_EQ(1, rdr.size());
     Docs result;
     auto q = OptimizedMove(MakeFilter("same", ".*"));
-    tests::PreparedFilter p{*q, rdr, nullptr, irs::IResourceManager::gNoop};
+    tests::PreparedFilter p{*q, rdr, nullptr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = p.Execute(i);
       while (d->Next() != irs::doc_limits::eof()) {
@@ -1123,8 +1108,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_literal) {
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
     tests::EmptyFilterVisitor v;
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto fv = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(term, irs::PatternKind::RegexpPerl));
+      irs::MakePatternSource(term, irs::PatternKind::RegexpPerl, TestAccount()),
+      arena);
     ASSERT_TRUE(fv);
     fv(segment, *reader, v);
     ASSERT_EQ(1, v.prepare_calls_counter());
@@ -1144,8 +1131,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_prefix) {
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("ab.*"));
     tests::EmptyFilterVisitor v;
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto fv = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl));
+      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl, TestAccount()),
+      arena);
     fv(segment, *reader, v);
     ASSERT_EQ(1, v.prepare_calls_counter());
     ASSERT_EQ(6, v.visit_calls_counter());
@@ -1164,8 +1153,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_wildcard_like) {
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("a.c.*"));
     tests::EmptyFilterVisitor v;
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto fv = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl));
+      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl, TestAccount()),
+      arena);
     ASSERT_TRUE(fv);
     fv(segment, *reader, v);
     ASSERT_EQ(1, v.prepare_calls_counter());
@@ -1175,9 +1166,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_wildcard_like) {
 
 TEST_P(RegexpFilterTestCase, by_regexp_visit_invalid_pattern) {
   for (const std::string_view pattern : {"(abc", "[abc"}) {
-    ASSERT_THROW(irs::MakePatternSource(irs::ViewCast<irs::byte_type>(pattern),
-                                        irs::PatternKind::RegexpPerl),
-                 irs::SqlException);
+    ASSERT_THROW(
+      irs::MakePatternSource(irs::ViewCast<irs::byte_type>(pattern),
+                             irs::PatternKind::RegexpPerl, TestAccount()),
+      irs::SqlException);
   }
 }
 
@@ -1496,7 +1488,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_very_long_pattern) {
 // Syntax dialect - POSIX ERE vs Perl
 
 TEST(by_regexp_test, options_syntax_default) {
-  irs::ByRegexpOptions opts;
+  irs::ByRegexpOptions opts{TestAccount()};
   ASSERT_EQ(irs::RegexpSyntax::Perl, opts.syntax);
 }
 
@@ -1562,8 +1554,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_syntax_posix_accepts_posix_class) {
 
   auto collect = [&](const irs::Filter& q) {
     Docs out;
-    tests::PreparedFilter prepared{q, rdr, nullptr,
-                                   irs::IResourceManager::gNoop};
+    tests::PreparedFilter prepared{q, rdr, nullptr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = prepared.Execute(i);
       while (d->Next() != irs::doc_limits::eof()) {
@@ -1602,8 +1593,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_syntax_fast_paths_are_agnostic) {
                  irs::RegexpSyntax syntax) {
     auto q = OptimizedMove(MakeFilter(field, pattern, syntax));
     Docs out;
-    tests::PreparedFilter prepared{*q, rdr, nullptr,
-                                   irs::IResourceManager::gNoop};
+    tests::PreparedFilter prepared{*q, rdr, nullptr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = prepared.Execute(i);
       while (d->Next() != irs::doc_limits::eof()) {
@@ -1664,14 +1654,17 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_with_syntax) {
 
   auto p = irs::ViewCast<irs::byte_type>(std::string_view("\\d+"));
   {
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
     auto fv = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl));
+      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl, TestAccount()),
+      arena);
     ASSERT_TRUE(fv);
     tests::EmptyFilterVisitor v;
     fv(segment, *reader, v);
   }
-  ASSERT_THROW(irs::MakePatternSource(p, irs::PatternKind::RegexpPosixEre),
-               irs::SqlException);
+  ASSERT_THROW(
+    irs::MakePatternSource(p, irs::PatternKind::RegexpPosixEre, TestAccount()),
+    irs::SqlException);
 }
 
 static constexpr auto kTestDirs = tests::kDirParams;

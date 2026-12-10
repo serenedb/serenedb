@@ -27,6 +27,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/numeric_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -36,7 +37,9 @@ struct FilterVisitor;
 struct ByGranularRangeOptions {
   using FilterType = ByGranularRange;
 
-  using range_type = SearchRange<bstring>;
+  using range_type = SearchRange<TrackedBstring>;
+
+  explicit ByGranularRangeOptions(TrackedAllocator<> alloc) : range{alloc} {}
 
   range_type range;
 
@@ -44,14 +47,15 @@ struct ByGranularRangeOptions {
 };
 
 template<typename T>
-void SetGranularNumericTerm(bstring& boundary, T value) {
+void SetGranularNumericTerm(TrackedBstring& boundary, T value) {
   byte_type buf[numeric_utils::kNumericTermMaxSize];
   boundary.assign(numeric_utils::EncodeNumericTerm(buf, value));
 }
 
 class ByGranularRange : public FilterWithField<ByGranularRangeOptions> {
  public:
-  ByGranularRange() noexcept {
+  explicit ByGranularRange(TrackedAllocator<> alloc) noexcept
+    : FilterWithField{alloc} {
     SetScorer(&DefaultConstScore());
     *mutable_dict() = NumericLayout::kNumbers;
   }

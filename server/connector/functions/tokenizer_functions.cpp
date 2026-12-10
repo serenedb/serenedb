@@ -190,7 +190,8 @@ struct TokenizerFunctionBindData final : public duckdb::FunctionData {
 
 struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
   irs::analysis::TokenizerPool::Lease wrapper;
-  irs::TokenSink writer;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   std::vector<duckdb::string_t> tokens;
 };
 
@@ -532,9 +533,8 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
       const auto operation = absl::StrCat(name, "()");
       pg::TokenizerOptionsList children;
       if (wrapper) {
-        children.emplace_back(
-          std::make_unique<irs::analysis::TokenizerOptions>(pg::BuildStage(
-            pg::tokenizer_options::kKeywordGroup.name, {}, {}, operation)));
+        children.emplace_back(pg::BuildStage(
+          pg::tokenizer_options::kKeywordGroup.name, {}, {}, operation));
       }
       return pg::BuildStage(group.name, ToOptions(std::move(given)),
                             std::move(children), operation);
@@ -623,8 +623,7 @@ TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
     const std::string_view separator = value.definition.size() == 1 ? "" : ", ";
     absl::StrAppend(&value.definition, separator, branch.definition);
     absl::StrAppend(&value.full_definition, separator, branch.full_definition);
-    children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-      std::move(branch.options)));
+    children.emplace_back(std::move(branch.options));
   }
   value.definition.push_back(']');
   value.full_definition.push_back(']');
@@ -961,8 +960,7 @@ duckdb::unique_ptr<duckdb::FunctionData> MakeValue(
     Definition(name, base ? base->full_definition : "", given, true);
   pg::TokenizerOptionsList children;
   if (base) {
-    children.emplace_back(std::make_unique<irs::analysis::TokenizerOptions>(
-      std::move(base->options)));
+    children.emplace_back(std::move(base->options));
   }
   value.options = pg::BuildStage(group.name, ToOptions(std::move(given)),
                                  std::move(children), operation);
@@ -984,40 +982,18 @@ duckdb::unique_ptr<duckdb::FunctionData> BindWrapperConstructor(
   return MakeValue(input, group, 1, &base);
 }
 
-void AppendStage(pg::TokenizerOptionsList& stages,
-                 irs::analysis::TokenizerOptions options) {
-  if (auto* pipeline = std::get_if<irs::analysis::PipelineTokenizer::Options>(
-        &options.config)) {
-    for (auto& child : pipeline->children) {
-      irs::analysis::PipelineTokenizer::AppendStage(stages, std::move(child));
-    }
-    return;
-  }
-  irs::analysis::PipelineTokenizer::AppendStage(
-    stages,
-    std::make_unique<irs::analysis::TokenizerOptions>(std::move(options)));
-}
-
 duckdb::unique_ptr<duckdb::FunctionData> BindPipe(
   duckdb::BindScalarFunctionInput& input) {
   constexpr std::string_view kOperation = "|";
   auto lhs = TakeValue(input, 0, kOperation);
   auto rhs = TakeValue(input, 1, kOperation);
-  pg::TokenizerOptionsList stages;
-  AppendStage(stages, std::move(lhs.options));
-  AppendStage(stages, std::move(rhs.options));
   absl::StrAppend(&lhs.definition, " | ", rhs.definition);
   absl::StrAppend(&lhs.full_definition, " | ", rhs.full_definition);
   auto bind = duckdb::make_uniq<TokenizerValueBindData>();
   bind->value.definition = std::move(lhs.definition);
   bind->value.full_definition = std::move(lhs.full_definition);
-  if (stages.size() == 1) {
-    bind->value.options = std::move(*stages.front());
-  } else {
-    bind->value.options =
-      pg::BuildStage(irs::analysis::PipelineTokenizer::type_name(), {},
-                     std::move(stages), kOperation);
-  }
+  bind->value.options = irs::analysis::PipelineTokenizer::Concat(
+    std::move(lhs.options), std::move(rhs.options));
   return bind;
 }
 

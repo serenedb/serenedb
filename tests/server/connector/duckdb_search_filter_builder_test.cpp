@@ -77,6 +77,7 @@
 #include "gtest/gtest.h"
 #include "pg/types/logical.h"
 #include "query/config.h"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -205,9 +206,10 @@ catalog::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
 
 [[maybe_unused]] catalog::ColumnTokenizer WildcardTokenizerProvider(uint64_t) {
   irs::analysis::WildcardTokenizer::Options wildcard_opts{
-    .base_analyzer = std::make_unique<irs::analysis::TokenizerOptions>(
-      irs::analysis::TokenizerOptions{.config =
-                                        irs::KeywordTokenizer::Options{}}),
+    .base_analyzer =
+      irs::analysis::TreeChild<irs::analysis::TokenizerOptions>{
+        irs::analysis::TokenizerOptions{.config =
+                                          irs::KeywordTokenizer::Options{}}},
     .ngram_size = 3,
   };
   static auto gWildcardTokenizer = std::make_shared<catalog::Tokenizer>(
@@ -369,10 +371,12 @@ const irs::Scorer* ExpectedScorer() noexcept {
 
 template<typename T, typename Filter>
 TermRef AddTermFilter(Filter&& root, uint64_t column, const T& value) {
-  return {ToTarget(root), irs::TermClause{.field = ExpectedFieldId(column),
-                                          .dict = ExpectedDict(value),
-                                          .scorer = ExpectedScorer<T>(),
-                                          .term = ExpectedTerm(value)}};
+  return {ToTarget(root),
+          irs::TermClause{
+            .field = ExpectedFieldId(column),
+            .dict = ExpectedDict(value),
+            .scorer = ExpectedScorer<T>(),
+            .term = irs::ViewCast<char>(irs::bytes_view{ExpectedTerm(value)})}};
 }
 
 template<typename T, typename Filter>
@@ -475,8 +479,7 @@ irs::ByNGramSimilarity& AddNGramSimilarityFilter(
   *ngf.mutable_field_id() = ExpectedFieldId(column);
   ngf.mutable_options()->threshold = threshold;
   for (auto ngram : ngrams) {
-    ngf.mutable_options()->ngrams.emplace_back(
-      irs::ViewCast<irs::byte_type>(ngram));
+    ngf.mutable_options()->ngrams.push_back(ngram);
   }
   return ngf;
 }
@@ -601,10 +604,11 @@ irs::ByWildcardNGram& AddWildcardNGramFilter(Filter&& root, uint64_t column,
   auto& wf = AddChild<irs::ByWildcardNGram>(root);
   *wf.mutable_field_id() = ExpectedFieldId(column);
   auto* opts = wf.mutable_options();
-  *opts = {pattern,
-           irs::utils::downCast<irs::analysis::WildcardTokenizer>(
-             *column_analyzer.analyzer.get()),
-           has_positions};
+  *opts = irs::ByWildcardNGramOptions{
+    TestAccount(), pattern,
+    irs::utils::downCast<irs::analysis::WildcardTokenizer>(
+      *column_analyzer.analyzer.get()),
+    has_positions, false};
   SDB_ASSERT(irs::field_limits::valid(column_analyzer.tokenizer_column));
   opts->store_field_id = column_analyzer.tokenizer_column;
   return wf;
@@ -618,13 +622,15 @@ irs::ByWildcardNGram& AddRegexpNGramFilter(
   auto& rf = AddChild<irs::ByWildcardNGram>(root);
   *rf.mutable_field_id() = ExpectedFieldId(column);
   auto* opts = rf.mutable_options();
-  *opts = {
+  *opts = irs::ByWildcardNGramOptions{
+    TestAccount(),
     irs::ViewCast<irs::byte_type>(pattern),
     syntax,
     irs::utils::downCast<irs::analysis::WildcardTokenizer>(
       *column_analyzer.analyzer.get()),
     (column_analyzer.features & irs::IndexFeatures::Pos) ==
       irs::IndexFeatures::Pos,
+    false,
   };
   SDB_ASSERT(irs::field_limits::valid(column_analyzer.tokenizer_column));
   opts->store_field_id = column_analyzer.tokenizer_column;
@@ -638,14 +644,14 @@ template<typename T, typename Filter>
 irs::BooleanFilter& AddTermsFilter(Filter&& root, uint64_t column,
                                    const std::vector<T>& values,
                                    size_t min_match = 1) {
-  std::vector<irs::bstring> terms;
+  irs::containers::TrackedStrings terms{TestAccount()};
   terms.reserve(values.size());
   for (const auto& value : values) {
-    terms.emplace_back(ExpectedTerm(value));
+    terms.push_back(irs::ViewCast<char>(irs::bytes_view{ExpectedTerm(value)}));
   }
-  auto& node =
-    sdb::connector::AddTermSet(ToTarget(root), ExpectedFieldId(column),
-                               ExpectedDict(values.front()), terms, min_match);
+  auto& node = sdb::connector::AddTermSet(
+    ToTarget(root), ExpectedFieldId(column), ExpectedDict(values.front()),
+    std::move(terms), min_match);
   node.SetScorer(ExpectedScorer<T>());
   return node;
 }
@@ -810,14 +816,14 @@ class SearchFilterBuilderTest : public ::testing::Test {
     // root only once it is claimed -- what
     // `TryClaimIResearchConjunct` does, minus the wrapper node the flatten
     // rule folds away later.
-    irs::BooleanFilter root;
+    irs::BooleanFilter root{TestAccount()};
     size_t claimed = 0;
     std::string caught_message;
     for (const auto& expr : filter_op->expressions) {
       if (_mutate_filter) {
         _mutate_filter(*expr);
       }
-      irs::BooleanFilter node;
+      irs::BooleanFilter node{TestAccount()};
       std::span<const duckdb::unique_ptr<duckdb::Expression>> single{&expr, 1};
       try {
         // Pass the test connection's ClientContext through so the
@@ -833,9 +839,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
           ++claimed;
           for (const auto occur : irs::kAllOccur) {
             auto& bucket = node.Bucket(occur);
-            for (auto& term : bucket.terms) {
-              root.Add(std::move(term), occur);
-            }
+            root.MoveTerms(bucket.terms, occur);
             for (auto& child : bucket.filters) {
               root.Add(std::move(child), occur);
             }
@@ -938,21 +942,21 @@ TEST_F(SearchFilterBuilderTest, test_TypesResolving) {
   {
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::FLOAT, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddTermFilter<float>(expected, 1, 10);
     AssertFilter(expected, "SELECT * FROM foo WHERE b = 10", columns, true);
   }
   {
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::DOUBLE, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddTermFilter<double>(expected, 1, 10);
     AssertFilter(expected, "SELECT * FROM foo WHERE b = 10", columns, true);
   }
   {
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::TINYINT, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddTermFilter<int32_t>(expected, 1, 1);
     AssertFilter(expected, "SELECT * FROM foo WHERE b = CAST(1 AS VARCHAR)",
                  columns, true);
@@ -960,7 +964,7 @@ TEST_F(SearchFilterBuilderTest, test_TypesResolving) {
   {
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::SMALLINT, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddTermFilter<int32_t>(expected, 1, 10);
     AssertFilter(expected, "SELECT * FROM foo WHERE b = CAST(10 AS SMALLINT)",
                  columns, true);
@@ -968,7 +972,7 @@ TEST_F(SearchFilterBuilderTest, test_TypesResolving) {
   {
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::SMALLINT, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddRangeFilter<int32_t>(expected, 1, 10, false, std::nullopt, false);
     AssertFilter(expected, "SELECT * FROM foo WHERE b > CAST(10 AS SMALLINT)",
                  columns, true);
@@ -976,7 +980,7 @@ TEST_F(SearchFilterBuilderTest, test_TypesResolving) {
   {
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::SMALLINT, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddTermsFilter<int32_t>(expected, 1, {10, 11});
     AssertFilter(expected,
                  "SELECT * FROM foo WHERE b IN (CAST(10 AS SMALLINT), "
@@ -986,7 +990,7 @@ TEST_F(SearchFilterBuilderTest, test_TypesResolving) {
   {
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::BOOLEAN, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddTermFilter<bool>(expected, 1, true);
     AssertFilter(expected, "SELECT * FROM foo WHERE b = true", columns, true);
   }
@@ -995,7 +999,7 @@ TEST_F(SearchFilterBuilderTest, test_TypesResolving) {
     // Use the TSQUERY surface (`b @@ 'foo'`) for analyzed columns.
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AssertFilter(expected, "SELECT * FROM foo WHERE b = 'foo'", columns, false,
                  SegmentationAnalyzerProvider);
   }
@@ -1005,7 +1009,7 @@ TEST_F(SearchFilterBuilderTest, test_TypesResolving) {
     // ByTerm for the single resulting token.
     std::vector<ColumnSpec> columns{
       {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"});
     AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'foo'", columns, true,
                  SegmentationAnalyzerProvider);
@@ -1019,7 +1023,7 @@ TEST_F(SearchFilterBuilderTest, test_TypesResolving) {
 TEST_F(SearchFilterBuilderTest, test_SimpleDisjunction) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<int32_t>(or_filter, 1, 10);
   AddTermFilter<int32_t>(or_filter, 1, 11);
@@ -1031,7 +1035,7 @@ TEST_F(SearchFilterBuilderTest, test_SimpleDisjunctionDifferentFields) {
   std::vector<ColumnSpec> columns{
     {.id = 300, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 512, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<int32_t>(or_filter, 300, 10);
   AddTermFilter<std::string_view>(or_filter, 512, std::string_view{"foobar"});
@@ -1042,7 +1046,7 @@ TEST_F(SearchFilterBuilderTest, test_SimpleDisjunctionDifferentFields) {
 TEST_F(SearchFilterBuilderTest, test_MultipleOr) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<int32_t>(or_filter, 1, 5);
   AddTermFilter<int32_t>(or_filter, 1, 10);
@@ -1055,7 +1059,7 @@ TEST_F(SearchFilterBuilderTest, test_SimpleConjunction) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<int32_t>(expected, 1, 10);
   AddTermFilter<int32_t>(expected, 2, 20);
   AssertFilter(expected, "SELECT * FROM foo WHERE a = 10 AND b = 20", columns,
@@ -1067,7 +1071,7 @@ TEST_F(SearchFilterBuilderTest, test_MultipleAnd) {
     {.id = 1000, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 2000, .type = duckdb::LogicalType::VARCHAR, .name = "b"},
     {.id = 3000, .type = duckdb::LogicalType::BOOLEAN, .name = "c"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<int32_t>(expected, 1000, 10);
   AddTermFilter<std::string_view>(expected, 2000, std::string_view{"test"});
   AddTermFilter<bool>(expected, 3000, true);
@@ -1079,7 +1083,7 @@ TEST_F(SearchFilterBuilderTest, test_MultipleAnd) {
 TEST_F(SearchFilterBuilderTest, test_NotTerm) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddTermFilter<int32_t>(not_filter, 1, 10);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (a = '10')", columns,
@@ -1089,7 +1093,7 @@ TEST_F(SearchFilterBuilderTest, test_NotTerm) {
 TEST_F(SearchFilterBuilderTest, test_NotOr) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<int32_t>(AddNegation(expected), 1, 10);
   AddTermFilter<int32_t>(AddNegation(expected), 1, 20);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (a = 10 OR a = 20)",
@@ -1100,7 +1104,7 @@ TEST_F(SearchFilterBuilderTest, test_NotAnd) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<int32_t>(AddNegation(AddConjunction(or_filter)), 1, 10);
   AddTermFilter<int32_t>(AddNegation(AddConjunction(or_filter)), 2, 20);
@@ -1115,7 +1119,7 @@ TEST_F(SearchFilterBuilderTest, test_NotAnd) {
 TEST_F(SearchFilterBuilderTest, test_LessThanInteger) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, std::nullopt, false, 100, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a < 100", columns, true);
 }
@@ -1123,7 +1127,7 @@ TEST_F(SearchFilterBuilderTest, test_LessThanInteger) {
 TEST_F(SearchFilterBuilderTest, test_LessThanString) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
                                    std::string_view{"xyz"}, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a < 'xyz'", columns, true);
@@ -1132,7 +1136,7 @@ TEST_F(SearchFilterBuilderTest, test_LessThanString) {
 TEST_F(SearchFilterBuilderTest, test_LessThanOrEqualInteger) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, std::nullopt, false, 100, true);
   AssertFilter(expected, "SELECT * FROM foo WHERE a <= 100", columns, true);
 }
@@ -1140,7 +1144,7 @@ TEST_F(SearchFilterBuilderTest, test_LessThanOrEqualInteger) {
 TEST_F(SearchFilterBuilderTest, test_LessThanOrEqualString) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
                                    std::string_view{"test"}, true);
   AssertFilter(expected, "SELECT * FROM foo WHERE a <= 'test'", columns, true);
@@ -1149,7 +1153,7 @@ TEST_F(SearchFilterBuilderTest, test_LessThanOrEqualString) {
 TEST_F(SearchFilterBuilderTest, test_LessThanOrEqualStringNotIdentity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE a <= 'test'", columns, false,
                SegmentationAnalyzerProvider);
 }
@@ -1157,7 +1161,7 @@ TEST_F(SearchFilterBuilderTest, test_LessThanOrEqualStringNotIdentity) {
 TEST_F(SearchFilterBuilderTest, test_GreaterThanInteger) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 50, false, std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a > 50", columns, true);
 }
@@ -1165,7 +1169,7 @@ TEST_F(SearchFilterBuilderTest, test_GreaterThanInteger) {
 TEST_F(SearchFilterBuilderTest, test_GreaterThanString) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"abc"}, false,
                                    std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a > 'abc'", columns, true);
@@ -1174,7 +1178,7 @@ TEST_F(SearchFilterBuilderTest, test_GreaterThanString) {
 TEST_F(SearchFilterBuilderTest, test_GreaterThanOrEqualInteger) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 50, true, std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a >= 50", columns, true);
 }
@@ -1182,7 +1186,7 @@ TEST_F(SearchFilterBuilderTest, test_GreaterThanOrEqualInteger) {
 TEST_F(SearchFilterBuilderTest, test_GreaterThanOrEqualString) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"start"}, true,
                                    std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a >= 'start'", columns, true);
@@ -1195,7 +1199,7 @@ TEST_F(SearchFilterBuilderTest, test_GreaterThanOrEqualString) {
 TEST_F(SearchFilterBuilderTest, test_BetweenInteger) {
   std::vector<ColumnSpec> columns{
     {.id = 500, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 500, 10, true, std::nullopt, false);
   AddRangeFilter<int32_t>(expected, 500, std::nullopt, false, 100, true);
   AssertFilter(expected, "SELECT * FROM foo WHERE a BETWEEN 10 AND 100",
@@ -1205,7 +1209,7 @@ TEST_F(SearchFilterBuilderTest, test_BetweenInteger) {
 TEST_F(SearchFilterBuilderTest, test_BetweenString) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"apple"}, true,
                                    std::nullopt, false);
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
@@ -1218,7 +1222,7 @@ TEST_F(SearchFilterBuilderTest, test_BetweenString) {
 TEST_F(SearchFilterBuilderTest, test_NotBetween) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddRangeFilter<int32_t>(or_filter, 1, std::nullopt, false, 10, false);
   AddRangeFilter<int32_t>(or_filter, 1, 50, false, std::nullopt, false);
@@ -1244,22 +1248,23 @@ connector::inet_terms::Bytes InetNetworkOf(std::string_view text) {
   return connector::inet_terms::Network(value, value.mask);
 }
 
-irs::bstring InetLevelTerm(std::string_view network, uint32_t level) {
+irs::TrackedBstring InetLevelTerm(std::string_view network, uint32_t level) {
   return connector::inet_terms::LevelTermOf(InetOf(network).family, level,
                                             InetNetworkOf(network));
 }
 
-irs::bstring InetExactTerm(std::string_view text) {
+irs::TrackedBstring InetExactTerm(std::string_view text) {
   return connector::inet_terms::ExactTermOf(InetOf(text));
 }
 
-irs::bstring InetFirstExactTerm(std::string_view network) {
+irs::TrackedBstring InetFirstExactTerm(std::string_view network) {
   return connector::inet_terms::FirstExactTermOf(InetOf(network).family,
                                                  InetNetworkOf(network));
 }
 
-void AddInetRange(BoolTarget target, irs::bstring min, irs::BoundType min_type,
-                  irs::bstring max, irs::BoundType max_type) {
+void AddInetRange(BoolTarget target, irs::TrackedBstring min,
+                  irs::BoundType min_type, irs::TrackedBstring max,
+                  irs::BoundType max_type) {
   auto& range = sdb::connector::AddFilter<irs::ByRange>(target);
   *range.mutable_field_id() = ExpectedFieldId(1);
   range.SetScorer(&irs::ForceConstScore());
@@ -1270,7 +1275,7 @@ void AddInetRange(BoolTarget target, irs::bstring min, irs::BoundType min_type,
   bounds.max_type = max_type;
 }
 
-void AddInetTerm(BoolTarget target, irs::bstring term) {
+void AddInetTerm(BoolTarget target, irs::bytes_view term) {
   sdb::connector::AddTerm(target, ExpectedFieldId(1),
                           irs::StringLayout::kStrings, term, irs::kNoBoost,
                           &irs::ForceConstScore());
@@ -1293,7 +1298,7 @@ void AddInetFamilyPrefix(BoolTarget target,
 }
 
 TEST_F(SearchFilterBuilderTest, test_InetGreaterOrEqualFromBucketStart) {
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto families = AddDisjunction(expected);
   auto pieces = AddDisjunction(families);
   AddInetRange(pieces, InetLevelTerm("10.1.0.0", 2), kIncl,
@@ -1306,7 +1311,7 @@ TEST_F(SearchFilterBuilderTest, test_InetGreaterOrEqualFromBucketStart) {
 }
 
 TEST_F(SearchFilterBuilderTest, test_InetGreaterOrEqualExcludesBucketHead) {
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto families = AddDisjunction(expected);
   auto range = AddConjunction(families);
   auto pieces = AddDisjunction(range);
@@ -1323,7 +1328,7 @@ TEST_F(SearchFilterBuilderTest, test_InetGreaterOrEqualExcludesBucketHead) {
 }
 
 TEST_F(SearchFilterBuilderTest, test_InetLessOrEqualRaggedBound) {
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto families = AddDisjunction(expected);
   auto pieces = AddDisjunction(families);
   AddInetRange(pieces, InetLevelTerm("0.0.0.0", 3), kIncl,
@@ -1339,7 +1344,7 @@ TEST_F(SearchFilterBuilderTest, test_InetLessOrEqualRaggedBound) {
 }
 
 TEST_F(SearchFilterBuilderTest, test_Boost_InetComparison) {
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto boosted = AddConjunction(expected);
   boosted.node->SetBoost(2.0f);
   auto families = AddDisjunction(boosted);
@@ -1355,7 +1360,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_InetComparison) {
 }
 
 TEST_F(SearchFilterBuilderTest, test_Boost_InetContainedBy) {
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto boosted = AddConjunction(expected);
   boosted.node->SetBoost(2.0f);
   auto contained = AddConjunction(boosted);
@@ -1370,7 +1375,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_InetContainedBy) {
 }
 
 TEST_F(SearchFilterBuilderTest, test_InetLessThanSplitsIntoBuckets) {
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto families = AddDisjunction(expected);
   auto pieces = AddDisjunction(families);
   AddInetRange(pieces, InetLevelTerm("0.0.0.0", 3), kIncl,
@@ -1390,7 +1395,7 @@ TEST_F(SearchFilterBuilderTest, test_AndWithOr) {
   std::vector<ColumnSpec> columns{
     {.id = 400, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 800, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<int32_t>(expected, 400, 10);
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 800, std::string_view{"foo"});
@@ -1403,7 +1408,7 @@ TEST_F(SearchFilterBuilderTest, test_AndWithOr) {
 TEST_F(SearchFilterBuilderTest, test_AndWithComparison) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 10, true, std::nullopt, false);
   AddRangeFilter<int32_t>(expected, 1, std::nullopt, false, 100, true);
   AssertFilter(expected, "SELECT * FROM foo WHERE a >= 10 AND a <= 100",
@@ -1413,7 +1418,7 @@ TEST_F(SearchFilterBuilderTest, test_AndWithComparison) {
 TEST_F(SearchFilterBuilderTest, test_OrWithComparison) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddRangeFilter<int32_t>(or_filter, 1, std::nullopt, false, 10, false);
   AddRangeFilter<int32_t>(or_filter, 1, 100, false, std::nullopt, false);
@@ -1425,7 +1430,7 @@ TEST_F(SearchFilterBuilderTest, test_MixedEqualsAndComparison) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "status"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "age"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"active"});
   AddRangeFilter<int32_t>(expected, 2, 18, true, std::nullopt, false);
   AssertFilter(expected,
@@ -1437,7 +1442,7 @@ TEST_F(SearchFilterBuilderTest, test_ComparisonNotConst) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "status"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "age"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE status <= age", columns,
                false);
 }
@@ -1449,7 +1454,7 @@ TEST_F(SearchFilterBuilderTest, test_ComparisonNotConst) {
 TEST_F(SearchFilterBuilderTest, test_NotWithComparison) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, std::nullopt, false, 50, true);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (a > 50)", columns, true);
 }
@@ -1457,7 +1462,7 @@ TEST_F(SearchFilterBuilderTest, test_NotWithComparison) {
 TEST_F(SearchFilterBuilderTest, test_NotLessThan) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 100, true, std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (a < 100)", columns,
                true);
@@ -1466,7 +1471,7 @@ TEST_F(SearchFilterBuilderTest, test_NotLessThan) {
 TEST_F(SearchFilterBuilderTest, test_NotGreaterThanOrEqual) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, std::nullopt, false, 50, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (a >= 50)", columns,
                true);
@@ -1475,7 +1480,7 @@ TEST_F(SearchFilterBuilderTest, test_NotGreaterThanOrEqual) {
 TEST_F(SearchFilterBuilderTest, test_NotLessThanOrEqual) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 25, false, std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (a <= 25)", columns,
                true);
@@ -1485,7 +1490,7 @@ TEST_F(SearchFilterBuilderTest, test_AndWithNotOr) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::BOOLEAN, .name = "active"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "value"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<bool>(expected, 1, true);
   AddTermFilter<int32_t>(AddNegation(expected), 2, 10);
   AddTermFilter<int32_t>(AddNegation(expected), 2, 20);
@@ -1499,7 +1504,7 @@ TEST_F(SearchFilterBuilderTest, test_OrWithNot) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<int32_t>(or_filter, 1, 5);
   auto not_filter = AddNegation(or_filter);
@@ -1511,7 +1516,7 @@ TEST_F(SearchFilterBuilderTest, test_OrWithNot) {
 TEST_F(SearchFilterBuilderTest, test_DoubleNegation) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<int32_t>(expected, 1, 10);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (NOT (a = 10))", columns,
                true);
@@ -1526,7 +1531,7 @@ TEST_F(SearchFilterBuilderTest, test_ComplexNested) {
     {.id = 1024, .type = duckdb::LogicalType::INTEGER, .name = "price"},
     {.id = 2048, .type = duckdb::LogicalType::VARCHAR, .name = "tier"},
     {.id = 4096, .type = duckdb::LogicalType::BOOLEAN, .name = "enabled"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1024, 100, true, std::nullopt, false);
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 2048, std::string_view{"premium"});
@@ -1543,7 +1548,7 @@ TEST_F(SearchFilterBuilderTest, test_NestedNotWithComparisons) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddRangeFilter<int32_t>(or_filter, 1, std::nullopt, false, 50, true);
   AddRangeFilter<int32_t>(or_filter, 2, 100, true, std::nullopt, false);
@@ -1554,7 +1559,7 @@ TEST_F(SearchFilterBuilderTest, test_NestedNotWithComparisons) {
 TEST_F(SearchFilterBuilderTest, test_NestedNotWithOr) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter root;
+  irs::BooleanFilter root{TestAccount()};
   AddRangeFilter<int32_t>(root, 1, 10, true, std::nullopt, false);
   AddRangeFilter<int32_t>(root, 1, std::nullopt, false, 100, true);
   AssertFilter(root, "SELECT * FROM foo WHERE NOT (a < 10 OR a > 100)", columns,
@@ -1568,7 +1573,7 @@ TEST_F(SearchFilterBuilderTest, test_NestedNotWithOr) {
 TEST_F(SearchFilterBuilderTest, test_ImplicitCastIntegerToString) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<int32_t>(expected, 1, 42);
   AssertFilter(expected, "SELECT * FROM foo WHERE a = '42'", columns, true);
 }
@@ -1576,7 +1581,7 @@ TEST_F(SearchFilterBuilderTest, test_ImplicitCastIntegerToString) {
 TEST_F(SearchFilterBuilderTest, test_ImplicitCastInComparison) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 10, true, std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a >= '10'", columns, true);
 }
@@ -1584,7 +1589,7 @@ TEST_F(SearchFilterBuilderTest, test_ImplicitCastInComparison) {
 TEST_F(SearchFilterBuilderTest, test_ImplicitCastInBetween) {
   std::vector<ColumnSpec> columns{
     {.id = 65535, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 65535, 5, true, std::nullopt, false);
   AddRangeFilter<int32_t>(expected, 65535, std::nullopt, false, 15, true);
   AssertFilter(expected, "SELECT * FROM foo WHERE a BETWEEN '5' AND '15'",
@@ -1594,7 +1599,7 @@ TEST_F(SearchFilterBuilderTest, test_ImplicitCastInBetween) {
 TEST_F(SearchFilterBuilderTest, test_MultipleComparisonsOnSameField) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 10, false, std::nullopt, false);
   AddRangeFilter<int32_t>(expected, 1, std::nullopt, false, 100, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a > 10 AND a < 100", columns,
@@ -1604,7 +1609,7 @@ TEST_F(SearchFilterBuilderTest, test_MultipleComparisonsOnSameField) {
 TEST_F(SearchFilterBuilderTest, test_MixedOperatorsOnSameField) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "value"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<int32_t>(or_filter, 1, 0);
   AddRangeFilter<int32_t>(or_filter, 1, 100, true, std::nullopt, false);
@@ -1619,7 +1624,7 @@ TEST_F(SearchFilterBuilderTest, test_MixedOperatorsOnSameField) {
 TEST_F(SearchFilterBuilderTest, test_InOperatorIntegers) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<int32_t>(expected, 1, {10, 20, 30, 40});
   AssertFilter(expected, "SELECT * FROM foo WHERE a IN (10, 20, 30, 40)",
                columns, true);
@@ -1628,7 +1633,7 @@ TEST_F(SearchFilterBuilderTest, test_InOperatorIntegers) {
 TEST_F(SearchFilterBuilderTest, test_InOperatorStrings) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "status"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1,
     {std::string_view{"active"}, std::string_view{"pending"},
@@ -1642,7 +1647,7 @@ TEST_F(SearchFilterBuilderTest, test_InOperatorStrings) {
 TEST_F(SearchFilterBuilderTest, test_InOperatorStringsNotIdentity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "status"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(
     expected,
     "SELECT * FROM foo WHERE status IN ('active', 'pending', 'completed')",
@@ -1652,7 +1657,7 @@ TEST_F(SearchFilterBuilderTest, test_InOperatorStringsNotIdentity) {
 TEST_F(SearchFilterBuilderTest, test_InOperatorLongStrings) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "status"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1,
     {std::string_view{
@@ -1673,7 +1678,7 @@ TEST_F(SearchFilterBuilderTest, test_InOperatorLongStrings) {
 TEST_F(SearchFilterBuilderTest, test_InOperatorWithImplicitCast) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "fibonacci"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<int32_t>(expected, 1, {1, 2, 3, 5, 8, 13});
   AssertFilter(
     expected,
@@ -1685,7 +1690,7 @@ TEST_F(SearchFilterBuilderTest, test_InOperatorWithAnd) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "type"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "value"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<int32_t>(expected, 1, {10, 20, 30});
   AddRangeFilter<int32_t>(expected, 2, 100, true, std::nullopt, false);
   AssertFilter(expected,
@@ -1697,7 +1702,7 @@ TEST_F(SearchFilterBuilderTest, test_InOperatorWithOr) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "category"},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "name"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermsFilter<int32_t>(or_filter, 1, {1, 2, 3});
   AddTermFilter<std::string_view>(or_filter, 2, std::string_view{"special"});
@@ -1710,7 +1715,7 @@ TEST_F(SearchFilterBuilderTest, test_InOperatorWithOr) {
 TEST_F(SearchFilterBuilderTest, test_NotIn) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "excluded"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddTermsFilter<int32_t>(not_filter, 1, {100, 200, 300});
   AssertFilter(expected,
@@ -1721,7 +1726,7 @@ TEST_F(SearchFilterBuilderTest, test_NotIn) {
 TEST_F(SearchFilterBuilderTest, test_InWithSingleValue) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "answer"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<int32_t>(expected, 1, {42});
   AssertFilter(expected, "SELECT * FROM foo WHERE answer IN (42)", columns,
                true);
@@ -1730,7 +1735,7 @@ TEST_F(SearchFilterBuilderTest, test_InWithSingleValue) {
 TEST_F(SearchFilterBuilderTest, test_InOperatorLargeColumnId) {
   std::vector<ColumnSpec> columns{
     {.id = 8192, .type = duckdb::LogicalType::INTEGER, .name = "code"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<int32_t>(expected, 8192, {10, 20, 30, 40, 50});
   AssertFilter(expected, "SELECT * FROM foo WHERE code IN (10, 20, 30, 40, 50)",
                columns, true);
@@ -1740,7 +1745,7 @@ TEST_F(SearchFilterBuilderTest, test_InNotConst) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE a IN (10, b, 30, 40)",
                columns, false);
 }
@@ -1749,14 +1754,14 @@ TEST_F(SearchFilterBuilderTest, test_InNotConst2) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE a IN (b)", columns, false);
 }
 
 TEST_F(SearchFilterBuilderTest, test_InOperatorIntegersNulls) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<int32_t>(expected, 1, {10, 20, 30, 40});
   AssertFilter(expected, "SELECT * FROM foo WHERE a IN (10, 20, NULL, 30, 40)",
                columns, true);
@@ -1765,7 +1770,7 @@ TEST_F(SearchFilterBuilderTest, test_InOperatorIntegersNulls) {
 TEST_F(SearchFilterBuilderTest, test_InOperatorOnlyNulls) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AssertFilter(expected, "SELECT * FROM foo WHERE a IN (NULL, NULL)", columns,
                true);
@@ -1780,7 +1785,7 @@ TEST_F(SearchFilterBuilderTest, test_IsNull) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "optional_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNullFilter(expected, 1);
   AssertFilter(expected, "SELECT * FROM foo WHERE optional_field IS NULL",
                columns, true);
@@ -1791,7 +1796,7 @@ TEST_F(SearchFilterBuilderTest, test_IsNullString) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "description",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNullFilter(expected, 1, irs::StringLayout::kNulls);
   AssertFilter(expected, "SELECT * FROM foo WHERE description IS NULL", columns,
                true);
@@ -1802,7 +1807,7 @@ TEST_F(SearchFilterBuilderTest, test_IsNotNull) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddNullFilter(not_filter, 1);
   AssertFilter(expected, "SELECT * FROM foo WHERE required_field IS NOT NULL",
@@ -1814,7 +1819,7 @@ TEST_F(SearchFilterBuilderTest, test_IsNotNotNull) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNullFilter(expected, 1);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE NOT(required_field IS NOT NULL)",
@@ -1826,7 +1831,7 @@ TEST_F(SearchFilterBuilderTest, test_NotIsNull) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddNullFilter(not_filter, 1);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT(required_field IS NULL)",
@@ -1840,7 +1845,7 @@ TEST_F(SearchFilterBuilderTest, test_IsNullWithAnd) {
      .name = "deleted_at",
      .nullable = true},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "status"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNullFilter(expected, 1);
   AddTermFilter<std::string_view>(expected, 2, std::string_view{"active"});
   AssertFilter(
@@ -1854,7 +1859,7 @@ TEST_F(SearchFilterBuilderTest, test_IsNullWithOr) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "count",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddNullFilter(or_filter, 1);
   AddTermFilter<int32_t>(or_filter, 1, 0);
@@ -1867,7 +1872,7 @@ TEST_F(SearchFilterBuilderTest, test_IsNullLargeColumnId) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "extra_data",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNullFilter(expected, 16384, irs::StringLayout::kNulls);
   AssertFilter(expected, "SELECT * FROM foo WHERE extra_data IS NULL", columns,
                true);
@@ -1880,7 +1885,7 @@ TEST_F(SearchFilterBuilderTest, test_IsNullOrNotInside) {
      .name = "field1",
      .nullable = true},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "field2"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddNullFilter(or_filter, 1);
   auto not_filter = AddNegation(or_filter);
@@ -1898,7 +1903,7 @@ TEST_F(SearchFilterBuilderTest, test_ComplexWithInAndNull) {
      .type = duckdb::LogicalType::INTEGER,
      .name = "priority",
      .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<int32_t>(expected, 1, {1, 2, 3});
   auto or_filter = AddDisjunction(expected);
   AddNullFilter(or_filter, 2);
@@ -1918,7 +1923,7 @@ TEST_F(SearchFilterBuilderTest, test_Like) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foo_");
   AssertFilter(expected, "SELECT * FROM foo WHERE required_field LIKE '%foo_'",
                columns, true);
@@ -1929,7 +1934,7 @@ TEST_F(SearchFilterBuilderTest, test_LikeOp) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foo_");
   AssertFilter(expected, "SELECT * FROM foo WHERE required_field ~~ '%foo_'",
                columns, true);
@@ -1943,7 +1948,7 @@ TEST_F(SearchFilterBuilderTest, test_LikeCustomEscape) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "\\%\\!foo_");
   AssertFilter(
     expected,
@@ -1959,7 +1964,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQLikeEscape) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "\\%!foo_");
   AssertFilter(expected,
                "SELECT * FROM foo WHERE required_field @@ ts_like('\\%!foo_')",
@@ -1971,7 +1976,7 @@ TEST_F(SearchFilterBuilderTest, test_NotLike) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_or = AddNegation(expected);
   AddLikeFilter(not_or, 1, "%bar_");
   AddNullFilter(not_or, 1, irs::StringLayout::kNulls);
@@ -1989,7 +1994,7 @@ TEST_F(SearchFilterBuilderTest, test_NotGroup_Numeric_NullScoped) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "a",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto negation = AddNegation(expected);
   AddTermFilter<int32_t>(negation, 1, 6);
   AddTermFilter<int32_t>(negation, 2, 7);
@@ -2008,7 +2013,7 @@ TEST_F(SearchFilterBuilderTest, test_NotAndGroup_Nullable_NullScoped) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "a",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   auto not_c = AddNegation(AddConjunction(or_filter));
   AddTermFilter<int32_t>(not_c, 1, 6);
@@ -2025,7 +2030,7 @@ TEST_F(SearchFilterBuilderTest, test_NotTerm_NullScoped) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "opt",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_or = AddNegation(expected);
   AddTermFilter<std::string_view>(not_or, 1, std::string_view{"x"});
   AddNullFilter(not_or, 1, irs::StringLayout::kNulls);
@@ -2037,7 +2042,7 @@ TEST_F(SearchFilterBuilderTest, test_NotIn_NullScoped) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "opt",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_or = AddNegation(expected);
   AddTermsFilter<std::string_view>(
     not_or, 1, {std::string_view{"x"}, std::string_view{"y"}});
@@ -2051,7 +2056,7 @@ TEST_F(SearchFilterBuilderTest, test_NotIn_NullElement_Empty) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "opt",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AssertFilter(expected, "SELECT * FROM foo WHERE opt NOT IN ('x', 'y', NULL)",
                columns, true);
@@ -2066,7 +2071,7 @@ TEST_F(SearchFilterBuilderTest, test_NotGroup_NullLiteral_Empty) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "a",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AddTermFilter<int32_t>(AddNegation(expected), 2, 7);
   AddNullFilter(AddNegation(expected), 2);
@@ -2080,7 +2085,7 @@ TEST_F(SearchFilterBuilderTest, test_NotGroup_NonStrictMember_NullScoped) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "c",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<int32_t>(AddNegation(expected), 1, 6);
   AddNullFilter(AddNegation(expected), 1);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (c = 6 OR c IS NULL)",
@@ -2096,7 +2101,7 @@ TEST_F(SearchFilterBuilderTest, test_NotGroup_IndexOnly_Nullable_NullScoped) {
                                    .type = duckdb::LogicalType::INTEGER,
                                    .name = "c",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   auto not_t = AddNegation(AddConjunction(or_filter));
   AddTermFilter<std::string_view>(not_t, 1, std::string_view{"x"});
@@ -2113,7 +2118,7 @@ TEST_F(SearchFilterBuilderTest, test_LikeWithFunc) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "!!!%FOO_");
   AssertFilter(expected,
                "SELECT * FROM foo WHERE required_field LIKE UPPER('!!!%foo_')",
@@ -2127,14 +2132,14 @@ TEST_F(SearchFilterBuilderTest, test_LikeNotConst) {
      .name = "required_field",
      .nullable = true},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "value_field"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE required_field LIKE UPPER(value_field)",
                columns, false);
 }
 
 TEST_F(SearchFilterBuilderTest, test_FieldCastError) {
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::SMALLINT, .name = "b"}};
   AssertFilter(expected, "SELECT * FROM foo WHERE b = 999999999999", columns,
@@ -2150,7 +2155,7 @@ TEST_F(SearchFilterBuilderTest, test_LikeWithNotIdentity) {
                                    .type = duckdb::LogicalType::VARCHAR,
                                    .name = "required_field",
                                    .nullable = true}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE required_field LIKE UPPER('!!!%foo_')",
                columns, false, SegmentationAnalyzerProvider);
@@ -2163,7 +2168,7 @@ TEST_F(SearchFilterBuilderTest, test_LikeWithNotIdentity) {
 TEST_F(SearchFilterBuilderTest, test_SimplePhrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AssertFilter(
     expected,
@@ -2174,7 +2179,7 @@ TEST_F(SearchFilterBuilderTest, test_SimplePhrase) {
 TEST_F(SearchFilterBuilderTest, test_SimplePhraseNoFeatures) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(
     expected,
     "SELECT * FROM foo WHERE category @@ ts_phrase('quick brown fox')", columns,
@@ -2185,7 +2190,7 @@ TEST_F(SearchFilterBuilderTest, test_SimplePhraseNoFeatures) {
 TEST_F(SearchFilterBuilderTest, test_SimpleAndPhrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AddPhraseFilter(expected, 1, {"quick", "lazy", "fox"});
   AssertFilter(
@@ -2198,7 +2203,7 @@ TEST_F(SearchFilterBuilderTest, test_SimpleAndPhrase) {
 TEST_F(SearchFilterBuilderTest, test_SimpleOrPhrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddPhraseFilter(or_filter, 1, {"quick", "brown", "fox"});
   AddPhraseFilter(or_filter, 1, {"quick", "lazy", "fox"});
@@ -2214,7 +2219,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseExactGap) {
   // 'fox', e.g. "quick brown lazy fox"
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   // First term: offsets zeroed by insert() for the first element
@@ -2234,7 +2239,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseRangeGap) {
   // 'quick' and 'fox'
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -2252,7 +2257,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMultipleGaps) {
   // ts_phrase(field, 'quick', 1, 'brown', 2, 'fox') -- multiple gaps
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -2274,7 +2279,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseGapBetweenMultiTokenPatterns) {
   // a gap: 'quick' adj 'brown', then gap=2, then 'lazy' adj 'fox'
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -2297,7 +2302,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseGapBetweenMultiTokenPatterns) {
 TEST_F(SearchFilterBuilderTest, test_PhraseGapTrailingError) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE category @@ ts_phrase('quick', 2)",
                columns, false, SegmentationAnalyzerProvider,
                "ts_phrase ends with a gap");
@@ -2307,7 +2312,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseConsecutiveGapsError) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
   AssertFilter(
-    irs::BooleanFilter{},
+    irs::BooleanFilter{TestAccount()},
     "SELECT * FROM foo WHERE category @@ ts_phrase('quick', 1, 2, 'fox')",
     columns, false, SegmentationAnalyzerProvider,
     "ts_phrase has consecutive gaps at argument 2");
@@ -2317,7 +2322,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseGapRangeMinExceedsMaxError) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
   AssertFilter(
-    irs::BooleanFilter{},
+    irs::BooleanFilter{TestAccount()},
     "SELECT * FROM foo WHERE category @@ ts_phrase('quick', ARRAY[3,1], 'fox')",
     columns, false, SegmentationAnalyzerProvider,
     "ts_phrase interval gap must satisfy 0 <= min <= max, got [3, 1]");
@@ -2329,7 +2334,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseGap_DateTimestampRejected) {
   // parse time.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE category @@ ts_phrase('quick', "
                "DATE '2024-01-01', 'fox')",
                columns, false, SegmentationAnalyzerProvider,
@@ -2348,7 +2353,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseGap_BroadNumericTypes) {
          "CAST(2.0 AS DOUBLE)",
          "CAST(2.0 AS DECIMAL(5,2))",
        }) {
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     auto& phrase = AddChild<irs::ByPhrase>(expected);
     *phrase.mutable_field_id() = ExpectedFieldId(1);
     phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -2367,7 +2372,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseGapFractionalRejected) {
   // with a fractional part errors instead of silently rounding.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE category @@ ts_phrase('quick', "
                "1.5, 'fox')",
                columns, false, SegmentationAnalyzerProvider,
@@ -2388,7 +2393,7 @@ TEST_F(SearchFilterBuilderTest, test_TermEq_Text) {
   // a term; multi-token would emit a term set counted to one).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'fOo'", columns, true,
                SegmentationAnalyzerProvider);
@@ -2397,7 +2402,7 @@ TEST_F(SearchFilterBuilderTest, test_TermEq_Text) {
 TEST_F(SearchFilterBuilderTest, test_TermEq_Identity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b = 'foo'", columns, true);
 }
@@ -2405,7 +2410,7 @@ TEST_F(SearchFilterBuilderTest, test_TermEq_Identity) {
 TEST_F(SearchFilterBuilderTest, test_TermLess_Identity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
                                    std::string_view{"Foo"}, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE b < 'Foo'", columns, true);
@@ -2418,7 +2423,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLess_Text) {
   // token as the range bound.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
                                    std::string_view{"foo"}, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_lt('Foo')", columns,
@@ -2428,7 +2433,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLess_Text) {
 TEST_F(SearchFilterBuilderTest, test_TermGreater_Text) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"foo"}, false,
                                    std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_gt('foo')", columns,
@@ -2438,7 +2443,7 @@ TEST_F(SearchFilterBuilderTest, test_TermGreater_Text) {
 TEST_F(SearchFilterBuilderTest, test_TermLessEq_Text) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
                                    std::string_view{"foo"}, true);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_le('foo')", columns,
@@ -2450,7 +2455,7 @@ TEST_F(SearchFilterBuilderTest, test_TermGreaterEq_Text) {
   // the inclusive lower bound.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"foo"}, true,
                                    std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_ge('fOo')", columns,
@@ -2462,7 +2467,7 @@ TEST_F(SearchFilterBuilderTest, test_TermGreaterEq_AndLessEq_Composed) {
   // And of two ByRange filters.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   AddRangeFilter<std::string_view>(and_group, 1, std::string_view{"apple"},
                                    true, std::nullopt, false);
@@ -2480,7 +2485,7 @@ TEST_F(SearchFilterBuilderTest, test_TermGe_AndTermLe_Range_SqlAnd) {
   // ByRange filters at the top-level And.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"apple"}, true,
                                    std::nullopt, false);
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
@@ -2496,7 +2501,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLess_IntegerColumn) {
   // as RANGE's numeric path).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, std::nullopt, false, 100, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_lt(100)", columns,
                true);
@@ -2505,7 +2510,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLess_IntegerColumn) {
 TEST_F(SearchFilterBuilderTest, test_TermGreaterEq_IntegerColumn) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 50, true, std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_ge(50)", columns,
                true);
@@ -2515,7 +2520,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLessEq_BooleanColumn) {
   // LESS_EQUAL on a BOOLEAN column is the union of the value slots it admits.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::BOOLEAN, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto either = AddDisjunction(expected);
   AddTermFilter<bool>(either, 1, false);
   AddTermFilter<bool>(either, 1, true);
@@ -2526,11 +2531,11 @@ TEST_F(SearchFilterBuilderTest, test_TermLessEq_BooleanColumn) {
 TEST_F(SearchFilterBuilderTest, test_TermLess_BooleanColumn) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::BOOLEAN, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<bool>(expected, 1, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_lt(true)", columns,
                true);
-  irs::BooleanFilter none;
+  irs::BooleanFilter none{TestAccount()};
   AddChild<irs::Empty>(none);
   AssertFilter(none, "SELECT * FROM foo WHERE b @@ ts_gt(true)", columns, true);
 }
@@ -2540,7 +2545,8 @@ TEST_F(SearchFilterBuilderTest, test_TermLess_TypeMismatchVarcharVsInt) {
   // as RANGE's mismatch error.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  AssertFilter({}, "SELECT * FROM foo WHERE b @@ ts_lt('foo')", columns, false,
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE b @@ ts_lt('foo')", columns, false,
                IdentityAnalyzerProvider, "incompatible with column type");
 }
 
@@ -2549,7 +2555,8 @@ TEST_F(SearchFilterBuilderTest, test_TermLess_NullBoundRejected) {
   // unbounded semantics.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  AssertFilter({}, "SELECT * FROM foo WHERE b @@ ts_lt(NULL)", columns, false,
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE b @@ ts_lt(NULL)", columns, false,
                IdentityAnalyzerProvider, "bound must be non-null");
 }
 
@@ -2558,7 +2565,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_Text) {
   // it's a raw wildcard match against indexed terms.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foO_");
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ (ts_like('%foO_'))",
                columns, true, SegmentationAnalyzerProvider);
@@ -2567,7 +2574,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_Text) {
 TEST_F(SearchFilterBuilderTest, test_TermLike_Identity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%fOo_");
   AssertFilter(expected, "SELECT * FROM foo WHERE b LIKE '%fOo_'", columns,
                true);
@@ -2581,7 +2588,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_EscapedPatternIdentity) {
   // by `!foo` followed by exactly one trailing character.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "\\%!foo_");
   AssertFilter(expected, "SELECT * FROM foo WHERE b LIKE '\\%!foo_'", columns,
                true);
@@ -2594,7 +2601,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_EscapedPatternSegmentation) {
   // bytes against indexed terms exactly like the identity case.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "\\%!foo_");
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ (ts_like('\\%!foo_'))",
                columns, true, SegmentationAnalyzerProvider);
@@ -2606,7 +2613,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_EscapedPatternSegmentation) {
 TEST_F(SearchFilterBuilderTest, test_TermLike_WildcardTokenizer) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddWildcardNGramFilter(expected, 1, "%foo_", true);
   AssertFilter(expected, "SELECT * FROM foo WHERE b LIKE '%foo_'", columns,
                true, WildcardTokenizerProvider);
@@ -2617,7 +2624,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_WildcardTokenizer) {
 TEST_F(SearchFilterBuilderTest, test_TermLike_WildcardTokenizer_TSQuery) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddWildcardNGramFilter(expected, 1, "%foo_", true);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ (ts_like('%foo_'))",
                columns, true, WildcardTokenizerProvider);
@@ -2627,7 +2634,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_WildcardTokenizer_NotConst) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE a LIKE b", columns, false,
                WildcardTokenizerProvider);
 }
@@ -2635,7 +2642,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_WildcardTokenizer_NotConst) {
 TEST_F(SearchFilterBuilderTest, test_TermLike_WildcardTokenizer_WithNot) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddWildcardNGramFilter(not_filter, 1, "%foo_", true);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT(a LIKE '%foo_')", columns,
@@ -2645,7 +2652,7 @@ TEST_F(SearchFilterBuilderTest, test_TermLike_WildcardTokenizer_WithNot) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Regexp_WildcardTokenizer) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpNGramFilter(expected, 1, "foo.*bar");
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_regexp('foo.*bar')",
                columns, true, WildcardTokenizerProvider);
@@ -2655,7 +2662,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_Regexp_WildcardTokenizer_Posix) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpNGramFilter(expected, 1, "gr[ae]y", irs::RegexpSyntax::PosixEre);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_regexp('gr[ae]y', 'posix')",
@@ -2666,7 +2673,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_Regexp_WildcardTokenizer_WithNot) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddRegexpNGramFilter(not_filter, 1, "foo.*");
   AssertFilter(expected,
@@ -2680,7 +2687,7 @@ TEST_F(SearchFilterBuilderTest, test_TermIn_Text) {
   // tokenised input.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"foo"});
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"bar"});
@@ -2693,7 +2700,7 @@ TEST_F(SearchFilterBuilderTest, test_TermIn_Text) {
 TEST_F(SearchFilterBuilderTest, test_TermIn_Identity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1,
     {std::string_view{"foo"}, std::string_view{"bAr"},
@@ -2706,7 +2713,7 @@ TEST_F(SearchFilterBuilderTest, test_TermEq_WithAnd) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"});
   AddRangeFilter<int32_t>(expected, 2, 10, true, std::nullopt, false);
   AssertFilter(expected, "SELECT * FROM foo WHERE a @@ 'foo' AND b >= 10",
@@ -2716,7 +2723,7 @@ TEST_F(SearchFilterBuilderTest, test_TermEq_WithAnd) {
 TEST_F(SearchFilterBuilderTest, test_TermEq_WithOr) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"foo"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"bar"});
@@ -2727,7 +2734,7 @@ TEST_F(SearchFilterBuilderTest, test_TermEq_WithOr) {
 TEST_F(SearchFilterBuilderTest, test_TermLike_WithNot) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddLikeFilter(not_filter, 1, "%foo_");
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT(a @@ (ts_like('%foo_')))",
@@ -2738,7 +2745,7 @@ TEST_F(SearchFilterBuilderTest, test_TermIn_WithAnd) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"x"});
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"y"});
@@ -2754,7 +2761,7 @@ TEST_F(SearchFilterBuilderTest, test_TermEq_NotConst) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE a = b", columns, false);
 }
 
@@ -2767,7 +2774,7 @@ TEST_F(SearchFilterBuilderTest, test_TermEq_NotConst) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_NGramBasic) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"he", "el", "ll", "lo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_ngram('hello')",
                columns, true, NGramAnalyzerProvider);
@@ -2776,7 +2783,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_NGramBasic) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_NGramWithThreshold) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"he", "el", "ll", "lo"}, 0.5f);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_ngram('hello', 0.5)",
                columns, true, NGramAnalyzerProvider);
@@ -2787,7 +2794,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_NGramNoFeatures) {
   // for NGRAM -- bind-time error.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_ngram('hello')",
                columns, false, IdentityAnalyzerProvider, "ts_ngram");
 }
@@ -2801,7 +2808,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_NGramNoFeatures) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinNoTranspositions) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2, false);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_levenshtein('test', 2, false)",
@@ -2811,7 +2818,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinNoTranspositions) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinDistanceTooHigh) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_levenshtein('test', 5)",
                columns, false, IdentityAnalyzerProvider, "ts_levenshtein");
@@ -2821,7 +2828,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_LevenshteinTranspositionDistanceTooHigh) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_levenshtein('test', 4, true)",
                columns, false, IdentityAnalyzerProvider, "ts_levenshtein");
@@ -2830,7 +2837,7 @@ TEST_F(SearchFilterBuilderTest,
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinNotNegation) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto negated = AddNegation(expected);
   AddEditDistanceFilter(negated, 1, "test", 2);
   AssertFilter(expected,
@@ -2843,7 +2850,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinNotNegation) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinWithPrefix) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "roximate", 1,
                         /*with_transpositions=*/true,
                         /*max_terms=*/50, /*prefix=*/"app");
@@ -2857,7 +2864,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinWithPrefix) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinEmptyPrefix) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2, /*with_transpositions=*/false);
   AssertFilter(
     expected,
@@ -2869,7 +2876,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinEmptyPrefix) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinTooManyArgs) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   // DuckDB rejects the call at bind time because there is no
   // (VARCHAR, INTEGER, BOOLEAN, VARCHAR, VARCHAR) overload.
   AssertFilter(expected,
@@ -2889,7 +2896,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinTooManyArgs) {
 TEST_F(SearchFilterBuilderTest, test_Boost_TermEq) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"})
     .SetBoost(2.0f);
   // The `'foo'::TSQUERY` cast disambiguates `^` from the numeric
@@ -2902,7 +2909,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_TermEq) {
 TEST_F(SearchFilterBuilderTest, test_Boost_ValueCastFold) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"})
     .SetBoost(6.0f);
   // `^` and `::boost(K)` both fold into the value's boost field and
@@ -2916,7 +2923,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_ValueCastFold) {
 TEST_F(SearchFilterBuilderTest, test_Boost_ValueLegInsideOr) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddDisjunction(expected);
   AddTermFilter<std::string_view>(group, 1, std::string_view{"foo"})
     .SetBoost(1000.0f);
@@ -2933,7 +2940,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_ValueLegInsideOr) {
 TEST_F(SearchFilterBuilderTest, test_Boost_Phrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"}).SetBoost(1.5f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -2944,7 +2951,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_Phrase) {
 TEST_F(SearchFilterBuilderTest, test_Boost_Like) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "foo%").SetBoost(3.0f);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ (ts_like('foo%')) ^ 3.0",
                columns, true);
@@ -2955,7 +2962,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_WildcardFilter) {
   // dispatches to ByWildcardNGram and threads the boost through.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddWildcardNGramFilter(expected, 1, "foo%", true).SetBoost(3.0f);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ (ts_like('foo%')) ^ 3.0",
                columns, true, WildcardTokenizerProvider);
@@ -2965,7 +2972,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_NGramBoost) {
   // ts_ngram(...) ^ N -- TSQUERY-surface boost on n-gram similarity.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"fo", "oo"}).SetBoost(2.5f);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_ngram('foo') ^ 2.5",
                columns, true, NGramAnalyzerProvider);
@@ -2975,7 +2982,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinBoost) {
   // ts_levenshtein(...) ^ N -- TSQUERY-surface boost on Levenshtein.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2).SetBoost(1.5f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_levenshtein('test', 2) ^ 1.5",
@@ -2985,7 +2992,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinBoost) {
 TEST_F(SearchFilterBuilderTest, test_Boost_TermIn) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   or_group.node->SetBoost(2.0f);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"foo"});
@@ -2999,7 +3006,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_RangeComparison) {
   // `^` on an LT/LE/GT/GE TSQUERY value boosts the resulting ByRange.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
                                    std::string_view{"foo"}, false)
     .SetBoost(1.5f);
@@ -3011,7 +3018,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_AndGroup) {
   // `^` on a TSQUERY `&&` group boosts the whole conjunction.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddConjunction(expected);
   group.node->SetBoost(3.0f);
   AddTermFilter<std::string_view>(group, 1, std::string_view{"x"});
@@ -3025,7 +3032,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_AndGroup) {
 TEST_F(SearchFilterBuilderTest, test_Boost_OrGroup) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddDisjunction(expected);
   group.node->SetBoost(2.0f);
   AddTermFilter<std::string_view>(group, 1, std::string_view{"x"});
@@ -3040,7 +3047,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_Zero) {
   // Boost factor 0 disables scoring contribution but still claims.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"})
     .SetBoost(0.0f);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'foo'::TSQUERY ^ 0.0",
@@ -3051,7 +3058,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_Negative) {
   // Negative boost factor is rejected at bind time.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'foo'::TSQUERY ^ -1.0",
                columns, false, IdentityAnalyzerProvider, "boost");
 }
@@ -3064,7 +3071,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_Negative) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastSimple) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"})
     .SetBoost(2.0f);
   AssertFilter(expected,
@@ -3075,7 +3082,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastSimple) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastPhrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"}).SetBoost(1.5f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
@@ -3088,7 +3095,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastAndGroup) {
   // own boost slot (mirrors `^` on a `&&` group).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddConjunction(expected);
   group.node->SetBoost(3.0f);
   AddTermFilter<std::string_view>(group, 1, std::string_view{"x"});
@@ -3103,7 +3110,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastNestedWithCaret) {
   // `(expr ^ 2)::boost(3)` -- multiplicative compose: 6x.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"})
     .SetBoost(6.0f);
   AssertFilter(
@@ -3115,7 +3122,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastCaretOnTop) {
   // `expr::boost(2) ^ 3` -- symmetric, also 6x.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"})
     .SetBoost(6.0f);
   AssertFilter(expected,
@@ -3128,12 +3135,12 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastTokenizeThenBoost) {
   // forces raw-bytes phrase parts; outer boost multiplies.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.SetBoost(42.0f);
-  phrase.mutable_options()->push_back<irs::ByTermOptions>().term.assign(
-    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"}));
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "ts_phrase('quick fox')::tokenize('keyword')::boost(42.0)",
@@ -3145,12 +3152,12 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastBoostThenTokenize) {
   // both effects must apply (tokenize override + boost 42).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.SetBoost(42.0f);
-  phrase.mutable_options()->push_back<irs::ByTermOptions>().term.assign(
-    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"}));
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "ts_phrase('quick fox')::boost(42.0)::tokenize('keyword')",
@@ -3160,7 +3167,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastBoostThenTokenize) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastZero) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"})
     .SetBoost(0.0f);
   AssertFilter(expected,
@@ -3172,7 +3179,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastNegative) {
   // Negative boost factor is rejected at bind time (mirrors `^ -K`).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ 'foo'::TSQUERY::boost(-1.0)",
                columns, false);
@@ -3189,7 +3196,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastNegative) {
 TEST_F(SearchFilterBuilderTest, test_Boost_GeoInRange) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
                        500.0, true)
     .SetBoost(2.5f);
@@ -3208,7 +3215,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_GeoDistance) {
   // ::boost(K).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
                        false, 100.0, false)
     .SetBoost(1.5f);
@@ -3222,7 +3229,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_GeoDistance) {
 TEST_F(SearchFilterBuilderTest, test_Boost_GeoIntersects) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
                irs::GeoFilterType::Intersects)
     .SetBoost(2.0f);
@@ -3237,7 +3244,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_GeoContains) {
   // within indexed data).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
                irs::GeoFilterType::IsContained)
     .SetBoost(3.0f);
@@ -3252,7 +3259,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_GeoContains_SwappedArgs) {
   // data); the boost should still propagate.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
                irs::GeoFilterType::Contains)
     .SetBoost(0.75f);
@@ -3275,7 +3282,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_GeoContains_SwappedArgs) {
 TEST_F(SearchFilterBuilderTest, test_GeoInRange_Basic) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
                        500.0, true);
   AssertFilter(expected,
@@ -3287,7 +3294,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_Basic) {
 TEST_F(SearchFilterBuilderTest, test_GeoInRange_GeometryField) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::GEOMETRY(), .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
                        500.0, true);
   AssertFilter(expected,
@@ -3302,7 +3309,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_MinZeroLeavesUnbounded) {
   // at its default 0.0).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
                        false, 500.0, true);
   AssertFilter(expected,
@@ -3314,7 +3321,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_MinZeroLeavesUnbounded) {
 TEST_F(SearchFilterBuilderTest, test_GeoInRange_ExclusiveBounds) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, false,
                        500.0, false);
   AssertFilter(expected,
@@ -3328,7 +3335,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_FiveArgsExclusiveMin) {
   // 5-arg form: only include_min explicit; include_max defaults to true.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, false,
                        500.0, true);
   AssertFilter(
@@ -3341,7 +3348,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_FiveArgsExclusiveMin) {
 TEST_F(SearchFilterBuilderTest, test_GeoInRange_NotNegation) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto negated = AddNegation(expected);
   AddGeoDistanceFilter(negated, 1, GeoPointFromDegrees(20, 10), 100.0, true,
                        500.0, true);
@@ -3355,7 +3362,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_NonConstantCentroid) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "c"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(
     expected, "SELECT * FROM foo WHERE ST_Distance_Between(g, c, 100.0, 500.0)",
     columns, false, GeoJsonTokenizerProvider,
@@ -3367,7 +3374,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_WrongAnalyzer) {
   // rejects it.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE ST_Distance_Between(g, "
                "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 100.0, 500.0)",
@@ -3378,7 +3385,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_WrongAnalyzer) {
 TEST_F(SearchFilterBuilderTest, test_GeoInRange_InvalidGeoJsonCentroid) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE ST_Distance_Between(g, "
                "'not a geojson', 100.0, 500.0)",
@@ -3395,7 +3402,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoInRange_InvalidGeoJsonCentroid) {
 TEST_F(SearchFilterBuilderTest, test_GeoDistance_Eq) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
                        100.0, true);
   AssertFilter(expected,
@@ -3407,7 +3414,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_Eq) {
 TEST_F(SearchFilterBuilderTest, test_GeoDistance_NotEq) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto negated = AddNegation(expected);
   AddGeoDistanceFilter(negated, 1, GeoPointFromDegrees(20, 10), 100.0, true,
                        100.0, true);
@@ -3420,7 +3427,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_NotEq) {
 TEST_F(SearchFilterBuilderTest, test_GeoDistance_Lt) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
                        false, 100.0, false);
   AssertFilter(expected,
@@ -3432,7 +3439,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_Lt) {
 TEST_F(SearchFilterBuilderTest, test_GeoDistance_Le) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
                        false, 100.0, true);
   AssertFilter(expected,
@@ -3444,7 +3451,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_Le) {
 TEST_F(SearchFilterBuilderTest, test_GeoDistance_Gt) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, false,
                        std::nullopt, false);
   AssertFilter(expected,
@@ -3456,7 +3463,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_Gt) {
 TEST_F(SearchFilterBuilderTest, test_GeoDistance_Ge) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
                        std::nullopt, false);
   AssertFilter(expected,
@@ -3468,7 +3475,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_Ge) {
 TEST_F(SearchFilterBuilderTest, test_GeoDistance_GeometryField) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::GEOMETRY(), .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
                        false, 500.0, false);
   AssertFilter(expected,
@@ -3481,7 +3488,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_NonConstantDistance) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"},
     {.id = 2, .type = duckdb::LogicalType::DOUBLE, .name = "d"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
                "'{\"type\":\"Point\",\"coordinates\":[10,20]}') < d",
@@ -3492,7 +3499,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_NonConstantDistance) {
 TEST_F(SearchFilterBuilderTest, test_GeoDistance_WrongAnalyzer) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
                "'{\"type\":\"Point\",\"coordinates\":[10,20]}') < 100.0",
@@ -3503,7 +3510,7 @@ TEST_F(SearchFilterBuilderTest, test_GeoDistance_WrongAnalyzer) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastLevenshtein) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2).SetBoost(2.5f);
   AssertFilter(
     expected,
@@ -3514,7 +3521,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastLevenshtein) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastNGram) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"fo", "oo"}).SetBoost(2.5f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_ngram('foo')::boost(2.5)",
@@ -3524,7 +3531,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastNGram) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastLike) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "foo%").SetBoost(3.0f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ (ts_like('foo%'))::boost(3.0)",
@@ -3534,7 +3541,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastLike) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastRange) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
                                    std::string_view{"foo"}, false)
     .SetBoost(1.5f);
@@ -3552,7 +3559,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlComparison) {
   // (b > 50)::boost(2.0) -- numeric range gets boost 2.0.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 50, false, std::nullopt, false)
     .SetBoost(2.0f);
   AssertFilter(expected, "SELECT * FROM foo WHERE (b > 50)::boost(2.0)",
@@ -3563,7 +3570,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlEquality) {
   // (b = 'foo')::boost(0.5) -- term filter gets boost 0.5.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"})
     .SetBoost(0.5f);
   AssertFilter(expected, "SELECT * FROM foo WHERE (b = 'foo')::boost(0.5)",
@@ -3574,7 +3581,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlBetween) {
   // (b BETWEEN 1 AND 10)::boost(2.0) -- BETWEEN's And group gets boost 2.0.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddConjunction(expected);
   group.node->SetBoost(2.0f);
   AddRangeFilter<int32_t>(group, 1, 1, true, std::nullopt, false);
@@ -3588,7 +3595,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlIn) {
   // (a IN ('x','y'))::boost(2.0) -- the term-set node gets boost 2.0.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"x"}, std::string_view{"y"}})
     .SetBoost(2.0f);
@@ -3601,7 +3608,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlLike) {
   // path; the wildcard pattern is preserved as-is.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "col"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foo_").SetBoost(2.0f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE (col LIKE '%foo_')::boost(2.0)",
@@ -3615,7 +3622,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlLikePrefix) {
   // scan).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "col"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPrefixFilter(expected, 1, std::string_view{"pre"}).SetBoost(2.0f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE (col LIKE 'pre%')::boost(2.0)", columns,
@@ -3627,7 +3634,7 @@ TEST_F(SearchFilterBuilderTest, test_SqlPrefixUnboosted) {
   // `prefix(col, 'pre')` and emit irs::ByPrefix directly.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "col"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPrefixFilter(expected, 1, std::string_view{"pre"});
   AssertFilter(expected, "SELECT * FROM foo WHERE col LIKE 'pre%'", columns,
                true);
@@ -3639,7 +3646,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlEqualityInOr) {
   // dispatch and onto the per-leg term clause.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "sku"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"alpha-1"});
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"beta-1"})
@@ -3655,7 +3662,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlPrefixInOr) {
   // an OR group -- verifies boost propagates onto the ByPrefix leg.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "sku"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddPrefixFilter(or_group, 1, std::string_view{"alpha-"});
   AddPrefixFilter(or_group, 1, std::string_view{"beta-"}).SetBoost(1000.0f);
@@ -3670,7 +3677,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlAndCombined) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "a"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"q"});
   AddRangeFilter<int32_t>(expected, 2, 50, false, std::nullopt, false)
     .SetBoost(2.0f);
@@ -3686,7 +3693,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlNegated) {
   // (with boost still applied).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, std::nullopt, false, 50, true)
     .SetBoost(2.0f);
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT (b > 50)::boost(2.0)",
@@ -3699,7 +3706,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlUnclaimable_BindError) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "indexed_col"}};
   AssertFilter(
-    irs::BooleanFilter{},
+    irs::BooleanFilter{TestAccount()},
     "SELECT * FROM foo WHERE (unindexed_col > 50)::boost(2.0)", columns, false,
     IdentityAnalyzerProvider,
     "::boost(K) used on a predicate the inverted index could not claim");
@@ -3712,8 +3719,9 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlUnclaimable_NonConstRhs) {
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "c"}};
   AssertFilter(
-    irs::BooleanFilter{}, "SELECT * FROM foo WHERE (b > c)::boost(2.0)",
-    columns, false, IdentityAnalyzerProvider,
+    irs::BooleanFilter{TestAccount()},
+    "SELECT * FROM foo WHERE (b > c)::boost(2.0)", columns, false,
+    IdentityAnalyzerProvider,
     "::boost(K) used on a predicate the inverted index could not claim");
 }
 
@@ -3724,7 +3732,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_SqlUnclaimable_NonConstRhs) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialFalse) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ false", columns, true);
 }
@@ -3732,7 +3740,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialFalse) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialTrue) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::All>(expected);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ true", columns, true);
 }
@@ -3740,7 +3748,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialTrue) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialOrAll) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"x"});
   AddChild<irs::All>(or_group);
@@ -3751,7 +3759,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialOrAll) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialOrFalse) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"x"});
   AddChild<irs::Empty>(or_group);
@@ -3762,7 +3770,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialOrFalse) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialAndFalse) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_group, 1, std::string_view{"x"});
   AddChild<irs::Empty>(and_group);
@@ -3773,7 +3781,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialAndFalse) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialAndTrue) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_group, 1, std::string_view{"x"});
   AddChild<irs::All>(and_group);
@@ -3786,7 +3794,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialAndTrue) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialBoolOrTsquery) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddChild<irs::All>(or_group);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"x"});
@@ -3797,7 +3805,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialBoolOrTsquery) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialBoolAndTsquery) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   AddChild<irs::Empty>(and_group);
   AddTermFilter<std::string_view>(and_group, 1, std::string_view{"x"});
@@ -3812,7 +3820,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialOrAndCompound) {
   // outer And combines that with another term.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   auto inner_or = AddDisjunction(and_group);
   AddChild<irs::All>(inner_or);
@@ -3829,7 +3837,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialBothBoolsOr) {
   // (DuckDB doesn't pre-fold this because the operator is our stub.)
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddChild<irs::All>(or_group);
   AddChild<irs::Empty>(or_group);
@@ -3844,7 +3852,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TrivialBothBoolsOr) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundMustOnly) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"x"});
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"y"});
@@ -3858,7 +3866,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundMustSingleClause) {
   // Single TSQUERY without list wrapping.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"x"});
   AssertFilter(expected,
@@ -3870,7 +3878,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundMustSingleClause) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundMustNotOnly) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   auto not_filter = AddNegation(and_filter);
   AddTermFilter<std::string_view>(not_filter, 1, std::string_view{"x"});
@@ -3883,7 +3891,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundMustNotOnly) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundShouldOnly) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddConjunction(expected);
   AddTermFilter<std::string_view>(Optional(group), 1, std::string_view{"x"});
   AddTermFilter<std::string_view>(Optional(group), 1, std::string_view{"y"});
@@ -3896,7 +3904,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundShouldOnly) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundShouldMin2) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddConjunction(expected);
   AddTermFilter<std::string_view>(Optional(group), 1, std::string_view{"a"});
   AddTermFilter<std::string_view>(Optional(group), 1, std::string_view{"b"});
@@ -3912,7 +3920,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundShouldMin2) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundShouldMinOutOfRange) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "ts_compound(NULL, NULL, ['a'::TSQUERY, 'b'::TSQUERY], 5)",
@@ -3923,7 +3931,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundShouldMinOutOfRange) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundShouldMinNoShould) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "ts_compound('x'::TSQUERY, NULL, NULL, 2)",
@@ -3936,7 +3944,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundAllEmpty) {
   // SQL NULL semantics of `b @@ NULL` -- no error, just zero rows.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_compound(NULL, NULL, NULL)",
@@ -3947,7 +3955,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundFull) {
   // All three buckets populated: must=[x, y], must_not=z, should=[a, b].
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddConjunction(expected);
   AddTermFilter<std::string_view>(Required(group), 1, std::string_view{"x"});
   AddTermFilter<std::string_view>(Required(group), 1, std::string_view{"y"});
@@ -3967,7 +3975,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundCommutative) {
   // ts_compound(...) on the LHS of @@.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"x"});
   AssertFilter(
@@ -3980,7 +3988,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundBoostCast) {
   // ts_compound(...)::boost(K) puts boost K on the top And.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   and_filter.node->SetBoost(2.5f);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"x"});
@@ -3997,12 +4005,12 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundTokenizeCast) {
   // part.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   auto& phrase = AddChild<irs::ByPhrase>(and_filter);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
-  phrase.mutable_options()->push_back<irs::ByTermOptions>().term.assign(
-    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"}));
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"});
   AssertFilter(
     expected,
     "SELECT * FROM foo WHERE b @@ "
@@ -4016,13 +4024,13 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundPerClauseTokenize) {
   // must_not = ts_phrase('z') -> uses the column analyzer (segmentation).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   // must clause -- identity-tokenized phrase.
   auto& phrase_must = AddChild<irs::ByPhrase>(and_filter);
   *phrase_must.mutable_field_id() = ExpectedFieldId(1);
-  phrase_must.mutable_options()->push_back<irs::ByTermOptions>().term.assign(
-    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"}));
+  phrase_must.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"});
   // must_not clause -- segmentation analyzer.
   auto not_filter = AddNegation(and_filter);
   AddPhraseFilter(not_filter, 1, {"z"});
@@ -4039,7 +4047,7 @@ TEST_F(SearchFilterBuilderTest,
   // constructor), should = ['x', 'y'] (bare-string list auto-lifted).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto group = AddConjunction(expected);
   // must: a disjunction of ts_phrase('a') and term('b').
   auto or_must = AddDisjunction(group);
@@ -4063,7 +4071,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundWithCaretBoost) {
   // returns TSQUERY (not TOK) so `[expr ^ K, expr]` is LIST(TSQUERY).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"x"})
     .SetBoost(2.0f);
@@ -4079,7 +4087,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundNested) {
   // outer must = ts_compound(must='a', must_not=NULL, should='b')
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto outer = AddConjunction(expected);
   // outer's must: inner compound.
   auto inner = AddConjunction(outer);
@@ -4115,7 +4123,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CompoundNested) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Phrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_phrase('quick brown fox')",
@@ -4126,7 +4134,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BareStringIsTerm) {
   // v1: bare string is a raw ByTerm (no tokenisation yet).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'quick'", columns, true);
 }
@@ -4134,7 +4142,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BareStringIsTerm) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_OrOfPhrases) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddPhraseFilter(or_filter, 1, {"quick", "brown"});
   AddPhraseFilter(or_filter, 1, {"lazy", "dog"});
@@ -4147,7 +4155,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_OrOfPhrases) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AndOfPhrases) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddPhraseFilter(and_filter, 1, {"quick", "brown"});
   AddPhraseFilter(and_filter, 1, {"lazy", "dog"});
@@ -4160,7 +4168,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AndOfPhrases) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Not) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(AddNegation(expected), 1,
                                   std::string_view{"spam"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ !!'spam'", columns,
@@ -4170,7 +4178,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Not) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostOperator) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick"})
     .SetBoost(2.0f);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'quick'::TSQUERY ^ 2.0",
@@ -4181,7 +4189,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsLiteral) {
   // `'quick' @@ b` -- column is on RHS. Same filter tree as `b @@ 'quick'`.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick"});
   AssertFilter(expected, "SELECT * FROM foo WHERE 'quick' @@ b", columns, true);
 }
@@ -4190,7 +4198,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsPhrase) {
   // ts_phrase(...) @@ b -- mirrors test_TSQueryMatch_Phrase.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE ts_phrase('quick brown fox') @@ b",
@@ -4201,7 +4209,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsOr) {
   // (PHRASE || PHRASE) @@ b -- mirrors test_TSQueryMatch_OrOfPhrases.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddPhraseFilter(or_filter, 1, {"quick", "brown"});
   AddPhraseFilter(or_filter, 1, {"lazy", "dog"});
@@ -4215,7 +4223,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsAnd) {
   // (PHRASE && PHRASE) @@ b -- mirrors test_TSQueryMatch_AndOfPhrases.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddPhraseFilter(and_filter, 1, {"quick", "brown"});
   AddPhraseFilter(and_filter, 1, {"lazy", "dog"});
@@ -4229,7 +4237,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsAnyOf) {
   // ts_any([..::TSQUERY]) @@ b -- list form on LHS, column on RHS.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"a"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"b"});
@@ -4243,7 +4251,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsAnyOfList) {
   // ts_any([list]) @@ b -- bare-string list form on LHS.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"a"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"b"});
@@ -4257,7 +4265,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsPhraseSeq) {
   // is required because ## emits a phrase that needs Pos+Freq features.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
@@ -4272,7 +4280,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsBoost) {
   // (PHRASE ^ 2.0) @@ b -- mirrors test_TSQueryMatch_BoostOperator.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick"})
     .SetBoost(2.0f);
   AssertFilter(expected, "SELECT * FROM foo WHERE 'quick'::TSQUERY ^ 2.0 @@ b",
@@ -4283,7 +4291,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsLike) {
   // ts_like(pattern) @@ b -- mirrors test_TSQueryMatch_LikeWildcard.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, std::string_view{"quic%"});
   AssertFilter(expected, "SELECT * FROM foo WHERE ts_like('quic%') @@ b",
                columns, true);
@@ -4293,7 +4301,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsToTsquery) {
   // to_tsquery(...) @@ b -- mirrors test_TSQueryMatch_ToTsqueryAnd.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto mixed = AddConjunction(expected);
   AddTermFilter<std::string_view>(Required(mixed), 1,
                                   std::string_view{"quick"});
@@ -4309,7 +4317,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeLhsTokenizerCast) {
   // test_TSQueryMatch_TokenizerCastIdentity.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE 'quick fox'::tokenize('keyword') @@ b",
@@ -4321,7 +4329,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeAmbiguousColumns) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"},
     {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "c"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ c", columns, false,
                IdentityAnalyzerProvider,
                "@@ has column references on both sides");
@@ -4330,7 +4338,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_CommutativeAmbiguousColumns) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LikeWildcard) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, std::string_view{"quic%"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_like('quic%')",
                columns, true);
@@ -4339,7 +4347,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LikeWildcard) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Prefix) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPrefixFilter(expected, 1, std::string_view{"qu"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_starts_with('qu')",
                columns, true);
@@ -4348,7 +4356,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Prefix) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Regexp) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpFilter(expected, 1, std::string_view{"qu.*ck"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_regexp('qu.*ck')",
                columns, true);
@@ -4357,7 +4365,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Regexp) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpPerlExplicit) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpFilter(expected, 1, std::string_view{"\\d+"},
                   irs::RegexpSyntax::Perl);
   AssertFilter(expected,
@@ -4368,7 +4376,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpPerlExplicit) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpPosix) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpFilter(expected, 1, std::string_view{"[[:alpha:]]+"},
                   irs::RegexpSyntax::PosixEre);
   AssertFilter(
@@ -4380,7 +4388,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpSyntaxCaseInsensitive) {
   // Syntax names are matched case-insensitively.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpFilter(expected, 1, std::string_view{"abc"},
                   irs::RegexpSyntax::PosixEre);
   AssertFilter(expected,
@@ -4391,26 +4399,27 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpSyntaxCaseInsensitive) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpUnknownSyntax) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter({}, "SELECT * FROM foo WHERE b @@ ts_regexp('abc', 'pcre')",
-               columns, false, IdentityAnalyzerProvider,
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE b @@ ts_regexp('abc', 'pcre')", columns,
+               false, IdentityAnalyzerProvider,
                "ts_regexp syntax must be one of");
 }
 
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpNonVarcharColumn) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  AssertFilter({}, "SELECT * FROM foo WHERE b @@ ts_regexp('abc')", columns,
-               false, IdentityAnalyzerProvider,
-               "ts_regexp field is not VARCHAR");
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE b @@ ts_regexp('abc')", columns, false,
+               IdentityAnalyzerProvider, "ts_regexp field is not VARCHAR");
 }
 
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpUnderNot) {
   // Negated regexp: NOT ts_regexp('foo.*').
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   expected.Add(irs::CreateByRegexp(
-                 ExpectedFieldId(1), irs::StringLayout::kStrings,
+                 TestAccount(), ExpectedFieldId(1), irs::StringLayout::kStrings,
                  irs::ViewCast<irs::byte_type>(std::string_view{"foo.*"})),
                irs::Occur::MustNot);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ !!ts_regexp('foo.*')",
@@ -4420,7 +4429,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpUnderNot) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Levenshtein) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, std::string_view{"quikc"}, 2, true);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_levenshtein('quikc', 2)",
@@ -4430,7 +4439,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_Levenshtein) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeVarchar) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"a"}, true,
                                    std::string_view{"f"}, false);
   AssertFilter(expected,
@@ -4441,7 +4450,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeVarchar) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeVarcharOpenLeft) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::nullopt, false,
                                    std::string_view{"m"}, true);
   AssertFilter(
@@ -4452,7 +4461,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeVarcharOpenLeft) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeVarcharOpenRight) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"a"}, false,
                                    std::nullopt, false);
   AssertFilter(
@@ -4464,7 +4473,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeVarcharOpenRight) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeInt) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 10, true, 100, false);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_between(10, 100, true, false)",
@@ -4474,7 +4483,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeInt) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeBool) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::BOOLEAN, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto either = AddDisjunction(expected);
   AddTermFilter<bool>(either, 1, false);
   AddTermFilter<bool>(either, 1, true);
@@ -4482,7 +4491,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeBool) {
     expected,
     "SELECT * FROM foo WHERE b @@ ts_between(false, true, true, true)", columns,
     true);
-  irs::BooleanFilter only_true;
+  irs::BooleanFilter only_true{TestAccount()};
   AddTermFilter<bool>(only_true, 1, true);
   AssertFilter(
     only_true,
@@ -4493,7 +4502,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeBool) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeBothNullMatchesAll) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::All>(expected);
   AssertFilter(
     expected,
@@ -4506,7 +4515,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangePhrasePart) {
   // emits a ByRangeOptions slot at the phrase position.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
@@ -4533,15 +4542,16 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangePhrasePart) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeMismatchedVarcharInt) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(
-    {}, "SELECT * FROM foo WHERE b @@ ts_between('a', 5, true, true)", columns,
-    false, IdentityAnalyzerProvider, "ts_between bounds have mismatched types");
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE b @@ ts_between('a', 5, true, true)",
+               columns, false, IdentityAnalyzerProvider,
+               "ts_between bounds have mismatched types");
 }
 
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeMismatchedIntVarchar) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  AssertFilter({},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE b @@ ts_between(1, 'foo', true, true)",
                columns, false, IdentityAnalyzerProvider,
                "ts_between bounds have mismatched types");
@@ -4550,7 +4560,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeMismatchedIntVarchar) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeMismatchedBoolInt) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::BOOLEAN, .name = "b"}};
-  AssertFilter({},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE b @@ ts_between(false, 1, true, true)",
                columns, false, IdentityAnalyzerProvider,
                "ts_between bounds have mismatched types");
@@ -4559,7 +4569,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeMismatchedBoolInt) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeMismatchedVarcharBool) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter({},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE b @@ ts_between('a', true, true, true)",
                columns, false, IdentityAnalyzerProvider,
                "ts_between bounds have mismatched types");
@@ -4572,7 +4582,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeIntBigintWidths) {
   // number) still error -- see the Mismatch tests above.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 1, true, 100, true);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
@@ -4586,9 +4596,10 @@ TEST_F(SearchFilterBuilderTest,
   // mismatch (different from min/max mismatch).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  AssertFilter(
-    {}, "SELECT * FROM foo WHERE b @@ ts_between('a', 'z', true, true)",
-    columns, false, IdentityAnalyzerProvider, "incompatible with column type");
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE b @@ ts_between('a', 'z', true, true)",
+               columns, false, IdentityAnalyzerProvider,
+               "incompatible with column type");
 }
 
 TEST_F(SearchFilterBuilderTest,
@@ -4596,9 +4607,10 @@ TEST_F(SearchFilterBuilderTest,
   // Bounds are INTEGER but column is VARCHAR.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(
-    {}, "SELECT * FROM foo WHERE b @@ ts_between(1, 100, true, true)", columns,
-    false, IdentityAnalyzerProvider, "incompatible with column type");
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE b @@ ts_between(1, 100, true, true)",
+               columns, false, IdentityAnalyzerProvider,
+               "incompatible with column type");
 }
 
 TEST_F(SearchFilterBuilderTest,
@@ -4607,15 +4619,16 @@ TEST_F(SearchFilterBuilderTest,
   // INT bound + NULL bound on a VARCHAR column should still error.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(
-    {}, "SELECT * FROM foo WHERE b @@ ts_between(NULL, 5, false, true)",
-    columns, false, IdentityAnalyzerProvider, "incompatible with column type");
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE b @@ ts_between(NULL, 5, false, true)",
+               columns, false, IdentityAnalyzerProvider,
+               "incompatible with column type");
 }
 
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeNonIdentityVarchar) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<std::string_view>(expected, 1, std::string_view{"a"}, true,
                                    std::string_view{"m"}, true);
   AssertFilter(expected,
@@ -4628,7 +4641,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangePhraseNumericRejected) {
   // live on the analyzed text field). Numeric bounds throw.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter({},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE b @@ "
                "('a'::TSQUERY ## ts_between(1, 5, true, true))",
                columns, false, SegmentationAnalyzerProvider,
@@ -4638,7 +4651,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangePhraseNumericRejected) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangePhraseBoolRejected) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter({},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE b @@ "
                "('a'::TSQUERY ## ts_between(false, true, true, true))",
                columns, false, SegmentationAnalyzerProvider,
@@ -4649,7 +4662,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeIntExclusiveBoth) {
   // Exclusive bounds on numeric: a > 1 AND a < 5.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 1, false, 5, false);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_between(1, 5, false, false)",
@@ -4660,7 +4673,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeIntInclusiveExclusive) {
   // Mixed inclusivity: a >= 1 AND a < 5.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int32_t>(expected, 1, 1, true, 5, false);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_between(1, 5, true, false)",
@@ -4671,7 +4684,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeBigint) {
   // BIGINT column accepts BIGINT bounds.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::BIGINT, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<int64_t>(expected, 1, int64_t{10}, true, int64_t{100}, true);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
@@ -4683,7 +4696,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeDouble) {
   // DOUBLE column accepts DOUBLE bounds.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::DOUBLE, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRangeFilter<double>(expected, 1, 1.5, true, 9.5, false);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_between(1.5, 9.5, true, false)",
@@ -4694,7 +4707,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeBoolOpenRight) {
   // Open-right BOOLEAN range from `false`: both values.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::BOOLEAN, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto either = AddDisjunction(expected);
   AddTermFilter<bool>(either, 1, false);
   AddTermFilter<bool>(either, 1, true);
@@ -4708,7 +4721,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTsqueryList) {
   // ts_any([..::TSQUERY]) -- list of explicitly-typed TSQUERYs.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"fox"});
@@ -4722,7 +4735,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AllOfTsqueryList) {
   // ts_all([..::TSQUERY]) -- list of explicitly-typed TSQUERYs.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"brown"});
@@ -4738,7 +4751,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfBareStringList) {
   // scalar cast.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"fox"});
@@ -4753,7 +4766,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTsqueryArray) {
   // branch of the filter-builder dispatch.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"fox"});
@@ -4767,7 +4780,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AllOfTsqueryArray) {
   // ts_all(CAST(... AS TSQUERY[N])) -- ARRAY input on the AND side.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"brown"});
@@ -4782,7 +4795,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AllOfBareStringList) {
   // ts_all([bare strings]) via VARCHAR[] -> TSQUERY[] list cast.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"brown"});
@@ -4796,7 +4809,7 @@ TEST_F(SearchFilterBuilderTest,
   // ts_any([bare strings]) @@ b -- column on RHS.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"a"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"b"});
@@ -4809,7 +4822,7 @@ TEST_F(SearchFilterBuilderTest,
   // ts_all([bare strings]) @@ b.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"a"});
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"b"});
@@ -4821,7 +4834,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfList) {
   // ts_any([list]) -- explicit list form. Equivalent to variadic.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"a"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"b"});
@@ -4837,7 +4850,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfListMinMatch) {
   // alternatives must match. Encoded as the node's min-should-match.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"a"});
   AddTermFilter<std::string_view>(or_filter, 1, std::string_view{"b"});
@@ -4853,7 +4866,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AllOfList) {
   // ts_all([list]) -- explicit list form, no min_match.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_filter = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"x"});
   AddTermFilter<std::string_view>(and_filter, 1, std::string_view{"y"});
@@ -4867,7 +4880,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfMinExceedsArgs) {
   // min_match exceeds number of args -> bind-time error.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_any(['a', 'b'], 5)",
                columns, false, IdentityAnalyzerProvider, "min_match");
 }
@@ -4876,7 +4889,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AllOfRejectsMinMatchArg) {
   // ALL_OF doesn't accept a min_match argument (no `(list, int)` arm).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ts_all(['x', 'y'], 1)",
                columns, false);
 }
@@ -4886,7 +4899,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_ToTsqueryTerm) {
   // analyzer keeps the term raw.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto mixed = AddConjunction(expected);
   AddTermFilter<std::string_view>(Optional(mixed), 1,
                                   std::string_view{"quick"});
@@ -4898,7 +4911,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_ToTsqueryAnd) {
   // to_tsquery('quick AND brown') -- conjunction via Lucene's AND.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto mixed = AddConjunction(expected);
   AddTermFilter<std::string_view>(Required(mixed), 1,
                                   std::string_view{"quick"});
@@ -4913,7 +4926,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_ToTsqueryOr) {
   // to_tsquery('quick OR brown') -- disjunction via Lucene's OR.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto mixed = AddConjunction(expected);
   AddTermFilter<std::string_view>(Optional(mixed), 1,
                                   std::string_view{"quick"});
@@ -4928,7 +4941,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_ToTsqueryError) {
   // Bad Lucene syntax surfaces as a bind-time error.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ to_tsquery('AND AND AND')",
                columns, false, IdentityAnalyzerProvider, "to_tsquery");
@@ -4938,7 +4951,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseToTsquery) {
   // phraseto_tsquery shares PHRASE's body.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ phraseto_tsquery('quick brown')",
@@ -4949,7 +4962,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseSeqExactGap) {
   // 'a' ## 2 ## 'b' -- bare INTEGER gap operand (no FTS_NEAR).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
@@ -4966,7 +4979,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseSeqInterval) {
   // 'a' ## [1, 3] ## 'b' -- bare INTEGER[] interval gap.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
@@ -4984,7 +4997,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseSeqIntervalArray) {
   // gap.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
@@ -5002,14 +5015,14 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseSeqAnyOfPart) {
   // TermSetOptions slot at the phrase position with min_match=1.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
     irs::ViewCast<irs::byte_type>(std::string_view{"a"});
   auto& terms = phrase.mutable_options()->push_back<irs::TermSetOptions>(1, 1);
-  terms.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view{"b"}));
-  terms.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view{"c"}));
+  terms.terms.push_back("b");
+  terms.terms.push_back("c");
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "('a'::TSQUERY ## ts_any(['b', 'c']))",
@@ -5021,14 +5034,14 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseSeqAnyOfPartExplicit1) {
   // and is the only accepted form besides the no-min_match default.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
     irs::ViewCast<irs::byte_type>(std::string_view{"a"});
   auto& terms = phrase.mutable_options()->push_back<irs::TermSetOptions>(1, 1);
-  terms.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view{"b"}));
-  terms.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view{"c"}));
+  terms.terms.push_back("b");
+  terms.terms.push_back("c");
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "('a'::TSQUERY ## ts_any(['b', 'c'], 1))",
@@ -5041,7 +5054,7 @@ TEST_F(SearchFilterBuilderTest,
   // can match only one token, so min_match > 1 is unsatisfiable.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter({},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE b @@ "
                "('a'::TSQUERY ## ts_any(['b', 'c'], 2))",
                columns, false, SegmentationAnalyzerProvider,
@@ -5053,7 +5066,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseSeqAllOfPartRejected) {
   // with min_match > 1: a phrase position holds at most one token).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter({},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE b @@ "
                "('a'::TSQUERY ## ts_all(['b', 'c']))",
                columns, false, SegmentationAnalyzerProvider,
@@ -5065,7 +5078,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TsqueryPhraseFunction) {
   // form of ##.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
@@ -5099,7 +5112,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BareMultiTokenOr) {
   // containing either token.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(expected, 1, {"quick", "fox"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'quick fox'", columns,
                true, SegmentationAnalyzerProvider);
@@ -5109,7 +5122,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BareSingleTokenTerm) {
   // Single-token bare string stays one term clause (no term-set node).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick"});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'quick'", columns, true,
                SegmentationAnalyzerProvider);
@@ -5119,7 +5132,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TokenizeFunction) {
   // ts_tokenize(text) 1-arg is same as bare-string semantics.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(expected, 1, {"quick", "fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_tokenize('quick fox')", columns,
@@ -5131,7 +5144,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TokenizeIdentity) {
   // and emits a raw ByTerm -- matches the unsplit input string as-is.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick fox"});
   AssertFilter(
     expected,
@@ -5144,7 +5157,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TokenizerCastIdentity) {
   // to ts_tokenize(text, 'keyword'). Bypasses the column analyzer.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ 'quick fox'::tokenize('keyword')",
@@ -5163,14 +5176,14 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TokenizerCastIdentity) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseCastIdentity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   // PHRASE under identity tokeniser: identity emits a single raw token
   // for the whole input string, so the phrase has one part.
   {
     auto& phrase = AddChild<irs::ByPhrase>(expected);
     *phrase.mutable_field_id() = ExpectedFieldId(1);
-    phrase.mutable_options()->push_back<irs::ByTermOptions>().term.assign(
-      irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"}));
+    phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+      irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"});
   }
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_phrase('quick "
@@ -5185,7 +5198,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PhraseCastIdentity) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_LevenshteinCastIdentity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "Quikc", 1);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
@@ -5198,7 +5211,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TokenizerCastNullSugar) {
   // bypass the column analyzer and emit a single raw ByTerm.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ 'quick fox'::tokenize(NULL)",
@@ -5213,7 +5226,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_TokenizerCastNamedNoCatalog) {
   // a real catalog lives in sqllogic.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ 'quick fox'::tokenize('english')",
                columns, false, SegmentationAnalyzerProvider,
@@ -5229,7 +5242,7 @@ TEST_F(SearchFilterBuilderTest,
   // lives in sqllogic.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(
     expected,
     "SELECT * FROM foo WHERE b @@ ts_tokenize('quick fox', 'english')", columns,
@@ -5242,7 +5255,7 @@ TEST_F(SearchFilterBuilderTest,
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeListIdentity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
   AssertFilter(expected,
@@ -5257,7 +5270,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeListIdentity) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeArrayIdentity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
   AssertFilter(expected,
@@ -5271,7 +5284,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_AnyOfTokenizeListIdentitySingle) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"});
   AssertFilter(
     expected,
@@ -5285,7 +5298,7 @@ TEST_F(SearchFilterBuilderTest,
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeListAmbient) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
   AssertFilter(
@@ -5299,7 +5312,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeListAmbient) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AllOfTokenizeListIdentity) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}}, 2);
@@ -5318,7 +5331,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_AnyOfTokenizeListNamedNoCatalog) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_any(ts_tokenize(['foo','bar'], "
                "'english'))",
@@ -5333,7 +5346,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_AnyOfTokenizeListIdentityKeepsSpaces) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo bar"});
   AssertFilter(
     expected,
@@ -5348,7 +5361,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_AnyOfTokenizeListAmbientFlattens) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1,
     {std::string_view{"foo"}, std::string_view{"bar"},
@@ -5363,7 +5376,7 @@ TEST_F(SearchFilterBuilderTest,
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeListSkipsNulls) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
   AssertFilter(expected,
@@ -5379,7 +5392,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_AnyOfTokenizeListEmptyTokensYieldsEmpty) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_any(ts_tokenize(['', '   ']))",
@@ -5392,7 +5405,7 @@ TEST_F(SearchFilterBuilderTest,
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeListMinMatch) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1,
@@ -5411,7 +5424,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeListMinMatch) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_AnyOfTokenizeListWithNot) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddTermsFilter<std::string_view>(
     not_filter, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
@@ -5429,7 +5442,7 @@ TEST_F(SearchFilterBuilderTest,
        test_TSQueryMatch_TokenizeListBareRejectedByBinder) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_tokenize(['foo','bar'])",
                columns, false, SegmentationAnalyzerProvider);
@@ -5444,7 +5457,7 @@ TEST_F(SearchFilterBuilderTest,
     {.id = 2,
      .type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
      .name = "tags"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_any(ts_tokenize(tags))",
                columns, false, SegmentationAnalyzerProvider, "ts_tokenize");
@@ -5454,7 +5467,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_PlainToTsqueryAnd) {
   // plainto_tsquery(text) = tokenise + AND of all tokens (min_match=count).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1, {std::string_view{"quick"}, std::string_view{"fox"}}, 2);
@@ -5470,7 +5483,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BareEmptyStopwordsEmpty) {
   // an empty string produces no tokens.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ ''", columns, true,
                SegmentationAnalyzerProvider);
@@ -5480,7 +5493,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchSingleWord) {
   // Single bare word -- same as `col @@ 'quick'` via BuildFtsTokens.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"quick"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ websearch_to_tsquery('quick')",
@@ -5493,7 +5506,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchAndOfWords) {
   // which for single-token input emits ByTerm directly.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_group, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(and_group, 1, std::string_view{"brown"});
@@ -5507,7 +5520,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchPhrase) {
   // Quoted phrase `"quick brown"` is a ByPhrase.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown"});
   AssertFilter(
     expected,
@@ -5518,7 +5531,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchPhrase) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchHyphenatedWord) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   AddPhraseFilter(and_group, 1, {"wi", "fi"});
   AddTermFilter<std::string_view>(and_group, 1, std::string_view{"router"});
@@ -5532,7 +5545,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchOrChain) {
   // `quick OR fox` -> single group of OR'd atoms.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_group = AddDisjunction(expected);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"fox"});
@@ -5547,7 +5560,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchOrPrecedence) {
   // than implicit AND.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   auto or_group = AddDisjunction(and_group);
   AddTermFilter<std::string_view>(or_group, 1, std::string_view{"quick"});
@@ -5563,7 +5576,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchNegation) {
   // `quick -spam` -> quick AND NOT spam.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   AddTermFilter<std::string_view>(and_group, 1, std::string_view{"quick"});
   AddTermFilter<std::string_view>(AddNegation(and_group), 1,
@@ -5579,7 +5592,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchFullExample) {
   //   AND { OR { ByPhrase[quick, fox], ByTerm(slow) }, NOT ByTerm(spam) }
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto and_group = AddConjunction(expected);
   auto or_group = AddDisjunction(and_group);
   AddPhraseFilter(or_group, 1, {"quick", "fox"});
@@ -5596,7 +5609,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchEmpty) {
   // Empty input -> Empty filter (no match claim).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ websearch_to_tsquery('')", columns,
@@ -5612,7 +5625,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_WebsearchEmpty) {
 TEST_F(SearchFilterBuilderTest, test_PhraseMatches_eq_AtAtTsPhrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AssertFilter(
     expected,
@@ -5623,7 +5636,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_eq_AtAtTsPhrase) {
 TEST_F(SearchFilterBuilderTest, test_PhraseMatches_WithGap_eq_AtAtTsPhrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -5639,7 +5652,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_WithGap_eq_AtAtTsPhrase) {
 TEST_F(SearchFilterBuilderTest, test_NGramMatches_eq_AtAtTsNGram) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"he", "el", "ll", "lo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE ngram_matches(b, 'hello')",
                columns, true, NGramAnalyzerProvider);
@@ -5649,7 +5662,7 @@ TEST_F(SearchFilterBuilderTest,
        test_NGramMatches_WithThreshold_eq_AtAtTsNGram) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"he", "el", "ll", "lo"}, 0.5f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE ngram_matches(b, 'hello', 0.5)",
@@ -5659,7 +5672,7 @@ TEST_F(SearchFilterBuilderTest,
 TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_eq_AtAtTsLevenshtein) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2, false);
   AssertFilter(
     expected,
@@ -5671,7 +5684,7 @@ TEST_F(SearchFilterBuilderTest,
        test_LevenshteinMatches_WithPrefix_eq_AtAtTsLevenshtein) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "roximate", 1,
                         /*with_transpositions=*/true,
                         /*max_terms=*/50, /*prefix=*/"app");
@@ -5684,7 +5697,7 @@ TEST_F(SearchFilterBuilderTest,
 TEST_F(SearchFilterBuilderTest, test_HasAllTokens_eq_AtAtTsAllTsTokenize) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}}, 2);
@@ -5697,7 +5710,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAllTokens_eq_AtAtTsAllTsTokenize) {
 TEST_F(SearchFilterBuilderTest, test_HasAnyToken_List_eq_AtAtTsAnyTsTokenize) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
   AssertFilter(expected,
@@ -5709,7 +5722,7 @@ TEST_F(SearchFilterBuilderTest,
        test_HasAnyToken_ListWithMinMatch_eq_AtAtTsAnyTsTokenizeMinMatch) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1,
@@ -5726,7 +5739,7 @@ TEST_F(SearchFilterBuilderTest,
 TEST_F(SearchFilterBuilderTest, test_HasAnyToken_Text_eq_AtAtBareString) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE has_any_tokens(b, 'Foo')",
                columns, true, SegmentationAnalyzerProvider);
@@ -5736,7 +5749,7 @@ TEST_F(SearchFilterBuilderTest,
        test_HasAnyToken_TextWithMinMatch_eq_AtAtTsAnyListValueTokenize) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   // 'foo bar' tokenises to two tokens through the segmentation
   // analyzer -- both must match (min_match=2).
   {
@@ -5753,7 +5766,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_BoostCastWraps) {
   // through the same machinery as direct `@@` results.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"}).SetBoost(2.0f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE (phrase_matches(category, 'quick "
@@ -5775,7 +5788,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_BoostCastWraps) {
 TEST_F(SearchFilterBuilderTest, test_PhraseMatches_SingleToken) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"foo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE phrase_matches(b, 'foo')",
                columns, true, SegmentationAnalyzerProvider);
@@ -5784,7 +5797,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_SingleToken) {
 TEST_F(SearchFilterBuilderTest, test_PhraseMatches_MultipleGaps) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -5802,7 +5815,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_MultipleGaps) {
 TEST_F(SearchFilterBuilderTest, test_PhraseMatches_RangeGap) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -5818,7 +5831,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_RangeGap) {
 TEST_F(SearchFilterBuilderTest, test_PhraseMatches_AndedWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AddPhraseFilter(expected, 1, {"quick", "lazy", "fox"});
   AssertFilter(
@@ -5831,7 +5844,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_AndedWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_PhraseMatches_OredWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddPhraseFilter(or_filter, 1, {"quick", "brown", "fox"});
   AddPhraseFilter(or_filter, 1, {"quick", "lazy", "fox"});
@@ -5845,7 +5858,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_OredWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_PhraseMatches_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddPhraseFilter(not_filter, 1, {"quick", "brown", "fox"});
   AssertFilter(
@@ -5858,7 +5871,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_AndedWithNumericRange) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "n"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AddRangeFilter<int32_t>(expected, 2, 10, true, std::nullopt, false);
   AssertFilter(
@@ -5874,7 +5887,7 @@ TEST_F(SearchFilterBuilderTest, test_PhraseMatches_GapEndingError) {
   // ts_phrase ends with a gap -- error message preserved through the
   // sugar rewrite (FromPredicate dispatches to FromTSQueryMatch which
   // dispatches to FromPhrase, where the validation lives).
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE phrase_matches(category, 'quick', 2)",
                columns, false, SegmentationAnalyzerProvider, "ts_phrase");
 }
@@ -5887,7 +5900,7 @@ TEST_F(SearchFilterBuilderTest, test_NGramMatches_DefaultThreshold) {
   // Default threshold = 0.7 (matches AddNGramSimilarityFilter default).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"he", "el", "ll", "lo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE ngram_matches(b, 'hello')",
                columns, true, NGramAnalyzerProvider);
@@ -5896,7 +5909,7 @@ TEST_F(SearchFilterBuilderTest, test_NGramMatches_DefaultThreshold) {
 TEST_F(SearchFilterBuilderTest, test_NGramMatches_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddNGramSimilarityFilter(not_filter, 1, {"he", "el", "ll", "lo"});
   AssertFilter(expected,
@@ -5907,7 +5920,7 @@ TEST_F(SearchFilterBuilderTest, test_NGramMatches_Negated) {
 TEST_F(SearchFilterBuilderTest, test_NGramMatches_AndedWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"he", "el", "ll", "lo"});
   AddNGramSimilarityFilter(expected, 1, {"wo", "or", "rl", "ld"}, 0.5f);
   AssertFilter(expected,
@@ -5919,7 +5932,7 @@ TEST_F(SearchFilterBuilderTest, test_NGramMatches_AndedWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_NGramMatches_OredWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddNGramSimilarityFilter(or_filter, 1, {"he", "el", "ll", "lo"}, 0.5f);
   AddNGramSimilarityFilter(or_filter, 1, {"wo", "or", "rl", "ld"}, 0.5f);
@@ -5932,7 +5945,7 @@ TEST_F(SearchFilterBuilderTest, test_NGramMatches_OredWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_NGramMatches_BoostCastWraps) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddNGramSimilarityFilter(expected, 1, {"he", "el", "ll", "lo"}, 0.5f)
     .SetBoost(3.5f);
   AssertFilter(expected,
@@ -5946,7 +5959,7 @@ TEST_F(SearchFilterBuilderTest, test_NGramMatches_NoFeaturesError) {
   // ngram. Error surfaces through the sugar rewrite.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE ngram_matches(b, 'hello')", columns,
                false, IdentityAnalyzerProvider, "ts_ngram");
 }
@@ -5958,7 +5971,7 @@ TEST_F(SearchFilterBuilderTest, test_NGramMatches_NoFeaturesError) {
 TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_3Arg) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE levenshtein_matches(b, 'test', 2)",
@@ -5968,7 +5981,7 @@ TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_3Arg) {
 TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_5Arg_EmptyPrefix) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2, /*with_transpositions=*/false);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE levenshtein_matches(b, 'test', 2, "
@@ -5979,7 +5992,7 @@ TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_5Arg_EmptyPrefix) {
 TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddEditDistanceFilter(not_filter, 1, "test", 2);
   AssertFilter(expected,
@@ -5990,7 +6003,7 @@ TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_Negated) {
 TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_AndedWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 1);
   AddEditDistanceFilter(expected, 1, "best", 1);
   AssertFilter(expected,
@@ -6002,7 +6015,7 @@ TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_AndedWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_OredWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddEditDistanceFilter(or_filter, 1, "test", 1);
   AddEditDistanceFilter(or_filter, 1, "best", 1);
@@ -6015,7 +6028,7 @@ TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_OredWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_BoostCastWraps) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2).SetBoost(1.5f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE (levenshtein_matches(b, 'test', "
@@ -6029,7 +6042,7 @@ TEST_F(SearchFilterBuilderTest, test_LevenshteinMatches_AndedWithRange) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "n"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "test", 2);
   AddRangeFilter<int32_t>(expected, 2, 0, false, std::nullopt, false);
   AddRangeFilter<int32_t>(expected, 2, std::nullopt, false, 100, false);
@@ -6048,7 +6061,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAllTokens_SingleElementList) {
   // (FromTokenizeListInAnyAllOf single-token short-circuit).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE has_all_tokens(b, ['Foo'])",
                columns, true, SegmentationAnalyzerProvider);
@@ -6060,7 +6073,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAllTokens_MultiTokenElement) {
   // (ALL_OF semantics).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1,
@@ -6076,7 +6089,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAllTokens_MultiTokenElement) {
 TEST_F(SearchFilterBuilderTest, test_HasAllTokens_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   {
     AddTermsFilter<std::string_view>(
@@ -6090,7 +6103,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAllTokens_Negated) {
 TEST_F(SearchFilterBuilderTest, test_HasAllTokens_AndedWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}}, 2);
@@ -6108,7 +6121,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAllTokens_AndedWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_HasAllTokens_OredWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   {
     AddTermsFilter<std::string_view>(
@@ -6127,7 +6140,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAllTokens_OredWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_HasAllTokens_BoostCastWraps) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}}, 2)
@@ -6147,7 +6160,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAllTokens_IdentityAnalyzer) {
   // each element is preserved verbatim with min_match = list size.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1, {std::string_view{"Foo"}, std::string_view{"Bar"}}, 2);
@@ -6165,7 +6178,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_List_MinMatch1Default) {
   // Default min_match for ts_any is 1 -- equivalent to no min_match arg.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
   AssertFilter(expected,
@@ -6177,7 +6190,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_List_MinMatchEqualsSize) {
   // min_match = list size -- behaves like has_all_tokens.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}}, 2);
@@ -6191,7 +6204,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_Text_SingleToken) {
   // Single-token text via segmentation -> bare-string @@ produces a ByTerm.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{"foo"});
   AssertFilter(expected, "SELECT * FROM foo WHERE has_any_tokens(b, 'Foo')",
                columns, true, SegmentationAnalyzerProvider);
@@ -6202,7 +6215,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_Text_MultiToken) {
   // set counted to one (disjunction semantics).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
   AssertFilter(expected, "SELECT * FROM foo WHERE has_any_tokens(b, 'Foo Bar')",
@@ -6212,7 +6225,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_Text_MultiToken) {
 TEST_F(SearchFilterBuilderTest, test_HasAnyToken_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddTermsFilter<std::string_view>(
     not_filter, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
@@ -6224,7 +6237,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_Negated) {
 TEST_F(SearchFilterBuilderTest, test_HasAnyToken_AndedWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
   AddTermsFilter<std::string_view>(
@@ -6238,7 +6251,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_AndedWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_HasAnyToken_OredWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddTermsFilter<std::string_view>(
     or_filter, 1, {std::string_view{"foo"}, std::string_view{"bar"}});
@@ -6253,7 +6266,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_OredWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_HasAnyToken_BoostCastWraps) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermsFilter<std::string_view>(
     expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}})
     .SetBoost(0.5f);
@@ -6266,7 +6279,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_BoostCastWraps) {
 TEST_F(SearchFilterBuilderTest, test_HasAnyToken_TextWithMinMatch_BoostCast) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   {
     AddTermsFilter<std::string_view>(
       expected, 1, {std::string_view{"foo"}, std::string_view{"bar"}}, 2)
@@ -6285,7 +6298,7 @@ TEST_F(SearchFilterBuilderTest, test_HasAnyToken_TextWithMinMatch_BoostCast) {
 TEST_F(SearchFilterBuilderTest, test_PredicateMix_PhraseAndLevenshtein) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown"});
   AddEditDistanceFilter(expected, 1, "test", 2);
   AssertFilter(
@@ -6298,7 +6311,7 @@ TEST_F(SearchFilterBuilderTest, test_PredicateMix_PhraseAndLevenshtein) {
 TEST_F(SearchFilterBuilderTest, test_PredicateMix_OrOfDifferentPredicates) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddPhraseFilter(or_filter, 1, {"quick", "brown"});
   AddTermsFilter<std::string_view>(
@@ -6313,7 +6326,7 @@ TEST_F(SearchFilterBuilderTest, test_PredicateMix_OrOfDifferentPredicates) {
 TEST_F(SearchFilterBuilderTest, test_PredicateMix_NotOfAnd) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddPhraseFilter(AddNegation(AddConjunction(or_filter)), 1,
                   {"quick", "brown"});
@@ -6328,7 +6341,7 @@ TEST_F(SearchFilterBuilderTest, test_PredicateMix_NotOfAnd) {
 TEST_F(SearchFilterBuilderTest, test_PredicateMix_AndOfThree) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown"});
   AddEditDistanceFilter(expected, 1, "test", 2);
   AddTermsFilter<std::string_view>(
@@ -6346,7 +6359,7 @@ TEST_F(SearchFilterBuilderTest, test_Predicate_NonColumnFirstArg) {
   // it via "@@ requires a column reference on one side".
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE phrase_matches('not a column', 'foo')",
                columns, false, SegmentationAnalyzerProvider, "@@");
 }
@@ -6365,7 +6378,7 @@ TEST_F(SearchFilterBuilderTest, test_Predicate_NonColumnFirstArg) {
 TEST_F(SearchFilterBuilderTest, test_Contains_eq_AtAtTsLikeWrapped) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foo%");
   AssertFilter(expected, "SELECT * FROM foo WHERE contains(b, 'foo')", columns,
                true);
@@ -6376,7 +6389,7 @@ TEST_F(SearchFilterBuilderTest, test_Contains_EscapesSpecialChars) {
   // matched, not interpreted as a wildcard.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%50\\%%");
   AssertFilter(expected, "SELECT * FROM foo WHERE contains(b, '50%')", columns,
                true);
@@ -6385,7 +6398,7 @@ TEST_F(SearchFilterBuilderTest, test_Contains_EscapesSpecialChars) {
 TEST_F(SearchFilterBuilderTest, test_Contains_AndedWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foo%");
   AddLikeFilter(expected, 1, "%bar%");
   AssertFilter(
@@ -6397,7 +6410,7 @@ TEST_F(SearchFilterBuilderTest, test_Contains_AndedWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_Contains_OredWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddLikeFilter(or_filter, 1, "%foo%");
   AddLikeFilter(or_filter, 1, "%bar%");
@@ -6410,7 +6423,7 @@ TEST_F(SearchFilterBuilderTest, test_Contains_OredWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_Contains_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddLikeFilter(not_filter, 1, "%foo%");
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT contains(b, 'foo')",
@@ -6420,7 +6433,7 @@ TEST_F(SearchFilterBuilderTest, test_Contains_Negated) {
 TEST_F(SearchFilterBuilderTest, test_Contains_BoostCastWraps) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foo%").SetBoost(2.0f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE (contains(b, 'foo'))::boost(2.0)",
@@ -6432,7 +6445,7 @@ TEST_F(SearchFilterBuilderTest, test_Contains_DeclinesNonKeywordAnalyzer) {
   // the predicate per row.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE contains(b, 'foo')", columns, false,
                SegmentationAnalyzerProvider);
 }
@@ -6441,7 +6454,7 @@ TEST_F(SearchFilterBuilderTest, test_Contains_DeclinesListShape) {
   // contains([1,2,3]::INT[], 2) -- LIST shape; our claim declines.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE contains([1, 2, 3]::INT[], 2)", columns,
                false);
@@ -6451,8 +6464,8 @@ TEST_F(SearchFilterBuilderTest, test_Contains_DeclinesNonConstant) {
   // contains(b, b) -- pattern is a column ref, not constant; declines.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(irs::BooleanFilter{}, "SELECT * FROM foo WHERE contains(b, b)",
-               columns, false);
+  AssertFilter(irs::BooleanFilter{TestAccount()},
+               "SELECT * FROM foo WHERE contains(b, b)", columns, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -6462,7 +6475,7 @@ TEST_F(SearchFilterBuilderTest, test_Contains_DeclinesNonConstant) {
 TEST_F(SearchFilterBuilderTest, test_StartsWith_eq_AtAtTsStartsWith) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPrefixFilter(expected, 1, "foo");
   AssertFilter(expected, "SELECT * FROM foo WHERE starts_with(b, 'foo')",
                columns, true);
@@ -6472,7 +6485,7 @@ TEST_F(SearchFilterBuilderTest, test_StartsWith_OperatorAlias) {
   // `b ^@ 'foo'` lowers to the same function as `starts_with`.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPrefixFilter(expected, 1, "foo");
   AssertFilter(expected, "SELECT * FROM foo WHERE b ^@ 'foo'", columns, true);
 }
@@ -6480,7 +6493,7 @@ TEST_F(SearchFilterBuilderTest, test_StartsWith_OperatorAlias) {
 TEST_F(SearchFilterBuilderTest, test_StartsWith_AndedWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPrefixFilter(expected, 1, "foo");
   AddPrefixFilter(expected, 1, "ba");
   AssertFilter(
@@ -6492,7 +6505,7 @@ TEST_F(SearchFilterBuilderTest, test_StartsWith_AndedWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_StartsWith_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddPrefixFilter(not_filter, 1, "foo");
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT starts_with(b, 'foo')",
@@ -6502,7 +6515,7 @@ TEST_F(SearchFilterBuilderTest, test_StartsWith_Negated) {
 TEST_F(SearchFilterBuilderTest, test_StartsWith_BoostCastWraps) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPrefixFilter(expected, 1, "foo").SetBoost(3.0f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE (starts_with(b, 'foo'))::boost(3.0)",
@@ -6512,7 +6525,7 @@ TEST_F(SearchFilterBuilderTest, test_StartsWith_BoostCastWraps) {
 TEST_F(SearchFilterBuilderTest, test_StartsWith_DeclinesNonKeywordAnalyzer) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE starts_with(b, 'foo')", columns, false,
                SegmentationAnalyzerProvider);
 }
@@ -6524,7 +6537,7 @@ TEST_F(SearchFilterBuilderTest, test_StartsWith_DeclinesNonKeywordAnalyzer) {
 TEST_F(SearchFilterBuilderTest, test_EndsWith_eq_AtAtTsLikeAnchored) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foo");
   AssertFilter(expected, "SELECT * FROM foo WHERE ends_with(b, 'foo')", columns,
                true);
@@ -6533,7 +6546,7 @@ TEST_F(SearchFilterBuilderTest, test_EndsWith_eq_AtAtTsLikeAnchored) {
 TEST_F(SearchFilterBuilderTest, test_EndsWith_AliasSuffix) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%foo");
   AssertFilter(expected, "SELECT * FROM foo WHERE suffix(b, 'foo')", columns,
                true);
@@ -6542,7 +6555,7 @@ TEST_F(SearchFilterBuilderTest, test_EndsWith_AliasSuffix) {
 TEST_F(SearchFilterBuilderTest, test_EndsWith_EscapesSpecialChars) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%a\\_b");
   AssertFilter(expected, "SELECT * FROM foo WHERE ends_with(b, 'a_b')", columns,
                true);
@@ -6551,7 +6564,7 @@ TEST_F(SearchFilterBuilderTest, test_EndsWith_EscapesSpecialChars) {
 TEST_F(SearchFilterBuilderTest, test_EndsWith_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddLikeFilter(not_filter, 1, "%foo");
   AssertFilter(expected, "SELECT * FROM foo WHERE NOT ends_with(b, 'foo')",
@@ -6561,7 +6574,7 @@ TEST_F(SearchFilterBuilderTest, test_EndsWith_Negated) {
 TEST_F(SearchFilterBuilderTest, test_EndsWith_DeclinesNonKeywordAnalyzer) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE ends_with(b, 'foo')", columns, false,
                SegmentationAnalyzerProvider);
 }
@@ -6577,7 +6590,7 @@ TEST_F(SearchFilterBuilderTest, test_EndsWith_DeclinesNonKeywordAnalyzer) {
 TEST_F(SearchFilterBuilderTest, test_RegexpMatches_eq_AtAtTsRegexp) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpFilter(expected, 1, "(?s:.*)(?:[a-z]+[0-9]+)(?s:.*)");
   AssertFilter(expected,
                "SELECT * FROM foo WHERE regexp_matches(b, '[a-z]+[0-9]+')",
@@ -6587,7 +6600,7 @@ TEST_F(SearchFilterBuilderTest, test_RegexpMatches_eq_AtAtTsRegexp) {
 TEST_F(SearchFilterBuilderTest, test_RegexpMatches_AliasRegexpLike) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpFilter(expected, 1, "(?s:.*)(?:[a-z]+[0-9]+)(?s:.*)");
   AssertFilter(expected,
                "SELECT * FROM foo WHERE regexp_like(b, '[a-z]+[0-9]+')",
@@ -6597,7 +6610,7 @@ TEST_F(SearchFilterBuilderTest, test_RegexpMatches_AliasRegexpLike) {
 TEST_F(SearchFilterBuilderTest, test_RegexpMatches_AndedWithSelf) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpFilter(expected, 1, "(?s:.*)(?:[a-z]+)(?s:.*)");
   AddRegexpFilter(expected, 1, "(?s:.*)(?:[0-9]+)(?s:.*)");
   AssertFilter(expected,
@@ -6609,7 +6622,7 @@ TEST_F(SearchFilterBuilderTest, test_RegexpMatches_AndedWithSelf) {
 TEST_F(SearchFilterBuilderTest, test_RegexpMatches_Negated) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddRegexpFilter(not_filter, 1, "(?s:.*)(?:[a-z]+[0-9]+)(?s:.*)");
   AssertFilter(expected,
@@ -6620,7 +6633,7 @@ TEST_F(SearchFilterBuilderTest, test_RegexpMatches_Negated) {
 TEST_F(SearchFilterBuilderTest, test_RegexpMatches_BoostCastWraps) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddRegexpFilter(expected, 1, "(?s:.*)(?:[a-z]+[0-9]+)(?s:.*)").SetBoost(1.5f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE (regexp_matches(b, "
@@ -6642,7 +6655,7 @@ TEST_F(SearchFilterBuilderTest, test_RegexpMatches_TextAnchorsSkipTheirSide) {
     {"^[a-z]|[0-9]+", "(?s:.*)(?:^[a-z]|[0-9]+)(?s:.*)"},
   };
   for (const auto& [regex, pushed] : cases) {
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddRegexpFilter(expected, 1, pushed);
     AssertFilter(
       expected,
@@ -6660,7 +6673,7 @@ TEST_F(SearchFilterBuilderTest, test_RegexpMatches_ThreeArgCaseOptions) {
     {"mi", "(?s:.*)(?:(?i)[a-z]+)(?s:.*)"},
   };
   for (const auto& [options, pattern] : cases) {
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddRegexpFilter(expected, 1, pattern);
     AssertFilter(expected,
                  absl::StrCat("SELECT * FROM foo WHERE regexp_matches(b, "
@@ -6677,14 +6690,14 @@ TEST_F(SearchFilterBuilderTest, test_RegexpMatches_DeclinesOtherOptions) {
          "SELECT * FROM foo WHERE regexp_matches(b, '[a-z]+', 's')",
          "SELECT * FROM foo WHERE regexp_matches(b, '[a-z]+', 'il')",
        }) {
-    AssertFilter(irs::BooleanFilter{}, sql, columns, false);
+    AssertFilter(irs::BooleanFilter{TestAccount()}, sql, columns, false);
   }
 }
 
 TEST_F(SearchFilterBuilderTest, test_RegexpMatches_DeclinesNonKeywordAnalyzer) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  AssertFilter(irs::BooleanFilter{},
+  AssertFilter(irs::BooleanFilter{TestAccount()},
                "SELECT * FROM foo WHERE regexp_matches(b, '[a-z]+[0-9]+')",
                columns, false, SegmentationAnalyzerProvider);
 }
@@ -6696,7 +6709,7 @@ TEST_F(SearchFilterBuilderTest, test_RegexpMatches_DeclinesNonKeywordAnalyzer) {
 TEST_F(SearchFilterBuilderTest, test_BuiltinMix_ContainsAndStartsWith) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "%bar%");
   AddPrefixFilter(expected, 1, "foo");
   AssertFilter(
@@ -6708,7 +6721,7 @@ TEST_F(SearchFilterBuilderTest, test_BuiltinMix_ContainsAndStartsWith) {
 TEST_F(SearchFilterBuilderTest, test_BuiltinMix_OrEndsWithRegexp) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddLikeFilter(or_filter, 1, "%bar");
   AddRegexpFilter(or_filter, 1, "(?s:.*)(?:[a-z]+[0-9]+)(?s:.*)");
@@ -6727,7 +6740,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseSimple) {
   // ambient analyzer, slop budget = 2.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -6741,7 +6754,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseZeroSlop) {
   // i.e. NO set_slop call on the options.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -6756,7 +6769,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseWithExactGap) {
   // does not trip the interval-gap rejection.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -6778,7 +6791,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseRejectsIntervalGap) {
   // earlier with a specific message.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a', ARRAY[1, 3], 'b', slop := 2)",
@@ -6790,7 +6803,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseRejectsNegativeSlop) {
   // slop must be >= 0. -1 is a bind-time error.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('quick brown fox', slop := -1)",
@@ -6803,7 +6816,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseSingleToken) {
   // Exercises the first-text-pattern path with only one token emitted.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"foo"}, 5);
   AssertFilter(
     expected, "SELECT * FROM foo WHERE category @@ ts_phrase('foo', slop := 5)",
@@ -6816,7 +6829,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseMultipleExactGaps) {
   // text/gap/text triplet.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -6840,7 +6853,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseGapInMultiToken) {
   // pending_gap.reset() placement.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   // First chunk 'a b': two adjacent terms.
@@ -6867,7 +6880,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseNegated) {
   // AND containing a Not containing the ByPhrase.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddSloppyPhraseFilter(not_filter, 1, {"foo", "bar"}, 2);
   AssertFilter(expected,
@@ -6881,7 +6894,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseTrailingGap) {
   // Must be rejected with the "ends with a gap" message.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a', 1, slop := 2)",
@@ -6895,7 +6908,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseConsecutiveGaps) {
   // with the "consecutive gaps" message.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a', 1, 2, 'b', slop := 2)",
@@ -6909,7 +6922,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseGapZero) {
   // slop := 2) is therefore equivalent to ts_phrase('a b', slop := 2).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"a", "b"}, 2);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -6921,7 +6934,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseGapNegative) {
   // gap=-1 is rejected by ParsePhraseGap with "gap must be >= 0".
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a', -1, 'b', slop := 2)",
@@ -6935,7 +6948,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseGapHuge) {
   // offs_min=offs_max=1000001 with no clamping.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -6955,7 +6968,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseEmptyPhrase) {
   // terms".
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ ts_phrase('', slop := 2)",
                columns, false, SegmentationAnalyzerProvider,
@@ -6965,7 +6978,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseEmptyPhrase) {
 TEST_F(SearchFilterBuilderTest, test_SloppyPhraseSlopMax) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"a", "b"}, 65535);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -6978,7 +6991,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseInAnd) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"},
     {.id = 2, .type = duckdb::LogicalType::INTEGER, .name = "price"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
   AddRangeFilter<int32_t>(expected, 2, 10, false, std::nullopt, false);
   AssertFilter(expected,
@@ -6991,7 +7004,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseInOr) {
   // Sloppy phrase composed with an exact phrase via OR.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddSloppyPhraseFilter(or_filter, 1, {"quick", "brown", "fox"}, 2);
   AddPhraseFilter(or_filter, 1, {"quick", "lazy", "fox"});
@@ -7007,7 +7020,7 @@ TEST_F(SearchFilterBuilderTest, test_TwoSloppyPhrasesInAnd) {
   // value. Catches accidental shared state in FromSloppyPhrase.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
   AddSloppyPhraseFilter(expected, 1, {"quick", "lazy", "fox"}, 5);
   AssertFilter(expected,
@@ -7021,7 +7034,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseOnNonStringField) {
   // Non-VARCHAR field is rejected with "field is not VARCHAR".
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::INTEGER, .name = "price"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE price @@ "
                "ts_phrase('quick brown fox', slop := 2)",
@@ -7032,7 +7045,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseOnNonStringField) {
 TEST_F(SearchFilterBuilderTest, test_SloppyPhraseOnNonAnalyzedField) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('quick brown fox', slop := 2)",
@@ -7047,7 +7060,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseMultipleChunksMultipleGaps) {
   // resets correctly across multiple chunk transitions in one phrase.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   // 'a b': two adjacent terms.
@@ -7075,7 +7088,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseMultipleChunksMultipleGaps) {
 TEST_F(SearchFilterBuilderTest, test_SloppyPhraseSlopTooLarge) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a b', slop := 5000000000)",
@@ -7113,7 +7126,7 @@ TEST_F(SearchFilterBuilderTest, test_MinMatchRewrittenOrRejected) {
     };
     ASSERT_TRUE(drop_branch(root));
   };
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AssertFilter(expected,
                "SELECT * FROM foo WHERE (category @@ 'a' OR category @@ 'b' "
                "OR price > 1)::min_match(2)",
@@ -7127,7 +7140,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseNonConstantSlop) {
   // by GetIntArg.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a b', slop := LENGTH(category))",
@@ -7140,7 +7153,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseGapFractionalRejected) {
   // values error instead of silently rounding.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('quick', 1.5, 'fox', slop := 0)",
@@ -7153,7 +7166,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseIntervalGapZeroSlop) {
   // allowed -- byte-for-byte a ts_phrase with the same interval.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -7170,7 +7183,7 @@ TEST_F(SearchFilterBuilderTest, test_SloppyPhraseIntervalGapZeroSlop) {
 TEST_F(SearchFilterBuilderTest, test_SloppyPhraseSingleTokenFreqOnly) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"foo"}, 5);
   AssertFilter(
     expected, "SELECT * FROM foo WHERE category @@ ts_phrase('foo', slop := 5)",
@@ -7188,7 +7201,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierSimple) {
   // AddSloppyPhraseFilter (the `slop := N` argument form's expected).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -7203,7 +7216,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierEquivalentToFunction) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
   {
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
     AssertFilter(expected,
                  "SELECT * FROM foo WHERE category @@ "
@@ -7211,7 +7224,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierEquivalentToFunction) {
                  columns, true, SegmentationAnalyzerProvider);
   }
   {
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
     AssertFilter(expected,
                  "SELECT * FROM foo WHERE category @@ "
@@ -7226,7 +7239,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierZero) {
   // AddPhraseFilter.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown", "fox"});
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -7239,7 +7252,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierWithExactGap) {
   // is compatible with slop. gap=1 -> offs 2/2 (ParsePhraseGap +1).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
@@ -7258,11 +7271,11 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierThenTokenize) {
   // tokenize forces raw-bytes single-term phrase; slop budget = 2.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
-  phrase.mutable_options()->push_back<irs::ByTermOptions>().term.assign(
-    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"}));
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"});
   phrase.mutable_options()->set_slop(2);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
@@ -7275,11 +7288,11 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierTokenizeThenSlop) {
   // apply regardless of cast order.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
-  phrase.mutable_options()->push_back<irs::ByTermOptions>().term.assign(
-    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"}));
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"});
   phrase.mutable_options()->set_slop(2);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
@@ -7292,7 +7305,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierThenBoost) {
   // options, boost on the phrase filter node.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2)
     .SetBoost(3.0f);
   AssertFilter(expected,
@@ -7305,7 +7318,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierBoostThenSlop) {
   // Symmetric: ::boost(3.0)::slop(2).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2)
     .SetBoost(3.0f);
   AssertFilter(expected,
@@ -7318,12 +7331,12 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierThenTokenizeThenBoost) {
   // Full three-modifier chain: ::slop(2)::tokenize('keyword')::boost(3.0).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto& phrase = AddChild<irs::ByPhrase>(expected);
   *phrase.mutable_field_id() = ExpectedFieldId(1);
   phrase.SetBoost(3.0f);
-  phrase.mutable_options()->push_back<irs::ByTermOptions>().term.assign(
-    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"}));
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"quick fox"});
   phrase.mutable_options()->set_slop(2);
   AssertFilter(
     expected,
@@ -7339,7 +7352,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnBareStringRejected) {
   // no term pairs to reorder.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ 'foo'::TSQUERY::slop(2)",
                columns, false, SegmentationAnalyzerProvider,
                "only valid on a phrase");
@@ -7349,7 +7362,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnLikeRejected) {
   // ts_like('foo%')::slop(2) -- non-phrase constructor, rejected.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ ts_like('foo%')::slop(2)", columns,
                false, SegmentationAnalyzerProvider, "only valid on a phrase");
@@ -7360,7 +7373,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierWithSlopArgRejected) {
   // rejected instead of silently picking one.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a b', slop := 2)::slop(3)",
@@ -7371,7 +7384,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierDoubleRejected) {
   // ::slop(2)::slop(3) -- specifying slop twice is rejected.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a b')::slop(2)::slop(3)",
@@ -7383,7 +7396,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierIntervalGapRejected) {
   // slop is rejected (mirrors the `slop := N` argument rule).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a', ARRAY[1, 3], 'b')::slop(2)",
@@ -7395,7 +7408,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierNegativeRejected) {
   // ::slop(-1) -- rejected by the bind callback ("budget must be >= 0").
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a b')::slop(-1)",
@@ -7406,7 +7419,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierNegated) {
   // WHERE NOT (... ::slop(2)) -- Negate path with the modifier.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto not_filter = AddNegation(expected);
   AddSloppyPhraseFilter(not_filter, 1, {"foo", "bar"}, 2);
   AssertFilter(expected,
@@ -7421,7 +7434,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnPhraseToTsquery) {
   // the same filter as ts_phrase('...')::slop(2).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -7435,7 +7448,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierPhraseToTsqueryEquivalence) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
   {
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
     AssertFilter(expected,
                  "SELECT * FROM foo WHERE category @@ "
@@ -7443,7 +7456,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierPhraseToTsqueryEquivalence) {
                  columns, true, SegmentationAnalyzerProvider);
   }
   {
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddSloppyPhraseFilter(expected, 1, {"quick", "brown", "fox"}, 2);
     AssertFilter(expected,
                  "SELECT * FROM foo WHERE category @@ "
@@ -7458,7 +7471,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnPhraseSeqRejected) {
   // BuildTSQuery dispatch comment).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "('a'::TSQUERY ## 2 ## 'b'::TSQUERY)::slop(2)",
@@ -7473,7 +7486,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierInsideOr) {
   // re-bound phrase leaf consumes the budget; the other leg stays exact.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto or_filter = AddDisjunction(expected);
   AddSloppyPhraseFilter(or_filter, 1, {"a", "b"}, 2);
   AddPhraseFilter(or_filter, 1, {"c", "d"});
@@ -7489,7 +7502,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnTsqueryPhrasePart) {
   // covers `##` legs (both go through EmitPhraseSeq).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "tsquery_phrase(ts_phrase('hello')::slop(1), "
@@ -7501,7 +7514,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnTsqueryPhrasePart) {
 TEST_F(SearchFilterBuilderTest, test_SlopModifierOnNullEmpty) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddChild<irs::Empty>(expected);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ NULL::TSQUERY::slop(2)",
@@ -7512,7 +7525,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnTsqueryPhraseRejected) {
   // tsquery_phrase(...)::slop(2) -- same rule as `##`.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "tsquery_phrase(ts_phrase('hello'), ts_phrase('world'), "
@@ -7527,7 +7540,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierTokenizeChainOnBareString) {
   // text a single raw term, and slop on a term leaf is rejected.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ "
                "'quick fox'::tokenize('keyword')::slop(2)",
@@ -7542,7 +7555,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnTSQueryBoost) {
   // ts_phrase('a b')::boost(2.0)::slop(3).
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddSloppyPhraseFilter(expected, 1, {"a", "b"}, 3).SetBoost(2.0f);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
@@ -7555,7 +7568,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierOnOrRejected) {
   // combinator is ambiguous; rejected like every non-phrase leaf.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "(ts_phrase('a') || ts_phrase('b'))::slop(2)",
@@ -7569,7 +7582,7 @@ TEST_F(SearchFilterBuilderTest, test_SlopModifierNonIntegralRejected) {
   // rounding to 2.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
-  irs::BooleanFilter expected;  // unused on the negative path
+  irs::BooleanFilter expected{TestAccount()};  // unused on the negative path
   AssertFilter(expected,
                "SELECT * FROM foo WHERE category @@ "
                "ts_phrase('a b')::slop(1.5)",
@@ -7601,7 +7614,7 @@ std::string SqlQuoted(std::string_view text) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryValue_StructuredLike) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddLikeFilter(expected, 1, "kek%");
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ " + SqlQuoted("ts_like('kek%')"),
@@ -7611,7 +7624,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryValue_StructuredLike) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryValue_StructuredPhrase) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddPhraseFilter(expected, 1, {"quick", "brown"});
   AssertFilter(
     expected,
@@ -7622,7 +7635,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryValue_StructuredPhrase) {
 TEST_F(SearchFilterBuilderTest, test_TSQueryValue_StructuredComposite) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   auto conj = AddConjunction(expected);
   conj.node->SetBoost(2.5f);
   AddLikeFilter(conj, 1, "a%");
@@ -7638,7 +7651,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryValue_StructuredNumericAliasCast) {
   // whitelist's name -> LogicalTypeId transform.
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddEditDistanceFilter(expected, 1, "fax", 1, false);
   AssertFilter(expected,
                "SELECT * FROM foo WHERE b @@ " +
@@ -7658,7 +7671,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryValue_FallbackShapes) {
          std::string_view{"ts_like('k'::VARCHAR)"},
          std::string_view{"(SELECT 1)"},
        }) {
-    irs::BooleanFilter expected;
+    irs::BooleanFilter expected{TestAccount()};
     AddTermFilter<std::string_view>(expected, 1, text);
     AssertFilter(expected, "SELECT * FROM foo WHERE b @@ " + SqlQuoted(text),
                  columns, true);
@@ -7672,7 +7685,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryValue_DepthCapFallback) {
   for (int i = 0; i < 70; ++i) {
     text.insert(0, "- ");
   }
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{text});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ " + SqlQuoted(text),
                columns, true);
@@ -7689,7 +7702,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryValue_NodeCapFallback) {
     text += "'a'";
   }
   text += "))";
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{text});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ " + SqlQuoted(text),
                columns, true);
@@ -7699,18 +7712,18 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryValue_SizeCapFallback) {
   std::vector<ColumnSpec> columns{
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
   std::string text = "ts_like('" + std::string(70 * 1024, 'x') + "')";
-  irs::BooleanFilter expected;
+  irs::BooleanFilter expected{TestAccount()};
   AddTermFilter<std::string_view>(expected, 1, std::string_view{text});
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ " + SqlQuoted(text),
                columns, true);
 }
 
 TEST(DeferredCheckTest, wildcard_check_copies_and_compares) {
-  irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
-  auto wildcard = std::make_unique<irs::ByWildcardNGram>();
+  irs::analysis::WildcardTokenizer analyzer{TestAccount(), nullptr, 3};
+  auto wildcard = irs::MakeTrackedObject<irs::ByWildcardNGram>(TestAccount());
   *wildcard->mutable_field_id() = 2;
-  *wildcard->mutable_options() =
-    irs::ByWildcardNGramOptions{"foo%bar", analyzer, false};
+  *wildcard->mutable_options() = irs::ByWildcardNGramOptions{
+    TestAccount(), "foo%bar", analyzer, false, false};
   wildcard->mutable_options()->store_field_id = 1;
   ASSERT_NE(nullptr, wildcard->options().matcher);
   const auto check =

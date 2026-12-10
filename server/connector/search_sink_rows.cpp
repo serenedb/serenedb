@@ -52,7 +52,7 @@ void HandOver(const SearchSinkTable& table, SearchSinkWriter& writer,
               search::Writes& writes) {
   writer.sink.reset();
   const auto flushed = writer.trx->Flush(true);
-  writes.AddOwnSegments(table.store, std::move(writer.trx), flushed,
+  writes.AddOwnSegments(table.store, std::move(*writer.trx), flushed,
                         writer.version);
 }
 
@@ -92,7 +92,7 @@ void SearchSinkRows::Combine(duckdb::ClientContext& context,
                              SearchSinkTable& table, search::Writes& writes) {
   if (_writer.trx) {
     Seal();
-    writes.AddOwnSegments(table.store, std::move(_writer.trx), _flushed,
+    writes.AddOwnSegments(table.store, std::move(*_writer.trx), _flushed,
                           _writer.version);
     return;
   }

@@ -26,7 +26,6 @@
 #include <filesystem>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -44,6 +43,7 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/tfidf.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -55,6 +55,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 
 namespace {
@@ -81,7 +82,7 @@ struct KeywordField {
 
   irs::field_id id{irs::field_limits::invalid()};
   std::string_view value;
-  mutable irs::KeywordTokenizer stream;
+  mutable irs::KeywordTokenizer stream{TestAccount()};
 };
 
 struct TextField {
@@ -160,6 +161,8 @@ class FilterPrepareFixture : public benchmark::Fixture {
   irs::TFIDF _tfidf;
 
   std::vector<std::string> _term_pool;
+  irs::LocalBudget _budget{TestAccount()};
+  irs::QueryMemory _memory{_budget};
 };
 
 template<typename Filter, void (*Configure)(Filter&), bool Scored = false,
@@ -168,7 +171,7 @@ class FilterPrepareFixtureT : public FilterPrepareFixture {
  public:
   void SetUp(const ::benchmark::State& state) override {
     FilterPrepareFixture::SetUp(state);
-    auto filter = std::make_unique<Filter>();
+    auto filter = irs::MakeTrackedObject<Filter>(TestAccount());
     Configure(*filter);
     if constexpr (Boosted) {
       filter->SetBoost(kBoostValue);
@@ -238,27 +241,32 @@ void SetUpPrefix(irs::ByPrefix& f) {
 
 void SetUpWildcardTerm(irs::ByWildcard& f) {
   *f.mutable_field_id() = kKwFieldId;
-  *f.mutable_options() = irs::ByWildcardOptions{AsBytes("kw0001")};
+  *f.mutable_options() =
+    irs::ByWildcardOptions{TestAccount(), AsBytes("kw0001")};
 }
 
 void SetUpWildcardTermEscaped(irs::ByWildcard& f) {
   *f.mutable_field_id() = kKwFieldId;
-  *f.mutable_options() = irs::ByWildcardOptions{AsBytes("term\\_0042")};
+  *f.mutable_options() =
+    irs::ByWildcardOptions{TestAccount(), AsBytes("term\\_0042")};
 }
 
 void SetUpWildcardPrefix(irs::ByWildcard& f) {
   *f.mutable_field_id() = kKwFieldId;
-  *f.mutable_options() = irs::ByWildcardOptions{AsBytes("term%")};
+  *f.mutable_options() =
+    irs::ByWildcardOptions{TestAccount(), AsBytes("term%")};
 }
 
 void SetUpWildcardPrefixEscaped(irs::ByWildcard& f) {
   *f.mutable_field_id() = kKwFieldId;
-  *f.mutable_options() = irs::ByWildcardOptions{AsBytes("term\\_0%")};
+  *f.mutable_options() =
+    irs::ByWildcardOptions{TestAccount(), AsBytes("term\\_0%")};
 }
 
 void SetUpWildcardGeneric(irs::ByWildcard& f) {
   *f.mutable_field_id() = kKwFieldId;
-  *f.mutable_options() = irs::ByWildcardOptions{AsBytes("term_0%")};
+  *f.mutable_options() =
+    irs::ByWildcardOptions{TestAccount(), AsBytes("term_0%")};
 }
 
 void SetUpRange(irs::ByRange& f) {
@@ -273,9 +281,8 @@ void SetUpRange(irs::ByRange& f) {
 void SetUpTerms(irs::BooleanFilter& f) {
   for (size_t i = 0; i < 8; ++i) {
     const std::string term = absl::StrFormat("term_%04d", i * 37);
-    f.Add(
-      irs::TermClause{.field = kKwFieldId, .term = irs::bstring{AsBytes(term)}},
-      irs::Occur::Should);
+    f.Add(irs::TermClause{.field = kKwFieldId, .term = term},
+          irs::Occur::Should);
   }
 }
 
@@ -296,16 +303,15 @@ void SetUpPhrase(irs::ByPhrase& f) {
 }
 
 void SetUpAnd(irs::BooleanFilter& a) {
-  a.Add(irs::TermClause{.field = kKwFieldId,
-                        .term = irs::bstring{AsBytes("term_0042")}},
+  a.Add(irs::TermClause{.field = kKwFieldId, .term = "term_0042"},
         irs::Occur::Must);
 
-  auto f2 = std::make_unique<irs::ByPrefix>();
+  auto f2 = irs::MakeTrackedObject<irs::ByPrefix>(TestAccount());
   *f2->mutable_field_id() = kKwFieldId;
   f2->mutable_options()->term = AsBytes("term_0");
   a.Add(std::move(f2), irs::Occur::Must);
 
-  auto f3 = std::make_unique<irs::ByRange>();
+  auto f3 = irs::MakeTrackedObject<irs::ByRange>(TestAccount());
   *f3->mutable_field_id() = kKwFieldId;
   auto& range = f3->mutable_options()->range;
   range.min = AsBytes("term_0000");
@@ -319,34 +325,33 @@ void SetUpOr(irs::BooleanFilter& o) {
   static constexpr std::array<std::string_view, 3> kTerms{
     "term_0042", "term_0100", "term_0250"};
   for (auto t : kTerms) {
-    o.Add(
-      irs::TermClause{.field = kKwFieldId, .term = irs::bstring{AsBytes(t)}},
-      irs::Occur::Should);
+    o.Add(irs::TermClause{.field = kKwFieldId, .term = t}, irs::Occur::Should);
   }
 }
 
 void SetUpNot(irs::BooleanFilter& n) {
-  n.Add(irs::TermClause{.field = kKwFieldId,
-                        .term = irs::bstring{AsBytes("term_0042")}},
+  n.Add(irs::TermClause{.field = kKwFieldId, .term = "term_0042"},
         irs::Occur::MustNot);
 }
 
-void RunPrepare(const irs::Filter::ptr& filter, const tests::Reader& reader,
-                const irs::Scorer* scorer) {
+void RunPrepare(irs::QueryMemory& memory, const irs::Filter::ptr& filter,
+                const tests::Reader& reader, const irs::Scorer* scorer) {
   // No scorer means this variant does not score, so it builds no collector at
   // all -- which is what an unscored prepare now costs.
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  memory.Rewind();
+  irs::LocalBudget stats_budget{memory.Account()};
   std::optional<irs::StatsArena> stats;
   std::optional<irs::PreparedCollector> collector;
   if (scorer != nullptr) {
-    stats.emplace(allocator);
+    stats.emplace(stats_budget);
     collector.emplace(*filter, *scorer, *stats, 1);
   }
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (const auto& sub : reader) {
     auto q = filter->PrepareSegment(
-      sub, {.collector = collector ? collector->Get() : nullptr});
+      sub,
+      {.memory = memory, .collector = collector ? collector->Get() : nullptr});
     queries.emplace_back(std::move(q));
   }
   if (collector) {
@@ -362,7 +367,7 @@ void RunPrepare(const irs::Filter::ptr& filter, const tests::Reader& reader,
                               Setup)                                           \
   (benchmark::State & s) {                                                     \
     for (auto _ : s) {                                                         \
-      RunPrepare(_filter, _reader, nullptr);                                   \
+      RunPrepare(_memory, _filter, _reader, nullptr);                          \
     }                                                                          \
   }                                                                            \
   BENCHMARK_REGISTER_F(FilterPrepareFixtureT, Tag##_NoScorer)                  \
@@ -372,7 +377,7 @@ void RunPrepare(const irs::Filter::ptr& filter, const tests::Reader& reader,
                               Setup, true)                                     \
   (benchmark::State & s) {                                                     \
     for (auto _ : s) {                                                         \
-      RunPrepare(_filter, _reader, &_bm25);                                    \
+      RunPrepare(_memory, _filter, _reader, &_bm25);                           \
     }                                                                          \
   }                                                                            \
   BENCHMARK_REGISTER_F(FilterPrepareFixtureT, Tag##_Bm25)                      \
@@ -382,7 +387,7 @@ void RunPrepare(const irs::Filter::ptr& filter, const tests::Reader& reader,
                               Setup, true)                                     \
   (benchmark::State & s) {                                                     \
     for (auto _ : s) {                                                         \
-      RunPrepare(_filter, _reader, &_tfidf);                                   \
+      RunPrepare(_memory, _filter, _reader, &_tfidf);                          \
     }                                                                          \
   }                                                                            \
   BENCHMARK_REGISTER_F(FilterPrepareFixtureT, Tag##_Tfidf)                     \
@@ -392,7 +397,7 @@ void RunPrepare(const irs::Filter::ptr& filter, const tests::Reader& reader,
                               Setup, true, true)                               \
   (benchmark::State & s) {                                                     \
     for (auto _ : s) {                                                         \
-      RunPrepare(_filter, _reader, &_bm25);                                    \
+      RunPrepare(_memory, _filter, _reader, &_bm25);                           \
     }                                                                          \
   }                                                                            \
   BENCHMARK_REGISTER_F(FilterPrepareFixtureT, Tag##_Bm25_Boost)                \

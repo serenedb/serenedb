@@ -25,10 +25,12 @@
 #include <iresearch/common/vector/constant_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/main/config.hpp>
+#include <vector>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -103,7 +105,8 @@ std::shared_ptr<ColumnPatch::Chunk> MergeChunk(const duckdb::LogicalType& type,
       ++a;
     }
   }
-  auto chunk = std::make_shared<ColumnPatch::Chunk>(type, count);
+  auto chunk =
+    MakeTrackedShared<ColumnPatch::Chunk>(GlobalAccount(), type, count);
   chunk->offsets.reserve(count);
   std::array<duckdb::sel_t, ColumnPatch::kChunkRows> picked;
   const duckdb::Vector* source = nullptr;
@@ -210,14 +213,13 @@ void Own(duckdb::Vector& vector, duckdb::idx_t count) {
   vector.Reference(owned);
 }
 
-std::vector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
-                                           const ColumnPatch& patch) {
+ColumnReader::BlockMetas PatchedBlocks(const ColumnReader& base,
+                                       const ColumnPatch& patch,
+                                       ArenaAllocator& arena) {
   const auto metas = base.DataBlocks();
   const bool covered = patch.Count() == base.RowCount();
-  std::vector<ColumnBlockMeta> blocks;
-  blocks.reserve(metas.size());
-  for (size_t b = 0; b < metas.size(); ++b) {
-    auto& block = blocks.emplace_back(ColumnBlockMeta{
+  return MakeArray<ColumnBlockMeta>(arena, metas.size(), [&](size_t b) {
+    ColumnBlockMeta block{
       .statistics = covered ? duckdb::BaseStatistics::CreateEmpty(base.Type())
                             : metas[b].statistics.Copy(),
       .tuple_count = metas[b].tuple_count,
@@ -226,34 +228,43 @@ std::vector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
       .codec = metas[b].codec,
       .shared_offset = metas[b].shared_offset,
       .shared_size = metas[b].shared_size,
-    });
+    };
     const auto first = base.DataBlockFirstRow(b);
     patch.MergeStats(first, first + metas[b].tuple_count, block.statistics);
-  }
-  return blocks;
+    return block;
+  });
 }
 
-std::vector<ColumnBlockMeta> NullBlocks(const duckdb::LogicalType& type,
-                                        uint64_t rows) {
+ColumnReader::BlockMetas NullBlocks(const duckdb::LogicalType& type,
+                                    uint64_t rows, ArenaAllocator& arena) {
   const auto* codec = codecs::GetCodec(
     duckdb::CompressionType::COMPRESSION_UNCOMPRESSED, type.InternalType());
   SDB_ASSERT(codec);
-  auto stats = duckdb::BaseStatistics::CreateEmpty(type);
-  stats.SetHasNull();
-  std::vector<ColumnBlockMeta> blocks;
-  blocks.push_back(ColumnBlockMeta{
-    .statistics = std::move(stats),
-    .tuple_count = rows,
-    .codec = codec,
+  return MakeArray<ColumnBlockMeta>(arena, 1, [&](size_t) {
+    auto stats = duckdb::BaseStatistics::CreateEmpty(type);
+    stats.SetHasNull();
+    return ColumnBlockMeta{
+      .statistics = std::move(stats),
+      .tuple_count = rows,
+      .codec = codec,
+    };
   });
-  return blocks;
+}
+
+duckdb::Vector PatchValues(const duckdb::LogicalType& type,
+                           duckdb::idx_t capacity, duckdb::Allocator& buffers) {
+  return duckdb::Vector{
+    duckdb::VectorCache{buffers, type, std::max<duckdb::idx_t>(capacity, 1)}};
 }
 
 }  // namespace
 
 ColumnPatch::Chunk::Chunk(const duckdb::LogicalType& type,
                           duckdb::idx_t capacity)
-  : values{type, capacity}, stats{duckdb::BaseStatistics::CreateEmpty(type)} {}
+  : buffers{DuckAllocator(TrackedAllocator<>{budget})},
+    offsets{TrackedAllocator<>{budget}},
+    values{PatchValues(type, capacity, buffers)},
+    stats{duckdb::BaseStatistics::CreateEmpty(type)} {}
 
 ColumnPatch::Group::Group(const duckdb::LogicalType& type)
   : stats{duckdb::BaseStatistics::CreateEmpty(type)} {}
@@ -275,7 +286,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
   const ColumnPatch* base, const duckdb::LogicalType& type,
   std::span<const uint64_t> rows, const duckdb::Vector& values) {
   SDB_ASSERT(rows.size() == values.size());
-  auto next = std::make_shared<ColumnPatch>(type);
+  auto next = MakeTrackedShared<ColumnPatch>(GlobalAccount(), type);
   if (base) {
     next->_groups = base->_groups;
     next->_count = base->_count;
@@ -288,7 +299,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
       next->_groups, group_id,
       [](const auto& entry, uint64_t id) { return entry.first < id; });
     const bool existing = it != next->_groups.end() && it->first == group_id;
-    auto group = std::make_shared<Group>(type);
+    auto group = MakeTrackedShared<Group>(GlobalAccount(), type);
     const Group* old_group = existing ? it->second.get() : nullptr;
     if (old_group) {
       group->chunks = old_group->chunks;
@@ -334,7 +345,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
 std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
                                                       const ColumnPatch& added,
                                                       Parallel parallel) {
-  auto next = std::make_shared<ColumnPatch>(added._type);
+  auto next = MakeTrackedShared<ColumnPatch>(GlobalAccount(), added._type);
   if (base) {
     next->_groups = base->_groups;
     next->_count = base->_count;
@@ -347,7 +358,9 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     int64_t count = 0;
     int64_t bytes = 0;
   };
-  std::vector<Touched> touched(added._groups.size());
+  LocalBudget budget{GlobalAccount()};
+  TrackedVector<Touched> touched(added._groups.size(),
+                                 TrackedAllocator<>{budget});
   for (size_t g = 0, at = 0; g != added._groups.size(); ++g) {
     const auto group_id = added._groups[g].first;
     while (at != next->_groups.size() && next->_groups[at].first < group_id) {
@@ -372,10 +385,11 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
       entry.group = from;
       return;
     }
-    auto group = std::make_shared<Group>(added._type);
+    auto group = MakeTrackedShared<Group>(GlobalAccount(), added._type);
     group->chunks = old->chunks;
     bool overwritten = true;
-    std::vector<uint64_t> rows;
+    LocalBudget rows_budget{GlobalAccount()};
+    TrackedVector<uint64_t> rows{TrackedAllocator<>{rows_budget}};
     for (size_t c = 0; c != kGroupChunks; ++c) {
       const auto& chunk = from->chunks[c];
       if (!chunk) {
@@ -409,7 +423,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     }
     entry.group = std::move(group);
   });
-  decltype(next->_groups) groups;
+  decltype(next->_groups) groups{next->_groups.get_allocator()};
   groups.reserve(next->_groups.size() + touched.size());
   size_t kept = 0;
   for (size_t g = 0; g != touched.size(); ++g) {
@@ -435,7 +449,8 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
   return next;
 }
 
-ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since) const {
+ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since,
+                                               TrackedAllocator<> alloc) const {
   const auto changed = [&](auto&& visit) {
     auto old = since ? since->_groups.begin() : _groups.end();
     const auto old_end = since ? since->_groups.end() : _groups.end();
@@ -459,7 +474,9 @@ ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since) const {
   };
   size_t count = 0;
   changed([&](uint64_t, const Chunk& chunk) { count += chunk.offsets.size(); });
-  Entries entries{.values = duckdb::Vector{_type, count}};
+  Entries entries{
+    .rows = TrackedVector<uint64_t>{alloc},
+    .values = PatchValues(_type, count, duckdb::Allocator::DefaultAllocator())};
   entries.rows.reserve(count);
   changed([&](uint64_t chunk_row, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {
@@ -504,7 +521,7 @@ bool ColumnPatch::SameRows(const ColumnPatch& other) const noexcept {
 }
 
 void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
-  std::vector<doc_id_t> rows;
+  TrackedVector<doc_id_t> rows{GlobalAccount()};
   ForEachChunk([&](uint64_t first, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {
       const auto doc =
@@ -564,10 +581,10 @@ void ColumnPatch::Builder::Add(std::span<const uint64_t> rows,
 }
 
 std::shared_ptr<const ColumnPatch> ColumnPatch::Builder::Finish() && {
-  auto patch = std::make_shared<ColumnPatch>(_type);
+  auto patch = MakeTrackedShared<ColumnPatch>(GlobalAccount(), _type);
   patch->_groups.reserve(_groups.size());
   for (auto& building : _groups) {
-    auto group = std::make_shared<Group>(_type);
+    auto group = MakeTrackedShared<Group>(GlobalAccount(), _type);
     for (size_t c = 0; c != kGroupChunks; ++c) {
       auto& chunk = building.chunks[c];
       if (!chunk) {
@@ -636,12 +653,15 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
 
 NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                                    const duckdb::LogicalType& type,
-                                   uint64_t rows)
-  : NullColumnReader{id, type, NullBlocks(type, rows)} {}
+                                   uint64_t rows, ArenaAllocator& arena)
+  : NullColumnReader{arena, id, type, NullBlocks(type, rows, arena)} {}
 
-NullColumnReader::NullColumnReader(field_id id, const duckdb::LogicalType& type,
-                                   std::vector<ColumnBlockMeta> blocks)
-  : ColumnReader{id, type, blocks, nullptr, {}}, _blocks{std::move(blocks)} {
+NullColumnReader::NullColumnReader(ArenaAllocator& arena, field_id id,
+                                   const duckdb::LogicalType& type,
+                                   BlockMetas&& blocks)
+  : ColumnReader{arena,   id, type, std::span<const ColumnBlockMeta>{blocks},
+                 nullptr, {}},
+    _blocks{std::move(blocks)} {
   _in_memory = true;
 }
 
@@ -685,20 +705,17 @@ bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,
 }
 
 PatchedColumnReader::PatchedColumnReader(
-  std::unique_ptr<const ColumnReader> base,
-  std::shared_ptr<const ColumnPatch> patch)
-  : PatchedColumnReader{*base, std::move(patch)} {
-  _owned = std::move(base);
-}
+  const ColumnReader& base, std::shared_ptr<const ColumnPatch> patch,
+  ArenaAllocator& arena)
+  : PatchedColumnReader{base, PatchedBlocks(base, *patch, arena),
+                        std::move(patch), arena} {}
 
 PatchedColumnReader::PatchedColumnReader(
-  const ColumnReader& base, std::shared_ptr<const ColumnPatch> patch)
-  : PatchedColumnReader{base, PatchedBlocks(base, *patch), std::move(patch)} {}
-
-PatchedColumnReader::PatchedColumnReader(
-  const ColumnReader& base, std::vector<ColumnBlockMeta> blocks,
-  std::shared_ptr<const ColumnPatch> patch)
-  : ColumnReader{base.Id(), base.Type(), blocks, nullptr, {}},
+  const ColumnReader& base, BlockMetas&& blocks,
+  std::shared_ptr<const ColumnPatch> patch, ArenaAllocator& arena)
+  : ColumnReader{arena,       base.Id(),
+                 base.Type(), std::span<const ColumnBlockMeta>{blocks},
+                 nullptr,     {}},
     _blocks{std::move(blocks)},
     _patch{std::move(patch)} {
   _patch_base = &base;

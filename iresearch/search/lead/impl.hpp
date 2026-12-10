@@ -35,7 +35,7 @@
 namespace irs::lead {
 
 template<Type Leaf>
-class Impl : public Node {
+class Impl final : public Node {
  public:
   template<typename... Args>
   explicit Impl(Args&&... args) : _leaf{std::forward<Args>(args)...} {}
@@ -80,14 +80,14 @@ class Erased {
 
   ScoreFunction PrepareScore() { return _node->PrepareScore(); }
 
-  void CollectScorers(std::vector<ScoreFunction>& out) {
+  void CollectScorers(ArenaAppender<ScoreFunction>& out) {
     detail::AppendScorer(out, PrepareScore());
   }
 
   IRS_FORCE_INLINE bool Valid() const noexcept { return _node != nullptr; }
 
  private:
-  Node::ptr _node;
+  Node::ptr _node = nullptr;
 };
 
 }  // namespace irs::lead

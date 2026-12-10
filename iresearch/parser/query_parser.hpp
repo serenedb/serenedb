@@ -85,7 +85,9 @@ struct ParserContext {
   const FieldProvider* fields{nullptr};
   irs::BooleanFilter* current_root;
   irs::analysis::Tokenizer* tokenizer;
-  irs::ValueAnalyzer value_analyzer;
+  irs::TrackedAllocator<> alloc;
+  irs::LocalBudget tokens_budget;
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{tokens_budget}};
   std::optional<irs::ValueTokens<irs::TokenLayout::TermsPos>> value_tokens;
   std::string error_message;
   Modifier last_mod{Modifier::None};
@@ -93,7 +95,8 @@ struct ParserContext {
 
   irs::ByPhrase* phrase{nullptr};
   irs::ByNGramSimilarity* ngram{nullptr};
-  std::vector<std::string_view> fn_terms;
+  irs::TrackedVector<std::string_view> fn_terms{
+    irs::TrackedAllocator<>{tokens_budget}};
   std::string_view fn_other;
   size_t offs_min{0};
   size_t offs_max{0};
@@ -103,7 +106,9 @@ struct ParserContext {
     : default_field_id(field_id),
       default_dict(dict),
       current_root{&root},
-      tokenizer{&tokenizer} {}
+      tokenizer{&tokenizer},
+      alloc{root.get_allocator()},
+      tokens_budget{alloc} {}
 
   // A clause is held back until the connector after it has been read, which
   // is what decides where it goes: `AND` makes both of the clauses it joins
@@ -148,7 +153,7 @@ struct ParserContext {
         }
         auto* node = &several;
         if (end - i > 1 && !one_position) {
-          auto stacked = std::make_unique<irs::BooleanFilter>();
+          auto stacked = irs::MakeTrackedObject<irs::BooleanFilter>(alloc);
           stacked->SetMergeType(irs::ScoreMergeType::Max);
           node = stacked.get();
           several.Add(std::move(stacked), irs::Occur::Should);
@@ -185,8 +190,9 @@ struct ParserContext {
   // to is only known once the modifier before it has been read. The clause
   // the enclosing list was holding back waits with it.
   irs::BooleanFilter& BeginGroup() {
-    _open.push_back({.outer = std::exchange(_list, {}),
-                     .node = std::make_unique<irs::BooleanFilter>()});
+    _open.push_back(
+      {.outer = std::exchange(_list, {}),
+       .node = irs::MakeTrackedObject<irs::BooleanFilter>(alloc)});
     return *_open.back().node;
   }
 
@@ -304,9 +310,9 @@ struct ParserContext {
       SetThreshold(node, k);
       return;
     }
-    auto nested = std::make_unique<irs::BooleanFilter>();
+    auto nested = irs::MakeTrackedObject<irs::BooleanFilter>(alloc);
     nested->Bucket(irs::Occur::Should) =
-      std::exchange(node.Bucket(irs::Occur::Should), {});
+      std::exchange(node.Bucket(irs::Occur::Should), irs::Clauses{alloc});
     SetThreshold(*nested, k);
     node.SetMinShouldMatch(0);
     node.Add(std::move(nested), irs::Occur::Must);
@@ -330,9 +336,11 @@ struct ParserContext {
         Emplace<irs::ByTermOptions>().term = term;
       } else {
         auto& set = Emplace<irs::TermSetOptions>().terms;
+        set.reserve(end - i);
         for (size_t k = i; k < end; ++k) {
-          set.emplace(tokens[k].AsBytesView());
+          set.push_back(tokens[k].AsView());
         }
+        set.SortUnique();
       }
       if (end < tokens.size()) {
         offs_min = offs_max = pos[end] - pos[i];
@@ -393,7 +401,10 @@ struct ParserContext {
 
   void AddNGram(std::string_view word) {
     SDB_ASSERT(ngram != nullptr);
-    ngram->mutable_options()->ngrams.emplace_back(Analyze(word));
+    const auto text = Unescape(word);
+    const auto tokens = Tokens(text);
+    ngram->mutable_options()->ngrams.push_back(
+      tokens.empty() ? std::string_view{} : tokens.front().AsView());
   }
 
   irs::ByNGramSimilarity& EndNGram() {
@@ -418,8 +429,8 @@ struct ParserContext {
     *f.mutable_field_id() = FieldId();
     *f.mutable_dict() = Dict();
     const auto wildcard = FindPattern(value);
-    *f.mutable_options() = irs::ByWildcardOptions{
-      Pattern(Normalize(value.substr(0, wildcard)), value.substr(wildcard))};
+    f.mutable_options()->term =
+      Pattern(Normalize(value.substr(0, wildcard)), value.substr(wildcard));
     f.mutable_options()->bytes = Bytes();
     return f;
   }
@@ -447,8 +458,8 @@ struct ParserContext {
     return f;
   }
 
-  static irs::bstring Pattern(irs::bytes_view literal, std::string_view word) {
-    irs::bstring out;
+  irs::TrackedBstring Pattern(irs::bytes_view literal, std::string_view word) {
+    irs::TrackedBstring out{irs::TrackedAllocator<irs::byte_type>{alloc}};
     out.reserve(literal.size() + word.size());
     for (const auto c : literal) {
       if (c == irs::WildcardMatch::kAnyStr ||
@@ -495,7 +506,7 @@ struct ParserContext {
   // reads a suffix -- a boost, a fuzziness, `@k` -- still reaches it.
   template<typename Filter>
   Filter& Build() {
-    auto filter = std::make_unique<Filter>();
+    auto filter = irs::MakeTrackedObject<Filter>(alloc);
     auto& ref = *filter;
     _built = std::move(filter);
     return ref;
@@ -507,7 +518,8 @@ struct ParserContext {
   static void SetThreshold(irs::BooleanFilter& node, size_t count) {
     const auto size = node.Size(irs::Occur::Should);
     if (count > size) {
-      node.Add(std::make_unique<irs::Empty>(), irs::Occur::Must);
+      node.Add(irs::MakeTrackedObject<irs::Empty>(node.get_allocator()),
+               irs::Occur::Must);
       count = size;
     }
     // A threshold of none demands nothing of the optional bucket, so what the
@@ -515,8 +527,9 @@ struct ParserContext {
     // include side is supplied here, exclusions or not: an exclusion narrows
     // what is included, it does not decide that nothing is.
     if (count == 0 && node.Size(irs::Occur::Must) == 0) {
-      node.Bucket(irs::Occur::Should) = {};
-      node.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+      node.Bucket(irs::Occur::Should) = irs::Clauses{node.get_allocator()};
+      node.Add(irs::MakeTrackedObject<irs::All>(node.get_allocator()),
+               irs::Occur::Must);
     }
     node.SetMinShouldMatch(static_cast<uint32_t>(count));
   }
@@ -552,13 +565,13 @@ struct ParserContext {
 
   struct OpenGroup {
     ClauseList outer;
-    std::unique_ptr<irs::BooleanFilter> node;
+    irs::TrackedUniquePtr<irs::BooleanFilter> node;
   };
 
   ClauseList _list;
   const irs::analysis::Tokenizer* _tokens_for{nullptr};
   irs::Filter::ptr _built;
-  std::vector<OpenGroup> _open;
+  irs::TrackedVector<OpenGroup> _open{irs::TrackedAllocator<>{tokens_budget}};
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
                  std::string_view word) {
@@ -569,7 +582,7 @@ struct ParserContext {
                  irs::bytes_view word) {
     node.Add(
       irs::TermClause{
-        .field = FieldId(), .dict = Dict(), .term = irs::bstring{word}},
+        .field = FieldId(), .dict = Dict(), .term = irs::ViewCast<char>(word)},
       occur);
   }
 
@@ -607,8 +620,13 @@ struct ParserContext {
     return 16;
   }
 
-  static irs::bstring Unescape(std::string_view word) {
-    irs::bstring out;
+  irs::TrackedBstring OwnBytes(irs::bytes_view bytes) {
+    return irs::TrackedBstring{bytes,
+                               irs::TrackedAllocator<irs::byte_type>{alloc}};
+  }
+
+  irs::TrackedBstring Unescape(std::string_view word) {
+    irs::TrackedBstring out{irs::TrackedAllocator<irs::byte_type>{alloc}};
     out.reserve(word.size());
     for (size_t i = 0; i != word.size(); ++i) {
       if (word[i] != '\\' || i + 1 == word.size()) {
@@ -642,13 +660,14 @@ struct ParserContext {
     return out;
   }
 
-  std::span<const duckdb::string_t> Tokens(const irs::bstring& text) {
+  std::span<const duckdb::string_t> Tokens(irs::bytes_view text) {
     auto* analyzer = FieldTokenizer();
     if (!analyzer) {
       return {};
     }
     if (analyzer != _tokens_for) {
-      value_tokens.emplace(analyzer->Traits());
+      value_tokens.emplace(analyzer->Traits(),
+                           irs::TrackedAllocator<>{tokens_budget});
       _tokens_for = analyzer;
     }
     value_analyzer.Analyze(
@@ -659,18 +678,20 @@ struct ParserContext {
     return value_tokens->terms();
   }
 
-  irs::bstring Analyze(std::string_view word) {
+  irs::TrackedBstring Analyze(std::string_view word) {
     const auto text = Unescape(word);
     const auto tokens = Tokens(text);
-    return tokens.empty() ? irs::bstring{}
-                          : irs::bstring{tokens.front().AsBytesView()};
+    return OwnBytes(tokens.empty() ? irs::bytes_view{}
+                                   : tokens.front().AsBytesView());
   }
 
-  irs::bstring Normalize(std::string_view word) {
+  irs::TrackedBstring Normalize(std::string_view word) {
     auto text = Unescape(word);
     const auto tokens = Tokens(text);
-    return tokens.size() == 1 ? irs::bstring{tokens.front().AsBytesView()}
-                              : text;
+    if (tokens.size() == 1) {
+      return OwnBytes(tokens.front().AsBytesView());
+    }
+    return text;
   }
 
   template<typename Part>
@@ -711,12 +732,13 @@ struct ParserContext {
     }
     auto& term = irs::utils::downCast<irs::ByTerm>(*built);
     const auto boost = term.GetBoost();
-    auto& f = FuzzyOf(term.options().term, has_value, value);
+    auto& f =
+      FuzzyOf(OwnBytes(term.options().term.AsBytesView()), has_value, value);
     f.SetBoost(boost);
     return f;
   }
 
-  irs::ByEditDistance& FuzzyOf(irs::bstring value, bool has_value,
+  irs::ByEditDistance& FuzzyOf(irs::TrackedBstring value, bool has_value,
                                float similarity) {
     const auto distance = FuzzyDistance(value, has_value, similarity);
     return AddFuzzyTerm(std::move(value), distance);
@@ -751,7 +773,7 @@ struct ParserContext {
     return std::min(static_cast<int>((1.F - similarity) * length), kMaxEdits);
   }
 
-  irs::ByEditDistance& AddFuzzyTerm(irs::bstring value, int distance) {
+  irs::ByEditDistance& AddFuzzyTerm(irs::TrackedBstring value, int distance) {
     auto& f = Build<irs::ByEditDistance>();
     *f.mutable_field_id() = FieldId();
     *f.mutable_dict() = Dict();

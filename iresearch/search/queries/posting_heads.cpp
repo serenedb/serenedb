@@ -36,6 +36,8 @@ namespace {
 
 class PostingHeads final : public PreparedStateVisitor {
  public:
+  explicit PostingHeads(TrackedAllocator<> alloc) : _doc{alloc}, _pos{alloc} {}
+
   bool Visit(const BooleanQuery&, score_t) final { return true; }
   bool Visit(const ByNestedQuery&, score_t) final { return true; }
   bool Visit(const TermState& state, score_t) final {
@@ -74,21 +76,26 @@ class PostingHeads final : public PreparedStateVisitor {
 
  private:
   // The heads of the posting lists in one of the segment's files
-  struct Heads {
+  class Heads {
+   public:
+    explicit Heads(TrackedAllocator<> alloc)
+      : _extents{TrackedAllocator<duckdb::FileRange>{alloc}} {}
+
     void Add(const duckdb::InputFile& in, uint64_t offset) {
-      SDB_ASSERT(!file || file == &in);
-      file = &in;
-      extents.push_back(
+      SDB_ASSERT(!_file || _file == &in);
+      _file = &in;
+      _extents.push_back(
         {.offset = offset, .size = duckdb::PageResidency::PAGE_SIZE});
     }
     void Prefetch() {
-      if (file) {
-        file->Prefetch(std::span{extents.data(), extents.size()});
+      if (_file) {
+        _file->Prefetch(std::span{_extents.data(), _extents.size()});
       }
     }
 
-    const duckdb::InputFile* file = nullptr;
-    containers::SmallVector<duckdb::FileRange, 16> extents;
+   private:
+    const duckdb::InputFile* _file = nullptr;
+    containers::TrackedSmallVector<duckdb::FileRange, 16> _extents;
   };
 
   void AddAll(const PostingsState& state) {
@@ -122,8 +129,9 @@ class PostingHeads final : public PreparedStateVisitor {
 
 }  // namespace
 
-void PrefetchPostingHeads(const QueryBuilder& query, uint32_t min_lists) {
-  PostingHeads heads;
+void PrefetchPostingHeads(const QueryBuilder& query, uint32_t min_lists,
+                          TrackedAllocator<> alloc) {
+  PostingHeads heads{alloc};
   query.Visit(heads, kNoBoost);
   heads.Prefetch(min_lists);
 }

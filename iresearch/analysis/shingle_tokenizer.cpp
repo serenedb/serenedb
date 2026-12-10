@@ -31,8 +31,9 @@ namespace irs::analysis {
 
 Tokenizer::ptr ShingleTokenizer::Make(const Options& options,
                                       const MakeContext& ctx) {
-  return std::make_unique<ShingleTokenizer>(
-    CreateTokenizer(options.base_analyzer, ctx.cache), options);
+  return MakeTrackedObject<ShingleTokenizer>(
+    ctx.alloc, CreateTokenizer(options.base_analyzer, ctx.cache, ctx.alloc),
+    options);
 }
 
 TokenTraits ShingleTokenizer::ResolveTraits(const Options& options) {
@@ -53,21 +54,26 @@ TokenizerOptions ShingleTokenizer::Bind(Options def,
   return {.config = std::move(def), .term_type = term_type};
 }
 
-ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
-  : TypedTokenizer{TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits,
+ShingleTokenizer::ShingleTokenizer(TrackedAllocator<> alloc,
+                                   Tokenizer::ptr base, const Options& options)
+  : TypedTokenizer{alloc,
+                   TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits,
                               options)},
     _analyzer{std::move(base)},
     _min{options.min_shingle_size},
     _max{options.max_shingle_size},
     _output_unigrams{options.output_unigrams},
     _fallback_unigrams{options.fallback_unigrams},
-    _separator{options.token_separator} {
+    _separator{options.token_separator, Scratch()},
+    _freq{Scratch()},
+    _shingle_sizes{Scratch()},
+    _tok_psum{Scratch()} {
   if (!_analyzer) {
-    _analyzer = std::make_unique<KeywordTokenizer>();
+    _analyzer = MakeTrackedObject<KeywordTokenizer>(alloc);
   }
   _producer = _analyzer->Traits();
   for (const auto& word : options.frequent_words) {
-    _frequent.Insert(ViewCast<char>(bytes_view{word}));
+    _frequent.Insert(_frequent_words, word.AsView());
   }
   if (HasFrequentWords()) {
     _output_unigrams = true;

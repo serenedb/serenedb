@@ -43,13 +43,15 @@ irs::bytes_view Bytes(std::string_view s) {
 std::string Extract(std::string_view pattern, size_t n = 3,
                     irs::RegexpSyntax syntax = irs::RegexpSyntax::Perl,
                     const irs::GramQueryLimits& limits = {}) {
-  return irs::ToString(
-    irs::ExtractGramQuery(Bytes(pattern), syntax, n, kBoundary, limits).query);
+  return irs::ToString(irs::ExtractGramQuery(Bytes(pattern), syntax, n,
+                                             kBoundary, limits, false,
+                                             TestAccount())
+                         .query);
 }
 
 bool Exact(std::string_view pattern, size_t n = 3) {
   return irs::ExtractGramQuery(Bytes(pattern), irs::RegexpSyntax::Perl, n,
-                               kBoundary)
+                               kBoundary, {}, false, TestAccount())
     .exact;
 }
 
@@ -67,7 +69,7 @@ void Check(std::span<const Case> cases,
   }
 }
 
-bool Eval(const irs::GramQuery& query, irs::bytes_view wrapped) {
+bool Eval(const irs::GramNode& query, irs::bytes_view wrapped) {
   using Kind = irs::GramQuery::Kind;
   switch (query.kind) {
     case Kind::All:
@@ -75,7 +77,7 @@ bool Eval(const irs::GramQuery& query, irs::bytes_view wrapped) {
     case Kind::None:
       return false;
     case Kind::Literal:
-      return wrapped.find(query.literal) != irs::bytes_view::npos;
+      return wrapped.find(query.literal.AsBytesView()) != irs::bytes_view::npos;
     case Kind::And:
       for (const auto& child : query.children) {
         if (!Eval(child, wrapped)) {
@@ -198,24 +200,26 @@ TEST(RegexpNGramTest, code_points) {
   EXPECT_EQ(R"("\xd1\x81\xd0\xbe")", Extract(".*\xD1\x81\xD0\xBE.*", 2));
 
   const auto zhuk = irs::ExtractGramQuery(Bytes("(?i)\xD0\xB6\xD1\x83\xD0\xBA"),
-                                          irs::RegexpSyntax::Perl, 3, kBoundary)
+                                          irs::RegexpSyntax::Perl, 3, kBoundary,
+                                          {}, false, TestAccount())
                       .query;
-  ASSERT_EQ(irs::GramQuery::Kind::Or, zhuk.kind);
-  EXPECT_EQ(8U, zhuk.children.size());
-  const irs::GramQuery lower{
+  ASSERT_EQ(irs::GramQuery::Kind::Or, zhuk->kind);
+  EXPECT_EQ(8U, zhuk->children.size());
+  const irs::GramNode lower{
     .kind = irs::GramQuery::Kind::Literal,
-    .literal = irs::bstring{Bytes("\xFF\xD0\xB6\xD1\x83\xD0\xBA\xFF")},
+    .literal = duckdb::string_t{"\xFF\xD0\xB6\xD1\x83\xD0\xBA\xFF"},
     .begin = true,
     .end = true,
   };
-  EXPECT_NE(zhuk.children.end(), absl::c_find(zhuk.children, lower));
+  EXPECT_NE(zhuk->children.end(), absl::c_find(zhuk->children, lower));
 }
 
 TEST(RegexpNGramTest, bytes) {
   const auto bytes = [](std::string_view pattern, irs::RegexpSyntax syntax) {
-    return irs::ToString(
-      irs::ExtractGramQuery(Bytes(pattern), syntax, 3, kBoundary, {}, true)
-        .query);
+    return irs::ToString(irs::ExtractGramQuery(Bytes(pattern), syntax, 3,
+                                               kBoundary, {}, true,
+                                               TestAccount())
+                           .query);
   };
   EXPECT_EQ(R"("\xffmr\xffbeast\xff")", bytes("mr\xFF"
                                               "beast",
@@ -287,15 +291,15 @@ TEST(RegexpNGramTest, case_folding_third_case) {
 }
 
 TEST(RegexpNGramTest, case_folding_budget) {
-  const auto query =
-    irs::ExtractGramQuery(Bytes("(?i).*outofmemoryerror.*"),
-                          irs::RegexpSyntax::Perl, 3, kBoundary)
-      .query;
-  ASSERT_EQ(irs::GramQuery::Kind::And, query.kind);
+  const auto query = irs::ExtractGramQuery(Bytes("(?i).*outofmemoryerror.*"),
+                                           irs::RegexpSyntax::Perl, 3,
+                                           kBoundary, {}, false, TestAccount())
+                       .query;
+  ASSERT_EQ(irs::GramQuery::Kind::And, query->kind);
   EXPECT_LE(irs::LeafCount(query), irs::GramQueryLimits{}.max_leaves);
-  EXPECT_TRUE(Eval(query, Bytes("\xFFjava.lang.OutOfMemoryError\xFF")));
-  EXPECT_TRUE(Eval(query, Bytes("\xFFOUTOFMEMORYERROR\xFF")));
-  EXPECT_FALSE(Eval(query, Bytes("\xFFout of memory error\xFF")));
+  EXPECT_TRUE(Eval(*query, Bytes("\xFFjava.lang.OutOfMemoryError\xFF")));
+  EXPECT_TRUE(Eval(*query, Bytes("\xFFOUTOFMEMORYERROR\xFF")));
+  EXPECT_FALSE(Eval(*query, Bytes("\xFFout of memory error\xFF")));
 
   std::mt19937 rng{20261003};
   std::string letters;
@@ -304,11 +308,12 @@ TEST(RegexpNGramTest, case_folding_budget) {
   }
   const auto pattern = absl::StrCat("(?i).*", letters, ".*");
   const auto long_query =
-    irs::ExtractGramQuery(Bytes(pattern), irs::RegexpSyntax::Perl, 3, kBoundary)
+    irs::ExtractGramQuery(Bytes(pattern), irs::RegexpSyntax::Perl, 3, kBoundary,
+                          {}, false, TestAccount())
       .query;
-  ASSERT_EQ(irs::GramQuery::Kind::And, long_query.kind);
+  ASSERT_EQ(irs::GramQuery::Kind::And, long_query->kind);
   EXPECT_LE(irs::LeafCount(long_query), irs::GramQueryLimits{}.max_leaves);
-  EXPECT_TRUE(Eval(long_query, Bytes(absl::StrCat("\xFF", letters, "\xFF"))));
+  EXPECT_TRUE(Eval(*long_query, Bytes(absl::StrCat("\xFF", letters, "\xFF"))));
 }
 
 TEST(RegexpNGramTest, nothing_to_require) {
@@ -358,7 +363,8 @@ TEST(RegexpNGramTest, limits) {
   }
   words += ").*";
   const auto query =
-    irs::ExtractGramQuery(Bytes(words), irs::RegexpSyntax::Perl, 3, kBoundary)
+    irs::ExtractGramQuery(Bytes(words), irs::RegexpSyntax::Perl, 3, kBoundary,
+                          {}, false, TestAccount())
       .query;
   EXPECT_LE(irs::LeafCount(query), irs::GramQueryLimits{}.max_leaves);
 }
@@ -426,18 +432,18 @@ TEST(RegexpNGramTest, matched_terms_satisfy_query) {
   }
 
   for (const auto& pattern : patterns) {
-    const irs::RegexpAcceptor acceptor{Bytes(pattern)};
+    const irs::RegexpAcceptor acceptor{TestAccount(), Bytes(pattern)};
     for (const auto n : {size_t{2}, size_t{3}}) {
       const auto query =
         irs::ExtractGramQuery(Bytes(pattern), irs::RegexpSyntax::Perl, n,
-                              kBoundary)
+                              kBoundary, {}, false, TestAccount())
           .query;
       for (const auto& term : terms) {
         if (!acceptor.Matches(Bytes(term))) {
           continue;
         }
         const auto wrapped = absl::StrCat("\xFF", term, "\xFF");
-        EXPECT_TRUE(Eval(query, Bytes(wrapped)))
+        EXPECT_TRUE(Eval(*query, Bytes(wrapped)))
           << "pattern: " << pattern << ", n: " << n << ", term: " << term
           << ", query: " << irs::ToString(query);
       }
@@ -496,19 +502,20 @@ TEST(RegexpNGramTest, folded_terms_satisfy_query) {
   }
 
   for (const auto& pattern : patterns) {
-    const re2::RE2 re{pattern, irs::RegexpOptions(irs::RegexpSyntax::Perl)};
+    const re2::RE2 re{pattern, irs::RegexpOptions(irs::RegexpSyntax::Perl,
+                                                  false, TestAccount())};
     ASSERT_TRUE(re.ok()) << pattern;
     for (const auto n : {size_t{2}, size_t{3}}) {
       const auto query =
         irs::ExtractGramQuery(Bytes(pattern), irs::RegexpSyntax::Perl, n,
-                              kBoundary)
+                              kBoundary, {}, false, TestAccount())
           .query;
       for (const auto& term : terms) {
         if (!re2::RE2::FullMatch(term, re)) {
           continue;
         }
         const auto wrapped = absl::StrCat("\xFF", term, "\xFF");
-        EXPECT_TRUE(Eval(query, Bytes(wrapped)))
+        EXPECT_TRUE(Eval(*query, Bytes(wrapped)))
           << "pattern: " << pattern << ", n: " << n << ", term: " << term
           << ", query: " << irs::ToString(query);
       }
@@ -564,10 +571,11 @@ TEST(RegexpNGramTest, exact_plans_decide_terms) {
 
   size_t exact = 0;
   for (const auto& pattern : patterns) {
-    const irs::RegexpAcceptor acceptor{Bytes(pattern)};
+    const irs::RegexpAcceptor acceptor{TestAccount(), Bytes(pattern)};
     for (const auto n : {size_t{2}, size_t{3}}) {
-      const auto plan = irs::ExtractGramQuery(
-        Bytes(pattern), irs::RegexpSyntax::Perl, n, kBoundary);
+      const auto plan =
+        irs::ExtractGramQuery(Bytes(pattern), irs::RegexpSyntax::Perl, n,
+                              kBoundary, {}, false, TestAccount());
       if (!plan.exact) {
         continue;
       }
@@ -575,7 +583,7 @@ TEST(RegexpNGramTest, exact_plans_decide_terms) {
       for (const auto& term : terms) {
         const auto wrapped = absl::StrCat("\xFF", term, "\xFF");
         EXPECT_EQ(acceptor.Matches(Bytes(term)),
-                  Eval(plan.query, Bytes(wrapped)))
+                  Eval(*plan.query, Bytes(wrapped)))
           << "pattern: " << pattern << ", n: " << n << ", term: " << term
           << ", query: " << irs::ToString(plan.query);
       }

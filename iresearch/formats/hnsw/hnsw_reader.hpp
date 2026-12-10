@@ -37,14 +37,22 @@
 namespace irs {
 
 struct HnswData {
+  explicit HnswData(TrackedAllocator<> alloc)
+    : graph{alloc},
+      vectors{alloc},
+      norms{alloc},
+      tails{alloc},
+      codes{alloc},
+      centroid{alloc} {}
+
   HnswGraph graph;
-  HugePageVector<float> vectors;
-  std::shared_ptr<const std::vector<float>> rotation;
-  std::shared_ptr<const HnswByteBasis> byte_rotation;
-  HugePageVector<float> norms;
-  HugePageVector<float> tails;
-  HugePageVector<byte_type> codes;
-  std::vector<float> centroid;
+  TrackedHugePageVector<float> vectors;
+  HnswBases::Basis rotation;
+  HnswBases::ByteBasis byte_rotation;
+  TrackedHugePageVector<float> norms;
+  TrackedHugePageVector<float> tails;
+  TrackedHugePageVector<byte_type> codes;
+  TrackedVector<float> centroid;
   std::shared_ptr<const QuantizerStats> stats;
 };
 
@@ -58,8 +66,12 @@ struct HnswSearchLimits {
 class HnswIndex final {
  public:
   HnswIndex(HnswMeta meta, field_id field, HnswBases& bases,
-            const duckdb::InputFile& file) noexcept
-    : _meta{std::move(meta)}, _field{field}, _bases{bases}, _file{file} {}
+            const duckdb::InputFile& file, TrackedAllocator<> alloc) noexcept
+    : _meta{std::move(meta)},
+      _field{field},
+      _bases{bases},
+      _file{file},
+      _budget{alloc} {}
 
   QueryBuilder::ptr PrepareKnn(const SegmentView& segment,
                                const PrepareContext& ctx,
@@ -92,6 +104,7 @@ class HnswIndex final {
   field_id _field;
   HnswBases& _bases;
   const duckdb::InputFile& _file;
+  mutable LocalBudget _budget;
   Lazy<HnswData> _data;
 };
 

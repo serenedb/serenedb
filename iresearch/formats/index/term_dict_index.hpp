@@ -24,17 +24,20 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <vector>
+#include <span>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/index/term_dict_prefixes.hpp"
 #include "iresearch/formats/index/term_dict_separators.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -53,20 +56,21 @@ constexpr bool GatesTerms(DictMember member, uint32_t width) noexcept {
 struct DictSections {
   TrieDraft draft;
   ByteSet held;
-  std::vector<byte_type> selected;
-  std::vector<uint64_t> masks;
+  std::span<const byte_type> selected;
+  std::span<const uint64_t> masks;
 };
 
 DictTrie BuildTrie(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                   const Separators& separators, DictSections&& sections);
+                   SeparatorsView separators, DictSections&& sections,
+                   ArenaAllocator& arena);
 DictTrie ReadTrie(duckdb::InputFileReader& in, uint64_t size, uint32_t blocks,
-                  bool gated, field_id field);
+                  bool gated, field_id field, ArenaAllocator& arena);
 void WriteTrie(duckdb::WriteStream& out, const DictTrie& trie, bool gated);
 
 class DictIndex {
  public:
-  DictIndex(bytes_view prefix, bstring&& min, bstring&& max, uint32_t blocks,
-            bool gated, DictTrie&& trie);
+  DictIndex(bytes_view prefix, duckdb::string_t min, duckdb::string_t max,
+            uint32_t blocks, bool gated, DictTrie&& trie);
 
   uint32_t Blocks() const noexcept { return _blocks; }
   bool OneBlock() const noexcept { return _blocks == 1; }
@@ -75,8 +79,8 @@ class DictIndex {
   bytes_view KeyPrefix() const noexcept {
     return {_prefix.data(), _prefix_size};
   }
-  bytes_view MinTerm() const noexcept { return _min; }
-  bytes_view MaxTerm() const noexcept { return _max; }
+  bytes_view MinTerm() const noexcept { return _min.AsBytesView(); }
+  bytes_view MaxTerm() const noexcept { return _max.AsBytesView(); }
 
   uint32_t BlockOf(Probe key) const noexcept {
     return OneBlock() ? 0 : _trie.trie.BlockOf(KeyOf(key).substr(_prefix_size));
@@ -94,7 +98,7 @@ class DictIndex {
   uint32_t FindFrom(uint32_t block, Probe key) const noexcept {
     return std::max(block, BlockOf(key));
   }
-  uint32_t BlockEnd(bytes_view upper) const;
+  uint32_t BlockEnd(bytes_view upper, TrackedAllocator<> alloc) const;
 
   const PrefixTrie& Trie() const noexcept { return _trie.trie; }
   bool Gated() const noexcept { return _gated; }
@@ -113,8 +117,8 @@ class DictIndex {
   }
 
  private:
-  bstring _min;
-  bstring _max;
+  duckdb::string_t _min;
+  duckdb::string_t _max;
   DictTrie _trie;
   std::array<byte_type, kMaxOrdinalBytes> _prefix{};
   uint32_t _prefix_size;
@@ -124,6 +128,9 @@ class DictIndex {
 
 class DictIndexBuilder {
  public:
+  explicit DictIndexBuilder(TrackedAllocator<> alloc)
+    : _trie{alloc}, _seen{alloc} {}
+
   void Reset(bool gated) noexcept {
     _trie.Reset();
     _seen.clear();
@@ -150,13 +157,13 @@ class DictIndexBuilder {
 
   bool Gated() const noexcept { return _gated; }
 
-  DictSections Finish();
+  DictSections Finish(ArenaAllocator& arena);
 
  private:
-  void FinishMasks(DictSections& sections) const;
+  void FinishMasks(DictSections& sections, ArenaAllocator& arena) const;
 
   PrefixTrieBuilder _trie;
-  std::vector<ByteSet> _seen;
+  TrackedVector<ByteSet> _seen;
   uint64_t _terms = 0;
   bool _gated = false;
 };

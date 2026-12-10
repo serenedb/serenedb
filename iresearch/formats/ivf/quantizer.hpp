@@ -32,7 +32,10 @@
 
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -80,7 +83,8 @@ class QuantizerWriter {
     return false;
   }
 
-  virtual std::unique_ptr<QuantizerWriter> CloneForEncode() const {
+  virtual TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+    TrackedAllocator<> /*alloc*/) const {
     return nullptr;
   }
 
@@ -105,7 +109,12 @@ struct QuantizerLevelBound {
 
 class QuantizerReader {
  public:
+  using ptr = ArenaUniquePtr<QuantizerReader>;
+
+  explicit QuantizerReader(TrackedAllocator<> alloc) : _gather{alloc} {}
+
   virtual ~QuantizerReader() = default;
+
   virtual PayloadBlockSetting BlockSetting() const noexcept = 0;
   virtual void StartCluster(const float* centroid) = 0;
   virtual void ComputeBlock(std::span<const byte_type> block, score_t threshold,
@@ -140,7 +149,7 @@ class QuantizerReader {
 
   virtual bool PreparePairTerms(const byte_type* /*base*/,
                                 uint32_t /*record_size*/, uint64_t /*rows*/,
-                                std::vector<float>& /*terms*/) {
+                                TrackedVector<float>& /*terms*/) {
     return false;
   }
 
@@ -151,15 +160,20 @@ class QuantizerReader {
                               std::span<const uint32_t> /*ids*/,
                               score_t* /*out*/) {}
 
+ protected:
+  TrackedAllocator<> Allocator() const noexcept {
+    return TrackedAllocator<>{_gather.get_allocator()};
+  }
+
  private:
-  std::vector<byte_type> _gather;
+  TrackedScratchVector<byte_type> _gather;
 };
 
 class QuantizerCodebook
   : public std::enable_shared_from_this<QuantizerCodebook> {
  public:
   virtual ~QuantizerCodebook() = default;
-  virtual std::unique_ptr<QuantizerReader> MakeReader() const = 0;
+  virtual QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const = 0;
 };
 
 class QuantizerCodeBound {
@@ -181,20 +195,21 @@ class QuantizerStats : public std::enable_shared_from_this<QuantizerStats> {
   virtual ~QuantizerStats() = default;
   virtual VectorQuantization Kind() const noexcept = 0;
   virtual std::shared_ptr<const QuantizerCodebook> MakeCodebook(
-    std::span<const float> query) const = 0;
+    TrackedAllocator<> alloc, std::span<const float> query) const = 0;
 
   virtual std::shared_ptr<const QuantizerCodebook> MakeBuildCodebook(
-    std::span<const float> query) const {
-    return MakeCodebook(query);
+    TrackedAllocator<> alloc, std::span<const float> query) const {
+    return MakeCodebook(alloc, query);
   }
 
   virtual std::shared_ptr<const QuantizerCodebook> MakeRangeCodebook(
-    std::span<const float> query) const {
-    return MakeCodebook(query);
+    TrackedAllocator<> alloc, std::span<const float> query) const {
+    return MakeCodebook(alloc, query);
   }
 
   virtual std::shared_ptr<const QuantizerCodeBound> MakeCodeBound(
-    std::span<const float> /*query*/, VectorMetric /*metric*/) const {
+    std::span<const float> /*query*/, VectorMetric /*metric*/,
+    TrackedAllocator<> /*alloc*/) const {
     return nullptr;
   }
 
@@ -209,21 +224,25 @@ constexpr bool QuantizerNeedsCentroid(VectorQuantization quant) noexcept {
 
 bool PanoramaApplies(VectorMetric metric, uint32_t d) noexcept;
 
-std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
-  const AnnInfo::Quantizer& quant, uint32_t d, VectorMetric metric,
-  uint32_t pq_niter = 0, bool row_major = false);
+TrackedUniquePtr<QuantizerWriter> MakeQuantizerWriter(
+  TrackedAllocator<> alloc, const AnnInfo::Quantizer& quant, uint32_t d,
+  VectorMetric metric, uint32_t pq_niter = 0, bool row_major = false);
 
 std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
-  VectorQuantization quant, uint32_t d, std::span<const byte_type> stats,
-  VectorMetric metric, bool row_major = false);
+  TrackedAllocator<> alloc, VectorQuantization quant, uint32_t d,
+  std::span<const byte_type> stats, VectorMetric metric,
+  bool row_major = false);
 
 std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
-  duckdb::InputFileReader& in, VectorQuantization quant, uint32_t d,
-  VectorMetric metric, bool row_major = false);
+  TrackedAllocator<> alloc, duckdb::InputFileReader& in,
+  VectorQuantization quant, uint32_t d, VectorMetric metric,
+  bool row_major = false);
 
-std::unique_ptr<QuantizerReader> MakeQuantizerReader(
+QuantizerReader::ptr MakeQuantizerReader(
+  ArenaAllocator& arena,
   const std::shared_ptr<const QuantizerCodebook>& codebook);
 
-void GenerateSigns(uint32_t rotated_d, int64_t seed, std::vector<float>& signs);
+void GenerateSigns(uint32_t rotated_d, int64_t seed,
+                   TrackedVector<float>& signs);
 
 }  // namespace irs

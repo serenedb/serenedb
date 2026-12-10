@@ -37,8 +37,8 @@ void AssertDescription(
   const irs::bytes_view& term,
   const std::vector<std::tuple<irs::bytes_view, size_t, size_t, size_t>>&
     candidates) {
-  const irs::BasicLevenshteinAcceptor<false> acceptor{description, prefix,
-                                                      term};
+  const irs::BasicLevenshteinAcceptor<false> acceptor{
+    TestAccount(), description, prefix, term};
 
   irs::bstring target(prefix.data(), prefix.size());
   target += term;
@@ -222,14 +222,16 @@ TEST(levenshtein_utils_test, test_description_0) {
 
   // no transpositions
   {
-    auto description = irs::MakeParametricDescription(0, false);
+    auto description = irs::MakeParametricDescription(0, false, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(2, description.size());
     ASSERT_EQ(1, description.chi_size());
     ASSERT_EQ(2, description.chi_max());
     ASSERT_EQ(0, description.max_distance());
-    ASSERT_EQ(description, irs::MakeParametricDescription(0, true));
-    ASSERT_EQ(description, irs::MakeParametricDescription(0, false));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(0, true, TestAccount()));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(0, false, TestAccount()));
     assert_distance(description);
     assert_transitions(description);
     AssertDescription(
@@ -257,14 +259,16 @@ TEST(levenshtein_utils_test, test_description_0) {
 
   // no transpositions with prefix
   {
-    auto description = irs::MakeParametricDescription(0, false);
+    auto description = irs::MakeParametricDescription(0, false, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(2, description.size());
     ASSERT_EQ(1, description.chi_size());
     ASSERT_EQ(2, description.chi_max());
     ASSERT_EQ(0, description.max_distance());
-    ASSERT_EQ(description, irs::MakeParametricDescription(0, true));
-    ASSERT_EQ(description, irs::MakeParametricDescription(0, false));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(0, true, TestAccount()));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(0, false, TestAccount()));
     assert_distance(description);
     assert_transitions(description);
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alpha"sv),
@@ -282,14 +286,16 @@ TEST(levenshtein_utils_test, test_description_0) {
 
   // transpositions
   {
-    auto description = irs::MakeParametricDescription(0, true);
+    auto description = irs::MakeParametricDescription(0, true, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(2, description.size());
     ASSERT_EQ(1, description.chi_size());
     ASSERT_EQ(2, description.chi_max());
     ASSERT_EQ(0, description.max_distance());
-    ASSERT_EQ(description, irs::MakeParametricDescription(0, true));
-    ASSERT_EQ(description, irs::MakeParametricDescription(0, false));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(0, true, TestAccount()));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(0, false, TestAccount()));
     assert_distance(description);
     assert_transitions(description);
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alphabet"sv),
@@ -307,14 +313,16 @@ TEST(levenshtein_utils_test, test_description_0) {
 
   // transpositions with prefix
   {
-    auto description = irs::MakeParametricDescription(0, true);
+    auto description = irs::MakeParametricDescription(0, true, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(2, description.size());
     ASSERT_EQ(1, description.chi_size());
     ASSERT_EQ(2, description.chi_max());
     ASSERT_EQ(0, description.max_distance());
-    ASSERT_EQ(description, irs::MakeParametricDescription(0, true));
-    ASSERT_EQ(description, irs::MakeParametricDescription(0, false));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(0, true, TestAccount()));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(0, false, TestAccount()));
     assert_distance(description);
     assert_transitions(description);
     AssertDescription(description, irs::ViewCast<irs::byte_type>("al"sv),
@@ -466,14 +474,16 @@ TEST(levenshtein_utils_test, test_description_1) {
                 d.transition(5, 7));
     };
 
-    auto description = irs::MakeParametricDescription(1, false);
+    auto description = irs::MakeParametricDescription(1, false, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(6, description.size());
     ASSERT_EQ(3, description.chi_size());
     ASSERT_EQ(8, description.chi_max());
     ASSERT_EQ(1, description.max_distance());
-    ASSERT_NE(description, irs::MakeParametricDescription(1, true));
-    ASSERT_EQ(description, irs::MakeParametricDescription(1, false));
+    ASSERT_NE(description,
+              irs::MakeParametricDescription(1, true, TestAccount()));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(1, false, TestAccount()));
     assert_distance(description);
     assert_transitions(description);
     AssertDescription(
@@ -675,14 +685,16 @@ TEST(levenshtein_utils_test, test_description_1) {
 
   // transpositions
   {
-    auto description = irs::MakeParametricDescription(1, true);
+    auto description = irs::MakeParametricDescription(1, true, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(8, description.size());
     ASSERT_EQ(3, description.chi_size());
     ASSERT_EQ(8, description.chi_max());
     ASSERT_EQ(1, description.max_distance());
-    ASSERT_EQ(description, irs::MakeParametricDescription(1, true));
-    ASSERT_NE(description, irs::MakeParametricDescription(1, false));
+    ASSERT_EQ(description,
+              irs::MakeParametricDescription(1, true, TestAccount()));
+    ASSERT_NE(description,
+              irs::MakeParametricDescription(1, false, TestAccount()));
     AssertDescription(description, irs::ViewCast<irs::byte_type>("alphabet"sv),
                       {
                         {irs::ViewCast<irs::byte_type>("alphabet"sv), 0, 0, 0},
@@ -872,13 +884,14 @@ TEST(levenshtein_utils_test, test_description_1) {
 TEST(levenshtein_utils_test, test_description_2) {
   // no transpositions
   {
-    auto description = irs::MakeParametricDescription(2, false);
+    auto description = irs::MakeParametricDescription(2, false, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(31, description.size());
     ASSERT_EQ(5, description.chi_size());
     ASSERT_EQ(32, description.chi_max());
     ASSERT_EQ(2, description.max_distance());
-    ASSERT_NE(description, irs::MakeParametricDescription(2, true));
+    ASSERT_NE(description,
+              irs::MakeParametricDescription(2, true, TestAccount()));
     AssertDescription(
       description, irs::ViewCast<irs::byte_type>("\xF0\x9F\x98\x81"sv),
       {
@@ -1005,13 +1018,14 @@ TEST(levenshtein_utils_test, test_description_2) {
 
   // transpositions
   {
-    auto description = irs::MakeParametricDescription(2, true);
+    auto description = irs::MakeParametricDescription(2, true, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(68, description.size());
     ASSERT_EQ(5, description.chi_size());
     ASSERT_EQ(32, description.chi_max());
     ASSERT_EQ(2, description.max_distance());
-    ASSERT_NE(description, irs::MakeParametricDescription(2, false));
+    ASSERT_NE(description,
+              irs::MakeParametricDescription(2, false, TestAccount()));
     AssertDescription(
       description, irs::ViewCast<irs::byte_type>("\xF0\x9F\x98\x81"sv),
       {
@@ -1100,7 +1114,7 @@ TEST(levenshtein_utils_test, test_description_2) {
 TEST(levenshtein_utils_test, test_description_3) {
   // no transpositions
   {
-    auto description = irs::MakeParametricDescription(3, false);
+    auto description = irs::MakeParametricDescription(3, false, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(197, description.size());
     ASSERT_EQ(7, description.chi_size());
@@ -1196,7 +1210,7 @@ TEST(levenshtein_utils_test, test_description_3) {
 
   // transpositions
   {
-    auto description = irs::MakeParametricDescription(3, true);
+    auto description = irs::MakeParametricDescription(3, true, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(769, description.size());
     ASSERT_EQ(7, description.chi_size());
@@ -1235,7 +1249,7 @@ TEST(levenshtein_utils_test, test_description_3) {
 TEST(levenshtein_utils_test, test_description_4) {
   // no transpositions
   {
-    auto description = irs::MakeParametricDescription(4, false);
+    auto description = irs::MakeParametricDescription(4, false, TestAccount());
     ASSERT_TRUE(bool(description));
     ASSERT_EQ(1354, description.size());
     ASSERT_EQ(9, description.chi_size());
@@ -1338,20 +1352,21 @@ TEST(levenshtein_utils_test, test_description_invalid) {
   // no transpositions
   {
     auto description = irs::MakeParametricDescription(
-      irs::ParametricDescription::kMaxDistance + 1, false);
+      irs::ParametricDescription::kMaxDistance + 1, false, TestAccount());
     ASSERT_FALSE(bool(description));
     ASSERT_EQ(0, description.size());
     ASSERT_EQ(0, description.chi_size());
     ASSERT_EQ(0, description.chi_max());
     ASSERT_EQ(0, description.max_distance());
     ASSERT_EQ(irs::ParametricDescription(), description);
-    ASSERT_NE(description, irs::MakeParametricDescription(0, false));
+    ASSERT_NE(description,
+              irs::MakeParametricDescription(0, false, TestAccount()));
   }
 
   // transpositions
   {
     auto description = irs::MakeParametricDescription(
-      irs::ParametricDescription::kMaxDistance + 1, true);
+      irs::ParametricDescription::kMaxDistance + 1, true, TestAccount());
     ASSERT_FALSE(bool(description));
     ASSERT_EQ(0, description.size());
     ASSERT_EQ(0, description.chi_size());

@@ -25,15 +25,18 @@
 #include <utility>
 
 #include "iresearch/search/top/posting_pruned_disj.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
 
-class UnionMember : public memory::Managed {
+class UnionMember : public memory::ArenaOnly {
  public:
-  using ptr = memory::managed_ptr<UnionMember>;
+  using ptr = ArenaUniquePtr<UnionMember>;
   using Visit = absl::FunctionRef<void(doc_id_t*, uint32_t, score_t*)>;
+
+  virtual ~UnionMember() = default;
 
   doc_id_t Value() const noexcept { return _doc; }
 
@@ -53,7 +56,7 @@ class UnionMember : public memory::Managed {
 };
 
 template<typename Input>
-class TermUnionMember : public UnionMember {
+class TermUnionMember final : public UnionMember {
  public:
   template<typename... Args>
   explicit TermUnionMember(Args&&... args)
@@ -150,7 +153,7 @@ class ErasedUnionLeaf {
   }
 
  private:
-  UnionMember::ptr _member;
+  UnionMember::ptr _member = nullptr;
 };
 
 }  // namespace irs::top

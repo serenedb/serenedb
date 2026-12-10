@@ -270,16 +270,16 @@ uint64_t ScatteredField::PrefixSums() {
   return sum;
 }
 
-uint32_t** ScatteredField::AssignBlocks(ManagedVector<uint32_t*>& col,
+uint32_t** ScatteredField::AssignBlocks(TrackedVector<uint32_t*>& col,
                                         size_t nblocks, size_t& next) {
   auto& pool = _s->blocks;
   col.resize(nblocks);
   for (auto& block : col) {
     if (next == pool.size()) {
-      pool.push_back(_mem->allocator.Allocate(ScatterScratch::kBlockValues *
-                                              sizeof(uint32_t)));
+      pool.push_back(static_cast<uint32_t*>(_s->arena.AllocateAligned(
+        ScatterScratch::kBlockBytes, ScatterScratch::kBlockAlignment)));
     }
-    block = reinterpret_cast<uint32_t*>(pool[next++].get());
+    block = pool[next++];
   }
   return col.data();
 }

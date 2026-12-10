@@ -25,10 +25,15 @@
 #include <cstddef>
 #include <memory>
 
+#include "iresearch/utils/tracked.hpp"
+
 namespace irs::containers {
 
 template<typename T, size_t N, typename A = std::allocator<T>>
 using SmallVector = boost::container::small_vector<T, N, A>;
+
+template<typename T, size_t N>
+using TrackedSmallVector = SmallVector<T, N, TrackedAllocator<T>>;
 
 // We cannot use absl::InlinedVector while they don't fix this issue:
 // absl::InlinedVector::data() contains branch

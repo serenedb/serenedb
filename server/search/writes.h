@@ -66,7 +66,7 @@ struct StoreWrites {
   std::shared_ptr<Store> store;
   const duckdb::CatalogEntry* owner = nullptr;
   const catalog::SearchTableEntry* table = nullptr;
-  std::vector<std::unique_ptr<irs::SegmentSession>> transactions;
+  std::vector<irs::SegmentSession> transactions;
   LocalTableChangesEntry changes;
   std::vector<irs::WrittenSegment> own_segments;
   std::optional<uint64_t> version;
@@ -272,7 +272,7 @@ class Writes {
                std::shared_ptr<const StoreVersion> state, bool newer);
 
   void AddOwnSegments(const std::shared_ptr<Store>& store,
-                      std::unique_ptr<irs::SegmentSession> trx,
+                      irs::SegmentSession trx,
                       std::span<const irs::WrittenSegment> flushed,
                       uint64_t version);
 

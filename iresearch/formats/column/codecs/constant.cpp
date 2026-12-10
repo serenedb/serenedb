@@ -52,15 +52,16 @@ struct Scanned final : SegmentScanState {
   bool accepted = false;
 };
 
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
-  auto scanned = std::make_unique<Scanned>();
+SegmentScanStatePtr InitScan(const ColumnSegment& segment,
+                             ArenaAllocator& arena) {
+  auto scanned = MakeArenaUnique<Scanned>(arena);
   if (segment.size != 0) {
     scanned->bytes = segment.Pin();
   }
   return scanned;
 }
 
-std::unique_ptr<SegmentScanState> InitValidityScan(const ColumnSegment&) {
+SegmentScanStatePtr InitValidityScan(const ColumnSegment&, ArenaAllocator&) {
   return nullptr;
 }
 

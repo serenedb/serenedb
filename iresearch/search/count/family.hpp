@@ -97,8 +97,8 @@ struct Family : detail::RootFamily<Context> {
 
   static Result Make(const ExactVectorQuery& query, const Context& ctx);
 
-  static Result Make(const EmptyQueryBuilder&, const Context&) {
-    return MakeConstant(0);
+  static Result Make(const EmptyQueryBuilder&, const Context& ctx) {
+    return MakeConstant(ctx.memory, 0);
   }
 
   static Result MakeNegation(const BooleanQuery& query,

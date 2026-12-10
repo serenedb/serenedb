@@ -22,10 +22,14 @@
 
 #include <iresearch/common/types/vector_buffer.hpp>
 
+#include "iresearch/utils/tracked.hpp"
+
 namespace irs {
 
-struct ImmutablePayloads final : duckdb::AuxiliaryDataHolder {
+struct ImmutablePayloads final : duckdb::AuxiliaryDataHolder, Tracked {
   bool CertifiesImmutablePayloads() const final { return true; }
 };
+
+using TrackedBufferHolder = TrackedOf<duckdb::VectorBufferHolder>;
 
 }  // namespace irs

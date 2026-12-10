@@ -27,12 +27,13 @@
 #include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/utils/duckdb_engine.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 namespace {
 
-class SegmentAllDocs : public lead::Node {
+class SegmentAllDocs final : public lead::Node {
  public:
   explicit SegmentAllDocs(doc_id_t docs) noexcept
     : _max_doc{doc_limits::min() + docs - 1} {}
@@ -60,23 +61,23 @@ class SegmentAllDocs : public lead::Node {
 const SegmentView& SegmentView::Empty() {
   static const Segment kSegment{
     0, 0, 0,
-    std::make_shared<const SegmentReader>(
-      DuckDBEngine::Instance().instance(),
-      std::vector<std::unique_ptr<ColumnReader>>{})};
+    MakeTrackedShared<const SegmentReader>(
+      GlobalAccount(), GlobalAccount(), DuckDBEngine::Instance().instance(),
+      nullptr, SegmentMeta{GlobalAccount()})};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }
 
-lead::Node::ptr SegmentView::DocsIterator() const {
+lead::Node::ptr SegmentView::DocsIterator(PlanMemory& memory) const {
   if (!_deleted) {
-    return memory::make_managed<SegmentAllDocs>(Docs());
+    return MakeArenaUnique<SegmentAllDocs>(memory, Docs());
   }
   SDB_ASSERT(!_deleted->Empty());
   const auto live_end = static_cast<doc_id_t>(doc_limits::min() + Docs());
   return ResolveDocsMask(
     _deleted, [&]<DocsMaskType Mask>(Mask docs_mask) -> lead::Node::ptr {
-      return memory::make_managed<lead::Impl<detail::LiveDocs<Mask>>>(
-        std::move(docs_mask), live_end);
+      return MakeArenaUnique<lead::Impl<detail::LiveDocs<Mask>>>(
+        memory, std::move(docs_mask), live_end);
     });
 }
 

@@ -508,7 +508,7 @@ TEST(MapRowsTest, SortedRowsMapLikeOneAtATime) {
       }
       rows.push_back(row);
     }
-    std::vector<irs::MappedRow> actual;
+    irs::TrackedVector<irs::MappedRow> actual{TestAlloc()};
     irs::MapRows(map, rows, actual);
     ASSERT_EQ(expected.size(), actual.size()) << round;
     for (size_t i = 0; i != expected.size(); ++i) {

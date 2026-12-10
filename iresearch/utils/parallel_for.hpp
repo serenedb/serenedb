@@ -31,6 +31,8 @@
 #include <string>
 #include <type_traits>
 
+#include "iresearch/utils/tracked.hpp"
+
 namespace duckdb {
 
 class ClientContext;
@@ -44,13 +46,14 @@ struct Workers {
   duckdb::shared_ptr<duckdb::SchedulerAccount> account;
   duckdb::TaskSchedulerType queue = duckdb::TaskSchedulerType::REGULAR;
   size_t width = 1;
+  TrackedAllocator<> alloc = GlobalAccount();
 };
 
 Workers QueryWorkers(duckdb::ClientContext& context);
 Workers IoWorkers(duckdb::DatabaseInstance& db);
 
 template<typename Body>
-class ParallelForTask final : public duckdb::BaseExecutorTask {
+class ParallelForTask final : public duckdb::BaseExecutorTask, public Tracked {
  public:
   ParallelForTask(duckdb::TaskExecutor& executor, std::atomic<size_t>& next,
                   size_t count, Body& body)
@@ -88,7 +91,8 @@ void ParallelFor(const Workers& workers, size_t count, Body&& body) {
   duckdb::TaskExecutor executor{workers.scheduler, workers.account,
                                 workers.queue};
   for (size_t task = 0; task != tasks; ++task) {
-    executor.ScheduleTask(duckdb::make_uniq<Task>(executor, next, count, body));
+    executor.ScheduleTask(duckdb::unique_ptr<duckdb::BaseExecutorTask>{
+      new (workers.alloc) Task(executor, next, count, body)});
   }
   executor.WorkOnTasks();
 }

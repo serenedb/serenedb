@@ -35,7 +35,7 @@
 namespace irs::probe {
 
 template<Type L>
-class Impl : public Node {
+class Impl final : public Node {
  public:
   template<typename... Args>
   explicit Impl(Args&&... args) : _leaf{std::forward<Args>(args)...} {}
@@ -88,14 +88,14 @@ class Erased {
     return _node->PrepareScore();
   }
 
-  IRS_FORCE_INLINE void CollectScorers(std::vector<ScoreFunction>& out) {
+  IRS_FORCE_INLINE void CollectScorers(ArenaAppender<ScoreFunction>& out) {
     detail::AppendScorer(out, PrepareScore());
   }
 
   IRS_FORCE_INLINE bool Valid() const noexcept { return _node != nullptr; }
 
  private:
-  Node::ptr _node;
+  Node::ptr _node = nullptr;
 };
 
 }  // namespace irs::probe

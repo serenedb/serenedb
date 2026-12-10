@@ -30,6 +30,7 @@
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -38,8 +39,10 @@
 #include "iresearch/analysis/scan_sink.hpp"
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_sink.hpp"
+#include "iresearch/analysis/tokenizer_tree.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_id.hpp"
 #include "iresearch/utils/type_info.hpp"
 
@@ -148,12 +151,14 @@ struct BindContext {
 struct MakeContext {
   duckdb::LogicalTypeId input;
   duckdb::SharedObjectCache& cache;
+  TrackedAllocator<> alloc;
 };
 
 template<typename T, typename Config>
 struct ChildOptions {
   using Owner = T;
-  std::vector<std::unique_ptr<Config>> children;
+  using Children = TreeChildren<Config>;
+  Children children;
 };
 
 template<typename T, typename Config>
@@ -171,9 +176,10 @@ duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
 
 class Tokenizer {
  public:
-  using ptr = std::unique_ptr<Tokenizer>;
+  using ptr = TrackedUniquePtr<Tokenizer>;
 
-  explicit Tokenizer(TokenTraits traits) noexcept : _traits{traits} {}
+  Tokenizer(TrackedAllocator<> alloc, TokenTraits traits) noexcept
+    : _traits{traits}, _scratch{alloc} {}
   virtual ~Tokenizer() = default;
 
   virtual TypeInfo::type_id type() const noexcept = 0;
@@ -242,9 +248,15 @@ class Tokenizer {
     });
   }
 
+ protected:
+  TrackedAllocator<> Scratch() noexcept { return TrackedAllocator<>{_scratch}; }
+
  private:
   TokenTraits _traits;
+  LocalBudget _scratch;
 };
+
+using Tokenizers = TrackedVector<Tokenizer::ptr>;
 
 // The generic per-block preparation step: derive only the facts some
 // consumer declared it wants; every trait is an all-valid-values property.
@@ -279,11 +291,12 @@ class TypedTokenizer : public Tokenizer {
   template<typename Self = Impl>
   static ptr Make(const typename Self::Options& options,
                   const MakeContext& ctx) {
-    if constexpr (std::is_constructible_v<Self, const typename Self::Options&,
+    if constexpr (std::is_constructible_v<Self, TrackedAllocator<>,
+                                          const typename Self::Options&,
                                           const MakeContext&>) {
-      return std::make_unique<Self>(options, ctx);
+      return MakeTrackedObject<Self>(ctx.alloc, options, ctx);
     } else {
-      return std::make_unique<Self>(options);
+      return MakeTrackedObject<Self>(ctx.alloc, options);
     }
   }
 

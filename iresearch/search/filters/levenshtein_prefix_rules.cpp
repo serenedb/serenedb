@@ -64,7 +64,8 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
   const bool scores = !ScoreIsIgnored(node, ctx);
   auto& children = node.Bucket(Occur::Must).filters;
 
-  std::vector<PrefixEntry> prefixes;
+  TrackedVector<PrefixEntry> prefixes{
+    TrackedAllocator<PrefixEntry>{node.get_allocator()}};
   for (size_t i = 0; i < children.size(); ++i) {
     if (children[i]->type() == Type<ByPrefix>::id()) {
       auto& prefix = irs::utils::downCast<ByPrefix>(*children[i]);
@@ -81,7 +82,8 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
   }
 
   bool changed = false;
-  irs::containers::FlatHashSet<const Filter*> remove_prefixes;
+  containers::TrackedFlatHashSet<const Filter*> remove_prefixes{
+    TrackedAllocator<const Filter*>{node.get_allocator()}};
   for (auto& child : children) {
     if (child->type() != Type<ByEditDistance>::id()) {
       continue;
@@ -92,7 +94,7 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
     }
     auto& opts = *filter.mutable_options();
 
-    bstring target = opts.prefix;
+    auto target = opts.prefix;
     target += opts.term;
 
     const PrefixEntry* best = nullptr;

@@ -22,10 +22,11 @@
 
 #include <string_view>
 
-#include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/analysis/stopword_set.hpp"
 
 namespace irs::analysis::dict {
 
-void LoadStopwords(StringSet<std::string>& buf, std::string_view path);
+void LoadStopwords(StopwordSet& stopwords, std::string_view path,
+                   TrackedAllocator<> alloc);
 
 }  // namespace irs::analysis::dict

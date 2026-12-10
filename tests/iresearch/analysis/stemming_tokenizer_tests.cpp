@@ -69,7 +69,7 @@ TEST_F(StemmingTokenizerTests, test_stemming) {
     opts.locale = duckdb::text::Locale::FromName("C");
 
     std::string_view data("running");
-    irs::analysis::StemmingTokenizer stream(opts);
+    irs::analysis::StemmingTokenizer stream(TestAccount(), opts);
     ASSERT_EQ(irs::Type<irs::analysis::StemmingTokenizer>::id(), stream.type());
     ASSERT_TRUE(stream.Traits().unique);
     ASSERT_FALSE(stream.Traits().keyword);
@@ -84,7 +84,7 @@ TEST_F(StemmingTokenizerTests, test_stemming) {
     irs::analysis::StemmingTokenizer::Options opts;
     opts.locale = duckdb::text::Locale::FromName("en");
 
-    irs::analysis::StemmingTokenizer stream(opts);
+    irs::analysis::StemmingTokenizer stream(TestAccount(), opts);
     AssertStemBlock(stream, data, "run");
   }
 
@@ -96,7 +96,7 @@ TEST_F(StemmingTokenizerTests, test_stemming) {
     irs::analysis::StemmingTokenizer::Options opts;
     opts.locale = duckdb::text::Locale::FromName("zh");
 
-    irs::analysis::StemmingTokenizer stream(opts);
+    irs::analysis::StemmingTokenizer stream(TestAccount(), opts);
     AssertStemBlock(stream, data, "running");
   }
 }
@@ -141,8 +141,8 @@ TEST_F(StemmingTokenizerTests, test_invalid_locale) {
 TEST_F(StemmingTokenizerTests, native_fills_match_pull) {
   irs::analysis::StemmingTokenizer::Options opts;
   opts.locale = duckdb::text::Locale::FromName("en");
-  irs::analysis::StemmingTokenizer pull_stream{opts};
-  irs::analysis::StemmingTokenizer fill_stream{opts};
+  irs::analysis::StemmingTokenizer pull_stream{TestAccount(), opts};
+  irs::analysis::StemmingTokenizer fill_stream{TestAccount(), opts};
 
   const std::vector<std::string> values = {
     "running",     "jumps", "consideration", "", "a", std::string(64, 'x'),
@@ -160,7 +160,7 @@ TEST_F(StemmingTokenizerTests, native_fills_match_pull) {
 TEST_F(StemmingTokenizerTests, column_fill_runs) {
   irs::analysis::StemmingTokenizer::Options opts;
   opts.locale = duckdb::text::Locale::FromName("en");
-  irs::analysis::StemmingTokenizer stream{opts};
+  irs::analysis::StemmingTokenizer stream{TestAccount(), opts};
 
   constexpr size_t kCap = irs::TokenBatch::kCapacity;
   constexpr size_t kTotal = kCap + 3;
@@ -168,7 +168,7 @@ TEST_F(StemmingTokenizerTests, column_fill_runs) {
 
   std::vector<std::string> stemmed;
   {
-    irs::analysis::StemmingTokenizer one{opts};
+    irs::analysis::StemmingTokenizer one{TestAccount(), opts};
     for (const auto& v : inputs) {
       auto terms = tests::AnalyzeTerms(one, v);
       ASSERT_TRUE(terms.has_value());

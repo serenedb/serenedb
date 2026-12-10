@@ -22,6 +22,7 @@
 
 #include <iresearch/analysis/tokenizer_config.hpp>
 
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 
 namespace tests {
@@ -43,7 +44,24 @@ inline irs::analysis::Tokenizer::ptr MakeBound(
   const irs::analysis::TokenizerOptions& cfg,
   const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR,
   duckdb::ClientContext& client = EngineContext()) {
-  return irs::analysis::CreateTokenizer(Bound(cfg, input, client), Cache());
+  return irs::analysis::CreateTokenizer(Bound(cfg, input, client), Cache(),
+                                        TestAccount());
+}
+
+template<typename... Cfgs>
+irs::analysis::TreeChildren<irs::analysis::TokenizerOptions> Stages(
+  Cfgs&&... cfgs) {
+  irs::analysis::TreeChildren<irs::analysis::TokenizerOptions> stages{
+    sizeof...(cfgs)};
+  (stages.Append(irs::analysis::TokenizerOptions{std::forward<Cfgs>(cfgs)}),
+   ...);
+  return stages;
+}
+
+inline irs::analysis::TreeChild<irs::analysis::TokenizerOptions> Child(
+  irs::analysis::TokenizerOptions cfg) {
+  return irs::analysis::TreeChild<irs::analysis::TokenizerOptions>{
+    std::move(cfg)};
 }
 
 }  // namespace tests

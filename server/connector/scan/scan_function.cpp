@@ -119,7 +119,8 @@ void ClassifySegments(ScanGlobalState& g) {
     }
     return;
   }
-  irs::ColFilterStateCache init_states;
+  irs::LocalBudget init_budget{irs::GlobalAccount()};
+  irs::ColFilterStateCache init_states{init_budget};
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {
     ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls,
@@ -420,7 +421,8 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     if (ss.score.text) {
       state->scorer_obj = search::MakeScorer(*ss.score.text);
     } else if (ss.score.order) {
-      state->scorer_obj = std::make_unique<irs::VectorSimilarityScorer>();
+      state->scorer_obj =
+        irs::VectorSimilarityScorer::Make(irs::GlobalAccount(), {});
     }
     state->stats_stage =
       state->scorer_obj && state->total_segments != 0 && !ss.score.vector;
@@ -459,7 +461,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 
   if (state->scorer_obj && (!ss.score.vector || !ss.score.text)) {
     state->collect_threads = std::max<uint32_t>(1, state->workers);
-    state->stats_arena.emplace(duckdb::Allocator::Get(context));
+    state->stats_arena.emplace(state->budget);
     state->collector.emplace(*state->filter, *state->scorer_obj,
                              *state->stats_arena, state->collect_threads);
     state->stats_scorer = state->collector->GetScorer();

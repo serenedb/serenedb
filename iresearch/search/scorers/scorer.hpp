@@ -39,12 +39,15 @@
 #include "iresearch/search/explain/explanation.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -87,8 +90,8 @@ using ScorerPtr = const Scorer*;
 struct FieldCollector;
 struct TermCollector;
 
-struct ScoreBoundSource : AttributeProvider {
-  using ptr = std::unique_ptr<ScoreBoundSource>;
+struct ScoreBoundSource : AttributeProvider, memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<ScoreBoundSource>;
 
   virtual void Read(bytes_view bytes) = 0;
 
@@ -96,12 +99,12 @@ struct ScoreBoundSource : AttributeProvider {
 };
 
 struct ScoreBoundWriter {
-  using ptr = std::unique_ptr<ScoreBoundWriter>;
+  using ptr = TrackedUniquePtr<ScoreBoundWriter>;
 
   virtual ~ScoreBoundWriter() = default;
 
   virtual bool Prepare(const SegmentNorms& norms, const FieldProperties& field,
-                       bool has_freq) = 0;
+                       bool has_freq, TrackedAllocator<> alloc) = 0;
 
   virtual void Reset() = 0;
 
@@ -115,6 +118,7 @@ struct ScoreBoundWriter {
 };
 
 struct ScoreContext {
+  PlanMemory& memory;
   const SegmentView& segment;
   const FieldProperties& field;
   const AttributeProvider& doc_attrs;
@@ -124,7 +128,7 @@ struct ScoreContext {
 };
 
 struct Scorer {
-  using ptr = std::unique_ptr<Scorer>;
+  using ptr = TrackedUniquePtr<Scorer>;
 
   virtual ~Scorer() = default;
 
@@ -147,9 +151,11 @@ struct Scorer {
     return PrepareScorer(ctx).Score();
   }
 
-  virtual ScoreBoundWriter::ptr PrepareScoreBoundWriter() const = 0;
+  virtual ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<> alloc) const = 0;
 
-  virtual ScoreBoundSource::ptr PrepareScoreBoundSource() const = 0;
+  virtual ScoreBoundSource::ptr PrepareScoreBoundSource(
+    PlanMemory& memory) const = 0;
 
   virtual bool HasScoreBounds() const noexcept { return false; }
 
@@ -189,11 +195,12 @@ class ScorerBase : public Scorer {
   static_assert(std::is_void_v<StatsType> ||
                 std::is_trivially_constructible_v<StatsType>);
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const override {
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<>) const override {
     return nullptr;
   }
 
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const override {
+  ScoreBoundSource::ptr PrepareScoreBoundSource(PlanMemory&) const override {
     return nullptr;
   }
 

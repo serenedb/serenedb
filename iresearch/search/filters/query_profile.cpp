@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <typeinfo>
 
 #include "iresearch/index/iterators.hpp"
@@ -50,7 +51,7 @@ uint64_t Minus(uint64_t total, uint64_t part) noexcept {
   return total > part ? total - part : 0;
 }
 
-class ProfiledDocs : public QueryProfile::Profiled<docs::Root> {
+class ProfiledDocs final : public QueryProfile::Profiled<docs::Root> {
  public:
   using Profiled::Profiled;
 
@@ -62,7 +63,7 @@ class ProfiledDocs : public QueryProfile::Profiled<docs::Root> {
   }
 };
 
-class ProfiledLead : public QueryProfile::Profiled<lead::Node> {
+class ProfiledLead final : public QueryProfile::Profiled<lead::Node> {
  public:
   using Profiled::Profiled;
 
@@ -83,7 +84,7 @@ class ProfiledLead : public QueryProfile::Profiled<lead::Node> {
   ScoreFunction PrepareScore() final { return _inner->PrepareScore(); }
 };
 
-class ProfiledProbe : public QueryProfile::Profiled<probe::Node> {
+class ProfiledProbe final : public QueryProfile::Profiled<probe::Node> {
  public:
   using Profiled::Profiled;
 
@@ -100,7 +101,7 @@ class ProfiledProbe : public QueryProfile::Profiled<probe::Node> {
   const detail::ScoreInputs* Inputs() const final { return _inner->Inputs(); }
 };
 
-class ProfiledFill : public QueryProfile::Profiled<fill::Node> {
+class ProfiledFill final : public QueryProfile::Profiled<fill::Node> {
  public:
   using Profiled::Profiled;
 
@@ -158,7 +159,7 @@ class ProfiledFill : public QueryProfile::Profiled<fill::Node> {
   }
 };
 
-class ProfiledHits : public QueryProfile::Profiled<hits::Root> {
+class ProfiledHits final : public QueryProfile::Profiled<hits::Root> {
  public:
   using Profiled::Profiled;
 
@@ -171,7 +172,7 @@ class ProfiledHits : public QueryProfile::Profiled<hits::Root> {
   }
 };
 
-class ProfiledCount : public QueryProfile::Profiled<count::Root> {
+class ProfiledCount final : public QueryProfile::Profiled<count::Root> {
  public:
   using Profiled::Profiled;
 
@@ -188,7 +189,7 @@ class ProfiledCount : public QueryProfile::Profiled<count::Root> {
   }
 };
 
-class ProfiledTop : public QueryProfile::Profiled<top::Root> {
+class ProfiledTop final : public QueryProfile::Profiled<top::Root> {
  public:
   using Profiled::Profiled;
 
@@ -199,7 +200,7 @@ class ProfiledTop : public QueryProfile::Profiled<top::Root> {
   }
 };
 
-class ProfiledAnn : public QueryProfile::Profiled<ann::Root> {
+class ProfiledAnn final : public QueryProfile::Profiled<ann::Root> {
  public:
   using Profiled::Profiled;
 
@@ -291,25 +292,38 @@ class ProfiledChecks final : public detail::TableFilter {
 };
 
 template<typename Wrapper, typename Ptr>
-Ptr WrapPart(QueryProfile& profile, Ptr node, uint32_t id) {
-  if (typeid(*node) == typeid(memory::OnHeap<Wrapper>)) {
+Ptr WrapPart(QueryProfile& profile, PlanMemory& memory, Ptr node, uint32_t id) {
+  if (typeid(*node) == typeid(Wrapper)) {
     node = utils::downCast<Wrapper>(*node).Release();
   }
-  return profile.WrapAs<Wrapper>(std::move(node), id);
+  return profile.WrapAs<Wrapper>(memory, std::move(node), id);
 }
 
 }  // namespace
 
-QueryProfile::QueryProfile(std::span<const Filter* const> filters, bool nested)
-  : _nodes{std::make_unique<Prepared[]>(filters.size())},
+QueryProfile::QueryProfile(TrackedAllocator<> account,
+                           std::span<const Filter* const> filters, bool nested)
+  : _budget{account},
+    _arena{_budget},
+    _nodes{_arena.Span<Prepared>(filters.size())},
+    _executed{
+      _arena.Span<containers::TrackedBuffer<Executed*>>(filters.size())},
     _size{static_cast<uint32_t>(filters.size())} {
   _ids.reserve(filters.size());
   for (uint32_t i = 0; i != _size; ++i) {
+    std::construct_at(&_nodes[i]);
+    std::construct_at(&_executed[i]);
     _ids.try_emplace(filters[i], i);
   }
-  _executed = std::make_unique<std::list<Executed>[]>(_size);
   _timer_ticks = MeasureTimerTicks();
   _nested = nested;
+}
+
+QueryProfile::~QueryProfile() {
+  for (auto& entries : _executed) {
+    entries.Free(TrackedAllocator<>{_budget});
+    std::destroy_at(&entries);
+  }
 }
 
 QueryBuilder::ptr QueryProfile::Prepare(const Filter& filter,
@@ -341,23 +355,24 @@ QueryProfile::Executed& QueryProfile::Plan(uint32_t node,
   SDB_ASSERT(node < _size);
   const absl::MutexLock lock{&_mutex};
   auto& entries = _executed[node];
-  auto entry = absl::c_find_if(
-    entries, [&](const Executed& executed) { return *executed.type == type; });
-  if (entry == entries.end()) {
-    entry = entries.emplace(entries.end());
-    entry->type = &type;
-  }
+  const auto found = absl::c_find_if(
+    entries, [&](const Executed* executed) { return *executed->type == type; });
+  auto* entry = found != entries.end()
+                  ? *found
+                  : entries.emplace_back(TrackedAllocator<>{_budget},
+                                         ArenaNew<Executed>(_arena, &type));
   entry->plans.fetch_add(1, std::memory_order_relaxed);
   return *entry;
 }
 
-std::vector<QueryProfile::ExecutedNode> QueryProfile::Slots() const {
-  std::vector<ExecutedNode> slots;
+TrackedVector<QueryProfile::ExecutedNode> QueryProfile::Slots() const {
+  TrackedVector<ExecutedNode> slots{
+    TrackedAllocator<ExecutedNode>{_budget.Parent()}};
   const absl::MutexLock lock{&_mutex};
   for (uint32_t node = 0; node != _size; ++node) {
-    for (const auto& executed : _executed[node]) {
-      if (executed.plans.load(std::memory_order_relaxed) != 0) {
-        slots.push_back({.node = node, .executed = &executed});
+    for (const auto* executed : _executed[node]) {
+      if (executed->plans.load(std::memory_order_relaxed) != 0) {
+        slots.push_back({.node = node, .executed = executed});
       }
     }
   }
@@ -369,72 +384,84 @@ uint64_t QueryProfile::WindowDocs(const uint64_t* mask, doc_id_t min,
   return max > min ? CountBitRange(mask, 0, max - min) : 0;
 }
 
-std::unique_ptr<detail::TableFilter> QueryProfile::WrapChecks(
-  detail::TableFilter*& checks, CheckCounts& counts) {
+ArenaUniquePtr<detail::TableFilter> QueryProfile::WrapChecks(
+  PlanMemory& memory, detail::TableFilter*& checks, CheckCounts& counts) {
   if (!checks) {
     return nullptr;
   }
-  auto wrapper = std::make_unique<ProfiledChecks>(counts, *checks);
-  checks = wrapper.get();
-  return wrapper;
+  auto wrapped = MakeArenaUnique<ProfiledChecks>(memory, counts, *checks);
+  checks = wrapped.get();
+  return wrapped;
 }
 
 template<typename Wrapper, typename Ptr>
-Ptr QueryProfile::WrapRootAs(Ptr root, uint32_t id, uint64_t ticks,
-                             OwnedChecks checks) {
+Ptr QueryProfile::WrapRootAs(PlanMemory& memory, Ptr root, uint32_t id,
+                             uint64_t ticks, OwnedChecks&& checks) {
   if (!root || !WrapsRoot(id)) {
     return root;
   }
   auto& slot = Plan(id, typeid(*root));
   slot.plan_ticks.fetch_add(ticks, std::memory_order_relaxed);
-  return memory::make_managed<Wrapper>(std::move(root), slot,
-                                       std::move(checks));
+  auto wrapped = MakeArenaUnique<Wrapper>(memory, std::move(root), slot);
+  wrapped->Own(std::move(checks));
+  return wrapped;
 }
 
-docs::Root::ptr QueryProfile::WrapRoot(docs::Root::ptr root, uint32_t id,
-                                       uint64_t ticks, OwnedChecks checks) {
-  return WrapRootAs<ProfiledDocs>(std::move(root), id, ticks,
+docs::Root::ptr QueryProfile::WrapRoot(PlanMemory& memory, docs::Root::ptr root,
+                                       uint32_t id, uint64_t ticks,
+                                       OwnedChecks&& checks) {
+  return WrapRootAs<ProfiledDocs>(memory, std::move(root), id, ticks,
                                   std::move(checks));
 }
 
-hits::Root::ptr QueryProfile::WrapRoot(hits::Root::ptr root, uint32_t id,
-                                       uint64_t ticks, OwnedChecks checks) {
-  return WrapRootAs<ProfiledHits>(std::move(root), id, ticks,
+hits::Root::ptr QueryProfile::WrapRoot(PlanMemory& memory, hits::Root::ptr root,
+                                       uint32_t id, uint64_t ticks,
+                                       OwnedChecks&& checks) {
+  return WrapRootAs<ProfiledHits>(memory, std::move(root), id, ticks,
                                   std::move(checks));
 }
 
-count::Root::ptr QueryProfile::WrapRoot(count::Root::ptr root, uint32_t id,
-                                        uint64_t ticks, OwnedChecks checks) {
-  return WrapRootAs<ProfiledCount>(std::move(root), id, ticks,
+count::Root::ptr QueryProfile::WrapRoot(PlanMemory& memory,
+                                        count::Root::ptr root, uint32_t id,
+                                        uint64_t ticks, OwnedChecks&& checks) {
+  return WrapRootAs<ProfiledCount>(memory, std::move(root), id, ticks,
                                    std::move(checks));
 }
 
-top::Root::ptr QueryProfile::WrapRoot(top::Root::ptr root, uint32_t id,
-                                      uint64_t ticks, OwnedChecks checks) {
-  return WrapRootAs<ProfiledTop>(std::move(root), id, ticks, std::move(checks));
+top::Root::ptr QueryProfile::WrapRoot(PlanMemory& memory, top::Root::ptr root,
+                                      uint32_t id, uint64_t ticks,
+                                      OwnedChecks&& checks) {
+  return WrapRootAs<ProfiledTop>(memory, std::move(root), id, ticks,
+                                 std::move(checks));
 }
 
-ann::Root::ptr QueryProfile::WrapRoot(ann::Root::ptr root, uint32_t id,
-                                      uint64_t ticks, OwnedChecks checks) {
-  return WrapRootAs<ProfiledAnn>(std::move(root), id, ticks, std::move(checks));
+ann::Root::ptr QueryProfile::WrapRoot(PlanMemory& memory, ann::Root::ptr root,
+                                      uint32_t id, uint64_t ticks,
+                                      OwnedChecks&& checks) {
+  return WrapRootAs<ProfiledAnn>(memory, std::move(root), id, ticks,
+                                 std::move(checks));
 }
 
-fill::Node::ptr QueryProfile::WrapRoot(fill::Node::ptr root, uint32_t id,
-                                       uint64_t ticks, OwnedChecks checks) {
-  return WrapRootAs<ProfiledFill>(std::move(root), id, ticks,
+fill::Node::ptr QueryProfile::WrapRoot(PlanMemory& memory, fill::Node::ptr root,
+                                       uint32_t id, uint64_t ticks,
+                                       OwnedChecks&& checks) {
+  return WrapRootAs<ProfiledFill>(memory, std::move(root), id, ticks,
                                   std::move(checks));
 }
 
-lead::Node::ptr QueryProfile::Wrap(lead::Node::ptr node, uint32_t id) {
-  return WrapPart<ProfiledLead>(*this, std::move(node), id);
+lead::Node::ptr QueryProfile::Wrap(PlanMemory& memory, lead::Node::ptr node,
+                                   uint32_t id) {
+  return WrapPart<ProfiledLead>(*this, memory, std::move(node), id);
 }
 
-probe::Node::ptr QueryProfile::Wrap(probe::Node::ptr node, uint32_t id) {
-  return WrapPart<ProfiledProbe>(*this, std::move(node), id);
+probe::Node::ptr QueryProfile::Wrap(PlanMemory& memory, probe::Node::ptr node,
+                                    uint32_t id) {
+  return WrapPart<ProfiledProbe>(*this, memory, std::move(node), id);
 }
 
-fill::Node::ptr QueryProfile::Wrap(fill::Node::ptr node, uint32_t id) {
-  return WrapPart<ProfiledFill>(*this, std::move(node), id);
+fill::Node::ptr QueryProfile::Wrap(PlanMemory& memory, fill::Node::ptr node,
+                                   uint32_t id) {
+  return WrapPart<ProfiledFill>(*this, memory, std::move(node), id);
 }
 
 }  // namespace irs

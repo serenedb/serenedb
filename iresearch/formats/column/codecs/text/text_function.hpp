@@ -38,7 +38,9 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/text/values.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text {
 
@@ -102,17 +104,18 @@ struct CodecState final : State {
     TextState(Compression::kShape, Compression::kCodec);
 
   explicit CodecState(ColumnDataCheckpointData& data)
-    : buffers{data.ctx->BufferManager()},
+    : alloc{data.alloc},
       type{data.type},
+      dedup{alloc},
       builder{data, dedup},
-      segment{buffers, type} {}
+      segment{alloc, type} {}
 
-  duckdb::BufferManager& buffers;
+  TrackedAllocator<> alloc;
   const duckdb::LogicalType& type;
   DedupScratch dedup;
   Compression builder;
   Segment segment;
-  std::vector<std::unique_ptr<Segment>> trials;
+  containers::StableVector<Segment> trials{alloc};
 };
 
 template<typename Compression>
@@ -192,9 +195,9 @@ IRS_NO_INLINE void CompressRows(Compression& builder, const Config& config,
 
 template<typename Compression>
 Segment* Find(CodecState<Compression>& state, const Config& config) noexcept {
-  for (const auto& trial : state.trials) {
-    if (trial->config == config) {
-      return trial.get();
+  for (auto& trial : state.trials) {
+    if (trial.config == config) {
+      return &trial;
     }
   }
   return nullptr;
@@ -206,8 +209,7 @@ Segment& Trial(CodecState<Compression>& state, const Config& config,
   if (auto* found = Find(state, config)) {
     return *found;
   }
-  auto& seg = *state.trials.emplace_back(
-    std::make_unique<Segment>(state.buffers, state.type));
+  auto& seg = state.trials.emplace_back(state.alloc, state.type);
   if (window.rows != 0) {
     CutRows(state.builder, config, values, 0, window.rows, kNoCut, seg);
   } else {

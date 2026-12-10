@@ -120,13 +120,14 @@ duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
   SDB_IF_FAILURE("tokenizer_config_without_last_option") {
     auto older = irs::analysis::Clone(Config());
     std::visit(
-      [](auto& options) {
+      []<typename Options>(Options& options) {
         auto fields = irs::utils::FieldsOf(options);
         if constexpr (constexpr auto kCount =
                         std::tuple_size_v<decltype(fields)>;
                       kCount != 0) {
-          auto& last = std::get<kCount - 1>(fields);
-          last = std::remove_cvref_t<decltype(last)>{};
+          Options defaults;
+          std::get<kCount - 1>(fields) =
+            std::move(std::get<kCount - 1>(irs::utils::FieldsOf(defaults)));
         }
       },
       older.config);

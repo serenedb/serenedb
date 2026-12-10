@@ -73,6 +73,7 @@
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <optional>
 #include <string>
@@ -436,10 +437,11 @@ SearchTableEntry::SearchTableEntry(
   const bool fresh = !_storage;
   if (fresh) {
     auto& serene = catalog.Cast<SereneDBCatalog>();
-    _storage = std::make_shared<search::Store>(
-      serene.Directory(), serene.StoragePath(transaction, *this, _tablespace),
-      catalog.InMemory(), catalog.GetAttached().IsReadOnly(), catalog.GetOid(),
-      oid, _options, GetColumns());
+    _storage = irs::MakeTrackedShared<search::Store>(
+      irs::GlobalAccount(), serene.Directory(),
+      serene.StoragePath(transaction, *this, _tablespace), catalog.InMemory(),
+      catalog.GetAttached().IsReadOnly(), catalog.GetOid(), oid, _options,
+      GetColumns());
     _storage->MergeIndexConfig(oid, PrimaryKeyConfig(*this));
   }
   auto [specs, referencing] = search::ResolveTableKeys(*this, transaction);
@@ -556,12 +558,13 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
   };
   const auto virtual_columns = table.GetVirtualColumns();
   uint64_t start = 0;
+  irs::LocalBudget budget{irs::GlobalAccount()};
   const auto segments = reader.Segments();
   for (size_t segment = 0; segment != segments.size(); ++segment) {
     const auto& sub = segments[segment];
     std::optional<irs::ReadContext> read;
     if (segment_info) {
-      read.emplace(sub.Base().Reader());
+      read.emplace(sub.Base().Reader(), irs::TrackedAllocator<>{budget});
     }
     for (const auto* column : sub.Columns()) {
       const auto column_id = locate(column->Id());
@@ -1844,7 +1847,8 @@ void SearchTableEntry::VerifyExistingRows(
   const auto projections = ConstrainedColumns(_columns, constraint);
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::Get(context), GetTypes());
-  irs::ColFilterStateCache filter_states;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ColFilterStateCache filter_states{budget};
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);

@@ -32,7 +32,9 @@
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/search/queries/term_state.hpp"
-#include "iresearch/utils/resource_manager.hpp"
+#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -41,17 +43,12 @@ struct TermReader;
 
 class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
  public:
-  using Filters = ManagedVector<QueryBuilder::ptr>;
-
   struct PreparedBucket {
-    ManagedVector<detail::PostingClause> postings;
-    ManagedVector<detail::AllDocsClause> all_docs;
-    Filters filters;
+    std::span<const detail::PostingClause> postings;
+    std::span<const detail::AllDocsClause> all_docs;
+    std::span<QueryBuilder::ptr> filters;
     detail::Terms uniformity = detail::Terms::Mixed;
     bool disjoint = false;
-
-    explicit PreparedBucket(IResourceManager& memory)
-      : postings{{memory}}, all_docs{{memory}}, filters{{memory}} {}
 
     size_t size() const noexcept {
       return postings.size() + all_docs.size() + filters.size();
@@ -61,12 +58,32 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
   using Clauses = std::array<PreparedBucket, kNumOccur>;
 
-  BooleanQuery(const SegmentView& segment, Clauses&& clauses,
+  static void Destroy(Clauses& clauses) noexcept {
+    for (auto& bucket : clauses) {
+      std::destroy(bucket.filters.begin(), bucket.filters.end());
+    }
+    clauses = {};
+  }
+
+  struct PreparedClauses {
+    PreparedClauses() = default;
+    PreparedClauses(PreparedClauses&& other) noexcept
+      : clauses{std::exchange(other.clauses, {})},
+        storage{std::move(other.storage)} {}
+    PreparedClauses& operator=(PreparedClauses&&) = delete;
+    ~PreparedClauses() { Destroy(clauses); }
+
+    Clauses clauses;
+    TrackedUniquePtr<byte_type[]> storage;
+  };
+
+  BooleanQuery(const SegmentView& segment, PreparedClauses&& prepared,
                uint32_t declared_msm, uint32_t min_should_match, score_t boost,
                uint32_t estimate_min, uint32_t estimate_matches,
                uint32_t estimate, ScoreMergeType merge_type)
     : QueryBuilderImpl{segment, estimate, QueryKind::Boolean},
-      _clauses{std::move(clauses)},
+      _clauses{std::exchange(prepared.clauses, {})},
+      _storage{std::move(prepared.storage)},
       _declared_msm{declared_msm},
       _min_should_match{min_should_match},
       _boost{boost},
@@ -113,26 +130,23 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
   uint32_t DeclaredMinShouldMatch() const noexcept { return _declared_msm; }
 
-  score_t Absorbed(ColumnArgsFetcher& fetcher) const noexcept;
+  score_t Absorbed(PlanMemory& memory, ColumnArgsFetcher& fetcher) const;
 
   ScoreMergeType MergeType() const noexcept { return _merge_type; }
+
+  ~BooleanQuery() override { Destroy(_clauses); }
 
   template<typename TermCb, typename QueryCb>
   bool VisitHead(Occur occur, TermCb&& term_cb, QueryCb&& query_cb) const {
     const auto& bucket = _clauses[OccurIndex(occur)];
     return detail::VisitOrderedOf(
-      std::span<const detail::PostingClause>{bucket.postings},
-      std::span<const QueryBuilder::ptr>{bucket.filters}, occur == Occur::Must,
-      0, 1, std::forward<TermCb>(term_cb), std::forward<QueryCb>(query_cb));
-  }
-
-  static PreparedBucket& Steal(const BooleanQuery& query,
-                               Occur occur) noexcept {
-    return const_cast<BooleanQuery&>(query)._clauses[OccurIndex(occur)];
+      bucket.postings, bucket.filters, occur == Occur::Must, 0, 1,
+      std::forward<TermCb>(term_cb), std::forward<QueryCb>(query_cb));
   }
 
  private:
   Clauses _clauses;
+  TrackedUniquePtr<byte_type[]> _storage;
   uint32_t _declared_msm;
   uint32_t _min_should_match;
   score_t _boost;
@@ -143,16 +157,30 @@ extern template class QueryBuilderImpl<BooleanQuery>;
 
 class BooleanBuilder {
  public:
-  BooleanBuilder(const SegmentView& segment, IResourceManager& memory,
+  struct Bucket {
+    explicit Bucket(ArenaAllocator& arena)
+      : postings{arena}, all_docs{arena}, filters{arena} {}
+
+    ArenaAppender<detail::PostingClause> postings;
+    ArenaAppender<detail::AllDocsClause> all_docs;
+    ArenaVector<QueryBuilder::ptr> filters;
+    bool disjoint = false;
+
+    size_t size() const noexcept {
+      return postings.size() + all_docs.size() + filters.size();
+    }
+    bool empty() const noexcept { return size() == 0; }
+  };
+
+  BooleanBuilder(QueryMemory& memory, const SegmentView& segment,
                  uint32_t min_should_match, score_t boost,
                  ScoreMergeType merge_type,
                  PrepareCollector* collector = nullptr,
                  bool needs_terms = false)
-    : _clauses{BooleanQuery::PreparedBucket{memory},
-               BooleanQuery::PreparedBucket{memory},
-               BooleanQuery::PreparedBucket{memory}},
-      _segment{segment},
+    : _local{ArenaAllocator{memory.Account()}},
+      _clauses{Bucket{_local}, Bucket{_local}, Bucket{_local}},
       _memory{memory},
+      _segment{segment},
       _collector{collector},
       _msm{min_should_match},
       _boost{boost},
@@ -169,9 +197,8 @@ class BooleanBuilder {
   QueryBuilder::ptr Finish();
 
  private:
-  void Push(BooleanQuery::PreparedBucket& bucket, const TermReader* reader,
-            const PostingMeta& meta, score_t boost, detail::StatsRecord stats,
-            uint32_t group);
+  void Push(Bucket& bucket, const TermReader* reader, const PostingMeta& meta,
+            score_t boost, detail::StatsRecord stats, uint32_t group);
 
   bool Absorb(QueryKind kind, Occur occur);
 
@@ -192,22 +219,20 @@ class BooleanBuilder {
 
   void Merge(const BooleanQuery& nested, Occur to);
 
-  void MergeBucket(BooleanQuery::PreparedBucket& from, Occur to);
+  void MergeBucket(const BooleanQuery::PreparedBucket& from, Occur to);
 
-  void Order(BooleanQuery::PreparedBucket& bucket, bool ascending);
+  void Order(Bucket& bucket, bool ascending);
 
   bool Dedup(uint32_t msm);
 
-  uint32_t MinEstimate(const BooleanQuery::PreparedBucket& bucket,
-                       uint32_t docs) const noexcept;
-  uint32_t MaxEstimate(
-    const BooleanQuery::PreparedBucket& bucket) const noexcept;
-  uint64_t SumEstimate(
-    const BooleanQuery::PreparedBucket& bucket) const noexcept;
+  uint32_t MinEstimate(const Bucket& bucket, uint32_t docs) const noexcept;
+  uint32_t MaxEstimate(const Bucket& bucket) const noexcept;
+  uint64_t SumEstimate(const Bucket& bucket) const noexcept;
 
-  BooleanQuery::Clauses _clauses;
+  ArenaAllocator _local;
+  std::array<Bucket, kNumOccur> _clauses;
+  QueryMemory& _memory;
   const SegmentView& _segment;
-  IResourceManager& _memory;
   PrepareCollector* _collector;
   uint32_t _msm;
   score_t _boost;

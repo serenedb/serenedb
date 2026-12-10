@@ -45,40 +45,45 @@ namespace irs {
 namespace {
 
 void PrefetchPostings(const TermReader& reader,
-                      std::span<const MultiTermState::Entry> terms) {
+                      std::span<const MultiTermState::Entry> terms,
+                      TrackedAllocator<> alloc) {
   if (const auto* doc = reader.Handles().doc; doc != nullptr) {
     PrefetchDocExtents(
       *doc,
       terms | std::views::transform(
                 [](const MultiTermState::Entry& entry) -> const PostingMeta& {
                   return entry.cookie;
-                }));
+                }),
+      alloc);
   }
 }
 
 }  // namespace
 
-QueryBuilder::ptr MultiTermQuery::Finish(
-  memory::managed_ptr<MultiTermQuery> query, const PrepareContext& ctx) {
-  auto& terms = query->_state.Terms();
+QueryBuilder::ptr MultiTermQuery::Finish(ArenaUniquePtr<MultiTermQuery> query,
+                                         const PrepareContext& ctx) {
+  const auto walked = query->_state.Walked();
   const auto* const scorer = ctx.Record().scorer;
   if (IsConstantScore(scorer)) {
-    for (auto& entry : terms) {
+    for (auto& entry : walked) {
       entry.boost = kNoBoost;
     }
   }
-  absl::c_sort(terms, [](const auto& l, const auto& r) {
+  absl::c_sort(walked, [](const auto& l, const auto& r) {
     if (l.cookie.docs_count != r.cookie.docs_count) {
       return l.cookie.docs_count > r.cookie.docs_count;
     }
     return l.cookie.doc_start > r.cookie.doc_start;
   });
+  query->_state.Seal();
+  const auto& terms = query->_state.Terms();
   uint64_t sum = 0;
   for (const auto& entry : terms) {
     sum += entry.cookie.docs_count;
   }
   if (sum == 0) {
-    return QueryBuilder::Empty();
+    query->_state.Release();
+    return QueryBuilder::Empty(ctx.memory);
   }
   query->_estimate_min = terms.front().cookie.docs_count;
   query->_estimate_max = ClampEstimate(sum, query->_segment);
@@ -86,15 +91,16 @@ QueryBuilder::ptr MultiTermQuery::Finish(
   query->_postings = sum;
   query->_leaves = static_cast<uint32_t>(terms.size());
   if (terms.size() > 1 && !scorer && query->_state.Reader() != nullptr) {
-    PrefetchPostings(*query->_state.Reader(), terms);
+    PrefetchPostings(*query->_state.Reader(), terms, ctx.memory.Account());
   }
 
   if (terms.size() == 1) {
-    const auto& entry = terms.front();
+    const auto entry = terms.front();
+    query->_state.Release();
     if (!ctx.KeepsTerms() &&
         entry.cookie.docs_count == query->_segment.Docs()) {
-      return memory::make_tracked<AllQuery>(ctx.memory, query->_segment,
-                                            entry.boost * query->_boost);
+      return MakeArenaUnique<AllQuery>(ctx.memory, query->_segment,
+                                       entry.boost * query->_boost);
     }
     return MakeTermQuery(ctx.memory, query->_segment, query->_state.Reader(),
                          entry.cookie, entry.boost * query->_boost,

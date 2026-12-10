@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <span>
 #include <string>
@@ -49,7 +50,7 @@ class Pins final {
   void Add(std::string name, std::span<const uint64_t> segments);
   std::vector<ParkedFiles> Remove(std::string_view name);
   bool ParkIfHeld(const std::string& root, uint64_t segment,
-                  std::span<const std::string> files);
+                  std::span<const duckdb::string_t> files);
   bool Holds(uint64_t segment) const;
   bool Contains(std::string_view name) const;
   bool Empty() const;

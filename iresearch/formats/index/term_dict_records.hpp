@@ -35,6 +35,7 @@
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -296,21 +297,54 @@ class RecordRun {
     uint32_t pos_offset = 0;
   };
 
+  struct Offsets {
+    size_t multi_bits = 0;
+    size_t singles = 0;
+    size_t docs = 0;
+    size_t excess = 0;
+    size_t starts = 0;
+    size_t freq_anchors = 0;
+    size_t vec_starts = 0;
+    size_t lanes = 0;
+    size_t big = 0;
+    size_t crossings = 0;
+    size_t extents = 0;
+  };
+
+  struct Run {
+    Stats stats;
+    Offsets from;
+    IndexFeatures features = IndexFeatures::None;
+  };
+
+  explicit RecordRun(TrackedAllocator<> alloc);
+
   void Start(IndexFeatures features) noexcept {
     _features = features;
-    Clear();
+    _stats = {};
+    _from = Ends();
   }
 
   void Clear() noexcept;
   bool Empty() const noexcept { return _stats.count == 0; }
   uint64_t Bytes() const noexcept { return SizeOf(_stats); }
+  Run Current() const noexcept {
+    return {.stats = _stats, .from = _from, .features = _features};
+  }
   Stats Stage(const PostingMeta& meta) const;
   uint64_t SizeOf(const Stats& stats) const noexcept;
   void Commit(const PostingMeta& meta, const Stats& staged);
-  void Write(duckdb::WriteStream& out) const;
+  void Write(duckdb::WriteStream& out, const Run& run) const;
 
  private:
   struct SparseColumn {
+    explicit SparseColumn(TrackedAllocator<> alloc)
+      : keys{alloc},
+        values{
+          TrackedVector<uint64_t>{alloc},
+          TrackedVector<uint64_t>{alloc},
+        } {}
+
     void Clear() noexcept {
       keys.clear();
       values[0].clear();
@@ -322,25 +356,28 @@ class RecordRun {
       values[1].push_back(v1);
     }
 
-    std::vector<uint64_t> keys;
-    std::array<std::vector<uint64_t>, 2> values;
+    TrackedVector<uint64_t> keys;
+    std::array<TrackedVector<uint64_t>, 2> values;
   };
 
+  Offsets Ends() const noexcept;
   uint64_t SparseBytes(const SparseStats& stats,
                        uint32_t values) const noexcept;
   void WriteSparse(duckdb::WriteStream& out, const SparseStats& stats,
-                   const SparseColumn& column, uint32_t values) const;
+                   const SparseColumn& column, size_t from,
+                   uint32_t values) const;
 
   IndexFeatures _features = IndexFeatures::None;
   Stats _stats;
-  std::vector<uint8_t> _multi_bits;
-  std::vector<uint64_t> _singles;
-  std::vector<uint64_t> _docs;
-  std::vector<uint64_t> _excess;
-  std::vector<uint64_t> _starts;
-  std::vector<uint64_t> _freq_anchors;
-  std::vector<uint64_t> _vec_starts;
-  std::vector<uint64_t> _lanes;
+  Offsets _from;
+  TrackedVector<uint8_t> _multi_bits;
+  TrackedVector<uint64_t> _singles;
+  TrackedVector<uint64_t> _docs;
+  TrackedVector<uint64_t> _excess;
+  TrackedVector<uint64_t> _starts;
+  TrackedVector<uint64_t> _freq_anchors;
+  TrackedVector<uint64_t> _vec_starts;
+  TrackedVector<uint64_t> _lanes;
   SparseColumn _big;
   SparseColumn _crossings;
   SparseColumn _extents;
@@ -348,52 +385,50 @@ class RecordRun {
 
 class BlockRecords {
  public:
-  BlockRecords() { _runs.emplace_back(); }
+  explicit BlockRecords(TrackedAllocator<> alloc)
+    : _open{alloc}, _closed{alloc} {}
 
-  RecordRun& Open() noexcept { return _runs[_closed]; }
+  RecordRun& Open() noexcept { return _open; }
 
   void Start(IndexFeatures features) noexcept {
     _features = features;
-    Open().Start(features);
+    _open.Start(features);
   }
 
   void Close() {
-    auto& run = Open();
-    if (run.Empty()) {
+    if (_open.Empty()) {
       return;
     }
-    _bytes += run.Bytes();
-    if (++_closed == _runs.size()) {
-      _runs.emplace_back();
-    }
-    _runs[_closed].Start(_features);
+    _bytes += _open.Bytes();
+    _closed.push_back(_open.Current());
+    _open.Start(_features);
   }
 
   void Write(duckdb::WriteStream& out) const {
-    for (size_t i = 0; i != _closed; ++i) {
-      _runs[i].Write(out);
+    for (const auto& run : _closed) {
+      _open.Write(out, run);
     }
   }
 
   void Restart() noexcept {
-    SDB_ASSERT(Open().Empty());
-    _closed = 0;
+    SDB_ASSERT(_open.Empty());
+    _closed.clear();
     _bytes = 0;
-    Open().Start(_features);
+    _open.Clear();
+    _open.Start(_features);
   }
 
   void Clear() noexcept {
-    _runs.erase(_runs.begin() + 1, _runs.end());
-    _runs.front().Clear();
-    _closed = 0;
+    _open.Clear();
+    _closed.clear();
     _bytes = 0;
   }
 
   uint64_t Bytes() const noexcept { return _bytes; }
 
  private:
-  std::vector<RecordRun> _runs;
-  size_t _closed = 0;
+  RecordRun _open;
+  TrackedVector<RecordRun::Run> _closed;
   uint64_t _bytes = 0;
   IndexFeatures _features = IndexFeatures::None;
 };

@@ -76,7 +76,8 @@ void AssertNormReads(const irs::NormColumnReader& col,
   const auto doc = [](uint64_t row) {
     return static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
   };
-  auto reader = irs::MakePersistedNormReader(col);
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  auto reader = irs::MakePersistedNormReader(memory, col);
   ASSERT_NE(nullptr, reader);
   for (uint64_t i = 0; i < expected.size(); ++i) {
     ASSERT_EQ(reader->Get(doc(i)), expected[i]) << "i=" << i;
@@ -132,7 +133,7 @@ TEST_F(NormColumnTest, Ctor) {
   // Fresh writer + fresh norm column => Id matches, RowCount == 0.
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   {
-    irs::SegmentNormsWriter w{dir.Tracker("ctor_seg")};
+    irs::SegmentNormsWriter w{dir.Tracker("ctor_seg"), TestAlloc()};
     auto& nw = w.Open(/*id=*/1, /*row_group_size=*/128);
     EXPECT_EQ(nw.Id(), 1);
     EXPECT_EQ(nw.RowCount(), 0u);
@@ -155,7 +156,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
   {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::SegmentNormsWriter w{dir.Tracker("flush_empty_rb")};
+      irs::SegmentNormsWriter w{dir.Tracker("flush_empty_rb"), TestAlloc()};
       auto& nw = w.Open(/*id=*/3, /*row_group_size=*/128);
       EXPECT_EQ(nw.RowCount(), 0u);
     }
@@ -172,8 +173,9 @@ TEST_F(NormColumnTest, FlushEmpty) {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     std::unique_ptr<irs::SegmentReader> index;
     {
-      irs::ColWriter w{Db(), dir.Tracker("flush_empty_typed")};
-      irs::SegmentNormsWriter norms{dir.Tracker("flush_empty_typed")};
+      irs::ColWriter w{Db(), dir.Tracker("flush_empty_typed"), TestAlloc()};
+      irs::SegmentNormsWriter norms{dir.Tracker("flush_empty_typed"),
+                                    TestAlloc()};
       norms.Open(/*id=*/3, /*row_group_size=*/128);
       auto& cw = w.OpenColumn(/*id=*/1, duckdb::LogicalType::BIGINT);
       duckdb::Vector v{duckdb::LogicalType::BIGINT, 1};
@@ -181,7 +183,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
       duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
       cw.Append(0, v, 1);
       w.Commit(/*target_row=*/1);
-      irs::IndexWriter idx{dir.Tracker("flush_empty_typed")};
+      irs::IndexWriter idx{dir.Tracker("flush_empty_typed"), TestAlloc()};
       dir.Seal("flush_empty_typed", *w.TakeReader(),
                idx.Commit({}, norms.Commit(1)).meta);
       index = dir.OpenIndex("flush_empty_typed");
@@ -210,7 +212,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     constexpr uint64_t kRowCount = 256;
     constexpr uint32_t kRowGroupSize = 64;  // 4 row groups
-    irs::SegmentNormsWriter w{dir.Tracker("dup_zero")};
+    irs::SegmentNormsWriter w{dir.Tracker("dup_zero"), TestAlloc()};
     auto& nw = w.Open(9, kRowGroupSize);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       nw.Append(i, /*value=*/0);
@@ -221,7 +223,8 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     EXPECT_EQ(col->RowCount(), kRowCount);
     EXPECT_EQ(col->Sum(), 0u);
     EXPECT_EQ(col->NonZeroCount(), 0u);
-    const auto reader = irs::MakePersistedNormReader(*col);
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    const auto reader = irs::MakePersistedNormReader(memory, *col);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       EXPECT_EQ(
         reader->Get(static_cast<irs::doc_id_t>(i + irs::doc_limits::min())), 0u)
@@ -235,7 +238,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     constexpr uint64_t kRowCount = 5000;
     constexpr uint32_t kRepeatedValue = 42;
     constexpr uint32_t kRowGroupSize = 1024;
-    irs::SegmentNormsWriter w{dir.Tracker("dup_value")};
+    irs::SegmentNormsWriter w{dir.Tracker("dup_value"), TestAlloc()};
     auto& nw = w.Open(9, kRowGroupSize);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       nw.Append(i, kRepeatedValue);
@@ -246,7 +249,8 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     EXPECT_EQ(col->RowCount(), kRowCount);
     EXPECT_EQ(col->Sum(), uint64_t{kRepeatedValue} * kRowCount);
     EXPECT_EQ(col->NonZeroCount(), kRowCount);
-    const auto reader = irs::MakePersistedNormReader(*col);
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    const auto reader = irs::MakePersistedNormReader(memory, *col);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       EXPECT_EQ(
         reader->Get(static_cast<irs::doc_id_t>(i + irs::doc_limits::min())),
@@ -266,7 +270,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     constexpr uint64_t kRowCount = 300;
     constexpr uint32_t kRepeatedValue = 7;
     constexpr uint32_t kRowGroupSize = 100;
-    irs::SegmentNormsWriter w{dir.Tracker("dup_rg")};
+    irs::SegmentNormsWriter w{dir.Tracker("dup_rg"), TestAlloc()};
     auto& nw = w.Open(9, kRowGroupSize);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       nw.Append(i, kRepeatedValue);
@@ -301,7 +305,7 @@ TEST_F(NormColumnTest, RareLargeValues) {
   expected[2058] = 255;
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{dir.Tracker("rare")};
+  irs::SegmentNormsWriter w{dir.Tracker("rare"), TestAlloc()};
   auto& nw = w.Open(9, kRowGroupSize);
   for (uint64_t i = 0; i < kRowCount; ++i) {
     nw.Append(i, expected[i]);
@@ -332,7 +336,7 @@ TEST_F(NormColumnTest, RareLargeValuesEveryRowGroup) {
 
   for (const uint32_t row_group_size : {512u, 4096u}) {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-    irs::SegmentNormsWriter w{dir.Tracker("rare_all")};
+    irs::SegmentNormsWriter w{dir.Tracker("rare_all"), TestAlloc()};
     auto& nw = w.Open(9, row_group_size);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       nw.Append(i, expected[i]);
@@ -362,7 +366,7 @@ TEST_F(NormColumnTest, CrowdedBucketOverflows) {
   expected[kRowCount - 1] = 1u << 31;
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{dir.Tracker("crowded")};
+  irs::SegmentNormsWriter w{dir.Tracker("crowded"), TestAlloc()};
   auto& nw = w.Open(9, kRowCount);
   for (uint64_t i = 0; i < kRowCount; ++i) {
     nw.Append(i, expected[i]);
@@ -393,7 +397,7 @@ TEST_F(NormColumnTest, WideRegions) {
   }
 
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{dir.Tracker("wide")};
+  irs::SegmentNormsWriter w{dir.Tracker("wide"), TestAlloc()};
   auto& nw = w.Open(9, 2048);
   for (uint64_t i = 0; i < kRowCount; ++i) {
     nw.Append(i, expected[i]);
@@ -413,7 +417,7 @@ TEST_F(NormColumnTest, WideRegions) {
 TEST_F(NormColumnTest, StreamedColumnsWithoutRegionsPadToTheSegment) {
   constexpr uint64_t kRowCount = 100;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  irs::SegmentNormsWriter w{dir.Tracker("padded")};
+  irs::SegmentNormsWriter w{dir.Tracker("padded"), TestAlloc()};
   w.Stream(9);
   auto written = w.Commit(kRowCount);
   ASSERT_FALSE(written.specs.empty());
@@ -438,7 +442,7 @@ TEST_F(NormColumnTest, StreamedRegions) {
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   std::unique_ptr<irs::SegmentReader> index;
   {
-    irs::SegmentNormsWriter w{dir.Tracker("streamed")};
+    irs::SegmentNormsWriter w{dir.Tracker("streamed"), TestAlloc()};
     auto& nw = w.Stream(9);
     const auto write = [&](uint64_t from, uint64_t to, uint64_t skip) {
       irs::NormStats planned;
@@ -482,10 +486,12 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   constexpr uint32_t kRows = 4096;
   constexpr uint32_t kWideEvery = 512;
   duckdb::MemoryStream written;
+  irs::LocalBudget arena_budget{TestAlloc()};
+  irs::ArenaAllocator arena{arena_budget};
   irs::NormColumnMeta meta;
   {
     irs::NormColumnWriter writer{
-      1, kRows, [&]() -> duckdb::WriteStream& { return written; }};
+      1, kRows, [&]() -> duckdb::WriteStream& { return written; }, arena};
     for (uint32_t i = 0; i != kRows; ++i) {
       writer.Append(i, i % kWideEvery == 0 ? 70000 + i : 1 + i % 3);
     }
@@ -503,8 +509,9 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
                                  region.exceptions);
   }
   const auto file = tests::OpenBytes(bytes);
-  const irs::NormColumnReader column{1, meta, file.get()};
-  const auto reader = irs::MakePersistedNormReader(column);
+  const irs::NormColumnReader column{1, meta, file.get(), arena};
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  const auto reader = irs::MakePersistedNormReader(memory, column);
   EXPECT_EQ(reader->Get(irs::doc_limits::min() + 1), 2u);
   EXPECT_ANY_THROW(reader->Get(irs::doc_limits::min()));
   std::array<irs::doc_id_t, 2> docs{irs::doc_limits::min() + 1,

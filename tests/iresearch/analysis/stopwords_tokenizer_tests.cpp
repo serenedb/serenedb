@@ -41,8 +41,9 @@ namespace {
 duckdb::shared_ptr<const irs::analysis::StopwordSet> Stopwords(
   std::vector<std::string> mask) {
   return irs::analysis::StopwordSet::GetOrBuild(
-    tests::Cache(),
-    duckdb::make_uniq<irs::analysis::StopwordSet>(std::move(mask)));
+    tests::Cache(), duckdb::unique_ptr<irs::analysis::StopwordSet>{
+                      new (TestAccount()) irs::analysis::StopwordSet{
+                        TestAccount(), tests::StringsOf(mask)}});
 }
 
 void AssertStopwordsBlock(irs::analysis::StopwordsTokenizer& stream,
@@ -74,7 +75,7 @@ TEST(token_stopwords_stream_tests, test_masking) {
   {
     std::string_view data0("abc");
     std::string_view data1("ghi");
-    irs::analysis::StopwordsTokenizer stream(Stopwords({}));
+    irs::analysis::StopwordsTokenizer stream(TestAccount(), Stopwords({}));
     ASSERT_EQ(irs::Type<irs::analysis::StopwordsTokenizer>::id(),
               stream.type());
 
@@ -86,7 +87,7 @@ TEST(token_stopwords_stream_tests, test_masking) {
   {
     std::string_view data0("abc");
     std::string_view data1("ghi");
-    irs::analysis::StopwordsTokenizer stream(Stopwords({"abc"}));
+    irs::analysis::StopwordsTokenizer stream(TestAccount(), Stopwords({"abc"}));
 
     AssertStopwordsBlock(stream, data0, false);
     AssertStopwordsBlock(stream, data1, true);
@@ -100,12 +101,13 @@ TEST(token_stopwords_stream_tests, load_from_path) {
   const auto file = dir / "words.txt";
   {
     std::ofstream out{file};
-    out << "the trailing-ignored\n\nthe-quick-brown-fox\n";
+    out << "the trailing-ignored\n\nthe-quick-brown-fox\n"
+           "the-quick-brown-fox-jumps-over-the-lazy-dog\n";
   }
 
   for (const auto& path : {file, dir}) {
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = {"of"};
+    opts.mask = tests::Strings("of");
     opts.stopwords_path = path.string();
     const auto stream = irs::analysis::StopwordsTokenizer::Make(
       std::move(opts), tests::MakeCtx());
@@ -114,7 +116,8 @@ TEST(token_stopwords_stream_tests, load_from_path) {
     for (const std::string_view masked :
          {std::string_view{"of"}, std::string_view{"the"},
           std::string_view{"the-quick-brown-"
-                           "fox"}}) {
+                           "fox"},
+          std::string_view{"the-quick-brown-fox-jumps-over-the-lazy-dog"}}) {
       const auto tokens = tests::Analyze(*stream, masked);
       ASSERT_TRUE(tokens.has_value());
       EXPECT_TRUE(tokens->empty()) << masked;
@@ -152,7 +155,7 @@ TEST(token_stopwords_stream_tests, test_load) {
 
   {
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = {"abc", "646566", "6D6e6F"};
+    opts.mask = tests::Strings("abc", "646566", "6D6e6F");
     auto stream = irs::analysis::StopwordsTokenizer::Make(std::move(opts),
                                                           tests::MakeCtx());
     test_func(data0, data1, stream.get());
@@ -160,7 +163,7 @@ TEST(token_stopwords_stream_tests, test_load) {
   // check with another order of mask
   {
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = {"6D6e6F", "abc", "646566"};
+    opts.mask = tests::Strings("6D6e6F", "abc", "646566");
     auto stream = irs::analysis::StopwordsTokenizer::Make(std::move(opts),
                                                           tests::MakeCtx());
     test_func(data0, data1, stream.get());
@@ -186,7 +189,8 @@ TEST(token_stopwords_stream_tests, test_load) {
       ASSERT_EQ(expected, *kept_tokens);
     };
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = {"abc", "mnO"};  // pre-decoded equivalents of 616263 / 6D6e6F
+    opts.mask = tests::Strings(
+      "abc", "mnO");  // pre-decoded equivalents of 616263 / 6D6e6F
     auto stream = irs::analysis::StopwordsTokenizer::Make(std::move(opts),
                                                           tests::MakeCtx());
     test_hex(data_masked, data_kept, stream.get());
@@ -211,7 +215,8 @@ TEST(token_stopwords_stream_tests, test_load) {
 }
 
 TEST(token_stopwords_stream_tests, column_fill_filters) {
-  irs::analysis::StopwordsTokenizer stream(Stopwords({"the", "and"}));
+  irs::analysis::StopwordsTokenizer stream(TestAccount(),
+                                           Stopwords({"the", "and"}));
 
   constexpr size_t kCap = irs::TokenBatch::kCapacity;
   std::vector<std::string> values;
@@ -273,9 +278,11 @@ TEST(token_stopwords_stream_tests, stopword_set_is_shared_between_instances) {
   auto& cache = db.instance->GetSharedObjectCache();
   const auto make = [&](std::vector<std::string> mask) {
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = std::move(mask);
+    opts.mask = tests::StringsOf(mask);
     return irs::analysis::StopwordsTokenizer::Make(
-      opts, {.input = duckdb::LogicalTypeId::VARCHAR, .cache = cache});
+      opts, {.input = duckdb::LogicalTypeId::VARCHAR,
+             .cache = cache,
+             .alloc = TestAccount()});
   };
   ASSERT_EQ(0u, cache.GetEntryCount());
   auto a = make({"the", "a", "an"});

@@ -26,25 +26,41 @@
 
 #include <algorithm>
 #include <cstring>
-#include <new>
+#include <memory>
 #include <roaring/roaring.hh>
 #include <utility>
 
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
 
 using roaring::api::roaring_bitmap_t;
 
-constexpr std::align_val_t kFrozenAlignment{32};
+constexpr size_t kFrozenAlignment = 32;
 
-struct FrozenFree {
-  void operator()(byte_type* p) const noexcept {
-    ::operator delete(p, kFrozenAlignment);
+struct alignas(kFrozenAlignment) FrozenBlock {
+  byte_type bytes[kFrozenAlignment];
+};
+
+class FrozenBytes {
+ public:
+  FrozenBytes(TrackedAllocator<> alloc, uint64_t size)
+    : _budget{alloc},
+      _blocks((size + kFrozenAlignment - 1) / kFrozenAlignment,
+              TrackedAllocator<>{_budget}) {}
+
+  byte_type* Data() noexcept {
+    return reinterpret_cast<byte_type*>(_blocks.data());
   }
+
+ private:
+  LocalBudget _budget;
+  TrackedScratchVector<FrozenBlock> _blocks;
 };
 
 constexpr size_t kSlotBytes =
@@ -145,15 +161,23 @@ struct ContainerFree {
   }
 };
 
+using OwnedContainer = std::unique_ptr<container_t, ContainerFree>;
+
+std::shared_ptr<const void> Share(OwnedContainer&& owned) {
+  if (!owned) {
+    return nullptr;
+  }
+  const auto type = owned.get_deleter().type;
+  return {owned.release(), ContainerFree{type}, GlobalAccount()};
+}
+
 std::shared_ptr<const void> Own(container_t* container, uint8_t type) {
   if (!container) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
                     ERR_MSG("Failed to allocate a document mask container"));
   }
-  return {container, ContainerFree{type}};
+  return Share(OwnedContainer{container, ContainerFree{type}});
 }
-
-using OwnedContainer = std::unique_ptr<container_t, ContainerFree>;
 
 struct UnitedContainer {
   OwnedContainer container;
@@ -295,11 +319,12 @@ bool operator==(const DocumentMask& lhs, const DocumentMask& rhs) {
 }
 
 DocumentMask DocumentMask::ReadFrozen(duckdb::ReadStream& in, uint64_t size) {
-  std::shared_ptr<byte_type> frozen{
-    static_cast<byte_type*>(::operator new(size, kFrozenAlignment)),
-    FrozenFree{}};
-  in.ReadData(frozen.get(), size);
-  return DocumentMask{std::move(frozen), size};
+  auto frozen =
+    MakeTrackedShared<FrozenBytes>(GlobalAccount(), GlobalAccount(), size);
+  auto* data = frozen->Data();
+  in.ReadData(data, size);
+  return DocumentMask{std::shared_ptr<const byte_type>{std::move(frozen), data},
+                      size};
 }
 
 DocumentMask::DocumentMask(std::shared_ptr<const byte_type> frozen,
@@ -341,9 +366,10 @@ DocumentMask DocumentMask::Union(
     int32_t from = -1;
     int32_t with = -1;
   };
-  std::vector<Step> steps;
+  const auto alloc = GlobalAccount();
+  TrackedVector<Step> steps{alloc};
   steps.reserve(static_cast<size_t>(from.size + with.size));
-  std::vector<size_t> touched;
+  TrackedVector<size_t> touched{alloc};
   touched.reserve(static_cast<size_t>(with.size));
   for (int32_t i = 0, j = 0; i != from.size || j != with.size;) {
     if (j == with.size || (i != from.size && from.keys[i] < with.keys[j])) {
@@ -355,7 +381,7 @@ DocumentMask DocumentMask::Union(
     steps.push_back({.key = with.keys[j], .from = both ? i++ : -1, .with = j});
     ++j;
   }
-  std::vector<UnitedContainer> united(touched.size());
+  TrackedVector<UnitedContainer> united(touched.size(), alloc);
   parallel((touched.size() + kBlock - 1) / kBlock, [&](size_t block) {
     const auto end = std::min(touched.size(), (block + 1) * kBlock);
     for (auto t = block * kBlock; t != end; ++t) {
@@ -378,7 +404,7 @@ DocumentMask DocumentMask::Union(
     int32_t slot = 0;
     size_t united = 0;
   };
-  std::vector<ToRun> to_runs;
+  TrackedVector<ToRun> to_runs{alloc};
   for (size_t t = 0; const auto& step : steps) {
     if (step.with < 0) {
       const auto i = step.from;
@@ -404,17 +430,16 @@ DocumentMask DocumentMask::Union(
       to_runs.push_back({.slot = ra.size, .united = t - 1});
       out._owners.emplace_back();
     } else {
-      out._owners.emplace_back(std::move(made.container));
+      out._owners.push_back(Share(std::move(made.container)));
     }
     roaring::internal::ra_append(&ra, step.key, container, made.type);
   }
   out._count = static_cast<size_t>(count);
   if (sparse != 0 && spans >= sparse * DocumentMaskBuilder::kBitsetFrom) {
     for (const auto& [k, t] : to_runs) {
-      out._owners[k] =
-        std::shared_ptr<const void>{std::move(united[t].container)};
+      out._owners[k] = Share(std::move(united[t].container));
     }
-    std::vector<OwnedContainer> dense(static_cast<size_t>(ra.size));
+    TrackedVector<OwnedContainer> dense(static_cast<size_t>(ra.size), alloc);
     parallel((dense.size() + kBlock - 1) / kBlock, [&](size_t block) {
       const auto end = std::min(dense.size(), (block + 1) * kBlock);
       for (auto k = block * kBlock; k != end; ++k) {
@@ -424,7 +449,7 @@ DocumentMask DocumentMask::Union(
     });
     for (size_t k = 0; k != dense.size(); ++k) {
       if (auto* bits = dense[k].get()) {
-        out._owners[k] = std::shared_ptr<const void>{std::move(dense[k])};
+        out._owners[k] = Share(std::move(dense[k]));
         ra.containers[k] = bits;
         ra.typecodes[k] = BITSET_CONTAINER_TYPE;
       }
@@ -608,8 +633,9 @@ void DocumentMaskBuilder::Merge(const DocumentMask& published) {
   roaring::api::roaring_bitmap_or_inplace(&_set, &published._set);
 }
 
-std::vector<DocumentMaskBuilder> DocumentMaskBuilder::Union(
-  std::span<std::vector<DocumentMaskBuilder>> groups, Parallel parallel) {
+void DocumentMaskBuilder::Union(std::span<DocumentMaskBuilder* const> builders,
+                                std::span<const size_t> bounds,
+                                ArenaAllocator& arena, Parallel parallel) {
   struct Entry {
     uint16_t key = 0;
     uint8_t type = 0;
@@ -620,71 +646,86 @@ std::vector<DocumentMaskBuilder> DocumentMaskBuilder::Union(
     size_t begin = 0;
     size_t end = 0;
   };
-  std::vector<DocumentMaskBuilder> out(groups.size());
-  std::vector<std::vector<Entry>> entries(groups.size());
-  std::vector<Run> runs;
-  for (size_t g = 0; g != groups.size(); ++g) {
-    auto& parts = groups[g];
+  SDB_ASSERT(!bounds.empty() && bounds.back() == builders.size());
+  const auto parts_of = [&](size_t g) {
+    return builders.subspan(bounds[g], bounds[g + 1] - bounds[g]);
+  };
+  const size_t groups = bounds.size() - 1;
+  size_t total = 0;
+  for (size_t g = 0; g != groups; ++g) {
+    const auto parts = parts_of(g);
     if (parts.size() == 1) {
-      out[g] = std::move(parts.front());
       continue;
     }
-    auto& list = entries[g];
-    size_t total = 0;
-    for (const auto& part : parts) {
-      total += static_cast<size_t>(part._set.high_low_container.size);
+    for (const auto* part : parts) {
+      total += static_cast<size_t>(part->_set.high_low_container.size);
     }
-    list.reserve(total);
-    for (auto& part : parts) {
-      auto& ra = part._set.high_low_container;
+  }
+  const std::span<Entry> entries = arena.Span<Entry>(total);
+  const std::span<Run> all_runs = arena.Span<Run>(total);
+  size_t count = 0;
+  size_t runs_count = 0;
+  for (size_t g = 0; g != groups; ++g) {
+    const auto parts = parts_of(g);
+    if (parts.size() == 1) {
+      continue;
+    }
+    const auto begin = count;
+    for (auto* part : parts) {
+      auto& ra = part->_set.high_low_container;
       for (int32_t i = 0; i != ra.size; ++i) {
-        list.push_back({
+        entries[count++] = {
           .key = ra.keys[i],
           .type = ra.typecodes[i],
           .container = ra.containers[i],
-        });
+        };
       }
       roaring::internal::ra_clear_without_containers(&ra);
     }
-    absl::c_sort(list, [](const Entry& lhs, const Entry& rhs) {
-      return lhs.key < rhs.key;
-    });
-    for (size_t i = 0; i != list.size();) {
+    absl::c_sort(
+      entries.subspan(begin, count - begin),
+      [](const Entry& lhs, const Entry& rhs) { return lhs.key < rhs.key; });
+    for (size_t i = begin; i != count;) {
       auto j = i + 1;
-      while (j != list.size() && list[j].key == list[i].key) {
+      while (j != count && entries[j].key == entries[i].key) {
         ++j;
       }
-      runs.push_back({.group = g, .begin = i, .end = j});
+      all_runs[runs_count++] = {.group = g, .begin = i, .end = j};
       i = j;
     }
   }
+  const auto runs = all_runs.first(runs_count);
   constexpr size_t kRunsPerTask = 64;
   parallel((runs.size() + kRunsPerTask - 1) / kRunsPerTask, [&](size_t task) {
     const auto first = task * kRunsPerTask;
     const auto last = std::min(runs.size(), first + kRunsPerTask);
-    for (const auto& run : std::span{runs}.subspan(first, last - first)) {
-      auto& list = entries[run.group];
-      auto& head = list[run.begin];
+    for (const auto& run : runs.subspan(first, last - first)) {
+      auto& head = entries[run.begin];
       for (auto k = run.begin + 1; k != run.end; ++k) {
         uint8_t merged_type = 0;
         auto* merged = roaring::internal::container_ior(
-          head.container, head.type, list[k].container, list[k].type,
+          head.container, head.type, entries[k].container, entries[k].type,
           &merged_type);
         if (merged != head.container) {
           roaring::internal::container_free(head.container, head.type);
         }
-        roaring::internal::container_free(list[k].container, list[k].type);
+        roaring::internal::container_free(entries[k].container,
+                                          entries[k].type);
         head.container = merged;
         head.type = merged_type;
       }
     }
   });
-  for (const auto& run : runs) {
-    const auto& head = entries[run.group][run.begin];
-    roaring::internal::ra_append(&out[run.group]._set.high_low_container,
-                                 head.key, head.container, head.type);
+  for (size_t r = 0; r != runs.size();) {
+    const auto group = runs[r].group;
+    DocumentMaskBuilder united;
+    for (; r != runs.size() && runs[r].group == group; ++r) {
+      const auto& head = entries[runs[r].begin];
+      roaring::internal::ra_append(&united._set.high_low_container, head.key,
+                                   head.container, head.type);
+    }
+    *builders[bounds[group]] = std::move(united);
   }
-  return out;
 }
 
 void DocumentMaskBuilder::Subtract(const DocumentMask& mask) {

@@ -36,24 +36,27 @@ namespace irs::analysis::dict {
 namespace {
 
 void LoadStopwordsFile(duckdb::FileSystem& fs, const std::string& file,
-                       StringSet<std::string>& buf) {
-  const auto text = ReadWhole<std::string>(duckdb::QueryContext{}, fs, file);
-  for (const std::string_view line : absl::StrSplit(text, '\n')) {
+                       StopwordSet& stopwords, TrackedAllocator<> alloc) {
+  const auto text = ReadWhole<TrackedString>(duckdb::QueryContext{}, fs, file,
+                                             TrackedAllocator<char>{alloc});
+  for (const std::string_view line :
+       absl::StrSplit(std::string_view{text}, '\n')) {
     const auto end =
       absl::c_find_if(line, [](char c) { return absl::ascii_isspace(c); });
     if (end != line.begin()) {
-      buf.Insert(std::string_view{line.begin(), end});
+      stopwords.Add(std::string_view{line.begin(), end});
     }
   }
 }
 
 }  // namespace
 
-void LoadStopwords(StringSet<std::string>& buf, std::string_view path) {
+void LoadStopwords(StopwordSet& stopwords, std::string_view path,
+                   TrackedAllocator<> alloc) {
   const std::string root{path};
   auto fs = duckdb::FileSystem::CreateLocal();
   if (fs->FileExists(root)) {
-    LoadStopwordsFile(*fs, root, buf);
+    LoadStopwordsFile(*fs, root, stopwords, alloc);
     return;
   }
   if (!fs->DirectoryExists(root)) {
@@ -64,7 +67,8 @@ void LoadStopwords(StringSet<std::string>& buf, std::string_view path) {
   fs->ListFiles(root,
                 [&](duckdb::OpenFileInfo& info) {
                   if (!duckdb::FileSystem::IsDirectory(info)) {
-                    LoadStopwordsFile(*fs, fs->JoinPath(root, info.path), buf);
+                    LoadStopwordsFile(*fs, fs->JoinPath(root, info.path),
+                                      stopwords, alloc);
                   }
                 },
                 nullptr, {.strict = true});

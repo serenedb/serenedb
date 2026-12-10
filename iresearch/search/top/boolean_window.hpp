@@ -38,7 +38,7 @@
 namespace irs::top {
 
 template<typename Lead, typename Optional, typename Excludes, typename Table>
-class BooleanWindow
+class BooleanWindow final
   : public Root,
     irs::detail::WindowClauses<Lead, utils::Empty, Optional, Excludes> {
   using Clauses =

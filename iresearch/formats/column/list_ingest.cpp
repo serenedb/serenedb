@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
@@ -34,6 +35,7 @@
 
 #include "iresearch/formats/column/list_ingest.tpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -43,7 +45,7 @@ WriteChunk RefChunk(const duckdb::Vector& vec, duckdb::idx_t count) {
   return {std::move(ref), count};
 }
 
-void SliceChunks(std::vector<WriteChunk>& out, const duckdb::Vector& vec,
+void SliceChunks(TrackedVector<WriteChunk>& out, const duckdb::Vector& vec,
                  duckdb::idx_t base, duckdb::idx_t count) {
   duckdb::idx_t off = 0;
   while (off < count) {
@@ -59,7 +61,8 @@ void SliceChunks(std::vector<WriteChunk>& out, const duckdb::Vector& vec,
   }
 }
 
-void ListKeys::Node::Assign(const duckdb::Vector& vec) {
+void ListKeys::Node::Assign(TrackedAllocator<> alloc,
+                            const duckdb::Vector& vec) {
   vec.ToUnifiedFormat(format);
   flat = !format.sel->IsSet();
   all_valid = format.validity.CannotHaveNull();
@@ -68,21 +71,21 @@ void ListKeys::Node::Assign(const duckdb::Vector& vec) {
     case duckdb::PhysicalType::STRUCT: {
       kind = Kind::Struct;
       const auto& fields = duckdb::StructVector::GetEntries(vec);
-      children.resize(fields.size());
+      Resize(alloc, fields.size());
       for (size_t c = 0; c < fields.size(); ++c) {
-        children[c].Assign(fields[c]);
+        children[c].Assign(alloc, fields[c]);
       }
     } break;
     case duckdb::PhysicalType::LIST:
       kind = Kind::List;
-      children.resize(1);
-      children[0].Assign(duckdb::ListVector::GetChild(vec));
+      Resize(alloc, 1);
+      children[0].Assign(alloc, duckdb::ListVector::GetChild(vec));
       break;
     case duckdb::PhysicalType::ARRAY:
       kind = Kind::Array;
       width = duckdb::ArrayType::GetSize(type);
-      children.resize(1);
-      children[0].Assign(duckdb::ArrayVector::GetChild(vec));
+      Resize(alloc, 1);
+      children[0].Assign(alloc, duckdb::ArrayVector::GetChild(vec));
       break;
     case duckdb::PhysicalType::VARCHAR:
       kind = Kind::String;
@@ -96,9 +99,43 @@ void ListKeys::Node::Assign(const duckdb::Vector& vec) {
   }
 }
 
-ListIngest::ListIngest(const duckdb::LogicalType& type, bool borrow,
+void ListKeys::Node::Resize(TrackedAllocator<> alloc, size_t count) {
+  for (size_t c = count; c < children.size(); ++c) {
+    children[c].Free(alloc);
+  }
+  children.Resize(alloc, count);
+}
+
+void ListKeys::Node::Free(TrackedAllocator<> alloc) noexcept {
+  for (auto& child : children) {
+    child.Free(alloc);
+  }
+  children.Free(alloc);
+}
+
+void ListKeys::Clear() noexcept {
+  for (auto& chunk : _chunks) {
+    chunk.Free(_alloc);
+    chunk.format = duckdb::UnifiedVectorFormat{};
+  }
+}
+
+ListIngest::ListIngest(TrackedAllocator<> alloc,
+                       const duckdb::LogicalType& type, bool borrow,
                        uint64_t code_base, uint64_t running)
-  : _child_type{duckdb::ListType::GetChildType(type)}, _borrow{borrow} {
+  : _child_type{duckdb::ListType::GetChildType(type)},
+    _borrow{borrow},
+    _buffers{DuckAllocator(alloc)},
+    _codes{alloc},
+    _ends{alloc},
+    _elems{alloc},
+    _keys{alloc},
+    _heads{alloc},
+    _reps{alloc},
+    _fresh{alloc},
+    _picked{alloc},
+    _source{alloc},
+    _source_codes{alloc} {
   Reset(code_base, running);
 }
 
@@ -145,15 +182,20 @@ void ListIngest::CheckDistinct() {
 }
 
 ListParts ListIngest::Take() {
-  ListParts out;
-  out.codes = std::exchange(_codes, {});
-  out.ends = std::exchange(_ends, {});
+  auto codes =
+    std::exchange(_codes, TrackedVector<uint64_t>{_codes.get_allocator()});
+  auto ends =
+    std::exchange(_ends, TrackedVector<uint64_t>{_ends.get_allocator()});
   FlushTail();
-  out.elems = std::move(_elems);
-  out.elem_count = _running - _elem_base;
-  out.distinct = _next_code - _code_base;
-  out.next_code = _next_code;
-  out.running = _running;
+  ListParts out{
+    .codes = std::move(codes),
+    .ends = std::move(ends),
+    .elems = std::move(_elems),
+    .elem_count = _running - _elem_base,
+    .distinct = _next_code - _code_base,
+    .next_code = _next_code,
+    .running = _running,
+  };
   _elems.clear();
   Forget();
   Reset(_next_code, _running);
@@ -175,7 +217,8 @@ void ListIngest::Reset(uint64_t code_base, uint64_t running) {
 
 duckdb::Vector& ListIngest::Tail() {
   if (!_tail) {
-    _tail.emplace(duckdb::LogicalType::LIST(_child_type), 0);
+    _tail.emplace(
+      duckdb::VectorCache{_buffers, duckdb::LogicalType::LIST(_child_type), 1});
   }
   return *_tail;
 }
@@ -304,8 +347,9 @@ bool ListIngest::TrackSource(const duckdb::Vector& vec) {
     return false;
   }
   const auto& id = duckdb::DictionaryVector::DictionaryId(vec);
-  if (id.empty() || id != _source) {
-    _source = id;
+  if (id.empty() || std::string_view{id} !=
+                      std::string_view{_source.data(), _source.size()}) {
+    _source.assign(id.begin(), id.end());
     _source_codes.clear();
   }
   return true;

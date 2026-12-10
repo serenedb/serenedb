@@ -54,7 +54,8 @@ struct MinHashBindData final : public duckdb::FunctionData {
 };
 
 struct MinHashLocalState final : public duckdb::FunctionLocalState {
-  explicit MinHashLocalState(uint32_t num_hashes) : sketch{num_hashes} {}
+  explicit MinHashLocalState(uint32_t num_hashes)
+    : sketch{irs::GlobalAccount(), num_hashes} {}
 
   irs::MinHash sketch;
 };

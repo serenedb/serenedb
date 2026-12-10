@@ -31,7 +31,7 @@ namespace irs {
 
 class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
  public:
-  explicit MultiTermQuery(const SegmentView& segment, IResourceManager& memory,
+  explicit MultiTermQuery(QueryMemory& memory, const SegmentView& segment,
                           score_t boost, ScoreMergeType merge_type)
     : QueryBuilderImpl{segment, 0, QueryKind::Terms},
       _state{memory},
@@ -40,7 +40,7 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
 
   MultiTermState& State() noexcept { return _state; }
 
-  static QueryBuilder::ptr Finish(memory::managed_ptr<MultiTermQuery> query,
+  static QueryBuilder::ptr Finish(ArenaUniquePtr<MultiTermQuery> query,
                                   const PrepareContext& ctx);
 
   const MultiTermState& State() const noexcept { return _state; }

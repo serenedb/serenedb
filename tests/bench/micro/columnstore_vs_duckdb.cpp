@@ -50,9 +50,12 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -132,11 +135,11 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
   auto seg = std::make_unique<Seg>();
   seg->rows = Rows();
   const auto type = TypeOf(shape);
-  irs::SegmentMeta meta;
+  std::optional<irs::SegmentMeta> meta;
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{seg->fs, kRoot, kSeg};
-    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
     while (pos < seg->rows) {
@@ -150,19 +153,24 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
     }
     w.Commit(seg->rows);
     const auto reader = w.TakeReader();
-    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                                 irs::format_utils::View(irs::WriteSegment(
-                                   tracker, [&](duckdb::BinarySerializer& out) {
-                                     irs::WriteSegmentColumns(out, *reader);
-                                   })));
+    auto buffers = irs::DuckAllocator(TestAccount());
+    meta.emplace(
+      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker,
+                              [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, *reader);
+                              },
+                              TestAlloc(), buffers)),
+                            TestAccount()));
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
   seg->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
+    TestAccount(), CsDb(),
     irs::format_utils::OpenInput(seg->fs, kRoot,
                                  irs::FileName(kSeg, irs::kColFile), col_size,
                                  duckdb::MappedFileAccess::SEQUENTIAL),
-    std::move(meta));
+    std::move(*meta));
   seg->col = seg->reader->Column(kField);
   if (seg->col == nullptr) {
     std::fprintf(stderr, "BuildSeg: column missing\n");
@@ -207,7 +215,7 @@ struct Rows2 {
 void IrsFullScan(benchmark::State& state, Shape shape, bool nullable) {
   const auto& seg = GetSeg(shape, nullable);
   const auto type = TypeOf(shape);
-  irs::ReadContext ctx{*seg.reader};
+  irs::ReadContext ctx{*seg.reader, TestAlloc()};
   for (auto _ : state) {
     state.PauseTiming();
     auto st = seg.col->InitScan(ctx);
@@ -231,7 +239,7 @@ void IrsSparseGather(benchmark::State& state, Shape shape, bool nullable) {
   const auto& seg = GetSeg(shape, nullable);
   const auto type = TypeOf(shape);
   const auto& rows = ScatteredRows();
-  irs::ReadContext ctx{*seg.reader};
+  irs::ReadContext ctx{*seg.reader, TestAlloc()};
   for (auto _ : state) {
     state.PauseTiming();
     auto st = seg.col->InitScan(ctx);
@@ -258,7 +266,7 @@ void IrsPointLookup(benchmark::State& state, Shape shape, bool nullable) {
   const auto& rows = ScatteredRows();
   for (auto _ : state) {
     state.PauseTiming();
-    irs::ColumnReader::PointReader cursor{*seg.reader, *seg.col};
+    irs::ColumnReader::PointReader cursor{*seg.reader, *seg.col, TestAlloc()};
     duckdb::Vector out{type, 1};
     state.ResumeTiming();
     for (const auto r : rows) {
@@ -277,7 +285,7 @@ void IrsWriteSeal(benchmark::State& state, Shape shape, bool nullable) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
     while (pos < n) {

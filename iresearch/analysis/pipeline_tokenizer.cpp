@@ -24,11 +24,16 @@
 
 #include <cstring>
 #include <span>
+#include <tuple>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -39,7 +44,8 @@ class EmptyTokenizer final : public TypedTokenizer<EmptyTokenizer> {
  public:
   static constexpr std::string_view type_name() noexcept { return "empty"; }
 
-  EmptyTokenizer() noexcept : TypedTokenizer{TokenTraits{}} {}
+  explicit EmptyTokenizer(TrackedAllocator<> alloc) noexcept
+    : TypedTokenizer{alloc, TokenTraits{}} {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t, TokenSink&) const noexcept {
@@ -72,24 +78,66 @@ TokenTraits ChainTraits(const Stages& stages, TraitsOfStage traits_of) {
   return traits;
 }
 
+struct LinkSpec {
+  TokenExpander* expander;
+  Tokenizer* terminal;
+  bool dense;
+  bool stable;
+};
+
+bool Dropped(size_t kept, const TokenizerOptions& stage) {
+  return kept != 0 && TraitsOf(stage).keyword;
+}
+
+void AppendStage(containers::StableVector<TokenizerOptions>& stages,
+                 TokenizerOptions stage) {
+  if (!Dropped(stages.size(), stage)) {
+    stages.emplace_back(std::move(stage));
+  }
+}
+
+std::span<TokenizerOptions> StagesOf(TokenizerOptions& part) {
+  if (auto* pipeline = std::get_if<PipelineTokenizer::Options>(&part.config)) {
+    return {pipeline->children.begin(), pipeline->children.end()};
+  }
+  return {&part, 1};
+}
+
+void AppendStages(PipelineTokenizer::Options::Children& stages,
+                  TokenizerOptions& part) {
+  for (auto& stage : StagesOf(part)) {
+    if (!Dropped(stages.size(), stage)) {
+      stages.Append(std::move(stage));
+    }
+  }
+  if (auto* pipeline = std::get_if<PipelineTokenizer::Options>(&part.config)) {
+    stages.Absorb(std::move(pipeline->children));
+  }
+}
+
 }  // namespace
 
-PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
-  : Tokenizer{ChainTraits(
-      options, [](const Tokenizer::ptr& stage) { return stage->Traits(); })} {
+PipelineTokenizer::PipelineTokenizer(TrackedAllocator<> alloc,
+                                     Tokenizers options)
+  : Tokenizer{alloc, ChainTraits(options,
+                                 [](const Tokenizer::ptr& stage) {
+                                   return stage->Traits();
+                                 })},
+    _pipeline{std::move(options)} {
   // One visit per stage: validate it against what the stage before it
   // produces and classify it into the segment being built.
-  SDB_ASSERT(options.size() > 1);
-  std::vector<uint32_t> offsets;
+  SDB_ASSERT(_pipeline.size() > 1);
+  TrackedVector<uint32_t> offsets{Scratch()};
+  TrackedVector<LinkSpec> specs{Scratch()};
   uint32_t segment_first = 0;
   bool segment_stable = true;
   bool producer_dense = true;
   bool producer_stable = false;
   bool head_keeps_ascii = false;
-  std::vector<bool> filter_keeps_ascii;
-  for (size_t i = 0; i < options.size(); ++i) {
-    SDB_ASSERT(options[i]);
-    auto& child = *options[i];
+  TrackedVector<bool> filter_keeps_ascii{Scratch()};
+  for (size_t i = 0; i < _pipeline.size(); ++i) {
+    SDB_ASSERT(_pipeline[i]);
+    auto& child = *_pipeline[i];
     const auto traits = child.Traits();
     if (traits.store) {
       THROW_SQL_ERROR(
@@ -112,39 +160,43 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
         segment_stable &= traits.stable;
       } else {
         auto* expander = dynamic_cast<TokenExpander*>(&child);
-        const bool first = _links.empty();
+        const bool first = specs.empty();
         offsets.push_back(segment_first);
-        _links.push_back(std::make_unique<ChainSink>(
-          expander, expander ? nullptr : &child, first && producer_dense,
-          first && producer_stable && segment_stable));
+        specs.push_back({expander, expander ? nullptr : &child,
+                         first && producer_dense,
+                         first && producer_stable && segment_stable});
         segment_first = static_cast<uint32_t>(_filters.size());
         segment_stable = true;
       }
     }
   }
-  _pipeline = std::move(options);
   _front = _pipeline.front().get();
   _interpose = segment_first != _filters.size();
   if (_interpose) {
-    const bool first = _links.empty();
+    const bool first = specs.empty();
     offsets.push_back(segment_first);
-    _links.push_back(
-      std::make_unique<ChainSink>(nullptr, nullptr, first && producer_dense,
-                                  first && producer_stable && segment_stable));
+    specs.push_back({nullptr, nullptr, first && producer_dense,
+                     first && producer_stable && segment_stable});
   }
-  SDB_ASSERT(!_links.empty());
+  SDB_ASSERT(!specs.empty());
+  _links = containers::Fixed<ChainSink>{
+    _arena, specs.size(), std::piecewise_construct, [&](size_t i) {
+      const auto& spec = specs[i];
+      return std::tuple{Scratch(), spec.expander, spec.terminal, spec.dense,
+                        spec.stable};
+    }};
   for (size_t i = 0, n = _links.size(); i < n; ++i) {
     const uint32_t end =
       i + 1 == n ? static_cast<uint32_t>(_filters.size()) : offsets[i + 1];
-    _links[i]->SetFilters({_filters.data() + offsets[i], end - offsets[i]});
+    _links[i].SetFilters({_filters.data() + offsets[i], end - offsets[i]});
     bool filters_keep = true;
     for (uint32_t f = offsets[i]; f < end; ++f) {
       filters_keep = filters_keep && filter_keeps_ascii[f];
     }
-    _links[i]->SetAsciiPreservation(head_keeps_ascii && filters_keep);
+    _links[i].SetAsciiPreservation(head_keeps_ascii && filters_keep);
   }
   _chain = _interpose ? _links.size() - 1 : _links.size();
-  _head = _links.front().get();
+  _head = &_links.front();
 }
 
 void PipelineTokenizer::BindLinks(TokenSink& sink, TokenLayout layout,
@@ -154,17 +206,17 @@ void PipelineTokenizer::BindLinks(TokenSink& sink, TokenLayout layout,
   _bound_column = column;
   const size_t chain = column ? _chain : _links.size();
   for (size_t i = 0; i < chain; ++i) {
-    auto& out = i + 1 == chain ? sink : _links[i + 1]->writer;
-    _links[i]->Bind(&out, layout, column || i + 1 != chain);
+    auto& out = i + 1 == chain ? sink : _links[i + 1].writer;
+    _links[i].Bind(&out, layout, column || i + 1 != chain);
   }
   if (column && _interpose) {
-    _links.back()->Bind(nullptr, layout, false);
+    _links.back().Bind(nullptr, layout, false);
   }
 }
 
 void PipelineTokenizer::DiscardLinks() noexcept {
   for (auto& link : _links) {
-    link->writer.Discard();
+    link.writer.Discard();
   }
 }
 
@@ -194,7 +246,7 @@ void PipelineTokenizer::ChainSink::Consume(TokenBatch& batch, DocRuns runs) {
     DeliverBatch(batch, runs, valid);
   }
   if (!_filters.empty()) {
-    _arena.Reset();
+    _arena.Rewind();
   }
 }
 
@@ -472,19 +524,20 @@ IRS_NO_INLINE void PipelineTokenizer::ChainSink::Deliver(
 
 Tokenizer::ptr PipelineTokenizer::Make(const Options& options,
                                        const MakeContext& ctx) {
-  auto stages = CreateTokenizers(options.children, ctx.cache);
+  auto stages = CreateTokenizers(options.children, ctx.cache, ctx.alloc);
   if (stages.empty()) {
-    return std::make_unique<EmptyTokenizer>();
+    return MakeTrackedObject<EmptyTokenizer>(ctx.alloc);
   }
-  return std::make_unique<PipelineTokenizer>(std::move(stages));
+  return MakeTrackedObject<PipelineTokenizer>(ctx.alloc, std::move(stages));
 }
 
 TokenTraits PipelineTokenizer::ResolveTraits(const Options& options) {
   if (options.children.empty()) {
     return {};
   }
-  return ChainTraits(options.children,
-                     [](const auto& child) { return TraitsOf(*child); });
+  return ChainTraits(options.children, [](const TokenizerOptions& child) {
+    return TraitsOf(child);
+  });
 }
 
 TokenizerOptions PipelineTokenizer::Bind(Options def,
@@ -494,32 +547,39 @@ TokenizerOptions PipelineTokenizer::Bind(Options def,
     return {.config = std::move(def),
             .term_type = TextOrBytes(type_name(), input)};
   }
-  Options out;
+  containers::StableVector<TokenizerOptions> stages{GlobalAccount()};
+  stages.reserve(def.children.size());
   duckdb::LogicalType stage_input = input;
-  out.children.reserve(def.children.size());
   for (auto& child : def.children) {
-    if (!child) {
-      THROW_SQL_ERROR(ERR_MSG("pipeline: null child analyzer config"));
-    }
-    auto bound = BindConfig(std::move(*child), stage_input, ctx);
+    auto bound = BindConfig(std::move(child), stage_input, ctx);
     stage_input = duckdb::LogicalType{bound.term_type};
-    AppendStage(out.children,
-                std::make_unique<TokenizerOptions>(std::move(bound)));
+    AppendStage(stages, std::move(bound));
   }
-  if (out.children.size() == 1) {
-    return std::move(*out.children.front());
+  if (stages.size() == 1) {
+    return std::move(stages.front());
   }
-  return {.config = std::move(out), .term_type = stage_input.id()};
+  return {.config = Options{.children = {std::from_range, stages}},
+          .term_type = stage_input.id()};
 }
 
-void PipelineTokenizer::AppendStage(
-  std::vector<std::unique_ptr<TokenizerOptions>>& stages,
-  std::unique_ptr<TokenizerOptions> stage) {
-  SDB_ASSERT(stage);
-  if (!stages.empty() && TraitsOf(*stage).keyword) {
-    return;
+TokenizerOptions PipelineTokenizer::Concat(TokenizerOptions lhs,
+                                           TokenizerOptions rhs) {
+  size_t kept = 0;
+  for (const auto part : {StagesOf(lhs), StagesOf(rhs)}) {
+    for (const auto& stage : part) {
+      kept += !Dropped(kept, stage);
+    }
   }
-  stages.push_back(std::move(stage));
+  if (kept == 1 && !std::holds_alternative<Options>(lhs.config)) {
+    return lhs;
+  }
+  Options out{.children = Options::Children{kept}};
+  AppendStages(out.children, lhs);
+  AppendStages(out.children, rhs);
+  if (kept == 1) {
+    return std::move(out.children).TakeFront();
+  }
+  return {.config = std::move(out)};
 }
 
 void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
@@ -536,7 +596,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   ctx.traits = ComputeBlockTraits(fmt, count, data, _wanted_traits, ctx.traits);
   for (auto& link : _links) {
-    link->BindColumn(fmt, data, first_doc);
+    link.BindColumn(fmt, data, first_doc);
   }
   _head->SetAscii(ctx.traits.ascii || _split_mixed_blocks);
   TokenConsumer* prev = nullptr;
@@ -546,17 +606,17 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     }
     sink.Discard();
     sink.Rebind(*prev);
-    _links.back()->SetThrough(nullptr);
+    _links.back().SetThrough(nullptr);
   };
   absl::Cleanup discard = [&] { DiscardLinks(); };
   if (_interpose) {
     sink.Finish();
-    prev = sink.Rebind(*_links.back());
-    _links.back()->SetThrough(prev);
+    prev = sink.Rebind(_links.back());
+    _links.back().SetThrough(prev);
   }
   const auto drain = [&] {
     for (size_t i = 0; i < _chain; ++i) {
-      _links[i]->writer.Finish();
+      _links[i].writer.Finish();
     }
     if (_interpose) {
       sink.Finish();
@@ -593,7 +653,7 @@ bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
   }
   ctx.traits = ComputeValueTraits(value, _wanted_traits, ctx.traits);
   for (auto& link : _links) {
-    link->BindValue(value);
+    link.BindValue(value);
   }
   _head->SetAscii(ctx.traits.ascii);
   absl::Cleanup discard = [&] { DiscardLinks(); };
@@ -601,7 +661,7 @@ bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
     return false;
   }
   for (auto& link : _links) {
-    link->writer.Finish();
+    link.writer.Finish();
   }
   std::move(discard).Cancel();
   return true;

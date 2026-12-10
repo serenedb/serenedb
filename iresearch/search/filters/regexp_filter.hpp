@@ -27,13 +27,14 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class ByRegexp;
 
 template<typename Term, typename Prefix, typename Complex>
-auto ExecuteRegexp(bstring& buf, bytes_view pattern, RegexpSyntax syntax,
+auto ExecuteRegexp(TrackedBstring& buf, bytes_view pattern, RegexpSyntax syntax,
                    Term&& t, Prefix&& p, Complex&& c) {
   switch (ComputeRegexpType(pattern, syntax)) {
     case RegexpType::LiteralEscaped:
@@ -52,15 +53,18 @@ auto ExecuteRegexp(bstring& buf, bytes_view pattern, RegexpSyntax syntax,
 }
 
 struct ByRegexpFilterOptions {
-  bstring pattern;
+  TrackedBstring pattern;
   RegexpSyntax syntax{RegexpSyntax::Perl};
   bool bytes{false};
 
-  ByRegexpFilterOptions() = default;
-  explicit ByRegexpFilterOptions(bytes_view pattern,
-                                 RegexpSyntax syntax = RegexpSyntax::Perl,
-                                 bool bytes = false)
-    : pattern{pattern}, syntax{syntax}, bytes{bytes} {}
+  explicit ByRegexpFilterOptions(TrackedAllocator<> alloc)
+    : pattern{TrackedAllocator<byte_type>{alloc}} {}
+  ByRegexpFilterOptions(TrackedAllocator<> alloc, bytes_view pattern,
+                        RegexpSyntax syntax = RegexpSyntax::Perl,
+                        bool bytes = false)
+    : pattern{pattern, TrackedAllocator<byte_type>{alloc}},
+      syntax{syntax},
+      bytes{bytes} {}
 
   bool operator==(const ByRegexpFilterOptions& rhs) const noexcept = default;
 };
@@ -75,16 +79,21 @@ struct ByRegexpOptions : ByRegexpFilterOptions {
   bool operator==(const ByRegexpOptions& rhs) const noexcept = default;
 };
 
-Filter::ptr CreateByRegexp(irs::field_id id, DictRef dict, bytes_view pattern,
+Filter::ptr CreateByRegexp(TrackedAllocator<> alloc, irs::field_id id,
+                           DictRef dict, bytes_view pattern,
                            RegexpSyntax syntax = RegexpSyntax::Perl,
                            score_t boost = kNoBoost, bool bytes = false);
 
-Filter::ptr LowerRegexp(irs::field_id id, DictRef dict,
-                        const ByRegexpOptions& options, score_t boost);
+Filter::ptr LowerRegexp(TrackedAllocator<> alloc, irs::field_id id,
+                        DictRef dict, const ByRegexpOptions& options,
+                        score_t boost);
 
 class ByRegexp final : public FilterWithField<ByRegexpOptions> {
  public:
-  ByRegexp() noexcept { SetScorer(&DefaultConstScore()); }
+  explicit ByRegexp(TrackedAllocator<> alloc) noexcept
+    : FilterWithField{alloc} {
+    SetScorer(&DefaultConstScore());
+  }
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;

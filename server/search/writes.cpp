@@ -41,6 +41,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <string>
 #include <utility>
@@ -198,7 +199,8 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
   for (size_t i = 0; i != column_ids.size(); ++i) {
     projections.push_back({.output_slot = i, .column_id = column_ids[i]});
   }
-  irs::ColFilterStateCache filter_states;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ColFilterStateCache filter_states{budget};
   connector::FullScanner scanner{segment,  projections,   {},   {},
                                  &context, filter_states, false};
   duckdb::DataChunk chunk;
@@ -381,16 +383,17 @@ void TakeRemovals(std::vector<std::shared_ptr<const irs::DocRemoval>>& removals,
         })) {
       continue;
     }
-    auto rest = std::make_shared<irs::DocRemoval>();
+    auto rest = irs::MakeTrackedShared<irs::DocRemoval>(irs::GlobalAccount());
     for (const auto& group : removal->groups) {
       if (taken(group.segment)) {
         take(group.docs);
         continue;
       }
-      rest->groups.push_back(
-        {.segment = group.segment,
-         .docs = irs::DocumentMaskBuilder{group.docs}.Finish(
-           irs::DocumentMaskBuilder::kCanonical)});
+      rest->groups.emplace_back(irs::DocRemoval::Group{
+        .segment = group.segment,
+        .docs = irs::DocumentMaskBuilder{group.docs}.Finish(
+          irs::DocumentMaskBuilder::kCanonical),
+      });
     }
     removal = std::move(rest);
   }
@@ -408,7 +411,8 @@ std::shared_ptr<const irs::DocumentMask> TakeRowRemovals(
   if (taken.Empty()) {
     return nullptr;
   }
-  return std::make_shared<const irs::DocumentMask>(std::move(taken).Finish());
+  return irs::MakeTrackedShared<const irs::DocumentMask>(
+    irs::GlobalAccount(), std::move(taken).Finish());
 }
 
 void ForEachLiveChunk(duckdb::ColumnDataCollection& rows,
@@ -462,10 +466,10 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   SDB_ASSERT(changes.HasBufferedRows());
   const auto rows_id = OwnRowsId(w.rows_generation);
   const auto mask = TakeRowRemovals(changes.removals, rows_id);
-  auto trx = std::make_unique<irs::SegmentSession>(store.Session());
+  irs::SegmentSession trx{store.Session()};
   {
     const auto made = connector::MakeSearchTableInsertSink(
-      *trx, store, *changes.catalog, context);
+      trx, store, *changes.catalog, context);
     if (!w.version) {
       w.version = made.version;
     }
@@ -477,7 +481,7 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   }
   irs::doc_id_t rank = 0;
   const auto first_map = w.own_maps.size();
-  for (const auto& segment : trx->Flush(/*sync=*/true)) {
+  for (const auto& segment : trx.Flush(/*sync=*/true)) {
     const auto docs = segment.segment->Docs();
     w.own_maps.push_back({
       .source = rows_id,
@@ -615,7 +619,7 @@ void Writes::RegisterWriter(const std::shared_ptr<Store>& store,
 }
 
 void Writes::AddOwnSegments(const std::shared_ptr<Store>& store,
-                            std::unique_ptr<irs::SegmentSession> trx,
+                            irs::SegmentSession trx,
                             std::span<const irs::WrittenSegment> flushed,
                             uint64_t version) {
   auto& w = EnsureStoreWrites(store);
@@ -665,10 +669,10 @@ void Writes::RewriteOwn(
       own.push_back(segment.segment->Id());
     }
     const auto read = store->Read(OwnOf(w));
-    auto trx = std::make_unique<irs::SegmentSession>(store->Session());
+    irs::SegmentSession trx{store->Session()};
     {
       const auto made =
-        connector::MakeSearchTableInsertSink(*trx, *store, catalog, context);
+        connector::MakeSearchTableInsertSink(trx, *store, catalog, context);
       w.version = made.version;
       for (const auto& sub : read.Version().Segments()) {
         if (absl::c_linear_search(own, sub.Id())) {
@@ -676,7 +680,7 @@ void Writes::RewriteOwn(
         }
       }
     }
-    const auto flushed = trx->Flush(/*sync=*/true);
+    const auto flushed = trx.Flush(/*sync=*/true);
     w.own_segments.assign(flushed.begin(), flushed.end());
     w.transactions.clear();
     w.transactions.push_back(std::move(trx));
@@ -922,12 +926,14 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
         }
       }
     }
-    auto translated = std::make_shared<irs::DocRemoval>();
+    auto translated =
+      irs::MakeTrackedShared<irs::DocRemoval>(irs::GlobalAccount());
     for (auto& [id, docs] : mapped) {
       if (!docs.Empty()) {
-        translated->groups.push_back({.segment = id,
-                                      .docs = std::move(docs).Finish(
-                                        irs::DocumentMaskBuilder::kCanonical)});
+        translated->groups.emplace_back(irs::DocRemoval::Group{
+          .segment = id,
+          .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical),
+        });
       }
     }
     removal = std::move(translated);
@@ -949,7 +955,7 @@ void Writes::AddPatches(const std::shared_ptr<Store>& store,
   absl::MutexLock lock{&w.mutex};
   ++w.revision;
   const auto rows_id = OwnRowsId(w.rows_generation);
-  auto changed = std::make_shared<irs::DocRemoval>();
+  auto changed = irs::MakeTrackedShared<irs::DocRemoval>(irs::GlobalAccount());
   changed->groups.reserve(patches.size());
   for (size_t p = 0; p != patches.size(); ++p) {
     auto& patch = patches[p];

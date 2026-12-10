@@ -28,7 +28,7 @@
 using namespace irs;
 
 TEST(bitset_tests, resize) {
-  bitset b;
+  bitset b{TestAccount()};
   b.resize(10);
   EXPECT_TRUE(b.none());
   b.set(8);
@@ -61,7 +61,7 @@ TEST(bitset_tests, ctor) {
   {
     const bitset::index_t words = 0;
     const bitset::index_t size = 0;
-    const bitset bs(size);
+    const bitset bs(size, TestAccount());
     ASSERT_EQ(nullptr, bs.data());
     ASSERT_EQ(bs.data(), bs.begin());
     ASSERT_EQ(bs.data() + words, bs.end());
@@ -79,7 +79,7 @@ TEST(bitset_tests, ctor) {
   {
     const bitset::index_t words = 1;
     const bitset::index_t size = 32;
-    const bitset bs(size);
+    const bitset bs(size, TestAccount());
     ASSERT_NE(nullptr, bs.data());
     ASSERT_EQ(bs.data(), bs.begin());
     ASSERT_EQ(bs.data() + words, bs.end());
@@ -97,7 +97,7 @@ TEST(bitset_tests, ctor) {
   {
     const bitset::index_t size = 64;
     const bitset::index_t words = 1;
-    const bitset bs(size);
+    const bitset bs(size, TestAccount());
     ASSERT_NE(nullptr, bs.data());
     ASSERT_EQ(bs.data(), bs.begin());
     ASSERT_EQ(bs.data() + words, bs.end());
@@ -115,7 +115,7 @@ TEST(bitset_tests, ctor) {
   {
     const bitset::index_t words = 2;
     const bitset::index_t size = 78;
-    const bitset bs(size);
+    const bitset bs(size, TestAccount());
     ASSERT_NE(nullptr, bs.data());
     ASSERT_EQ(bs.data(), bs.begin());
     ASSERT_EQ(bs.data() + words, bs.end());
@@ -133,7 +133,7 @@ TEST(bitset_tests, ctor) {
 TEST(bitset_tests, set_unset) {
   const bitset::index_t words = 3;
   const bitset::index_t size = 155;
-  bitset bs(size);
+  bitset bs(size, TestAccount());
   ASSERT_NE(nullptr, bs.data());
   ASSERT_EQ(bs.data(), bs.begin());
   ASSERT_EQ(size, bs.size());
@@ -164,7 +164,7 @@ TEST(bitset_tests, set_unset) {
 }
 
 TEST(bitset_tests, reset) {
-  bitset bs;
+  bitset bs{TestAccount()};
   ASSERT_EQ(nullptr, bs.data());
   ASSERT_EQ(bs.data(), bs.begin());
   ASSERT_EQ(0, bs.size());
@@ -253,7 +253,7 @@ TEST(bitset_tests, reset) {
 TEST(bitset_tests, clear_count) {
   const bitset::index_t words = 3;
   const bitset::index_t size = 155;
-  bitset bs(size);
+  bitset bs(size, TestAccount());
   ASSERT_NE(nullptr, bs.data());
   ASSERT_EQ(size, bs.size());
   ASSERT_EQ(words, bs.words());
@@ -302,7 +302,7 @@ TEST(bitset_tests, clear_count) {
 TEST(bitset_tests, memset) {
   // empty bitset
   {
-    bitset bs;
+    bitset bs{TestAccount()};
     ASSERT_EQ(nullptr, bs.data());
     ASSERT_EQ(0, bs.size());
     ASSERT_EQ(0, bs.words());
@@ -325,7 +325,7 @@ TEST(bitset_tests, memset) {
     const bitset::index_t words = 1;
     const bitset::index_t size = 15;
 
-    bitset bs(size);
+    bitset bs(size, TestAccount());
     ASSERT_NE(nullptr, bs.data());
     ASSERT_EQ(size, bs.size());
     ASSERT_EQ(words, bs.words());
@@ -359,7 +359,7 @@ TEST(bitset_tests, memset) {
     const bitset::index_t words = 2;
     const bitset::index_t size = 78;
 
-    bitset bs(size);
+    bitset bs(size, TestAccount());
     ASSERT_NE(nullptr, bs.data());
     ASSERT_EQ(size, bs.size());
     ASSERT_EQ(words, bs.words());
@@ -385,7 +385,7 @@ TEST(bitset_tests, memset) {
     const bitset::index_t words = 2;
     const bitset::index_t size = 2 * irs::BitsRequired<irs::bitset::word_t>();
 
-    irs::bitset bs(size);
+    irs::bitset bs(size, TestAccount());
     ASSERT_NE(nullptr, bs.data());
     ASSERT_EQ(size, bs.size());
     ASSERT_EQ(words, bs.words());

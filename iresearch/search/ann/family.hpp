@@ -35,7 +35,7 @@
 namespace irs::ann {
 
 template<typename Node>
-class Walk : public Root {
+class Walk final : public Root {
   static constexpr bool kSpreads =
     requires(const Node& node) { node.Spreads(); };
 
@@ -133,14 +133,18 @@ struct Family {
     return ScoredOf(ctx);
   }
 
+  static PlanMemory& MemoryOf(const Context& ctx) noexcept {
+    return ctx.memory;
+  }
+
   template<typename Node, typename... Args>
   static Result Scored(const Context& ctx, Args&&... args) {
-    return memory::make_managed<Walk<Node>>(ctx.table, ctx.fetcher,
-                                            std::forward<Args>(args)...);
+    return MakeArenaUnique<Walk<Node>>(ctx.memory, ctx.table, ctx.fetcher,
+                                       std::forward<Args>(args)...);
   }
 };
 
-Root::ptr MakeEmpty();
+Root::ptr MakeEmpty(PlanMemory& memory);
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx);
 

@@ -30,6 +30,7 @@
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <optional>
 #include <span>
 
@@ -107,8 +108,9 @@ struct BoolTarget {
   void Add(irs::Filter::ptr filter) const {
     node->Add(std::move(filter), occur);
   }
-  void Add(irs::TermClause clause) const {
-    node->Add(std::move(clause), occur);
+  void Add(irs::TermClause clause) const { node->Add(clause, occur); }
+  void Add(irs::TermClause clause, irs::containers::OwnedString term) const {
+    node->Add(clause, std::move(term), occur);
   }
 };
 
@@ -118,7 +120,8 @@ struct BoolTarget {
 template<typename Filter, typename... Args>
 Filter& AddFilter(BoolTarget parent, Args&&... args) {
   static_assert(!std::is_same_v<Filter, irs::ByTerm>);
-  auto filter = std::make_unique<Filter>(std::forward<Args>(args)...);
+  auto filter = irs::MakeTrackedObject<Filter>(parent.node->get_allocator(),
+                                               std::forward<Args>(args)...);
   auto& ref = *filter;
   parent.Add(std::move(filter));
   return ref;
@@ -160,9 +163,23 @@ inline void AddTerm(BoolTarget parent, irs::field_id field, irs::DictRef dict,
     .field = field,
     .dict = dict,
     .scorer = scorer,
-    .term = irs::bstring{term},
+    .term = irs::ViewCast<char>(term),
     .boost = boost,
   });
+}
+
+inline void AddTerm(BoolTarget parent, irs::field_id field, irs::DictRef dict,
+                    irs::containers::OwnedString term,
+                    irs::score_t boost = irs::kNoBoost,
+                    const irs::Scorer* scorer = nullptr) {
+  parent.Add(
+    irs::TermClause{
+      .field = field,
+      .dict = dict,
+      .scorer = scorer,
+      .boost = boost,
+    },
+    std::move(term));
 }
 
 // How many of the `Should` bucket a document needs. Set once the bucket is
@@ -172,7 +189,8 @@ inline void AddTerm(BoolTarget parent, irs::field_id field, irs::DictRef dict,
 inline void SetMinMatch(irs::BooleanFilter& node, size_t min_match) {
   const auto size = node.Size(irs::Occur::Should);
   if (min_match > size) {
-    node.Add(std::make_unique<irs::Empty>(), irs::Occur::Must);
+    node.Add(irs::MakeTrackedObject<irs::Empty>(node.get_allocator()),
+             irs::Occur::Must);
     min_match = size;
   }
   node.SetMinShouldMatch(static_cast<uint32_t>(min_match));
@@ -204,8 +222,14 @@ void AddNullMarkers(BoolTarget parent, const NullMarker& marker);
 // field. Every term required is the `Must` bucket and no threshold at all;
 // anything less is `Should` counted to `k`.
 irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
-                               irs::DictRef dict, std::span<irs::bstring> terms,
+                               irs::DictRef dict,
+                               irs::containers::TrackedStrings&& terms,
                                size_t min_match);
+
+irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
+                               irs::DictRef dict,
+                               irs::containers::TrackedStrings& terms,
+                               size_t from, size_t to, size_t min_match);
 
 // What a negated clause is added to. Under a conjunction the node's own
 // `MustNot` bucket is the negation, and nothing has to be allocated for it;
@@ -244,7 +268,8 @@ inline void EnsureIncludeSides(irs::Filter& filter) {
   });
   if (node.Size(irs::Occur::MustNot) != 0 && node.Size(irs::Occur::Must) == 0 &&
       (node.MinShouldMatch() == 0 || node.Size(irs::Occur::Should) == 0)) {
-    node.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    node.Add(irs::MakeTrackedObject<irs::All>(node.get_allocator()),
+             irs::Occur::Must);
   }
 }
 
@@ -266,7 +291,7 @@ absl::Status MakeSearchFilter(
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
 
-std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
+irs::TrackedUniquePtr<irs::BooleanFilter> MakeConjunctFilter(
   const duckdb::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
@@ -283,6 +308,7 @@ std::optional<duckdb::Value> ExactColumnValue(const duckdb::LogicalType& type,
                                               const duckdb::Value& value);
 
 absl::Status SetupTermClause(irs::TermClause& clause,
+                             irs::containers::OwnedString& term,
                              const SearchColumnInfo& column_info,
                              const duckdb::Value& value);
 

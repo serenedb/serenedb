@@ -32,8 +32,10 @@
 #include <iresearch/formats/block_codecs.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
+#include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_rows.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::compression {
@@ -56,11 +58,6 @@ constexpr Field kPackedBytes{.id = 1, .tag = "bytes"};
 [[noreturn]] void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                   ERR_MSG("compressed data: ", what));
-}
-
-size_t FrameCount(uint64_t raw_bytes, uint32_t frame_bytes) noexcept {
-  return static_cast<size_t>(raw_bytes / frame_bytes +
-                             (raw_bytes % frame_bytes != 0));
 }
 
 constexpr size_t kStripHeaderBytes = sizeof(uint32_t) + sizeof(uint8_t);
@@ -329,7 +326,8 @@ void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames) {
     });
 }
 
-Frames ReadFrames(duckdb::BinaryDeserializer& deserializer) {
+Frames ReadFrames(duckdb::BinaryDeserializer& deserializer,
+                  ArenaAllocator& sizes) {
   Frames frames;
   const auto codec = magic_enum::enum_cast<Codec>(
     deserializer.ReadProperty<uint8_t>(kFramesCodec.id, kFramesCodec.tag));
@@ -344,16 +342,19 @@ Frames ReadFrames(duckdb::BinaryDeserializer& deserializer) {
   if (frames.frame_bytes == 0 || frames.frame_bytes > kMaxFrameBytes) {
     Corrupted("a frame size out of range");
   }
+  ArenaAppender<uint32_t> read{sizes};
   deserializer.ReadList(
     kFramesSizes.id, kFramesSizes.tag,
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      frames.sizes.push_back(list.ReadElement<uint32_t>());
+      read.push_back(list.ReadElement<uint32_t>());
     });
+  frames.sizes = read.Finish();
   deserializer.ReadOptionalList(
     kFramesRawSizes.id, kFramesRawSizes.tag,
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      frames.raw_sizes.push_back(list.ReadElement<uint32_t>());
+      read.push_back(list.ReadElement<uint32_t>());
     });
+  frames.raw_sizes = read.Finish();
   if (frames.raw_sizes.empty()) {
     if (frames.sizes.size() !=
         FrameCount(frames.raw_bytes, frames.frame_bytes)) {
@@ -385,39 +386,94 @@ Frames ReadFrames(duckdb::BinaryDeserializer& deserializer) {
 
 namespace {
 
+struct FrameRaw {
+  bytes_view raw;
+  uint64_t offset = 0;
+};
+
+using FrameRaws = absl::InlinedVector<FrameRaw, 1, TrackedAllocator<FrameRaw>>;
+
 struct Plan {
-  Frames frames;
-  absl::InlinedVector<bytes_view, 1> raws;
-  absl::InlinedVector<uint64_t, 1> offsets;
+  std::span<uint32_t> sizes;
+  std::span<const FrameRaw> raws;
   byte_type* slots = nullptr;
 };
 
-Plan PlanFrames(Method method, uint32_t frame_bytes,
-                FrameSource for_each_frame) {
+void CollectFrames(uint32_t frame_bytes, FrameSource for_each_frame,
+                   containers::FlatRows<FrameRaw>& raws) {
   SDB_ASSERT(frame_bytes != 0 && frame_bytes <= kMaxFrameBytes);
-  Plan plan;
   uint64_t raw_bytes = 0;
-  bool full = true;
   for_each_frame([&](bytes_view raw) {
     SDB_ASSERT(!raw.empty() && raw.size() <= frame_bytes);
-    full =
-      full && (plan.raws.empty() || plan.raws.back().size() == frame_bytes);
-    plan.raws.push_back(raw);
-    plan.offsets.push_back(raw_bytes);
+    raws.Push({.raw = raw, .offset = raw_bytes});
     raw_bytes += raw.size();
   });
-  plan.frames = {
-    .codec = method.codec,
-    .raw_bytes = raw_bytes,
-    .frame_bytes = frame_bytes,
-  };
-  plan.frames.sizes.resize(plan.raws.size());
-  if (!full) {
-    for (const auto raw : plan.raws) {
-      plan.frames.raw_sizes.push_back(static_cast<uint32_t>(raw.size()));
-    }
+  raws.CloseRow();
+}
+
+FrameRaws SplitFrames(bytes_view raw, uint32_t frame_bytes,
+                      TrackedAllocator<> alloc) {
+  SDB_ASSERT(frame_bytes != 0 && frame_bytes <= kMaxFrameBytes);
+  FrameRaws raws{FrameRaws::allocator_type{alloc}};
+  raws.reserve(FrameCount(raw.size(), frame_bytes));
+  for (size_t at = 0; at < raw.size(); at += frame_bytes) {
+    raws.push_back({.raw = raw.substr(at, frame_bytes), .offset = at});
   }
-  return plan;
+  return raws;
+}
+
+uint64_t RawBytes(std::span<const FrameRaw> raws) noexcept {
+  return raws.empty() ? 0 : raws.back().offset + raws.back().raw.size();
+}
+
+size_t SizeCount(uint32_t frame_bytes, std::span<const FrameRaw> raws) {
+  const bool full =
+    raws.empty() ||
+    absl::c_all_of(raws.first(raws.size() - 1), [&](const FrameRaw& frame) {
+      return frame.raw.size() == frame_bytes;
+    });
+  return full ? raws.size() : 2 * raws.size();
+}
+
+Frames PlanFrames(Method method, uint32_t frame_bytes,
+                  std::span<const FrameRaw> raws, std::span<uint32_t> storage) {
+  SDB_ASSERT(storage.size() == SizeCount(frame_bytes, raws));
+  Frames frames{
+    .codec = method.codec,
+    .raw_bytes = RawBytes(raws),
+    .frame_bytes = frame_bytes,
+    .sizes = storage.first(raws.size()),
+  };
+  if (storage.size() != raws.size()) {
+    const auto raw_sizes = storage.subspan(raws.size());
+    for (size_t frame = 0; frame != raws.size(); ++frame) {
+      raw_sizes[frame] = static_cast<uint32_t>(raws[frame].raw.size());
+    }
+    frames.raw_sizes = raw_sizes;
+  }
+  return frames;
+}
+
+size_t SizesOffset(size_t bytes) noexcept {
+  return (bytes + alignof(uint32_t) - 1) / alignof(uint32_t) *
+         alignof(uint32_t);
+}
+
+std::span<uint32_t> SizeSlots(Compressed& packed, size_t bytes,
+                              size_t sizes) noexcept {
+  return {reinterpret_cast<uint32_t*>(packed.slots.get() + SizesOffset(bytes)),
+          sizes};
+}
+
+Plan PlanCompressed(Method method, uint32_t frame_bytes,
+                    std::span<const FrameRaw> raws, Compressed& packed,
+                    size_t sizes) {
+  const auto bytes = RawBytes(raws);
+  const auto storage = SizeSlots(packed, bytes, sizes);
+  packed.frames = PlanFrames(method, frame_bytes, raws, storage);
+  return {.sizes = storage.first(raws.size()),
+          .raws = raws,
+          .slots = packed.slots.get()};
 }
 
 struct FrameRef {
@@ -425,12 +481,14 @@ struct FrameRef {
   size_t frame = 0;
 };
 
-void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
+void EncodePlans(Method method, std::span<const Plan> plans,
+                 TrackedAllocator<> alloc, Parallel parallel) {
   duckdb::BlockCompressorPool compressors{ToBlockCodec(method.codec),
                                           method.level};
-  const auto encode_frame = [&](Plan& plan, size_t frame) {
-    plan.frames.sizes[frame] = static_cast<uint32_t>(Encode(
-      method, plan.raws[frame], plan.slots + plan.offsets[frame], compressors));
+  const auto encode_frame = [&](const Plan& plan, size_t frame) {
+    const auto& [raw, offset] = plan.raws[frame];
+    plan.sizes[frame] = static_cast<uint32_t>(
+      Encode(method, raw, plan.slots + offset, compressors));
   };
   if (plans.size() == 1) {
     auto& plan = plans.front();
@@ -438,7 +496,12 @@ void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
              [&](size_t frame) { encode_frame(plan, frame); });
     return;
   }
-  std::vector<FrameRef> refs;
+  size_t frames = 0;
+  for (const auto& plan : plans) {
+    frames += plan.raws.size();
+  }
+  TrackedVector<FrameRef> refs{TrackedAllocator<FrameRef>{alloc}};
+  refs.reserve(frames);
   for (size_t p = 0; p != plans.size(); ++p) {
     for (size_t frame = 0; frame != plans[p].raws.size(); ++frame) {
       refs.push_back({.plan = p, .frame = frame});
@@ -461,17 +524,11 @@ class CountingStream final : public duckdb::WriteStream {
   uint64_t _bytes = 0;
 };
 
-void SplitFrames(bytes_view raw, uint32_t frame_bytes,
-                 absl::FunctionRef<void(bytes_view)> visit) {
-  for (size_t at = 0; at < raw.size(); at += frame_bytes) {
-    visit(raw.substr(at, frame_bytes));
-  }
-}
-
-uint64_t ReadStoredSize(duckdb::BinaryDeserializer& object, Frames& frames) {
+uint64_t ReadStoredSize(duckdb::BinaryDeserializer& object, Frames& frames,
+                        ArenaAllocator& sizes) {
   object.ReadObject(
     kPackedFrames.id, kPackedFrames.tag,
-    [&](duckdb::BinaryDeserializer& in) { frames = ReadFrames(in); });
+    [&](duckdb::BinaryDeserializer& in) { frames = ReadFrames(in, sizes); });
   object.OnPropertyBegin(kPackedBytes.id, kPackedBytes.tag);
   const auto size = object.ReadUnsignedInt64();
   if (size != StoredBytes(frames)) {
@@ -482,55 +539,85 @@ uint64_t ReadStoredSize(duckdb::BinaryDeserializer& object, Frames& frames) {
 
 }  // namespace
 
+size_t FrameCount(uint64_t raw_bytes, uint32_t frame_bytes) noexcept {
+  return static_cast<size_t>(raw_bytes / frame_bytes +
+                             (raw_bytes % frame_bytes != 0));
+}
+
 uint64_t StoredBytes(const Frames& frames) noexcept {
   return absl::c_accumulate(frames.sizes, uint64_t{0});
 }
 
-Compressed Compress(Method method, bytes_view raw, uint32_t frame_bytes,
-                    Parallel parallel) {
-  auto plan = PlanFrames(method, frame_bytes,
-                         [&](absl::FunctionRef<void(bytes_view)> visit) {
-                           SplitFrames(raw, frame_bytes, visit);
-                         });
-  Compressed out;
-  out.slots = std::make_unique_for_overwrite<byte_type[]>(raw.size());
-  plan.slots = out.slots.get();
-  EncodePlans(method, {&plan, 1}, parallel);
-  out.frames = std::move(plan.frames);
+Compressed::Compressed(TrackedAllocator<> account, size_t bytes, size_t sizes)
+  : budget{account},
+    slots{MakeTrackedUniqueForOverwrite<byte_type[]>(
+      TrackedAllocator<>{budget},
+      SizesOffset(bytes) + sizes * sizeof(uint32_t))} {}
+
+Compressed::Compressed(Compressed&& other) noexcept
+  : frames{std::move(other.frames)},
+    budget{std::move(other.budget)},
+    slots{nullptr,
+          TrackedArrayDelete{.budget = &budget,
+                             .count = other.slots.get_deleter().count}} {
+  slots.reset(other.slots.release());
+}
+
+Compressed& Compressed::operator=(Compressed&& other) noexcept {
+  if (this != &other) {
+    slots.reset();
+    frames = std::move(other.frames);
+    budget = std::move(other.budget);
+    slots.get_deleter() = TrackedArrayDelete{
+      .budget = &budget, .count = other.slots.get_deleter().count};
+    slots.reset(other.slots.release());
+  }
+  return *this;
+}
+
+Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
+                    uint32_t frame_bytes, Parallel parallel) {
+  const auto raws = SplitFrames(raw, frame_bytes, alloc);
+  const auto sizes = SizeCount(frame_bytes, raws);
+  Compressed out{alloc, raw.size(), sizes};
+  const auto plan = PlanCompressed(method, frame_bytes, raws, out, sizes);
+  EncodePlans(method, {&plan, 1}, alloc, parallel);
   return out;
 }
 
-std::vector<Compressed> Compress(
+CompressedBlobs Compress(
   Method method, uint32_t frame_bytes, size_t blobs,
   absl::FunctionRef<void(size_t blob, FrameVisitor visit)> frames,
-  Parallel parallel) {
-  std::vector<Plan> plans;
+  TrackedAllocator<> alloc, Parallel parallel) {
+  containers::FlatRows<FrameRaw> raws{alloc};
+  for (size_t i = 0; i != blobs; ++i) {
+    CollectFrames(
+      frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }, raws);
+  }
+  CompressedBlobs out{alloc};
+  out.reserve(blobs);
+  TrackedVector<Plan> plans{TrackedAllocator<Plan>{alloc}};
   plans.reserve(blobs);
-  std::vector<Compressed> out(blobs);
   for (size_t i = 0; i != blobs; ++i) {
-    auto& plan = plans.emplace_back(PlanFrames(
-      method, frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }));
-    out[i].slots =
-      std::make_unique_for_overwrite<byte_type[]>(plan.frames.raw_bytes);
-    plan.slots = out[i].slots.get();
+    const std::span<const FrameRaw> blob_raws = raws[i];
+    const auto sizes = SizeCount(frame_bytes, blob_raws);
+    auto& blob = out.emplace_back(alloc, RawBytes(blob_raws), sizes);
+    plans.push_back(
+      PlanCompressed(method, frame_bytes, blob_raws, blob, sizes));
   }
-  EncodePlans(method, plans, parallel);
-  for (size_t i = 0; i != blobs; ++i) {
-    out[i].frames = std::move(plans[i].frames);
-  }
+  EncodePlans(method, plans, alloc, parallel);
   return out;
 }
 
 Frames Compress(Method method, bytes_view raw, uint32_t frame_bytes,
-                std::span<byte_type> slots, Parallel parallel) {
-  auto plan = PlanFrames(method, frame_bytes,
-                         [&](absl::FunctionRef<void(bytes_view)> visit) {
-                           SplitFrames(raw, frame_bytes, visit);
-                         });
-  SDB_ASSERT(plan.frames.raw_bytes <= slots.size());
-  plan.slots = slots.data();
-  EncodePlans(method, {&plan, 1}, parallel);
-  return std::move(plan.frames);
+                std::span<byte_type> slots, std::span<uint32_t> sizes,
+                TrackedAllocator<> alloc, Parallel parallel) {
+  const auto raws = SplitFrames(raw, frame_bytes, alloc);
+  SDB_ASSERT(raw.size() <= slots.size() && sizes.size() == raws.size());
+  const auto frames = PlanFrames(method, frame_bytes, raws, sizes);
+  const Plan plan{.sizes = sizes, .raws = raws, .slots = slots.data()};
+  EncodePlans(method, {&plan, 1}, alloc, parallel);
+  return frames;
 }
 
 void ForEachStored(const Frames& frames, const byte_type* slots,
@@ -542,8 +629,9 @@ void ForEachStored(const Frames& frames, const byte_type* slots,
   }
 }
 
-absl::InlinedVector<FrameStart, 1> FrameStarts(const Frames& frames) {
-  absl::InlinedVector<FrameStart, 1> starts(frames.sizes.size() + 1);
+FrameStartList FrameStarts(const Frames& frames, TrackedAllocator<> alloc) {
+  FrameStartList starts(frames.sizes.size() + 1,
+                        TrackedAllocator<FrameStart>{alloc});
   for (size_t frame = 0; frame != frames.sizes.size(); ++frame) {
     starts[frame + 1] = {
       .stored = starts[frame].stored + frames.sizes[frame],
@@ -555,9 +643,9 @@ absl::InlinedVector<FrameStart, 1> FrameStarts(const Frames& frames) {
 
 void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
-                Parallel parallel) {
+                TrackedAllocator<> alloc, Parallel parallel) {
   SDB_ASSERT(first <= last && last <= frames.sizes.size());
-  absl::InlinedVector<FrameStart, 1> starts(last - first + 1);
+  FrameStartList starts(last - first + 1, TrackedAllocator<FrameStart>{alloc});
   for (size_t frame = first; frame != last; ++frame) {
     const auto& start = starts[frame - first];
     starts[frame - first + 1] = {
@@ -579,23 +667,19 @@ void Decompress(const Frames& frames, size_t first, size_t last,
 }
 
 void Decompress(const Frames& frames, bytes_view stored,
-                std::span<byte_type> raw, Parallel parallel) {
+                std::span<byte_type> raw, TrackedAllocator<> alloc,
+                Parallel parallel) {
   if (raw.size() != frames.raw_bytes) {
     Corrupted("its sizes do not match its frames");
   }
-  Decompress(frames, 0, frames.sizes.size(), stored, raw, parallel);
-}
-
-std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        Parallel parallel) {
-  const auto size = packed.frames.raw_bytes;
-  auto raw = std::make_unique_for_overwrite<byte_type[]>(size);
-  Decompress(packed.frames, packed.stored, {raw.get(), size}, parallel);
-  return raw;
+  Decompress(frames, 0, frames.sizes.size(), stored, raw, alloc, parallel);
 }
 
 void WritePacked(duckdb::BinarySerializer& object, const Compressed& packed) {
-  SDB_ASSERT(FrameStarts(packed.frames).back().raw == packed.frames.raw_bytes);
+  SDB_ASSERT(
+    FrameStarts(packed.frames, TrackedAllocator<>{packed.budget.Parent()})
+      .back()
+      .raw == packed.frames.raw_bytes);
   object.WriteObject(kPackedFrames.id, kPackedFrames.tag,
                      [&](duckdb::BinarySerializer& frames) {
                        WriteFrames(frames, packed.frames);
@@ -634,8 +718,8 @@ void KeepPlain(Compressed& packed, FrameSource frames) {
   });
   SDB_ASSERT(frame == packed.frames.sizes.size());
   SDB_ASSERT(slot == packed.slots.get() + packed.frames.raw_bytes);
-  packed.frames.sizes.clear();
-  packed.frames.raw_sizes.clear();
+  packed.frames.sizes = {};
+  packed.frames.raw_sizes = {};
 }
 
 bool IsPlain(const Compressed& packed) noexcept {
@@ -643,9 +727,9 @@ bool IsPlain(const Compressed& packed) noexcept {
 }
 
 Packed ReadPacked(duckdb::BinaryDeserializer& object,
-                  duckdb::MemoryStream& stream) {
+                  duckdb::MemoryStream& stream, ArenaAllocator& sizes) {
   Packed packed;
-  const auto size = ReadStoredSize(object, packed.frames);
+  const auto size = ReadStoredSize(object, packed.frames, sizes);
   const auto at = stream.GetPosition();
   if (size > stream.GetCapacity() - at) {
     Corrupted("its bytes do not match its frames");
@@ -657,9 +741,9 @@ Packed ReadPacked(duckdb::BinaryDeserializer& object,
 }
 
 Packed ReadPacked(duckdb::BinaryDeserializer& object,
-                  duckdb::InputFileReader& stream) {
+                  duckdb::InputFileReader& stream, ArenaAllocator& sizes) {
   Packed packed;
-  const auto size = ReadStoredSize(object, packed.frames);
+  const auto size = ReadStoredSize(object, packed.frames, sizes);
   const auto* at = stream.Peek(size);
   if (!at) {
     Corrupted("its bytes do not match its frames");

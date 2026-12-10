@@ -235,13 +235,13 @@ TEST(html_strip_tokenizer_test, join_inline_tags) {
 }
 
 TEST(html_strip_tokenizer_test, pipeline_offsets_point_into_markup) {
-  std::vector<irs::analysis::Tokenizer::ptr> stages;
+  irs::analysis::Tokenizers stages{TestAccount()};
   stages.emplace_back(
     irs::analysis::HtmlStripTokenizer::Make({}, tests::MakeCtx()));
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(" ")},
     tests::MakeCtx()));
-  irs::analysis::PipelineTokenizer pipe(std::move(stages));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(), std::move(stages));
   ASSERT_TRUE(pipe.Traits().offsets);
   const std::string data = "<p>Hello <b>big world</b></p>";
   const auto tokens = tests::Analyze(pipe, data);
@@ -252,13 +252,13 @@ TEST(html_strip_tokenizer_test, pipeline_offsets_point_into_markup) {
 }
 
 TEST(html_strip_tokenizer_test, pipeline_offsets_cover_decoded_words) {
-  std::vector<irs::analysis::Tokenizer::ptr> stages;
+  irs::analysis::Tokenizers stages{TestAccount()};
   stages.emplace_back(irs::analysis::HtmlStripTokenizer::Make(
     {.join_inline_tags = true}, tests::MakeCtx()));
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(" ")},
     tests::MakeCtx()));
-  irs::analysis::PipelineTokenizer pipe(std::move(stages));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(), std::move(stages));
   const std::string data = "<p>Fish &amp; chips, caf&eacute; Hel<b>lo</b></p>";
   const auto tokens = tests::Analyze(pipe, data);
   ASSERT_TRUE(tokens.has_value());

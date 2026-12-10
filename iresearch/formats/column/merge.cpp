@@ -26,7 +26,9 @@
 #include <cstddef>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -38,16 +40,24 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/flat_rows.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
 
 class DistinctMerger {
  public:
+  explicit DistinctMerger(TrackedAllocator<> alloc)
+    : _alloc{alloc}, _buffers{DuckAllocator(alloc)} {}
+
   void Begin(DistinctStats mode) {
     _mode = mode;
-    _distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    _distinct = duckdb::shared_ptr<duckdb::DistinctStatistics>{
+      MakeTrackedShared<duckdb::DistinctStatistics>(_alloc)};
   }
 
   bool MergeStored(const ColumnReader& col) {
@@ -59,7 +69,7 @@ class DistinctMerger {
   }
 
   void MergeValues(const duckdb::Vector& values, duckdb::idx_t count) {
-    UpdateDistinct(*_distinct, _mode, values, count, _hashes);
+    UpdateDistinct(*_distinct, _mode, values, count, _hashes, _buffers);
   }
 
   duckdb::shared_ptr<duckdb::DistinctStatistics> Take() {
@@ -68,23 +78,28 @@ class DistinctMerger {
   }
 
  private:
+  TrackedAllocator<> _alloc;
+  duckdb::Allocator _buffers;
   DistinctStats _mode = DistinctStats::None;
   duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
 
-std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
-                                           uint64_t row_group_size) {
+using KeptWindow = std::span<const duckdb::sel_t>;
+
+std::span<const uint64_t> SourceRowGroupStarts(
+  const MergeSource& source, uint64_t row_group_size,
+  TrackedVector<uint64_t>& scratch) {
   if (const auto recorded = source.col_reader->RowGroupStarts();
       !recorded.empty()) {
-    return {recorded.begin(), recorded.end()};
+    return recorded;
   }
-  std::vector<uint64_t> starts;
+  scratch.clear();
   for (uint64_t start = 0; start < source.reader->Docs();
        start += row_group_size) {
-    starts.push_back(start);
+    scratch.push_back(start);
   }
-  return starts;
+  return scratch;
 }
 
 struct SourceRange {
@@ -95,14 +110,19 @@ struct SourceRange {
 };
 
 struct RowGroupPlan {
-  std::vector<uint64_t> starts;
-  std::vector<std::vector<SourceRange>> ranges;
+  explicit RowGroupPlan(TrackedAllocator<> alloc)
+    : starts{alloc}, ranges{alloc} {}
+
+  TrackedVector<uint64_t> starts;
+  containers::FlatRows<SourceRange> ranges;
 };
 
 RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
-                           uint64_t row_group_size) {
-  RowGroupPlan plan{.starts = {0}, .ranges = {}};
-  plan.ranges.resize(sources.size());
+                           uint64_t row_group_size, TrackedAllocator<> alloc) {
+  RowGroupPlan plan{alloc};
+  plan.starts.push_back(0);
+  plan.ranges.reserve(sources.size(), sources.size());
+  TrackedVector<uint64_t> scratch{alloc};
   uint64_t pos = 0;
   uint64_t open = 0;
   const auto close = [&] {
@@ -123,25 +143,28 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
       }
     }
   };
+  auto& ranges = plan.ranges;
   for (size_t si = 0; si < sources.size(); ++si) {
+    if (si != 0) {
+      ranges.CloseRow();
+    }
     const auto& source = sources[si];
     if (!source.col_reader) {
       pack(source.alive_count);
       continue;
     }
-    auto& ranges = plan.ranges[si];
     const auto* deleted = source.reader->Deleted();
     const uint64_t docs = source.reader->Docs();
     const bool big = docs >= row_group_size;
     if (!source.reader->HasDeletes()) {
       const uint64_t rows = source.alive_count;
-      ranges.push_back({.first = 0, .count = rows, .live = rows, .kept = big});
+      ranges.Push({.first = 0, .count = rows, .live = rows, .kept = big});
       if (!big) {
         pack(rows);
         continue;
       }
       close();
-      const auto starts = SourceRowGroupStarts(source, row_group_size);
+      const auto starts = SourceRowGroupStarts(source, row_group_size, scratch);
       for (size_t i = 1; i != starts.size(); ++i) {
         plan.starts.push_back(pos + starts[i]);
       }
@@ -149,7 +172,7 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
       plan.starts.push_back(pos);
       continue;
     }
-    const auto starts = SourceRowGroupStarts(source, row_group_size);
+    const auto starts = SourceRowGroupStarts(source, row_group_size, scratch);
     for (size_t i = 0; i != starts.size(); ++i) {
       const auto first = starts[i];
       const auto end = i + 1 != starts.size() ? starts[i + 1] : docs;
@@ -161,7 +184,7 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
         continue;
       }
       const bool kept = big && live == end - first;
-      ranges.push_back(
+      ranges.Push(
         {.first = first, .count = end - first, .live = live, .kept = kept});
       if (kept) {
         close();
@@ -171,6 +194,9 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
         pack(live);
       }
     }
+  }
+  if (!sources.empty()) {
+    ranges.CloseRow();
   }
   if (plan.starts.back() != pos) {
     plan.starts.push_back(pos);
@@ -185,11 +211,16 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
   return plan;
 }
 
-std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
-  std::span<const MergeSource> sources,
-  const IndexFieldOptions* field_options) {
-  std::vector<std::pair<field_id, const ColumnReader*>> ordered_cols;
-  containers::FlatHashSet<field_id> seen_ids;
+struct OrderedColumn {
+  field_id id;
+  const ColumnReader* column;
+};
+
+TrackedVector<OrderedColumn> OrderedColumns(
+  std::span<const MergeSource> sources, const IndexFieldOptions* field_options,
+  TrackedAllocator<> alloc) {
+  TrackedVector<OrderedColumn> ordered_cols{alloc};
+  containers::TrackedFlatHashSet<field_id> seen_ids{alloc};
   for (const auto& s : sources) {
     if (!s.col_reader) {
       continue;
@@ -209,14 +240,16 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
 
 }  // namespace
 
-std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
+containers::Fixed<ColumnReader::Owned> ConcatInMemory(
   duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
-  const IndexFieldOptions* field_options) {
+  const IndexFieldOptions* field_options, ArenaAllocator& arena) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
-  std::vector<std::unique_ptr<ColumnReader>> columns;
-  std::vector<HotColumnPart> parts(sources.size());
-  for (const auto& [id, first_col] : OrderedColumns(sources, field_options)) {
+  const auto ordered = OrderedColumns(sources, field_options, arena.Account());
+  containers::Fixed<ColumnReader::Owned> columns{arena, ordered.size()};
+  TrackedVector<HotColumnPart> parts(sources.size(), arena.Account());
+  for (size_t c = 0; c != ordered.size(); ++c) {
+    const auto& [id, first_col] = ordered[c];
     for (size_t i = 0; i < sources.size(); ++i) {
       const auto& s = sources[i];
       parts[i] = {.column = s.reader->Column(id), .rows = s.alive_count};
@@ -224,8 +257,8 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
     const auto distinct = field_options
                             ? field_options->GetColumnOptions(id).distinct
                             : DistinctStats::None;
-    columns.push_back(
-      HotColumnReader::Concat(db, id, first_col->Type(), distinct, parts));
+    columns[c] = HotColumnReader::Concat(db, id, first_col->Type(), distinct,
+                                         parts, arena);
   }
   return columns;
 }
@@ -233,43 +266,56 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
 bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
                const IndexFieldOptions* field_options,
                absl::FunctionRef<bool()> progress) {
-  const auto ordered_cols = OrderedColumns(sources, field_options);
+  const auto ordered_cols =
+    OrderedColumns(sources, field_options, output.Allocator());
   if (ordered_cols.empty()) {
     return true;
   }
 
-  std::vector<std::optional<ReadContext>> source_ctxs(sources.size());
+  const auto alloc = output.Allocator();
+  ArenaAllocator arena{alloc.Budget()};
+  containers::Fixed<std::optional<ReadContext>> source_ctxs{arena,
+                                                            sources.size()};
+  TrackedVector<size_t> first_window(sources.size() + 1, alloc);
+  first_window[0] = 0;
   for (size_t i = 0; i < sources.size(); ++i) {
-    if (sources[i].col_reader) {
-      source_ctxs[i].emplace(*sources[i].col_reader);
+    const auto& s = sources[i];
+    if (s.col_reader) {
+      source_ctxs[i].emplace(*s.col_reader, alloc);
     }
+    const uint64_t windows =
+      s.col_reader && s.reader->HasDeletes()
+        ? (s.reader->Docs() + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE
+        : 0;
+    first_window[i + 1] = first_window[i] + windows;
   }
+  TrackedVector<KeptWindow> kept_cache(first_window.back(), alloc);
 
-  DistinctMerger distinct_merger;
+  DistinctMerger distinct_merger{alloc};
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-  std::vector<std::vector<std::optional<std::vector<duckdb::sel_t>>>>
-    kept_cache(sources.size());
   auto kept_for = [&](size_t si, const SegmentView& reader,
-                      uint64_t pos) -> const std::vector<duckdb::sel_t>& {
-    auto& windows = kept_cache[si];
-    const size_t w = pos / STANDARD_VECTOR_SIZE;
-    if (windows.size() <= w) {
-      windows.resize(w + 1);
-    }
-    auto& slot = windows[w];
-    if (!slot) {
-      slot.emplace(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack);
+                      uint64_t pos) -> KeptWindow {
+    const size_t w = first_window[si] + pos / STANDARD_VECTOR_SIZE;
+    SDB_ASSERT(w < first_window[si + 1]);
+    auto& slot = kept_cache[w];
+    if (!slot.data()) {
+      constexpr size_t kCapacity =
+        STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack;
+      auto* live = arena.Allocate<duckdb::sel_t>(kCapacity);
       const auto first_doc = static_cast<doc_id_t>(pos + doc_limits::min());
-      slot->resize(MakeGenericDocsMask(reader.Deleted())
-                     .FillLive(first_doc, STANDARD_VECTOR_SIZE, slot->data()));
+      const size_t count = MakeGenericDocsMask(reader.Deleted())
+                             .FillLive(first_doc, STANDARD_VECTOR_SIZE, live);
+      arena.Shrink(live, kCapacity * sizeof(duckdb::sel_t),
+                   count * sizeof(duckdb::sel_t));
+      slot = {live, count};
     }
-    return *slot;
+    return slot;
   };
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
   if (field_options) {
     row_group_size = field_options->row_group_size;
   }
-  auto plan = PlanRowGroups(sources, row_group_size);
+  auto plan = PlanRowGroups(sources, row_group_size, alloc);
   output.SetRowGroupStarts(std::move(plan.starts));
   for (const auto& [field_id_v, first_col] : ordered_cols) {
     const auto opts = field_options

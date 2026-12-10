@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cstdint>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/main/database.hpp>
@@ -35,6 +36,7 @@
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -47,8 +49,11 @@ class ColumnPatch final {
 
   struct Chunk {
     Chunk(const duckdb::LogicalType& type, duckdb::idx_t capacity);
+    Chunk(Chunk&&) = delete;
 
-    std::vector<uint16_t> offsets;
+    LocalBudget budget{GlobalAccount()};
+    duckdb::Allocator buffers;
+    TrackedVector<uint16_t> offsets;
     duckdb::Vector values;
     duckdb::BaseStatistics stats;
     uint64_t bytes = 0;
@@ -62,7 +67,7 @@ class ColumnPatch final {
   };
 
   struct Entries {
-    std::vector<uint64_t> rows;
+    TrackedVector<uint64_t> rows;
     duckdb::Vector values;
   };
 
@@ -82,7 +87,8 @@ class ColumnPatch final {
   uint64_t Bytes() const noexcept { return _bytes; }
   const duckdb::BaseStatistics& Stats() const noexcept { return _stats; }
 
-  Entries EntriesSince(const ColumnPatch* since) const;
+  Entries EntriesSince(const ColumnPatch* since,
+                       TrackedAllocator<> alloc) const;
 
   const Chunk* FindChunk(uint64_t chunk) const noexcept;
   bool Overlaps(uint64_t first, uint64_t last) const noexcept;
@@ -124,12 +130,13 @@ class ColumnPatch final {
     Building& GroupOf(uint64_t id);
 
     duckdb::LogicalType _type;
-    std::vector<Building> _groups;
+    TrackedVector<Building> _groups{GlobalAccount()};
   };
 
  private:
   duckdb::LogicalType _type;
-  std::vector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups;
+  TrackedVector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups{
+    GlobalAccount()};
   uint64_t _count = 0;
   uint64_t _bytes = 0;
   duckdb::BaseStatistics _stats;
@@ -143,7 +150,8 @@ struct FieldPatch {
 class NullColumnReader final : public ColumnReader {
  public:
   NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
-                   const duckdb::LogicalType& type, uint64_t rows);
+                   const duckdb::LogicalType& type, uint64_t rows,
+                   ArenaAllocator& arena);
 
   uint64_t RowGroupEnd(uint64_t) const noexcept final { return _row_count; }
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
@@ -178,18 +186,17 @@ class NullColumnReader final : public ColumnReader {
   void NewOutputVector(ScanState&) const final {}
 
  private:
-  NullColumnReader(field_id id, const duckdb::LogicalType& type,
-                   std::vector<ColumnBlockMeta> blocks);
+  NullColumnReader(ArenaAllocator& arena, field_id id,
+                   const duckdb::LogicalType& type, BlockMetas&& blocks);
 
-  std::vector<ColumnBlockMeta> _blocks;
+  BlockMetas _blocks;
 };
 
 class PatchedColumnReader final : public ColumnReader {
  public:
   PatchedColumnReader(const ColumnReader& base,
-                      std::shared_ptr<const ColumnPatch> patch);
-  PatchedColumnReader(std::unique_ptr<const ColumnReader> base,
-                      std::shared_ptr<const ColumnPatch> patch);
+                      std::shared_ptr<const ColumnPatch> patch,
+                      ArenaAllocator& arena);
 
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
@@ -229,16 +236,15 @@ class PatchedColumnReader final : public ColumnReader {
                   duckdb::Vector& scratch) const final;
 
  private:
-  PatchedColumnReader(const ColumnReader& base,
-                      std::vector<ColumnBlockMeta> blocks,
-                      std::shared_ptr<const ColumnPatch> patch);
+  PatchedColumnReader(const ColumnReader& base, BlockMetas&& blocks,
+                      std::shared_ptr<const ColumnPatch> patch,
+                      ArenaAllocator& arena);
 
   void ApplySelected(uint64_t anchor, const duckdb::SelectionVector& sel,
                      duckdb::idx_t hits, duckdb::Vector& out,
                      duckdb::idx_t at) const;
 
-  std::vector<ColumnBlockMeta> _blocks;
-  std::unique_ptr<const ColumnReader> _owned;
+  BlockMetas _blocks;
   std::shared_ptr<const ColumnPatch> _patch;
 };
 

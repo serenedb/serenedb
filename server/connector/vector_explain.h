@@ -43,7 +43,8 @@ struct DistanceText {
 DistanceText DistanceTextOf(const VectorScorerOptions& vs,
                             std::string_view column);
 
-irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
+irs::explain::Node ExplainDistance(irs::ArenaAllocator& arena,
+                                   const VectorScorerOptions& vs,
                                    const DistanceText& text,
                                    std::optional<irs::score_t> returned,
                                    std::optional<irs::score_t> stored);
@@ -51,9 +52,10 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
 class DistanceExplainer final : public irs::explain::Explainer {
  public:
   DistanceExplainer(const irs::SegmentView& segment,
-                    const VectorScorerOptions& vs, std::string_view column);
+                    const VectorScorerOptions& vs, std::string_view column,
+                    irs::TrackedAllocator<> alloc);
 
-  irs::explain::Node Explain(irs::doc_id_t doc,
+  irs::explain::Node Explain(irs::ArenaAllocator& arena, irs::doc_id_t doc,
                              std::optional<irs::score_t> returned) final;
 
  private:

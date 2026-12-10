@@ -20,16 +20,19 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+#include <absl/hash/hash.h>
+
 #include <cstdint>
-#include <deque>
+#include <functional>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
@@ -46,7 +49,15 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment_meta.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
+
+#ifndef IRESEARCH_NO_VECTOR
+#include "iresearch/formats/ivf/centroids.hpp"
+#endif
 
 namespace irs {
 
@@ -57,21 +68,22 @@ class HnswIndex;
 
 class SegmentReader final {
  public:
-  SegmentReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                std::string_view root, const SegmentFiles& files,
-                SegmentMeta&& meta, HnswBases& hnsw);
-  SegmentReader(duckdb::DatabaseInstance& db,
+  using Readers = containers::Fixed<ArenaUniquePtr<const ColumnReader>>;
+  using Build = absl::FunctionRef<Readers(ArenaAllocator& arena)>;
+
+  SegmentReader(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
+                duckdb::FileSystem& fs, std::string_view root,
+                const SegmentFiles& files, SegmentMeta&& meta, HnswBases& hnsw);
+  SegmentReader(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
                 duckdb::shared_ptr<duckdb::InputFile>&& file,
                 SegmentMeta&& meta);
-  SegmentReader(duckdb::DatabaseInstance& db,
-                std::vector<std::unique_ptr<ColumnReader>> columns);
+  SegmentReader(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
+                Build build);
   SegmentReader(const SegmentReader&) = delete;
   SegmentReader& operator=(const SegmentReader&) = delete;
   ~SegmentReader();
 
-  void OpenIndex(IndexInputs inputs, HnswBases& hnsw) {
-    Adopt(std::move(inputs), hnsw, {});
-  }
+  void OpenIndex(IndexInputs inputs, HnswBases& hnsw);
 
   bool HasColumn(field_id id) const noexcept { return _by_id.contains(id); }
   const ColumnReader* Column(field_id id) const noexcept;
@@ -82,10 +94,10 @@ class SegmentReader final {
   const duckdb::InputFile* File() const noexcept { return _file.get(); }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
   std::span<const uint64_t> RowGroupStarts() const noexcept {
-    return _row_group_starts;
+    return _meta.row_group_starts;
   }
   std::span<const ColumnMeta> ColumnMetas() const noexcept {
-    return _column_metas;
+    return _meta.columns;
   }
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
@@ -94,18 +106,33 @@ class SegmentReader final {
   const CentroidsTree* Centroids(field_id field) const noexcept;
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
+  TrackedAllocator<> Account() const noexcept {
+    return TrackedAllocator<>{_budget.Parent()};
+  }
+  ArenaAllocator& Arena() noexcept { return _arena; }
   template<typename Self>
   auto&& Store(this Self&& self) noexcept {
     return std::forward<Self>(self)._store;
   }
 
-  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
-  void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
-  size_t PieceBytes() const noexcept;
+  void AddPiece(FieldMeta meta, uint32_t width,
+                TrackedScratchVector<byte_type>&& terms,
+                TrackedVector<PieceTermReader::Entry>&& entries, uint64_t docs,
+                uint64_t total_freq);
+  size_t ReaderBytes() const noexcept;
   void OpenPostings(PostingsInputs postings) {
     _postings.Open(std::move(postings));
   }
-  void OpenNorms(SegmentNorms norms) noexcept { _norms = std::move(norms); }
+  void OpenNorms(WrittenNorms&& norms) {
+    if (norms.readable) {
+      _norms = std::move(*norms.readable);
+    } else {
+      _norms = SegmentNorms{Allocator(), norms.file, norms.specs};
+    }
+  }
 
  private:
   struct FieldDicts {
@@ -113,31 +140,41 @@ class SegmentReader final {
     uint32_t count = 0;
   };
 
-  void AddColumn(std::unique_ptr<const ColumnReader> column);
   void MakeReaders();
-  void Adopt(IndexInputs inputs, HnswBases& hnsw, std::string_view name);
-  void AddDict(field_id field, const TermReader& dict);
+  void AddColumns(Readers readers);
+  void Adopt(duckdb::shared_ptr<duckdb::InputFile> file, SegmentMeta& meta,
+             PostingsInputs postings, WrittenNorms norms, HnswBases& hnsw,
+             std::string_view name);
+  void AddDict(field_id field, ArenaUniquePtr<const TermReader> dict);
 
+  LocalBudget _budget;
+  ArenaAllocator _arena{_budget};
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
-  std::vector<uint64_t> _row_group_starts;
-  std::vector<ColumnMeta> _column_metas;
-  std::vector<const ColumnReader*> _columns;
-  containers::FlatHashMap<field_id, std::unique_ptr<const ColumnReader>> _by_id;
+  SegmentMeta _meta;
+  std::optional<SegmentMeta> _index_meta;
+  Readers _column_readers;
+  std::span<const ColumnReader* const> _columns;
+  containers::TrackedFlatHashMap<field_id, const ColumnReader*> _by_id{
+    Allocator()};
   duckdb::shared_ptr<duckdb::InputFile> _index_file;
-  term_dict::BlockStore _store;
+  term_dict::BlockStore _store{Allocator()};
+  TrackedVector<ArenaUniquePtr<const TermReader>> _readers{Allocator()};
   PostingsReader _postings;
   SegmentNorms _norms;
-  std::vector<term_dict::TermReaderImpl> _keyed;
-  std::deque<term_dict::SingleTermReader> _singles;
-  std::deque<PieceTermReader> _pieces;
-  std::vector<const TermReader*> _dicts;
-  containers::FlatHashMap<field_id, FieldDicts> _by_field;
-  std::vector<field_id> _ids;
+  TrackedVector<const TermReader*> _dicts{Allocator()};
+  containers::TrackedFlatHashMap<field_id, FieldDicts> _by_field{Allocator()};
+  TrackedVector<field_id> _ids{Allocator()};
+  size_t _piece_bytes = 0;
 #ifndef IRESEARCH_NO_VECTOR
-  containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
-  containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
+  containers::Fixed<HnswIndex> _hnsw;
+  containers::TrackedFlatHashMap<field_id, const HnswIndex*> _hnsw_by_field{
+    Allocator()};
+  containers::NodeHashMap<
+    field_id, CentroidsTree, absl::Hash<field_id>, std::equal_to<field_id>,
+    TrackedAllocator<std::pair<const field_id, CentroidsTree>>>
+    _centroids{Allocator()};
 #endif
 };
 
@@ -146,11 +183,11 @@ void WriteSegmentColumns(duckdb::BinarySerializer& out,
 
 namespace term_dict {
 
-inline TermPostings::ptr TermReaderImpl::PostingsOf(
-  IndexFeatures features, const PostingMeta& meta,
-  TermPostings::ptr reuse) const {
+inline TermPostings& TermReaderImpl::PostingsOf(IndexFeatures features,
+                                                const PostingMeta& meta,
+                                                PostingsSlot& slot) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
+                                     _has_score_bounds, slot);
 }
 
 inline const BlockStore& TermReaderImpl::Store() const noexcept {

@@ -31,6 +31,7 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/log.hpp"
 #include "iresearch/utils/singleton.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -104,8 +105,10 @@ class GenericRegister : public Singleton<RegisterType> {
 
  private:
   mutable absl::Mutex _mutex{absl::kConstInit};
-  irs::containers::NodeHashMap<key_type, entry_type, hash_type, pred_type>
-    _reg_map;
+  irs::containers::NodeHashMap<
+    key_type, entry_type, hash_type, pred_type,
+    TrackedAllocator<std::pair<const key_type, entry_type>>>
+    _reg_map{GlobalAccount()};
 };
 
 // A generic_registrar capable of storing an associated tag for each entry
@@ -146,8 +149,10 @@ class TaggedGenericRegister
 
  private:
   mutable absl::Mutex _mutex{absl::kConstInit};
-  irs::containers::NodeHashMap<key_type, tag_type, hash_type, pred_type>
-    _tag_map;
+  irs::containers::NodeHashMap<
+    key_type, tag_type, hash_type, pred_type,
+    TrackedAllocator<std::pair<const key_type, tag_type>>>
+    _tag_map{GlobalAccount()};
 };
 
 }  // namespace irs

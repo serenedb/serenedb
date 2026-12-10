@@ -37,7 +37,7 @@ using irs::analysis::SqlTokenizer;
 
 irs::analysis::TokenizerOptions Sql(std::string expression) {
   return irs::analysis::TokenizerOptions{
-    SqlTokenizer::Options{.expression = std::move(expression)}};
+    SqlTokenizer::Options{.expression = TestString(expression)}};
 }
 
 irs::analysis::Tokenizer::ptr MakeBound(
@@ -133,9 +133,9 @@ TEST(SqlTokenizerTest, emptyListAcceptsValueWithoutTokens) {
 }
 
 TEST(SqlTokenizerTest, pipelineNullDropKeepsStackedPositions) {
-  std::vector<irs::analysis::Tokenizer::ptr> stages;
+  irs::analysis::Tokenizers stages{TestAccount()};
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(" ")},
     tests::MakeCtx()));
   stages.emplace_back(irs::analysis::NGramTokenizer::Make(
     {.min_gram = 2,
@@ -145,7 +145,7 @@ TEST(SqlTokenizerTest, pipelineNullDropKeepsStackedPositions) {
     tests::MakeCtx()));
   stages.emplace_back(
     tests::MakeBound(Sql("CASE WHEN length(input) >= 3 THEN input END")));
-  irs::analysis::PipelineTokenizer pipe{std::move(stages)};
+  irs::analysis::PipelineTokenizer pipe{TestAccount(), std::move(stages)};
   pipe.Bind(tests::EngineContext());
   const auto tokens =
     tests::Analyze(pipe, "search engine", irs::TokenLayout::TermsPos);
@@ -197,7 +197,7 @@ TEST(SqlTokenizerTest, columnFillManyValues) {
 
 TEST(SqlTokenizerTest, matchesDelimitedTokenizer) {
   auto a = MakeBound("string_split(input, '|')");
-  irs::analysis::DelimitedTokenizer reference{"|"};
+  irs::analysis::DelimitedTokenizer reference{TestAccount(), "|"};
   for (const std::string_view value :
        {"one|two|three", "single", "trail|", "|lead"}) {
     auto got = tests::AnalyzeTerms(*a, value);
@@ -220,9 +220,9 @@ TEST(SqlTokenizerTest, storedExpressionThatDoesNotReadNamesTheStage) {
   auto bound = tests::Bound(Sql("upper(input)"));
   auto& sql = std::get<SqlTokenizer::Options>(bound.config);
   const auto bytes = sql.bound->Bytes();
-  sql.bound = std::make_shared<irs::analysis::BoundSqlExpression>(
-    std::string{bytes.substr(0, bytes.size() / 2)});
-  auto a = irs::analysis::CreateTokenizer(bound, tests::Cache());
+  sql.bound = irs::MakeTrackedShared<irs::analysis::BoundSqlExpression>(
+    TestAccount(), TestAccount(), bytes.substr(0, bytes.size() / 2));
+  auto a = irs::analysis::CreateTokenizer(bound, tests::Cache(), TestAccount());
   try {
     a->Bind(tests::EngineContext());
     FAIL() << "a truncated expression bound";

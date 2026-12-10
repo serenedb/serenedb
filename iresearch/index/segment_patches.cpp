@@ -26,42 +26,49 @@
 
 namespace irs {
 
+SegmentPatches::Overlay::Overlay(TrackedAllocator<> alloc,
+                                 std::span<const FieldPatch> fields,
+                                 const Segment& segment)
+  : arena{alloc.Budget()}, columns{alloc}, by_field{alloc} {
+  const auto& base = segment.Reader();
+  if (!fields.empty()) {
+    nulls = containers::Fixed<ColumnReader::Owned>{arena, fields.size()};
+    patched = containers::Fixed<ColumnReader::Owned>{arena, fields.size()};
+  }
+  for (size_t i = 0; i != fields.size(); ++i) {
+    const auto& [field, patch] = fields[i];
+    const auto* column = base.Column(field);
+    if (column) {
+      SDB_ASSERT(column->Type() == patch->Type());
+    } else {
+      nulls[i] = MakeArenaUnique<NullColumnReader>(
+        arena, base.Database(), field, patch->Type(), segment.Docs(), arena);
+      column = nulls[i].get();
+    }
+    patched[i] =
+      MakeArenaUnique<PatchedColumnReader>(arena, *column, patch, arena);
+  }
+  const auto index = [&](const ColumnReader& column) {
+    by_field.emplace(column.Id(), &column);
+    columns.push_back(&column);
+  };
+  columns.reserve(base.Columns().size() + patched.size());
+  for (const auto* column : base.Columns()) {
+    const auto it = absl::c_find_if(patched, [&](const auto& reader) {
+      return reader->Id() == column->Id();
+    });
+    index(it == patched.end() ? *column : **it);
+  }
+  for (const auto& column : patched) {
+    if (!base.HasColumn(column->Id())) {
+      index(*column);
+    }
+  }
+}
+
 const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
-  return _overlay.Get([&] {
-    const auto& base = segment.Reader();
-    Overlay overlay;
-    overlay.patched.reserve(_fields.size());
-    for (const auto& [field, patch] : _fields) {
-      if (const auto* column = base.Column(field)) {
-        SDB_ASSERT(column->Type() == patch->Type());
-        overlay.patched.push_back(
-          std::make_unique<const PatchedColumnReader>(*column, patch));
-        continue;
-      }
-      overlay.patched.push_back(std::make_unique<const PatchedColumnReader>(
-        std::make_unique<const NullColumnReader>(base.Database(), field,
-                                                 patch->Type(), segment.Docs()),
-        patch));
-    }
-    const auto index = [&](const ColumnReader& column) {
-      overlay.by_field.emplace(column.Id(), &column);
-      overlay.columns.push_back(&column);
-    };
-    overlay.columns.reserve(base.Columns().size() + overlay.patched.size());
-    for (const auto* column : base.Columns()) {
-      const auto it = absl::c_find_if(
-        overlay.patched,
-        [&](const auto& patched) { return patched->Id() == column->Id(); });
-      index(it == overlay.patched.end() ? *column : **it);
-    }
-    for (const auto& column : overlay.patched) {
-      if (!base.HasColumn(column->Id())) {
-        index(*column);
-      }
-    }
-    return overlay;
-  });
+  return _overlay.Get([&] { return Overlay{Allocator(), _fields, segment}; });
 }
 
 }  // namespace irs

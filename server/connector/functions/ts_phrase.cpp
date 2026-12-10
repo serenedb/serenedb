@@ -125,9 +125,11 @@ void AppendTokenSlots(irs::ByPhraseOptions& options,
       options.push_back<irs::ByTermOptions>(gap.min, gap.max).term = term;
     } else {
       auto& set = options.push_back<irs::TermSetOptions>(gap.min, gap.max);
+      set.terms.reserve(end - i);
       for (size_t k = i; k < end; ++k) {
-        set.terms.emplace(terms[k].AsBytesView());
+        set.terms.push_back(terms[k].AsView());
       }
+      set.terms.SortUnique();
     }
     if (end < terms.size()) {
       const size_t step = pos[end] - pos[i];
@@ -144,9 +146,9 @@ void AddPhrase(BoolTarget parent, const FilterContext& ctx,
   if (options.size() == 1) {
     if (const auto* set =
           std::get_if<irs::TermSetOptions>(&options.begin()->part)) {
-      std::vector<irs::bstring> terms(set->terms.begin(), set->terms.end());
       auto& node = AddTermSet(MaybeNegated(parent, ctx, column_info), field_id,
-                              TextOf(column_info), terms, 1);
+                              TextOf(column_info),
+                              irs::containers::TrackedStrings{set->terms}, 1);
       node.SetMergeType(irs::ScoreMergeType::Max);
       node.SetBoost(ctx.boost);
       return;
@@ -257,7 +259,7 @@ void PlanShingles(const irs::analysis::ShingleTokenizer& shingle,
   CheckTokens(column_info, context, options, true, label, kHint);
 }
 
-std::optional<irs::bstring> PlanPhrase(
+std::optional<irs::containers::OwnedString> PlanPhrase(
   const irs::analysis::ShingleTokenizer* shingle,
   const SearchColumnInfo& column_info, irs::ByPhraseOptions& options,
   std::string_view label, std::string_view hint,
@@ -282,7 +284,7 @@ void EmitPhrase(BoolTarget parent, const FilterContext& ctx,
   if (auto term = PlanPhrase(QueryShingle(ctx, column_info), column_info,
                              options, label, hint, ctx.client_context)) {
     AddTerm(MaybeNegated(parent, ctx, column_info), column_info.field_id,
-            TextOf(column_info), *term, ctx.boost);
+            TextOf(column_info), std::move(*term), ctx.boost);
     return;
   }
   AddPhrase(parent, ctx, column_info, std::move(options));
@@ -319,12 +321,13 @@ void PlanPhrases(irs::Filter& root, duckdb::ClientContext& context,
     irs::Filter::ptr lowered;
     if (auto term = PlanPhrase(shingle, *column_info, options, "to_tsquery",
                                "or search for single words", context)) {
-      lowered =
-        irs::PartFilter(phrase.field_id(), phrase.dict(),
-                        irs::ByTermOptions{.term = std::move(*term)}, true);
+      irs::ByTermOptions part{phrase.get_allocator()};
+      part.term = std::move(*term);
+      lowered = irs::PartFilter(phrase.get_allocator(), phrase.field_id(),
+                                phrase.dict(), std::move(part), true);
     } else if (options.size() == 1 && options.word_separator().empty()) {
-      lowered = irs::PartFilter(phrase.field_id(), phrase.dict(),
-                                options.begin()->part, true);
+      lowered = irs::PartFilter(phrase.get_allocator(), phrase.field_id(),
+                                phrase.dict(), options.begin()->part, true);
     } else {
       return;
     }
@@ -343,8 +346,9 @@ void AppendPhraseArgs(irs::ByPhraseOptions& options, const FilterContext& ctx,
                       const duckdb::BoundFunctionExpression& func,
                       PhraseGap first, std::string_view hint) {
   auto& analyzer = PhraseAnalyzer(ctx, column_info);
-  irs::ValueAnalyzer value_analyzer;
-  PositionedTokens tokens{analyzer.Traits()};
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
+  PositionedTokens tokens{analyzer.Traits(), irs::TrackedAllocator<>{budget}};
   for (const auto& name : func.Function().GetNamedArguments()) {
     if (name != "slop") {
       THROW_SQL_ERROR(
@@ -447,7 +451,7 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
                              "`::slop(N)`, not both."));
   }
 
-  irs::ByPhraseOptions options;
+  irs::ByPhraseOptions options{filter.node->get_allocator()};
   AppendPhraseArgs(options, ctx, column_info, func, PhraseGap{1, 1},
                    kSyntaxHint);
 
@@ -474,8 +478,9 @@ void EmitPhraseTokens(irs::ByPhraseOptions& options, const FilterContext& ctx,
                       const SearchColumnInfo& column_info,
                       std::string_view text, PhraseGap base_gap) {
   auto& analyzer = PhraseAnalyzer(ctx, column_info);
-  irs::ValueAnalyzer value_analyzer;
-  PositionedTokens tokens{analyzer.Traits()};
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
+  PositionedTokens tokens{analyzer.Traits(), irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -502,7 +507,7 @@ void BuildFtsPhrase(BoolTarget parent, const FilterContext& ctx,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ts_phrase field is not VARCHAR"));
   }
-  irs::ByPhraseOptions options;
+  irs::ByPhraseOptions options{parent.node->get_allocator()};
   EmitPhraseTokens(options, ctx, column_info, text, PhraseGap{});
   EmitPhrase(parent, ctx, column_info, std::move(options), "ts_phrase",
              "or query with a single-term ts_phrase / ts_like");
@@ -684,7 +689,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("## field is not VARCHAR"), ERR_HINT(kSyntaxHint));
   }
-  irs::ByPhraseOptions options;
+  irs::ByPhraseOptions options{parent.node->get_allocator()};
   const auto reject_slop = [] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("## part must not carry a slop modifier"),
@@ -783,6 +788,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         CheckLikePattern(text);
         options.push_back<irs::ByWildcardOptions>(gap.min, gap.max) =
           irs::ByWildcardOptions{
+            options.get_allocator(),
             irs::ViewCast<irs::byte_type>(std::string_view{text}),
             ComparesBytes(column_info, *f)};
       } break;
@@ -790,6 +796,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         auto args = ParseRegexpArgs(*f);
         options.push_back<irs::ByRegexpOptions>(gap.min, gap.max) =
           irs::ByRegexpOptions{
+            options.get_allocator(),
             irs::ViewCast<irs::byte_type>(std::string_view{args.pattern}),
             args.syntax, ComparesBytes(column_info, *f)};
       } break;
@@ -829,8 +836,10 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         auto& terms_opts =
           options.push_back<irs::TermSetOptions>(gap.min, gap.max);
         auto& analyzer = PhraseAnalyzer(ctx, column_info);
-        irs::ValueAnalyzer value_analyzer;
-        PositionedTokens tokens{analyzer.Traits()};
+        irs::LocalBudget budget{irs::GlobalAccount()};
+        irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
+        PositionedTokens tokens{analyzer.Traits(),
+                                irs::TrackedAllocator<>{budget}};
         for (const auto* arg : sub_args) {
           std::string term_text;
           GetVarcharArg(UnwrapTSQueryCast(*arg), term_text,
@@ -847,9 +856,10 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
                        "for a run of words."));
           }
           for (const auto& term : tokens.terms()) {
-            terms_opts.terms.emplace(term.AsBytesView());
+            terms_opts.terms.push_back(term.AsView());
           }
         }
+        terms_opts.terms.SortUnique();
         if (terms_opts.terms.empty()) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

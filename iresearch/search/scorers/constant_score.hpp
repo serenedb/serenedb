@@ -38,8 +38,9 @@ class ConstantScore final : public irs::ScorerBase<ConstantScore, void> {
     bool operator==(const Options&) const = default;
   };
 
-  static std::unique_ptr<ConstantScore> Make(const Options& opts) {
-    return std::make_unique<ConstantScore>(opts.value);
+  static TrackedUniquePtr<ConstantScore> Make(TrackedAllocator<> alloc,
+                                              const Options& opts) {
+    return MakeTrackedUnique<ConstantScore>(alloc, opts.value);
   }
 
   constexpr explicit ConstantScore(score_t value = VALUE()) noexcept

@@ -23,6 +23,7 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/identifier.hpp>
@@ -34,6 +35,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
@@ -46,23 +48,23 @@ namespace irs {
 namespace {
 
 duckdb::LogLevel ParseLogLevel(std::string_view raw) {
-  auto s = absl::AsciiStrToLower(raw);
-  if (s == "trace") {
+  if (absl::EqualsIgnoreCase(raw, "trace")) {
     return duckdb::LogLevel::LOG_TRACE;
   }
-  if (s == "debug") {
+  if (absl::EqualsIgnoreCase(raw, "debug")) {
     return duckdb::LogLevel::LOG_DEBUG;
   }
-  if (s == "info") {
+  if (absl::EqualsIgnoreCase(raw, "info")) {
     return duckdb::LogLevel::LOG_INFO;
   }
-  if (s == "warn" || s == "warning") {
+  if (absl::EqualsIgnoreCase(raw, "warn") ||
+      absl::EqualsIgnoreCase(raw, "warning")) {
     return duckdb::LogLevel::LOG_WARNING;
   }
-  if (s == "error") {
+  if (absl::EqualsIgnoreCase(raw, "error")) {
     return duckdb::LogLevel::LOG_ERROR;
   }
-  if (s == "fatal") {
+  if (absl::EqualsIgnoreCase(raw, "fatal")) {
     return duckdb::LogLevel::LOG_FATAL;
   }
   return duckdb::LogConfig::DEFAULT_LOG_LEVEL;
@@ -110,6 +112,8 @@ void DuckDBEngine::Initialize(DBConfigMutator mutator) {
   mutator(config);
 
   _instance = duckdb::DuckDB::CreateEmpty(&config)->instance;
+  gBufferAllocator =
+    &duckdb::BufferManager::GetBufferManager(*_instance).GetBufferAllocator();
   // Attached iceberg tables read CURRENT metadata: the default txn-start
   // time travel errors out any catalog enumeration that walks a table
   // created after the reader's transaction began.
@@ -155,6 +159,7 @@ void DuckDBEngine::CloseUserDatabases() {
 void DuckDBEngine::Shutdown() {
   log::SetLogger(nullptr);
   _instance.reset();
+  gBufferAllocator = nullptr;
 }
 
 duckdb::DatabaseInstance& DuckDBEngine::instance() {

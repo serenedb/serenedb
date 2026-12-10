@@ -21,9 +21,11 @@
 #pragma once
 
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-void PrefetchPostingHeads(const QueryBuilder& query, uint32_t min_lists);
+void PrefetchPostingHeads(const QueryBuilder& query, uint32_t min_lists,
+                          TrackedAllocator<> alloc);
 
 }  // namespace irs

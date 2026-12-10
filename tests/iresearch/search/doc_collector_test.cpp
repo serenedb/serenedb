@@ -30,6 +30,7 @@
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/types.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <span>
 
 #include "index/index_tests.hpp"
@@ -49,7 +50,7 @@ struct DocIdScorer : irs::ScorerBase<void> {
     return irs::IndexFeatures::Freq;
   }
 
-  struct ScorerContext : irs::ScoreOperator {
+  struct ScorerContext final : irs::ScoreOperator {
     explicit ScorerContext(irs::doc_id_t divisor) noexcept : divisor{divisor} {}
 
     template<irs::ScoreMergeType MergeType = irs::ScoreMergeType::Noop>
@@ -79,8 +80,8 @@ struct DocIdScorer : irs::ScorerBase<void> {
     mutable irs::doc_id_t next_doc{irs::doc_limits::min()};
   };
 
-  irs::ScoreFunction PrepareScorer(const irs::ScoreContext&) const final {
-    return irs::ScoreFunction::Make<ScorerContext>(divisor);
+  irs::ScoreFunction PrepareScorer(const irs::ScoreContext& ctx) const final {
+    return irs::ScoreFunction::Make<ScorerContext>(ctx.memory, divisor);
   }
 
   irs::doc_id_t divisor;
@@ -159,7 +160,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_basic) {
 
   // Test basic top-k retrieval with All filter
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -197,7 +198,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_larger_k) {
 
   // Test with k larger than matching documents
   {
-    irs::All filter;
+    irs::All filter{TestAccount()};
     constexpr size_t k = 1000;
 
     std::vector<irs::ScoreDoc> results(k);
@@ -228,7 +229,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_empty_results) {
 
   // Test with non-matching filter
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kNameFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("nonexistent_term_xyz"));
@@ -259,7 +260,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_all_filter) {
 
   // Test with All filter
   {
-    irs::All filter;
+    irs::All filter{TestAccount()};
     constexpr size_t k = 10;
 
     std::vector<irs::ScoreDoc> results(k);
@@ -316,7 +317,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_multi_segment) {
 
   // Test across multiple segments
   {
-    irs::All filter;
+    irs::All filter{TestAccount()};
     constexpr size_t k = 5;
 
     std::vector<irs::ScoreDoc> results(k);
@@ -347,7 +348,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_term_filter) {
 
   // Test with term filter
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kPrefixFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("abcd"));
@@ -400,7 +401,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_skips_deleted) {
   ASSERT_EQ(before - std::size(kRemoved), live);
 
   DocIdScorer scorer;
-  irs::All filter;
+  irs::All filter{TestAccount()};
   const size_t k = live + 8;
 
   std::vector<irs::ScoreDoc> results(k);
@@ -434,17 +435,19 @@ TEST_P(DocCollectorTestCase, test_lead_all_walks_live_docs) {
   dir().Commit(writer);
 
   auto reader = dir().Read();
-  irs::All filter;
+  irs::All filter{TestAccount()};
   size_t walked = 0;
   for (auto& segment : reader) {
     ASSERT_LT(segment.LiveDocs(), segment.Docs());
-    auto query = irs::PrepareMasked(filter, segment, {});
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
-    auto lead = query->PlanLead({});
+    auto lead = query->PlanLead({.memory = plan_memory});
     ASSERT_NE(nullptr, lead);
 
     std::vector<irs::doc_id_t> expected;
-    auto live = segment.DocsIterator();
+    auto live = segment.DocsIterator(plan_memory);
     for (auto doc = live->Next(); !irs::doc_limits::eof(doc);
          doc = live->Next()) {
       expected.push_back(doc);
@@ -474,7 +477,7 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
   }
 
   auto by_name = [](std::string_view name) {
-    auto filter = std::make_unique<irs::ByTerm>();
+    auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
     *filter->mutable_field_id() = kNameFieldId;
     filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(name);
     return filter;
@@ -490,25 +493,29 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
   const std::vector<std::vector<std::string_view>> excluded{
     {"B"}, {"B", "E"}, {"A", "B"}};
   for (const auto& names : excluded) {
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     for (const auto name : names) {
       filter.Add(by_name(name), irs::Occur::MustNot);
     }
     size_t counted = 0;
     for (auto& segment : reader) {
       ASSERT_LT(segment.LiveDocs(), segment.Docs());
-      auto query = irs::PrepareMasked(filter, segment, {});
+      irs::QueryMemory query_memory{TestAlloc().Budget()};
+      irs::PlanMemory plan_memory{TestAlloc().Budget()};
+      auto query =
+        irs::PrepareMasked(filter, segment, {.memory = query_memory});
       ASSERT_NE(nullptr, query);
 
       size_t expected = 0;
-      auto lead = query->PlanLead({});
+      auto lead = query->PlanLead({.memory = plan_memory});
       ASSERT_NE(nullptr, lead);
       while (!irs::doc_limits::eof(lead->Next())) {
         ++expected;
       }
 
-      auto count = query->PlanCount({});
+      auto count = query->PlanCount({.memory = plan_memory});
       ASSERT_NE(nullptr, count);
       const auto actual =
         count->Run(irs::doc_limits::min(), irs::doc_limits::eof());
@@ -542,19 +549,21 @@ TEST_P(DocCollectorTestCase, test_count_all_skips_deleted) {
   dir().Commit(writer);
 
   auto reader = dir().Read();
-  irs::All filter;
+  irs::All filter{TestAccount()};
   size_t counted = 0;
   for (auto& segment : reader) {
     ASSERT_LT(segment.LiveDocs(), segment.Docs());
-    auto query = irs::PrepareMasked(filter, segment, {});
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
 
-    auto count = query->PlanCount({});
+    auto count = query->PlanCount({.memory = plan_memory});
     ASSERT_NE(nullptr, count);
     ASSERT_EQ(segment.LiveDocs(),
               count->Run(irs::doc_limits::min(), irs::doc_limits::eof()));
 
-    auto split = query->PlanCount({.partial = true});
+    auto split = query->PlanCount({.memory = plan_memory, .partial = true});
     ASSERT_NE(nullptr, split);
     constexpr irs::doc_id_t kBounds[]{irs::doc_limits::min(), 3, 20,
                                       irs::doc_limits::eof()};
@@ -589,23 +598,22 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
   ASSERT_EQ(1, reader.size());
   const auto& segment = reader[0];
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   for (const std::string_view term : {"b", "c"}) {
-    filter.Add(
-      irs::TermClause{
-        .field = kNameFieldId,
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}},
-      irs::Occur::Should);
+    filter.Add(irs::TermClause{.field = kNameFieldId, .term = term},
+               irs::Occur::Should);
   }
   filter.SetMinShouldMatch(1);
-  auto query = irs::PrepareMasked(filter, segment, {});
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
+  auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
   ASSERT_NE(nullptr, query);
 
   const auto mid =
     static_cast<irs::doc_id_t>(irs::doc_limits::min() + kDocs / 2);
   uint64_t expected_front = 0;
   uint64_t expected_back = 0;
-  auto lead = query->PlanLead({});
+  auto lead = query->PlanLead({.memory = plan_memory});
   ASSERT_NE(nullptr, lead);
   for (auto doc = lead->Next(); !irs::doc_limits::eof(doc);
        doc = lead->Next()) {
@@ -614,9 +622,9 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
   ASSERT_NE(0, expected_back);
 
   for (const bool partial : {false, true}) {
-    auto front = query->PlanCount({.partial = partial});
+    auto front = query->PlanCount({.memory = plan_memory, .partial = partial});
     ASSERT_NE(nullptr, front);
-    auto back = query->PlanCount({.partial = partial});
+    auto back = query->PlanCount({.memory = plan_memory, .partial = partial});
     ASSERT_NE(nullptr, back);
     const auto front_count =
       front->Run(irs::doc_limits::min(), mid) + front->Finish();
@@ -641,17 +649,11 @@ TEST_P(DocCollectorTestCase, test_execute_topk_disjunction) {
 
   // Test with disjunction filter (OR)
   {
-    irs::BooleanFilter filter;
-    filter.Add(
-      irs::TermClause{.field = kPrefixFieldId,
-                      .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-                        std::string_view("abcd"))}},
-      irs::Occur::Should);
-    filter.Add(
-      irs::TermClause{.field = kPrefixFieldId,
-                      .term = irs::bstring{irs::ViewCast<irs::byte_type>(
-                        std::string_view("abcde"))}},
-      irs::Occur::Should);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::TermClause{.field = kPrefixFieldId, .term = "abcd"},
+               irs::Occur::Should);
+    filter.Add(irs::TermClause{.field = kPrefixFieldId, .term = "abcde"},
+               irs::Occur::Should);
     filter.SetMinShouldMatch(1);
     constexpr size_t k = 5;
 
@@ -683,7 +685,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_k_equals_one) {
 
   // Test with k=1
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -718,7 +720,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_verifies_top_docs) {
 
   // Test that top-k returns the highest scoring documents
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -760,7 +762,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_similar_scores) {
 
   // Test top-k with many duplicate scores
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -784,7 +786,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_similar_scores) {
 
   // Test with k larger than documents with max score
   {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = kFreqFieldId;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view("tok"));
@@ -824,7 +826,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_all_same_score) {
 
   // Test top-k when all documents have identical score
   {
-    irs::All filter;
+    irs::All filter{TestAccount()};
     constexpr size_t k = 5;
 
     std::vector<irs::ScoreDoc> results(k);

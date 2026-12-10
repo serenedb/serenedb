@@ -74,7 +74,8 @@ struct GeoField {
   irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
     irs::analysis::GeoJsonTokenizer::Options{},
     {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = Db().GetSharedObjectCache()})};
+     .cache = Db().GetSharedObjectCache(),
+     .alloc = irs::GlobalAccount()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -201,18 +202,23 @@ std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
                                    const irs::Filter& filter,
                                    const std::vector<std::string>& names) {
   // Nothing here scores, so there is no collector and no statistics.
+  irs::LocalBudget budget{filter.get_allocator()};
+  irs::QueryMemory query_memory{budget};
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (auto& segment : reader) {
-    queries.emplace_back(filter.PrepareSegment(segment, {}));
+    queries.emplace_back(
+      filter.PrepareSegment(segment, {.memory = query_memory}));
   }
+  irs::PlanMemory plan_memory{budget};
   std::vector<std::string> hits;
   for (size_t seg = 0; seg != queries.size(); ++seg) {
+    plan_memory.Rewind();
     auto& query = queries[seg];
     if (!query) {
       continue;
     }
-    auto plan = query->PlanDocs({});
+    auto plan = query->PlanDocs({.memory = plan_memory});
     if (!plan) {
       continue;
     }
@@ -271,7 +277,7 @@ int GeoMain() {
     // 1) Distance query: everything within 300m of a center point.
     {
       std::cout << "=== GeoDistanceFilter (radius 300m) ===\n";
-      irs::GeoDistanceFilter q;
+      irs::GeoDistanceFilter q{irs::GlobalAccount()};
       *q.mutable_field_id() = kGeoColumnId;
       q.mutable_options()->store_field_id = kGeoColumnId;
       q.mutable_options()->origin =
@@ -287,7 +293,7 @@ int GeoMain() {
     // 2) Annulus query: 1km <= distance <= 5km from a different center.
     {
       std::cout << "\n=== GeoDistanceFilter (annulus 1km..5km) ===\n";
-      irs::GeoDistanceFilter q;
+      irs::GeoDistanceFilter q{irs::GlobalAccount()};
       *q.mutable_field_id() = kGeoColumnId;
       q.mutable_options()->store_field_id = kGeoColumnId;
       q.mutable_options()->origin =
@@ -321,11 +327,12 @@ int GeoMain() {
       auto loop = std::make_unique<S2Loop>(points);
       loop->Normalize();
 
-      irs::geo::ShapeContainer shape;
-      shape.reset(std::make_unique<S2Polygon>(std::move(loop)),
+      irs::geo::ShapeContainer shape{irs::GlobalAccount()};
+      shape.reset(irs::MakeTrackedUnique<S2Polygon>(shape.get_allocator(),
+                                                    std::move(loop)),
                   irs::geo::ShapeContainer::Type::S2Polygon);
 
-      irs::GeoFilter q;
+      irs::GeoFilter q{irs::GlobalAccount()};
       *q.mutable_field_id() = kGeoColumnId;
       q.mutable_options()->store_field_id = kGeoColumnId;
       q.mutable_options()->type = irs::GeoFilterType::Intersects;

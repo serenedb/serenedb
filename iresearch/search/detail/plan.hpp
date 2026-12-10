@@ -25,6 +25,7 @@
 #include <limits>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/window.hpp"
@@ -37,6 +38,7 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace irs {
 
@@ -189,11 +191,12 @@ using ApproxNode = std::conditional_t<std::is_same_v<Result, ProbeNode::ptr>,
                                       probe::Erased, lead::Erased>;
 
 template<typename Result>
-auto PlanApprox(const QueryBuilder& approx, uint64_t interrogations) {
+auto PlanApprox(PlanMemory& memory, const QueryBuilder& approx,
+                uint64_t interrogations) {
   if constexpr (std::is_same_v<Result, ProbeNode::ptr>) {
-    return approx.PlanProbe({}, interrogations);
+    return approx.PlanProbe({.memory = memory}, interrogations);
   } else {
-    return approx.PlanLead({});
+    return approx.PlanLead({.memory = memory});
   }
 }
 
@@ -201,12 +204,20 @@ template<typename Family, typename Ctx>
 typename Family::Result PlanConstant(const QueryBuilder& matches, score_t value,
                                      const Ctx& ctx) {
   using Result = typename Family::Result;
-  auto node = PlanApprox<Result>(matches, Family::Interrogations(ctx));
+  auto node = PlanApprox<Result>(Family::MemoryOf(ctx), matches,
+                                 Family::Interrogations(ctx));
   if (!node) {
     return {};
   }
   return Family::template Constant<ApproxNode<Result>>(ctx, value,
                                                        std::move(node));
+}
+
+template<template<typename...> typename Shape, typename... Parts,
+         typename Context, typename... Args>
+ArenaUniquePtr<Shape<Parts...>> MakeShape(const Context& ctx, Args&&... args) {
+  return MakeArenaUnique<Shape<Parts...>>(ctx.memory,
+                                          std::forward<Args>(args)...);
 }
 
 }  // namespace detail

@@ -29,7 +29,9 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::containers {
@@ -62,6 +64,16 @@ class Fixed {
             std::make_index_sequence<N>{}} {
     SDB_ASSERT(size == N);
   }
+
+  Fixed(ArenaAllocator&, size_t size) : Fixed{size} {}
+
+  template<typename Init>
+  Fixed(ArenaAllocator&, size_t size, Init&& init)
+    : Fixed{size, std::forward<Init>(init)} {}
+
+  template<typename Args>
+  Fixed(ArenaAllocator&, size_t size, std::piecewise_construct_t, Args&& args)
+    : Fixed{size, std::piecewise_construct, std::forward<Args>(args)} {}
 
   template<typename... Args>
   explicit Fixed(std::piecewise_construct_t, Args&&... args)
@@ -123,57 +135,41 @@ class Fixed<T, 0> {
 
   Fixed() = default;
 
-  explicit Fixed(size_t size) : Fixed{size, [](T&, size_t) noexcept {}} {}
+  Fixed(ArenaAllocator& arena, size_t size)
+    : Fixed{arena, size, [](T&, size_t) noexcept {}} {}
+
+  Fixed(ArenaAllocator& arena, size_t size, memory::AllocateOnlyTag)
+    : _data{arena.Allocate<T>(size)}, _size{size} {
+    static_assert(std::is_trivially_default_constructible_v<T> &&
+                  std::is_trivially_destructible_v<T>);
+  }
 
   template<typename Init>
-  Fixed(size_t size, Init&& init) {
-    if (size == 0) {
-      return;
-    }
-    std::allocator<T> alloc;
-    T* const data = alloc.allocate(size);
-    size_t built = 0;
-    absl::Cleanup release = [&] {
-      std::destroy_n(data, built);
-      alloc.deallocate(data, size);
-    };
-    while (built != size) {
+  Fixed(ArenaAllocator& arena, size_t size, Init&& init) {
+    auto construct = [&](T* p, size_t i) {
       if constexpr (kDefaultInit<T>) {
-        ::new (static_cast<void*>(data + built)) T;
+        ::new (static_cast<void*>(p)) T;
       } else {
-        std::construct_at(data + built);
+        std::construct_at(p);
       }
-      ++built;
-      init(data[built - 1], built - 1);
-    }
-    std::move(release).Cancel();
-    _data = data;
-    _size = size;
+      absl::Cleanup destroy = [&] noexcept { std::destroy_at(p); };
+      init(*p, i);
+      std::move(destroy).Cancel();
+    };
+    Build(arena, size, construct);
   }
 
   template<typename Args>
-  Fixed(size_t size, std::piecewise_construct_t, Args&& args) {
-    if (size == 0) {
-      return;
-    }
-    std::allocator<T> alloc;
-    T* const data = alloc.allocate(size);
-    size_t built = 0;
-    absl::Cleanup release = [&] {
-      std::destroy_n(data, built);
-      alloc.deallocate(data, size);
-    };
-    while (built != size) {
+  Fixed(ArenaAllocator& arena, size_t size, std::piecewise_construct_t,
+        Args&& args) {
+    auto construct = [&](T* p, size_t i) {
       std::apply(
         [&](auto&&... one) {
-          std::construct_at(data + built, std::forward<decltype(one)>(one)...);
+          std::construct_at(p, std::forward<decltype(one)>(one)...);
         },
-        args(built));
-      ++built;
-    }
-    std::move(release).Cancel();
-    _data = data;
-    _size = size;
+        args(i));
+    };
+    Build(arena, size, construct);
   }
 
   Fixed(Fixed&& rhs) noexcept
@@ -186,7 +182,7 @@ class Fixed<T, 0> {
     return *this;
   }
 
-  ~Fixed() { Release(); }
+  ~Fixed() { std::destroy_n(_data, _size); }
 
   T* data() noexcept { return _data; }
   const T* data() const noexcept { return _data; }
@@ -227,12 +223,20 @@ class Fixed<T, 0> {
   const T* end() const noexcept { return _data + _size; }
 
  private:
-  void Release() noexcept {
-    if (!_data) {
+  template<typename Construct>
+  void Build(ArenaAllocator& arena, size_t size, Construct& construct) {
+    if (size == 0) {
       return;
     }
-    std::destroy_n(_data, _size);
-    std::allocator<T>{}.deallocate(_data, _size);
+    T* const data = arena.Allocate<T>(size);
+    size_t built = 0;
+    absl::Cleanup undo = [&] noexcept { std::destroy_n(data, built); };
+    for (; built != size; ++built) {
+      construct(data + built, built);
+    }
+    std::move(undo).Cancel();
+    _data = data;
+    _size = size;
   }
 
   T* _data = nullptr;

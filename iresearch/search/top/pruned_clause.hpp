@@ -23,25 +23,28 @@
 #include <utility>
 
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
 
-struct PrunedClause : memory::Managed {
-  using ptr = memory::managed_ptr<PrunedClause>;
+struct PrunedClause : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<PrunedClause>;
+
+  virtual ~PrunedClause() = default;
 
   virtual doc_id_t Probe(doc_id_t target) = 0;
   virtual doc_id_t AdvanceBlock(doc_id_t target) = 0;
   virtual score_t MaxScore(doc_id_t last) = 0;
   virtual void FetchScoreArgs(uint32_t slot) = 0;
-  virtual ScoreFunction PrepareScore() = 0;
+  virtual ScoreFunction PrepareScore(PlanMemory& memory) = 0;
   virtual uint32_t TakeReads() = 0;
 };
 
 template<typename Leaf>
-class PrunedClauseImpl : public PrunedClause {
+class PrunedClauseImpl final : public PrunedClause {
  public:
   template<typename... Args>
   explicit PrunedClauseImpl(Args&&... args)
@@ -57,11 +60,11 @@ class PrunedClauseImpl : public PrunedClause {
 
   void FetchScoreArgs(uint32_t slot) final { _leaf.FetchScoreArgs(slot); }
 
-  ScoreFunction PrepareScore() final {
+  ScoreFunction PrepareScore(PlanMemory& memory) final {
     if constexpr (requires { _leaf.PrepareScore(); }) {
       return _leaf.PrepareScore();
     } else {
-      return _leaf.PrepareScore(ScoreMergeType::Sum, score_t{0});
+      return _leaf.PrepareScore(memory, ScoreMergeType::Sum, score_t{0});
     }
   }
 
@@ -100,12 +103,14 @@ class ErasedClause {
     _node->FetchScoreArgs(slot);
   }
 
-  ScoreFunction PrepareScore() { return _node->PrepareScore(); }
+  ScoreFunction PrepareScore(PlanMemory& memory) {
+    return _node->PrepareScore(memory);
+  }
 
   uint32_t TakeReads() { return _node->TakeReads(); }
 
  private:
-  PrunedClause::ptr _node;
+  PrunedClause::ptr _node = nullptr;
 };
 
 class ErasedProbeClause : public ErasedClause {

@@ -40,7 +40,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
                                          const TermReader* reader,
                                          const bytes_view term) {
   if (!reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   auto* const collector =
     ctx.collector ? &irs::utils::downCast<ByTermsCollector>(*ctx.collector)
@@ -51,7 +51,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
   }
   const auto meta = reader->Lookup(term);
   if (meta.docs_count == 0) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   if (collector) {
     collector->Term(ctx.thread, 0).Collect(meta);
@@ -66,28 +66,32 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
 
 bool ByTerm::Prefetch(const SegmentView& segment) const {
   const auto* reader = segment.Field(field_id());
-  return reader && reader->Prefetch(options().term);
+  return reader && reader->Prefetch(options().term.AsBytesView());
 }
 
 PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
                                                 StatsArena& stats,
                                                 uint32_t threads) const {
-  return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
+  return MakeArenaUnique<ByTermsCollector>(stats.Arena(), scorer, size_t{1},
+                                           stats, threads);
 }
 
 void ByTerm::ExplainStats(const PrepareCollector* collector,
                           explain::StatsIndex& out) const {
   SDB_ASSERT(collector);
-  const bytes_view term = options().term;
+  const auto term = options().term.AsBytesView();
   collector->Describe(field_id(), [&](size_t) { return term; }, out);
 }
 
 TermPredicate::ptr ByTerm::CompileTermPredicate() const {
-  return MakeTermPredicate(TermAcceptor{options().term});
+  return MakeTermPredicate(get_allocator(),
+                           TermAcceptor{options().term.AsBytesView()});
 }
 
-TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader) const {
-  return memory::make_managed<ByTermIterator>(reader, options().term);
+TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader,
+                                              ArenaAllocator& arena) const {
+  return MakeArenaUnique<ByTermIterator>(arena, arena, reader,
+                                         options().term.AsBytesView());
 }
 
 }  // namespace irs

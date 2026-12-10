@@ -44,11 +44,14 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -168,8 +171,8 @@ struct Seg {
 };
 
 uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
-               uint64_t rows, irs::SegmentMeta* meta = nullptr) {
-  irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+               uint64_t rows, std::optional<irs::SegmentMeta>* meta = nullptr) {
+  irs::ColWriter w{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(
     kField, duckdb::LogicalType::VARCHAR,
     {.compression = arm.codec,
@@ -191,12 +194,16 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
     bytes += block.byte_size;
   }
   if (meta) {
-    *meta =
+    auto buffers = irs::DuckAllocator(TestAlloc());
+    meta->emplace(
       irs::ParseSegmentBody(CsDb(), tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(
-                              tracker, [&](duckdb::BinarySerializer& out) {
+                              tracker,
+                              [&](duckdb::BinarySerializer& out) {
                                 irs::WriteSegmentColumns(out, *reader);
-                              })));
+                              },
+                              TestAlloc(), buffers)),
+                            TestAlloc()));
   }
   return bytes;
 }
@@ -210,14 +217,14 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
     const auto root = MakeSegDirectory(corpus, arm);
     irs::FileTracker tracker{fs, root, kSeg};
-    irs::SegmentMeta meta;
+    std::optional<irs::SegmentMeta> meta;
     slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows, &meta);
     slot->reader = std::make_unique<irs::SegmentReader>(
-      CsDb(),
+      TestAlloc(), CsDb(),
       irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
                                    tracker.Written(0).Size(irs::kColFile),
                                    duckdb::MappedFileAccess::RANDOM),
-      std::move(meta));
+      std::move(*meta));
     slot->col = slot->reader->Column(kField);
     if (slot->col == nullptr) {
       std::fprintf(stderr, "col_codecs: column missing\n");
@@ -261,7 +268,7 @@ void Seal(benchmark::State& state, Corpus corpus, size_t arm) {
 
 void FullScan(benchmark::State& state, Corpus corpus, size_t arm) {
   const auto& seg = GetSeg(corpus, arm);
-  irs::ReadContext ctx{*seg.reader};
+  irs::ReadContext ctx{*seg.reader, TestAlloc()};
   for (auto _ : state) {
     state.PauseTiming();
     auto st = seg.col->InitScan(ctx);
@@ -288,7 +295,7 @@ void FullScan(benchmark::State& state, Corpus corpus, size_t arm) {
 void SparseGather(benchmark::State& state, Corpus corpus, size_t arm) {
   const auto& seg = GetSeg(corpus, arm);
   const auto& rows = ScatteredRows();
-  irs::ReadContext ctx{*seg.reader};
+  irs::ReadContext ctx{*seg.reader, TestAlloc()};
   for (auto _ : state) {
     state.PauseTiming();
     auto st = seg.col->InitScan(ctx);
@@ -316,7 +323,7 @@ void PointLookup(benchmark::State& state, Corpus corpus, size_t arm) {
   const auto& rows = ScatteredRows();
   for (auto _ : state) {
     state.PauseTiming();
-    irs::ColumnReader::PointReader cursor{*seg.reader, *seg.col};
+    irs::ColumnReader::PointReader cursor{*seg.reader, *seg.col, TestAlloc()};
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
     state.ResumeTiming();
     for (const auto r : rows) {
@@ -336,7 +343,8 @@ struct FsstFrames {
   std::vector<duckdb::string_t> views;
   std::string encoded;
   std::vector<uint32_t> lengths;
-  irs::codecs::text::fsst::Encoder<irs::codecs::text::fsst::Fsst8> encoder;
+  irs::codecs::text::fsst::Encoder<irs::codecs::text::fsst::Fsst8> encoder{
+    TestAlloc()};
   irs::codecs::text::fsst::Decoder<irs::codecs::text::fsst::Fsst8> decoder;
   size_t raw = 0;
   static constexpr size_t kPerFrame = 400;

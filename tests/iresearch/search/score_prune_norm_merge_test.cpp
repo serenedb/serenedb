@@ -203,7 +203,8 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
     ASSERT_TRUE(irs::field_limits::valid(norm_id))
       << "no norm id on " << field_id;
 
-    const auto reader = segment.Norms(norm_id);
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    const auto reader = segment.Norms(memory, norm_id);
     ASSERT_NE(nullptr, reader) << "norm column missing for " << field_id;
     for (const auto& [doc, value] : exp) {
       ASSERT_EQ(value, reader->Get(doc))
@@ -216,7 +217,7 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
   std::vector<irs::ScoreDoc> RunBM25(const tests::Reader& reader,
                                      const irs::Scorer& scorer,
                                      irs::field_id field, size_t k) {
-    irs::ByTerm filter;
+    irs::ByTerm filter{TestAccount()};
     *filter.mutable_field_id() = field;
     filter.mutable_options()->term = irs::ViewCast<irs::byte_type>(kTerm);
     return RunBM25(reader, scorer, filter, k);
@@ -276,7 +277,7 @@ TEST_P(ScorePruneNormMergeCase, BasicBM25PruneRoundTripAcrossCompact) {
   static constexpr uint32_t kCountsA[] = {1, 2, 3, 4};
   static constexpr uint32_t kCountsB[] = {5, 6, 7, 8};
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get());
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -333,7 +334,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgInOneSegment) {
                                          5, 6, 7, 8,  // RG 1
                                          9, 10};      // RG 2 (partial)
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get(), kRgSize);
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -381,7 +382,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgAcrossMerge) {
   static constexpr uint32_t kA[] = {1, 2, 3, 4, 5};       // 5 docs => 2 RGs
   static constexpr uint32_t kB[] = {6, 7, 8, 9, 10, 11};  // 6 docs => 2 RGs
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get(), kRgSize);
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -429,7 +430,7 @@ TEST_P(ScorePruneNormMergeCase, NormMixedWidthsMerge) {
   static constexpr uint32_t kA[] = {10, 50, 100, 200};
   static constexpr uint32_t kB[] = {300, 1000, 65000};
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get());  // default large RG
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -479,7 +480,7 @@ TEST_P(ScorePruneNormMergeCase, NormMergeWithMask) {
   static constexpr uint32_t kA[] = {1, 2, 3, 4, 5};
   static constexpr uint32_t kB[] = {6, 7, 8};
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get());
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -535,7 +536,7 @@ TEST_P(ScorePruneNormMergeCase, NormTwoFieldsAcrossMerge) {
   static constexpr uint32_t kBodyB[] = {4, 5};
   static constexpr uint32_t kBody2B[] = {40, 50};
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get());
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -596,7 +597,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentCompact) {
   static constexpr size_t kSegments = 16;
   static constexpr size_t kDocsPerSeg = 5;
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get());
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -667,7 +668,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentMultiRgMixedWidthsCompact) {
   static constexpr size_t kDocsPerSeg = 7;  // multi-RG with RG=3
   static constexpr size_t kRgSize = 3;
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get(), kRgSize);
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -732,7 +733,7 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
   static constexpr size_t kFillerMod =
     7;  // filler cycles 0..6 -> dl = tf+filler
 
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto opts = MakeOpts(bm25.get());
 
   auto writer = open_writer(tests::kOmCreate, opts);
@@ -799,7 +800,7 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
 }
 
 TEST_P(ScorePruneNormMergeCase, NonEssentialSingleBlockTermInLaterSegment) {
-  auto bm25 = std::make_unique<irs::BM25>();
+  auto bm25 = irs::MakeTrackedUnique<irs::BM25>(TestAccount());
   auto writer = open_writer(tests::kOmCreate, MakeOpts(bm25.get()));
   for (size_t d = 0; d < 1000; ++d) {
     ASSERT_TRUE(
@@ -815,13 +816,10 @@ TEST_P(ScorePruneNormMergeCase, NonEssentialSingleBlockTermInLaterSegment) {
   auto reader = open_reader();
   ASSERT_EQ(2, reader.size());
 
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   for (const std::string_view term : {std::string_view{"f"}, kTerm}) {
-    filter.Add(
-      irs::TermClause{
-        .field = kBody,
-        .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}},
-      irs::Occur::Should);
+    filter.Add(irs::TermClause{.field = kBody, .term = term},
+               irs::Occur::Should);
   }
   filter.SetMinShouldMatch(1);
 

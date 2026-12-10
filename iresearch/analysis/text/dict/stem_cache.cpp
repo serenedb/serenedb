@@ -20,9 +20,10 @@
 
 #include "iresearch/analysis/text/dict/stem_cache.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <libstemmer.h>
 
-#include <cstring>
+#include <utility>
 
 namespace irs::analysis::dict {
 
@@ -39,36 +40,29 @@ std::optional<std::string_view> StemUncached(sb_stemmer* stemmer,
                           static_cast<size_t>(sb_stemmer_length(stemmer))};
 }
 
-const char* StemCache::Store(duckdb::ArenaAllocator& arena,
-                             std::string_view stem) {
-  auto* data = arena.Allocate(stem.size());
-  std::memcpy(data, stem.data(), stem.size());
-  return reinterpret_cast<const char*>(data);
-}
-
 void StemCache::Compact() {
-  duckdb::ArenaAllocator survivors{duckdb::Allocator::DefaultAllocator()};
+  ArenaAllocator survivors{_arena.Account()};
+  absl::Cleanup forget = [&] {
+    _stems.FreeLongKeys(_alloc);
+    _stems.Clear();
+    _arena.Release();
+  };
   _stems.ForEachMapped([&](duckdb::string_t& stem) {
-    if (!stem.IsInlined()) {
-      const auto size = static_cast<uint32_t>(stem.GetSize());
-      stem = duckdb::string_t{Store(survivors, {stem.GetData(), size}), size};
-    }
+    stem = ArenaString(survivors, stem.AsView());
   });
-  _arena.Destroy();
-  survivors.Move(_arena);
+  _arena = std::move(survivors);
+  std::move(forget).Cancel();
 }
 
 const duckdb::string_t& StemCache::Insert(const duckdb::string_t& word,
                                           std::string_view stem) {
   if (_stems.Size() == kMaxEntries) {
-    _stems.EraseHalf();
+    _stems.EraseHalf(_alloc);
     Compact();
   }
-  const auto size = static_cast<uint32_t>(stem.size());
-  auto& entry = _stems[word];
-  entry = size <= duckdb::string_t::INLINE_LENGTH
-            ? duckdb::string_t{stem.data(), size}
-            : duckdb::string_t{Store(_arena, stem), size};
+  const auto stored = ArenaString(_arena, stem);
+  auto& entry = _stems.Emplace(_alloc, word);
+  entry = stored;
   return entry;
 }
 

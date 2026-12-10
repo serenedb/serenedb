@@ -34,6 +34,8 @@
 #include <string_view>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace irs::tests {
 
 // A single test document: a GeoJSON geometry plus its row name. The geometry
@@ -97,13 +99,43 @@ inline JsonDoc FromJson(std::string_view json) { return JsonDoc{json}; }
 
 inline void ParseRegion(simdjson::ondemand::value json,
                         geo::ShapeContainer& region) {
-  std::vector<S2LatLng> cache;
+  TrackedVector<S2LatLng> cache{region.get_allocator()};
   geo::json::ParseRegion(json, region, cache);
 }
 
 inline double DistanceFromCentroid(const geo::ShapeContainer& shape,
                                    const S2Point& point) {
   return shape.centroid().Angle(point) * geo::kEarthRadiusInMeters;
+}
+
+inline std::string GeoTerm(std::string_view prefix, S2CellId id, bool covering,
+                           char marker) {
+  std::string out(geo_terms::TermSize(prefix, covering), '\0');
+  geo_terms::WriteTerm(out.data(), prefix, id, covering, marker);
+  return out;
+}
+
+inline const S2Point& QueryCells(const S2RegionTermIndexer::Options&,
+                                 const S2Point& point) {
+  return point;
+}
+
+inline S2CellUnion QueryCells(const S2RegionTermIndexer::Options& options,
+                              const S2Region& region) {
+  return geo_terms::QueryCovering(options, region);
+}
+
+template<typename Region>
+std::vector<std::string> GeoQueryTerms(
+  const S2RegionTermIndexer::Options& options, const Region& region,
+  std::string_view prefix) {
+  std::vector<std::string> out;
+  const char marker = options.marker_character();
+  geo_terms::VisitCells(options, QueryCells(options, region),
+                        [&](S2CellId id, bool covering) {
+                          out.push_back(GeoTerm(prefix, id, covering, marker));
+                        });
+  return out;
 }
 
 inline std::vector<std::string> BinaryTerms(
@@ -118,8 +150,7 @@ inline std::vector<std::string> BinaryTerms(
     if (covering) {
       term.remove_prefix(1);
     }
-    out.push_back(irs::geo_terms::Term(prefix, S2CellId::FromToken(term),
-                                       covering, marker));
+    out.push_back(GeoTerm(prefix, S2CellId::FromToken(term), covering, marker));
   }
   return out;
 }

@@ -45,6 +45,7 @@
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <memory>
 #include <random>
 #include <span>
@@ -52,6 +53,8 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -220,7 +223,7 @@ class TermsIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _terms->keys[_next - 1]; }
   bool next() final { return _next++ < _terms->keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -251,16 +254,13 @@ class TermsIterator : public irs::TermOnlyIterator {
 class TermsReader final : public irs::BasicTermReader {
  public:
   TermsReader(const Terms& terms, Ladder ladder, bool ranges) noexcept
-    : _terms{&terms}, _ranges{ranges} {
+    : _ranges{ranges}, _it{terms} {
     key_width = ladder == Ladder::Adaptive
                   ? static_cast<uint32_t>(terms.keys.front().size())
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, TermsIterator>(
-      *_terms);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
     return {.index_features =
@@ -268,8 +268,8 @@ class TermsReader final : public irs::BasicTermReader {
   }
 
  private:
-  const Terms* _terms;
   bool _ranges;
+  mutable TermsIterator _it;
 };
 
 constexpr uint64_t kSegment = 1;
@@ -287,9 +287,10 @@ WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = rows,
+    .alloc = TestAlloc(),
   };
-  irs::IndexWriter idx{tracker};
-  irs::term_dict::FieldWriter writer{false};
+  irs::IndexWriter idx{tracker, state.alloc};
+  irs::term_dict::FieldWriter writer{false, state.alloc};
   state.index = &idx;
   writer.prepare(state, 1);
   writer.write(irs::NumericLayout::kNumbers,
@@ -421,7 +422,7 @@ struct Data {
   std::vector<uint32_t> shifts;
   Terms terms;
   std::string root;
-  irs::HnswBases hnsw;
+  irs::HnswBases hnsw{TestAccount()};
   std::unique_ptr<irs::SegmentReader> fields;
   const irs::TermReader* field = nullptr;
   std::vector<QuerySet> sets;
@@ -433,7 +434,9 @@ void VisitQuery(const Data& data, const Query& query, Visit& visit) {
   if (data.ladder == Ladder::Adaptive) {
     VisitAdaptive(*data.field, query.lo, query.hi, visit);
   } else {
-    auto it = data.field->iterator();
+    irs::LocalBudget budget{TestAccount()};
+    irs::ArenaAllocator arena{budget};
+    auto it = data.field->iterator(arena);
     VisitShifts(*it, data.shifts, query.lo, query.hi, visit);
   }
 }
@@ -448,11 +451,11 @@ double Levels(const Data& data) {
       .size());
 }
 
-irs::TermPostings::ptr OpenDocs(const Data& data,
-                                const irs::PostingMeta& meta) {
+irs::TermPostings& OpenDocs(const Data& data, const irs::PostingMeta& meta,
+                            irs::PostingsSlot& slot) {
   return data.fields->Postings().Postings(data.field->meta().index_features,
                                           irs::IndexFeatures::None, meta,
-                                          data.field->HasScoreBounds());
+                                          data.field->HasScoreBounds(), slot);
 }
 
 uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
@@ -460,9 +463,12 @@ uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
   if (meta.docs_count == 1) {
     return 1;
   }
-  auto it = OpenDocs(data, meta);
+  irs::LocalBudget budget{TestAccount()};
+  irs::ArenaAllocator arena{budget};
+  irs::PostingsSlot slot{.arena = &arena};
+  auto& it = OpenDocs(data, meta, slot);
   uint64_t count = 0;
-  while (const auto n = it->NextDocs(buffer, nullptr)) {
+  while (const auto n = it.NextDocs(buffer, nullptr)) {
     count += n;
   }
   return count;
@@ -533,14 +539,17 @@ void Prepare(Data& data, const Shape& shape,
     Write(data.root, data.terms, data.ladder, true, data.rows);
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  auto meta = irs::ParseSegmentBody(
-    db, written.files,
-    irs::format_utils::View(
-      irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
-        irs::WriteSegmentIndex(out, written.index);
-      })));
+  auto buffers = irs::DuckAllocator(TestAlloc());
+  auto meta =
+    irs::ParseSegmentBody(db, written.files,
+                          irs::format_utils::View(irs::format_utils::Serialized(
+                            [&](duckdb::BinarySerializer& out) {
+                              irs::WriteSegmentIndex(out, written.index);
+                            },
+                            buffers)),
+                          TestAlloc());
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, written.files, std::move(meta), data.hnsw);
+    TestAlloc(), db, fs, data.root, written.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }
@@ -575,13 +584,17 @@ uint64_t WideRows() {
 }
 
 irs::detail::BitsetStorage Fold(
-  const Data& data, std::span<const irs::MultiTermState::Entry> terms) {
-  auto buckets = irs::detail::DisjunctionBuckets(terms, data.field);
-  return irs::detail::BuildBitset(buckets, data.field->Handles().doc,
+  irs::PlanMemory& memory, const Data& data,
+  std::span<const irs::MultiTermState::Entry> terms) {
+  auto local = irs::ArenaAllocator{memory.Account()};
+  auto buckets = irs::detail::DisjunctionBuckets(local, terms, data.field);
+  return irs::detail::BuildBitset(memory, buckets, data.field->Handles().doc,
                                   static_cast<irs::doc_id_t>(data.rows));
 }
 
 std::string ValidateFold(const Data& data) {
+  irs::LocalBudget budget{TestAccount()};
+  irs::PlanMemory memory{budget};
   std::vector<irs::MultiTermState::Entry> terms;
   for (const auto& set : data.sets) {
     for (const auto& query : set.queries) {
@@ -590,7 +603,8 @@ std::string ValidateFold(const Data& data) {
         terms.push_back({.cookie = meta});
       };
       VisitQuery(data, query, visit);
-      const auto bits = Fold(data, terms);
+      memory.Rewind();
+      const auto bits = Fold(memory, data, terms);
       uint64_t rows = 0;
       for (uint32_t i = 0; i != bits.WordCount(); ++i) {
         rows += static_cast<uint64_t>(std::popcount(bits.Words()[i]));
@@ -714,6 +728,8 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
     return;
   }
   const auto& queries = data.sets[kind].queries;
+  irs::LocalBudget budget{TestAccount()};
+  irs::PlanMemory memory{budget};
   std::vector<irs::MultiTermState::Entry> terms;
   irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
   uint64_t lists = 0;
@@ -731,8 +747,10 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
             break;
           case Phase::Open:
             if (meta.docs_count > 1) {
-              auto docs = OpenDocs(data, meta);
-              benchmark::DoNotOptimize(docs.get());
+              irs::ArenaAllocator arena{budget};
+              irs::PostingsSlot slot{.arena = &arena};
+              auto& docs = OpenDocs(data, meta, slot);
+              benchmark::DoNotOptimize(&docs);
             }
             read += meta.docs_count;
             break;
@@ -747,7 +765,8 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
       };
       VisitQuery(data, query, visit);
       if (phase == Phase::Fold) {
-        auto bits = Fold(data, terms);
+        memory.Rewind();
+        auto bits = Fold(memory, data, terms);
         benchmark::DoNotOptimize(bits.Words());
       }
     }

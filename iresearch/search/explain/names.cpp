@@ -28,10 +28,14 @@ PostingKey::PostingKey(const TermReader& reader,
 
 void TermNames::Add(const TermReader& reader, const PostingMeta& meta,
                     bytes_view term) {
-  auto [it, added] = _names.try_emplace(PostingKey{reader, meta});
+  const auto stored = ArenaString(_arena, term);
+  auto [it, added] =
+    _names.try_emplace(PostingKey{reader, meta}, Name{.term = stored});
   if (added) {
-    it->second.term = term;
-  } else if (it->second.term != term) {
+    return;
+  }
+  ForgetString(_arena, stored);
+  if (it->second.term.AsBytesView() != term) {
     it->second.ambiguous = true;
   }
 }
@@ -42,8 +46,8 @@ void TermNames::AddAll(const TermReader& reader, TermIterator& terms) {
   }
 }
 
-const bstring* TermNames::Find(const TermReader& reader,
-                               const PostingMeta& meta) const {
+const duckdb::string_t* TermNames::Find(const TermReader& reader,
+                                        const PostingMeta& meta) const {
   const auto it = _names.find(PostingKey{reader, meta});
   if (it == _names.end() || it->second.ambiguous) {
     return nullptr;

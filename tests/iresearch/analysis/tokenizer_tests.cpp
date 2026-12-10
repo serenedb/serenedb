@@ -27,6 +27,7 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <span>
 
@@ -40,7 +41,7 @@ using namespace std::string_view_literals;
 
 TEST(string_token_stream_tests, next_end) {
   const std::string str("QBVnCx4NCizekHA");
-  KeywordTokenizer ts;
+  KeywordTokenizer ts{TestAccount()};
 
   {
     const auto tokens = tests::Analyze(ts, str);
@@ -130,7 +131,7 @@ TEST(numeric_terms_test, block_matches_per_value) {
 }
 
 TEST(string_token_stream_tests, native_batch_fill) {
-  irs::KeywordTokenizer stream;
+  irs::KeywordTokenizer stream{TestAccount()};
   const std::string long_value(64, 'x');
 
   for (const auto v :
@@ -153,7 +154,7 @@ TEST(string_token_stream_tests, native_batch_fill) {
 }
 
 TEST(string_token_stream_tests, native_column_fill) {
-  irs::KeywordTokenizer stream;
+  irs::KeywordTokenizer stream{TestAccount()};
   ASSERT_TRUE(stream.Traits().unique);
   ASSERT_TRUE(stream.Traits().keyword);
 
@@ -199,7 +200,7 @@ TEST(string_token_stream_tests, native_column_fill) {
 }
 
 TEST(string_token_stream_tests, native_column_fill_dictionary) {
-  irs::KeywordTokenizer stream;
+  irs::KeywordTokenizer stream{TestAccount()};
 
   duckdb::Vector vec{duckdb::LogicalType::VARCHAR};
   auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
@@ -245,7 +246,7 @@ TEST(string_token_stream_tests, column_suspension) {
                       static_cast<uint32_t>(storage[i].size()));
   }
 
-  irs::KeywordTokenizer stream;
+  irs::KeywordTokenizer stream{TestAccount()};
   size_t flushes = 0;
   size_t consumed = 0;
   const auto on_flush = [&](irs::TokenBatch& batch, irs::DocRuns runs) {
@@ -455,15 +456,15 @@ class SynthTermTokenizer final
 }  // namespace
 
 TEST(token_sink_tests, value_tokens) {
-  irs::analysis::DelimitedTokenizer stream{","};
+  irs::analysis::DelimitedTokenizer stream{TestAccount(), ","};
   std::string csv;
   for (size_t i = 0; i < 1500; ++i) {
     csv += "t" + std::to_string(i) + ",";
   }
   csv.pop_back();
 
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens tokens;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens tokens{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(stream, csv, tokens));
 
   const auto terms = tokens.terms();
@@ -478,10 +479,55 @@ TEST(token_sink_tests, value_tokens) {
                                     tokens.terms()[0].GetSize()));
 }
 
+namespace {
+
+class CopyValueTokenizer final
+  : public tests::MockTokenizer<CopyValueTokenizer> {
+ public:
+  static constexpr std::string_view type_name() noexcept {
+    return "copy_value_tokenizer";
+  }
+
+  template<irs::TokenLayout Layout>
+  bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
+    sink.Emit<Layout>(duckdb::string_t{"head", 4});
+    tests::EmitCopy<Layout>(sink, raw.AsBytesView());
+    return true;
+  }
+};
+
+}  // namespace
+
+TEST(token_sink_tests, value_analyzer_charges_its_account) {
+  constexpr size_t kMiB = size_t{1} << 20;
+  CopyValueTokenizer stream;
+  irs::SharedBudget session{kMiB};
+  {
+    irs::LocalBudget budget{session};
+    irs::ValueAnalyzer analyzer{irs::TrackedAllocator<>{budget}};
+    irs::ValueTokens tokens{TestAlloc()};
+    const std::string value(kMiB / 2, 'v');
+    ASSERT_TRUE(analyzer.Analyze(stream, value, tokens));
+    EXPECT_LE(value.size(), session.Used());
+
+    const std::string big(2 * kMiB, 'b');
+    EXPECT_THROW(analyzer.Analyze(stream, big, tokens),
+                 duckdb::OutOfMemoryException);
+
+    const std::string next(64, 'n');
+    ASSERT_TRUE(analyzer.Analyze(stream, next, tokens));
+    const auto terms = tokens.terms();
+    ASSERT_EQ(2, terms.size());
+    EXPECT_EQ("head"sv, terms[0].AsView());
+    EXPECT_EQ(next, terms[1].AsView());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
 TEST(token_sink_tests, value_tokens_keep_synthesized_terms) {
   SynthTermTokenizer stream;
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens tokens;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens tokens{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(stream, "input", tokens));
 
   const auto terms = tokens.terms();
@@ -520,7 +566,7 @@ class OneTokenMockTokenizer final
 TEST(token_sink_tests, unique_hint) {
   OneTokenMockTokenizer stream;
   ASSERT_TRUE(stream.Traits().unique);
-  ASSERT_TRUE(irs::KeywordTokenizer{}.Traits().unique);
+  ASSERT_TRUE(irs::KeywordTokenizer{TestAccount()}.Traits().unique);
   ASSERT_FALSE(tests::EmptyTokenizer{}.Traits().unique);
 
   const std::string a{"aaa"};

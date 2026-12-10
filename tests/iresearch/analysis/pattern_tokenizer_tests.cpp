@@ -41,7 +41,7 @@ class PatternTokenizerTests : public ::testing::Test {};
 irs::analysis::Tokenizer::ptr MakePattern(std::string_view pattern,
                                           int group = -1) {
   return irs::analysis::PatternTokenizer::Make(
-    {.pattern = std::string{pattern}, .group = group}, tests::MakeCtx());
+    {.pattern = TestString(pattern), .group = group}, tests::MakeCtx());
 }
 
 void AssertTokenStreamContents(
@@ -162,22 +162,27 @@ TEST_F(PatternTokenizerTests, test_no_match) {
 TEST_F(PatternTokenizerTests, test_bad_regex) {
   // Invalid regex should make analyzer construction fail
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = "(", .group = -1},
+    irs::analysis::PatternTokenizer::Options{.pattern = TestString("("),
+                                             .group = -1},
     tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = "(", .group = 1},
+    irs::analysis::PatternTokenizer::Options{.pattern = TestString("("),
+                                             .group = 1},
     tests::MakeCtx()));
 }
 
 TEST_F(PatternTokenizerTests, test_group_out_of_range) {
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = "(a)", .group = 2},
+    irs::analysis::PatternTokenizer::Options{.pattern = TestString("(a)"),
+                                             .group = 2},
     tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = 1},
+    irs::analysis::PatternTokenizer::Options{.pattern = TestString(","),
+                                             .group = 1},
     tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = -2},
+    irs::analysis::PatternTokenizer::Options{.pattern = TestString(","),
+                                             .group = -2},
     tests::MakeCtx()));
 }
 
@@ -411,7 +416,8 @@ TEST_F(PatternTokenizerTests, test_make_options) {
   // Valid: pattern only, default group -1 (split mode)
   {
     auto stream = irs::analysis::PatternTokenizer::Make(
-      irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = -1},
+      irs::analysis::PatternTokenizer::Options{.pattern = TestString(","),
+                                               .group = -1},
       tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
@@ -423,8 +429,8 @@ TEST_F(PatternTokenizerTests, test_make_options) {
   // Valid: pattern + group 1 (extract first capturing group)
   {
     auto stream = irs::analysis::PatternTokenizer::Make(
-      irs::analysis::PatternTokenizer::Options{.pattern = "'([^']+)'",
-                                               .group = 1},
+      irs::analysis::PatternTokenizer::Options{
+        .pattern = TestString("'([^']+)'"), .group = 1},
       tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
@@ -436,7 +442,7 @@ TEST_F(PatternTokenizerTests, test_make_options) {
   // Valid: group omitted -> default -1
   {
     auto stream = irs::analysis::PatternTokenizer::Make(
-      irs::analysis::PatternTokenizer::Options{.pattern = ":"},
+      irs::analysis::PatternTokenizer::Options{.pattern = TestString(":")},
       tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
@@ -452,7 +458,8 @@ TEST_F(PatternTokenizerTests, test_make_options) {
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
     irs::analysis::PatternTokenizer::Options{}, tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = ""}, tests::MakeCtx()));
+    irs::analysis::PatternTokenizer::Options{.pattern = TestString()},
+    tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
     irs::analysis::PatternTokenizer::Options{.group = 0}, tests::MakeCtx()));
 
@@ -586,8 +593,9 @@ using Regex = std::monostate;
 
 template<typename Finder>
 bool Detects(std::string_view pattern, int group = -1) {
-  const re2::RE2 regex{pattern, delim::RegexOptions(group)};
-  return std::holds_alternative<Finder>(delim::FinderFor(regex, group));
+  const re2::RE2 regex{pattern, delim::RegexOptions(group, TestAccount())};
+  return std::holds_alternative<Finder>(
+    delim::FinderFor(regex, group, TestAccount()));
 }
 
 std::vector<tests::AnalyzerToken> PatternAnalyzeWith(std::string_view pattern,

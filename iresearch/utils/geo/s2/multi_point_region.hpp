@@ -29,11 +29,14 @@
 #include <vector>
 
 #include "iresearch/utils/geo/coding.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::geo {
 
 class S2MultiPointRegion final : public S2Region {
  public:
+  explicit S2MultiPointRegion(TrackedAllocator<> alloc) noexcept
+    : _impl{alloc} {}
   ~S2MultiPointRegion() final = default;
 
   // The result is not unit length, so you may want to normalize it.
@@ -64,7 +67,7 @@ class S2MultiPointRegion final : public S2Region {
   const auto& Impl() const noexcept { return _impl; }
 
  private:
-  std::vector<S2Point> _impl;
+  TrackedVector<S2Point> _impl;
 };
 
 }  // namespace irs::geo

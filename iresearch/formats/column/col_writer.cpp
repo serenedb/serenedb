@@ -27,6 +27,8 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/main/database.hpp>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,8 +40,11 @@
 namespace irs {
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
-                     WriteTier tier)
-  : _db{&db}, _tier{tier}, _write_ctx{db.GetBufferManager(), _out} {
+                     TrackedAllocator<> alloc, WriteTier tier)
+  : _db{&db},
+    _tier{tier},
+    _alloc{alloc},
+    _write_ctx{db.GetBufferManager(), _out} {
   _out.Prepare(tracker);
 }
 
@@ -62,15 +67,14 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
   SDB_ASSERT(options.row_group_size != 0);
   options.codec_params.tier = _tier;
   if (const auto it = _by_id.find(id); it != _by_id.end()) {
-    SDB_ASSERT(_columns[it->second].writer);
-    auto& existing = *_columns[it->second].writer;
-    SDB_ASSERT(existing.Type() == type && existing.Options() == options);
-    return existing;
+    auto& existing = _columns[it->second];
+    SDB_ASSERT(existing);
+    SDB_ASSERT(existing->Type() == type && existing->Options() == options);
+    return *existing;
   }
   _by_id.emplace(id, _columns.size());
-  auto& writer = _columns.emplace_back().writer;
-  writer = std::make_unique<ColumnWriter>(*this, id, std::move(type), options,
-                                          _deferred);
+  auto& writer = _columns.emplace_back(std::in_place, *this, id,
+                                       std::move(type), options, _deferred);
   return *writer;
 }
 
@@ -89,11 +93,12 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
   return OpenColumn(id, std::move(type), options);
 }
 
-void ColWriter::Close(ColumnEntry& entry) {
-  SDB_ASSERT(entry.writer);
-  entry.writer->Finish();
-  entry.meta = entry.writer->TakeMeta();
-  entry.writer.reset();
+ColumnMeta ColWriter::Close(std::optional<ColumnWriter>& writer) {
+  SDB_ASSERT(writer);
+  writer->Finish();
+  auto meta = writer->TakeMeta();
+  writer.reset();
+  return meta;
 }
 
 void ColWriter::Rollback() noexcept {
@@ -101,24 +106,22 @@ void ColWriter::Rollback() noexcept {
   _out.Reset();
 }
 
-std::vector<StagedColumn> ColWriter::Snapshot(uint64_t rows) const {
-  std::vector<StagedColumn> columns;
-  columns.reserve(_columns.size());
-  for (const auto& entry : _columns) {
-    SDB_ASSERT(entry.writer);
-    const auto& writer = *entry.writer;
-    columns.push_back(StagedColumn{.id = writer.Id(),
-                                   .type = writer.Type(),
-                                   .chunks = writer.Snapshot(rows),
-                                   .distinct = writer.Options().distinct});
-  }
-  return columns;
+containers::Fixed<StagedColumn> ColWriter::Snapshot(
+  uint64_t rows, ArenaAllocator& arena) const {
+  return {arena, _columns.size(), [&](StagedColumn& column, size_t i) {
+            SDB_ASSERT(_columns[i]);
+            const auto& writer = *_columns[i];
+            column = StagedColumn{.id = writer.Id(),
+                                  .type = writer.Type(),
+                                  .chunks = writer.Snapshot(rows, arena),
+                                  .distinct = writer.Options().distinct};
+          }};
 }
 
 size_t ColWriter::StagedBytes() const noexcept {
   size_t bytes = 0;
-  for (const auto& entry : _columns) {
-    bytes += entry.writer->StagedBytes();
+  for (const auto& writer : _columns) {
+    bytes += writer->StagedBytes();
   }
   return bytes;
 }
@@ -141,30 +144,33 @@ bool ColWriter::Commit(uint64_t target_row,
   if (_committed) {
     return true;
   }
-  SegmentMeta meta;
+  const TrackedAllocator<> account{_alloc.Budget().Account()};
   if (_columns.empty()) {
-    _reader = std::make_shared<SegmentReader>(*_db, nullptr, SegmentMeta{});
+    _reader = MakeTrackedShared<SegmentReader>(account, account, *_db, nullptr,
+                                               SegmentMeta{account});
     _committed = true;
     return true;
   }
-  for (auto& entry : _columns) {
+  auto columns = MakeArray<ColumnMeta>(_arena, _columns.size(),
+                                       [](size_t) { return ColumnMeta{}; });
+  for (size_t i = 0; i != _columns.size(); ++i) {
     if (!progress()) {
       return false;
     }
-    Close(entry);
+    columns[i] = Close(_columns[i]);
   }
   auto row_groups =
     _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
   SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }
-  meta.row_group_starts.assign(_row_group_starts.begin(),
-                               _row_group_starts.begin() + row_groups);
-  meta.columns.reserve(_columns.size());
-  for (auto& entry : _columns) {
-    meta.columns.push_back(std::move(entry.meta));
-  }
+  const auto starts = _arena.Span<uint64_t>(row_groups);
+  absl::c_copy(std::span{_row_group_starts}.first(row_groups), starts.begin());
+  SegmentMeta meta{account};
+  meta.arena = std::move(_arena);
+  meta.columns = std::move(columns);
+  meta.row_group_starts = starts;
   auto file = _out.Opened() ? _out.Close() : nullptr;
-  _reader =
-    std::make_shared<SegmentReader>(*_db, std::move(file), std::move(meta));
+  _reader = MakeTrackedShared<SegmentReader>(account, account, *_db,
+                                             std::move(file), std::move(meta));
   _committed = true;
   return true;
 }

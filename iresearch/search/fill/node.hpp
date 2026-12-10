@@ -23,9 +23,11 @@
 #include <cstdint>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -36,8 +38,10 @@ class BitsetStorage;
 
 namespace irs::fill {
 
-struct Node : memory::Managed {
-  using ptr = memory::managed_ptr<Node>;
+struct Node : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<Node>;
+
+  virtual ~Node() = default;
 
   virtual doc_id_t FillOr(doc_id_t, doc_id_t, uint64_t* IRS_RESTRICT) {
     SDB_UNREACHABLE();

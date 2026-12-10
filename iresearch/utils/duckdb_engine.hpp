@@ -29,6 +29,8 @@ class DuckDBEngine {
  public:
   static DuckDBEngine& Instance();
 
+  ~DuckDBEngine() { Shutdown(); }
+
   using DBConfigMutator = void (*)(duckdb::DBConfig&);
   static void NoopMutator(duckdb::DBConfig&) noexcept {}
 
@@ -49,10 +51,15 @@ class DuckDBEngine {
   duckdb::DatabaseInstance& instance();
   duckdb::unique_ptr<duckdb::Connection> CreateConnection();
 
+  static duckdb::Allocator& TrackingAllocator() noexcept {
+    return *gBufferAllocator;
+  }
+
  private:
   DuckDBEngine() = default;
 
   duckdb::shared_ptr<duckdb::DatabaseInstance> _instance;
+  inline static constinit duckdb::Allocator* gBufferAllocator = nullptr;
 };
 
 }  // namespace irs

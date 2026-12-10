@@ -23,6 +23,8 @@
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <string_view>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 irs::bytes_view B(std::string_view s) {
@@ -51,18 +53,23 @@ class PatternCacheTest : public ::testing::Test {
 };
 
 TEST_F(PatternCacheTest, compiles_once) {
-  const auto first = Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl);
+  const auto first =
+    Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl, TestAccount());
   ASSERT_NE(nullptr, first);
   EXPECT_TRUE(first->ok());
-  EXPECT_EQ(first, Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl));
+  EXPECT_EQ(
+    first, Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl, TestAccount()));
   EXPECT_EQ(1, Cache().Size());
   EXPECT_LT(0, Cache().Bytes());
 }
 
 TEST_F(PatternCacheTest, kind_is_part_of_the_key) {
-  const auto regexp = Cache().Get(B("a.c"), irs::PatternKind::RegexpPerl);
-  const auto posix = Cache().Get(B("a.c"), irs::PatternKind::RegexpPosixEre);
-  const auto wildcard = Cache().Get(B("a.c"), irs::PatternKind::Wildcard);
+  const auto regexp =
+    Cache().Get(B("a.c"), irs::PatternKind::RegexpPerl, TestAccount());
+  const auto posix =
+    Cache().Get(B("a.c"), irs::PatternKind::RegexpPosixEre, TestAccount());
+  const auto wildcard =
+    Cache().Get(B("a.c"), irs::PatternKind::Wildcard, TestAccount());
   EXPECT_NE(regexp, posix);
   EXPECT_NE(regexp, wildcard);
   EXPECT_EQ(3, Cache().Size());
@@ -73,8 +80,10 @@ TEST_F(PatternCacheTest, kind_is_part_of_the_key) {
 
 TEST_F(PatternCacheTest, zero_capacity_disables) {
   Cache().SetCapacity(0);
-  const auto first = Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl);
-  const auto second = Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl);
+  const auto first =
+    Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl, TestAccount());
+  const auto second =
+    Cache().Get(B("a.*b"), irs::PatternKind::RegexpPerl, TestAccount());
   ASSERT_NE(nullptr, first);
   ASSERT_NE(nullptr, second);
   EXPECT_NE(first, second);
@@ -83,17 +92,23 @@ TEST_F(PatternCacheTest, zero_capacity_disables) {
 }
 
 TEST_F(PatternCacheTest, evicts_least_recently_used) {
-  const auto a = Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl);
-  const auto b = Cache().Get(B("b.*"), irs::PatternKind::RegexpPerl);
-  EXPECT_EQ(a, Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl));
+  const auto a =
+    Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl, TestAccount());
+  const auto b =
+    Cache().Get(B("b.*"), irs::PatternKind::RegexpPerl, TestAccount());
+  EXPECT_EQ(a,
+            Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl, TestAccount()));
   Cache().SetCapacity(Cache().Bytes() - 1);
   EXPECT_EQ(1, Cache().Size());
-  EXPECT_EQ(a, Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl));
-  EXPECT_NE(b, Cache().Get(B("b.*"), irs::PatternKind::RegexpPerl));
+  EXPECT_EQ(a,
+            Cache().Get(B("a.*"), irs::PatternKind::RegexpPerl, TestAccount()));
+  EXPECT_NE(b,
+            Cache().Get(B("b.*"), irs::PatternKind::RegexpPerl, TestAccount()));
 }
 
 TEST_F(PatternCacheTest, evicted_entry_stays_alive_for_its_users) {
-  const auto held = Cache().Get(B("x[0-9]+"), irs::PatternKind::RegexpPerl);
+  const auto held =
+    Cache().Get(B("x[0-9]+"), irs::PatternKind::RegexpPerl, TestAccount());
   Cache().SetCapacity(0);
   EXPECT_EQ(0, Cache().Size());
   ASSERT_NE(nullptr, held);

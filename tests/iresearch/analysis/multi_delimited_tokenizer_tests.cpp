@@ -89,8 +89,8 @@ TEST_F(MultiDelimitedTokenizerTests, consts) {
 }
 
 TEST_F(MultiDelimitedTokenizerTests, test_delimiter) {
-  auto stream =
-    MultiDelimitedTokenizer::Make({.delimiters = {"a"_b}}, tests::MakeCtx());
+  auto stream = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings("a"_b)}, tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   ASSERT_TRUE(stream->Traits().stable);
   AssertBlockTokens(*stream, "baccaad",
@@ -98,15 +98,15 @@ TEST_F(MultiDelimitedTokenizerTests, test_delimiter) {
 }
 
 TEST_F(MultiDelimitedTokenizerTests, test_delimiter_empty_match) {
-  auto stream =
-    MultiDelimitedTokenizer::Make({.delimiters = {"."_b}}, tests::MakeCtx());
+  auto stream = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings("."_b)}, tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   AssertBlockTokens(*stream, "..", {});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, test_delimiter_3) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {";"_b, ","_b, "|"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings(";"_b, ","_b, "|"_b)}, tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   AssertBlockTokens(
     *stream, "a;b||c|d,ff",
@@ -115,7 +115,8 @@ TEST_F(MultiDelimitedTokenizerTests, test_delimiter_3) {
 
 TEST_F(MultiDelimitedTokenizerTests, test_delimiter_5) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {";"_b, ","_b, "|"_b, "."_b, ":"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings(";"_b, ","_b, "|"_b, "."_b, ":"_b)},
+    tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   AssertBlockTokens(
     *stream, "a:b||c.d,ff.",
@@ -123,44 +124,45 @@ TEST_F(MultiDelimitedTokenizerTests, test_delimiter_5) {
 }
 
 TEST_F(MultiDelimitedTokenizerTests, test_delimiter_single_long) {
-  auto stream =
-    MultiDelimitedTokenizer::Make({.delimiters = {"foo"_b}}, tests::MakeCtx());
+  auto stream = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings("foo"_b)}, tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   AssertBlockTokens(*stream, "foobarfoobazbarfoobar",
                     {{"bar", 3, 6}, {"bazbar", 9, 15}, {"bar", 18, 21}});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, no_delimiter) {
-  auto stream =
-    MultiDelimitedTokenizer::Make({.delimiters = {}}, tests::MakeCtx());
+  auto stream = MultiDelimitedTokenizer::Make({}, tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   AssertBlockTokens(*stream, "foobar", {{"foobar", 0, 6}});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, multi_words) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"foo"_b, "bar"_b, "baz"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("foo"_b, "bar"_b, "baz"_b)},
+    tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   AssertBlockTokens(*stream, "fooxyzbarbazz", {{"xyz", 3, 6}, {"z", 12, 13}});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, multi_words_2) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"foo"_b, "bar"_b, "baz"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("foo"_b, "bar"_b, "baz"_b)},
+    tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   AssertBlockTokens(*stream, "foobarbaz", {});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, trick_matching_1) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"foo"_b, "ffa"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("foo"_b, "ffa"_b)}, tests::MakeCtx());
   ASSERT_EQ(irs::Type<MultiDelimitedTokenizer>::id(), stream->type());
   AssertBlockTokens(*stream, "abcffoobar", {{"abcf", 0, 4}, {"bar", 7, 10}});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, single_long_needle_over_bm_threshold) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"|====SPLIT====|"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("|====SPLIT====|"_b)}, tests::MakeCtx());
   ASSERT_TRUE(stream->Traits().stable);
   AssertBlockTokens(*stream, "aa|====SPLIT====|bb",
                     {{"aa", 0, 2}, {"bb", 17, 19}});
@@ -169,22 +171,22 @@ TEST_F(MultiDelimitedTokenizerTests, single_long_needle_over_bm_threshold) {
 }
 
 TEST_F(MultiDelimitedTokenizerTests, match_completes_across_failed_prefix) {
-  auto stream = MultiDelimitedTokenizer::Make({.delimiters = {"abd"_b, "bc"_b}},
-                                              tests::MakeCtx());
+  auto stream = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings("abd"_b, "bc"_b)}, tests::MakeCtx());
   AssertBlockTokens(*stream, "1abc2", {{"1a", 0, 2}, {"2", 4, 5}});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, match_completes_at_value_end) {
-  auto stream = MultiDelimitedTokenizer::Make({.delimiters = {"aXb"_b, "X"_b}},
-                                              tests::MakeCtx());
+  auto stream = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings("aXb"_b, "X"_b)}, tests::MakeCtx());
   AssertBlockTokens(*stream, "aX", {{"a", 0, 1}});
   AssertBlockTokens(*stream, "aXb", {});
   AssertBlockTokens(*stream, "zXz", {{"z", 0, 1}, {"z", 2, 3}});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, high_byte_single_char_delimiters) {
-  auto few = MultiDelimitedTokenizer::Make({.delimiters = {"\xFF"_b, ";"_b}},
-                                           tests::MakeCtx());
+  auto few = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings("\xFF"_b, ";"_b)}, tests::MakeCtx());
   AssertBlockTokens(*few,
                     "a\xFF"
                     "b;c",
@@ -194,8 +196,8 @@ TEST_F(MultiDelimitedTokenizerTests, high_byte_single_char_delimiters) {
   AssertBlockTokens(*few, xs + "\xFF" + ys, {{xs, 0, 40}, {ys, 41, 81}});
 
   auto many = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"\xFF"_b, "\x80"_b, "0"_b, "1"_b, "2"_b, "3"_b, "4"_b,
-                    "5"_b, "6"_b, "7"_b, "8"_b}},
+    {.delimiters = tests::Strings("\xFF"_b, "\x80"_b, "0"_b, "1"_b, "2"_b,
+                                  "3"_b, "4"_b, "5"_b, "6"_b, "7"_b, "8"_b)},
     tests::MakeCtx());
   AssertBlockTokens(*many,
                     "a\x80"
@@ -205,10 +207,10 @@ TEST_F(MultiDelimitedTokenizerTests, high_byte_single_char_delimiters) {
 }
 
 TEST_F(MultiDelimitedTokenizerTests, multi_string_matches_one_string) {
-  auto one =
-    MultiDelimitedTokenizer::Make({.delimiters = {", "_b}}, tests::MakeCtx());
+  auto one = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings(", "_b)}, tests::MakeCtx());
   auto multi = MultiDelimitedTokenizer::Make(
-    {.delimiters = {", "_b, "\x01\x01"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings(", "_b, "\x01\x01"_b)}, tests::MakeCtx());
   constexpr std::string_view kData = "foo, bar,baz, , qux, ";
   const auto expected = tests::AnalyzeTerms(*one, kData);
   const auto actual = tests::AnalyzeTerms(*multi, kData);
@@ -222,7 +224,7 @@ TEST_F(MultiDelimitedTokenizerTests,
        multi_string_candidates_beyond_first_block) {
   {
     auto stream = MultiDelimitedTokenizer::Make(
-      {.delimiters = {", "_b, "; "_b}}, tests::MakeCtx());
+      {.delimiters = tests::Strings(", "_b, "; "_b)}, tests::MakeCtx());
     AssertBlockTokens(*stream, "aaaaaaaaaa, bbbbbbbbbb; cc,ccdd, eeee; f",
                       {{"aaaaaaaaaa", 0, 10},
                        {"bbbbbbbbbb", 12, 22},
@@ -232,8 +234,8 @@ TEST_F(MultiDelimitedTokenizerTests,
   }
   {
     auto stream = MultiDelimitedTokenizer::Make(
-      {.delimiters = {", "_b, "; "_b, ": "_b, " - "_b, " | "_b, "\t"_b, "--"_b,
-                      "\r\n"_b}},
+      {.delimiters = tests::Strings(", "_b, "; "_b, ": "_b, " - "_b, " | "_b,
+                                    "\t"_b, "--"_b, "\r\n"_b)},
       tests::MakeCtx());
     const std::string xs(32, 'x');
     const std::string data = xs + ", a, b; c: d - e | f\tg--h\r\ni";
@@ -251,8 +253,8 @@ TEST_F(MultiDelimitedTokenizerTests,
   }
   {
     auto stream = MultiDelimitedTokenizer::Make(
-      {.delimiters = {",,"_b, ";;"_b, "::"_b, "!!"_b, "??"_b, ".."_b, "||"_b,
-                      "&&"_b, "##"_b}},
+      {.delimiters = tests::Strings(",,"_b, ";;"_b, "::"_b, "!!"_b, "??"_b,
+                                    ".."_b, "||"_b, "&&"_b, "##"_b)},
       tests::MakeCtx());
     AssertBlockTokens(*stream, "x,,y;;z::w!!v??u..t||s&&r##q",
                       {{"x", 0, 1},
@@ -270,14 +272,14 @@ TEST_F(MultiDelimitedTokenizerTests,
 
 TEST_F(MultiDelimitedTokenizerTests, delimiter_inside_another_path) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"ab"_b, "xabc"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("ab"_b, "xabc"_b)}, tests::MakeCtx());
 
   AssertBlockTokens(*stream, "1xab2", {{"1x", 0, 2}, {"2", 4, 5}});
 }
 
 TEST_F(MultiDelimitedTokenizerTests, delimiter_inside_another_path_deep) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"cd"_b, "abcde"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("cd"_b, "abcde"_b)}, tests::MakeCtx());
 
   AssertBlockTokens(*stream, "xabcdy", {{"xab", 0, 3}, {"y", 5, 6}});
 }
@@ -285,8 +287,8 @@ TEST_F(MultiDelimitedTokenizerTests, delimiter_inside_another_path_deep) {
 // Two delimiters ending on the same byte: the one that started earlier wins, so
 // the shorter suffix must not pre-empt it.
 TEST_F(MultiDelimitedTokenizerTests, delimiters_ending_together_leftmost_wins) {
-  auto stream = MultiDelimitedTokenizer::Make({.delimiters = {"bc"_b, "abc"_b}},
-                                              tests::MakeCtx());
+  auto stream = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings("bc"_b, "abc"_b)}, tests::MakeCtx());
 
   AssertBlockTokens(*stream, "1abc2", {{"1", 0, 1}, {"2", 4, 5}});
 }
@@ -295,7 +297,7 @@ TEST_F(MultiDelimitedTokenizerTests, delimiters_ending_together_leftmost_wins) {
 // started first, is the match.
 TEST_F(MultiDelimitedTokenizerTests, delimiter_chain_of_suffixes) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"c"_b, "bc"_b, "abc"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("c"_b, "bc"_b, "abc"_b)}, tests::MakeCtx());
 
   AssertBlockTokens(*stream, "zabcz", {{"z", 0, 1}, {"z", 4, 5}});
 }
@@ -303,7 +305,7 @@ TEST_F(MultiDelimitedTokenizerTests, delimiter_chain_of_suffixes) {
 TEST_F(MultiDelimitedTokenizerTests,
        multi_string_scan_continues_inside_and_across_blocks) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"<br>"_b, "</p>"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("<br>"_b, "</p>"_b)}, tests::MakeCtx());
   const std::string x28(28, 'x');
   const std::string x29(29, 'x');
   const std::string x30(30, 'x');
@@ -325,8 +327,8 @@ TEST_F(MultiDelimitedTokenizerTests,
 
 TEST_F(MultiDelimitedTokenizerTests, multi_string_prefix_tiers_verify_exactly) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"</sect01>"_b, "</sect02>"_b, "</long05>"_b, "<meta02>"_b,
-                    "</section>"_b, "</sectio>"_b}},
+    {.delimiters = tests::Strings("</sect01>"_b, "</sect02>"_b, "</long05>"_b,
+                                  "<meta02>"_b, "</section>"_b, "</sectio>"_b)},
     tests::MakeCtx());
   AssertBlockTokens(
     *stream, "a</sect01xb</sect02>c<meta02>d</sectio>e</section>f</long05>g",
@@ -340,7 +342,7 @@ TEST_F(MultiDelimitedTokenizerTests, multi_string_prefix_tiers_verify_exactly) {
   AssertBlockTokens(*stream, "<meta02>", {});
 
   auto tags = MultiDelimitedTokenizer::Make(
-    {.delimiters = {"</b>"_b, "</i>"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings("</b>"_b, "</i>"_b)}, tests::MakeCtx());
   AssertBlockTokens(*tags, "xy</b>", {{"xy", 0, 2}});
   AssertBlockTokens(*tags, "ab</", {{"ab</", 0, 4}});
   const std::string x30(30, 'x');
@@ -351,15 +353,15 @@ TEST_F(MultiDelimitedTokenizerTests, multi_string_prefix_tiers_verify_exactly) {
 TEST_F(MultiDelimitedTokenizerTests,
        many_chars_delimiters_in_the_overlapping_tail_block) {
   auto stream = MultiDelimitedTokenizer::Make(
-    {.delimiters = {","_b, ";"_b, "|"_b}}, tests::MakeCtx());
+    {.delimiters = tests::Strings(","_b, ";"_b, "|"_b)}, tests::MakeCtx());
   const std::string x31(31, 'x');
   const std::string x32(32, 'x');
   AssertBlockTokens(*stream, x31 + ";yy|z",
                     {{x31, 0, 31}, {"yy", 32, 34}, {"z", 35, 36}});
   AssertBlockTokens(*stream, x32 + ",y", {{x32, 0, 32}, {"y", 33, 34}});
   AssertBlockTokens(*stream, x32 + ",,", {{x32, 0, 32}});
-  auto one =
-    MultiDelimitedTokenizer::Make({.delimiters = {","_b}}, tests::MakeCtx());
+  auto one = MultiDelimitedTokenizer::Make(
+    {.delimiters = tests::Strings(","_b)}, tests::MakeCtx());
   AssertBlockTokens(*one, x31 + ",yy,z",
                     {{x31, 0, 31}, {"yy", 32, 34}, {"z", 35, 36}});
 }
@@ -367,8 +369,8 @@ TEST_F(MultiDelimitedTokenizerTests,
 TEST_F(MultiDelimitedTokenizerTests, construct) {
   // happy path -- two distinct delimiters.
   {
-    auto stream = MultiDelimitedTokenizer::Make({.delimiters = {"a"_b, "b"_b}},
-                                                tests::MakeCtx());
+    auto stream = MultiDelimitedTokenizer::Make(
+      {.delimiters = tests::Strings("a"_b, "b"_b)}, tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     AssertBlockTokens(*stream, "aib", {{"i", 1, 2}});
   }
@@ -411,10 +413,10 @@ TEST_F(MultiDelimitedTokenizerTests, native_fills_match_pull) {
     std::string(100, 'q') + ";" + std::string(50, 'r')};
 
   for (const auto& delims : delim_sets) {
-    auto pull_stream =
-      MultiDelimitedTokenizer::Make({.delimiters = {delims}}, tests::MakeCtx());
-    auto fill_stream =
-      MultiDelimitedTokenizer::Make({.delimiters = {delims}}, tests::MakeCtx());
+    auto pull_stream = MultiDelimitedTokenizer::Make(
+      {.delimiters = tests::StringsOf(delims)}, tests::MakeCtx());
+    auto fill_stream = MultiDelimitedTokenizer::Make(
+      {.delimiters = tests::StringsOf(delims)}, tests::MakeCtx());
     for (const auto& v : values) {
       SCOPED_TRACE(testing::Message()
                    << "delims=" << delims.size() << " value.size=" << v.size());
@@ -465,10 +467,10 @@ TEST_F(MultiDelimitedTokenizerTests, column_fill_matches_per_value) {
   };
 
   for (const auto& delims : delim_sets) {
-    auto column_stream =
-      MultiDelimitedTokenizer::Make({.delimiters = {delims}}, tests::MakeCtx());
-    auto per_value =
-      MultiDelimitedTokenizer::Make({.delimiters = {delims}}, tests::MakeCtx());
+    auto column_stream = MultiDelimitedTokenizer::Make(
+      {.delimiters = tests::StringsOf(delims)}, tests::MakeCtx());
+    auto per_value = MultiDelimitedTokenizer::Make(
+      {.delimiters = tests::StringsOf(delims)}, tests::MakeCtx());
 
     std::vector<std::vector<Tok>> expected(values.size());
     for (size_t v = 0; v < values.size(); ++v) {
@@ -521,10 +523,7 @@ TEST_F(MultiDelimitedTokenizerTests, long_needle_oracle) {
       needle += static_cast<char>('a' + next() % 2);
     }
     auto stream = MultiDelimitedTokenizer::Make(
-      {.delimiters = {irs::bstring{
-         reinterpret_cast<const irs::byte_type*>(needle.data()),
-         needle.size()}}},
-      tests::MakeCtx());
+      {.delimiters = tests::Strings(needle)}, tests::MakeCtx());
     for (size_t iter = 0; iter < 60; ++iter) {
       std::string v;
       const size_t len = next() % 60;
@@ -570,10 +569,7 @@ TEST_F(MultiDelimitedTokenizerTests, short_needle_oracle) {
         needle += static_cast<char>('a' + next() % 2);
       }
       auto stream = MultiDelimitedTokenizer::Make(
-        {.delimiters = {irs::bstring{
-           reinterpret_cast<const irs::byte_type*>(needle.data()),
-           needle.size()}}},
-        tests::MakeCtx());
+        {.delimiters = tests::Strings(needle)}, tests::MakeCtx());
       for (size_t iter = 0; iter < 60; ++iter) {
         std::string v;
         const size_t len = next() % 120;
@@ -639,7 +635,7 @@ TEST_F(MultiDelimitedTokenizerTests, multi_string_oracle) {
         reinterpret_cast<const irs::byte_type*>(needle.data()), needle.size());
     }
     auto stream = MultiDelimitedTokenizer::Make(
-      {.delimiters = std::move(delimiters)}, tests::MakeCtx());
+      {.delimiters = tests::StringsOf(delimiters)}, tests::MakeCtx());
     for (size_t iter = 0; iter < 20; ++iter) {
       std::string v;
       for (auto len = next() % 300; len != 0; --len) {
@@ -701,8 +697,8 @@ TEST_F(MultiDelimitedTokenizerTests, many_single_char_delimiters_oracle) {
       is_delim[b] = true;
       delimiters.emplace_back(1, b);
     }
-    auto stream = MultiDelimitedTokenizer::Make({.delimiters = delimiters},
-                                                tests::MakeCtx());
+    auto stream = MultiDelimitedTokenizer::Make(
+      {.delimiters = tests::StringsOf(delimiters)}, tests::MakeCtx());
     const auto filler = static_cast<char>(std::ranges::find(is_delim, false) -
                                           std::begin(is_delim));
     for (size_t iter = 0; iter < 40; ++iter) {

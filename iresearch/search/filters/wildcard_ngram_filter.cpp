@@ -54,48 +54,50 @@ namespace {
 
 constexpr auto kBoundary = analysis::WildcardTokenizer::kBoundary;
 
-ByPhrase MakePhraseFilter(irs::field_id field, DictRef dict,
-                          const ByPhraseOptions& part) {
-  ByPhrase phrase;
+ByPhrase MakePhraseFilter(TrackedAllocator<> alloc, irs::field_id field,
+                          DictRef dict,
+                          std::span<const duckdb::string_t> grams) {
+  ByPhrase phrase{alloc};
   *phrase.mutable_field_id() = field;
   *phrase.mutable_dict() = dict;
-  *phrase.mutable_options() = part;
+  auto& options = *phrase.mutable_options();
+  for (const auto& gram : grams) {
+    options.push_back<ByTermOptions>(TermOptions(alloc, gram.AsBytesView()));
+  }
   return phrase;
 }
 
 QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
                        score_t boost,
                        const std::shared_ptr<const re2::RE2>& matcher,
-                       field_id store_field_id, QueryBuilder::ptr&& approx) {
+                       field_id store_field_id, QueryBuilder::ptr approx) {
   if (!approx || QueryBuilder::IsEmpty(*approx)) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   if (!matcher || !field_limits::valid(store_field_id)) {
-    auto query = memory::make_tracked<ApproxQuery>(ctx.memory, segment,
-                                                   std::move(approx), boost);
+    auto query = MakeArenaUnique<ApproxQuery>(ctx.memory, segment,
+                                              std::move(approx), boost);
     query->SetStats(ctx.Record());
     return query;
   }
   if (!segment.Column(store_field_id)) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
-  auto query = memory::make_tracked<WildcardNGramQuery>(
+  auto query = MakeArenaUnique<WildcardNGramQuery>(
     ctx.memory, segment, matcher, std::move(approx), store_field_id, boost);
   query->SetStats(ctx.Record());
   return query;
 }
 
-ByPhraseOptions SplitGrams(analysis::Tokenizer& ngram,
-                           ValueAnalyzer& value_analyzer, ValueTokens<>& tokens,
-                           std::string_view value) {
-  ByPhraseOptions part;
+void SplitGrams(analysis::Tokenizer& ngram, ValueAnalyzer& value_analyzer,
+                ValueTokens<>& tokens, std::string_view value,
+                WildcardGrams& grams) {
   if (!value_analyzer.Analyze(ngram, duckdb::string_t::Unsafe(value), tokens)) {
-    return part;
+    return;
   }
   for (const auto& token : tokens.terms()) {
-    part.push_back<ByTermOptions>(ByTermOptions{bstring{token.AsBytesView()}});
+    grams.Push(token.AsView());
   }
-  return part;
 }
 
 size_t SymbolCount(bytes_view literal, bool bytes) {
@@ -108,25 +110,21 @@ struct Literal {
   bool end = false;
 };
 
-ByPhraseOptions LiteralGrams(analysis::NGramTokenizer& ngram,
-                             ValueAnalyzer& value_analyzer,
-                             ValueTokens<>& tokens, Literal literal,
-                             bool bytes) {
+void LiteralGrams(analysis::NGramTokenizer& ngram,
+                  ValueAnalyzer& value_analyzer, ValueTokens<>& tokens,
+                  Literal literal, bool bytes, WildcardGrams& grams) {
   SDB_ASSERT(!literal.bytes.empty());
+  const auto text = ViewCast<char>(literal.bytes);
   if (SymbolCount(literal.bytes, bytes) >= ngram.min_gram()) {
-    return SplitGrams(ngram, value_analyzer, tokens,
-                      ViewCast<char>(literal.bytes));
-  }
-  ByPhraseOptions part;
-  if (literal.end && literal.bytes.size() > 1) {
-    part.push_back<ByTermOptions>(ByTermOptions{bstring{literal.bytes}});
+    SplitGrams(ngram, value_analyzer, tokens, text, grams);
+  } else if (literal.end && literal.bytes.size() > 1) {
+    grams.Push(text);
   } else {
-    auto& prefix = part.push_back<ByPrefixOptions>();
-    if (literal.bytes.size() > size_t{literal.begin} + size_t{literal.end}) {
-      prefix.term = literal.bytes;
-    }
+    grams.PushPrefix(literal.bytes.size() >
+                         size_t{literal.begin} + size_t{literal.end}
+                       ? text
+                       : std::string_view{});
   }
-  return part;
 }
 
 Literal WholeCharacters(Literal literal) {
@@ -150,20 +148,19 @@ Literal WholeCharacters(Literal literal) {
   return {literal.bytes.substr(from, to - from), begin, end};
 }
 
-bool SplitLiterals(const GramQuery& query, analysis::NGramTokenizer& ngram,
+bool SplitLiterals(const GramNode& query, analysis::NGramTokenizer& ngram,
                    ValueAnalyzer& value_analyzer, ValueTokens<>& tokens,
-                   bool has_pos, bool bytes,
-                   std::vector<ByPhraseOptions>& grams) {
+                   bool has_pos, bool bytes, WildcardGrams& grams) {
   if (query.kind == GramQuery::Kind::Literal) {
-    Literal literal{query.literal, query.begin, query.end};
+    Literal literal{query.literal.AsBytesView(), query.begin, query.end};
     if (!bytes) {
       literal = WholeCharacters(literal);
     }
-    const auto& part = grams.emplace_back(
-      literal.bytes.empty()
-        ? ByPhraseOptions{}
-        : LiteralGrams(ngram, value_analyzer, tokens, literal, bytes));
-    return part.size() == 1 || has_pos;
+    grams.Open();
+    if (!literal.bytes.empty()) {
+      LiteralGrams(ngram, value_analyzer, tokens, literal, bytes, grams);
+    }
+    return grams.Grams(grams.size() - 1).size() == 1 || has_pos;
   }
   bool exact = true;
   for (const auto& child : query.children) {
@@ -183,12 +180,12 @@ class GramQueryPreparer {
       _ctx{ctx},
       _sub_ctx{sub_ctx} {}
 
-  QueryBuilder::ptr Prepare(const GramQuery& query) {
+  QueryBuilder::ptr Prepare(const GramNode& query) {
     switch (query.kind) {
       case GramQuery::Kind::All:
         return MakeAllQuery(_segment, _sub_ctx, kNoBoost);
       case GramQuery::Kind::None:
-        return QueryBuilder::Empty();
+        return QueryBuilder::Empty(_ctx.memory);
       case GramQuery::Kind::Literal:
         return PrepareLiteral(NextGrams());
       case GramQuery::Kind::And:
@@ -198,11 +195,11 @@ class GramQueryPreparer {
         for (const auto& child : query.children) {
           if (!any && child.kind == GramQuery::Kind::Literal &&
               !_filter.options().has_pos) {
-            const auto& grams = NextGrams();
-            if (grams.size() > 1) {
+            const auto literal = NextGrams();
+            if (const auto grams = Grams(literal); grams.size() > 1) {
               AddGrams(builder, grams);
             } else {
-              builder.Add(PrepareLiteral(grams), Occur::Must);
+              builder.Add(PrepareLiteral(literal), Occur::Must);
             }
             continue;
           }
@@ -211,29 +208,35 @@ class GramQueryPreparer {
         return builder.Finish();
       }
     }
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(_ctx.memory);
   }
 
  private:
-  const ByPhraseOptions& NextGrams() {
+  size_t NextGrams() {
     SDB_ASSERT(_next < _filter.options().grams.size());
-    return _filter.options().grams[_next++];
+    return _next++;
   }
 
-  QueryBuilder::ptr PrepareLiteral(const ByPhraseOptions& grams) {
+  std::span<const duckdb::string_t> Grams(size_t literal) const noexcept {
+    return _filter.options().grams.Grams(literal);
+  }
+
+  QueryBuilder::ptr PrepareLiteral(size_t literal) {
+    const auto grams = Grams(literal);
     if (grams.empty()) {
       return MakeAllQuery(_segment, _sub_ctx, kNoBoost);
     }
     if (grams.size() == 1) {
-      const auto& part = grams.begin()->part;
-      if (const auto* prefix = std::get_if<ByPrefixOptions>(&part)) {
-        return ByPrefix::PrepareSegment(_segment, _sub_ctx, _reader, *prefix);
+      const auto gram = grams.front().AsBytesView();
+      if (_filter.options().grams.Prefix(literal)) {
+        return ByPrefix::PrepareSegment(_segment, _sub_ctx, _reader, gram,
+                                        ScoreMergeType::Max);
       }
-      return ByTerm::PrepareSegment(_segment, _sub_ctx, _reader,
-                                    std::get<ByTermOptions>(part).term);
+      return ByTerm::PrepareSegment(_segment, _sub_ctx, _reader, gram);
     }
     if (_filter.options().has_pos) {
-      return MakePhraseFilter(_filter.field_id(), _filter.dict(), grams)
+      return MakePhraseFilter(_filter.get_allocator(), _filter.field_id(),
+                              _filter.dict(), grams)
         .PrepareSegment(_segment, _sub_ctx);
     }
     auto builder = MakeBuilder(0);
@@ -241,20 +244,19 @@ class GramQueryPreparer {
     return builder.Finish();
   }
 
-  void AddGrams(BooleanBuilder& builder, const ByPhraseOptions& grams) {
+  void AddGrams(BooleanBuilder& builder,
+                std::span<const duckdb::string_t> grams) {
     for (const auto& gram : grams) {
       builder.Add(
-        ByTerm::PrepareSegment(_segment, _sub_ctx, _reader,
-                               std::get<ByTermOptions>(gram.part).term),
+        ByTerm::PrepareSegment(_segment, _sub_ctx, _reader, gram.AsBytesView()),
         Occur::Must);
     }
   }
 
   BooleanBuilder MakeBuilder(uint32_t min_should_match) const {
     return {
-      _segment,         _ctx.memory,         min_should_match,
-      _sub_ctx.boost,   ScoreMergeType::Sum, nullptr,
-      _ctx.needs_terms,
+      _ctx.memory,         _segment, min_should_match, _sub_ctx.boost,
+      ScoreMergeType::Sum, nullptr,  _ctx.needs_terms,
     };
   }
 
@@ -286,7 +288,7 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
                                                          StatsArena& stats,
                                                          uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return MakeArenaUnique<AllCollector>(stats.Arena(), scorer, stats);
 }
 
 QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
@@ -296,61 +298,67 @@ QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
   sub_ctx.Boost(GetBoost());
   sub_ctx.collector = nullptr;
   auto approx =
-    GramQueryPreparer{*this, segment, ctx, sub_ctx}.Prepare(opts.query);
+    GramQueryPreparer{*this, segment, ctx, sub_ctx}.Prepare(*opts.query);
   return Wrap(segment, ctx, sub_ctx.boost, opts.matcher, opts.store_field_id,
               std::move(approx));
 }
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
-  std::string_view like, analysis::WildcardTokenizer& analyzer,
-  bool has_positions, bool bytes)
+  TrackedAllocator<> alloc, std::string_view like,
+  analysis::WildcardTokenizer& analyzer, bool has_positions, bool bytes)
   : ByWildcardNGramOptions{
+      alloc,
       ViewCast<byte_type>(std::string_view{LikeRegexp(like, false)}),
-      RegexpSyntax::Perl, analyzer, has_positions, bytes} {}
+      RegexpSyntax::Perl,
+      analyzer,
+      has_positions,
+      bytes} {}
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
-  bytes_view regexp, RegexpSyntax regexp_syntax,
+  TrackedAllocator<> alloc, bytes_view regexp, RegexpSyntax regexp_syntax,
   analysis::WildcardTokenizer& analyzer, bool has_positions, bool bytes)
-  : pattern{regexp},
+  : pattern{regexp, TrackedAllocator<byte_type>{alloc}},
     syntax{regexp_syntax},
+    query{alloc},
+    grams{alloc},
     has_pos{has_positions},
     bytes{bytes} {
   auto& ngram = analyzer.ngram();
-  auto plan =
-    ExtractGramQuery(regexp, syntax, ngram.min_gram(), kBoundary, {}, bytes);
+  auto plan = ExtractGramQuery(regexp, syntax, ngram.min_gram(), kBoundary, {},
+                               bytes, alloc);
   query = std::move(plan.query);
-  if (query.kind == GramQuery::Kind::None) {
+  if (query->kind == GramQuery::Kind::None) {
     return;
   }
   std::optional<analysis::NGramTokenizer> byte_ngram;
   if (analyzer.BinaryTerms()) {
-    byte_ngram.emplace(analysis::NGramTokenizer::Options{
-      ngram.min_gram(),
-      ngram.max_gram(),
-      false,
-      analysis::NGramTokenizer::InputType::Binary,
-      {},
-      {},
-    });
+    byte_ngram.emplace(alloc, analysis::NGramTokenizer::Options{
+                                ngram.min_gram(),
+                                ngram.max_gram(),
+                                false,
+                                analysis::NGramTokenizer::InputType::Binary,
+                              });
   }
-  ValueAnalyzer value_analyzer;
-  ValueTokens tokens;
+  LocalBudget budget{alloc};
+  ValueAnalyzer value_analyzer{TrackedAllocator<>{budget}};
+  ValueTokens tokens{TrackedAllocator<>{budget}};
   const bool decided =
-    SplitLiterals(query, byte_ngram ? *byte_ngram : ngram, value_analyzer,
+    SplitLiterals(*query, byte_ngram ? *byte_ngram : ngram, value_analyzer,
                   tokens, has_pos, analyzer.BinaryTerms(), grams) &&
     plan.exact;
   if (decided && !bytes && !analyzer.BinaryTerms()) {
     return;
   }
-  auto options = RegexpOptions(syntax, bytes);
+  auto options = RegexpOptions(syntax, bytes, alloc);
   options.set_valid_utf8(!bytes && !analyzer.BinaryTerms());
-  auto re = std::make_shared<const re2::RE2>(ViewCast<char>(regexp), options);
+  auto re =
+    MakeTrackedShared<const re2::RE2>(alloc, ViewCast<char>(regexp), options);
   if (!re->ok()) {
     if (re->error_code() == re2::RE2::ErrorPatternTooLarge) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("pattern cannot be verified: ", re->error()));
     }
-    query = {.kind = GramQuery::Kind::None};
+    query = GramQuery{alloc, GramQuery::Kind::None};
     grams.clear();
     return;
   }

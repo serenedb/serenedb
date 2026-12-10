@@ -23,10 +23,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <limits>
 #include <optional>
@@ -38,14 +40,17 @@
 
 #include "iresearch/formats/column/internal/write_chunk.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_buffer.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 WriteChunk RefChunk(const duckdb::Vector& vec, duckdb::idx_t count);
 
-void SliceChunks(std::vector<WriteChunk>& out, const duckdb::Vector& vec,
+void SliceChunks(TrackedVector<WriteChunk>& out, const duckdb::Vector& vec,
                  duckdb::idx_t base, duckdb::idx_t count);
 
 struct ListRep {
@@ -61,11 +66,14 @@ class ListKeys {
   static constexpr size_t kSource = 0;
   static constexpr size_t kStore = 1;
 
+  explicit ListKeys(TrackedAllocator<> alloc) noexcept : _alloc{alloc} {}
+  ~ListKeys() { Clear(); }
+
   void SetChunk(size_t index, const duckdb::Vector& child) {
-    _chunks[index].Assign(child);
+    _chunks[index].Assign(_alloc, child);
   }
 
-  void Clear() noexcept { _chunks = {}; }
+  void Clear() noexcept;
 
   inline uint64_t Hash(uint64_t offset, uint64_t length) const;
 
@@ -90,9 +98,11 @@ class ListKeys {
     bool flat = false;
     bool all_valid = false;
     duckdb::idx_t width = 0;
-    std::vector<Node> children;
+    containers::TrackedBuffer<Node> children;
 
-    void Assign(const duckdb::Vector& vec);
+    void Assign(TrackedAllocator<> alloc, const duckdb::Vector& vec);
+    void Resize(TrackedAllocator<> alloc, size_t count);
+    void Free(TrackedAllocator<> alloc) noexcept;
 
     duckdb::idx_t Index(uint64_t e) const {
       return flat ? e : format.sel->get_index(e);
@@ -132,13 +142,14 @@ class ListKeys {
 
   struct Range;
 
+  TrackedAllocator<> _alloc;
   std::array<Node, 2> _chunks;
 };
 
 struct ListParts {
-  std::vector<uint64_t> codes;
-  std::vector<uint64_t> ends;
-  std::vector<WriteChunk> elems;
+  TrackedVector<uint64_t> codes;
+  TrackedVector<uint64_t> ends;
+  TrackedVector<WriteChunk> elems;
   uint64_t elem_count = 0;
   uint64_t distinct = 0;
   uint64_t next_code = 0;
@@ -147,8 +158,8 @@ struct ListParts {
 
 class ListIngest {
  public:
-  ListIngest(const duckdb::LogicalType& type, bool borrow,
-             uint64_t code_base = 0, uint64_t running = 0);
+  ListIngest(TrackedAllocator<> alloc, const duckdb::LogicalType& type,
+             bool borrow, uint64_t code_base = 0, uint64_t running = 0);
 
   void AddNulls(duckdb::idx_t count);
 
@@ -224,17 +235,18 @@ class ListIngest {
   uint64_t _off_chunks = 0;
   bool _sequence = true;
   uint32_t _prev = kNoRep;
-  std::vector<uint64_t> _codes;
-  std::vector<uint64_t> _ends;
-  std::vector<WriteChunk> _elems;
+  duckdb::Allocator _buffers;
+  TrackedVector<uint64_t> _codes;
+  TrackedVector<uint64_t> _ends;
+  TrackedVector<WriteChunk> _elems;
   std::optional<duckdb::Vector> _tail;
   ListKeys _keys;
-  containers::FlatHashMap<uint64_t, uint32_t> _heads;
-  std::vector<ListRep> _reps;
-  std::vector<Fresh> _fresh;
-  std::vector<duckdb::sel_t> _picked;
-  std::string _source;
-  std::vector<uint64_t> _source_codes;
+  containers::TrackedFlatHashMap<uint64_t, uint32_t> _heads;
+  TrackedVector<ListRep> _reps;
+  TrackedVector<Fresh> _fresh;
+  TrackedVector<duckdb::sel_t> _picked;
+  TrackedScratchVector<char> _source;
+  TrackedVector<uint64_t> _source_codes;
 };
 
 }  // namespace irs

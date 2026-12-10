@@ -305,7 +305,7 @@ template<TokenLayout Layout>
 class TextRuns {
  public:
   TextRuns(TokenSink& sink, const char* base, const char* end,
-           std::string& word) noexcept
+           TrackedScratchVector<char>& word) noexcept
     : _sink{sink}, _base{base}, _end{end}, _word{word} {}
 
   void EmitRaw(const char* first, const char* last) {
@@ -399,6 +399,9 @@ class TextRuns {
 
   IRS_FORCE_INLINE void Append(const char* first, const char* last) {
     const auto n = static_cast<size_t>(last - first);
+    if (n == 0) {
+      return;
+    }
     std::memcpy(Grow(n), first, n);
   }
 
@@ -454,7 +457,7 @@ class TextRuns {
   TokenSink& _sink;
   const char* _base;
   const char* _end;
-  std::string& _word;
+  TrackedScratchVector<char>& _word;
   size_t _word_size = 0;
   const char* _word_first = nullptr;
   const char* _word_last = nullptr;
@@ -464,8 +467,9 @@ class TextRuns {
 
 }  // namespace
 
-HtmlStripTokenizer::HtmlStripTokenizer(Options opts) noexcept
-  : TypedTokenizer{kTraits}, _options{opts} {}
+HtmlStripTokenizer::HtmlStripTokenizer(TrackedAllocator<> alloc,
+                                       Options opts) noexcept
+  : TypedTokenizer{alloc, kTraits}, _options{opts}, _word{Scratch()} {}
 
 template<TokenLayout Layout>
 bool HtmlStripTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {

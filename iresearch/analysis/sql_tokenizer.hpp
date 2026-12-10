@@ -29,6 +29,7 @@
 #include <string_view>
 
 #include "iresearch/utils/serializer.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "tokenizer.hpp"
 
 namespace irs::analysis {
@@ -40,8 +41,8 @@ inline constexpr std::string_view kInputColumn = "input";
 
 class BoundSqlExpression final : private util::Noncopyable {
  public:
-  explicit BoundSqlExpression(
-    std::string bytes, duckdb::unique_ptr<duckdb::Expression> expr = nullptr);
+  BoundSqlExpression(TrackedAllocator<> alloc, std::string_view bytes,
+                     duckdb::unique_ptr<duckdb::Expression> expr = nullptr);
   ~BoundSqlExpression();
 
   std::string_view Bytes() const noexcept { return _bytes; }
@@ -50,7 +51,7 @@ class BoundSqlExpression final : private util::Noncopyable {
                                 std::string_view owner);
 
  private:
-  std::string _bytes;
+  TrackedString _bytes;
   absl::Mutex _mutex;
   duckdb::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
 };
@@ -62,7 +63,8 @@ void SerdeWrite(Context ctx, const std::shared_ptr<BoundSqlExpression>& bound) {
 
 template<typename Context>
 void SerdeRead(Context ctx, std::shared_ptr<BoundSqlExpression>& bound) {
-  bound = std::make_shared<BoundSqlExpression>(ctx.io().ReadString());
+  bound = MakeTrackedShared<BoundSqlExpression>(
+    GlobalAccount(), GlobalAccount(), ctx.io().ReadString());
 }
 
 struct BoundSql {
@@ -80,7 +82,7 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
   struct Options {
     using Owner = SqlTokenizer;
-    std::string expression;
+    TrackedString expression{TrackedAllocator<char>{GlobalAccount()}};
     bool list = false;
     std::shared_ptr<BoundSqlExpression> bound;
   };
@@ -94,7 +96,8 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
   }
   static ptr Make(const Options& options, const MakeContext& ctx);
 
-  SqlTokenizer(const Options& options, const MakeContext& ctx);
+  SqlTokenizer(TrackedAllocator<> alloc, const Options& options,
+               const MakeContext& ctx);
   ~SqlTokenizer() override;
 
   TypeInfo::type_id type() const noexcept final {
@@ -115,7 +118,7 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
 
  private:
   std::shared_ptr<BoundSqlExpression> _expression;
-  std::unique_ptr<SqlCall> _call;
+  TrackedUniquePtr<SqlCall> _call;
   duckdb::LogicalType _input;
 };
 
@@ -123,7 +126,7 @@ class SqlPredicate final : private util::Noncopyable {
  public:
   SqlPredicate(std::string_view owner,
                std::shared_ptr<BoundSqlExpression> expression,
-               duckdb::LogicalTypeId input);
+               duckdb::LogicalTypeId input, TrackedAllocator<> alloc);
   ~SqlPredicate();
 
   void Bind(duckdb::ClientContext& ctx);
@@ -137,8 +140,9 @@ class SqlPredicate final : private util::Noncopyable {
  private:
   std::string_view _owner;
   std::shared_ptr<BoundSqlExpression> _expression;
-  std::unique_ptr<SqlCall> _call;
+  TrackedUniquePtr<SqlCall> _call;
   duckdb::LogicalType _input;
+  TrackedAllocator<> _alloc;
 };
 
 }  // namespace irs::analysis

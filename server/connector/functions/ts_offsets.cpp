@@ -84,7 +84,7 @@ class SortingOffsetTokenizer final
   }
 
   explicit SortingOffsetTokenizer(catalog::Tokenizer::TokenizerWrapper inner)
-    : TypedTokenizer{irs::TokenTraits{.offsets = true}},
+    : TypedTokenizer{irs::GlobalAccount(), irs::TokenTraits{.offsets = true}},
       _inner{std::move(inner)} {}
 
   template<irs::TokenLayout Layout>
@@ -116,9 +116,10 @@ class SortingOffsetTokenizer final
 
  private:
   catalog::Tokenizer::TokenizerWrapper _inner;
-  irs::ValueAnalyzer _analyzer;
+  irs::LocalBudget _budget{irs::GlobalAccount()};
+  irs::ValueAnalyzer _analyzer{irs::TrackedAllocator<>{_budget}};
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> _tokens{
-    irs::TokenTraits{.offsets = true}};
+    irs::TokenTraits{.offsets = true}, irs::TrackedAllocator<>{_budget}};
   std::vector<uint32_t> _order;
 };
 
@@ -132,8 +133,9 @@ catalog::Tokenizer::TokenizerWrapper EnsureOffsets(
               "dictionary: its tokenizer does not produce text offsets"));
   }
   if (id == irs::Type<irs::analysis::SparseNGramTokenizer>::id()) {
-    return {new SortingOffsetTokenizer(std::move(tokenizer)),
-            catalog::Tokenizer::Deleter{}};
+    return irs::analysis::TokenizerPool::Unpooled(
+      irs::MakeTrackedUnique<SortingOffsetTokenizer>(irs::GlobalAccount(),
+                                                     std::move(tokenizer)));
   }
   return tokenizer;
 }
@@ -157,6 +159,9 @@ struct IndexField {
 struct OffsetsLocalState final : duckdb::FunctionLocalState {
   highlight::MemoryIndex memory_index;
   IndexField field;
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   std::vector<irs::QueryBuilder::ptr> leaves;
 };
 
@@ -248,9 +253,14 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
   const auto view = segment.View();
   auto& leaves = local_state.leaves;
-  absl::Cleanup clear_leaves = [&] { leaves.clear(); };
+  absl::Cleanup clear_leaves = [&] {
+    leaves.clear();
+    local_state.plan_memory.Rewind();
+    local_state.query_memory.Rewind();
+  };
   irs::PreparePositiveLeaves(
-    *bind.filter, view, {.needs_terms = true},
+    *bind.filter, view,
+    {.memory = local_state.query_memory, .needs_terms = true},
     [&](irs::QueryBuilder::ptr query) { leaves.push_back(std::move(query)); });
   FieldEntry entry{.id = field.Id()};
   OffsetsCollector visitor{std::span{&entry, 1}};
@@ -261,7 +271,8 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   std::vector<highlight::HitRange> offsets;
   for (duckdb::idx_t r = 0; r < count; ++r) {
     const auto target = static_cast<irs::doc_id_t>(irs::doc_limits::min() + r);
-    FillRowOffsets(entry.state, target, bind.limit, offsets);
+    FillRowOffsets(local_state.plan_memory, entry.state, target, bind.limit,
+                   offsets);
     WriteRowOffsets(result, r, offsets);
   }
 }
@@ -353,7 +364,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
     return info;
   };
 
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(irs::GlobalAccount());
   duckdb::unique_ptr<duckdb::Expression> match_owner = std::move(match_expr);
   std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts{
     &match_owner, 1};

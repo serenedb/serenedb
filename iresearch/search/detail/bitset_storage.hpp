@@ -22,10 +22,11 @@
 
 #include <algorithm>
 #include <bit>
-#include <cstdlib>
-#include <memory>
+#include <cstdint>
+#include <type_traits>
 
 #include "iresearch/search/detail/window.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -44,22 +45,22 @@ class BitsetStorage {
 
   BitsetStorage() = default;
 
-  explicit BitsetStorage(doc_id_t docs_count)
-    : _end{kMin + docs_count},
-      _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
-      _alloc{_words + kWindowDocs / kBits + 1},
-      _bits{std::make_unique<uint64_t[]>(_alloc + 1)} {}
+  BitsetStorage(ArenaAllocator& arena, doc_id_t docs_count)
+    : BitsetStorage{arena, docs_count, memory::kAllocateOnly} {
+    std::fill_n(_bits, _alloc + 1, uint64_t{0});
+  }
 
-  BitsetStorage(doc_id_t docs_count, memory::AllocateOnlyTag)
+  BitsetStorage(ArenaAllocator& arena, doc_id_t docs_count,
+                memory::AllocateOnlyTag)
     : _end{kMin + docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
-      _bits{std::make_unique_for_overwrite<uint64_t[]>(_alloc + 1)} {
+      _bits{arena.Allocate<uint64_t>(_alloc + 1)} {
     _bits[0] = 0;
   }
 
-  uint64_t* Words() noexcept { return _bits.get() + 1; }
-  const uint64_t* Words() const noexcept { return _bits.get() + 1; }
+  uint64_t* Words() noexcept { return _bits + 1; }
+  const uint64_t* Words() const noexcept { return _bits + 1; }
 
   uint32_t WordCount() const noexcept { return _words; }
   uint32_t Alloc() const noexcept { return _alloc; }
@@ -79,8 +80,10 @@ class BitsetStorage {
   doc_id_t _end = 0;
   uint32_t _words = 0;
   uint32_t _alloc = 0;
-  std::unique_ptr<uint64_t[]> _bits;
+  uint64_t* _bits = nullptr;
 };
+
+static_assert(std::is_trivially_destructible_v<BitsetStorage>);
 
 inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {
   constexpr auto kBits = BitsetStorage::kBits;

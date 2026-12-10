@@ -20,24 +20,27 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <optional>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
 class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
  public:
-  ExactVectorQuery(const SegmentView& segment, const ColumnReader& column,
-                   const SegmentReader& columns, std::vector<float> query,
-                   VectorMetric metric, score_t boost,
-                   VectorPrefilter&& prefilter, AnnExactCodes codes = {},
+  ExactVectorQuery(QueryMemory& memory, const SegmentView& segment,
+                   const ColumnReader& column, const SegmentReader& columns,
+                   std::span<const float> query, VectorMetric metric,
+                   score_t boost, VectorPrefilter prefilter,
+                   AnnExactCodes codes = {},
                    std::optional<score_t> threshold = {},
                    bool inclusive = false)
     : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
@@ -46,11 +49,13 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
       _columns{&columns},
       _prefilter{std::move(prefilter)},
       _codes{std::move(codes)},
-      _query{std::move(query)},
+      _query{memory.Span<float>(query.size())},
       _metric{metric},
       _boost{boost},
       _threshold{threshold},
-      _inclusive{inclusive} {}
+      _inclusive{inclusive} {
+    absl::c_copy(query, _query.begin());
+  }
 
   const ColumnReader& Column() const noexcept { return *_column; }
   const SegmentReader& Columns() const noexcept { return *_columns; }
@@ -76,7 +81,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   const SegmentReader* _columns;
   VectorPrefilter _prefilter;
   AnnExactCodes _codes;
-  std::vector<float> _query;
+  std::span<float> _query;
   VectorMetric _metric;
   score_t _boost;
   std::optional<score_t> _threshold;

@@ -27,6 +27,7 @@
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/sql_tokenizer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "tokenizer.hpp"
 
 namespace irs::analysis {
@@ -42,7 +43,7 @@ class FilterTokensTokenizer final
     using Owner = FilterTokensTokenizer;
     size_t min_length{0};
     size_t max_length{0};
-    std::string predicate;
+    TrackedString predicate{TrackedAllocator<char>{GlobalAccount()}};
     std::shared_ptr<BoundSqlExpression> bound;
   };
   static constexpr TokenTraits kTraits{
@@ -54,7 +55,8 @@ class FilterTokensTokenizer final
     return "filter_tokens";
   }
 
-  FilterTokensTokenizer(const Options& options, const MakeContext& ctx);
+  FilterTokensTokenizer(TrackedAllocator<> alloc, const Options& options,
+                        const MakeContext& ctx);
   ~FilterTokensTokenizer() override;
 
   BlockTraits WantedBlockTraits() const noexcept final {
@@ -85,7 +87,7 @@ class FilterTokensTokenizer final
   size_t _min;
   size_t _max;
   bool _by_length;
-  std::unique_ptr<SqlPredicate> _predicate;
+  TrackedUniquePtr<SqlPredicate> _predicate;
 };
 
 extern template class TypedTokenizer<FilterTokensTokenizer>;

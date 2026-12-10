@@ -119,9 +119,9 @@ absl::Status Unsupported() {
     "INET constant can not be encoded as an index term");
 }
 
-void AddByteRange(BoolTarget target, irs::field_id field, irs::bstring min,
-                  irs::BoundType min_type, irs::bstring max,
-                  irs::BoundType max_type) {
+void AddByteRange(BoolTarget target, irs::field_id field,
+                  irs::TrackedBstring min, irs::BoundType min_type,
+                  irs::TrackedBstring max, irs::BoundType max_type) {
   auto& range = AddFilter<irs::ByRange>(target);
   *range.mutable_field_id() = field;
   range.SetScorer(&irs::ForceConstScore());
@@ -132,14 +132,14 @@ void AddByteRange(BoolTarget target, irs::field_id field, irs::bstring min,
   bounds.max_type = max_type;
 }
 
-void AddByteRange(BoolTarget target, irs::field_id field, irs::bstring min,
-                  irs::bstring max) {
+void AddByteRange(BoolTarget target, irs::field_id field,
+                  irs::TrackedBstring min, irs::TrackedBstring max) {
   AddByteRange(target, field, std::move(min), irs::BoundType::Inclusive,
                std::move(max), irs::BoundType::Inclusive);
 }
 
 void AddBytePrefix(BoolTarget target, irs::field_id field,
-                   irs::bstring prefix) {
+                   irs::TrackedBstring prefix) {
   auto& filter = AddFilter<irs::ByPrefix>(target);
   *filter.mutable_field_id() = field;
   filter.SetScorer(&irs::ForceConstScore());
@@ -336,12 +336,12 @@ void AddContains(BoolTarget target, const SearchColumnInfo& column,
   auto& filter = AddFilter<irs::ByPrefixes>(target);
   *filter.mutable_field_id() = column.field_id;
   filter.SetScorer(&irs::ForceConstScore());
-  std::vector<irs::bstring> prefixes;
+  irs::containers::TrackedStrings prefixes{filter.get_allocator()};
   prefixes.reserve(max_mask + 1);
   for (uint32_t bits = 0; bits <= max_mask; ++bits) {
-    prefixes.push_back(
-      inet_terms::ExactPrefixOf(value.family, inet_terms::Network(value, bits),
-                                static_cast<uint16_t>(bits)));
+    inet_terms::AppendExactPrefix(value.family,
+                                  inet_terms::Network(value, bits),
+                                  static_cast<uint16_t>(bits), prefixes);
   }
   filter.mutable_options()->SetPrefixes(std::move(prefixes));
 }
@@ -469,7 +469,7 @@ absl::Status FromInetIn(BoolTarget filter, const FilterContext& ctx,
                         const SearchColumnInfo& column,
                         const duckdb::BoundOperatorExpression& op_expr) {
   const auto& children = op_expr.GetChildren();
-  std::vector<irs::bstring> terms;
+  irs::containers::TrackedStrings terms{filter.node->get_allocator()};
   terms.reserve(children.size() - 1);
   bool has_null = false;
   for (size_t i = 1; i < children.size(); ++i) {
@@ -486,14 +486,14 @@ absl::Status FromInetIn(BoolTarget filter, const FilterContext& ctx,
     if (!value) {
       return Unsupported();
     }
-    terms.push_back(inet_terms::ExactTermOf(*value));
+    inet_terms::AppendExactTerm(*value, terms);
   }
   if ((ctx.negated && has_null) || terms.empty()) {
     AddFilter<irs::Empty>(filter);
     return absl::OkStatus();
   }
   auto& node = AddTermSet(MaybeNegated(filter, ctx, column), column.field_id,
-                          irs::StringLayout::kStrings, terms, 1);
+                          irs::StringLayout::kStrings, std::move(terms), 1);
   node.SetBoost(ctx.boost);
   node.SetScorer(&irs::ForceConstScore());
   return absl::OkStatus();

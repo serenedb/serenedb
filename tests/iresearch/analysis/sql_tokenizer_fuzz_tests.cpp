@@ -574,7 +574,7 @@ Built Build(const std::string& expression) {
   Built out;
   try {
     out.tokenizer = tests::MakeBound(irs::analysis::TokenizerOptions{
-      SqlTokenizer::Options{.expression = expression}});
+      SqlTokenizer::Options{.expression = TestString(expression)}});
     out.tokenizer->Bind(tests::EngineContext());
   } catch (const irs::SqlException& e) {
     out.stage = Stage::BindFailed;
@@ -725,16 +725,17 @@ std::optional<std::string> CompareValues(const std::string& expression,
 std::optional<std::string> ProbeValues(const std::string& expression,
                                        uint64_t seed,
                                        std::span<const std::string> inputs) {
-  const Spec spec{.name = std::format("sql-fuzz[{}]", expression),
-                  .config =
-                    [expression] {
-                      return irs::analysis::TokenizerOptions{
-                        SqlTokenizer::Options{.expression = expression}};
-                    },
-                  .dict = InputDictionary(),
-                  .model = Model::Sql,
-                  .params = {.expression = expression},
-                  .utf8_only = true};
+  const Spec spec{
+    .name = std::format("sql-fuzz[{}]", expression),
+    .config =
+      [expression] {
+        return irs::analysis::TokenizerOptions{
+          SqlTokenizer::Options{.expression = TestString(expression)}};
+      },
+    .dict = InputDictionary(),
+    .model = Model::Sql,
+    .params = {.expression = expression},
+    .utf8_only = true};
   Probe probe{spec};
   if (!probe.valid()) {
     return "probe could not construct the tokenizer";
@@ -775,7 +776,7 @@ std::optional<std::string> CheckBound(const std::string& expression,
                                       Stats& stats) {
   const auto terms =
     tests::Bound(irs::analysis::TokenizerOptions{
-                   SqlTokenizer::Options{.expression = expression}})
+                   SqlTokenizer::Options{.expression = TestString(expression)}})
       .term_type;
   if (terms != duckdb::LogicalTypeId::VARCHAR &&
       terms != duckdb::LogicalTypeId::BLOB) {

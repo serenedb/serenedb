@@ -29,8 +29,8 @@
 
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -47,8 +47,10 @@ struct TermPayloadWriter {
   virtual uint32_t Alignment() const noexcept { return 1; }
 };
 
-struct BasicTermReader : public memory::Managed {
-  virtual TermOnlyIterator::ptr iterator() const = 0;
+struct BasicTermReader {
+  virtual ~BasicTermReader() = default;
+
+  virtual TermOnlyIterator& iterator() const = 0;
 
   virtual field_id id() const = 0;
 

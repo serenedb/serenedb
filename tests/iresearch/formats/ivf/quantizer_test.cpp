@@ -18,12 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/core_functions/array_kernels.hpp>
@@ -33,7 +36,10 @@
 #include <iresearch/formats/ivf/quantizers/common.hpp>
 #include <iresearch/index/vector_distance.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -42,7 +48,10 @@
 #include <utility>
 #include <vector>
 
+#include "index_dir.hpp"
 #include "memory_output.hpp"
+#include "store/simulated_object_store.hpp"
+#include "tests_param.hpp"
 #include "tests_shared.hpp"
 
 using namespace irs;
@@ -157,7 +166,8 @@ class ClusterScorer {
   ClusterScorer(const std::shared_ptr<const QuantizerCodebook>& codebook,
                 duckdb::MemoryStream& file, uint64_t pay_start, size_t total,
                 const float* centroid, uint32_t lane0 = 0)
-    : _qr{MakeQuantizerReader(codebook)},
+    : _arena{TestAlloc()},
+      _qr{MakeQuantizerReader(_arena, codebook)},
       _setting{_qr->BlockSetting()},
       _bytes{tests::Bytes(file)},
       _in{_bytes},
@@ -217,7 +227,8 @@ class ClusterScorer {
     return _buf;
   }
 
-  std::unique_ptr<QuantizerReader> _qr;
+  ArenaAllocator _arena;
+  QuantizerReader::ptr _qr;
   PayloadBlockSetting _setting;
   bstring _bytes;
   duckdb::InputFileReader _in;
@@ -240,7 +251,7 @@ std::array<score_t, 3> PqRoundtrip(uint32_t d, uint32_t pq_m,
                                    const std::vector<float>& points,
                                    const std::vector<float>& query) {
   auto writer = MakeQuantizerWriter(
-    {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric);
+    TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric);
   EXPECT_EQ(writer->Kind(), VectorQuantization::PQ);
   writer->SetClusterCentroid(centroid.data());
 
@@ -264,9 +275,10 @@ std::array<score_t, 3> PqRoundtrip(uint32_t d, uint32_t pq_m,
   }
 
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::PQ, d, blob, metric);
+  auto stats =
+    MakeQuantizerStats(TestAlloc(), VectorQuantization::PQ, d, blob, metric);
   EXPECT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   EXPECT_NE(codebook, nullptr);
 
   ClusterScorer scorer{codebook, file, pay_start, 3, centroid.data()};
@@ -295,8 +307,8 @@ TEST_P(none_quantizer_test, roundtrip_is_bit_exact) {
     NormalizeRows(query.data(), 1, d);
   }
 
-  auto writer =
-    MakeQuantizerWriter({.kind = VectorQuantization::None}, d, metric);
+  auto writer = MakeQuantizerWriter(
+    TestAlloc(), {.kind = VectorQuantization::None}, d, metric);
   ASSERT_NE(writer, nullptr);
   EXPECT_EQ(writer->Kind(), VectorQuantization::None);
   EXPECT_EQ(writer->BlockSetting().record_size, d * sizeof(float));
@@ -318,10 +330,11 @@ TEST_P(none_quantizer_test, roundtrip_is_bit_exact) {
   }
 
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::None, d, blob, metric);
+  auto stats =
+    MakeQuantizerStats(TestAlloc(), VectorQuantization::None, d, blob, metric);
   ASSERT_NE(stats, nullptr);
   EXPECT_EQ(stats->Kind(), VectorQuantization::None);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   ASSERT_NE(codebook, nullptr);
 
   ClusterScorer scorer{codebook, file, pay_start, n, /*centroid=*/nullptr};
@@ -367,7 +380,7 @@ namespace {
 // rotation has something to concentrate, plus cluster offsets so the k-th best
 // tightens the way it does inside probed clusters.
 std::vector<float> MakePanoramaData(uint32_t d, size_t n, uint32_t seed) {
-  auto basis = MakeRotation(d, seed);
+  auto basis = MakeRotation(TestAlloc(), d, seed);
   std::mt19937 rng{seed};
   std::normal_distribution<float> nd{0.f, 1.f};
   std::vector<float> coef(d);
@@ -390,7 +403,7 @@ std::vector<float> MakePanoramaData(uint32_t d, size_t n, uint32_t seed) {
 
 struct PanoramaIndex {
   duckdb::MemoryStream file;
-  std::unique_ptr<QuantizerWriter> writer;
+  TrackedUniquePtr<QuantizerWriter> writer;
   bstring blob;
   uint64_t pay_start = 0;
   size_t n = 0;
@@ -407,8 +420,8 @@ void BuildPanorama(PanoramaIndex& index, uint32_t d, VectorMetric metric,
   if (metric == VectorMetric::Cosine) {
     NormalizeRows(points.data(), index.n, d);
   }
-  index.writer =
-    MakeQuantizerWriter({.kind = VectorQuantization::None}, d, metric);
+  index.writer = MakeQuantizerWriter(
+    TestAlloc(), {.kind = VectorQuantization::None}, d, metric);
   ASSERT_NE(index.writer, nullptr);
   index.writer->Train(points.data(), index.n);
   index.blob = SerializeStats(*index.writer);
@@ -437,10 +450,10 @@ ClusterScorer OpenPanorama(PanoramaIndex& index, uint32_t d,
   if (metric == VectorMetric::Cosine) {
     NormalizeRows(query.data(), 1, d);
   }
-  auto stats =
-    MakeQuantizerStats(VectorQuantization::None, d, index.blob, metric);
+  auto stats = MakeQuantizerStats(TestAlloc(), VectorQuantization::None, d,
+                                  index.blob, metric);
   EXPECT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   EXPECT_NE(codebook, nullptr);
   return ClusterScorer{codebook, index.file, index.pay_start, index.n,
                        /*centroid=*/nullptr};
@@ -598,8 +611,8 @@ TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   constexpr size_t n = 600;
   auto points = MakePanoramaData(d, n, 13);
 
-  auto l1 = MakeQuantizerWriter({.kind = VectorQuantization::None}, d,
-                                VectorMetric::L1);
+  auto l1 = MakeQuantizerWriter(TestAlloc(), {.kind = VectorQuantization::None},
+                                d, VectorMetric::L1);
   ASSERT_NE(l1, nullptr);
   l1->Train(points.data(), n);
   EXPECT_TRUE(SerializeStats(*l1).empty());
@@ -610,8 +623,9 @@ TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   constexpr uint32_t small = 32;
   ASSERT_FALSE(PanoramaApplies(VectorMetric::L2Sqr, small));
   auto narrow = MakePanoramaData(small, n, 17);
-  auto tiny = MakeQuantizerWriter({.kind = VectorQuantization::None}, small,
-                                  VectorMetric::L2Sqr);
+  auto tiny =
+    MakeQuantizerWriter(TestAlloc(), {.kind = VectorQuantization::None}, small,
+                        VectorMetric::L2Sqr);
   ASSERT_NE(tiny, nullptr);
   tiny->Train(narrow.data(), n);
   EXPECT_TRUE(SerializeStats(*tiny).empty());
@@ -636,7 +650,8 @@ TEST_P(rabitq_quantizer_test, roundtrip_ranking_across_dims) {
   constexpr size_t n = 3;
 
   auto writer = MakeQuantizerWriter(
-    {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d, metric);
+    TestAlloc(), {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d,
+    metric);
   ASSERT_NE(writer, nullptr);
   EXPECT_EQ(writer->Kind(), VectorQuantization::RaBitQ);
   const size_t rd = std::max<uint32_t>(4, std::bit_ceil(d));
@@ -657,9 +672,10 @@ TEST_P(rabitq_quantizer_test, roundtrip_ranking_across_dims) {
   std::vector<float> query(d, 0.f);
   query[0] = 1.5f;
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::RaBitQ, d, blob, metric);
+  auto stats = MakeQuantizerStats(TestAlloc(), VectorQuantization::RaBitQ, d,
+                                  blob, metric);
   ASSERT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   ASSERT_NE(codebook, nullptr);
 
   ClusterScorer scorer{codebook, file, pay_start, n, centroid.data()};
@@ -687,7 +703,8 @@ TEST(rabitq_quantizer_test, roundtrip_ranking_matches_exact_l2) {
   constexpr size_t n = 3;
 
   auto writer = MakeQuantizerWriter(
-    {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d, metric);
+    TestAlloc(), {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d,
+    metric);
   ASSERT_NE(writer, nullptr);
   writer->SetClusterCentroid(centroid.data());
 
@@ -702,9 +719,10 @@ TEST(rabitq_quantizer_test, roundtrip_ranking_matches_exact_l2) {
   // Query closest to p0 (distance 0.5), then p1 (2.5), then p2 (18.5).
   const std::vector<float> query{1.5f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::RaBitQ, d, blob, metric);
+  auto stats = MakeQuantizerStats(TestAlloc(), VectorQuantization::RaBitQ, d,
+                                  blob, metric);
   ASSERT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   ASSERT_NE(codebook, nullptr);
 
   ClusterScorer scorer{codebook, file, pay_start, n, centroid.data()};
@@ -750,7 +768,8 @@ TEST(rabitq_quantizer_test, roundtrip_ranking_matches_exact_inner_product) {
   constexpr size_t n = 3;
 
   auto writer = MakeQuantizerWriter(
-    {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d, metric);
+    TestAlloc(), {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d,
+    metric);
   ASSERT_NE(writer, nullptr);
   writer->SetClusterCentroid(centroid.data());
 
@@ -764,9 +783,10 @@ TEST(rabitq_quantizer_test, roundtrip_ranking_matches_exact_inner_product) {
 
   const std::vector<float> query{3.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::RaBitQ, d, blob, metric);
+  auto stats = MakeQuantizerStats(TestAlloc(), VectorQuantization::RaBitQ, d,
+                                  blob, metric);
   ASSERT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   ASSERT_NE(codebook, nullptr);
 
   ClusterScorer scorer{codebook, file, pay_start, n, centroid.data()};
@@ -789,7 +809,8 @@ std::vector<score_t> RaBitQRoundtrip(uint32_t d, uint32_t nb_bits,
                                      const std::vector<float>& query) {
   const size_t n = points.size() / d;
   auto writer = MakeQuantizerWriter(
-    {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d, metric);
+    TestAlloc(), {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d,
+    metric);
   EXPECT_NE(writer, nullptr);
   writer->SetClusterCentroid(centroid.data());
 
@@ -802,9 +823,10 @@ std::vector<score_t> RaBitQRoundtrip(uint32_t d, uint32_t nb_bits,
   }
 
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::RaBitQ, d, blob, metric);
+  auto stats = MakeQuantizerStats(TestAlloc(), VectorQuantization::RaBitQ, d,
+                                  blob, metric);
   EXPECT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   EXPECT_NE(codebook, nullptr);
 
   ClusterScorer scorer{codebook, file, pay_start, n, centroid.data()};
@@ -867,7 +889,7 @@ TEST(rabitq_quantizer_test, one_bit_scores_comparable_across_clusters) {
   points2[d] = 104.f;
 
   auto writer = MakeQuantizerWriter(
-    {.kind = VectorQuantization::RaBitQ, .nb_bits = 1}, d, metric);
+    TestAlloc(), {.kind = VectorQuantization::RaBitQ, .nb_bits = 1}, d, metric);
   ASSERT_NE(writer, nullptr);
 
   duckdb::MemoryStream file;
@@ -886,9 +908,10 @@ TEST(rabitq_quantizer_test, one_bit_scores_comparable_across_clusters) {
   std::vector<float> query(d, 5.f);
   query[0] = 7.f;
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::RaBitQ, d, blob, metric);
+  auto stats = MakeQuantizerStats(TestAlloc(), VectorQuantization::RaBitQ, d,
+                                  blob, metric);
   ASSERT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   ASSERT_NE(codebook, nullptr);
 
   std::array<score_t, 4> scores{};
@@ -1039,7 +1062,7 @@ TEST(pq_quantizer_test, l2_scores_comparable_across_clusters) {
   points2[d] = 99.f;
 
   auto writer = MakeQuantizerWriter(
-    {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric);
+    TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric);
   ASSERT_NE(writer, nullptr);
 
   std::vector<float> train;
@@ -1069,9 +1092,10 @@ TEST(pq_quantizer_test, l2_scores_comparable_across_clusters) {
   std::vector<float> query(d, 0.f);
   query[0] = 2.f;
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::PQ, d, blob, metric);
+  auto stats =
+    MakeQuantizerStats(TestAlloc(), VectorQuantization::PQ, d, blob, metric);
   ASSERT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   ASSERT_NE(codebook, nullptr);
 
   std::array<score_t, 4> scores{};
@@ -1112,7 +1136,7 @@ TEST(pq_quantizer_test, cluster_spans_multiple_fastscan_blocks_with_odd_m) {
   }
 
   auto writer = MakeQuantizerWriter(
-    {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric);
+    TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric);
   ASSERT_NE(writer, nullptr);
   writer->SetClusterCentroid(centroid.data());
   writer->Train(points.data(), n);
@@ -1127,9 +1151,10 @@ TEST(pq_quantizer_test, cluster_spans_multiple_fastscan_blocks_with_odd_m) {
 
   const std::vector<float> query{1.5f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
   const bstring blob = SerializeStats(*writer);
-  auto stats = MakeQuantizerStats(VectorQuantization::PQ, d, blob, metric);
+  auto stats =
+    MakeQuantizerStats(TestAlloc(), VectorQuantization::PQ, d, blob, metric);
   ASSERT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   ASSERT_NE(codebook, nullptr);
 
   ClusterScorer scorer{codebook, file, pay_start, n, centroid.data()};
@@ -1153,21 +1178,21 @@ TEST(pq_quantizer_test, cluster_spans_multiple_fastscan_blocks_with_odd_m) {
 
 namespace {
 
-std::unique_ptr<QuantizerWriter> MakeTrainedPq(VectorMetric metric, uint32_t d,
-                                               uint32_t pq_m,
-                                               const std::vector<float>& pts,
-                                               const std::vector<float>& cen) {
-  auto w = MakeQuantizerWriter({.kind = VectorQuantization::PQ, .pq_m = pq_m},
-                               d, metric);
+TrackedUniquePtr<QuantizerWriter> MakeTrainedPq(VectorMetric metric, uint32_t d,
+                                                uint32_t pq_m,
+                                                const std::vector<float>& pts,
+                                                const std::vector<float>& cen) {
+  auto w = MakeQuantizerWriter(
+    TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric);
   w->Train(pts.data(), pts.size() / d);
   w->SetClusterCentroid(cen.data());
   return w;
 }
 
-std::unique_ptr<QuantizerWriter> MakeRaBitQ(uint32_t d, uint32_t nb_bits,
-                                            const std::vector<float>& cen) {
+TrackedUniquePtr<QuantizerWriter> MakeRaBitQ(uint32_t d, uint32_t nb_bits,
+                                             const std::vector<float>& cen) {
   auto w = MakeQuantizerWriter(
-    {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d,
+    TestAlloc(), {.kind = VectorQuantization::RaBitQ, .nb_bits = nb_bits}, d,
     VectorMetric::L2Sqr);
   w->SetClusterCentroid(cen.data());
   return w;
@@ -1176,7 +1201,7 @@ std::unique_ptr<QuantizerWriter> MakeRaBitQ(uint32_t d, uint32_t nb_bits,
 // A cluster split into group-aligned blocks must produce the same bytes as the
 // same cluster written in one call: blocks are self-contained.
 void ExpectBlockSplitIsTransparent(
-  const std::function<std::unique_ptr<QuantizerWriter>()>& make, uint32_t d,
+  const std::function<TrackedUniquePtr<QuantizerWriter>()>& make, uint32_t d,
   const std::vector<float>& points, std::span<const size_t> chunks) {
   auto whole_w = make();
   auto split_w = make();
@@ -1189,7 +1214,7 @@ void ExpectBlockSplitIsTransparent(
 // across a group boundary -- a stale sign bit, an unzeroed tail slot --
 // diverges from the single-writer payload.
 void ExpectGroupsAreSelfContained(
-  const std::function<std::unique_ptr<QuantizerWriter>()>& make, uint32_t d,
+  const std::function<TrackedUniquePtr<QuantizerWriter>()>& make, uint32_t d,
   const std::vector<float>& points, size_t head) {
   const size_t n = points.size() / d;
   const std::vector<float> tail(points.begin() + head * d, points.end());
@@ -1210,7 +1235,7 @@ void ExpectGroupsAreSelfContained(
 // stream: a lane mis-mapping silently returns a neighbour's distance, which
 // still looks like a plausible result.
 void ExpectSharedGroupsMatchSoloClusters(
-  const std::function<std::unique_ptr<QuantizerWriter>()>& make,
+  const std::function<TrackedUniquePtr<QuantizerWriter>()>& make,
   VectorQuantization quant, uint32_t d, VectorMetric metric,
   std::span<const size_t> sizes, const std::vector<float>& points,
   const std::vector<float>& centroids, const std::vector<float>& query) {
@@ -1247,9 +1272,10 @@ void ExpectSharedGroupsMatchSoloClusters(
   EXPECT_EQ(shared_bytes, shared_groups * group *
                             size_t{shared_w->BlockSetting().record_size})
     << "the stream must hold exactly " << shared_groups << " groups";
-  auto stats = MakeQuantizerStats(quant, d, SerializeStats(*shared_w), metric);
+  auto stats = MakeQuantizerStats(TestAlloc(), quant, d,
+                                  SerializeStats(*shared_w), metric);
   ASSERT_NE(stats, nullptr);
-  auto codebook = stats->MakeCodebook(query);
+  auto codebook = stats->MakeCodebook(TestAlloc(), query);
   ASSERT_NE(codebook, nullptr);
 
   bool shares = false;
@@ -1267,10 +1293,10 @@ void ExpectSharedGroupsMatchSoloClusters(
       solo_start =
         EncodeCluster(*solo_w, out, points.data() + off * d, sizes[c]);
     }
-    auto solo_stats =
-      MakeQuantizerStats(quant, d, SerializeStats(*solo_w), metric);
+    auto solo_stats = MakeQuantizerStats(TestAlloc(), quant, d,
+                                         SerializeStats(*solo_w), metric);
     ASSERT_NE(solo_stats, nullptr);
-    auto solo_cb = solo_stats->MakeCodebook(query);
+    auto solo_cb = solo_stats->MakeCodebook(TestAlloc(), query);
     ASSERT_NE(solo_cb, nullptr);
 
     ClusterScorer want{solo_cb, solo_file, solo_start, sizes[c], cen};
@@ -1375,18 +1401,21 @@ TEST(pq_quantizer_test, subspace_errors_survive_the_stats_roundtrip) {
   const auto query = MakeSpread(d, 1, 43);
   const std::vector<float> cen(d, 0.f);
   for (const bool row_major : {false, true}) {
-    auto writer =
-      MakeQuantizerWriter({.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
-                          VectorMetric::L2Sqr, 0, row_major);
+    auto writer = MakeQuantizerWriter(
+      TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
+      VectorMetric::L2Sqr, 0, row_major);
     ASSERT_NE(writer, nullptr);
     writer->Train(pts.data(), n);
     writer->SetClusterCentroid(cen.data());
     const bstring blob = SerializeStats(*writer);
     const auto errors_of = [&](std::span<const byte_type> stats_blob) {
-      auto stats = MakeQuantizerStats(VectorQuantization::PQ, d, stats_blob,
-                                      VectorMetric::L2Sqr, row_major);
+      auto stats =
+        MakeQuantizerStats(TestAlloc(), VectorQuantization::PQ, d, stats_blob,
+                           VectorMetric::L2Sqr, row_major);
       EXPECT_NE(stats, nullptr);
-      auto reader = MakeQuantizerReader(stats->MakeCodebook(query));
+      ArenaAllocator arena{TestAlloc()};
+      auto reader =
+        MakeQuantizerReader(arena, stats->MakeCodebook(TestAlloc(), query));
       EXPECT_NE(reader, nullptr);
       reader->StartCluster(cen.data());
       std::vector<score_t> scores{-40.f, -30.f, -20.f};
@@ -1407,6 +1436,69 @@ TEST(pq_quantizer_test, subspace_errors_survive_the_stats_roundtrip) {
   }
 }
 
+TEST(pq_quantizer_test, stats_charge_their_centroids) {
+  constexpr uint32_t d = 32;
+  constexpr uint32_t pq_m = 4;
+  constexpr size_t n = 512;
+  const auto pts = MakeSpread(d, n, 41);
+  for (const bool row_major : {false, true}) {
+    auto writer = MakeQuantizerWriter(
+      TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
+      VectorMetric::L2Sqr, 0, row_major);
+    ASSERT_NE(writer, nullptr);
+    writer->Train(pts.data(), n);
+    const bstring blob = SerializeStats(*writer);
+    const size_t centroids = size_t{d} * (row_major ? 256 : 16) * sizeof(float);
+    const size_t transposed = row_major ? centroids : 0;
+    const auto base = TrackedMemory();
+    {
+      auto stats = MakeQuantizerStats(TestAlloc(), VectorQuantization::PQ, d,
+                                      blob, VectorMetric::L2Sqr, row_major);
+      ASSERT_NE(stats, nullptr);
+      EXPECT_LE(base + static_cast<int64_t>(centroids + transposed),
+                TrackedMemory())
+        << "row_major " << row_major;
+    }
+    EXPECT_EQ(base, TrackedMemory()) << "row_major " << row_major;
+  }
+}
+
+TEST(pq_quantizer_test, training_over_the_budget_throws_and_trains_again) {
+  constexpr uint32_t d = 64;
+  constexpr uint32_t pq_m = 4;
+  constexpr size_t n = 1024;
+  const auto pts = MakeSpread(d, n, 41);
+  SharedBudget account;
+  {
+    LocalBudget budget{account};
+    auto writer =
+      MakeQuantizerWriter(TrackedAllocator<>{budget},
+                          {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
+                          VectorMetric::L2Sqr, 0, false);
+    ASSERT_NE(writer, nullptr);
+    account.SetLimit(account.Used());
+    EXPECT_THROW(writer->Train(pts.data(), n), duckdb::OutOfMemoryException);
+    account.SetLimit(SharedBudget::kUnlimited);
+    writer->Train(pts.data(), n);
+    EXPECT_FALSE(SerializeStats(*writer).empty());
+  }
+  EXPECT_EQ(0u, account.Used());
+}
+
+TEST(pq_quantizer_test, row_major_writer_charges_the_faiss_table) {
+  constexpr uint32_t d = 1024;
+  SharedBudget account{512 * 1024};
+  {
+    LocalBudget budget{account};
+    EXPECT_THROW(
+      MakeQuantizerWriter(TrackedAllocator<>{budget},
+                          {.kind = VectorQuantization::PQ, .pq_m = 64}, d,
+                          VectorMetric::L2Sqr, 0, true),
+      duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(0u, account.Used());
+}
+
 TEST(pq_quantizer_test, l2_error_is_twice_the_inner_product_error) {
   constexpr uint32_t d = 32;
   constexpr uint32_t pq_m = 4;
@@ -1416,17 +1508,19 @@ TEST(pq_quantizer_test, l2_error_is_twice_the_inner_product_error) {
   const std::vector<float> cen(d, 0.f);
   for (const bool row_major : {false, true}) {
     const auto errors_of = [&](VectorMetric metric) {
-      auto writer =
-        MakeQuantizerWriter({.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
-                            metric, 0, row_major);
+      auto writer = MakeQuantizerWriter(
+        TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric,
+        0, row_major);
       EXPECT_NE(writer, nullptr);
       writer->Train(pts.data(), n);
       writer->SetClusterCentroid(cen.data());
       const bstring blob = SerializeStats(*writer);
-      auto stats =
-        MakeQuantizerStats(VectorQuantization::PQ, d, blob, metric, row_major);
+      auto stats = MakeQuantizerStats(TestAlloc(), VectorQuantization::PQ, d,
+                                      blob, metric, row_major);
       EXPECT_NE(stats, nullptr);
-      auto reader = MakeQuantizerReader(stats->MakeCodebook(query));
+      ArenaAllocator arena{TestAlloc()};
+      auto reader =
+        MakeQuantizerReader(arena, stats->MakeCodebook(TestAlloc(), query));
       EXPECT_NE(reader, nullptr);
       reader->StartCluster(cen.data());
       std::vector<score_t> scores{-40.f, -30.f, -20.f};
@@ -1577,7 +1671,8 @@ CodeFixture BuildCodes(VectorQuantization quant, uint32_t d, uint32_t nb_bits,
                        size_t n, const std::vector<float>& centroid,
                        bool half_bit = false, uint32_t query_bits = 0) {
   CodeFixture f;
-  auto writer = MakeQuantizerWriter({.kind = quant,
+  auto writer = MakeQuantizerWriter(TestAlloc(),
+                                    {.kind = quant,
                                      .nb_bits = nb_bits,
                                      .half_bit = half_bit,
                                      .query_bits = query_bits},
@@ -1600,20 +1695,28 @@ CodeFixture BuildCodes(VectorQuantization quant, uint32_t d, uint32_t nb_bits,
   EXPECT_TRUE(writer->EncodeInto(f.codes.data(), points.data(), n));
 
   f.blob = SerializeStats(*writer);
-  f.stats = MakeQuantizerStats(quant, d, f.blob, metric, /*row_major=*/true);
+  f.stats = MakeQuantizerStats(TestAlloc(), quant, d, f.blob, metric,
+                               /*row_major=*/true);
   EXPECT_NE(f.stats, nullptr);
   return f;
 }
 
-std::unique_ptr<QuantizerReader> MakeKeyedReader(const CodeFixture& f,
-                                                 std::span<const float> query,
-                                                 const float* centroid) {
-  auto codebook = f.stats->MakeCodebook(query);
+struct KeyedReader {
+  ArenaAllocator arena{TestAlloc()};
+  QuantizerReader::ptr reader;
+
+  QuantizerReader* operator->() const noexcept { return reader.get(); }
+};
+
+KeyedReader MakeKeyedReader(const CodeFixture& f, std::span<const float> query,
+                            const float* centroid) {
+  auto codebook = f.stats->MakeCodebook(TestAlloc(), query);
   EXPECT_NE(codebook, nullptr);
-  auto reader = MakeQuantizerReader(codebook);
-  EXPECT_NE(reader, nullptr);
-  reader->StartCluster(centroid);
-  return reader;
+  KeyedReader keyed;
+  keyed.reader = MakeQuantizerReader(keyed.arena, codebook);
+  EXPECT_NE(keyed.reader, nullptr);
+  keyed.reader->StartCluster(centroid);
+  return keyed;
 }
 
 float Cosine(std::span<const float> a, std::span<const float> b) {
@@ -1683,7 +1786,8 @@ TEST_P(code_rekey_test, encode_into_matches_encode) {
   const auto f = BuildCodes(quant, d, nb_bits, metric, points, n, centroid,
                             GetParam().half_bit, GetParam().query_bits);
 
-  auto writer = MakeQuantizerWriter({.kind = quant,
+  auto writer = MakeQuantizerWriter(TestAlloc(),
+                                    {.kind = quant,
                                      .nb_bits = nb_bits,
                                      .half_bit = GetParam().half_bit,
                                      .query_bits = GetParam().query_bits},
@@ -1823,12 +1927,12 @@ TEST_P(code_rekey_test, pair_scores_track_the_keyed_reader) {
 
     const std::vector<float> scratch(d, 0.f);
     auto reader = MakeKeyedReader(f, scratch, centroid.data());
-    ASSERT_NE(reader, nullptr);
+    ASSERT_NE(reader.reader, nullptr);
     if (!reader->SupportsPairScores()) {
       GTEST_SKIP() << "quantizer has no symmetric estimator";
     }
 
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms{TestAlloc()};
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     ASSERT_FALSE(terms.empty());
@@ -2175,7 +2279,7 @@ TEST_P(code_bound_test, bounds_hold_every_stored_vector) {
         query[j] = query[j] * (qi % 3 == 0 ? 25.f : 1.f) + (qi % 2 ? 2.f : 0.f);
       }
       const auto keyed = cosine ? Normalized(query) : query;
-      const auto bound = f.stats->MakeCodeBound(keyed, metric);
+      const auto bound = f.stats->MakeCodeBound(keyed, metric, TestAccount());
       ASSERT_NE(bound, nullptr);
       std::vector<score_t> approx(kRows);
       std::vector<score_t> lower(kRows);
@@ -2213,7 +2317,7 @@ TEST_P(code_bound_test, constant_rows_bound_to_their_score) {
     query[j] = 0.1f * static_cast<float>(j) - 1.f;
   }
   const auto keyed = metric == VectorMetric::Cosine ? Normalized(query) : query;
-  const auto bound = f.stats->MakeCodeBound(keyed, metric);
+  const auto bound = f.stats->MakeCodeBound(keyed, metric, TestAccount());
   ASSERT_NE(bound, nullptr);
   std::vector<uint32_t> ids(kRows, 0);
   for (size_t i = 0; i < kRows; ++i) {
@@ -2395,12 +2499,15 @@ TEST(code_bound_test, only_byte_scalar_codes_are_bounded) {
   for (const auto quant : {VectorQuantization::SQ4, VectorQuantization::USQ4}) {
     const auto f =
       BuildCodes(quant, kDim, 0, VectorMetric::L2Sqr, points, kRows, {});
-    EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr), nullptr);
+    EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr, TestAccount()),
+              nullptr);
   }
   const auto f = BuildCodes(VectorQuantization::USQ8, kDim, 0,
                             VectorMetric::L2Sqr, points, kRows, {});
-  EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L1), nullptr);
-  EXPECT_NE(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr), nullptr);
+  EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L1, TestAccount()),
+            nullptr);
+  EXPECT_NE(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr, TestAccount()),
+            nullptr);
 }
 
 TEST(tq_quantizer_test, codes_span_the_dimension_rounded_to_sixteen) {
@@ -2474,15 +2581,16 @@ TEST(tq_quantizer_test, segments_of_an_index_share_one_codebook_per_query) {
   const auto second = build(VectorQuantization::TQ, 4);
   const auto narrower = build(VectorQuantization::TQ, 2);
   const auto sq8 = build(VectorQuantization::SQ8, 8);
-  AnnQueryCache cache;
-  const auto shared = cache.Codebook(*first.stats, query);
-  EXPECT_EQ(shared, cache.Codebook(*second.stats, query));
-  EXPECT_NE(shared, cache.Codebook(*narrower.stats, query));
-  EXPECT_NE(cache.Codebook(*sq8.stats, query),
-            cache.Codebook(*sq8.stats, query));
+  AnnQueryCache cache{TestAccount()};
+  const auto shared = cache.Codebook(TestAlloc(), *first.stats, query);
+  EXPECT_EQ(shared, cache.Codebook(TestAlloc(), *second.stats, query));
+  EXPECT_NE(shared, cache.Codebook(TestAlloc(), *narrower.stats, query));
+  EXPECT_NE(cache.Codebook(TestAlloc(), *sq8.stats, query),
+            cache.Codebook(TestAlloc(), *sq8.stats, query));
 
   auto own = MakeKeyedReader(second, query, centroid.data());
-  auto via_cache = MakeQuantizerReader(shared);
+  ArenaAllocator arena{TestAlloc()};
+  auto via_cache = MakeQuantizerReader(arena, shared);
   via_cache->StartCluster(centroid.data());
   std::vector<score_t> want(n);
   std::vector<score_t> got(n);
@@ -2491,14 +2599,53 @@ TEST(tq_quantizer_test, segments_of_an_index_share_one_codebook_per_query) {
   EXPECT_EQ(want, got);
 }
 
+TEST(tq_quantizer_test,
+     shared_codebook_outlives_the_budget_of_its_first_query) {
+  constexpr uint32_t d = 200;
+  constexpr size_t n = 300;
+  const auto points = MakeSpread(d, n, 41);
+  const auto query = MakeSpread(d, 1, 43);
+  const std::vector<float> centroid(d, 0.f);
+  const auto tq = BuildCodes(VectorQuantization::TQ, d, 4,
+                             VectorMetric::InnerProduct, points, n, centroid);
+  ASSERT_FALSE(tq.stats->CodebookKey().empty());
+  AnnQueryCache cache{TestAccount()};
+  const QuantizerCodebook* first = nullptr;
+  {
+    auto worker = std::make_unique<SharedBudget>();
+    {
+      LocalBudget local{*worker};
+      const auto made =
+        cache.Codebook(TrackedAllocator<>{local}, *tq.stats, query);
+      ASSERT_NE(nullptr, made);
+      first = made.get();
+    }
+    EXPECT_EQ(0U, worker->Used());
+  }
+  SharedBudget next;
+  LocalBudget local{next};
+  const auto reused =
+    cache.Codebook(TrackedAllocator<>{local}, *tq.stats, query);
+  EXPECT_EQ(first, reused.get());
+  auto own = MakeKeyedReader(tq, query, centroid.data());
+  ArenaAllocator arena{TrackedAllocator<>{local}};
+  auto via_cache = MakeQuantizerReader(arena, reused);
+  via_cache->StartCluster(centroid.data());
+  std::vector<score_t> want(n);
+  std::vector<score_t> got(n);
+  own->ComputeBlock(tq.codes, kNoPrune, want.data());
+  via_cache->ComputeBlock(tq.codes, kNoPrune, got.data());
+  EXPECT_EQ(want, got);
+}
+
 namespace {
 
 CodeFixture BuildPqCodes(uint32_t d, uint32_t pq_m, VectorMetric metric,
                          const std::vector<float>& points, size_t n) {
   CodeFixture f;
-  auto writer =
-    MakeQuantizerWriter({.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
-                        metric, 0, /*row_major=*/true);
+  auto writer = MakeQuantizerWriter(
+    TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d, metric, 0,
+    /*row_major=*/true);
   EXPECT_NE(writer, nullptr);
   writer->Train(points.data(), std::min(n, writer->TrainSamples(n)));
   f.record_size = writer->BlockSetting().record_size;
@@ -2507,8 +2654,9 @@ CodeFixture BuildPqCodes(uint32_t d, uint32_t pq_m, VectorMetric metric,
   f.codes.resize(n * f.record_size, 0);
   EXPECT_TRUE(writer->EncodeInto(f.codes.data(), points.data(), n));
   f.blob = SerializeStats(*writer);
-  f.stats = MakeQuantizerStats(VectorQuantization::PQ, d, f.blob, metric,
-                               /*row_major=*/true);
+  f.stats =
+    MakeQuantizerStats(TestAlloc(), VectorQuantization::PQ, d, f.blob, metric,
+                       /*row_major=*/true);
   EXPECT_NE(f.stats, nullptr);
   return f;
 }
@@ -2561,7 +2709,7 @@ TEST(hnsw_pq_quantizer_test, pair_scores_are_decoded_distances) {
       const std::vector<float> scratch(d, 0.f);
       auto reader = MakeKeyedReader(f, scratch, centroid.data());
       ASSERT_TRUE(reader->SupportsPairScores());
-      std::vector<float> terms;
+      irs::TrackedVector<float> terms{TestAlloc()};
       ASSERT_TRUE(
         reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
 
@@ -2732,9 +2880,9 @@ TEST(hnsw_pq_quantizer_test, encode_into_matches_encode) {
   constexpr size_t n = 300;
   const auto points = MakeSpread(d, n, 71);
   const auto f = BuildPqCodes(d, pq_m, VectorMetric::InnerProduct, points, n);
-  auto writer =
-    MakeQuantizerWriter({.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
-                        VectorMetric::InnerProduct, 0, /*row_major=*/true);
+  auto writer = MakeQuantizerWriter(
+    TestAlloc(), {.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
+    VectorMetric::InnerProduct, 0, /*row_major=*/true);
   ASSERT_NE(writer, nullptr);
   writer->Train(points.data(), std::min(n, writer->TrainSamples(n)));
   duckdb::MemoryStream file;
@@ -3073,7 +3221,7 @@ TEST(bq_quantizer_test, binary_pair_scores_match_the_keyed_reader) {
     const std::vector<float> scratch(d, 0.f);
     auto reader = MakeKeyedReader(f, scratch, nullptr);
     ASSERT_TRUE(reader->SupportsPairScores());
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms{TestAlloc()};
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     std::vector<float> decoded(d);
@@ -3121,14 +3269,15 @@ TEST(bq_quantizer_test, build_codebook_is_binary_for_every_query_width) {
                             BqMode{1, true, 8, 0}, BqMode{1, false, 1, 0}}) {
     for (const VectorMetric metric : kBqMetrics) {
       const auto f = BuildBqCodes(d, mode, metric, points, n);
-      auto build =
-        MakeQuantizerReader(f.stats->MakeBuildCodebook({points.data(), d}));
+      ArenaAllocator arena{TestAlloc()};
+      auto build = MakeQuantizerReader(
+        arena, f.stats->MakeBuildCodebook(TestAlloc(), {points.data(), d}));
       build->StartCluster(nullptr);
       ASSERT_TRUE(build->SupportsPairScores()) << BqModeName(mode);
       std::vector<score_t> keyed(n);
       build->ComputeGathered(f.codes.data(), f.record_size, ids, kNoPrune,
                              keyed.data());
-      std::vector<float> terms;
+      irs::TrackedVector<float> terms{TestAlloc()};
       ASSERT_TRUE(
         build->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
       std::vector<score_t> pair(n);
@@ -3287,7 +3436,7 @@ TEST(osq_quantizer_test, pair_scores_match_a_reader_keyed_on_the_row) {
       BuildOsqCodes(d, mode, VectorMetric::InnerProduct, points, n, zero);
     auto reader = MakeKeyedReader(f, zero, zero.data());
     ASSERT_TRUE(reader->SupportsPairScores());
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms{TestAlloc()};
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     std::vector<float> decoded(d);
@@ -3431,8 +3580,9 @@ TEST(osq_quantizer_test, decode_needs_a_centroid) {
   const auto centroid = ColumnMean(points, d, n);
   const auto f =
     BuildOsqCodes(d, kOsqModes[0], VectorMetric::L2Sqr, points, n, centroid);
-  auto codebook = f.stats->MakeCodebook({points.data(), d});
-  auto bare = MakeQuantizerReader(codebook);
+  auto codebook = f.stats->MakeCodebook(TestAlloc(), {points.data(), d});
+  ArenaAllocator arena{TestAlloc()};
+  auto bare = MakeQuantizerReader(arena, codebook);
   std::vector<float> decoded(d);
   EXPECT_FALSE(bare->Decode(f.codes.data(), decoded.data()));
   EXPECT_FALSE(bare->SupportsPairScores());
@@ -3541,5 +3691,105 @@ TEST(quantizer_kernel_test, fwht_matches_the_scalar_butterflies) {
     }
     quantizers::Fwht(got.data(), len);
     EXPECT_EQ(got, want) << len;
+  }
+}
+
+TEST(quantizer_memory_test, bq_training_sample_is_charged_and_refused) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 4096;
+  constexpr size_t kMiB = size_t{1} << 20;
+  const auto points = MakeSpread(d, n, 59);
+  const auto train = [&](LocalBudget& budget) {
+    auto writer = MakeQuantizerWriter(
+      TrackedAllocator<>{budget},
+      {.kind = VectorQuantization::BQ, .nb_bits = 1}, d, VectorMetric::L2Sqr);
+    writer->Train(points.data(), n);
+    return writer;
+  };
+  const auto base = TrackedMemory();
+  {
+    LocalBudget budget{TestAccount()};
+    const auto writer = train(budget);
+    EXPECT_LE(base + static_cast<int64_t>(n * d * sizeof(float)),
+              TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+  {
+    LocalBudget budget{TestAccount()};
+    MemoryLimit limit{kMiB / 4};
+    EXPECT_THROW(train(budget), duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(quantizer_memory_test, codebook_and_reader_charge_the_query_account) {
+  constexpr uint32_t d = 200;
+  constexpr size_t n = 64;
+  const auto points = MakeSpread(d, n, 61);
+  const auto query = MakeSpread(d, 1, 67);
+  const std::vector<float> centroid(d, 0.f);
+  const auto f = BuildCodes(VectorQuantization::TQ, d, 4,
+                            VectorMetric::InnerProduct, points, n, centroid);
+  std::vector<uint32_t> ids(n);
+  std::iota(ids.begin(), ids.end(), 0U);
+  std::vector<score_t> out(n);
+  const auto base = TrackedMemory();
+  {
+    LocalBudget budget{TestAccount()};
+    const TrackedAllocator<> alloc{budget};
+    const auto codebook = f.stats->MakeCodebook(alloc, query);
+    const auto with_codebook = TrackedMemory();
+    EXPECT_LT(base, with_codebook);
+    ArenaAllocator arena{alloc};
+    auto reader = MakeQuantizerReader(arena, codebook);
+    reader->StartCluster(centroid.data());
+    ASSERT_TRUE(reader->SetQuery(query));
+    reader->ComputeGathered(f.codes.data(), f.record_size, ids, kNoPrune,
+                            out.data());
+    EXPECT_LT(with_codebook, TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(panorama_stats_test, stats_outlive_the_pin_of_an_unmapped_file) {
+  constexpr uint32_t d = 256;
+  constexpr size_t n = 600;
+  constexpr auto metric = VectorMetric::L2Sqr;
+  const auto points = MakePanoramaData(d, n, 7);
+  const auto query = MakePanoramaData(d, 1, 79);
+  PanoramaIndex index;
+  BuildPanorama(index, d, metric, points);
+  ASSERT_FALSE(::testing::Test::HasFatalFailure());
+  ASSERT_GT(index.blob.size(), duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE);
+
+  tests::ObjectStore();
+  const tests::IndexDir dir{
+    DuckDBEngine::Instance().instance(),
+    absl::StrCat(SimulatedObjectStore::kPrefix, "bucket/panorama-stats")};
+  {
+    auto out = dir.Create("stats");
+    index.writer->Serialize(*out);
+    const bstring junk(index.blob.size(), byte_type{0xFF});
+    out->WriteData(junk.data(), junk.size());
+    out->Close();
+  }
+  auto& cache = duckdb::ExternalFileCache::Get(dir.Db());
+  cache.SetEnabled(false);
+  cache.SetEnabled(true);
+  const auto file = dir.Open("stats", duckdb::MappedFileAccess::NORMAL);
+  ASSERT_FALSE(file->IsMapped());
+  duckdb::InputFileReader in{*file};
+  const auto stats =
+    ReadQuantizerStats(TestAlloc(), in, VectorQuantization::None, d, metric);
+  ASSERT_NE(stats, nullptr);
+  const auto reused = in.Pin(in.Position(), index.blob.size());
+
+  auto want = OpenPanorama(index, d, metric, query).All();
+  ClusterScorer scorer{stats->MakeCodebook(TestAlloc(), query), index.file,
+                       index.pay_start, index.n, /*centroid=*/nullptr};
+  const auto got = scorer.All();
+  ASSERT_EQ(want.size(), got.size());
+  for (size_t i = 0; i < want.size(); ++i) {
+    EXPECT_NEAR(got[i], want[i], ScoreTol(want[i])) << "row " << i;
   }
 }

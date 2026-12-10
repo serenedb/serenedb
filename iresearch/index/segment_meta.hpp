@@ -21,12 +21,14 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <span>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
@@ -35,39 +37,56 @@
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/store/storage.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 inline constexpr std::string_view kSegExt = "seg";
 
 struct SegmentMeta {
-  std::vector<ColumnMeta> columns;
-  std::vector<uint64_t> row_group_starts;
+  explicit SegmentMeta(TrackedAllocator<> alloc)
+    : arena{alloc.Budget().Account()},
+      terms{TrackedAllocator<>{alloc.Budget().Account()}},
+      hnsw{TrackedAllocator<>{alloc.Budget().Account()}},
+      ivf{TrackedAllocator<>{alloc.Budget().Account()}} {}
+  SegmentMeta(SegmentMeta&&) = default;
+  SegmentMeta& operator=(SegmentMeta&&) = delete;
+
+  ArenaAllocator arena;
+  containers::Fixed<ColumnMeta> columns;
+  std::span<const uint64_t> row_group_starts;
   term_dict::TermsMeta terms;
-  std::vector<NormColumnSpec> norms;
-  std::vector<HnswEntry> hnsw;
-  std::vector<IvfEntry> ivf;
+  std::span<const NormColumnSpec> norms;
+  TrackedVector<HnswEntry> hnsw;
+  TrackedVector<IvfEntry> ivf;
 };
 
 struct IndexInputs {
   duckdb::shared_ptr<duckdb::InputFile> file;
   SegmentMeta meta;
   PostingsInputs postings;
-  SegmentNorms norms;
+  WrittenNorms norms;
 };
 
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta);
 
 SegmentMeta ParseSegmentBody(duckdb::DatabaseInstance& db,
-                             const SegmentFiles& files, std::string_view body);
+                             const SegmentFiles& files, std::string_view body,
+                             TrackedAllocator<> alloc);
 
 SegmentMeta ParseSegmentMeta(duckdb::DatabaseInstance& db,
-                             const SegmentFiles& files, std::string_view bytes);
+                             const SegmentFiles& files, std::string_view bytes,
+                             TrackedAllocator<> alloc);
 
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
-                                  format_utils::MetaWriter parts);
+                                  format_utils::MetaWriter parts,
+                                  TrackedAllocator<> alloc,
+                                  duckdb::Allocator& buffers);
 
 SegmentMeta ReadSegment(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root, const SegmentFiles& files);
+                        std::string_view root, const SegmentFiles& files,
+                        TrackedAllocator<> alloc);
 
 }  // namespace irs

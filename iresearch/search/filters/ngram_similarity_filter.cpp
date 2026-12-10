@@ -42,7 +42,7 @@ size_t MinMatchCount(size_t terms_count, float threshold) noexcept {
 QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx,
   irs::field_id field_name, DictRef dict,
-  const std::vector<irs::bstring>& ngrams, float threshold, score_t boost) {
+  const containers::TrackedStrings& ngrams, float threshold, score_t boost) {
   SDB_ASSERT(irs::field_limits::valid(field_name));
   SDB_ASSERT(!ngrams.empty());
   const auto terms_count = ngrams.size();
@@ -50,7 +50,7 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
   const TermReader* field = segment.Field(field_name, dict);
 
   if (terms_count == 1) {
-    return ByTerm::PrepareSegment(segment, ctx, field, ngrams.front());
+    return ByTerm::PrepareSegment(segment, ctx, field, ngrams[0].AsBytesView());
   }
 
   auto* ngram_collector =
@@ -58,48 +58,50 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
                   : nullptr;
 
   if (!field) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
 
-  NGramState state{ctx.memory};
+  NGramState state;
   state.reader = field;
   if (!detail::ResolvePhrase(field, state.handles)) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
 
   if (ngram_collector) {
     ngram_collector->Field(ctx.thread).Collect(*field);
   }
 
-  state.metas.reserve(terms_count);
-
+  const std::span metas = ctx.memory.Span<PostingMeta>(terms_count);
+  size_t present = 0;
   size_t term_idx = 0;
-  auto term = field->iterator();
+  auto local = ArenaAllocator{ctx.memory.Account()};
+  auto term = field->iterator(local);
   for (const auto& ngram : ngrams) {
-    if (term->seek(ngram)) {
-      const auto& meta = state.metas.emplace_back(term->cookie());
+    if (term->seek(ngram.AsBytesView())) {
+      const auto& meta = metas[present++] = term->cookie();
       if (ngram_collector) {
         ngram_collector->Term(ctx.thread, term_idx).Collect(meta);
       }
     }
     ++term_idx;
     if (!ngram_collector &&
-        state.metas.size() + (terms_count - term_idx) < min_match_count) {
-      return QueryBuilder::Empty();
+        present + (terms_count - term_idx) < min_match_count) {
+      return QueryBuilder::Empty(ctx.memory);
     }
   }
 
-  if (state.metas.size() < min_match_count) {
-    return QueryBuilder::Empty();
+  if (present < min_match_count) {
+    return QueryBuilder::Empty(ctx.memory);
   }
 
-  if (state.metas.size() == 1) {
-    return MakeTermQuery(ctx.memory, segment, field, state.metas.front(),
+  if (present == 1) {
+    return MakeTermQuery(ctx.memory, segment, field, metas.front(),
                          ctx.boost * boost, ctx.Record());
   }
 
-  auto query = memory::make_tracked<NGramSimilarityQuery>(
-    ctx.memory, segment, min_match_count, terms_count, std::move(state),
+  state.metas = metas.first(present);
+  auto query = MakeArenaUnique<NGramSimilarityQuery>(
+    ctx.memory, segment, min_match_count, terms_count, state,
     ctx.boost * boost);
   query->SetStats(ctx.Record());
   return query;
@@ -111,9 +113,11 @@ PrepareCollector::ptr ByNGramSimilarity::MakeCollectorImpl(
   const auto terms_count = ngrams.size();
   SDB_ASSERT(irs::field_limits::valid(field_id()));
   if (terms_count == 1) {
-    return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
+    return MakeArenaUnique<ByTermsCollector>(stats.Arena(), scorer, size_t{1},
+                                             stats, threads);
   }
-  return std::make_unique<SlotsCollector>(scorer, terms_count, stats, threads);
+  return MakeArenaUnique<SlotsCollector>(stats.Arena(), scorer, terms_count,
+                                         stats, threads);
 }
 
 void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,
@@ -123,7 +127,7 @@ void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,
   }
   const auto& ngrams = options().ngrams;
   collector->Describe(
-    field_id(), [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
+    field_id(), [&](size_t i) { return ngrams[i].AsBytesView(); }, out);
 }
 
 }  // namespace irs

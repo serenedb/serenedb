@@ -24,38 +24,54 @@
 #include <s2/s2latlng.h>
 #include <s2/s2point_region.h>
 
-#include <string>
+#include <cstring>
+#include <iresearch/common/types/string_type.hpp>
+#include <span>
+#include <string_view>
 #include <type_traits>
 #include <variant>
 #include <vector>
 
 #include "iresearch/search/filters/geo_filter.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
 #include "iresearch/utils/geo/wkb.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
+inline simdjson::padded_string_view PadJson(TrackedScratchVector<char>& buffer,
+                                            bytes_view value) {
+  buffer.resize(value.size() + simdjson::SIMDJSON_PADDING);
+  std::memcpy(buffer.data(), value.data(), value.size());
+  std::memset(buffer.data() + value.size(), 0, simdjson::SIMDJSON_PADDING);
+  return simdjson::padded_string_view{buffer.data(), value.size(),
+                                      buffer.size()};
+}
+
 struct SourceJsonParser {
-  SourceJsonParser() = default;
-  SourceJsonParser(const SourceJsonParser&) noexcept {}
-  SourceJsonParser(SourceJsonParser&&) noexcept {}
+  using allocator_type = TrackedAllocator<>;
+
+  explicit SourceJsonParser(TrackedAllocator<> alloc) noexcept
+    : _buffer{alloc}, _cache{alloc} {}
+  SourceJsonParser(const SourceJsonParser&, TrackedAllocator<> alloc) noexcept
+    : _buffer{alloc}, _cache{alloc} {}
+  SourceJsonParser(SourceJsonParser&& other) noexcept
+    : _buffer{other._buffer.get_allocator()},
+      _cache{other._cache.get_allocator()} {}
   SourceJsonParser& operator=(const SourceJsonParser&) = delete;
   SourceJsonParser& operator=(SourceJsonParser&&) = delete;
 
   bool operator()(bytes_view value, irs::geo::ShapeContainer& shape) const {
     SDB_ASSERT(!value.empty());
-    const std::string_view json_str{reinterpret_cast<const char*>(value.data()),
-                                    value.size()};
-    _buffer.assign(json_str);
-    _buffer.append(simdjson::SIMDJSON_PADDING, '\0');
-    simdjson::padded_string_view padded_view{_buffer.data(), json_str.size(),
-                                             _buffer.size()};
     simdjson::ondemand::document doc;
-    if (_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
+    if (_parser.iterate(PadJson(_buffer, value)).get(doc) !=
+        simdjson::SUCCESS) {
       return false;
     }
     simdjson::ondemand::value json;
@@ -68,8 +84,8 @@ struct SourceJsonParser {
 
  private:
   mutable simdjson::ondemand::parser _parser;
-  mutable std::string _buffer;
-  mutable std::vector<S2LatLng> _cache;
+  mutable TrackedScratchVector<char> _buffer;
+  mutable TrackedVector<S2LatLng> _cache;
 };
 
 struct SourceWkbParser {
@@ -77,36 +93,36 @@ struct SourceWkbParser {
     SDB_ASSERT(!value.empty());
     const std::string_view bytes{reinterpret_cast<const char*>(value.data()),
                                  value.size()};
-    shape = {};
+    shape.clear();
     return irs::geo::ParseShapeWKB(bytes, shape);
   }
 };
 
 struct SourcePointParser {
-  std::vector<std::string> latitude;
-  std::vector<std::string> longitude;
+  using allocator_type = TrackedAllocator<>;
 
-  SourcePointParser() = default;
-  SourcePointParser(std::vector<std::string> lat, std::vector<std::string> lng)
-    : latitude{std::move(lat)}, longitude{std::move(lng)} {}
-  SourcePointParser(const SourcePointParser& other)
-    : latitude{other.latitude}, longitude{other.longitude} {}
+  std::span<const duckdb::string_t> latitude;
+  std::span<const duckdb::string_t> longitude;
+
+  SourcePointParser(std::span<const duckdb::string_t> lat,
+                    std::span<const duckdb::string_t> lng,
+                    TrackedAllocator<> alloc) noexcept
+    : latitude{lat}, longitude{lng}, _buffer{alloc} {}
+  SourcePointParser(const SourcePointParser& other,
+                    TrackedAllocator<> alloc) noexcept
+    : SourcePointParser{other.latitude, other.longitude, alloc} {}
   SourcePointParser(SourcePointParser&& other) noexcept
-    : latitude{std::move(other.latitude)},
-      longitude{std::move(other.longitude)} {}
+    : latitude{other.latitude},
+      longitude{other.longitude},
+      _buffer{other._buffer.get_allocator()} {}
   SourcePointParser& operator=(const SourcePointParser&) = delete;
   SourcePointParser& operator=(SourcePointParser&&) = delete;
 
   bool operator()(bytes_view value, irs::geo::ShapeContainer& shape) const {
     SDB_ASSERT(!value.empty());
-    const std::string_view json_str{reinterpret_cast<const char*>(value.data()),
-                                    value.size()};
-    _buffer.assign(json_str);
-    _buffer.append(simdjson::SIMDJSON_PADDING, '\0');
-    simdjson::padded_string_view padded_view{_buffer.data(), json_str.size(),
-                                             _buffer.size()};
     simdjson::ondemand::document doc;
-    if (_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
+    if (_parser.iterate(PadJson(_buffer, value)).get(doc) !=
+        simdjson::SUCCESS) {
       return false;
     }
     simdjson::ondemand::value json;
@@ -141,15 +157,15 @@ struct SourcePointParser {
       if (json.get_object().get(object) != simdjson::SUCCESS) {
         return false;
       }
-      auto find = [&object](std::span<const std::string> path,
+      auto find = [&object](std::span<const duckdb::string_t> path,
                             double& out) -> bool {
         if (path.size() == 1) {
-          return object.find_field_unordered(path.front())
+          return object.find_field_unordered(path.front().AsView())
                    .get_double()
                    .get(out) == simdjson::SUCCESS;
         }
         simdjson::ondemand::value current;
-        if (object.find_field_unordered(path.front()).get(current) !=
+        if (object.find_field_unordered(path.front().AsView()).get(current) !=
             simdjson::SUCCESS) {
           return false;
         }
@@ -158,7 +174,7 @@ struct SourcePointParser {
           if (current.get_object().get(inner) != simdjson::SUCCESS) {
             return false;
           }
-          if (inner.find_field_unordered(path[i]).get(current) !=
+          if (inner.find_field_unordered(path[i].AsView()).get(current) !=
               simdjson::SUCCESS) {
             return false;
           }
@@ -167,8 +183,9 @@ struct SourcePointParser {
         if (current.get_object().get(inner) != simdjson::SUCCESS) {
           return false;
         }
-        return inner.find_field_unordered(path.back()).get_double().get(out) ==
-               simdjson::SUCCESS;
+        return inner.find_field_unordered(path.back().AsView())
+                 .get_double()
+                 .get(out) == simdjson::SUCCESS;
       };
       if (!find(latitude, lat) || !find(longitude, lng)) {
         return false;
@@ -181,10 +198,20 @@ struct SourcePointParser {
 
  private:
   mutable simdjson::ondemand::parser _parser;
-  mutable std::string _buffer;
+  mutable TrackedScratchVector<char> _buffer;
 };
 
 struct S2ShapeParser {
+  using allocator_type = TrackedAllocator<>;
+
+  explicit S2ShapeParser(TrackedAllocator<> alloc) noexcept : _cache{alloc} {}
+  S2ShapeParser(const S2ShapeParser&, TrackedAllocator<> alloc) noexcept
+    : _cache{alloc} {}
+  S2ShapeParser(S2ShapeParser&& other) noexcept
+    : _cache{other._cache.get_allocator()} {}
+  S2ShapeParser& operator=(const S2ShapeParser&) = delete;
+  S2ShapeParser& operator=(S2ShapeParser&&) = delete;
+
   bool operator()(bytes_view value, irs::geo::ShapeContainer& shape) const {
     SDB_ASSERT(!value.empty());
     Decoder decoder{value.data(), value.size()};
@@ -195,7 +222,7 @@ struct S2ShapeParser {
   }
 
  private:
-  mutable std::vector<S2Point> _cache;
+  mutable TrackedVector<S2Point> _cache;
 };
 
 struct S2PointParser {
@@ -217,7 +244,8 @@ struct S2PointParser {
 using GeoParser = std::variant<SourceJsonParser, SourceWkbParser,
                                SourcePointParser, S2ShapeParser, S2PointParser>;
 
-GeoParser ParserOf(const GeoFilterOptionsBase& options);
+GeoParser ParserOf(const GeoFilterOptionsBase& options, ArenaAllocator& arena,
+                   TrackedAllocator<> alloc);
 
 template<typename Parser>
 void SeedShape(const Parser&, irs::geo::ShapeContainer& shape) {

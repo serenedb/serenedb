@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "memory_allocator.h"
 #include "real.h"
 
 #include <algorithm>
@@ -26,7 +27,7 @@
 
 namespace fasttext {
 
-using Predictions = std::vector<std::pair<real, int32_t>>;
+using Predictions = AllocatedVector<std::pair<real, int32_t>>;
 
 namespace utils {
 
@@ -40,9 +41,9 @@ bool contains(const std::vector<T>& container, const T& value) {
       container.end();
 }
 
-template <typename T1, typename T2>
+template <typename T1, typename T2, typename A>
 bool containsSecond(
-    const std::vector<std::pair<T1, T2>>& container,
+    const std::vector<std::pair<T1, T2>, A>& container,
     const T2& value) {
   return std::find_if(
              container.begin(),

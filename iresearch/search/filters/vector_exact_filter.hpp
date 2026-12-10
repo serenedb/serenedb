@@ -25,6 +25,7 @@
 
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -33,7 +34,10 @@ class ByVectorExact;
 struct ByVectorExactOptions {
   using FilterType = ByVectorExact;
 
-  std::vector<float> query;
+  explicit ByVectorExactOptions(TrackedAllocator<> alloc)
+    : query{TrackedAllocator<float>{alloc}} {}
+
+  TrackedVector<float> query;
   field_id ann_id = field_limits::invalid();
   VectorMetric metric = VectorMetric::L2Sqr;
   float radius = std::numeric_limits<float>::max();
@@ -54,6 +58,8 @@ QueryBuilder::ptr PrepareExactVectors(
 
 class ByVectorExact final : public FilterWithField<ByVectorExactOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 

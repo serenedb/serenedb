@@ -31,13 +31,15 @@
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/index/segment_writer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 struct DocRemap {
   doc_id_t base_id = doc_limits::invalid();
-  std::vector<doc_id_t> id_map;
+  std::span<doc_id_t> id_map;
 
   bool IsMasked(doc_id_t src) const noexcept {
     SDB_ASSERT(id_map.empty() || src < id_map.size());
@@ -58,14 +60,12 @@ class MergeWriter : public util::Noncopyable {
   using FlushProgress = std::function<bool()>;
 
   struct ReaderCtx {
-    explicit ReaderCtx(const SegmentView& reader) noexcept : reader{&reader} {}
-
-    const SegmentView* reader;
+    const SegmentView* reader = nullptr;
     DocRemap remap;
   };
 
   MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
-              const SegmentWriterOptions& options);
+              const SegmentWriterOptions& options, TrackedAllocator<> alloc);
 
   void Reset(std::span<const SegmentView> sources);
 
@@ -86,7 +86,9 @@ class MergeWriter : public util::Noncopyable {
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;
-  std::vector<ReaderCtx> _readers;
+  TrackedAllocator<> _alloc;
+  TrackedVector<ReaderCtx> _readers;
+  TrackedUniquePtr<doc_id_t[]> _id_maps;
   ScorerPtr _scorer;
   const IndexFieldOptions* _field_options;
 };

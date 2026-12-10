@@ -23,13 +23,16 @@
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::hits {
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<Root>;
+
+  virtual ~Root() = default;
 
   virtual uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* docs,
                        score_t* scores) = 0;

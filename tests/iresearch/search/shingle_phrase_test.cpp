@@ -64,7 +64,8 @@ using irs::analysis::ShingleTokenizer;
 class WhitespaceTokenizer final
   : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
  public:
-  WhitespaceTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
+  WhitespaceTokenizer() noexcept
+    : TypedTokenizer{TestAccount(), irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_whitespace";
@@ -84,7 +85,7 @@ class PositionedTokenizer final
   : public irs::analysis::TypedTokenizer<PositionedTokenizer> {
  public:
   PositionedTokenizer() noexcept
-    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
+    : TypedTokenizer{TestAccount(), irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_positioned";
@@ -110,7 +111,7 @@ irs::bytes_view Bytes(std::string_view text) {
   return irs::ViewCast<irs::byte_type>(text);
 }
 
-std::unique_ptr<ShingleTokenizer> MakeShingles(
+irs::TrackedUniquePtr<ShingleTokenizer> MakeShingles(
   uint32_t min, uint32_t max, bool unigrams = true,
   std::vector<std::string_view> frequent = {},
   std::string_view separator = " ") {
@@ -118,17 +119,18 @@ std::unique_ptr<ShingleTokenizer> MakeShingles(
     .min_shingle_size = min,
     .max_shingle_size = max,
     .output_unigrams = unigrams,
-    .token_separator = irs::bstring{Bytes(separator)},
+    .token_separator = TestBytes(Bytes(separator)),
   };
   for (const auto word : frequent) {
-    options.frequent_words.emplace_back(Bytes(word));
+    options.frequent_words.push_back(word);
   }
-  return std::make_unique<ShingleTokenizer>(
-    std::make_unique<WhitespaceTokenizer>(), std::move(options));
+  return irs::MakeTrackedObject<ShingleTokenizer>(
+    TestAccount(), irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    std::move(options));
 }
 
 irs::ByPhraseOptions Phrase(std::string_view text) {
-  irs::ByPhraseOptions phrase;
+  irs::ByPhraseOptions phrase{TestAccount()};
   for (const auto word : absl::StrSplit(text, ' ', absl::SkipEmpty())) {
     phrase.push_back<irs::ByTermOptions>().term = Bytes(word);
   }
@@ -156,13 +158,14 @@ std::vector<std::string> Words(const irs::ByPhraseOptions& phrase) {
   for (const auto& info : phrase) {
     if (const auto* shingle = std::get_if<irs::ShingleOptions>(&info.part)) {
       for (const auto& word : shingle->words) {
-        out.push_back(Text(word));
+        out.push_back(Text(word.AsBytesView()));
       }
     } else if (const auto* prefix =
                  std::get_if<irs::ByPrefixOptions>(&info.part)) {
       out.push_back(Text(prefix->term) + "*");
     } else {
-      out.push_back(Text(std::get<irs::ByTermOptions>(info.part).term));
+      out.push_back(
+        Text(std::get<irs::ByTermOptions>(info.part).term.AsBytesView()));
     }
   }
   return out;
@@ -180,7 +183,7 @@ void PushShingle(irs::ByPhraseOptions& phrase, std::string_view term,
   auto& shingle = phrase.push_back<irs::ShingleOptions>(offs_min, offs_max);
   shingle.term = Bytes(term);
   for (const auto word : words) {
-    shingle.words.emplace_back(Bytes(word));
+    shingle.words.push_back(word);
   }
 }
 
@@ -238,7 +241,7 @@ std::optional<std::string> TermOf(const ShingleTokenizer& shingles,
   if (!term) {
     return std::nullopt;
   }
-  return Text(*term);
+  return Text(term->AsBytesView());
 }
 
 std::optional<irs::ByPhraseOptions> CoverOf(const ShingleTokenizer& shingles,
@@ -310,7 +313,7 @@ class Index : public tests::FamilyIndex {
   std::vector<irs::doc_id_t> PhraseDocs(irs::field_id field,
                                         const irs::ByPhraseOptions& phrase,
                                         std::string_view separator = {}) const {
-    auto filter = std::make_unique<irs::ByPhrase>();
+    auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *filter->mutable_field_id() = field;
     *filter->mutable_options() = phrase;
     filter->mutable_options()->set_word_separator(Bytes(separator));
@@ -329,7 +332,7 @@ irs::Filter::ptr PlanFilter(const ShingleTokenizer& shingles,
                             const irs::ByPhraseOptions& phrase,
                             bool positional) {
   if (auto term = irs::ShingleTerm(shingles, phrase)) {
-    auto filter = std::make_unique<irs::ByTerm>();
+    auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
     *filter->mutable_field_id() = kShingleId;
     filter->mutable_options()->term = std::move(*term);
     return filter;
@@ -338,7 +341,7 @@ irs::Filter::ptr PlanFilter(const ShingleTokenizer& shingles,
   if (!cover) {
     return nullptr;
   }
-  auto filter = std::make_unique<irs::ByPhrase>();
+  auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *filter->mutable_field_id() = kShingleId;
   *filter->mutable_options() = std::move(*cover);
   if (!positional) {
@@ -348,7 +351,7 @@ irs::Filter::ptr PlanFilter(const ShingleTokenizer& shingles,
 }
 
 irs::ByPhrase PlainPhrase(irs::field_id field, std::string_view text) {
-  irs::ByPhrase filter;
+  irs::ByPhrase filter{TestAccount()};
   *filter.mutable_field_id() = field;
   *filter.mutable_options() = Phrase(text);
   return filter;
@@ -360,7 +363,7 @@ irs::Filter::ptr ShingleFilter(const ShingleTokenizer& shingles,
   if (auto filter = PlanFilter(shingles, phrase, positional)) {
     return filter;
   }
-  auto fallback = std::make_unique<irs::ByPhrase>();
+  auto fallback = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *fallback->mutable_field_id() = kShingleId;
   *fallback->mutable_options() = phrase;
   fallback->mutable_options()->set_word_separator(Bytes(" "));
@@ -372,7 +375,7 @@ irs::Filter::ptr ShingleFilter(const ShingleTokenizer& shingles,
 
 irs::ByPhraseOptions PrefixThen(std::string_view prefix,
                                 std::string_view word) {
-  irs::ByPhraseOptions phrase;
+  irs::ByPhraseOptions phrase{TestAccount()};
   PushPrefix(phrase, prefix, 0, 0);
   PushTerm(phrase, word, 1, 1);
   return phrase;
@@ -516,7 +519,7 @@ TEST(ShinglePhrasePlanTest, partial_cover_keeps_other_parts) {
   EXPECT_EQ((std::vector<uint32_t>{0, 1, 2}), Offsets(*plan));
   EXPECT_EQ(" ", Text(plan->word_separator()));
 
-  irs::ByPhraseOptions leading;
+  irs::ByPhraseOptions leading{TestAccount()};
   PushPrefix(leading, "qu", 0, 0);
   PushTerm(leading, "brown", 1, 1);
   PushTerm(leading, "fox", 1, 1);
@@ -545,12 +548,14 @@ TEST(ShinglePhrasePlanTest, partial_cover_needs_words_for_patterns) {
   const auto bare = MakeShingles(2, 2, false);
   EXPECT_FALSE(irs::ShingleCover(*bare, phrase, true));
 
-  const ShingleTokenizer joined{std::make_unique<WhitespaceTokenizer>(),
-                                {
-                                  .min_shingle_size = 2,
-                                  .max_shingle_size = 2,
-                                  .token_separator = {},
-                                }};
+  const ShingleTokenizer joined{
+    TestAccount(),
+    irs::MakeTrackedUnique<WhitespaceTokenizer>(TestAccount()),
+    {
+      .min_shingle_size = 2,
+      .max_shingle_size = 2,
+      .token_separator = TestBytes(),
+    }};
   EXPECT_FALSE(irs::ShingleCover(joined, phrase, true));
 }
 
@@ -575,7 +580,7 @@ TEST(ShinglePhrasePlanTest, declines_without_shingle_gain) {
   EXPECT_FALSE(plans(stacked));
 
   auto alternatives = Phrase("quick");
-  alternatives.push_back<irs::TermSetOptions>().terms.emplace(brown);
+  alternatives.push_back<irs::TermSetOptions>().terms.push_back("brown");
   EXPECT_FALSE(plans(alternatives));
 }
 
@@ -633,8 +638,10 @@ TEST(ShinglePhrasePlanTest, plans_exactly_the_emitted_shingles) {
 }
 
 TEST(ShinglePhrasePlanTest, stacked_base_plans_single_words_only) {
-  ShingleTokenizer shingles{std::make_unique<PositionedTokenizer>(),
-                            {.min_shingle_size = 2, .max_shingle_size = 2}};
+  ShingleTokenizer shingles{
+    TestAccount(),
+    irs::MakeTrackedUnique<PositionedTokenizer>(TestAccount()),
+    {.min_shingle_size = 2, .max_shingle_size = 2}};
   EXPECT_EQ("x", TermOf(shingles, "x"));
   EXPECT_FALSE(TermOf(shingles, "x b").has_value());
   EXPECT_FALSE(CoverOf(shingles, "x b").has_value());
@@ -709,7 +716,7 @@ TEST(ShinglePhraseIndexTest, partial_cover_agrees_with_positions) {
   size_t covered = 0;
   size_t matched = 0;
   for (size_t i = 0; i != 600; ++i) {
-    irs::ByPhraseOptions phrase;
+    irs::ByPhraseOptions phrase{TestAccount()};
     const auto slots = 2 + rng() % 4;
     for (size_t j = 0; j != slots; ++j) {
       irs::PosAttr::value_t offs_min = j == 0 ? 0 : 1 + rng() % 2;
@@ -721,16 +728,19 @@ TEST(ShinglePhraseIndexTest, partial_cover_agrees_with_positions) {
           break;
         case 1: {
           auto& set = phrase.push_back<irs::TermSetOptions>(offs_min, offs_max);
-          set.terms.emplace(Bytes(word));
-          set.terms.emplace(Bytes(kWords[rng() % 5]));
+          set.terms.push_back(word);
+          set.terms.push_back(kWords[rng() % 5]);
+          set.terms.SortUnique();
         } break;
         case 2:
           phrase.push_back<irs::ByRegexpOptions>(offs_min, offs_max) =
-            irs::ByRegexpOptions{Bytes(absl::StrCat("[", word, "-e]"))};
+            irs::ByRegexpOptions{TestAccount(),
+                                 Bytes(absl::StrCat("[", word, "-e]"))};
           break;
         case 3:
           phrase.push_back<irs::ByWildcardOptions>(offs_min, offs_max) =
-            irs::ByWildcardOptions{Bytes(absl::StrCat("%", word))};
+            irs::ByWildcardOptions{TestAccount(),
+                                   Bytes(absl::StrCat("%", word))};
           break;
         case 4: {
           auto& fuzzy =
@@ -834,7 +844,7 @@ TEST(ShinglePhraseIndexTest, checked_phrases_agree_with_positions) {
 
   size_t covered = 0;
   for (size_t i = 0; i != 150; ++i) {
-    irs::ByPhraseOptions phrase;
+    irs::ByPhraseOptions phrase{TestAccount()};
     const auto slots = 2 + rng() % 4;
     const bool sloppy = i % 5 == 4;
     for (size_t j = 0; j != slots; ++j) {
@@ -849,12 +859,14 @@ TEST(ShinglePhraseIndexTest, checked_phrases_agree_with_positions) {
           break;
         case 1: {
           auto& set = phrase.push_back<irs::TermSetOptions>(offs_min, offs_max);
-          set.terms.emplace(Bytes(word));
-          set.terms.emplace(Bytes(kWords[rng() % 5]));
+          set.terms.push_back(word);
+          set.terms.push_back(kWords[rng() % 5]);
+          set.terms.SortUnique();
         } break;
         case 2:
           phrase.push_back<irs::ByWildcardOptions>(offs_min, offs_max) =
-            irs::ByWildcardOptions{Bytes(absl::StrCat("%", word))};
+            irs::ByWildcardOptions{TestAccount(),
+                                   Bytes(absl::StrCat("%", word))};
           break;
         default:
           PushTerm(phrase, word, offs_min, offs_max);
@@ -864,7 +876,7 @@ TEST(ShinglePhraseIndexTest, checked_phrases_agree_with_positions) {
       phrase.set_slop(1 + rng() % 2);
     }
     SCOPED_TRACE(i);
-    auto words = std::make_unique<irs::ByPhrase>();
+    auto words = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *words->mutable_field_id() = kPositionalId;
     *words->mutable_options() = phrase;
     irs::Filter::ptr positional = std::move(words);
@@ -889,7 +901,7 @@ TEST(ShinglePhraseIndexTest, covers_run_in_every_family) {
                     irs::IndexFeatures::Freq | irs::IndexFeatures::Pos};
 
   for (size_t i = 0; i != 120; ++i) {
-    irs::ByPhraseOptions phrase;
+    irs::ByPhraseOptions phrase{TestAccount()};
     const auto slots = 2 + rng() % 3;
     const bool sloppy = i % 4 == 3;
     for (size_t j = 0; j != slots; ++j) {
@@ -904,8 +916,9 @@ TEST(ShinglePhraseIndexTest, covers_run_in_every_family) {
           break;
         case 1: {
           auto& set = phrase.push_back<irs::TermSetOptions>(offs_min, offs_max);
-          set.terms.emplace(Bytes(word));
-          set.terms.emplace(Bytes(kWords[rng() % 5]));
+          set.terms.push_back(word);
+          set.terms.push_back(kWords[rng() % 5]);
+          set.terms.SortUnique();
         } break;
         default:
           PushTerm(phrase, word, offs_min, offs_max);
@@ -918,7 +931,7 @@ TEST(ShinglePhraseIndexTest, covers_run_in_every_family) {
     for (const auto& info : phrase) {
       absl::StrAppend(&shape, " [", info.offs_min, ",", info.offs_max, "]");
       if (const auto* term = std::get_if<irs::ByTermOptions>(&info.part)) {
-        absl::StrAppend(&shape, Text(term->term));
+        absl::StrAppend(&shape, Text(term->term.AsBytesView()));
       } else if (const auto* prefix =
                    std::get_if<irs::ByPrefixOptions>(&info.part)) {
         absl::StrAppend(&shape, Text(prefix->term), "*");
@@ -926,14 +939,14 @@ TEST(ShinglePhraseIndexTest, covers_run_in_every_family) {
         absl::StrAppend(&shape, "{");
         for (const auto& term :
              std::get<irs::TermSetOptions>(info.part).terms) {
-          absl::StrAppend(&shape, Text(term), ",");
+          absl::StrAppend(&shape, Text(term.AsBytesView()), ",");
         }
         absl::StrAppend(&shape, "}");
       }
     }
     SCOPED_TRACE(shape);
 
-    irs::ByPhrase positional;
+    irs::ByPhrase positional{TestAccount()};
     *positional.mutable_field_id() = kPositionalId;
     *positional.mutable_options() = phrase;
 
@@ -975,19 +988,19 @@ TEST(ShinglePhraseFilterTest, equality_covers_separator) {
   EXPECT_NE(separated, other);
 
   separated.clear();
-  EXPECT_EQ(irs::ByPhraseOptions{}, separated);
+  EXPECT_EQ(irs::ByPhraseOptions{TestAccount()}, separated);
 }
 
 TEST(ShinglePhraseFilterTest, lowered_patterns_reject_shingles) {
   const auto lowered = [](std::string_view separator) {
-    irs::ByPhraseOptions phrase;
+    irs::ByPhraseOptions phrase{TestAccount()};
     PushTerm(phrase, "quick", 0, 0);
     phrase.push_back<irs::ByWildcardOptions>() =
-      irs::ByWildcardOptions{Bytes("%ox")};
+      irs::ByWildcardOptions{TestAccount(), Bytes("%ox")};
     phrase.set_word_separator(Bytes(separator));
     phrase.LowerParts();
     return std::get<irs::AutomatonOptions>(std::next(phrase.begin())->part)
-      .source->Predicate();
+      .source->Predicate(TestAccount());
   };
   const auto accepts = [](const irs::TermPredicate& predicate,
                           std::string_view term) {
@@ -1011,15 +1024,15 @@ TEST(ShinglePhraseFilterTest, lowered_patterns_reject_shingles) {
   const auto wide = lowered("--");
   EXPECT_TRUE(accepts(*wide, "brown--fox"));
 
-  irs::ByPhraseOptions regexp;
+  irs::ByPhraseOptions regexp{TestAccount()};
   PushTerm(regexp, "quick", 0, 0);
   regexp.push_back<irs::ByRegexpOptions>() =
-    irs::ByRegexpOptions{Bytes(".*ox")};
+    irs::ByRegexpOptions{TestAccount(), Bytes(".*ox")};
   regexp.set_word_separator(Bytes(" "));
   regexp.LowerParts();
   const auto words =
     std::get<irs::AutomatonOptions>(std::next(regexp.begin())->part)
-      .source->Predicate();
+      .source->Predicate(TestAccount());
   EXPECT_TRUE(accepts(*words, "fox"));
   EXPECT_FALSE(accepts(*words, "brown fox"));
 }
@@ -1027,20 +1040,20 @@ TEST(ShinglePhraseFilterTest, lowered_patterns_reject_shingles) {
 TEST(ShinglePhraseFilterTest, lowering_is_idempotent) {
   for (const std::string_view separator : {"", " ", "\xC2\xB7", "--"}) {
     SCOPED_TRACE(separator);
-    irs::ByPhraseOptions phrase;
+    irs::ByPhraseOptions phrase{TestAccount()};
     PushTerm(phrase, "quick", 0, 0);
     phrase.push_back<irs::ByWildcardOptions>() =
-      irs::ByWildcardOptions{Bytes("%ox")};
+      irs::ByWildcardOptions{TestAccount(), Bytes("%ox")};
     phrase.push_back<irs::ByRegexpOptions>() =
-      irs::ByRegexpOptions{Bytes("f.x")};
+      irs::ByRegexpOptions{TestAccount(), Bytes("f.x")};
     phrase.set_word_separator(Bytes(separator));
     EXPECT_TRUE(phrase.LowerParts());
     EXPECT_FALSE(phrase.LowerParts());
 
-    irs::ByPhraseOptions lowered;
+    irs::ByPhraseOptions lowered{TestAccount()};
     PushTerm(lowered, "quick", 0, 0);
-    lowered.push_back<irs::AutomatonOptions>() =
-      irs::AutomatonOptions{Bytes("b.*n"), irs::PatternKind::RegexpPerl};
+    lowered.push_back<irs::AutomatonOptions>() = irs::AutomatonOptions{
+      TestAccount(), Bytes("b.*n"), irs::PatternKind::RegexpPerl};
     lowered.set_word_separator(Bytes(separator));
     EXPECT_EQ(separator.size() == 1 || separator == "\xC2\xB7",
               lowered.LowerParts());
@@ -1050,7 +1063,7 @@ TEST(ShinglePhraseFilterTest, lowering_is_idempotent) {
 
 TEST(ShinglePhraseFilterTest, simplify_keeps_one_slot_phrases_that_filter) {
   const auto lower = [](irs::ByPhraseOptions options) {
-    auto filter = std::make_unique<irs::ByPhrase>();
+    auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *filter->mutable_field_id() = kShingleId;
     *filter->mutable_options() = std::move(options);
     irs::Filter::ptr root = std::move(filter);
@@ -1063,7 +1076,7 @@ TEST(ShinglePhraseFilterTest, simplify_keeps_one_slot_phrases_that_filter) {
 
   EXPECT_FALSE(is_phrase(lower(Phrase("quick"))));
 
-  irs::ByPhraseOptions prefix;
+  irs::ByPhraseOptions prefix{TestAccount()};
   PushPrefix(prefix, "qu", 0, 0);
   EXPECT_EQ(irs::Type<irs::ByPrefix>::id(), lower(prefix)->type());
   prefix.set_word_separator(Bytes(" "));
@@ -1077,7 +1090,7 @@ TEST(ShinglePhraseIndexTest, one_slot_pattern_skips_shingles) {
   const Index index{kDocs, *shingles,
                     irs::IndexFeatures::Freq | irs::IndexFeatures::Pos};
   const auto docs = [&](std::string_view prefix) {
-    auto phrase = std::make_unique<irs::ByPhrase>();
+    auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *phrase->mutable_field_id() = kShingleId;
     PushPrefix(*phrase->mutable_options(), prefix, 0, 0);
     phrase->mutable_options()->set_word_separator(Bytes(" "));
@@ -1097,7 +1110,7 @@ TEST(ShinglePhraseIndexTest, phrase_without_positions_needs_stored_text) {
   auto shingles = MakeShingles(2, 2);
   const Index index{kDocs, *shingles, irs::IndexFeatures::Freq};
   irs::ByPhrase plain = PlainPhrase(kPlainId, "quick brown");
-  irs::ByPhrase cover;
+  irs::ByPhrase cover{TestAccount()};
   *cover.mutable_field_id() = kShingleId;
   PushShingle(*cover.mutable_options(), "quick brown", {"quick", "brown"}, 0,
               0);
@@ -1132,7 +1145,7 @@ TEST(ShinglePhraseIndexTest, every_pattern_kind_skips_shingles) {
     size_t matched = 0;
     size_t unseparated = 0;
     for (size_t i = 0; i != 300; ++i) {
-      irs::ByPhraseOptions phrase;
+      irs::ByPhraseOptions phrase{TestAccount()};
       std::string shape;
       const auto slots = 1 + rng() % 3;
       for (size_t j = 0; j != slots; ++j) {
@@ -1144,7 +1157,7 @@ TEST(ShinglePhraseIndexTest, every_pattern_kind_skips_shingles) {
                                    ? absl::StrCat("%", word.substr(1))
                                    : absl::StrCat(word.substr(0, 1), "%");
             phrase.push_back<irs::ByWildcardOptions>(offs, offs) =
-              irs::ByWildcardOptions{Bytes(pattern)};
+              irs::ByWildcardOptions{TestAccount(), Bytes(pattern)};
             absl::StrAppend(&shape, " like:", pattern);
           } break;
           case 1:
@@ -1177,7 +1190,7 @@ TEST(ShinglePhraseIndexTest, every_pattern_kind_skips_shingles) {
                 pattern = absl::StrCat(word.substr(0, 1), ".*", word.substr(1));
             }
             phrase.push_back<irs::ByRegexpOptions>(offs, offs) =
-              irs::ByRegexpOptions{Bytes(pattern)};
+              irs::ByRegexpOptions{TestAccount(), Bytes(pattern)};
             absl::StrAppend(&shape, " regexp:", pattern);
           } break;
           default:
@@ -1211,7 +1224,7 @@ TEST(ShinglePhraseIndexTest, range_parts_respect_every_bound_type) {
   for (const auto min_type : kTypes) {
     for (const auto max_type : kTypes) {
       for (const bool leading : {false, true}) {
-        irs::ByPhraseOptions phrase;
+        irs::ByPhraseOptions phrase{TestAccount()};
         const auto push_range = [&](irs::PosAttr::value_t offs) {
           auto& range = phrase.push_back<irs::ByRangeOptions>(offs, offs).range;
           range.min = Bytes("ac");
@@ -1241,8 +1254,10 @@ TEST(ShinglePhraseIndexTest, range_parts_respect_every_bound_type) {
 TEST(ShinglePhraseIndexTest, stacked_base_tokens_match_like_positions) {
   static constexpr std::string_view kDocs[] = {
     "x@1 b@2 c@2 y@3", "x@1 c@2 b@2 y@3", "x@1 b@2 y@3", "x@1 c@2 y@3"};
-  ShingleTokenizer shingles{std::make_unique<PositionedTokenizer>(),
-                            {.min_shingle_size = 2, .max_shingle_size = 2}};
+  ShingleTokenizer shingles{
+    TestAccount(),
+    irs::MakeTrackedUnique<PositionedTokenizer>(TestAccount()),
+    {.min_shingle_size = 2, .max_shingle_size = 2}};
   const Index index{kDocs, shingles,
                     irs::IndexFeatures::Freq | irs::IndexFeatures::Pos,
                     std::type_identity<PositionedTokenizer>{}};

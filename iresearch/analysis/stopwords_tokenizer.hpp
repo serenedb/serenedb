@@ -21,10 +21,11 @@
 #pragma once
 
 #include <string>
-#include <vector>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/stopword_set.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
+#include "iresearch/utils/tracked_strings_serde.hpp"
 #include "tokenizer.hpp"
 
 namespace duckdb {
@@ -42,7 +43,7 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
  public:
   struct Options {
     using Owner = StopwordsTokenizer;
-    std::vector<std::string> mask;
+    containers::TrackedStrings mask{GlobalAccount()};
     std::string stopwords_path;
   };
 
@@ -54,8 +55,8 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
     return "remove_stopwords";
   }
 
-  explicit StopwordsTokenizer(
-    duckdb::shared_ptr<const StopwordSet> stopwords) noexcept;
+  StopwordsTokenizer(TrackedAllocator<> alloc,
+                     duckdb::shared_ptr<const StopwordSet> stopwords) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

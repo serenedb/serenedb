@@ -36,6 +36,7 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/search/lead/node.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -47,14 +48,15 @@
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-struct TermPostings : memory::Managed {
-  using ptr = memory::managed_ptr<TermPostings>;
+struct TermPostings {
+  virtual ~TermPostings() = default;
 
-  [[nodiscard]] static ptr empty() noexcept;
+  [[nodiscard]] static TermPostings& empty() noexcept;
 
   virtual uint32_t NextDocs(doc_id_t* docs, uint32_t* freqs) = 0;
 
@@ -83,11 +85,11 @@ struct ScoreDoc {
 class LoserScoreCollector {
  public:
   LoserScoreCollector(std::atomic<score_t>& score_threshold,
-                      std::span<ScoreDoc> hits)
+                      std::span<ScoreDoc> hits, TrackedAllocator<> alloc)
     : _score_threshold{&score_threshold},
       _hits{hits.data()},
       _k{hits.size()},
-      _tree(hits.size()) {
+      _tree(hits.size(), alloc) {
     SDB_ASSERT(!hits.empty());
   }
 
@@ -336,7 +338,7 @@ class LoserScoreCollector {
   std::atomic<score_t>* IRS_RESTRICT _score_threshold;
   ScoreDoc* IRS_RESTRICT _hits;
   size_t _k;
-  std::vector<uint64_t> _tree;
+  TrackedVector<uint64_t> _tree;
   size_t _size = 0;
   uint64_t _root = 0;
 };
@@ -441,16 +443,10 @@ struct PostingRows {
 // asks what a term's postings cost, so it owes no record -- a separate
 // contract rather than a mode of `TermIterator`.
 struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
-  using ptr = memory::managed_ptr<TermOnlyIterator>;
+  using ptr = ArenaUniquePtr<TermOnlyIterator>;
 
   // Return the associated posting list with the requested features.
-  [[nodiscard]] virtual TermPostings::ptr postings(
-    IndexFeatures features) const = 0;
-
-  [[nodiscard]] virtual TermPostings::ptr ReusePostings(
-    IndexFeatures features, TermPostings::ptr /*reuse*/) const {
-    return postings(features);
-  }
+  [[nodiscard]] virtual TermPostings& postings(IndexFeatures features) = 0;
 
   // Columnar in-memory readers expose the current term's postings as
   // in-place row views so a postings writer can consume them without
@@ -471,7 +467,7 @@ struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
 };
 
 struct TermIterator : TermOnlyIterator {
-  using ptr = memory::managed_ptr<TermIterator>;
+  using ptr = ArenaUniquePtr<TermIterator>;
 
   // Where the current term's postings live and how big they are. Decoding
   // happens here, once, so statistics collection and posting-list construction
@@ -496,9 +492,9 @@ enum class SeekResult {
 // An iterator providing random and sequential access to term
 // dictionary.
 struct SeekTermIterator : TermIterator {
-  using ptr = memory::managed_ptr<SeekTermIterator>;
+  using ptr = ArenaUniquePtr<SeekTermIterator>;
 
-  [[nodiscard]] static SeekTermIterator::ptr empty() noexcept;
+  [[nodiscard]] static ptr empty(ArenaAllocator& arena);
 
   // Position iterator at a value that is not less than the specified
   // one. Returns seek result.

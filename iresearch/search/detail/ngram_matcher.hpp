@@ -22,17 +22,20 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
 #include <concepts>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <type_traits>
-#include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::ngram {
@@ -126,49 +129,50 @@ struct FlatState {
   uint32_t pos;
 };
 
-struct Dummy {};
+struct Dummy {
+  explicit Dummy(ArenaAllocator&) noexcept {}
+};
 
 class NGramPosition : public PosAttr {
  public:
+  explicit NGramPosition(ArenaAllocator& arena) noexcept : _offsets{arena} {}
+
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final {
     return type == irs::Type<OffsAttr>::id() ? &_offset : nullptr;
   }
 
   bool next() final {
-    if (_begin == std::end(_offsets)) {
+    const auto offsets = _offsets.View();
+    if (_begin == offsets.size()) {
       return false;
     }
 
-    _offset = *_begin;
+    _offset = offsets[_begin];
     ++_begin;
     return true;
   }
 
   void reset() final {
-    _begin = std::begin(_offsets);
+    _begin = 0;
     _value = irs::pos_limits::invalid();
   }
 
   void ClearOffsets() noexcept {
     _offsets.clear();
-    _begin = std::end(_offsets);
+    _begin = 0;
   }
 
   void PushOffset(const SearchState& state) {
     SDB_ASSERT(state.start <= state.offs);
-    _offsets.emplace_back(OffsAttr{{}, state.start, state.offs});
+    _offsets.push_back(OffsAttr{{}, state.start, state.offs});
   }
 
-  std::span<const OffsAttr> Offsets() const noexcept {
-    return {_offsets.data(), _offsets.size()};
-  }
+  std::span<const OffsAttr> Offsets() const noexcept { return _offsets.View(); }
 
  private:
-  using OffsetsBuffer = irs::containers::SmallVector<OffsAttr, 16>;
-
   OffsAttr _offset;
-  OffsetsBuffer _offsets;
-  OffsetsBuffer::const_iterator _begin{std::begin(_offsets)};
+  ArenaAppender<OffsAttr> _offsets;
+  size_t _begin = 0;
 };
 
 template<typename Base, bool CollectAll = true, size_t N = 0>
@@ -177,10 +181,16 @@ class NGramMatcher final : public Base {
   static constexpr bool kHasPosition = std::is_same_v<NGramPosition, Base>;
   static constexpr bool kCollectAll = CollectAll;
 
-  NGramMatcher(size_t size, size_t total_terms_count,
+  NGramMatcher(PlanMemory& memory, size_t size, size_t total_terms_count,
                size_t min_match_count = 1)
-    : _pos(size),
+    : Base{memory},
+      _pos{memory, size},
+      _longest_sequence{memory},
+      _pos_sequence{memory},
       _min_match_count{min_match_count},
+      _search_buf{memory},
+      _states{memory},
+      _swap_cache{memory},
       _total_terms_count{static_cast<score_t>(total_terms_count)} {}
 
   bool Match(size_t potential, irs::doc_id_t doc);
@@ -213,53 +223,70 @@ class NGramMatcher final : public Base {
       StateRef state;
       [[no_unique_address]] utils::Need<CollectAll, bool> used;
     };
-    using iterator = typename std::vector<Entry>::iterator;
+    using iterator = Entry*;
+
+    explicit Candidates(ArenaAllocator& arena) noexcept : _entries{arena} {}
 
     void clear() noexcept { _entries.clear(); }
     bool empty() const noexcept { return _entries.empty(); }
-    auto begin() noexcept { return _entries.rbegin(); }
-    auto end() noexcept { return _entries.rend(); }
-    iterator Nil() noexcept { return _entries.end(); }
-    const Entry& Last() const noexcept { return _entries.front(); }
+    auto begin() noexcept { return std::reverse_iterator{Past()}; }
+    auto end() noexcept { return std::reverse_iterator{First()}; }
+    iterator Nil() noexcept { return Past(); }
+    const Entry& Last() const noexcept { return _entries.View().front(); }
     iterator Toward(iterator it) noexcept {
-      return it == _entries.begin() ? _entries.end() : std::prev(it);
+      return it == First() ? Past() : std::prev(it);
     }
 
     iterator LowerBound(uint32_t pos) noexcept {
       const auto it = Above(pos);
-      return it == _entries.begin() ? _entries.end() : std::prev(it);
+      return it == First() ? Past() : std::prev(it);
     }
 
     iterator Find(uint32_t pos) noexcept {
       const auto it = LowerBound(pos);
-      return it != _entries.end() && it->pos == pos ? it : _entries.end();
+      return it != Past() && it->pos == pos ? it : Past();
     }
 
     bool TryEmplace(uint32_t pos, StateRef state) {
       const auto it = Above(pos);
-      if (it != _entries.begin() && std::prev(it)->pos == pos) {
+      if (it != First() && std::prev(it)->pos == pos) {
         return false;
       }
-      _entries.emplace(it, Entry{pos, state, {}});
+      const auto at = static_cast<size_t>(it - First());
+      _entries.push_back(Entry{pos, state, {}});
+      const auto tail = _entries.View().subspan(at);
+      absl::c_rotate(tail, tail.end() - 1);
       return true;
     }
 
    private:
+    iterator First() noexcept { return _entries.View().data(); }
+
+    iterator Past() noexcept {
+      const auto entries = _entries.View();
+      return entries.data() + entries.size();
+    }
+
     iterator Above(uint32_t pos) noexcept {
       return std::upper_bound(
-        _entries.begin(), _entries.end(), pos,
+        First(), Past(), pos,
         [](uint32_t lhs, const Entry& rhs) noexcept { return lhs < rhs.pos; });
     }
 
-    std::vector<Entry> _entries;
+    ArenaAppender<Entry> _entries;
+  };
+
+  struct Swap {
+    uint32_t pos;
+    StateRef state;
   };
 
   using SearchStates = Candidates;
-  using PosTemp = std::vector<std::pair<uint32_t, StateRef>>;
+  using PosTemp = ArenaAppender<Swap>;
 
   IRS_FORCE_INLINE const SearchState& State(uint32_t idx) const noexcept {
     SDB_ASSERT(idx < _states.size());
-    return _states[idx];
+    return _states.View()[idx];
   }
 
   IRS_FORCE_INLINE const auto& Deref(const StateRef& ref) const noexcept {
@@ -292,11 +319,11 @@ class NGramMatcher final : public Base {
     }
   }
 
-  using States = utils::Need<CollectAll, std::vector<SearchState>>;
+  using States = utils::Need<CollectAll, ArenaAppender<SearchState>>;
 
   irs::containers::Fixed<PositionType, N> _pos;
-  std::vector<const PosAttr*> _longest_sequence;
-  std::vector<uint32_t> _pos_sequence;
+  ArenaAppender<const PosAttr*> _longest_sequence;
+  ArenaAppender<uint32_t> _pos_sequence;
   size_t _min_match_count;
   SearchStates _search_buf;
   [[no_unique_address]] States _states;
@@ -388,10 +415,10 @@ bool NGramMatcher<Base, CollectAll, N>::Match(size_t potential, doc_id_t doc) {
             }
           }
         } while (pos.next());
-        for (auto& p : _swap_cache) {
-          auto res = _search_buf.Find(p.first);
+        for (auto& p : _swap_cache.View()) {
+          auto res = _search_buf.Find(p.pos);
           SDB_ASSERT(res != _search_buf.Nil());
-          std::swap(res->state, p.second);
+          std::swap(res->state, p.state);
         }
       }
       --potential;
@@ -436,8 +463,6 @@ bool NGramMatcher<Base, CollectAll, N>::Match(size_t potential, doc_id_t doc) {
           return it->used;
         };
         _longest_sequence.clear();
-        _longest_sequence.reserve(longest_sequence_len);
-        _pos_sequence.reserve(longest_sequence_len);
         for (auto i = _search_buf.begin(); i != _search_buf.end(); ++i) {
           _pos_sequence.clear();
           const auto* state = &State(i->state);
@@ -456,16 +481,16 @@ bool NGramMatcher<Base, CollectAll, N>::Match(size_t potential, doc_id_t doc) {
               p = cur_parent.parent;
             }
           } else {
-            if (used(state->pos) || state->origin != _longest_sequence[0]) {
+            const auto longest = _longest_sequence.View();
+            if (used(state->pos) || state->origin != longest[0]) {
               delete_candidate = true;
             } else {
               _pos_sequence.push_back(state->pos);
               size_t j = 1;
               for (auto p = state->parent; p != SearchState::kNoParent;) {
                 const auto& cur_parent = State(p);
-                SDB_ASSERT(j < _longest_sequence.size());
-                if (_longest_sequence[j] != cur_parent.origin ||
-                    used(cur_parent.pos)) {
+                SDB_ASSERT(j < longest.size());
+                if (longest[j] != cur_parent.origin || used(cur_parent.pos)) {
                   delete_candidate = true;
                   break;
                 }
@@ -477,7 +502,7 @@ bool NGramMatcher<Base, CollectAll, N>::Match(size_t potential, doc_id_t doc) {
           }
           if (!delete_candidate) {
             ++freq;
-            for (const auto p : _pos_sequence) {
+            for (const auto p : _pos_sequence.View()) {
               const auto it = _search_buf.Find(p);
               SDB_ASSERT(it != _search_buf.Nil());
               it->used = true;

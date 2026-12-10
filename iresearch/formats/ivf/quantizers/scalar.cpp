@@ -178,12 +178,14 @@ void Sq8ScoreLevels(const Sq8Levels& lv, const Sq8LevelRows& rows,
 
 class ScalarQuantizerWriter final : public QuantizerWriter {
  public:
-  ScalarQuantizerWriter(uint32_t d, VectorQuantization quant)
+  ScalarQuantizerWriter(uint32_t d, VectorQuantization quant,
+                        TrackedAllocator<> alloc)
     : _d{d},
       _quant{quant},
       _sq{d, FaissScalarType(quant)},
-      _vmin(d, std::numeric_limits<float>::max()),
-      _vmax(d, std::numeric_limits<float>::lowest()) {
+      _vmin(d, std::numeric_limits<float>::max(), alloc),
+      _vmax(d, std::numeric_limits<float>::lowest(), alloc),
+      _codes{alloc} {
     _sq.trained.assign(TrainedSize(_quant, _d), 0.f);
   }
 
@@ -259,9 +261,9 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
   uint32_t _d;
   VectorQuantization _quant;
   faiss::ScalarQuantizer _sq;
-  std::vector<float> _vmin;
-  std::vector<float> _vmax;
-  std::vector<uint8_t> _codes;
+  TrackedVector<float> _vmin;
+  TrackedVector<float> _vmax;
+  TrackedVector<uint8_t> _codes;
 };
 
 class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
@@ -382,10 +384,11 @@ class ScalarQuantizerStats final : public QuantizerStats {
   VectorQuantization Kind() const noexcept final { return _quant; }
 
   std::shared_ptr<const QuantizerCodebook> MakeCodebook(
-    std::span<const float> query) const final;
+    TrackedAllocator<> alloc, std::span<const float> query) const final;
 
   std::shared_ptr<const QuantizerCodeBound> MakeCodeBound(
-    std::span<const float> query, VectorMetric metric) const final {
+    std::span<const float> query, VectorMetric metric,
+    TrackedAllocator<> alloc) const final {
     const auto qt = _sq.qtype;
     if ((qt != faiss::ScalarQuantizer::QuantizerType::QT_8bit &&
          qt != faiss::ScalarQuantizer::QuantizerType::QT_8bit_uniform) ||
@@ -395,7 +398,8 @@ class ScalarQuantizerStats final : public QuantizerStats {
          metric != VectorMetric::Cosine)) {
       return nullptr;
     }
-    return std::make_shared<const ScalarQuantizerCodeBound>(_sq, query, metric);
+    return MakeTrackedShared<const ScalarQuantizerCodeBound>(alloc, _sq, query,
+                                                             metric);
   }
 
   const faiss::ScalarQuantizer& Sq() const noexcept { return _sq; }
@@ -408,25 +412,34 @@ class ScalarQuantizerStats final : public QuantizerStats {
 template<VectorMetric M>
 class ScalarQuantizerCodebook final : public QuantizerCodebook {
  public:
-  ScalarQuantizerCodebook(std::shared_ptr<const ScalarQuantizerStats<M>> stats,
+  ScalarQuantizerCodebook(TrackedAllocator<> account,
+                          std::shared_ptr<const ScalarQuantizerStats<M>> stats,
                           std::span<const float> query)
-    : _stats{std::move(stats)}, _query(query.begin(), query.end()) {}
+    : _budget{account},
+      _stats{std::move(stats)},
+      _query(query.begin(), query.end(), TrackedAllocator<>{_budget}) {}
 
-  std::unique_ptr<QuantizerReader> MakeReader() const final;
+  QuantizerReader::ptr MakeReader(ArenaAllocator& arena) const final;
 
   const faiss::ScalarQuantizer& Sq() const noexcept { return _stats->Sq(); }
   std::span<const float> Query() const noexcept { return _query; }
 
  private:
+  LocalBudget _budget;
   std::shared_ptr<const ScalarQuantizerStats<M>> _stats;
-  std::vector<float> _query;
+  TrackedVector<float> _query;
 };
 
 template<VectorMetric M>
 class ScalarQuantizerReader final : public QuantizerReader {
  public:
-  ScalarQuantizerReader(std::shared_ptr<const ScalarQuantizerCodebook<M>> cb)
-    : _cb{std::move(cb)} {
+  ScalarQuantizerReader(TrackedAllocator<> alloc,
+                        std::shared_ptr<const ScalarQuantizerCodebook<M>> cb)
+    : QuantizerReader{alloc},
+      _cb{std::move(cb)},
+      _own_query{alloc},
+      _level_bias{alloc},
+      _decoded{alloc} {
     _dc.reset(_cb->Sq().get_distance_computer(
       M == VectorMetric::L2Sqr ? faiss::MetricType::METRIC_L2
                                : faiss::MetricType::METRIC_INNER_PRODUCT));
@@ -684,39 +697,41 @@ class ScalarQuantizerReader final : public QuantizerReader {
   std::shared_ptr<const ScalarQuantizerCodebook<M>> _cb;
   std::unique_ptr<faiss::ScalarQuantizer::SQDistanceComputer> _dc;
   faiss::scalar_quantizer::SQ8BatchWeights _weights;
-  std::vector<float> _own_query;
+  TrackedVector<float> _own_query;
   std::span<const float> _query;
-  std::vector<float> _level_bias;
-  std::vector<float> _decoded;
+  TrackedVector<float> _level_bias;
+  TrackedVector<float> _decoded;
   float _error_unit = 0.f;
   bool _fast = false;
 };
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> ScalarQuantizerCodebook<M>::MakeReader()
-  const {
+QuantizerReader::ptr ScalarQuantizerCodebook<M>::MakeReader(
+  ArenaAllocator& arena) const {
   return MakeReaderT<ScalarQuantizerCodebook<M>, ScalarQuantizerReader<M>>(
-    this);
+    this, arena);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook> ScalarQuantizerStats<M>::MakeCodebook(
-  std::span<const float> query) const {
+  TrackedAllocator<> alloc, std::span<const float> query) const {
   return MakeCodebookT<ScalarQuantizerStats<M>, ScalarQuantizerCodebook<M>>(
-    this, query);
+    this, alloc, query);
 }
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeScalarWriter(uint32_t d,
-                                                  VectorQuantization quant) {
-  return std::make_unique<ScalarQuantizerWriter>(d, quant);
+TrackedUniquePtr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
+                                                   uint32_t d,
+                                                   VectorQuantization quant) {
+  return MakeTrackedUnique<ScalarQuantizerWriter>(alloc, d, quant, alloc);
 }
 
 std::shared_ptr<const QuantizerStats> MakeScalarStats(
   VectorMetric metric, uint32_t d, VectorQuantization quant,
-  std::span<const byte_type> stats) {
-  return MakeStatsWithMetric<ScalarQuantizerStats>(metric, d, quant, stats);
+  std::span<const byte_type> stats, TrackedAllocator<> alloc) {
+  return MakeStatsWithMetric<ScalarQuantizerStats>(alloc, metric, d, quant,
+                                                   stats);
 }
 
 }  // namespace irs::quantizers

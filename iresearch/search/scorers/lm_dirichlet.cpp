@@ -20,7 +20,6 @@
 
 #include "lm_dirichlet.hpp"
 
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -41,6 +40,7 @@
 #include "iresearch/search/scorers/scorer_options.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -76,17 +76,20 @@ struct LmDirTermsFormula {
 
   score_t boost;
   double mu_inv;
-  absl::InlinedVector<double, 4> mu_p_invs;
+  std::span<const double> mu_p_invs;
 };
 
-LmDirTermsFormula LmDirTermsOf(score_t boost, score_t mu,
+LmDirTermsFormula LmDirTermsOf(ArenaAllocator& arena, score_t boost, score_t mu,
                                std::span<const score_t> shares) {
-  LmDirTermsFormula formula{.boost = boost, .mu_inv = 1 / double{mu}};
-  formula.mu_p_invs.reserve(shares.size());
-  for (const auto share : shares) {
-    formula.mu_p_invs.push_back(1 / (double{mu} * share));
+  auto* mu_p_invs = arena.Allocate<double>(shares.size());
+  for (size_t i = 0; i != shares.size(); ++i) {
+    mu_p_invs[i] = 1 / (double{mu} * shares[i]);
   }
-  return formula;
+  return {
+    .boost = boost,
+    .mu_inv = 1 / double{mu},
+    .mu_p_invs = {mu_p_invs, shares.size()},
+  };
 }
 
 }  // namespace
@@ -104,7 +107,7 @@ ScoreFunction LMDirichlet::PrepareScorer(const ScoreContext& ctx) const {
     ctx, *stats_cast(ctx.stats),
     [&](score_t share) { return LmDirOf(ctx.boost, _mu, share); },
     [&](std::span<const score_t> shares) {
-      return LmDirTermsOf(ctx.boost, _mu, shares);
+      return LmDirTermsOf(ctx.memory, ctx.boost, _mu, shares);
     });
 }
 
@@ -116,7 +119,7 @@ void LMDirichlet::Explain(const ScoreContext& ctx,
     return;
   }
   explain::ExplainLanguageModel(
-    ctx, SharesOf(*stats_cast(ctx.stats)), stats, {.key = "mu", .value = _mu},
+    ctx, SharesOf(*stats_cast(ctx.stats)), stats, "mu", _mu,
     "boost * max(0, log(1 + freq / (mu * p)) - log(1 + dl / mu))",
     [&](score_t tf, score_t dl, score_t share) {
       return LmDirOf(ctx.boost, _mu, share)(tf, dl);
@@ -136,12 +139,15 @@ bool LMDirichlet::equals(const Scorer& other) const noexcept {
   return p._mu == _mu;
 }
 
-ScoreBoundWriter::ptr LMDirichlet::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMinNorm>>();
+ScoreBoundWriter::ptr LMDirichlet::PrepareScoreBoundWriter(
+  TrackedAllocator<> alloc) const {
+  return MakeTrackedUnique<FreqNormWriter<kScoreBoundMinNorm>>(alloc);
 }
 
-ScoreBoundSource::ptr LMDirichlet::PrepareScoreBoundSource() const {
-  return std::make_unique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
+ScoreBoundSource::ptr LMDirichlet::PrepareScoreBoundSource(
+  PlanMemory& memory) const {
+  return MakeArenaUnique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>(
+    memory);
 }
 
 bool LMDirichlet::Compatible(const ScorerOptions& persisted) const noexcept {

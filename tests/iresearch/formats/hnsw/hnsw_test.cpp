@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
@@ -63,7 +64,7 @@ inline constexpr uint32_t kDim = 8;
 
 void SetAnn(tests::IndexOptions& opts, irs::AnnInfo ann) {
   irs::AnnFieldsByColumn anns;
-  anns[ann.column_id].push_back(ann.index_id);
+  anns.Add(ann.column_id, ann.index_id);
   opts.fields = tests::FieldOptions(
     [ann = std::move(ann)](irs::field_id id) {
       irs::ColumnOptions col;
@@ -159,10 +160,10 @@ irs::ByVectorSimilarity MakeKnnFilter(const std::vector<float>& query,
                                       irs::VectorMetric metric,
                                       irs::VectorQuantization quant,
                                       uint32_t ef) {
-  irs::ByVectorSimilarity filter;
+  irs::ByVectorSimilarity filter{TestAccount()};
   *filter.mutable_field_id() = kVec;
   auto& opts = *filter.mutable_options();
-  opts.query = query;
+  opts.query.assign(query.begin(), query.end());
   opts.column_id = kVec;
   opts.ann_id = kVec;
   opts.metric = metric;
@@ -199,21 +200,25 @@ std::vector<irs::doc_id_t> RunKnn(const tests::Reader& reader,
                                   irs::ByVectorSimilarity& filter,
                                   size_t k = 128) {
   irs::VectorSimilarityScorer scorer;
-  irs::StatsArena stats_arena{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena stats_arena{TestBudget()};
   irs::PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (auto& segment : reader) {
-    queries.emplace_back(
-      irs::PrepareMasked(filter, segment, {.collector = collector_tree.Get()}));
+    queries.emplace_back(irs::PrepareMasked(
+      filter, segment,
+      {.memory = query_memory, .collector = collector_tree.Get()}));
   }
   collector_tree.Finish();
 
   std::vector<irs::ScoreDoc> hits(k);
   std::atomic<irs::score_t> score_threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector{score_threshold, std::span{hits}};
-  irs::ColumnArgsFetcher fetcher;
+  irs::LoserScoreCollector collector{score_threshold, std::span{hits},
+                                     TestAlloc()};
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
+  TestFetcher fetcher;
   uint32_t seg_idx = 0;
   for (auto& query : queries) {
     fetcher.Clear();
@@ -222,6 +227,7 @@ std::vector<irs::doc_id_t> RunKnn(const tests::Reader& reader,
       continue;
     }
     auto ann = irs::ann::MakeRoot(*query, {
+                                            .memory = plan_memory,
                                             .scorer = scorer,
                                             .fetcher = fetcher,
                                             .k = static_cast<uint32_t>(k),
@@ -230,8 +236,11 @@ std::vector<irs::doc_id_t> RunKnn(const tests::Reader& reader,
     if (!ann) {
       continue;
     }
-    irs::ann::SharedFloor floor{static_cast<uint32_t>(k)};
-    irs::ann::Collector candidates{floor, static_cast<uint32_t>(k)};
+    irs::ann::SharedFloor floor{static_cast<uint32_t>(k),
+                                std::numeric_limits<irs::score_t>::lowest(),
+                                TestAlloc()};
+    irs::ann::Collector candidates{floor, static_cast<uint32_t>(k),
+                                   TestAlloc()};
     ann->Run(candidates);
     for (const auto& hit : candidates.Flush()) {
       collector.Add(hit.score, hit.doc);
@@ -604,18 +613,14 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   }
   irs::SegmentFiles files{.id = segment.Id()};
   files.Add(irs::kIdxFile, segment.Id(), size);
-  auto meta =
-    irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Base().Files());
-  const irs::SegmentReader idx{zeroed.Db(),
+  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(),
+                               segment.Base().Files(), TestAlloc());
+  const irs::SegmentReader idx{TestAlloc(),
+                               zeroed.Db(),
                                zeroed.Fs(),
                                zeroed.Root(),
                                files,
-                               {
-                                 .terms = std::move(meta.terms),
-                                 .norms = std::move(meta.norms),
-                                 .hnsw = std::move(meta.hnsw),
-                                 .ivf = std::move(meta.ivf),
-                               },
+                               std::move(meta),
                                zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
@@ -737,26 +742,29 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
                  sizeof(value));
   }
   bytes.append(kLevels.data(), kLevels.size());
-  const auto frames_of = [](uint64_t raw_bytes) {
-    irs::compression::Frames frames{.codec = irs::compression::Codec::Lz4,
-                                    .raw_bytes = raw_bytes};
-    if (raw_bytes != 0) {
-      frames.sizes.push_back(static_cast<uint32_t>(raw_bytes));
-    }
-    return frames;
-  };
   for (const auto& [base, upper] :
        {std::pair{kBaseBytes + sizeof(uint32_t), uint64_t{0}},
         std::pair{kBaseBytes, uint64_t{sizeof(uint32_t)}}}) {
+    std::array<uint32_t, 3> sizes{};
+    const auto frames_of = [&](size_t stream, uint64_t raw_bytes) {
+      irs::compression::Frames frames{.codec = irs::compression::Codec::Lz4,
+                                      .raw_bytes = raw_bytes};
+      if (raw_bytes != 0) {
+        sizes[stream] = static_cast<uint32_t>(raw_bytes);
+        frames.sizes = std::span{sizes}.subspan(stream, 1);
+      }
+      return frames;
+    };
     const irs::HnswGraphFrames frames{
-      .levels = frames_of(kLevels.size()),
-      .base = frames_of(base),
-      .upper = frames_of(upper),
+      .levels = frames_of(0, kLevels.size()),
+      .base = frames_of(1, base),
+      .upper = frames_of(2, upper),
     };
     duckdb::InputFileReader in{
       std::span<const duckdb::data_t>{bytes.data(), bytes.size()}};
-    ASSERT_SQL_ERROR(irs::HnswGraph::DeserializePacked(in, frames, irs::Serial),
-                     ERRCODE_DATA_CORRUPTED);
+    ASSERT_SQL_ERROR(
+      irs::HnswGraph::DeserializePacked(in, frames, irs::Serial, TestAlloc()),
+      ERRCODE_DATA_CORRUPTED);
   }
 }
 
@@ -869,19 +877,16 @@ TEST(HnswGraphFormatTest, AnIndexThatEndsBeforeItsDataIsCorrupted) {
                irs::VectorQuantization::None);
   ASSERT_EQ(1U, reader.size());
   const auto& segment = reader[0].Base();
-  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Files());
+  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Files(),
+                               TestAlloc());
   ASSERT_EQ(1U, meta.hnsw.size());
   --meta.hnsw.front().meta.size;
-  const irs::SegmentReader shorter{dir.Db(),
+  const irs::SegmentReader shorter{TestAlloc(),
+                                   dir.Db(),
                                    dir.Fs(),
                                    dir.Root(),
                                    segment.Files(),
-                                   {
-                                     .terms = std::move(meta.terms),
-                                     .norms = std::move(meta.norms),
-                                     .hnsw = std::move(meta.hnsw),
-                                     .ivf = std::move(meta.ivf),
-                                   },
+                                   std::move(meta),
                                    dir.Directory()->Hnsw()};
   const auto message = Refusal([&] { shorter.Hnsw(kVec)->Load(irs::Serial); },
                                ERRCODE_INDEX_CORRUPTED);
@@ -1049,9 +1054,8 @@ std::vector<std::vector<float>> MakeDecayingVectors(size_t n, uint32_t seed,
   return out;
 }
 
-std::vector<std::shared_ptr<const std::vector<float>>> SegmentBases(
-  const tests::Reader& reader) {
-  std::vector<std::shared_ptr<const std::vector<float>>> out;
+std::vector<irs::HnswBases::Basis> SegmentBases(const tests::Reader& reader) {
+  std::vector<irs::HnswBases::Basis> out;
   for (const auto& segment : reader) {
     out.push_back(segment.Hnsw(kVec)->Load(irs::Serial).rotation);
   }
@@ -1067,6 +1071,13 @@ void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
   dir.Commit(writer);
 }
 
+irs::HnswBases::Basis TestBasis(std::span<const float> values) {
+  auto box =
+    irs::MakeTrackedShared<irs::BasisBox>(TestAccount(), TestAccount());
+  box->values.assign(values.begin(), values.end());
+  return irs::HnswBases::Basis{box, &box->values};
+}
+
 }  // namespace
 
 TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
@@ -1079,13 +1090,11 @@ TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
     }
     return out;
   };
-  const auto first =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
-  const auto second =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
+  const auto first = TestBasis(random(size_t{kD} * kD));
+  const auto second = TestBasis(random(size_t{kD} * kD));
   const auto query = random(kD);
 
-  irs::AnnQueryCache cache;
+  irs::AnnQueryCache cache{TestAccount()};
   constexpr size_t kThreads = 8;
   std::vector<std::shared_ptr<const irs::PanoramaQuery>> got(2 * kThreads);
   std::vector<std::thread> threads;
@@ -1139,15 +1148,14 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesWithinItsPrecision) {
     }
     return out;
   };
-  const auto basis =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
+  const auto basis = TestBasis(random(size_t{kD} * kD));
   const auto query = random(kD);
-  irs::HnswBases bases;
+  irs::HnswBases bases{TestAccount()};
   const auto bytes = bases.Bytes(basis);
   ASSERT_EQ(bytes->codes.size(), basis->size());
   ASSERT_EQ(bytes->scales.size(), kD);
   EXPECT_EQ(bytes, bases.Bytes(basis));
-  irs::AnnQueryCache cache;
+  irs::AnnQueryCache cache{TestAccount()};
   const auto got = cache.Get(basis, bytes, query);
   double mass = 0;
   for (const auto v : query) {
@@ -1174,15 +1182,14 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
   for (auto& v : values) {
     v = absl::Uniform<float>(rng, -1.f, 1.f);
   }
-  const auto basis =
-    std::make_shared<const std::vector<float>>(std::move(values));
-  irs::HnswBases bases;
+  const auto basis = TestBasis(values);
+  irs::HnswBases bases{TestAccount()};
   for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
                           std::numeric_limits<float>::infinity()}) {
     std::vector<float> query(kD, 0.5f);
     query[7] = bad;
-    irs::AnnQueryCache narrow;
-    irs::AnnQueryCache wide;
+    irs::AnnQueryCache narrow{TestAccount()};
+    irs::AnnQueryCache wide{TestAccount()};
     const auto got = narrow.Get(basis, bases.Bytes(basis), query);
     const auto want = wide.Get(basis, nullptr, query);
     for (uint32_t row = 0; row < kD; ++row) {
@@ -1197,15 +1204,52 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
 
 TEST(AnnQueryCacheTest, ByteBasisRotatesAnAlignedQueryAtTheWidestBasis) {
   constexpr uint32_t kD = irs::kHnswPanoramaMaxDim;
-  const auto basis =
-    std::make_shared<const std::vector<float>>(size_t{kD} * kD, -1.f);
+  const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, -1.f));
   const std::vector<float> query(kD, 1.f);
-  irs::HnswBases bases;
-  irs::AnnQueryCache cache;
+  irs::HnswBases bases{TestAccount()};
+  irs::AnnQueryCache cache{TestAccount()};
   const auto got = cache.Get(basis, bases.Bytes(basis), query);
   for (uint32_t row = 0; row < kD; ++row) {
     ASSERT_NEAR(got->rotated[row], -float{kD}, 1e-3f * kD) << "row " << row;
   }
+}
+
+TEST(AnnQueryCacheTest, RotatedQueryIsChargedToTheRootAndGivenBack) {
+  constexpr uint32_t kD = irs::kHnswPanoramaMinDim;
+  const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, 1.f));
+  const std::vector<float> query(kD, 1.f);
+  const auto base = TrackedMemory();
+  {
+    irs::AnnQueryCache cache{TestAccount()};
+    const auto rotated = cache.Get(basis, nullptr, query);
+    EXPECT_LT(base, TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(AnnQueryCacheTest, UncachedRotationIsChargedToTheCallerAndGivenBack) {
+  constexpr uint32_t kD = irs::kHnswPanoramaMinDim;
+  const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, 1.f));
+  const std::vector<float> query(kD, 1.f);
+  irs::SharedBudget session;
+  irs::AnnQueryCache cache{TestAccount()};
+  const auto cached = cache.Get(basis, nullptr, query);
+  {
+    irs::LocalBudget budget{session};
+    const auto uncached = irs::RotateQuery(irs::TrackedAllocator<>{budget},
+                                           nullptr, basis, nullptr, query);
+    EXPECT_LT(0U, session.Used());
+    EXPECT_EQ(cached->rotated, uncached->rotated);
+    EXPECT_EQ(cached->tails, uncached->tails);
+  }
+  EXPECT_EQ(0U, session.Used());
+}
+
+TEST(HnswStripeSyncTest, StripesAreRefusedOverTheLimit) {
+  irs::SharedBudget session{0};
+  irs::LocalBudget budget{session};
+  EXPECT_THROW((irs::HnswStripeSync{64, irs::TrackedAllocator<>{budget}}),
+               duckdb::OutOfMemoryException);
 }
 
 TEST(HnswPanoramaBasisTest, SegmentsOfAnIndexShareOneBasis) {
@@ -1348,7 +1392,8 @@ TEST(HnswPanoramaBasisTest, AnExactScanRotatesItsQueryIntoTheBasis) {
   ASSERT_EQ(1U, reader.size());
   const auto& index = *reader[0].Hnsw(kVec);
   ASSERT_TRUE(index.Header().rotated);
-  const auto codes = index.PrepareExact({}, vecs[0], kMetric);
+  irs::QueryMemory memory{TestAlloc().Budget()};
+  const auto codes = index.PrepareExact({.memory = memory}, vecs[0], kMetric);
   ASSERT_NE(nullptr, codes.bound);
   EXPECT_EQ(index.Load(irs::Serial).codes.data(), codes.codes);
   EXPECT_EQ(index.Header().record_size, codes.record_size);
@@ -1419,7 +1464,7 @@ TEST(HnswVisitedTest, MembershipSurvivesGrowthAndTheSwitchToTheBitset) {
   for (const uint32_t nodes : {1000U, 40000U, 30000000U}) {
     for (const size_t visits : {size_t{0}, size_t{6000}, size_t{300000}}) {
       for (const auto walks : {irs::HnswWalks::One, irs::HnswWalks::Many}) {
-        irs::HnswVisited visited;
+        irs::HnswVisited visited{TestAlloc()};
         std::vector<bool> marked(nodes);
         pcg32 rng{irs::kHnswBuildSeed};
         visited.Reset(nodes, visits, walks);
@@ -1453,7 +1498,7 @@ TEST(HnswVisitedTest, MembershipSurvivesGrowthAndTheSwitchToTheBitset) {
 }
 
 TEST(HnswVisitedTest, ResetForgetsEveryMarkAcrossUniverses) {
-  irs::HnswVisited visited;
+  irs::HnswVisited visited{TestAlloc()};
   visited.Reset(30000000, 0, irs::HnswWalks::One);
   for (uint32_t i = 0; i < 400000; ++i) {
     visited.Set(i * 7);
@@ -1481,7 +1526,7 @@ TEST(HnswSelectNeighborsTest, TransposedMatchesReference) {
   }
   const SelectRefDist dist{.pts = &pts, .d = kD};
 
-  irs::HnswBuildScratch scratch;
+  irs::HnswBuildScratch scratch{TestAlloc()};
   std::uniform_int_distribution<uint32_t> pick{
     0, static_cast<uint32_t>(kNodes) - 1};
 
@@ -1513,7 +1558,8 @@ TEST(HnswSelectNeighborsTest, TransposedMatchesReference) {
       for (const bool cheap : {true, false}) {
         SelectRefDist form{.pts = &pts, .d = kD, .cheap_pair = cheap};
         irs::HnswSelectNeighbors(form, cands, limit, scratch);
-        ASSERT_EQ(want, scratch.selected)
+        ASSERT_EQ(want, std::vector<uint32_t>(scratch.selected.begin(),
+                                              scratch.selected.end()))
           << "trial " << trial << " limit " << limit << " n " << cands.size()
           << " cheap_pair " << cheap;
       }
@@ -1608,7 +1654,7 @@ void CheckWalkAsksPerHop() {
     a = rng() % 4 == 0 ? 1 : 0;
   }
 
-  irs::HnswGraphWriter writer;
+  irs::HnswGraphWriter writer{TestAlloc()};
   writer.Reset(kNodes, kM);
   pcg32 levels{irs::kHnswBuildSeed};
   uint32_t entry = 0;
@@ -1621,7 +1667,7 @@ void CheckWalkAsksPerHop() {
   writer.AllocateLinks();
   writer.SetEntryPoint(entry);
   WalkDist build{.pts = &pts, .d = kD};
-  irs::HnswBuildScratch scratch;
+  irs::HnswBuildScratch scratch{TestAlloc()};
   scratch.search.visited.Reset(kNodes, irs::HnswWalkVisits(kEf, writer.M0()),
                                irs::HnswWalks::Many);
   for (uint32_t i = 0; i < kNodes; ++i) {
@@ -1634,7 +1680,7 @@ void CheckWalkAsksPerHop() {
 
   std::vector<float> query(kD);
   WalkDist dist{.pts = &pts, .d = kD, .q = query.data()};
-  irs::HnswSearchScratch s;
+  irs::HnswSearchScratch s{TestAlloc()};
   size_t found_plain = 0;
   size_t found_hops = 0;
   for (size_t qi = 0; qi < kQueries; ++qi) {
@@ -1650,7 +1696,7 @@ void CheckWalkAsksPerHop() {
     std::partial_sort(truth.begin(), truth.begin() + kK, truth.end(),
                       std::greater<>{});
     truth.resize(kK);
-    const auto hits = [&](std::vector<irs::HnswCandidate> nearest) {
+    const auto hits = [&](irs::TrackedVector<irs::HnswCandidate> nearest) {
       std::ranges::sort(nearest, [](const auto& l, const auto& r) {
         return l.score > r.score;
       });
@@ -1709,7 +1755,7 @@ TEST(HnswWalkTest, AdaptiveCrossesOverWhereThePredicateAdmitsNothingNearby) {
   for (float& v : pts) {
     v = nd(rng);
   }
-  irs::HnswGraphWriter writer;
+  irs::HnswGraphWriter writer{TestAlloc()};
   writer.Reset(kNodes, kM);
   pcg32 levels{irs::kHnswBuildSeed};
   uint32_t entry = 0;
@@ -1722,7 +1768,7 @@ TEST(HnswWalkTest, AdaptiveCrossesOverWhereThePredicateAdmitsNothingNearby) {
   writer.AllocateLinks();
   writer.SetEntryPoint(entry);
   WalkDist build{.pts = &pts, .d = kD};
-  irs::HnswBuildScratch scratch;
+  irs::HnswBuildScratch scratch{TestAlloc()};
   scratch.search.visited.Reset(kNodes, irs::HnswWalkVisits(kEf, writer.M0()),
                                irs::HnswWalks::Many);
   for (uint32_t i = 0; i < kNodes; ++i) {
@@ -1735,7 +1781,7 @@ TEST(HnswWalkTest, AdaptiveCrossesOverWhereThePredicateAdmitsNothingNearby) {
 
   std::vector<float> query(kD);
   WalkDist dist{.pts = &pts, .d = kD, .q = query.data()};
-  irs::HnswSearchScratch s;
+  irs::HnswSearchScratch s{TestAlloc()};
   s.admit_share = 0.5;
   size_t crossed_random = 0;
   size_t crossed_far = 0;
@@ -1803,7 +1849,7 @@ TEST(HnswInsertTest, NodesInsertedTowardsTheGraphStayReachable) {
   for (uint32_t i = 0; i < kNodes; ++i) {
     pts[size_t{i} * kD] = static_cast<float>(i < kHalf ? kHalf + i : i - kHalf);
   }
-  irs::HnswGraphWriter writer;
+  irs::HnswGraphWriter writer{TestAlloc()};
   writer.Reset(kNodes, kM);
   pcg32 levels{irs::kHnswBuildSeed};
   uint32_t entry = 0;
@@ -1816,7 +1862,7 @@ TEST(HnswInsertTest, NodesInsertedTowardsTheGraphStayReachable) {
   writer.AllocateLinks();
   writer.SetEntryPoint(entry);
   WalkDist build{.pts = &pts, .d = kD};
-  irs::HnswBuildScratch scratch;
+  irs::HnswBuildScratch scratch{TestAlloc()};
   scratch.search.visited.Reset(
     kNodes, irs::HnswWalkVisits(irs::kHnswDefaultEfConstruction, writer.M0()),
     irs::HnswWalks::Many);
@@ -1831,11 +1877,11 @@ TEST(HnswInsertTest, NodesInsertedTowardsTheGraphStayReachable) {
 
   std::vector<float> query(kD, 0.f);
   WalkDist dist{.pts = &pts, .d = kD, .q = query.data()};
-  irs::HnswSearchScratch s;
+  irs::HnswSearchScratch s{TestAlloc()};
   for (const float at : {1500.4f, 1499.6f, 1200.4f, 2200.4f, 10.4f}) {
     query[0] = at;
     irs::HnswSearchTopK(graph, dist, irs::kHnswDefaultEfSearch, s);
-    std::vector<irs::HnswCandidate> nearest = s.nearest;
+    auto nearest = s.nearest;
     std::ranges::sort(
       nearest, [](const auto& l, const auto& r) { return l.score > r.score; });
     nearest.resize(std::min(nearest.size(), kK));

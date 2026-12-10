@@ -41,6 +41,7 @@
 
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/compression.hpp"
+#include "test_alloc.hpp"
 
 namespace sdb::bench {
 namespace {
@@ -123,23 +124,26 @@ int64_t StripCompress(std::string_view in, char* out, size_t, int level) {
       in.size() > irs::compression::kMaxFrameBytes) {
     return -1;
   }
+  irs::LocalBudget budget{TestAccount()};
   const auto packed = irs::compression::Compress(
     irs::compression::Strip(static_cast<uint32_t>(level)), AsBytes(in),
-    static_cast<uint32_t>(in.size()));
+    irs::TrackedAllocator<>{budget}, static_cast<uint32_t>(in.size()));
   const auto size = irs::compression::StoredBytes(packed.frames);
   std::memcpy(out, packed.slots.get(), size);
   return static_cast<int64_t>(size);
 }
 
 int64_t StripDecompress(std::string_view in, char* out, size_t raw, int) {
+  const auto size = static_cast<uint32_t>(in.size());
   const irs::compression::Frames frames{
     .codec = irs::compression::Codec::Strip,
     .raw_bytes = raw,
     .frame_bytes = static_cast<uint32_t>(raw),
-    .sizes = {static_cast<uint32_t>(in.size())},
+    .sizes = {&size, 1},
   };
   irs::compression::Decompress(frames, AsBytes(in),
-                               {reinterpret_cast<irs::byte_type*>(out), raw});
+                               {reinterpret_cast<irs::byte_type*>(out), raw},
+                               TestAccount());
   return static_cast<int64_t>(raw);
 }
 

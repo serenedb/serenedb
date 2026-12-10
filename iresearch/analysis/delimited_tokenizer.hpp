@@ -22,6 +22,7 @@
 
 #include <string>
 
+#include "iresearch/utils/tracked.hpp"
 #include "tokenizer.hpp"
 
 namespace irs::analysis {
@@ -44,7 +45,7 @@ class DelimitedTokenizer final : public TypedTokenizer<DelimitedTokenizer>,
 
   struct Options {
     using Owner = DelimitedTokenizer;
-    std::string delimiter;
+    TrackedString delimiter{TrackedAllocator<char>{GlobalAccount()}};
   };
   static constexpr TokenTraits kTraits{.offsets = true, .keeps_ascii = true};
   static ptr Make(const Options& opts, const MakeContext& ctx);
@@ -55,7 +56,7 @@ class DelimitedTokenizer final : public TypedTokenizer<DelimitedTokenizer>,
     return options.delimiter.empty() ? duckdb::LogicalTypeId::BLOB : term_type;
   }
 
-  explicit DelimitedTokenizer(std::string_view delimiter);
+  DelimitedTokenizer(TrackedAllocator<> alloc, std::string_view delimiter);
 
   auto PrepareBatch(BlockTraits) const { return std::tuple{_mode}; }
 
@@ -71,7 +72,7 @@ class DelimitedTokenizer final : public TypedTokenizer<DelimitedTokenizer>,
   void QuotedFillValue(TokenSink& sink, const duckdb::string_t& value,
                        size_t from);
 
-  bstring _delim;
+  TrackedBstring _delim;
   Mode _mode;
 };
 

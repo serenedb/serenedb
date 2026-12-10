@@ -38,8 +38,9 @@ class RawTF final : public irs::ScorerBase<RawTF, void> {
     return ScoreBoundType::MaxFreq;
   }
 
-  static std::unique_ptr<RawTF> Make(const Options&) {
-    return std::make_unique<RawTF>();
+  static TrackedUniquePtr<RawTF> Make(TrackedAllocator<> alloc,
+                                      const Options&) {
+    return MakeTrackedUnique<RawTF>(alloc);
   }
 
   RawTF() noexcept = default;
@@ -48,9 +49,10 @@ class RawTF final : public irs::ScorerBase<RawTF, void> {
     return IndexFeatures::Freq;
   }
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter(
+    TrackedAllocator<> alloc) const final;
 
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
+  ScoreBoundSource::ptr PrepareScoreBoundSource(PlanMemory& memory) const final;
 
   bool HasScoreBounds() const noexcept final { return true; }
 

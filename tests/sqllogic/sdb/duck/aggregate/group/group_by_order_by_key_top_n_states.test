@@ -1,0 +1,389 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY that returns its top groups keeps aggregate states that own memory, filtered aggregates, nested and constant keys correct
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 8
+
+statement ok
+CREATE TABLE d AS SELECT (2000000 - i) * 1000003 AS k, i % 3 AS v FROM range(2000000) r(i)
+
+statement ok
+CREATE TABLE twice AS SELECT (1000000 - i % 500000) * 1000003 AS k, i % 5 AS v FROM range(1000000) r(i)
+
+statement ok
+CREATE TABLE shared AS SELECT (i % 4096) * 1000003 AS k, i % 7 AS v FROM range(1000000) r(i)
+
+statement ok
+CREATE TABLE pairs AS SELECT (1000000 - i // 2) * 1000003 AS k, i % 3 AS v FROM range(400000) r(i)
+
+statement ok
+CREATE TABLE runs AS SELECT (1000000 - i // 8) * 1000003 AS k, i % 8 AS v FROM range(400000) r(i)
+
+statement ok
+CREATE TABLE runs2 AS
+SELECT CASE WHEN i % 2 = 0 THEN 1000 - i // 2048 ELSE 2000 END * 1000003 AS m, (i // 16) % 8 * 1000003 AS k,
+       i % 16 AS v
+FROM range(400000) r(i)
+
+statement ok
+CREATE TABLE t AS
+SELECT (i * 7919) % 60013 * 1000003 AS k, (i * 31) % 7 * 1000003 AS m,
+       CASE WHEN i % 13 = 0 THEN NULL ELSE (i * 7919) % 101 * 1000003 END AS n
+FROM range(500000) r(i)
+
+statement ok
+CREATE TABLE perm AS
+SELECT CASE WHEN i % 4 = 0 THEN -1 ELSE 0 END AS m,
+       CASE i % 4 WHEN 0 THEN i % 5 WHEN 1 THEN 2000000 + i ELSE 1000000 - i END * 1000003 AS k, i AS v
+FROM range(200000) r(i)
+
+statement ok
+CREATE TABLE modes AS
+SELECT (i % 4096) * 1000003 AS k, CASE WHEN i % 5 < 3 THEN i % 4096 % 11 ELSE i % 7 END AS v FROM range(1000000) r(i)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT k, median(v), list_sort(list(v)) FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT [k % 50, m] AS l, count(*) FROM t GROUP BY l ORDER BY l LIMIT 5
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5.*
+
+query
+EXPLAIN SELECT x, count(*) FROM (VALUES (2), (1), (3)) a(x), t GROUP BY x ORDER BY x LIMIT 2
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2.*
+
+query
+EXPLAIN SELECT k, count(*) FROM t GROUP BY k LIMIT 16000 OFFSET 384
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
+
+query
+EXPLAIN SELECT k, count(*) FROM t GROUP BY k LIMIT 16000 OFFSET 385
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16385.*
+
+query
+EXPLAIN SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5000.*
+
+query
+EXPLAIN SELECT k, median(v), mad(v) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5000.*
+
+query
+EXPLAIN SELECT k, median(v), mad(v), list_sort(list(v)) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5000.*
+
+query
+EXPLAIN SELECT k, median(v), mad(v), list_sort(list(v)), length(string_agg(v::VARCHAR, ',')) FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, mode(v) FROM modes GROUP BY k ORDER BY k LIMIT 2048
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2048.*
+
+query
+EXPLAIN SELECT k, histogram(v) FROM modes GROUP BY k ORDER BY k DESC LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, entropy(v) FROM modes GROUP BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, round(entropy(v), 9) FROM modes GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, mode(v), round(entropy(v), 9), histogram(v) FROM modes GROUP BY k ORDER BY k DESC LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort row_order
+SELECT k, list(v) FROM runs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort row_order_admitted
+SELECT m, k, list(v) FROM runs2 GROUP BY m, k ORDER BY m, k LIMIT 10
+----
+
+query nosort heap_states_compacted
+SELECT k, median(v), mad(v) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort heap_states_copied
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort destructor_states_compacted
+SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort destructor_states_merged
+SELECT k, reservoir_quantile(v, 0.5) FROM twice GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort destructor_states_interleaved
+SELECT k, reservoir_quantile(m, 0.5) FROM t GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort heap_states_best_last
+SELECT k, median(v), mad(v), list_sort(list(v)), length(string_agg(v::VARCHAR, ','))
+FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort heap_states_revisited
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM twice GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort heap_states_shared
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM shared GROUP BY k ORDER BY k LIMIT 2048
+----
+
+query nosort arena_strings_best_last
+SELECT k, max(repeat('x', 40) || k) FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort filtered_aggregates
+SELECT k, count(*) FILTER (WHERE v = 0), sum(v) FILTER (WHERE v > 0) FROM pairs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort permuted_null_keys
+SELECT m, n, count(*) FROM t GROUP BY m, n ORDER BY n NULLS FIRST, m DESC LIMIT 7
+----
+
+query nosort list_key
+SELECT [k % 50, m] AS l, count(*) FROM t GROUP BY l ORDER BY l LIMIT 5
+----
+
+query nosort struct_key
+SELECT {'a': k % 50, 'b': n} AS st, count(*) FROM t GROUP BY st ORDER BY st DESC LIMIT 5
+----
+
+query nosort constant_key
+SELECT x, count(*) FROM (VALUES (2), (1), (3)) a(x), t GROUP BY x ORDER BY x LIMIT 2
+----
+
+query nosort permuted_admission
+SELECT m, k, count(*), sum(v), min(v), max(v) FROM perm GROUP BY m, k ORDER BY m, k LIMIT 10
+----
+
+query nosort rewritten_mode
+SELECT k, mode(v) FROM modes GROUP BY k ORDER BY k LIMIT 2048
+----
+
+query nosort rewritten_histogram
+SELECT k, histogram(v) FROM modes GROUP BY k ORDER BY k DESC LIMIT 10
+----
+
+query nosort rewritten_entropy
+SELECT k, round(entropy(v), 9) FROM modes GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort rewritten_together
+SELECT k, mode(v), round(entropy(v), 9), histogram(v) FROM modes GROUP BY k ORDER BY k DESC LIMIT 10
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort row_order
+SELECT k, list(v) FROM runs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort row_order_admitted
+SELECT m, k, list(v) FROM runs2 GROUP BY m, k ORDER BY m, k LIMIT 10
+----
+
+query nosort heap_states_compacted
+SELECT k, median(v), mad(v) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort heap_states_copied
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort destructor_states_compacted
+SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort destructor_states_merged
+SELECT k, reservoir_quantile(v, 0.5) FROM twice GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort destructor_states_interleaved
+SELECT k, reservoir_quantile(m, 0.5) FROM t GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort heap_states_best_last
+SELECT k, median(v), mad(v), list_sort(list(v)), length(string_agg(v::VARCHAR, ','))
+FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort heap_states_revisited
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM twice GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort heap_states_shared
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM shared GROUP BY k ORDER BY k LIMIT 2048
+----
+
+query nosort arena_strings_best_last
+SELECT k, max(repeat('x', 40) || k) FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort filtered_aggregates
+SELECT k, count(*) FILTER (WHERE v = 0), sum(v) FILTER (WHERE v > 0) FROM pairs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort permuted_null_keys
+SELECT m, n, count(*) FROM t GROUP BY m, n ORDER BY n NULLS FIRST, m DESC LIMIT 7
+----
+
+query nosort list_key
+SELECT [k % 50, m] AS l, count(*) FROM t GROUP BY l ORDER BY l LIMIT 5
+----
+
+query nosort struct_key
+SELECT {'a': k % 50, 'b': n} AS st, count(*) FROM t GROUP BY st ORDER BY st DESC LIMIT 5
+----
+
+query nosort constant_key
+SELECT x, count(*) FROM (VALUES (2), (1), (3)) a(x), t GROUP BY x ORDER BY x LIMIT 2
+----
+
+query nosort permuted_admission
+SELECT m, k, count(*), sum(v), min(v), max(v) FROM perm GROUP BY m, k ORDER BY m, k LIMIT 10
+----
+
+query nosort rewritten_mode
+SELECT k, mode(v) FROM modes GROUP BY k ORDER BY k LIMIT 2048
+----
+
+query nosort rewritten_histogram
+SELECT k, histogram(v) FROM modes GROUP BY k ORDER BY k DESC LIMIT 10
+----
+
+query nosort rewritten_entropy
+SELECT k, round(entropy(v), 9) FROM modes GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort rewritten_together
+SELECT k, mode(v), round(entropy(v), 9), histogram(v) FROM modes GROUP BY k ORDER BY k DESC LIMIT 10
+----
+
+query
+SELECT count(*), bool_and(e = (SELECT round(entropy(v), 9) FROM modes m WHERE m.k = r.k))
+FROM (SELECT k, round(entropy(v), 9) AS e FROM modes GROUP BY k LIMIT 10) r
+----
+10	true
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k))
+FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16000 OFFSET 384) r
+----
+16000	true
+
+statement ok
+SET threads = 1
+
+query nosort row_order
+SELECT k, list(v) FROM runs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort row_order_admitted
+SELECT m, k, list(v) FROM runs2 GROUP BY m, k ORDER BY m, k LIMIT 10
+----
+
+query nosort heap_states_compacted
+SELECT k, median(v), mad(v) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort heap_states_copied
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort destructor_states_compacted
+SELECT k, reservoir_quantile(v, 0.5) FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort heap_states_best_last
+SELECT k, median(v), mad(v), list_sort(list(v)), length(string_agg(v::VARCHAR, ','))
+FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort arena_strings_best_last
+SELECT k, max(repeat('x', 40) || k) FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query
+EXPLAIN SELECT m, k, count(*), sum(v), min(v), max(v) FROM perm GROUP BY m, k ORDER BY m, k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query nosort permuted_admission
+SELECT m, k, count(*), sum(v), min(v), max(v) FROM perm GROUP BY m, k ORDER BY m, k LIMIT 10
+----
+
+query
+EXPLAIN SELECT CASE WHEN r < 150000 THEN 10000000 + r ELSE r - 150000 END AS k, count(*),
+       max(CASE WHEN r < 150000 THEN repeat('x', 20) || r END)
+FROM range(5000000) t(r) GROUP BY k ORDER BY k DESC LIMIT 16384
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
+
+query
+SELECT count(*), min(k), max(k), bool_and(c = 1 AND s = repeat('x', 20) || (k - 10000000))
+FROM (SELECT CASE WHEN r < 150000 THEN 10000000 + r ELSE r - 150000 END AS k, count(*) AS c,
+             max(CASE WHEN r < 150000 THEN repeat('x', 20) || r END) AS s
+      FROM range(5000000) t(r) GROUP BY k ORDER BY k DESC LIMIT 16384)
+----
+16384	10133616	10149999	true
+
+query
+EXPLAIN SELECT 200000 - r AS k, string_agg(repeat('x', 20) || r, ',' ORDER BY r) AS s
+FROM range(200000) t(r) GROUP BY k LIMIT 16384
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
+
+query
+SELECT count(*), bool_and(s = repeat('x', 20) || (200000 - k))
+FROM (SELECT 200000 - r AS k, string_agg(repeat('x', 20) || r, ',' ORDER BY r) AS s
+      FROM range(200000) t(r) GROUP BY k LIMIT 16384)
+----
+16384	true
+
+statement ok
+SET threads = 32
+
+query nosort heap_states_shared
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM shared GROUP BY k ORDER BY k LIMIT 2048
+----
+
+query nosort heap_states_revisited
+SELECT k, median(v), mad(v), list_sort(list(v)) FROM twice GROUP BY k ORDER BY k LIMIT 10
+----

@@ -15,6 +15,8 @@ add_library_unity(
   column_binding_resolver.cpp
   expression_executor.cpp
   expression_executor_state.cpp
+  group_top_n_table.cpp
+  grouping_set_table.cpp
   ie_join_union.cpp
   join_hashtable.cpp
   mark_join_row_comparison.cpp

@@ -11,6 +11,7 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/function/function.hpp"
 
 namespace duckdb {
@@ -58,7 +59,8 @@ struct RowOperations {
 	                                  Vector &addresses, DataChunk &payload, ClusteredAggr &clustered,
 	                                  bool skip_addresses);
 	//! combine - unaligned addresses, updated
-	static void CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources, Vector &targets);
+	static void CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources, Vector &targets,
+	                          AggregateCombineType combine_type = AggregateCombineType::ALLOW_DESTRUCTIVE);
 	//! finalize - unaligned addresses, updated
 	static void FinalizeStates(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, DataChunk &result,
 	                           idx_t aggr_idx);

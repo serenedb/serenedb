@@ -1,0 +1,113 @@
+show-column-names false
+control comparemode duckdb
+
+# description: the groups a GROUP BY keeps under a plain LIMIT stay right at every sort key width of its group bound (8, 16, 24 and 32 bytes, and strings) when a thread's hash table starts over and its new groups repeat keys it has seen, when there are fewer keys than the limit, and when a thread's table holds more groups than the limit, so the bound freezes and admits rows by looking up their groups
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE kw AS
+SELECT ((i % 30000) * 65537)::INTEGER AS i4, (i % 30000) * 1000003 AS i8, (i % 30000)::HUGEINT * 1000003 AS i16,
+       i % 30000 % 7 * 1000000007 AS b, 'a key longer than twelve bytes ' || (i % 30000) AS s
+FROM range(90000) t(i)
+
+statement ok
+CREATE TABLE few AS SELECT (i % 24000) * 1000003 AS k FROM range(72000) t(i)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT i4, count(*) FROM kw GROUP BY i4 LIMIT 25000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 25000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT i4, count(*) AS c FROM kw GROUP BY i4 LIMIT 25000)
+----
+25000	true
+
+query
+EXPLAIN SELECT i8, count(*) FROM kw GROUP BY i8 LIMIT 25000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 25000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT i8, count(*) AS c FROM kw GROUP BY i8 LIMIT 25000)
+----
+25000	true
+
+query
+EXPLAIN SELECT i8, b, count(*) FROM kw GROUP BY i8, b LIMIT 25000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 25000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT i8, b, count(*) AS c FROM kw GROUP BY i8, b LIMIT 25000)
+----
+25000	true
+
+query
+EXPLAIN SELECT i16, b, count(*) FROM kw GROUP BY i16, b LIMIT 25000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 25000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT i16, b, count(*) AS c FROM kw GROUP BY i16, b LIMIT 25000)
+----
+25000	true
+
+query
+EXPLAIN SELECT s, count(*) FROM kw GROUP BY s LIMIT 25000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 25000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT s, count(*) AS c FROM kw GROUP BY s LIMIT 25000)
+----
+25000	true
+
+query
+EXPLAIN SELECT k, count(*) FROM few GROUP BY k LIMIT 25000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 25000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT k, count(*) AS c FROM few GROUP BY k LIMIT 25000)
+----
+24000	true
+
+statement ok
+SET threads = 8
+
+statement ok
+CREATE TABLE frozen AS
+SELECT (i * 7919) % 60013 * 1000003 AS k, 'a key longer than twelve bytes ' || ((i * 7919) % 60013) AS s
+FROM range(500000) r(i)
+
+query
+EXPLAIN SELECT k, count(*) FROM frozen GROUP BY k LIMIT 16000 OFFSET 385
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16385.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM frozen f2 WHERE f2.k = r.k))
+FROM (SELECT k, count(*) AS c FROM frozen GROUP BY k LIMIT 16000 OFFSET 385) r
+----
+16000	true
+
+query
+EXPLAIN SELECT s, count(*) FROM frozen GROUP BY s LIMIT 16000 OFFSET 385
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16385.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM frozen f2 WHERE f2.s = r.s))
+FROM (SELECT s, count(*) AS c FROM frozen GROUP BY s LIMIT 16000 OFFSET 385) r
+----
+16000	true

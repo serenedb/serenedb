@@ -39,7 +39,7 @@ private:
 	void GetLimitAndOffset(const LogicalLimit &logical_limit, optional_idx &row_limit, optional_idx &row_offset) const;
 	optional_ptr<LogicalOrder> FindLogicalOrder(const LogicalLimit &logical_limit) const;
 	static optional_ptr<LogicalGet> FindLogicalGet(LogicalOperator &child, const BoundColumnRefExpression &key,
-	                                               ColumnIndex &column_index);
+	                                               ColumnIndex &column_index, optional_idx max_pipeline_breakers);
 	// row_limit, row_offset, primary_order, logical_get, logical_limit
 	unique_ptr<RowGroupOrderOptions>
 	CreateRowGroupReordererOptions(optional_idx row_limit, optional_idx row_offset,

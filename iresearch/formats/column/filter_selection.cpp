@@ -21,10 +21,9 @@
 #include "iresearch/formats/column/filter_selection.hpp"
 
 #include <algorithm>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/expression_executor.hpp>
-
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
@@ -49,7 +48,7 @@ idx_t ExecuteExpressionFilterSelection(duckdb::SelectionVector& sel,
   if (approved_tuple_count == 0) {
     return 0;
   }
-  SDB_ASSERT(state.executor);
+  D_ASSERT(state.executor);
   duckdb::SelectionVector result_sel{
     Scratch(state.result_scratch, approved_tuple_count)};
   if (scan_count > STANDARD_VECTOR_SIZE) {
@@ -71,8 +70,10 @@ idx_t ExecuteExpressionFilterSelection(duckdb::SelectionVector& sel,
         if (sel_index >= chunk_end) {
           break;
         }
-        SDB_ENSURE(sel_index >= offset,
-                   "sel_index < offset in expression filter");
+        if (sel_index < offset) [[unlikely]] {
+          throw duckdb::InternalException(
+            "sel_index < offset in expression filter");
+        }
         current_sel.set_index(current_count++, sel_index - offset);
       }
       if (current_count == 0) {

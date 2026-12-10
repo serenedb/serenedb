@@ -28,7 +28,7 @@ set(AZURE_SDK_INCLUDES
 
 add_library(_azure_sdk STATIC ${AZURE_SDK_SRC})
 
-# The transport is provided by duckdb_azure (see azure_duckdb_transport.cpp),
+# The transport is provided by iresearch/azure (see azure_duckdb_transport.cpp),
 # resolved at final link via AzureSdkGetCustomHttpTransport.
 target_compile_definitions(_azure_sdk PRIVATE BUILD_TRANSPORT_CUSTOM_ADAPTER)
 

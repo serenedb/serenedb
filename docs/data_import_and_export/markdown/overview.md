@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Reading Markdown Files
+sidebar_label: Overview
+description: "Query Markdown files with read_markdown, read_markdown_sections and read_markdown_blocks, and write rows as Markdown tables or documents with COPY."
 sidebar_position: 1
 split: headings
 ---
@@ -161,7 +163,7 @@ A path that matches no file, a file that does not end in `.md` or `.markdown` an
 
 ## Writing Markdown
 
-`COPY ... TO ... (FORMAT markdown)` writes the rows as a Markdown table by default, on several threads. Number columns are aligned right, `BOOLEAN` columns centered and the others left; a `|` in a value is written as `\|` and a line break as `<br>`:
+`COPY ... TO ... (FORMAT markdown)`, or a `COPY` to a `.md` file without `FORMAT`, writes the rows as a Markdown table by default, on several threads. Number columns are aligned right, `BOOLEAN` columns centered and the others left; a `|` in a value is written as `\|` and a line break as `<br>`:
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_008" />
 

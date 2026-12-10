@@ -25,10 +25,10 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/strip.h>
 
-#include <duckdb/function/scalar_macro_function.hpp>
-#include <duckdb/function/table_macro_function.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/keyword_helper.hpp>
+#include <iresearch/function/scalar_macro_function.hpp>
+#include <iresearch/function/table_macro_function.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 namespace sdb::pg {

@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/lazy.hpp>
@@ -99,9 +99,7 @@ class StoreVersion {
   uint64_t LiveDocs() const noexcept { return _live; }
   uint64_t PatchedDocs() const noexcept { return _patched; }
 
-  void Open(bool columns, bool index) const;
-  void OpenColumns() const { Open(true, false); }
-  void OpenIndex() const { Open(false, true); }
+  void Open() const;
   void LoadStats() const;
   void LoadColumnStats() const { LoadedColumns(); }
   void LoadTermStats() const { LoadedTerms(); }

@@ -1,5 +1,7 @@
 ---
-title: Prepared Statements
+title: "Prepared Statements: PREPARE, EXECUTE and DEALLOCATE"
+sidebar_label: Prepared Statements
+description: "Prepare a query once and run it with EXECUTE, passing parameters as ?, $1 or $name. See what makes it build a fresh plan, and list it in pg_prepared_statements."
 sidebar_position: 16
 split: headings
 ---
@@ -81,7 +83,7 @@ A client can also declare parameter types when it prepares a statement over the 
 
 An execution of a prepared statement skips parsing, and it runs the plan the statement already has unless something below makes it plan the statement again first. [`pg_prepared_statements`](#listing-prepared-statements) counts which executions did.
 
-- **Changed data.** A statement that reads tables and [inverted indexes](../indexes/inverted/index.md) is planned again by its first execution after a table or index it reads has changed, and that execution's plan is kept in turn. Every committed write to a table is such a change, and in a transaction that has written to a table the statement reads, every execution plans it again. A statement that reads each of its tables only through an equality on a primary key, a unique key or a foreign key, such as `SELECT v FROM t WHERE id = $1` or `UPDATE t SET v = v + 1 WHERE id = $1`, keeps its plan across writes, and so does a statement that reads no table. A statement that reads a table of an attached DuckDB database file is planned on every execution.
+- **Changed data.** A statement that reads tables and [inverted indexes](../indexes/inverted/index.md) is planned again by its first execution after a table or index it reads has changed, and that execution's plan is kept in turn. Every committed write to a table is such a change, and in a transaction that has written to a table the statement reads, every execution plans it again. A statement that reads each of its tables only through an equality on a primary key, a unique key or a foreign key, such as `SELECT v FROM t WHERE id = $1` or `UPDATE t SET v = v + 1 WHERE id = $1`, keeps its plan across writes, and so does a statement that reads no table.
 - **Changed storage layout.** A statement that sorts by a column and skips a constant `OFFSET`, whose plan leaves out the row groups the offset covers, is planned again by its first execution after the table's segments are flushed or compacted, by `VACUUM (FLUSH_TABLE)`, `VACUUM (COMPACT_TABLE)` or in the background, even when no row changed, and that execution's plan is kept in turn. Other statements keep their plans across flushes and compactions.
 - **Schema and session changes.** A statement that reads tables is planned again by its first execution after a schema change committed anywhere on the server, such as a `CREATE TABLE` in another database, and every statement by its first execution after the session changes `search_path`, `integer_overflow`, `TimeZone`, `Calendar`, `default_collation`, `default_null_order` or `default_order`; that execution's plan is kept in turn. A statement prepared through the extended query protocol is planned again after a schema change by the Bind or Describe before its next execution.
 - **Values.** The values the index takes over are read at execution, so one plan serves them all: the query vector, a full-text query, the conditions the index answers, `LIMIT` and `OFFSET`. A parameter in a condition the index cannot answer, one that is itself an operand of `AND` or `OR`, and any parameter of a statement that calls `ts_dict_agg` or `ts_offsets` is planned with its value, on every execution.
@@ -92,7 +94,7 @@ An `EXECUTE` whose values do not have the parameters' types plans the statement 
 <SqlLogicTest id="sql/query_syntax/prepared_statements/example_010" />
 
 
-When a change to a table a statement reads changes the statement's result columns, for example a column added to the table of a `SELECT *`, `EXECUTE` fails with `cached plan must not change result type` (SQLSTATE `0A000`); prepare the statement again. A statement whose parameter types are only known from the arguments of each `EXECUTE` is not affected.
+An execution planned with its values runs the plan the statement was prepared with instead when the values would change the types of the statement's result columns: `date_part($1, ts)` is `double precision` whatever part `$1` names, so a result column `date_part($1, ts) / 2` keeps its fraction. Where the values leave the result columns' types as they are, the execution computes in the types the values give: with `$1` set to `'hour'`, `date_part($1, ts) / 2 > 11` divides integers, in a condition and in a result column alike, where PostgreSQL divides `double precision` values. When a change to a table a statement reads changes the statement's result columns, for example a column added to the table of a `SELECT *`, `EXECUTE` fails with `cached plan must not change result type` (SQLSTATE `0A000`); prepare the statement again. A statement whose parameter types are only known from the arguments of each `EXECUTE` is not affected.
 
 ## Lifetime
 

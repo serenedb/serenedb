@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/file_formats/query_parquet
 - /docs/guides/import/query_parquet
 - /docs/preview/guides/file_formats/query_parquet
 - /docs/stable/guides/file_formats/query_parquet
-title: Querying Parquet Files
+title: "Querying Parquet Files: SELECT from read_parquet"
+sidebar_label: Querying Parquet Files
+description: "Run SQL directly on a Parquet file in SereneDB: call read_parquet in the FROM clause of a SELECT and query the file without loading it into a table."
 split: page
 ---
 

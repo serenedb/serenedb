@@ -1,0 +1,142 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.write_v3_update_and_delete;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.write_v3_update_and_delete (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+begin transaction;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.write_v3_update_and_delete values
+	(1, 'a'),
+	(2, 'b'),
+	(3, 'c'),
+	(4, 'd'),
+	(5, 'e');
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.write_v3_update_and_delete order by _row_id;
+----
+1	0	1	a
+1	1	2	b
+1	2	3	c
+1	3	4	d
+1	4	5	e
+
+# Create the first delete on the table
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.write_v3_update_and_delete
+WHERE id IN (2, 4);
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.write_v3_update_and_delete order by _row_id;
+----
+1	0	1	a
+1	2	3	c
+1	4	5	e
+
+# Create a new delete that needs to invalidate the existing delete and include its contents
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.write_v3_update_and_delete
+WHERE id = 5;
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.write_v3_update_and_delete order by _row_id;
+----
+1	0	1	a
+1	2	3	c
+
+# Create a new delete that needs to invalidate the existing delete and include its contents
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.write_v3_update_and_delete
+WHERE id = 3;
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.write_v3_update_and_delete order by _row_id;
+----
+1	0	1	a
+
+statement ok
+commit;
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.write_v3_update_and_delete order by _row_id;
+----
+1	0	1	a
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable last_manifest_list = (
+	select manifest_list from iceberg_snapshots(
+		'my_datalake.default_${__DATABASE__}.write_v3_update_and_delete'
+	) order by timestamp_ms desc
+	offset 0 limit 1
+)
+
+# There are 3 delete manifests, because we made 3 deletes in 3 separate snapshots
+query
+select count(*) from read_avro(getvariable('last_manifest_list')) where content = 1;
+----
+3
+
+loop i 0 3
+
+statement ok
+set variable delete_manifest${i} = (
+	select manifest_path from read_avro(
+		getvariable('last_manifest_list')
+	) where content = 1 order by sequence_number
+	offset ${i} limit 1
+);
+
+endloop
+
+# Count manifest_entry's that aren't status == 2 (DELETED)
+query
+select count(*) from read_avro(getvariable('delete_manifest0')) where status != 2;
+----
+0
+
+query
+select count(*) from read_avro(getvariable('delete_manifest1')) where status != 2;
+----
+0
+
+query
+select count(*) from read_avro(getvariable('delete_manifest2')) where status != 2;
+----
+1
+
+statement ok
+abort

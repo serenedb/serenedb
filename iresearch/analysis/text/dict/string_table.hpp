@@ -26,7 +26,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/crypto/md5.hpp>
+#include <iresearch/common/crypto/md5.hpp>
 #include <iterator>
 #include <ranges>
 #include <span>

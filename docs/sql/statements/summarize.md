@@ -1,5 +1,6 @@
 ---
 title: SUMMARIZE
+description: "Get summary statistics for each column of a table, view or query with SUMMARIZE, such as min, max and null percentage."
 split: headings
 ---
 

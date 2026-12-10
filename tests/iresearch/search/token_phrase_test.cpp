@@ -27,12 +27,13 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/detail/table_filter.hpp>

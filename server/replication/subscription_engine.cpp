@@ -25,11 +25,11 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

@@ -1,0 +1,63 @@
+control substitution on
+
+statement ok
+DROP DATABASE IF EXISTS uar_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE uar_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE uar_${__DATABASE__}.public.uar_t (a integer);
+
+
+connection other
+statement ok
+USE uar_${__DATABASE__};
+
+
+connection other
+query
+SELECT 'pg_class'::regclass;
+----
+regclass
+pg_class
+
+
+connection other
+query
+SELECT 'uar_t'::regclass;
+----
+regclass
+uar_t
+
+
+connection other
+query
+SELECT 'information_schema.tables'::regclass;
+----
+regclass
+information_schema.tables
+
+
+connection other
+statement ok
+SET search_path = pg_catalog, public;
+
+
+connection other
+query
+SELECT 'pg_class'::regclass;
+----
+regclass
+pg_class
+
+
+connection other
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE uar_${__DATABASE__};

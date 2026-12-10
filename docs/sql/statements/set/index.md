@@ -1,5 +1,6 @@
 ---
 title: SET / RESET
+description: "Change configuration options with SET and reset them with RESET at GLOBAL, SESSION or LOCAL scope. Set custom parameters such as app.tenant."
 split: headings
 ---
 

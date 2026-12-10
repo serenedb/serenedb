@@ -1,0 +1,214 @@
+show-column-names false
+
+control substitution on
+
+# description: Extract function
+
+statement ok
+CREATE TABLE intervals(i INTERVAL, s VARCHAR);
+
+statement ok
+INSERT INTO intervals VALUES ('2 years', 'year'), ('16 months', 'quarter'), ('42 days', 'day'), ('2066343400 microseconds', 'minute');
+
+# test date_part with different combinations of constant/non-constant columns
+query rowsort
+SELECT date_part(NULL::VARCHAR, NULL::INTERVAL) FROM intervals;
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT date_part(s, NULL::INTERVAL) FROM intervals;
+----
+NULL
+NULL
+NULL
+NULL
+
+# intervals
+query rowsort
+SELECT date_part(NULL, i) FROM intervals;
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT date_part(s, INTERVAL '4 years 5 months 18 days 128 seconds') FROM intervals;
+----
+18
+2
+2
+4
+
+query rowsort
+SELECT date_part('seconds', i) FROM intervals;
+----
+0
+0
+0
+26
+
+query rowsort
+SELECT date_part('epoch', i) FROM intervals;
+----
+2066.3434
+3628800
+41925600
+63115200
+
+query rowsort
+SELECT date_part(s, i) FROM intervals;
+----
+2
+2
+34
+42
+
+# interval gives errors for date-only parts
+statement error
+SELECT dayofweek(i) FROM intervals
+
+statement error
+SELECT isodow(i) FROM intervals
+
+statement error
+SELECT dayofyear(i) FROM intervals
+
+statement error
+SELECT week(i) FROM intervals
+
+statement error
+SELECT era(i) FROM intervals;
+
+statement error
+SELECT julian(i) FROM intervals;
+
+statement error
+SELECT extract(era from i) FROM intervals;
+
+statement error
+SELECT extract(julian from i) FROM intervals;
+
+statement error
+SELECT date_part('era', i) FROM intervals;
+
+statement error
+SELECT date_part('julian', i) FROM intervals;
+
+statement error
+SELECT date_part('offset', i) FROM intervals;
+
+# Correctness: Compare date_part values with function values
+foreach partcode millennium century decade year quarter month day hour minute second millisecond microsecond epoch
+
+query
+SELECT i, DATE_PART('${partcode}', i) AS p, ${partcode}(i) AS f
+FROM intervals
+WHERE p <> f;
+----
+
+endloop
+
+#
+# Structs
+#
+
+# Correctness: Compare struct values with scalar values
+foreach partcode millennium century decade year quarter month day hour minute second millisecond microsecond epoch
+
+query
+SELECT i, DATE_PART('${partcode}', i) AS p, DATE_PART(['${partcode}'], i) AS st
+FROM intervals
+WHERE p <> st['${partcode}'];
+----
+
+endloop
+
+# Day parts
+query
+SELECT i, DATE_PART(['year', 'month', 'day'], i) AS parts
+FROM intervals
+ORDER BY 1;
+----
+00:34:26.3434	(0,0,0)
+42 days	(0,0,42)
+1 year 4 mons	(1,4,0)
+2 years	(2,0,0)
+
+# Year parts
+query
+SELECT i, DATE_PART(['millennium', 'century', 'decade', 'quarter'], i) AS parts
+FROM intervals
+ORDER BY 1;
+----
+00:34:26.3434	(0,0,0,1)
+42 days	(0,0,0,1)
+1 year 4 mons	(0,0,0,2)
+2 years	(0,0,0,1)
+
+# Time parts
+query
+SELECT i, DATE_PART(['hour', 'minute', 'second', 'epoch'], i) AS parts
+FROM intervals
+ORDER BY 1;
+----
+00:34:26.3434	(0,34,26,2066.3434)
+42 days	(0,0,0,3628800)
+1 year 4 mons	(0,0,0,41925600)
+2 years	(0,0,0,63115200)
+
+# Function-only parts
+query
+SELECT i, epoch_ns(i) AS parts
+FROM intervals
+ORDER BY 1;
+----
+00:34:26.3434	2066343400000
+42 days	3628800000000000
+1 year 4 mons	41472000000000000
+2 years	62208000000000000
+
+query
+SELECT i, epoch_us(i) AS parts
+FROM intervals
+ORDER BY 1;
+----
+00:34:26.3434	2066343400
+42 days	3628800000000
+1 year 4 mons	41472000000000
+2 years	62208000000000
+
+query
+SELECT i, epoch_ms(i) AS parts
+FROM intervals
+ORDER BY 1;
+----
+00:34:26.3434	2066343
+42 days	3628800000
+1 year 4 mons	41472000000
+2 years	62208000000
+
+query
+SELECT i, nanosecond(i) AS parts
+FROM intervals
+ORDER BY 1;
+----
+00:34:26.3434	26343400000
+42 days	0
+1 year 4 mons	0
+2 years	0
+
+# Invalid parts
+
+foreach datepart dow isodow doy week isoyear yearweek era timezone timezone_hour timezone_minute
+
+statement error
+SELECT i, DATE_PART(['${datepart}'], i) AS parts
+FROM intervals
+ORDER BY 1;
+
+endloop

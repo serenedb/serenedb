@@ -1,0 +1,12 @@
+show-column-names false
+
+control substitution on
+
+# description: Test exponents without decimal points
+
+query rowsort
+from '${TEST_RESOURCES}/duckdb/data/csv/integer_exponent.csv'
+----
+1	2	3
+4	5	6
+7	8	1e-07

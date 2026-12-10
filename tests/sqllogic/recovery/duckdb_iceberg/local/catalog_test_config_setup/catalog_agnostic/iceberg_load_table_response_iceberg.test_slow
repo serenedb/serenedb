@@ -1,0 +1,49 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test iceberg metadata function
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.my_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.my_table WITH ('format-version' = 2) AS (select range a FROM range(100));
+
+statement error Table with name non_existing_table does not exist!
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.non_existing_table');
+
+statement ok
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.my_table');
+
+# format-version
+query
+SELECT metadata."format-version" FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.my_table');
+----
+2
+
+# metadata
+query
+SELECT metadata."current-schema-id" FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.my_table');
+----
+0
+
+query
+SELECT metadata."schemas"[1]."fields"[1]."name" FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.my_table');
+----
+a

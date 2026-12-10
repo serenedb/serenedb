@@ -1,0 +1,69 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test DESCRIBE
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s1.test(i BIGINT PRIMARY KEY, j BIGINT DEFAULT 42);
+
+query rowsort
+DESCRIBE s1.test
+----
+i	BIGINT	NO	PRI	NULL	NULL
+j	BIGINT	YES	NULL	42	NULL
+
+query rowsort
+PRAGMA table_info('s1.test');
+----
+0	i	BIGINT	1	NULL	1
+1	j	BIGINT	0	42	0
+
+# more complex default
+statement ok
+CREATE OR REPLACE TABLE s1.test2(s VARCHAR DEFAULT 'hello, '||'world');
+
+query
+PRAGMA table_info('s1.test2');
+----
+0	s	VARCHAR	0	('hello, ' || 'world')	0
+
+# DEFAULT in INSERT
+statement ok
+INSERT INTO s1.test2 VALUES (DEFAULT);
+
+query
+SELECT * FROM s1.test2
+----
+hello, world
+
+# clear cache and reload from Postgres itself
+# FIXME - we don't correctly load constraint information from Postgres (yet?)
+mode skip
+statement ok
+CALL pg_clear_cache()
+
+query rowsort
+DESCRIBE s1.test
+----
+i	BIGINT	NO	NULL	NULL	NULL
+j	BIGINT	YES	NULL	42	NULL
+
+query rowsort
+PRAGMA table_info('s1.test');
+----
+0	i	BIGINT	1	NULL	1
+1	j	BIGINT	0	42	0

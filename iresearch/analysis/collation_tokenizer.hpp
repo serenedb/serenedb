@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <collation_collator.hpp>
+#include <iresearch/icu/collation/collation_collator.hpp>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/utils/locale_serde.hpp"
@@ -61,5 +61,8 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
   duckdb::collation::Collator _collator;
   duckdb::collation::CollationBuffer _buffer;
 };
+
+extern template class TypedTokenizer<CollationTokenizer>;
+extern template struct TypedTokenStage<CollationTokenizer>;
 
 }  // namespace irs::analysis

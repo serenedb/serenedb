@@ -1,0 +1,100 @@
+mode skip https://github.com/serenedb/serenedb/issues/3034
+show-column-names false
+control comparemode duckdb
+
+# description: Test various postgres' system functions (https://www.postgresql.org/docs/9.1/functions-info.html)
+
+# avoid loading a storage database because it changes the initial database name
+query
+SELECT CURRENT_USER
+----
+duckdb
+
+query
+SELECT CURRENT_CATALOG
+----
+memory
+
+query
+SELECT CURRENT_DATABASE()
+----
+memory
+
+query
+SELECT pg_catalog.CURRENT_DATABASE()
+----
+memory
+
+query
+SELECT USER
+----
+duckdb
+
+query
+SELECT SESSION_USER
+----
+duckdb
+
+statement ok
+SELECT version();
+
+query
+SELECT current_query();
+----
+SELECT current_query();
+
+query
+SELECT pg_catalog.current_query();
+----
+SELECT pg_catalog.current_query();
+
+query
+SELECT 1, 2, 3, current_query();
+----
+1	2	3	SELECT 1, 2, 3, current_query();
+
+query
+SELECT current_schema();
+----
+main
+
+query
+SELECT current_schemas(true);
+----
+{pg_catalog,main}
+
+query
+SELECT current_schemas(false);
+----
+{main}
+
+query
+SELECT inet_client_addr(), inet_client_port(), inet_server_addr(), inet_server_port();
+----
+NULL	NULL	NULL	NULL
+
+statement ok
+select pg_postmaster_start_time();
+
+query
+SELECT pg_is_other_temp_schema(33)
+----
+f
+
+query
+SELECT col_description(0, 0), obj_description(0, 'duckdb'), shobj_description(0, 'duckdb');
+----
+NULL	NULL	NULL
+
+statement ok
+select txid_current();
+
+query
+select pg_typeof(1);
+----
+integer
+
+statement error
+SELECT temp.current_user()
+----
+<slt:ignore>main.current_user<slt:ignore>

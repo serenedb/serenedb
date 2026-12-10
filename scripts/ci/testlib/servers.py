@@ -1,4 +1,5 @@
 import contextlib
+import os
 import shutil
 import signal
 import subprocess
@@ -12,6 +13,18 @@ from . import proc, reports
 from .scheduler import CRASHED, FAILED, STUCK, Fixture, Outcome, Result
 
 START_TIMEOUT = 300
+
+
+def psql(server, sql, timeout=60):
+    if not server.alive() or not pg_startup_reachable("127.0.0.1", server.port, timeout=10):
+        return None
+    try:
+        res = subprocess.run(["psql", f"host=127.0.0.1 port={server.port} user=postgres dbname=postgres "
+                              "connect_timeout=10", "-tAc", sql], capture_output=True,
+                             text=True, timeout=timeout, env={**os.environ, "PGPASSWORD": "postgres"})
+    except subprocess.TimeoutExpired:
+        return None
+    return res.stdout.strip() if res.returncode == 0 else None
 
 
 def private_outcome(out, stop, server):
@@ -28,8 +41,10 @@ def private_outcome(out, stop, server):
 
 class Server:
     def __init__(self, ctx, home, *, threads=0, listen_ssl=False, http_listeners=(), hba=None,
-                 extra_args=(), extra_env=None, profile_dir=None, cwd=None):
+                 extra_args=(), extra_env=None, profile_dir=None, cwd=None, binary=None, settings=None):
         self.ctx = ctx
+        self.settings = dict(settings or {})
+        self.binary = Path(binary) if binary else ctx.build.bin("serened")
         self.home = Path(home)
         self.cwd = cwd or ctx.root
         self.profile_dir = profile_dir or ctx.out_dir / "profiles"
@@ -65,8 +80,7 @@ class Server:
             listen += f",postgres://127.0.0.1:{self.ssl_port}?sslmode=require&cert={ca}&key={ca}"
         for apis, port in zip(self.http_listeners, self.http_ports):
             listen += f",http://127.0.0.1:{port}?" + "&".join(f"api={a}" for a in apis)
-        args = [str(self.ctx.build.bin("serened")), str(self.datadir), f"--listen={listen}",
-                "--auth_timeout=600s"]
+        args = [str(self.binary), str(self.datadir), f"--listen={listen}", "--auth_timeout=600s"]
         if self.threads:
             args.append(f"--cpu_threads={self.threads}")
         return args + self.extra_args
@@ -89,6 +103,9 @@ class Server:
         self.log = self.home / f"log.{self.generation}.txt"
         self.proc = proc.spawn(self.argv(), env=self.env(), cwd=self.cwd, log_path=self.log)
         if self._wait_ready():
+            for name, value in self.settings.items():
+                if psql(self, f"SET GLOBAL {name} = '{value}'") is None:
+                    raise RuntimeError(f"serened did not take SET GLOBAL {name} = '{value}'")
             return self
         raise RuntimeError(f"serened did not start (exit {self.proc.poll()}); log tail:\n"
                            + reports.tail(self.log, 3000))

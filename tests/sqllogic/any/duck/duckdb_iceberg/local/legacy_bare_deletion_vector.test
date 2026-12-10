@@ -1,0 +1,16 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+show-column-names false
+
+control substitution on
+
+# description: Read a legacy deletion-vector file containing only the DV blob
+
+# Puffin verification remains enabled by default, and the error explains the compatibility setting.
+statement error
+SELECT id, source
+FROM iceberg_scan(
+    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector'
+)
+ORDER BY id;
+----
+IO Error: Cannot open file "data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector/metadata/snap-legacy-bare-deletion-vector.avro": No such file or directory

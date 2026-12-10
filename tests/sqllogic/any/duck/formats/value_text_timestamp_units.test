@@ -1,0 +1,34 @@
+show-column-names false
+
+control substitution on
+
+# description: CSV and JSON write second and millisecond timestamps as their casts to VARCHAR
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE units AS
+SELECT ts::TIMESTAMP_S AS s, ts::TIMESTAMP_MS AS ms
+FROM (VALUES (TIMESTAMP '2024-02-29 23:59:58.123'), (TIMESTAMP '1970-01-01 00:00:00'), (TIMESTAMP '0044-03-15 12:00:00.5'),
+             (TIMESTAMP '-0100-01-01 00:00:00'), ('infinity'::TIMESTAMP), ('-infinity'::TIMESTAMP), (NULL)) t(ts);
+
+statement ok
+COPY units TO '${__TEST_DIR__}/units.csv' (HEADER false);
+
+query
+SELECT content = (SELECT string_agg(coalesce(s::VARCHAR, '') || ',' || coalesce(ms::VARCHAR, ''), chr(10)) || chr(10) FROM units)
+FROM read_text('${__TEST_DIR__}/units.csv');
+----
+t
+
+statement ok
+COPY units TO '${__TEST_DIR__}/units.json';
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/units.json', columns={'s': 'VARCHAR', 'ms': 'VARCHAR'}) j
+JOIN (SELECT row_number() OVER () AS r, s::VARCHAR AS s, ms::VARCHAR AS ms FROM units) u
+ON j.s IS NOT DISTINCT FROM u.s AND j.ms IS NOT DISTINCT FROM u.ms;
+----
+7

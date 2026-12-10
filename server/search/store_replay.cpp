@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/vector_size.hpp>
+#include <iresearch/common/vector_size.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
@@ -59,7 +59,7 @@ void StoreReplay::Drop(std::span<const uint64_t> segments,
              ", inside the chunk of rows from ", _chunks.front().first);
 }
 
-void StoreReplay::Add(const LoggedSegment& segment) {
+void StoreReplay::Add(const irs::SegmentEntry& segment) {
   _replayed = true;
   const auto id = segment.Id();
   _top = std::max(_top, id);

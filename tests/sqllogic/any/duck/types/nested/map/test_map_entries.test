@@ -1,0 +1,106 @@
+show-column-names false
+
+# description: Show expected behavior with an empty arguments list
+
+# Empty
+query
+select map_entries(MAP())
+----
+{}
+
+# One element
+query
+SELECT map_entries(map_from_entries([('a', 5)]));
+----
+{"(a,5)"}
+
+# Multiple elements
+query
+SELECT map_entries(map_from_entries([
+	('a', 5), ('b', 6), ('x', 21), ('abc', 0)
+]));
+----
+{"(a,5)","(b,6)","(x,21)","(abc,0)"}
+
+# Value NULL
+query
+SELECT map_entries(map([5], [NULL]))
+----
+{"(5,)"}
+
+# Mixed NULLs
+query
+SELECT map_entries(map_from_entries(
+	[
+		('a', 5),
+		('b', 6),
+		('x', 21),
+		('abc', 0)
+	]
+));
+----
+{"(a,5)","(b,6)","(x,21)","(abc,0)"}
+
+# Empty
+query
+select map_entries(MAP())
+----
+{}
+
+# One element
+query
+SELECT map_entries(map_from_entries([('a', 5)]));
+----
+{"(a,5)"}
+
+# Multiple elements
+query
+SELECT map_entries(map_from_entries([
+	('a', 5), ('b', 6), ('x', 21), ('abc', 0)
+]));
+----
+{"(a,5)","(b,6)","(x,21)","(abc,0)"}
+
+# Value NULL
+query
+SELECT map_entries(map([5], [NULL]))
+----
+{"(5,)"}
+
+# Mixed NULLs
+query
+SELECT map_entries(map_from_entries(
+	[
+		('a', 5),
+		('b', 6),
+		('x', 21),
+		('abc', 0)
+	]
+));
+----
+{"(a,5)","(b,6)","(x,21)","(abc,0)"}
+
+query
+select MAP_ENTRIES(MAP([],[]))
+----
+{}
+
+query
+select MAP_ENTRIES(MAP(NULL, NULL))
+----
+NULL
+
+query
+select MAP_ENTRIES(NULL)
+----
+NULL
+
+query
+select MAP_ENTRIES(NULL::MAP("NULL", "NULL"))
+----
+NULL
+
+query
+select MAP_ENTRIES(NULL::MAP(INT, BIGINT))
+----
+NULL

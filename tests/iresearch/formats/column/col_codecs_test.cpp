@@ -22,6 +22,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/str_cat.h>
+#include <fsst12.h>
 
 #include <algorithm>
 #include <array>
@@ -667,6 +668,58 @@ TEST(FsstEncoderTest, ResumesWhereTheOutputRanOut) {
   out.append(rest.data(), second.bytes);
   EXPECT_EQ(expected, out);
   EXPECT_EQ(expected_lengths, lengths);
+}
+
+TEST(Fsst12Test, DecodesTheStartOfAnInputOfOnePairOfCodes) {
+  std::vector<std::string> strings;
+  uint64_t state = 0x9E3779B97F4A7C15ULL;
+  const auto next = [&] {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    return state;
+  };
+  for (uint64_t i = 0; i < 2000; ++i) {
+    auto s = absl::StrCat("https://example.org/catalog/item-", i % 300, "/");
+    const auto tail = next() % 40;
+    for (uint64_t k = 0; k < tail; ++k) {
+      s.push_back(static_cast<char>(next() % 256));
+    }
+    strings.push_back(std::move(s));
+  }
+  strings.emplace_back();
+  strings.emplace_back(1, '\xff');
+  strings.emplace_back(200, 'a');
+  std::vector<unsigned long> lengths;
+  std::vector<const unsigned char*> pointers;
+  for (const auto& s : strings) {
+    lengths.push_back(s.size());
+    pointers.push_back(reinterpret_cast<const unsigned char*>(s.data()));
+  }
+  auto* encoder =
+    duckdb_fsst12_create(strings.size(), lengths.data(), pointers.data(), 0);
+  ASSERT_NE(nullptr, encoder);
+  const auto decoder = duckdb_fsst12_decoder(encoder);
+  duckdb_fsst12_destroy(encoder);
+  std::array<unsigned char, 64> whole{};
+  std::array<unsigned char, 64> start{};
+  for (const uint32_t first : {0u, 97u, 255u, 256u, 300u, 4095u}) {
+    for (const uint32_t second : {1u, 255u, 257u, 4095u}) {
+      const uint32_t pair = first | second << 12;
+      const std::array<unsigned char, 3> input{
+        static_cast<unsigned char>(pair), static_cast<unsigned char>(pair >> 8),
+        static_cast<unsigned char>(pair >> 16)};
+      const size_t size = duckdb_fsst12_decompress(
+        &decoder, input.size(), input.data(), whole.size(), whole.data());
+      ASSERT_EQ(size_t{decoder.len[first]} + decoder.len[second], size);
+      for (const size_t want : {size_t{1}, size}) {
+        const size_t written = duckdb_fsst12_decompress_prefix(
+          &decoder, input.size(), input.data(), want, start.data());
+        ASSERT_EQ(size, written) << first << " " << second << " " << want;
+        EXPECT_EQ(0, std::memcmp(start.data(), whole.data(), written));
+      }
+    }
+  }
 }
 
 TEST(PackedReaderTest, ReadsEveryWidth) {
@@ -2281,7 +2334,7 @@ TEST_F(ColCodecsTest,
     };
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     Write(dir, COMPRESSION_DICT_LZ4, {}, kRows, kRows, value);
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     for (const auto& key : CacheKeys(r, *col)) {
@@ -3227,7 +3280,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
       SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
       tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
       Write(dir, codec, {}, kRows, kRowGroup, value);
-      irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
+      irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
       duckdb::Connection con{_db};
@@ -3405,7 +3458,7 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
       SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
       tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
       Write(dir, codec, {}, kOutputRows, kOutputRowGroup, value);
-      irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
+      irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
       duckdb::Connection con{_db};
@@ -7043,7 +7096,7 @@ TEST_F(ColCodecsTest, EmptinessTestsCombineWithRangesOnASortedDictionary) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     Write(dir, codec, {}, kRows, 8192, value);
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     ExpectFilterKeeps(r, *col, *con.context, filled_below, kRows, EveryRow,

@@ -37,6 +37,8 @@ private:
 	void ReadInternal(shared_ptr<ResizeableBuffer> &block, uint8_t *defines, idx_t read_count, Vector &result,
 	                  idx_t result_offset);
 	template <bool HAS_DEFINES>
+	void ReadLengthsInternal(uint8_t *defines, idx_t read_count, Vector &result, idx_t result_offset);
+	template <bool HAS_DEFINES>
 	void SkipInternal(uint8_t *defines, idx_t skip_count);
 
 private:

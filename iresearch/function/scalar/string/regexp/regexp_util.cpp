@@ -132,7 +132,13 @@ idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base) {
 
 void VerifyUTF8Result(const char *data, idx_t size) {
 	if (!Utf8Proc::IsValid(data, size)) {
-		throw InvalidInputException("Regular expression result is not valid UTF-8 - \\C matched part of a character");
+		throw InvalidInputException("Regular expression result is not valid UTF-8 - the match splits a character");
+	}
+}
+
+void VerifyUTF8Result(const duckdb_re2::RE2 &pattern, const char *data, idx_t size) {
+	if (pattern.SplitsRunes()) {
+		VerifyUTF8Result(data, size);
 	}
 }
 

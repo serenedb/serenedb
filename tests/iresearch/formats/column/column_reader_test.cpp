@@ -3060,15 +3060,17 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         next.Append(vn, STANDARD_VECTOR_SIZE);
       }
       w.Commit(0);
+      mem.Seal("seg", *w.TakeReader());
     }
 
     ScriptedFileSystem fs{mem.Fs()};
-    irs::SegmentColumns r{Db(),
-                          fs,
-                          mem.Root(),
-                          "seg",
-                          mem.Sizes("seg", irs::kColFile),
-                          duckdb::MappedFileAccess::SEQUENTIAL};
+    auto meta = mem.ReadMeta("seg");
+    irs::SegmentReader r{Db(),
+                         irs::format_utils::OpenInput(
+                           fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                           mem.Written("seg").Size(irs::kColFile),
+                           duckdb::MappedFileAccess::SEQUENTIAL),
+                         std::move(meta)};
     ASSERT_NE(fs.mapped, nullptr);
     auto& mapping = *fs.mapped;
     const auto& col = *r.Column(kS);

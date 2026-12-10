@@ -1552,6 +1552,9 @@ static bool TryGetNestedBloomFilterLeaf(ColumnReader &column_reader, const Expre
 }
 
 static optional_ptr<ColumnReader> TryGetBloomFilterSource(ColumnReader &column_reader) {
+	if (column_reader.ReadsByteLengths()) {
+		return nullptr;
+	}
 	if (column_reader.Schema().schema_type == ParquetColumnSchemaType::COLUMN) {
 		return column_reader;
 	}

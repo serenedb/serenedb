@@ -1,0 +1,124 @@
+show-column-names false
+control comparemode duckdb
+
+# description: \C matches a single byte - regex functions must not return a partial multi-byte character
+
+statement ok
+CREATE TABLE t AS SELECT 'ä' AS s, 'aäb' AS s2, '\C' AS p, 'a\C' AS p2
+
+# constant patterns
+statement error
+SELECT regexp_replace('ä', '\C', 'x')
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_extract('ä', '\C')
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_extract('ä', '(\C)', ['g'])
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_extract_all('ä', '\C')
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_extract_all('ä', '(\C)', ['g'])
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT string_split_regex('aäb', 'a\C')
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_split_to_array('aäb', 'a\C')
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_replace('aä', '\B', '-')
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT string_split_regex('aä', '\B')
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT substring('ä', '\C')
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+# per-row patterns
+statement error
+SELECT regexp_replace(s, p, 'x') FROM t
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_replace(s2, p2, '', 'g') FROM t
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_extract(s, p) FROM t
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT regexp_extract_all(s, p) FROM t
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT string_split_regex(s2, p2) FROM t
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT substring(s, p) FROM t
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+# the invalid string never reaches downstream string functions
+statement error
+SELECT strip_accents(regexp_replace(s, p, '')) FROM t
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+statement error
+SELECT instr(regexp_replace(s, p, '') || 'b', 'b') FROM t
+----
+db error: ERROR: Regular expression result is not valid UTF-8 - the match splits a character
+
+
+# \C is fine as long as it does not split a character
+query
+SELECT substring('äb', '\C\C')
+----
+ä

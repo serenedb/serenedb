@@ -13,6 +13,7 @@
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/array_ptr.hpp"
+#include "iresearch/common/optional.hpp"
 #include "iresearch/storage/statistics/stats_merge_type.hpp"
 
 #include <absl/base/attributes.h>
@@ -81,6 +82,11 @@ struct StringStats {
 	DUCKDB_API static optional_idx MinStringLength(const BaseStatistics &stats);
 	//! Returns the total string length if known
 	DUCKDB_API static optional_idx TotalStringLength(const BaseStatistics &stats);
+	struct LengthRange {
+		idx_t min;
+		idx_t max;
+	};
+	DUCKDB_API static optional<LengthRange> TryGetLengthRange(const BaseStatistics &stats);
 	//! Whether or not the strings can contain unicode
 	DUCKDB_API static bool CanContainUnicode(const BaseStatistics &stats);
 	//! Returns the min value

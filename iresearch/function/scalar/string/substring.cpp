@@ -113,11 +113,12 @@ string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_
 	AssertInSupportedRange(input_size, offset, length);
 
 	if (offset > 0) {
-		// the result only depends on the first offset-1+max(length,0) code points; if those bytes are
-		// ASCII, code points and bytes coincide and we can slice directly
-		const auto needed =
-		    MinValue<int64_t>(UnsafeNumericCast<int64_t>(input_size), offset - 1 + MaxValue<int64_t>(length, 0));
-		if (Utf8Proc::IsAscii(input_data, UnsafeNumericCast<idx_t>(needed))) {
+		const auto skipped = UnsafeNumericCast<idx_t>(offset - 1);
+		if (length >= 0) {
+			const auto slice = SubstringCodePoints(input.AsView(), skipped, UnsafeNumericCast<idx_t>(length));
+			return slice.empty() ? SubstringEmptyString(result) : string_t(slice);
+		}
+		if (Utf8Proc::IsAscii(input_data, MinValue<idx_t>(input_size, skipped))) {
 			return SubstringASCII(result, input, offset, length);
 		}
 	}

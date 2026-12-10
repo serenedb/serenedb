@@ -32,9 +32,15 @@ public:
 
 	idx_t fixed_width_string_length;
 
-	unique_ptr<BaseStatistics> Stats(idx_t, const ArenaSpan<ColumnChunk> &) override {
-		return {};
+	bool ReadsByteLengths() const override {
+		return true;
 	}
+	unique_ptr<BaseStatistics> Stats(idx_t row_group_idx, const ArenaSpan<ColumnChunk> &columns) override;
+	unique_ptr<BaseStatistics> PageStats(const duckdb_parquet::Statistics &page_stats) const override;
+
+private:
+	unique_ptr<BaseStatistics> LengthStats(const duckdb_parquet::Statistics &statistics,
+	                                       optional_ptr<const ColumnChunk> column) const;
 
 protected:
 	void Plain(ByteBuffer &plain_data, uint8_t *defines, idx_t num_values, idx_t result_offset,

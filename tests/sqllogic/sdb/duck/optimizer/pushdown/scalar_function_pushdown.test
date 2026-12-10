@@ -45,12 +45,11 @@ SELECT strlen(str) AS l FROM '${__TEST_DIR__}/pe-pushdown.parquet' ORDER BY strl
 3
 5
 
-# explain: any filter on the column blocks length pushdown
 query
 EXPLAIN SELECT strlen(str) FROM '${__TEST_DIR__}/pe-pushdown.parquet'
 WHERE strlen(str) > 2;
 ----
-physical_plan	<REGEX>:.*PROJECTION.*
+physical_plan	<!REGEX>:.*PROJECTION.*
 
 query
 SELECT strlen(str) AS l FROM '${__TEST_DIR__}/pe-pushdown.parquet'
@@ -59,6 +58,35 @@ ORDER BY strlen(str);
 ----
 3
 5
+
+query
+EXPLAIN SELECT strlen(str) FROM '${__TEST_DIR__}/pe-pushdown.parquet'
+WHERE str >= 'Hey';
+----
+physical_plan	<REGEX>:.*PROJECTION.*
+
+query
+SELECT strlen(str) AS l FROM '${__TEST_DIR__}/pe-pushdown.parquet'
+WHERE str >= 'Hey'
+ORDER BY strlen(str);
+----
+2
+3
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet' WHERE email <> '';
+----
+984
+
+query
+SELECT count(*), sum(strlen(email)) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet' WHERE email <> '';
+----
+984	20632
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet' WHERE strlen(email) > 25;
+----
+99
 
 # explain: len() in WHERE conflicts with strlen() in SELECT, no pushdown
 query
@@ -186,7 +214,129 @@ EXPLAIN SELECT data, octet_length(data) FROM '${__TEST_DIR__}/pe-blob.parquet';
 ----
 physical_plan	<REGEX>:.*PROJECTION.*
 
-# Test unsupported encoding rejects pushdown in any of files
+statement ok
+COPY (SELECT * FROM (VALUES ('Hello'), (NULL), ('Hi')) t(str)) TO '${__TEST_DIR__}/pe-nulls.parquet';
+
+query
+EXPLAIN SELECT strlen(str) FROM '${__TEST_DIR__}/pe-nulls.parquet' WHERE str IS NOT NULL;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT strlen(str) FROM '${__TEST_DIR__}/pe-nulls.parquet' WHERE str IS NOT NULL ORDER BY ALL;
+----
+2
+5
+
+query
+SELECT strlen(str) FROM '${__TEST_DIR__}/pe-nulls.parquet' WHERE str IS NULL;
+----
+NULL
+
+query
+SELECT octet_length(str), str = 'Hello' FROM '${__TEST_DIR__}/pe-nulls.parquet' ORDER BY ALL;
+----
+2	false
+5	true
+NULL	NULL
+
+query
+SELECT octet_length(str) FROM '${__TEST_DIR__}/pe-nulls.parquet' WHERE str = 'Hi';
+----
+2
+
+query
+SELECT left(str, 2), str IS NULL FROM '${__TEST_DIR__}/pe-nulls.parquet' ORDER BY ALL;
+----
+He	false
+Hi	false
+NULL	true
+
+query
+SELECT left(str, 2), left(str, 3) FROM '${__TEST_DIR__}/pe-nulls.parquet' ORDER BY ALL;
+----
+He	Hel
+Hi	Hi
+NULL	NULL
+
+statement ok
+COPY (SELECT CASE WHEN range % 3 = 0 THEN NULL ELSE range::VARCHAR END AS s FROM range(30))
+TO '${__TEST_DIR__}/scalar_fn_delta_nulls.parquet' (FORMAT PARQUET, PARQUET_VERSION v2, DICTIONARY_SIZE_LIMIT 1);
+
+query
+SELECT encodings FROM parquet_metadata('${__TEST_DIR__}/scalar_fn_delta_nulls.parquet');
+----
+DELTA_LENGTH_BYTE_ARRAY
+
+query
+SELECT count(strlen(s)), sum(strlen(s)) FROM '${__TEST_DIR__}/scalar_fn_delta_nulls.parquet';
+----
+20	34
+
+query
+SELECT count(*), sum(octet_length(FRUIT)) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_length_byte_array.parquet'
+WHERE octet_length(FRUIT) > 22;
+----
+900	21383
+
+statement error Delta Length Byte Array encoding is only supported for string/blob data
+SELECT d FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal_delta_length_byte_array.parquet'
+
+statement error Delta Length Byte Array encoding is only supported for string/blob data
+SELECT sum(d) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal_delta_length_byte_array.parquet'
+
+query
+EXPLAIN SELECT octet_length(data) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/fixed.parquet';
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/fixed.parquet' WHERE octet_length(data) = 16;
+----
+1
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/fixed.parquet' WHERE octet_length(data) <> 16;
+----
+0
+
+statement ok
+COPY (SELECT 'x' || (i % 5) || repeat('y', i % 3) AS s FROM range(300) t(i))
+TO '${__TEST_DIR__}/scalar_fn_bloom.parquet' (FORMAT PARQUET);
+
+query
+SELECT bloom_filter_offset IS NOT NULL FROM parquet_metadata('${__TEST_DIR__}/scalar_fn_bloom.parquet');
+----
+true
+
+query
+SELECT count(*), sum(octet_length(s)) FROM '${__TEST_DIR__}/scalar_fn_bloom.parquet' WHERE octet_length(s) = 3;
+----
+100	300
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/scalar_fn_bloom.parquet' WHERE strlen(s) = 3;
+----
+100
+
+statement ok
+COPY (SELECT CASE WHEN i % 4 = 0 THEN '' ELSE 'v' || (i % 7) END AS s FROM range(300) t(i))
+TO '${__TEST_DIR__}/scalar_fn_bloom_empty.parquet' (FORMAT PARQUET);
+
+query
+SELECT bloom_filter_offset IS NOT NULL FROM parquet_metadata('${__TEST_DIR__}/scalar_fn_bloom_empty.parquet');
+----
+true
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/scalar_fn_bloom_empty.parquet' WHERE s = '';
+----
+75
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/scalar_fn_bloom_empty.parquet' WHERE s <> '';
+----
+225
 
 statement ok
 COPY (SELECT 'a'::VARCHAR AS s)
@@ -195,6 +345,11 @@ TO '${__TEST_DIR__}/00_scalar_fn_plain.parquet' (FORMAT PARQUET, PARQUET_VERSION
 statement ok
 COPY (SELECT range::VARCHAR AS s FROM range(30))
 TO '${__TEST_DIR__}/99_scalar_fn_delta.parquet' (FORMAT PARQUET, PARQUET_VERSION v2, DICTIONARY_SIZE_LIMIT 1);
+
+query
+SELECT encodings FROM parquet_metadata('${__TEST_DIR__}/99_scalar_fn_delta.parquet');
+----
+DELTA_LENGTH_BYTE_ARRAY
 
 query
 SELECT strlen(s)
@@ -215,7 +370,181 @@ query
 EXPLAIN SELECT strlen(s)
 FROM read_parquet(['${__TEST_DIR__}/00_scalar_fn_plain.parquet', '${__TEST_DIR__}/99_scalar_fn_delta.parquet']);
 ----
-physical_plan	<REGEX>:.*PROJECTION.*
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+statement ok
+COPY (SELECT 'abc' AS s) TO '${__TEST_DIR__}/00_scalar_fn_mixed.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT 42 AS s) TO '${__TEST_DIR__}/01_scalar_fn_mixed.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT '00000000-0000-0000-0000-000000000001'::UUID AS s) TO '${__TEST_DIR__}/02_scalar_fn_mixed.parquet' (FORMAT PARQUET);
+
+query
+EXPLAIN SELECT octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_mixed.parquet');
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query
+SELECT octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_mixed.parquet') ORDER BY ALL;
+----
+2
+3
+36
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_mixed.parquet') WHERE octet_length(s) > 2;
+----
+2
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_mixed.parquet') WHERE s <> '';
+----
+3
+
+statement ok
+COPY (SELECT from_hex('AA')::BLOB AS s) TO '${__TEST_DIR__}/00_scalar_fn_blob_first.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT 'a\101b' AS s) TO '${__TEST_DIR__}/01_scalar_fn_blob_first.parquet' (FORMAT PARQUET);
+
+query
+SELECT octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_blob_first.parquet') ORDER BY ALL;
+----
+1
+3
+
+statement ok
+COPY (SELECT 'abc' AS s) TO '${__TEST_DIR__}/00_scalar_fn_case.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT '12345' AS S) TO '${__TEST_DIR__}/01_scalar_fn_case.parquet' (FORMAT PARQUET);
+
+query
+SELECT octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_case.parquet') ORDER BY ALL;
+----
+3
+5
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_case.parquet') WHERE s <> '';
+----
+2
+
+statement ok
+COPY (SELECT 'abc' AS s) TO '${__TEST_DIR__}/scalar_fn_virtual.parquet' (FORMAT PARQUET);
+
+query
+SELECT octet_length(filename) > 0, octet_length(s) FROM '${__TEST_DIR__}/scalar_fn_virtual.parquet';
+----
+true	3
+
+statement ok
+COPY (SELECT 'abc' || i AS s, repeat('x', i::INTEGER) AS t FROM range(5) r(i)) TO '${__TEST_DIR__}/scalar_fn_cse.parquet' (FORMAT PARQUET);
+
+query
+EXPLAIN SELECT sum(octet_length(s)), count(octet_length(s)), sum(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+physical_plan	<!REGEX>:.*octet_length.*
+
+query
+SELECT sum(octet_length(s)), count(octet_length(s)), sum(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+20	5	10
+
+query
+EXPLAIN SELECT s, octet_length(s) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet'
+UNION ALL SELECT s, octet_length(s) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+physical_plan	<REGEX>:.*octet_length.*
+
+query
+SELECT s, octet_length(s) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet'
+UNION ALL SELECT s, octet_length(s) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet' ORDER BY ALL;
+----
+abc0	4
+abc0	4
+abc1	4
+abc1	4
+abc2	4
+abc2	4
+abc3	4
+abc3	4
+abc4	4
+abc4	4
+
+query
+EXPLAIN SELECT octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+physical_plan	<!REGEX>:.*octet_length.*
+
+query
+SELECT octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet' ORDER BY ALL;
+----
+4	0	0
+4	1	1
+4	2	2
+4	3	3
+4	4	4
+
+query
+EXPLAIN SELECT s, octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+physical_plan	<REGEX>:.*octet_length\(s\).*
+
+query
+EXPLAIN SELECT s, octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+physical_plan	<!REGEX>:.*octet_length\(t\).*
+
+query
+SELECT s, octet_length(s), octet_length(t), octet_length(t) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet' ORDER BY ALL;
+----
+abc0	4	0	0
+abc1	4	1	1
+abc2	4	2	2
+abc3	4	3	3
+abc4	4	4	4
+
+query
+EXPLAIN SELECT max(s), sum(octet_length(s)), sum(octet_length(t)), count(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+physical_plan	<REGEX>:.*octet_length\(s\).*
+
+query
+EXPLAIN SELECT max(s), sum(octet_length(s)), sum(octet_length(t)), count(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+physical_plan	<!REGEX>:.*octet_length\(t\).*
+
+query
+SELECT max(s), sum(octet_length(s)), sum(octet_length(t)), count(octet_length(t)) FROM '${__TEST_DIR__}/scalar_fn_cse.parquet';
+----
+abc4	20	10	5
+
+query
+SELECT s FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_blob_first.parquet') ORDER BY ALL;
+----
+\\x614162
+\\xaa
+
+statement ok
+COPY (SELECT 'abc' AS s) TO '${__TEST_DIR__}/00_scalar_fn_varchar_first.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT from_hex('00FF')::BLOB AS s) TO '${__TEST_DIR__}/01_scalar_fn_varchar_first.parquet' (FORMAT PARQUET);
+
+query
+SELECT octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_varchar_first.parquet') ORDER BY ALL;
+----
+3
+6
+
+query
+SELECT s FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_varchar_first.parquet') ORDER BY ALL;
+----
+\\x00ff
+abc
 
 statement ok
 COPY (SELECT {'x':0,'y':0} s, 'hello' v) TO '${__TEST_DIR__}/scalar-pushdown-nested.parquet' (PARQUET_VERSION V2);
@@ -230,7 +559,7 @@ query
 EXPLAIN SELECT strlen(v)
 FROM '${__TEST_DIR__}/scalar-pushdown-nested.parquet'
 ----
-physical_plan	<REGEX>:.*PROJECTION.*
+physical_plan	<!REGEX>:.*PROJECTION.*
 
 statement ok
 COPY (SELECT {'x': 'a', 'y': 'b'} s, 'hello' v)
@@ -272,3 +601,73 @@ query
 SELECT strlen(s) FROM '${__TEST_DIR__}/scalar-pushdown-filter.parquet' WHERE r = 2;
 ----
 13
+
+statement ok
+COPY (SELECT i % 2 AS p, CASE WHEN i % 4 = 0 THEN '' ELSE 'v' || i END AS s, i AS k, i AS x FROM range(100) t(i))
+TO '${__TEST_DIR__}/scalar_fn_late' (FORMAT PARQUET, PARTITION_BY p);
+
+query
+SELECT s, x FROM read_parquet('${__TEST_DIR__}/scalar_fn_late/*/*.parquet', hive_partitioning = true)
+WHERE s <> '' ORDER BY k LIMIT 3;
+----
+v1	1
+v2	2
+v3	3
+
+statement ok
+COPY (SELECT CASE WHEN i % 4 = 0 THEN '' ELSE 'v' || i END AS s, i AS k FROM range(100) t(i))
+TO '${__TEST_DIR__}/scalar_fn_late_one.parquet' (FORMAT PARQUET);
+
+query
+SELECT s FROM read_parquet('${__TEST_DIR__}/scalar_fn_late_one.parquet', filename = true)
+WHERE s <> '' ORDER BY strlen(s), k LIMIT 3;
+----
+v1
+v2
+v3
+
+statement ok
+COPY (SELECT CASE WHEN i < 2048 THEN NULL ELSE 'v' || i END AS s FROM range(4096) t(i))
+TO '${__TEST_DIR__}/scalar_fn_null_group.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/scalar_fn_null_group.parquet' WHERE s <> '';
+----
+2048
+
+query
+EXPLAIN SELECT s FROM '${__TEST_DIR__}/scalar_fn_null_group.parquet' WHERE s <> '';
+----
+physical_plan	<!REGEX>:.*octet_length.*
+
+statement ok
+COPY (SELECT CASE WHEN i % 3 = 0 THEN '' ELSE 'v' || i END AS s FROM range(30) t(i))
+TO '${__TEST_DIR__}/scalar_fn_emptiness.csv' (FORMAT CSV, HEADER true);
+
+query
+EXPLAIN SELECT count(*) FROM read_csv('${__TEST_DIR__}/scalar_fn_emptiness.csv') WHERE s <> '';
+----
+physical_plan	<!REGEX>:.*octet_length.*
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/scalar_fn_emptiness.csv') WHERE s <> '';
+----
+20
+
+query
+SELECT octet_length(X1) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='ignore');
+----
+4
+
+query
+SELECT octet_length(X1) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='ignore')
+ORDER BY 1;
+----
+4
+11
+
+query
+SELECT count(*) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='ignore')
+WHERE octet_length(X1) > 4;
+----
+1

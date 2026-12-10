@@ -3,11 +3,11 @@ control comparemode duckdb
 
 # description: Test limit 0
 
-# not running with verification on purpose, since running this without the optimizer will take forever
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# not running with verification on purpose, since running this without the optimizer will take forever
 query
 SELECT * FROM (SELECT SUM(i) FROM range(100000000000) tbl(i)) LIMIT 0;
 ----

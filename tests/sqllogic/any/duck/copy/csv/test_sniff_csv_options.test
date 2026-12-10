@@ -4,12 +4,12 @@ control substitution on
 
 # description: Test sniff_csv function with user set options
 
-# requires notwindows because tests will return \r\n to be used in the parameters
-# Test user giving wrong option
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# requires notwindows because tests will return \r\n to be used in the parameters
+# Test user giving wrong option
 statement error It was not possible to automatically detect the CSV parsing dialect
 FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim = ',');
 

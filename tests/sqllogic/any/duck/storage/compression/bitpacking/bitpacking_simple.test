@@ -3,12 +3,12 @@ show-column-names false
 
 # description: Test storage bitpacking, but simple
 
-# This test defaults to another compression function for smaller block sizes,
-# because the bitpacking groups no longer fit the blocks.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# This test defaults to another compression function for smaller block sizes,
+# because the bitpacking groups no longer fit the blocks.
 foreach bitpacking_mode delta_for for constant_delta constant
 
 # simple compression with few values

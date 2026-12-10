@@ -6,12 +6,12 @@ control substitution on
 
 # description: Test batch streaming to disk with different row group sizes
 
-# in this test we load data of around 100M rows - uncompressed this will be 1.4GB~2GB (without/with NULLs)
-# we do these operations with a low memory limit to verify the data is streamed to and from disk correctly
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# in this test we load data of around 100M rows - uncompressed this will be 1.4GB~2GB (without/with NULLs)
+# we do these operations with a low memory limit to verify the data is streamed to and from disk correctly
 statement ok
 SET memory_limit='300MB'
 

@@ -6,7 +6,6 @@ control substitution on
 
 # description: Test stats reading in parquet reader
 
-# boolean values
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;

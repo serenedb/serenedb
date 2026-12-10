@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test read_single_parquet_file, the single-file reader read_parquet is built on
 
-# read_single_parquet_file reads exactly one file
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# read_single_parquet_file reads exactly one file
 query
 SELECT count(*) FROM read_single_parquet_file('${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet')
 ----

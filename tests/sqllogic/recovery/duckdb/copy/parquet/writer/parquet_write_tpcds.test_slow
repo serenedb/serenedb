@@ -6,12 +6,12 @@ control substitution on
 
 # description: Parquet TPC-DS tests
 
-# answers are generated from postgres
-# hence check with NULLS LAST flag
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# answers are generated from postgres
+# hence check with NULLS LAST flag
 statement ok
 PRAGMA default_null_order='NULLS LAST'
 

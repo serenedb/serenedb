@@ -4,11 +4,11 @@ control substitution on
 
 # description: Read a GeoJSON FeatureCollection as a table
 
-# The .geojson extension enables GeoJSON handling, so the FeatureCollection becomes one row per Feature
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The .geojson extension enables GeoJSON handling, so the FeatureCollection becomes one row per Feature
 query rowsort
 SELECT ST_AsText(geometry), name, pop, area
 FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojson');

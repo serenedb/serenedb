@@ -2,11 +2,11 @@ mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
-# Always shred
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Always shred
 statement ok
 create table tbl (
 	col VARIANT

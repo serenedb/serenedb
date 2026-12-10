@@ -5,11 +5,11 @@ control substitution on
 
 # description: Test that a block size change applies to files cached afterwards, keeps cached blocks and reads stay correct
 
-# the cache skips local files unless forced, these tests exercise it with local files
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the cache skips local files unless forced, these tests exercise it with local files
 statement ok
 set cache_local_files=true;
 

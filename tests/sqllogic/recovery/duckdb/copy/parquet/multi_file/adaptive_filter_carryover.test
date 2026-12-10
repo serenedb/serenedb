@@ -6,13 +6,13 @@ control substitution on
 
 # description: Learned AdaptiveFilter order carries across parquet files with matching filter shape
 
-# AdaptiveFilter swap timing depends on vector size, and parquet row group layout
-# depends on block size
-# Deterministic file order
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# AdaptiveFilter swap timing depends on vector size, and parquet row group layout
+# depends on block size
+# Deterministic file order
 statement ok
 SET threads=1
 

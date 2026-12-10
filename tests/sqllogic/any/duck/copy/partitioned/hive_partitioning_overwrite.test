@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test OVERWRITE option
 
-# write a partition with value 42
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# write a partition with value 42
 statement ok
 COPY (SELECT 42 AS part_col, 43 AS value_col) TO '${__TEST_DIR__}/overwrite_test' (FORMAT PARQUET, PARTITION_BY (part_col));
 

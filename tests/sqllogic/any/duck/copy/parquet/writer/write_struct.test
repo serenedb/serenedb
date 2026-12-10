@@ -4,11 +4,11 @@ control substitution on
 
 # description: Parquet write struct
 
-# standard struct
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# standard struct
 statement ok
 CREATE TABLE struct AS SELECT * FROM (VALUES
 	({'a': 42, 'b': 84}),

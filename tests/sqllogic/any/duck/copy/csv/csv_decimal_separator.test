@@ -5,11 +5,11 @@ control substitution on
 
 # description: Support decimal separators
 
-# period-separated decimal doesn't parse
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# period-separated decimal doesn't parse
 statement error Line: 2
 CREATE TABLE decimal_separators AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv', column_types={'commas': 'double', 'periods': 'double'}, delim=';', decimal_separator=',')
 

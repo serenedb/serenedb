@@ -2,11 +2,11 @@ show-column-names false
 
 # description: Test binding of NULL type
 
-# regular binding
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# regular binding
 query
 SELECT NULL
 ----

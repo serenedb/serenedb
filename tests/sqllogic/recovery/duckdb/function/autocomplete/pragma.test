@@ -3,11 +3,11 @@ control comparemode duckdb
 
 # description: Test sql_auto_complete
 
-# main keywords
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# main keywords
 query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('PRAGMA show_t') LIMIT 1;
 ----

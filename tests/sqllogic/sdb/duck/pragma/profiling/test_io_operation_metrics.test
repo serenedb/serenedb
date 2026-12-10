@@ -5,11 +5,11 @@ control substitution on
 
 # description: Test the io.total_read_operations and io.total_write_operations metrics
 
-# The metrics are registered and discoverable.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The metrics are registered and discoverable.
 query
 SELECT metric_name, metric_type, description, unit
 FROM sdb_available_metrics()

@@ -6,11 +6,11 @@ control substitution on
 
 # description: Shredded VARIANT extraction checks payload types and preserves out-of-bounds NULLs
 
-# A key lookup on a shredded primitive used to treat the physical STRUCT wrapper as an OBJECT.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# A key lookup on a shredded primitive used to treat the physical STRUCT wrapper as an OBJECT.
 statement ok
 CREATE TABLE shredded_booleans AS
 SELECT i AS id, (i % 2 = 0)::VARIANT AS v FROM range(5) t(i);

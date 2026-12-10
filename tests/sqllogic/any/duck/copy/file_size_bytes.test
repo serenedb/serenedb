@@ -5,11 +5,11 @@ control substitution on
 
 # description: test FILE_SIZE_BYTES parameter for COPY
 
-# different vector sizes result in different number of files
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# different vector sizes result in different number of files
 statement ok
 CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10_000) tbl(i);
 

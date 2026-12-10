@@ -4,11 +4,11 @@ control substitution on
 
 # description: the row lineage columns _row_id and _last_updated_sequence_number only exist on v3 tables
 
-# v2 table
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# v2 table
 statement error
 SELECT _row_id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/generated_bounds/metadata/v1.metadata.json');
 ----

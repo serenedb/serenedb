@@ -3,11 +3,11 @@ show-column-names false
 
 # description: Test JSON table in/out functions (json_each/json_tree)
 
-# some larger-than-vector-size tests
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# some larger-than-vector-size tests
 query
 select count(*) from json_each(range(3000));
 ----

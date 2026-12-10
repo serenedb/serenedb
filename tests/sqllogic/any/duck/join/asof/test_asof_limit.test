@@ -2,11 +2,11 @@ show-column-names false
 
 # description: Test As-Of join usage with LIMIT clauses
 
-# Don't die when limit stops calling us
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Don't die when limit stops calling us
 statement ok
 WITH trades AS (
     SELECT

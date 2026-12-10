@@ -5,7 +5,6 @@ control substitution on
 
 # description: Test read_single_json_file and the TableFunctionMultiFileWrapper that read_json is built on
 
-# read_single_json_file reads exactly one file
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;

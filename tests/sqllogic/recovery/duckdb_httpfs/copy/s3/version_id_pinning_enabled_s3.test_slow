@@ -6,9 +6,6 @@ control substitution on
 
 # description: Test S3 version ID pinning when it's enabled
 
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
-# enable s3 version id pinning
-# Header names arrive in whatever case the server sends them (MinIO: x-amz-version-id, SeaweedFS: X-Amz-Version-Id).
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -31,6 +28,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# enable s3 version id pinning
+# Header names arrive in whatever case the server sends them (MinIO: x-amz-version-id, SeaweedFS: X-Amz-Version-Id).
 statement ok
 CREATE MACRO http_header(h, name) AS (SELECT any_value(e.value) FROM unnest(map_entries(h)) AS t(e) WHERE lower(e.key) = lower(name));
 

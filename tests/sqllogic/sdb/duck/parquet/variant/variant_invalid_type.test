@@ -3,11 +3,11 @@ control comparemode duckdb
 
 control substitution on
 
-# these types are not supported by the Parquet variant spec - we need to convert them
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# these types are not supported by the Parquet variant spec - we need to convert them
 foreach unsupported_type ubigint uhugeint hugeint utinyint usmallint uinteger
 
 statement ok

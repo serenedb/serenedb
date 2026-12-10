@@ -5,11 +5,11 @@ control substitution on
 
 # description: Test the filename option of the parquet reader
 
-# Simple glob with filenames
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Simple glob with filenames
 query
 select i, j, parse_path(filename)[-2:] from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob*/t?.parquet', FILENAME=1) order by i;
 ----

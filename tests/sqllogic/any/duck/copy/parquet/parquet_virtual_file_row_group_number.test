@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test file_row_group_number virtual column
 
-# write a parquet file with 5 row groups (2048 rows each, except the last)
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# write a parquet file with 5 row groups (2048 rows each, except the last)
 statement ok
 copy (select i, i * 2 as j from range(10000) t(i)) to '${__TEST_DIR__}/rg.parquet' (format parquet, ROW_GROUP_SIZE 2048);
 

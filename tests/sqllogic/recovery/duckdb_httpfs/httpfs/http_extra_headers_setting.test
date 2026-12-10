@@ -6,11 +6,11 @@ control substitution on
 
 # description: Test extra HTTP headers from the extra_http_headers setting
 
-# FIXME: extra_http_headers is not yet in duckdb's autoload registry
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# FIXME: extra_http_headers is not yet in duckdb's autoload registry
 onlyif duckdb
 statement ok
 LOAD httpfs;

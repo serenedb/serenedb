@@ -4,11 +4,11 @@ control substitution on
 
 # description: Issue #22147: read_parquet(union_by_name=true) should not fail when one file has a STRUCT column and another file has a non-nested column with the same name
 
-# file 1: 'x' is a STRUCT
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# file 1: 'x' is a STRUCT
 statement ok
 COPY (SELECT {'a': 1::INTEGER} AS x) TO '${__TEST_DIR__}/ubn22147_struct.parquet' (FORMAT PARQUET);
 

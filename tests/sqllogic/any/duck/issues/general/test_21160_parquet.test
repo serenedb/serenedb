@@ -4,11 +4,11 @@ control substitution on
 
 # description: Issue 21160 - duckdb 1.5: Issues around LIMIT (Parquet variant)
 
-# Write single-row parquet (all-null sort columns)
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Write single-row parquet (all-null sort columns)
 statement ok
 COPY (SELECT 1 AS id, NULL::VARCHAR AS x, NULL::DOUBLE AS y) TO '${__TEST_DIR__}/test_21160_single.parquet' (FORMAT parquet);
 

@@ -949,6 +949,19 @@ def test_a_file_whose_results_follow_a_file_s_row_order_keeps_insertion_order(co
         assert out.records[0] is sets[0]
 
 
+@pytest.mark.parametrize("head, top", [
+    ("# description: Limits\n\n# the first rows\n", ["# description: Limits", ""]),
+    ("# the first rows\n", []),
+])
+def test_the_inserted_setting_leaves_the_first_record_its_own_comment(conv, tmp_path, head, top):
+    out = convert_text(conv, tmp_path, f"{head}query I\nSELECT i FROM range(10) t(i) LIMIT 1\n----\n0\n")
+    keep, first = out.records[0], out.records[1]
+    assert keep.sql == "SET SESSION preserve_insertion_order = true;"
+    assert keep.comments == top
+    assert first.comments == ["# the first rows"]
+    assert conv.sections(out.records)[0][:2] == [0, 1]
+
+
 @pytest.mark.parametrize("text", ["# name: test/sql/x/t.test\n# group: [x]\n\n",
                                   "require parquet\n\nrequire json\n"])
 def test_a_file_that_checks_nothing_is_dropped(conv, tmp_path, text):

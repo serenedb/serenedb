@@ -4,11 +4,11 @@ control comparemode duckdb
 
 control substitution on
 
-# Recognize OGC:CRS84 as the default CRS of GeoParquet
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Recognize OGC:CRS84 as the default CRS of GeoParquet
 statement ok
 COPY (select 'POINT(0 1)'::GEOMETRY('OGC:CRS84') as g) TO '${__TEST_DIR__}/test.parquet';
 

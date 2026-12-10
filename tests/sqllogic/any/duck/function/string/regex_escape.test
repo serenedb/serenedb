@@ -4,11 +4,11 @@ hash-threshold 2
 
 # description: regex escape test
 
-# test the example
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# test the example
 query
 SELECT regexp_escape('https://duckdb.org');
 ----

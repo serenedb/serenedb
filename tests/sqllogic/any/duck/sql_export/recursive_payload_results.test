@@ -2,11 +2,11 @@ show-column-names false
 
 # description: Recursive payload clauses retain nested collations, effects and failures
 
-# These checks depend on session state across statements.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# These checks depend on session state across statements.
 statement ok
 SET threads=1;
 

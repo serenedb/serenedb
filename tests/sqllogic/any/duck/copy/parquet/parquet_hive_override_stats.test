@@ -4,12 +4,12 @@ control substitution on
 
 # description: A hive partitioning column overrides the file column of the same name - do not use the file's statistics
 
-# both files keep a physical "part" column next to the hive path, but with a different type:
-# ubigint in one file, bigint in the other - the hive column overrides both with its own type
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# both files keep a physical "part" column next to the hive path, but with a different type:
+# ubigint in one file, bigint in the other - the hive column overrides both with its own type
 statement ok
 COPY (SELECT 1::UBIGINT AS id, 42::UBIGINT AS part)
 TO '${__TEST_DIR__}/hive_override_u' (FORMAT parquet, PARTITION_BY (part), WRITE_PARTITION_COLUMNS true)

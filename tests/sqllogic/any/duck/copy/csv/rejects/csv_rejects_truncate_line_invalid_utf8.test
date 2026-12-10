@@ -2,11 +2,11 @@ show-column-names false
 
 control substitution on
 
-# truncating this file with a line limit of 4 bytes results in incorrect UTF8
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# truncating this file with a line limit of 4 bytes results in incorrect UTF8
 statement ok
 select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/no_newline_unicode.csv', sep='🦆', names=['a','b','c'], types=['date','int','int'], header=false, ignore_errors=true, store_rejects=true, rejects_line_size_limit=4);
 

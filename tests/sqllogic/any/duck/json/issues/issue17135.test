@@ -5,11 +5,11 @@ control substitution on
 
 # description: Test issue 17135 - read_json fails to read integers exceeding BIGINT range
 
-# value exactly at 2^63 (exceeds BIGINT max of 2^63-1)
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# value exactly at 2^63 (exceeds BIGINT max of 2^63-1)
 statement ok
 copy (select * from (values ('{"id":9223372036854775808}'))) to '${__TEST_DIR__}/ubigint.json' (format csv, quote '', header 0)
 

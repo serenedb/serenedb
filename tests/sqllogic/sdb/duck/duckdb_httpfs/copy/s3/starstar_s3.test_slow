@@ -6,9 +6,6 @@ control substitution on
 
 # description: Test the glob "**" in s3
 
-## Require that these environment variables are also set
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
-# create a table
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -31,6 +28,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+## Require that these environment variables are also set
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# create a table
 statement ok
 CREATE TABLE mytable AS SELECT i as a, (i*2) as b, power(i,2) as c from range(0,10) tbl(i);
 

@@ -5,11 +5,11 @@ control substitution on
 
 # description: Issue #13053: Parquet reader can't deal with duplicate column names
 
-# original names
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# original names
 query rowsort
 select name from parquet_schema( '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug13053.parquet') offset 1;
 ----

@@ -6,9 +6,6 @@ control substitution on
 
 # description: test aws extension with different chain configs
 
-# should only run in CI when the test server is available.
-# then we have access to invalid AWS ACCESS KEYS and SECRET KEYS
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -31,6 +28,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# should only run in CI when the test server is available.
+# then we have access to invalid AWS ACCESS KEYS and SECRET KEYS
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
 set s3_region='us-east-2';
 

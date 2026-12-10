@@ -1047,16 +1047,20 @@ class Converter:
 
         def statements(sqls, conn=None):
             outs = [Out(kind="statement", header="statement ok", sql=sql, connection=conn,
-                        tags={"setup", "service"}) for sql in sqls]
+                        tags={"setup", "service", "inserted"}) for sql in sqls]
             if order:
                 outs.append(Out(kind="statement", header="statement ok", sql=KEEP_ORDER, connection=conn,
-                                conditions=["skipif postgres"], tags={"setup"}))
+                                conditions=["skipif postgres"], tags={"setup", "inserted"}))
             return outs
 
         records, seen = self.out.records, set()
         outs = statements(first + session)
         if records:
-            outs[0].comments, records[0].comments = records[0].comments, []
+            own = records[0].comments
+            cut = max((i + 1 for i, c in enumerate(own) if c == ""), default=0)
+            while cut < len(own) and own[cut].startswith("# description:"):
+                cut += 1
+            outs[0].comments, records[0].comments = own[:cut], own[cut:]
         for o in records:
             if (session or order) and o.kind in RUNNABLE and o.connection and o.connection not in seen:
                 seen.add(o.connection)
@@ -2630,7 +2634,7 @@ def supported(mapping, indices):
 def sections(outs):
     result, current, depth, checked = [], [], 0, False
     for i, o in enumerate(outs):
-        boundary = depth == 0 and current and (
+        boundary = depth == 0 and current and not all("inserted" in outs[k].tags for k in current) and (
             (o.comments and any(c.strip() for c in o.comments))
             or (checked and o.kind == "statement" and "setup" in o.tags and SCENARIO.match(o.sql)))
         if boundary:

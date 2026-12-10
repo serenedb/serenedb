@@ -6,11 +6,11 @@ control substitution on
 
 # description: Test stats(col) function on Parquet files
 
-# we can derive whether all values in a parquet column are NULL
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# we can derive whether all values in a parquet column are NULL
 statement ok
 copy (select null i) to '${__TEST_DIR__}/all_null.parquet'
 

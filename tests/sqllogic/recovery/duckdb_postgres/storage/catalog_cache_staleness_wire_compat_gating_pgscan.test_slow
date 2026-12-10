@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3058
-
 show-column-names false
 control comparemode duckdb
 
@@ -7,9 +6,6 @@ control substitution on
 
 # description: pg_staleness_query_enabled gates automatic staleness detection, default tied to pg_use_information_schema_introspection
 
-# ---------------------------------------------------------------------------
-# Default-on for real Postgres (unchanged behavior)
-# ---------------------------------------------------------------------------
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
 
@@ -19,6 +15,9 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# ---------------------------------------------------------------------------
+# Default-on for real Postgres (unchanged behavior)
+# ---------------------------------------------------------------------------
 connection con1
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS wc1 (TYPE POSTGRES)

@@ -6,11 +6,11 @@ control substitution on
 
 # description: Test nested struct projection pushdown
 
-# Always shred
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Always shred
 foreach type struct variant
 
 # 2 layers of nesting

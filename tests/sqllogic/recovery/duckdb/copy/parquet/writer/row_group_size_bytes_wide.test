@@ -5,11 +5,11 @@ control substitution on
 
 # description: ROW_GROUP_SIZE_BYTES must be honoured when a chunk is wider than the limit
 
-# 64 kB rows, so one vector is far wider than the 1 MB limit used below
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# 64 kB rows, so one vector is far wider than the 1 MB limit used below
 statement ok
 CREATE TABLE wide AS SELECT i, repeat(md5(i::VARCHAR), 2048)::BLOB AS payload FROM range(600) t(i)
 

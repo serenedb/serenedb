@@ -5,11 +5,11 @@ control substitution on
 
 # description: Round trip of TIME_NS data
 
-# Insertion
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Insertion
 statement ok
 CREATE TABLE times(tns TIME_NS)
 

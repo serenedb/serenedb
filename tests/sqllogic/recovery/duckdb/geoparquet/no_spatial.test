@@ -8,11 +8,11 @@ control substitution on
 # Test reading geoparquet when conversion is disabled
 #------------------------------------------------------------------------------
 
-# Check that this is a geoparquet file
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Check that this is a geoparquet file
 query
 SELECT key, (decode(value)) as col
 FROM parquet_kv_metadata('${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet')

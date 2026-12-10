@@ -3,7 +3,6 @@ control comparemode duckdb
 
 # description: Test union_tag
 
-# Union type must be fully resolved
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;

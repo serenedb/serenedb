@@ -6,11 +6,11 @@ control substitution on
 
 # parquet keys are not persisted across restarts
 
-# add keys of 3 different lengths
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# add keys of 3 different lengths
 statement ok
 PRAGMA add_parquet_key('key128', '0123456789112345')
 

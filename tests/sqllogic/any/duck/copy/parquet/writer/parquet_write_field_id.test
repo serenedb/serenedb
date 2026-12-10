@@ -4,7 +4,6 @@ control substitution on
 
 # description: Parquet writer FIELD_IDS tests
 
-# need to supply an argument
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;

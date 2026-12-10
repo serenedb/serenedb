@@ -4,11 +4,11 @@ control substitution on
 
 # description: Dialect candidates the sniffer counts alike part as soon as the bytes they read tell them apart
 
-# a quote first appears past the first MiB, in rows the sniffer still refines
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# a quote first appears past the first MiB, in rows the sniffer still refines
 statement ok
 COPY (SELECT i AS a, 'word ' || i AS b, i * 3 AS c, repeat('x', 30) AS d,
              CASE WHEN i = 19000 THEN 'say "hi", twice' ELSE 'plain' END AS e

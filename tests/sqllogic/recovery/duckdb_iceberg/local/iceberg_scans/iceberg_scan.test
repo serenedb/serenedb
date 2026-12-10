@@ -6,11 +6,11 @@ control substitution on
 
 # description: test iceberg extension
 
-# Before we load the extension, this will fail
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Before we load the extension, this will fail
 statement error
 SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/iceberg/lineitem_iceberg');
 

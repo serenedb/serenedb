@@ -6,11 +6,11 @@ control substitution on
 
 # description: Test globbing when the incorrect S3 region is specified
 
-# override MinIO setup
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# override MinIO setup
 statement ok
 SET s3_access_key_id='';
 

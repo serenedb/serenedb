@@ -6,9 +6,6 @@ control substitution on
 
 # description: Test reading a specific S3 object version with the s3_version_id query parameter
 
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
-# Different versions must remain separate in both caches.
-# Header names arrive in whatever case the server sends them (MinIO: x-amz-version-id, SeaweedFS: X-Amz-Version-Id).
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -31,6 +28,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# Different versions must remain separate in both caches.
+# Header names arrive in whatever case the server sends them (MinIO: x-amz-version-id, SeaweedFS: X-Amz-Version-Id).
 statement ok
 CREATE MACRO http_header(h, name) AS (SELECT any_value(e.value) FROM unnest(map_entries(h)) AS t(e) WHERE lower(e.key) = lower(name));
 

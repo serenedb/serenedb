@@ -6,8 +6,6 @@ control substitution on
 
 # description: Test S3 configuration
 
-## Require that these environment variables are also set
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -30,6 +28,8 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+## Require that these environment variables are also set
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
 CREATE TABLE test as SELECT * FROM range(0,10) tbl(i);
 

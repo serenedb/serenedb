@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test parquet schema evolution
 
-# we run this twice, once with multi threading and once without
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# we run this twice, once with multi threading and once without
 loop i 0 2
 
 # test column names in different orders

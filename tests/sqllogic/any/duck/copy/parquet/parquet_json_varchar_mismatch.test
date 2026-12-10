@@ -5,11 +5,11 @@ control substitution on
 
 # description: Test reading multiple parquet files where JSON and VARCHAR types are mixed (issue #17126)
 
-# Create two JSON files: one with all-null values for a column, one with string values
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Create two JSON files: one with all-null values for a column, one with string values
 statement ok
 COPY (SELECT 'TEST 1' AS groupDn, NULL AS memberDn) TO '${__TEST_DIR__}/json_varchar_mismatch1.json';
 

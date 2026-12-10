@@ -4,11 +4,11 @@ control substitution on
 
 # description: Issue #3896: Error reading parquet file: Struct child row count mismatch
 
-# single struct with map and scalar key
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# single struct with map and scalar key
 statement ok
 CREATE VIEW v1 AS
 SELECT map([2], [{'key1': map([3,4],[1,2]), 'key2':2}]) AS x

@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test the file_row_number option of the parquet reader
 
-#
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+#
 query
 select min(file_row_number) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet', file_row_number=1);
 ----

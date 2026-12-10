@@ -5,13 +5,13 @@ control substitution on
 
 # description: Test BLOB with COPY INTO
 
-# CSV file with almost ALL ASCII chars
-# ASCII chars from 1 to 255, skipping '
-# COPY INTO
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# CSV file with almost ALL ASCII chars
+# ASCII chars from 1 to 255, skipping '
+# COPY INTO
 statement ok
 CREATE TABLE blobs (b BYTEA);
 

@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test the data_page_size_limit COPY option
 
-# write with a small data page size limit, forcing many data pages
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# write with a small data page size limit, forcing many data pages
 statement ok
 copy (select range i, 'val_' || (range % 400) s from range(100_000)) to '${__TEST_DIR__}/small_pages.parquet' (format parquet, data_page_size_limit 4096, compression uncompressed);
 

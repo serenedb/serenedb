@@ -4,11 +4,11 @@ control substitution on
 
 # description: Fold stray GeoJSON fragments in ordinary JSON into GEOMETRY columns
 
-# A geometry fragment sitting inside an otherwise ordinary record
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# A geometry fragment sitting inside an otherwise ordinary record
 query rowsort
 SELECT column_name, column_type
 FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/nested.ndjson', geojson=true));

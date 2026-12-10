@@ -5,7 +5,6 @@ control comparemode duckdb
 
 # group [storage]
 
-# Attach the Postgres database
 control substitution on
 
 statement ok
@@ -17,6 +16,7 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# Attach the Postgres database
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
 

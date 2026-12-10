@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test Arrow Compatibility for Parquet Encryption
 
-# parquet keys are not persisted across restarts
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# parquet keys are not persisted across restarts
 statement ok
 PRAGMA add_parquet_key('arrow_key', '0123456789012345')
 

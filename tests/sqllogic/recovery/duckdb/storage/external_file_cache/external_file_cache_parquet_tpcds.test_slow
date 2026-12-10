@@ -6,11 +6,11 @@ control substitution on
 
 # description: Test TPC-DS SF1 with Parquet (forced external file cache)
 
-# the cache skips local files unless forced, these tests exercise it with local files
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the cache skips local files unless forced, these tests exercise it with local files
 statement ok
 set cache_local_files=true;
 

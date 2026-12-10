@@ -4,11 +4,11 @@ control substitution on
 
 # description: Issue #22515 - MIN/MAX(VARCHAR) over read_parquet() must not be truncated to 8 bytes by statistics propagation.
 
-# Strings longer than the 8-byte StringStats prefix.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Strings longer than the 8-byte StringStats prefix.
 statement ok
 COPY (SELECT 'A123456789' AS v UNION ALL SELECT 'B123456789') TO '${__TEST_DIR__}/min_max_long_varchar.parquet' (FORMAT PARQUET);
 

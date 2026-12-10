@@ -6,7 +6,6 @@ control substitution on
 
 # description: Test the file_row_number option of the parquet reader
 
-#
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;

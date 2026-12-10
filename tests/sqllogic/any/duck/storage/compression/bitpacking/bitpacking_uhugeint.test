@@ -2,14 +2,14 @@ show-column-names false
 
 # description: Test uhugeint bitpacking at multiple bitwidths
 
-# This test defaults to another compression function for smaller block sizes,
-# because the bitpacking groups no longer fit the blocks.
-#             bit-width < 32
-# ----------------------------------------
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# This test defaults to another compression function for smaller block sizes,
+# because the bitpacking groups no longer fit the blocks.
+#             bit-width < 32
+# ----------------------------------------
 statement ok
 CREATE TABLE test (id VARCHAR, a UHUGEINT);
 

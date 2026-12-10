@@ -2,12 +2,12 @@ show-column-names false
 
 # description: Test the ANALYZE statement with generated columns.
 
-# The distinct statistics sampling relies on the vector size.
-# distinct stats sampling is different for different vector sizes
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The distinct statistics sampling relies on the vector size.
+# distinct stats sampling is different for different vector sizes
 statement ok
 CREATE TABLE test (x INT, y AS (x + 100));
 

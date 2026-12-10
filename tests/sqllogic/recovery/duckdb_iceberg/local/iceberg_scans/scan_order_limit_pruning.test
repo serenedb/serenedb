@@ -6,11 +6,11 @@ control substitution on
 
 # is_null_is_not_null has 3 data files with non-overlapping id bounds: [7,8] [4,6] [1,3].
 
-# Ground truth, computed with the scan-order optimization disabled.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Ground truth, computed with the scan-order optimization disabled.
 statement ok
 PRAGMA disabled_optimizers='row_group_pruner';
 

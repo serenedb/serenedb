@@ -5,11 +5,11 @@ control comparemode duckdb
 # enable query verification
 # Basic functionality tests
 
-# Simple cast - VARCHAR keys to VARCHAR values
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Simple cast - VARCHAR keys to VARCHAR values
 query
 SELECT {"name": 'Alice', "city": 'NYC'}::MAP(VARCHAR, VARCHAR);
 ----

@@ -3,11 +3,11 @@ control comparemode duckdb
 
 control substitution on
 
-# Disabled by default and explicitly: retain strict Avro naming.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Disabled by default and explicitly: retain strict Avro naming.
 statement error Invalid Avro identifier
 COPY (SELECT 1 AS "a b") TO '${__TEST_DIR__}/sanitize.avro' (FORMAT AVRO);
 

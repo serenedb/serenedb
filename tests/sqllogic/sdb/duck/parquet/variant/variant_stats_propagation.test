@@ -4,11 +4,11 @@ control comparemode duckdb
 
 control substitution on
 
-# shredded stats
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# shredded stats
 query
 SELECT stats(var::TIMESTAMP_NS).min FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_timestamp_nanos_ntz_positive.parquet';
 ----

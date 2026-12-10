@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test usage of metadata cache in COUNT(*) for an explicit list of files
 
-# the version tags of files on Windows do not let a list of files use the cache
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the version tags of files on Windows do not let a list of files use the cache
 statement ok
 SET parquet_metadata_cache=true;
 

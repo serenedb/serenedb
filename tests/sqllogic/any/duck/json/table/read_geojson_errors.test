@@ -4,11 +4,11 @@ control substitution on
 
 # description: Error handling when reading malformed GeoJSON
 
-# A geometry whose coordinates are not numbers cannot be read
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# A geometry whose coordinates are not numbers cannot be read
 statement error
 SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/malformed.geojsonl');
 ----

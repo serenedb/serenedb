@@ -6,9 +6,6 @@ control substitution on
 
 # description: Test the automatic parsing of the hive partitioning scheme
 
-## Require that these environment variables are also set
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
-# Parquet filename name conflict
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -31,6 +28,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+## Require that these environment variables are also set
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# Parquet filename name conflict
 statement ok
 CREATE TABLE test AS SELECT 1 as id, 'value1' as value;
 

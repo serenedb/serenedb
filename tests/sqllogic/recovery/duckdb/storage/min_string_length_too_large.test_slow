@@ -6,12 +6,12 @@ control substitution on
 
 # description: Test storage of approx unique statistic
 
-# min string length is capped at 2**21 - 1
-# this string length barely fits in the min
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# min string length is capped at 2**21 - 1
+# this string length barely fits in the min
 statement ok
 create table test as select repeat('a', 2097149) s;
 

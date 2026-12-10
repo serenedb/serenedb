@@ -5,11 +5,11 @@ control substitution on
 
 # description: Test lazy load with progressively increasing limit
 
-# load the DB from disk
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# load the DB from disk
 statement ok
 CREATE TABLE vals(i INTEGER, v VARCHAR)
 

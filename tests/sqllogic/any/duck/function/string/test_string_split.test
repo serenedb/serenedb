@@ -3,11 +3,11 @@ show-column-names false
 
 # description: String split test
 
-# test unnesting of null values a bit
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# test unnesting of null values a bit
 query
 SELECT string_split(NULL, NULL)
 ----

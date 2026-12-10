@@ -5,12 +5,12 @@ control substitution on
 
 # description: Test copy statement
 
-# generate CSV file with ',' as delimiter and complex strings
-# load CSV file into a table
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# generate CSV file with ',' as delimiter and complex strings
+# load CSV file into a table
 statement ok
 CREATE TABLE test (a INTEGER, b INTEGER, c VARCHAR(10));
 

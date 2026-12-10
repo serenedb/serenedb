@@ -4,11 +4,11 @@ control substitution on
 
 # description: JSON timestamp auto-detection with infinite / epoch specials
 
-# Infinite timestamps are valid for TIMESTAMP and TIMESTAMPTZ and provide no offset evidence.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Infinite timestamps are valid for TIMESTAMP and TIMESTAMPTZ and provide no offset evidence.
 statement ok
 copy (select * from (values
 	('{"plain_ts":"2024-01-01T00:00:00","offset_ts":"2024-01-01T00:00:00Z"}'),

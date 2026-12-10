@@ -3,11 +3,11 @@ control comparemode duckdb
 
 control substitution on
 
-# Always shred
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Always shred
 statement ok
 create table tbl (col VARIANT)
 

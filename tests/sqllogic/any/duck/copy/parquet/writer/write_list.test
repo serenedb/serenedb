@@ -4,11 +4,11 @@ control substitution on
 
 # description: Parquet write list
 
-# standard list
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# standard list
 statement ok
 CREATE TABLE list AS SELECT * FROM (VALUES
 	([1, 2, 3]),

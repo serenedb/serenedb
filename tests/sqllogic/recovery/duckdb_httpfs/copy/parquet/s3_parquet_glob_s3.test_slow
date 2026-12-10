@@ -8,10 +8,6 @@ control substitution on
 
 # Require that these environment variables are also set
 
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
-# this test was written before we implemented the external file cache
-# when it is enabled, the request counts are different
-# we disable it so this test still makes sense
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -34,6 +30,10 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# this test was written before we implemented the external file cache
+# when it is enabled, the request counts are different
+# we disable it so this test still makes sense
 statement ok
 set enable_external_file_cache=false;
 

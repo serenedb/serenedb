@@ -4,12 +4,12 @@ control substitution on
 
 # description: Test file system last modified time zone
 
-# Disabled on Windows: filesystem last-modified metadata can lag or be truncated enough in CI that
-# comparing it to epoch(now()) with a 5-second tolerance flakes.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Disabled on Windows: filesystem last-modified metadata can lag or be truncated enough in CI that
+# comparing it to epoch(now()) with a 5-second tolerance flakes.
 loop i 0 100
 
 # create file

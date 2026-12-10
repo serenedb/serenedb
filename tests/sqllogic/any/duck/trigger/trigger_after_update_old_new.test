@@ -2,11 +2,11 @@ show-column-names false
 
 # description: AFTER UPDATE triggers with OLD and NEW transition tables (FOR EACH STATEMENT)
 
-# OLD-only alias exposes the pre-update rows
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# OLD-only alias exposes the pre-update rows
 statement ok
 CREATE TABLE target (id INTEGER, val INTEGER);
 

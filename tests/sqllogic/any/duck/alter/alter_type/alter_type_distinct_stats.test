@@ -3,11 +3,11 @@ show-column-names false
 
 # description: ALTER COLUMN SET DATA TYPE must carry the distinct count statistics over to the new column
 
-# 2000 distinct values in a pseudo-random order
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# 2000 distinct values in a pseudo-random order
 statement ok
 CREATE TABLE c AS SELECT hash(range) % 2000 AS v FROM range(100000);
 

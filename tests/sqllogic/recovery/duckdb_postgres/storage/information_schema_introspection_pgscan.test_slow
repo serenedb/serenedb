@@ -5,7 +5,6 @@ control substitution on
 
 # description: Test pg_use_information_schema_introspection — schema discovery via SQL-standard information_schema instead of pg_catalog
 
-# baseline ATTACH (pg_catalog path) — collect the table set for comparison
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
 
@@ -19,6 +18,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# baseline ATTACH (pg_catalog path) — collect the table set for comparison
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS pgc (TYPE POSTGRES)
 

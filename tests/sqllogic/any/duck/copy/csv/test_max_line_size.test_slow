@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test lines that exceed the maximum line size
 
-# generate CSV file with some long strings some exceeding the maximum line size
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# generate CSV file with some long strings some exceeding the maximum line size
 statement ok
 CREATE TABLE test_base (a INT, b VARCHAR, c INT);
 

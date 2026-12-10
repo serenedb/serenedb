@@ -5,7 +5,6 @@ control substitution on
 
 # description: DDL from a separate ClientContext must become visible without an explicit pg_clear_cache() call
 
-# con1: prime an empty-schema cache
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
 
@@ -15,6 +14,7 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# con1: prime an empty-schema cache
 connection con1
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)

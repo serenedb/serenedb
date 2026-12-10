@@ -2,7 +2,6 @@ show-column-names false
 
 control substitution on
 
-# shredded stats
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;

@@ -4,11 +4,11 @@ control substitution on
 
 # description: Disabling Parquet VARIANT shredding preserves values without typed_value columns
 
-# SHREDDING requires a mapping from column names to types.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# SHREDDING requires a mapping from column names to types.
 foreach option NULL 'NULL' 'ANY' 'VARIANT' 42 true ['NULL']
 
 statement error SHREDDING value should be a STRUCT of column names to types

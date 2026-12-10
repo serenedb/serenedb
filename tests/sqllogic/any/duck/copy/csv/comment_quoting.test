@@ -5,11 +5,11 @@ control substitution on
 
 # description: CSV writer quotes the comment character, honoring the comment option (#17744, #20095)
 
-# by default '#' is quoted so the values are not read back as comments (#17744)
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# by default '#' is quoted so the values are not read back as comments (#17744)
 statement ok
 COPY (SELECT 'a#b' AS x, 'p!q' AS y, 'plain' AS z)
 TO '${__TEST_DIR__}/comment_default.csv' (FORMAT CSV, HEADER false);

@@ -5,11 +5,11 @@ control substitution on
 
 # description: Read json files - date detection
 
-# issue #6774
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# issue #6774
 query
 select * from read_json_auto('${TEST_RESOURCES}/duckdb/data/json/simple_timestamp.json', columns={"ts": "TIMESTAMP[]"});
 ----

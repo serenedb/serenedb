@@ -4,11 +4,11 @@ control substitution on
 
 # description: Test copy statement with file overwrite on parquet
 
-# create a table and insert some values
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# create a table and insert some values
 statement ok
 CREATE TABLE test (a INTEGER, b VARCHAR(10));
 

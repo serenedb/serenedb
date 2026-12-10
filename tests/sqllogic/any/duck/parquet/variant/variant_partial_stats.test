@@ -6,14 +6,14 @@ control substitution on
 
 #              whole variant column's statistics INCONSISTENT
 
-# A heterogeneous list of objects: auto-shredding produces a deeply-nested overlay column whose parquet
-# statistics cannot be converted (a value column with data but no min/max, across row groups). Before the
-# fix this discarded the statistics of the *entire* variant column (shredding_state = INCONSISTENT). Now
-# only that node is left unknown and the rest of the column keeps usable shredded statistics.
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# A heterogeneous list of objects: auto-shredding produces a deeply-nested overlay column whose parquet
+# statistics cannot be converted (a value column with data but no min/max, across row groups). Before the
+# fix this discarded the statistics of the *entire* variant column (shredding_state = INCONSISTENT). Now
+# only that node is left unknown and the rest of the column keeps usable shredded statistics.
 statement ok
 COPY (SELECT [CASE WHEN i % 4 = 0 THEN {'v': {'like': 'x'}} ELSE {'other': i::INTEGER} END]::VARIANT AS j
       FROM range(5000) t(i))

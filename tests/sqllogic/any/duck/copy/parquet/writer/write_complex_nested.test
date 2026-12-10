@@ -5,11 +5,11 @@ control substitution on
 
 # description: Parquet write complex structures
 
-# struct of lists
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# struct of lists
 statement ok
 CREATE TABLE struct_of_lists AS SELECT * FROM (VALUES
 	({'a': [1, 2, 3], 'b': ['hello', 'world']}),

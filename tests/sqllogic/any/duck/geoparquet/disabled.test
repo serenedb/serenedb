@@ -2,13 +2,13 @@ show-column-names false
 
 control substitution on
 
-#------------------------------------------------------------------------------
-# Test reading geoparquet when conversion is disabled
-#------------------------------------------------------------------------------
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+#------------------------------------------------------------------------------
+# Test reading geoparquet when conversion is disabled
+#------------------------------------------------------------------------------
 query rowsort
 SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet'
 ----

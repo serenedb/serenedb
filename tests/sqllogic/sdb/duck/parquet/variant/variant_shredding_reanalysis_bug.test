@@ -5,16 +5,16 @@ control substitution on
 
 # description: Variant schema should be locked after first row group even if first row group cannot be shredded
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # Create data where the first ~2048 rows are UINT8 (not supported by
 # ConstructShreddedType) and the remaining rows include INT32 (supported).
 # With ROW_GROUP_SIZE=2048, the first row group contains only UINT8 values,
 # so ConstructShreddedType determines it cannot shred. A later row group
 # contains INT32 values where ConstructShreddedType succeeds, which
 # previously caused AnalyzeSchemaFinalize to modify the locked schema.
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
 statement ok
 CREATE VIEW repro AS
 SELECT

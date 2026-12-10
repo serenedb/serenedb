@@ -6,12 +6,12 @@ control substitution on
 
 # description: Pushing a filter that can throw into a dictionary or into RLE runs must not raise new errors
 
-# the value that the cast cannot convert only occurs in rows that the other filter removes, but it is part of the
-# dictionary of the segment - a filter evaluated on the dictionary rather than on the selected rows would throw
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the value that the cast cannot convert only occurs in rows that the other filter removes, but it is part of the
+# dictionary of the segment - a filter evaluated on the dictionary rather than on the selected rows would throw
 statement ok
 CREATE TABLE dict_strings AS
     SELECT (i % 5)::INTEGER AS id, CASE WHEN i % 5 = 0 THEN 'not_a_number' ELSE ((i % 5) * 10)::VARCHAR END AS s

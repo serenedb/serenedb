@@ -8,12 +8,12 @@ control substitution on
 # (such as UUID) are encoded with DELTA_BYTE_ARRAY encoding.
 # The Parquet spec (version 2) explicitly allows DELTA_BYTE_ARRAY for FIXED_LEN_BYTE_ARRAY types.
 
-# Test reading UUID columns - the file uses dictionary encoding for data pages,
-# but DELTA_BYTE_ARRAY is listed as a fallback encoding
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Test reading UUID columns - the file uses dictionary encoding for data pages,
+# but DELTA_BYTE_ARRAY is listed as a fallback encoding
 query
 SELECT COUNT(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/uuid_v2.parquet'
 ----

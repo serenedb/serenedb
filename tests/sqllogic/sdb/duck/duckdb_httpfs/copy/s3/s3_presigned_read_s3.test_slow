@@ -7,7 +7,6 @@ control substitution on
 
 # Require that these environment variables are also set
 
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -26,6 +25,7 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 query rowsort
 SELECT phone FROM read_csv_auto('${S3_SMALL_CSV_PRESIGNED_URL}');
 ----

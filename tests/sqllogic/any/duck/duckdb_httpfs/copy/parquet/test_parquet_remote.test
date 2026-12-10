@@ -2,11 +2,11 @@ show-column-names false
 
 # description: Parquet read from S3/HTTPS
 
-# non existent host
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# non existent host
 statement error
 SELECT * FROM PARQUET_SCAN('https://this-host-does-not-exist-for-sure/test.parquet');
 

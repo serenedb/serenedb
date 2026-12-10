@@ -5,11 +5,11 @@ control substitution on
 
 # description: Issue 16257 - value count mismatch when writing DELTA_BINARY_PACKED
 
-# Some macros to generate lorem ipsum
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Some macros to generate lorem ipsum
 statement ok
 CREATE OR REPLACE MACRO deterministic_random(rand) AS hash(rand) / 18446744073709551615;
 

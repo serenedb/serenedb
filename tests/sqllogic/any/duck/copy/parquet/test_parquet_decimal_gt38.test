@@ -4,12 +4,12 @@ control substitution on
 
 # description: Read parquet decimals with precision > 38, which are returned as DOUBLE
 
-# decimal(39,2) stored as a 17-byte FIXED_LEN_BYTE_ARRAY - the big-endian two's complement
-# value does not divide evenly into 8-byte chunks
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# decimal(39,2) stored as a 17-byte FIXED_LEN_BYTE_ARRAY - the big-endian two's complement
+# value does not divide evenly into 8-byte chunks
 query
 SELECT typeof(x) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/fixed_length_decimal_gt38.parquet') LIMIT 1
 ----

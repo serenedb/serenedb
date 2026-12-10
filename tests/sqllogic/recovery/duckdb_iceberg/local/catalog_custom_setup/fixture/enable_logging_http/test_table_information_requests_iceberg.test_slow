@@ -6,11 +6,11 @@ control substitution on
 
 # description: test integration with iceberg catalog read
 
-# Do not ignore 'HTTP' error messages!
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Do not ignore 'HTTP' error messages!
 statement ok
 set enable_logging=true
 

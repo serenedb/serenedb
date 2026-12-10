@@ -2,11 +2,11 @@ show-column-names false
 
 # description: Test Recursive Common Table Expressions UNION (CTE)
 
-# simple recursive CTE
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# simple recursive CTE
 query
 with recursive t as (select 1 as x union select x+1 from t where x < 3) select * from t order by x
 ----

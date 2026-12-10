@@ -1,0 +1,90 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A struct column compared with a constant struct, field by field
+
+statement ok
+CREATE TABLE t AS SELECT
+	i,
+	{'n': i % 5, 'd': (i % 3)::DECIMAL(38,10), 's': 'v' || (i % 4)} AS dense,
+	CASE WHEN i % 17 = 0 THEN NULL ELSE {
+		'n': CASE WHEN i % 7 = 0 THEN NULL ELSE i % 5 END,
+		'd': CASE WHEN i % 11 = 0 THEN NULL ELSE (i % 3)::DECIMAL(38,10) END,
+		's': 'v' || (i % 4)
+	} END AS sparse,
+	CASE WHEN i % 13 = 0 THEN NULL ELSE i % 5 END AS x
+FROM range(10000) t(i)
+
+query
+SELECT count(*) FROM t WHERE dense < {'n': 2, 'd': 1::DECIMAL(38,10), 's': 'v2'}
+----
+4999
+
+query
+SELECT count(*) FROM t WHERE sparse < {'n': 2, 'd': 1::DECIMAL(38,10), 's': 'v2'}
+----
+3962
+
+query
+SELECT count(*) FROM t WHERE sparse >= {'n': 4, 'd': NULL::DECIMAL(38,10), 's': 'v0'}
+----
+1491
+
+query
+SELECT count(*) FROM t WHERE sparse IS NOT DISTINCT FROM {'n': NULL::BIGINT, 'd': 1::DECIMAL(38,10), 's': 'v2'}
+----
+101
+
+query
+SELECT i, sparse FROM t ORDER BY sparse, i LIMIT 4
+----
+60	{'n': 0, 'd': 0.0000000000, 's': v0}
+120	{'n': 0, 'd': 0.0000000000, 's': v0}
+180	{'n': 0, 'd': 0.0000000000, 's': v0}
+240	{'n': 0, 'd': 0.0000000000, 's': v0}
+
+query
+SELECT i, sparse FROM t ORDER BY sparse DESC, i LIMIT 4
+----
+231	{'n': NULL, 'd': NULL, 's': v3}
+539	{'n': NULL, 'd': NULL, 's': v3}
+847	{'n': NULL, 'd': NULL, 's': v3}
+1155	{'n': NULL, 'd': NULL, 's': v3}
+
+query
+SELECT i, sparse FROM t ORDER BY sparse NULLS FIRST, i LIMIT 4
+----
+0	NULL
+17	NULL
+34	NULL
+51	NULL
+
+query
+SELECT i, dense FROM t ORDER BY dense DESC, i DESC LIMIT 3
+----
+9959	{'n': 4, 'd': 2.0000000000, 's': v3}
+9899	{'n': 4, 'd': 2.0000000000, 's': v3}
+9839	{'n': 4, 'd': 2.0000000000, 's': v3}
+
+query
+SELECT i, x FROM t WHERE i % 2 = 1 ORDER BY x, i LIMIT 4
+----
+5	0
+15	0
+25	0
+35	0
+
+query
+SELECT i, x FROM t WHERE i % 2 = 1 ORDER BY x DESC NULLS FIRST, i LIMIT 4
+----
+13	NULL
+39	NULL
+65	NULL
+91	NULL
+
+query
+SELECT i FROM t WHERE i % 2 = 1 ORDER BY i DESC LIMIT 3
+----
+9999
+9997
+9995

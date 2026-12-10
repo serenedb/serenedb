@@ -1,4 +1,7 @@
 mode skip https://github.com/serenedb/serenedb/issues/3034
+show-column-names false
+control comparemode duckdb
+
 # description: Test postgres catalog queries from SQL Alchemy to test postgres compatibility on this frnot
 
 # https://github.com/sqlalchemy/sqlalchemy/blob/master/lib/sqlalchemy/dialects/postgresql/base.py
@@ -30,7 +33,7 @@ CREATE TABLE integral_values (
 query
 select distinct nspname from pg_namespace " "where lower(nspname)='main'
 ----
-nspname
+main
 
 # has_table
 query
@@ -39,7 +42,6 @@ n.oid=c.relnamespace where
 pg_catalog.pg_table_is_visible(c.oid)
 and relname='integral_values'
 ----
-relname
 integral_values
 
 query
@@ -48,7 +50,6 @@ n.oid=c.relnamespace where
 pg_catalog.pg_table_is_visible(c.oid)
 and relname='f'
 ----
-relname
 
 # has_table with an explicit schema
 query
@@ -56,14 +57,13 @@ select relname from pg_class c join pg_namespace n on
 n.oid=c.relnamespace where n.nspname='main' and
 relname='integral_values'
 ----
-relname
+integral_values
 
 query
 select relname from pg_class c join pg_namespace n on
 n.oid=c.relnamespace where n.nspname='main' and
 relname='f'
 ----
-relname
 
 # has_sequence
 statement ok
@@ -74,14 +74,13 @@ SELECT relname FROM pg_class c join pg_namespace n on
 n.oid=c.relnamespace where relkind='S' and
 n.nspname='main' and relname='seq'
 ----
-relname
+seq
 
 query
 SELECT relname FROM pg_class c join pg_namespace n on
 n.oid=c.relnamespace where relkind='S' and
 n.nspname='main' and relname='f'
 ----
-relname
 
 # has_type
 query
@@ -92,7 +91,6 @@ SELECT EXISTS (
 	AND n.nspname = 'main'
 	)
 ----
-exists
 f
 
 query
@@ -103,8 +101,7 @@ SELECT EXISTS (
 	AND n.nspname = 'main'
 	)
 ----
-exists
-f
+t
 
 # get_table_oid
 query
@@ -115,7 +112,6 @@ WHERE (pg_catalog.pg_table_is_visible(c.oid))
 AND c.relname = 'integral_values' AND c.relkind in
 ('r', 'v', 'm', 'f', 'p')
 ----
-count
 1
 
 # get_schema_names
@@ -130,7 +126,7 @@ SELECT c.relname FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'main' AND c.relkind in ('r', 'p')
 ----
-relname
+integral_values
 
 # _get_foreign_table_names
 statement ok
@@ -150,7 +146,6 @@ SELECT c.relname FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'myschema' AND c.relkind IN ('v', 'm')
 ----
-relname
 v1
 
 # get_sequence_names
@@ -159,7 +154,16 @@ SELECT relname FROM pg_class c join pg_namespace n on
 n.oid=c.relnamespace where relkind='S' and
 n.nspname='main'
 ----
-relname
+seq
+
+# get_view_definition
+query
+SELECT string_split_regex(pg_get_viewdef(c.oid), '\n')[1] view_def FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'myschema' AND c.relname = 'v1'
+AND c.relkind IN ('v', 'm')
+----
+CREATE VIEW myschema.v1 AS SELECT 42;
 
 # get_columns
 query
@@ -179,23 +183,22 @@ WHERE a.attrelid = (SELECT MIN(oid) FROM pg_class WHERE relname='integral_values
 AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY a.attnum;
 ----
-attname	format_type	default	attnotnull
-j	smallint	NULL	f
-k	integer	NULL	f
-l	bigint	NULL	f
-i	real	NULL	f
-z	double precision	NULL	f
+j	int2	NULL	f
+k	int4	NULL	f
+l	int8	NULL	f
+i	float4	NULL	f
+z	float8	NULL	f
 m	numeric(4,1)	NULL	f
 n	numeric(9,2)	NULL	f
 o	numeric(18,4)	NULL	f
 p	numeric(37,2)	NULL	f
-q	character varying	NULL	f
+q	varchar	NULL	f
 r	bytea	NULL	f
 s	date	NULL	f
-t	time without time zone	NULL	f
-u	timestamp without time zone	NULL	f
-v	date[]	NULL	f
-w	greeting	NULL	f
+t	time	NULL	f
+u	timestamp	NULL	f
+v	list	NULL	f
+w	enum	NULL	f
 
 # get_columns with SQLAlchemy >= 2.0.45 collation lookup
 query
@@ -214,7 +217,6 @@ WHERE a.attrelid = (SELECT MIN(oid) FROM pg_class WHERE relname='integral_values
 AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY a.attnum;
 ----
-attname	collation
 j	NULL
 k	NULL
 l	NULL
@@ -232,6 +234,133 @@ u	NULL
 v	NULL
 w	NULL
 
+# get_pk_constraint
+statement ok
+SELECT a.attname
+FROM
+	pg_class t
+	join pg_index ix on t.oid = ix.indrelid
+	join pg_attribute a
+		on t.oid=a.attrelid
+	WHERE
+	t.oid = (SELECT MIN(table_oid) FROM sdb_tables) and ix.indisprimary = 't'
+ORDER BY a.attnum
+
+# get_pk_constraint, >= v8.4
+statement ok
+SELECT a.attname
+FROM pg_attribute a JOIN (
+	SELECT unnest(ix.indkey) attnum,
+			generate_subscripts(ix.indkey, 1) ord
+	FROM pg_index ix
+	WHERE ix.indrelid = (SELECT MIN(table_oid) FROM sdb_tables) AND ix.indisprimary
+	) k ON a.attnum=k.attnum
+WHERE a.attrelid = (SELECT MIN(table_oid) FROM sdb_tables)
+ORDER BY k.ord
+
+# get_foreign_keys
+statement ok
+SELECT r.conname,
+	pg_catalog.pg_get_constraintdef(r.oid, true) as condef,
+	n.nspname as conschema
+FROM  pg_catalog.pg_constraint r,
+	pg_namespace n,
+	pg_class c
+WHERE r.conrelid = (SELECT MIN(table_oid) FROM sdb_tables) AND
+	r.contype = 'f' AND
+	c.oid = confrelid AND
+	n.oid = c.relnamespace
+ORDER BY 1
+
+# get_unique_constraints
+statement ok
+SELECT
+	cons.conname as name,
+	cons.conkey as key,
+	a.attnum as col_num,
+	a.attname as col_name
+FROM
+	pg_catalog.pg_constraint cons
+	join pg_attribute a
+		on cons.conrelid = a.attrelid AND
+		a.attnum = ANY(cons.conkey)
+WHERE
+	cons.conrelid = (SELECT MIN(table_oid) FROM sdb_tables) AND
+	cons.contype = 'u'
+
+# get_indexes
+statement ok
+SELECT
+	i.relname as relname,
+	ix.indisunique, ix.indexprs, ix.indpred,
+	a.attname, a.attnum, NULL, ix.indkey,
+	am.amname,
+	NULL as indnkeyatts
+FROM
+	pg_class t
+		join pg_index ix on t.oid = ix.indrelid
+		join pg_class i on i.oid = ix.indexrelid
+		left outer join
+			pg_attribute a
+			on t.oid = a.attrelid
+		left outer join
+			pg_am am
+			on i.relam = am.oid
+WHERE
+	t.relkind IN ('r', 'v', 'f', 'm')
+	and t.oid = (SELECT MIN(table_oid) FROM sdb_tables)
+	and ix.indisprimary = 'f'
+ORDER BY
+	t.relname,
+	i.relname
+
+mode skip instable
+# FIXME: ANY(list) in left outer join
+# this will be fixed by either allowing subqueries in left-outer joins
+# or by modifying ANY(list) to be a function instead of a rewrite to a subquery
+
+statement ok
+SELECT
+	i.relname as relname,
+	ix.indisunique, ix.indexprs,
+	a.attname, a.attnum, c.conrelid, ix.indkey::varchar,
+	ix.indoption::varchar, i.reloptions, am.amname,
+	pg_get_expr(ix.indpred, ix.indrelid)
+FROM
+	pg_class t
+		join pg_index ix on t.oid = ix.indrelid
+		join pg_class i on i.oid = ix.indexrelid
+		left outer join
+			pg_attribute a
+			on t.oid = a.attrelid and a.attnum = ANY(ix.indkey)
+		left outer join
+			pg_constraint c
+			on (ix.indrelid = c.conrelid and
+				ix.indexrelid = c.conindid and
+				c.contype in ('p', 'u', 'x'))
+		left outer join
+			pg_am am
+			on i.relam = am.oid
+WHERE
+	t.relkind IN ('r', 'v', 'f', 'm', 'p')
+	and t.oid = (SELECT MIN(table_oid) FROM sdb_tables)
+	and ix.indisprimary = 'f'
+ORDER BY
+	t.relname,
+	i.relname
+
+mode unskip
+
+# get_table_comment
+statement ok
+SELECT
+	pgd.description as table_comment
+FROM
+	pg_catalog.pg_description pgd
+WHERE
+	pgd.objsubid = 0 AND
+	pgd.objoid = (SELECT MIN(table_oid) FROM sdb_tables)
+
 statement ok
 CREATE TABLE check_constraint_tbl (
 	i INTEGER CHECK (i < 42)
@@ -247,10 +376,7 @@ FROM
 WHERE
 	cons.contype = 'c'
 ----
-name	src
-cardinal_number_domain_check	CHECK ((VALUE >= 0))
-yes_or_no_check	CHECK (((VALUE)::text = ANY ((ARRAY['YES'::character varying, 'NO'::character varying])::text[])))
-check_constraint_tbl_i_check	CHECK ((i < 42))
+CHECK((i < 42))	CHECK((i < 42))
 
 # load_enums
 query
@@ -266,11 +392,10 @@ FROM pg_catalog.pg_type t
 WHERE t.typtype = 'e' AND e.enumlabel IS NOT NULL
 ORDER BY e.enumsortorder
 ----
-name	visible	schema	label
-greeting	t	public	hi
-greeting	t	public	bonjour
-greeting	t	public	konnichiwa
-greeting	t	public	howdy
+greeting	t	main	hi
+greeting	t	main	bonjour
+greeting	t	main	konnichiwa
+greeting	t	main	howdy
 
 # load domains
 statement ok

@@ -4,6 +4,11 @@ control comparemode duckdb
 
 # description: Test duckdb_views function
 
+query
+SELECT COUNT(*) FROM sdb_views;
+----
+0
+
 statement ok
 CREATE VIEW v1 AS SELECT 42;
 

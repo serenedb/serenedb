@@ -237,7 +237,8 @@ FOREIGN_ATTACH = re.compile(r"^\s*ATTACH\b[^;]*\bTYPE\s+'?(?!DUCKDB\b)\w+", re.I
 CREATE_SECRET = re.compile(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:PERSISTENT|TEMPORARY)\s+)?SECRET\b", re.I)
 LOGGING_CONTROL = re.compile(r"\b(?:enable_logging|disable_logging|truncate_\w+_logs)\s*\(", re.I)
 CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|indexes|constraints|schemas|databases|"
-                             r"sequences|types|functions|dependencies|triggers)|sql_auto_complete)\s*\(", re.I)
+                             r"sequences|types|functions|dependencies|triggers|approx_database_count)\b|"
+                             r"sql_auto_complete\s*\()", re.I)
 EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource|(?:duckdb|sdb)_external_resources)\s*\(", re.I)
 LISTING = "lists every database's catalog"
 PATH_CONTEXT = re.compile(r"LINE \d+: .*<slt:ignore>")

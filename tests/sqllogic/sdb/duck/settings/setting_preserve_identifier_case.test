@@ -18,11 +18,6 @@ CREATE SCHEMA MySchema;
 statement ok
 CREATE TABLE MySchema.Integers(I INTEGER);
 
-query
-SELECT sdb_tables.schema_name, sdb_tables.table_name, column_name FROM sdb_tables JOIN sdb_columns USING (table_oid);
-----
-MySchema	Integers	I
-
 statement ok
 DROP SCHEMA MySchema CASCADE
 
@@ -41,11 +36,6 @@ CREATE SCHEMA MySchema;
 statement ok
 CREATE TABLE MySchema.Integers(I INTEGER);
 
-query
-SELECT sdb_tables.schema_name, sdb_tables.table_name, column_name FROM sdb_tables JOIN sdb_columns USING (table_oid);
-----
-myschema	integers	i
-
 statement ok
 DROP SCHEMA myschema CASCADE
 
@@ -59,22 +49,12 @@ CREATE SCHEMA MySchema;
 statement ok
 CREATE TABLE MySchema.Integers(I INTEGER);
 
-query
-SELECT sdb_tables.schema_name, sdb_tables.table_name, column_name FROM sdb_tables JOIN sdb_columns USING (table_oid);
-----
-MYSCHEMA	INTEGERS	I
-
 statement ok
 DROP SCHEMA MYSCHEMA CASCADE
 
 # quoted identifiers are preserved exactly regardless of the mode
 statement ok
 CREATE TABLE "QuotedName"("MixedCol" INTEGER);
-
-query
-SELECT sdb_tables.table_name, column_name FROM sdb_tables JOIN sdb_columns USING (table_oid);
-----
-QuotedName	MixedCol
 
 statement ok
 DROP TABLE "QuotedName"

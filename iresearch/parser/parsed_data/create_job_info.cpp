@@ -52,13 +52,13 @@ string CreateJobInfo::ScheduleToString(const JobSchedule &schedule,
 	if (!parsed_schedule) {
 		return schedule.ToString();
 	}
-	auto result = absl::StrCat(magic_enum::enum_name(parsed_schedule->kind), " (");
-	result += parsed_schedule->interval->ToString() + ")";
+	auto result =
+	    absl::StrCat(magic_enum::enum_name(parsed_schedule->kind), " (", parsed_schedule->interval->ToString(), ")");
 	if (parsed_schedule->offset) {
-		result += " OFFSET (" + parsed_schedule->offset->ToString() + ")";
+		absl::StrAppend(&result, " OFFSET (", parsed_schedule->offset->ToString(), ")");
 	}
 	if (parsed_schedule->randomize) {
-		result += " RANDOMIZE FOR (" + parsed_schedule->randomize->ToString() + ")";
+		absl::StrAppend(&result, " RANDOMIZE FOR (", parsed_schedule->randomize->ToString(), ")");
 	}
 	if (parsed_schedule->concurrent) {
 		result += " CONCURRENT";

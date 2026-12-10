@@ -6,13 +6,12 @@
 namespace duckdb {
 
 string JobSchedule::ToString() const {
-	auto result = absl::StrCat(magic_enum::enum_name(kind), " ");
-	result += "INTERVAL '" + interval.ToString() + "'";
+	auto result = absl::StrCat(magic_enum::enum_name(kind), " INTERVAL '", interval.ToString(), "'");
 	if (offset.GetValue<interval_t>() != interval_t()) {
-		result += " OFFSET INTERVAL '" + offset.ToString() + "'";
+		absl::StrAppend(&result, " OFFSET INTERVAL '", offset.ToString(), "'");
 	}
 	if (randomize.GetValue<interval_t>() != interval_t()) {
-		result += " RANDOMIZE FOR INTERVAL '" + randomize.ToString() + "'";
+		absl::StrAppend(&result, " RANDOMIZE FOR INTERVAL '", randomize.ToString(), "'");
 	}
 	if (concurrent) {
 		result += " CONCURRENT";

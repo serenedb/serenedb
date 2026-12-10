@@ -150,7 +150,7 @@ InsertionOrderPreservingMap<string> PhysicalStreamingSample::ParamsToString() co
 		result["Sample Method"] =
 		    absl::StrCat(magic_enum::enum_name(sample_options->method), ": ", to_string(100 * percentage), "%");
 	} else {
-		result["Sample Method"] = absl::StrCat(magic_enum::enum_name(sample_options->method), ": ", to_string(rows), " rows");
+		result["Sample Method"] = absl::StrCat(magic_enum::enum_name(sample_options->method), ": ", rows, " rows");
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

@@ -303,11 +303,9 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 void ProgressVerifier::AddViolation(const PipelineTrace &trace, ProgressInvariant invariant,
                                     const string &operator_name, const string &detail) {
 	lock_guard<mutex> guard(lock);
-	auto key = absl::StrCat(magic_enum::enum_name(invariant), ":", operator_name);
-	if (reported.find(key) != reported.end()) {
+	if (!reported.insert(absl::StrCat(magic_enum::enum_name(invariant), ":", operator_name)).second) {
 		return;
 	}
-	reported.insert(key);
 	Violation violation;
 	violation.invariant = invariant;
 	violation.operator_name = operator_name;

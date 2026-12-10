@@ -230,8 +230,8 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 						sort_key_parameters.push_back(std::move(order_node.expression));
 						auto type = config.ResolveOrder(context, order_node.type);
 						auto null_order = config.ResolveNullOrder(context, type, order_node.null_order);
-						auto sort_param = absl::StrCat(magic_enum::enum_name(type), " ", magic_enum::enum_name(null_order));
-						sort_key_parameters.push_back(ConstantExpression::String(sort_param));
+						sort_key_parameters.push_back(ConstantExpression::String(
+						    absl::StrCat(magic_enum::enum_name(type), " ", magic_enum::enum_name(null_order))));
 					}
 					order.orders.clear();
 					auto create_sort_key =

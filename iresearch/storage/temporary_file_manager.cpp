@@ -1,5 +1,7 @@
 #include "iresearch/storage/temporary_file_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/exception.hpp"
 
 #include "iresearch/common/unordered_set.hpp"
@@ -765,8 +767,8 @@ static bool ClaimDirectorySweep(const string &temp_directory) {
 
 string TemporaryFileManager::CreateTemporaryFileName(const TemporaryFileIdentifier &identifier) const {
 	return FileSystem::GetFileSystem(db).JoinPath(
-	    temp_directory, StringUtil::Format("%sstorage_%llu-%llu.tmp", file_prefix, TemporaryBufferSizeToSize(identifier.size),
-	                                       identifier.file_index.GetIndex()));
+	    temp_directory, absl::StrCat(file_prefix, "storage_", TemporaryBufferSizeToSize(identifier.size), "-",
+	                                 identifier.file_index.GetIndex(), ".tmp"));
 }
 
 optional_ptr<TemporaryFileHandle> TemporaryFileManager::GetFileHandle(TemporaryFileManagerLock &,

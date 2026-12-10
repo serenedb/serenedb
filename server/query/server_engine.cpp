@@ -23,13 +23,13 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 
-#include <duckdb.hpp>
-#include <duckdb/catalog/default/default_functions.hpp>
-#include <duckdb/catalog/default/default_types.hpp>
-#include <duckdb/catalog/default/default_views.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
+#include <iresearch/catalog/default/default_functions.hpp>
+#include <iresearch/catalog/default/default_types.hpp>
+#include <iresearch/catalog/default/default_views.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
 
 #include "catalog/boot.h"
 #include "catalog/entry/inverted_index.h"
@@ -39,7 +39,6 @@
 #include "connector/duckdb_physical_create_index.h"
 #include "connector/duckdb_reindex_function.h"
 #include "connector/duckdb_storage_extension.h"
-#include "connector/duckdb_subscription.h"
 #include "connector/duckdb_vacuum_function.h"
 #include "connector/functions/ai/ai.h"
 #include "connector/functions/array.h"
@@ -61,10 +60,12 @@
 #include "connector/iresearch_replacement_scan.h"
 #include "connector/scan/scan_function.h"
 #include "docs/docs_functions.h"
+#include "formats/pg_value_decoder.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/connection_context.h"
+#include "pg/types/mapping.h"
 #include "pg/types/register.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
@@ -99,18 +100,36 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   config.options.product_name = "SereneDB";
   config.options.product_version = SERENEDB_VERSION;
   config.options.product_source_id = build::Commit();
-  config.options.manage_extensions = false;
+  config.hidden_settings.emplace(std::string_view{"duckdb_api"});
+  for (const std::string_view name : {
+         "azure_credential_chain",
+         "azure_proxy_password",
+         "azure_proxy_user_name",
+         "azure_storage_connection_string",
+         "extra_http_headers",
+         "http_proxy_password",
+         "http_proxy_username",
+         "pg_oauth_token",
+         "s3_access_key_id",
+         "s3_secret_access_key",
+         "s3_session_token",
+       }) {
+    config.credential_settings.emplace(name);
+  }
   config.create_internal_catalog = [layout](duckdb::AttachedDatabase& db) {
     return catalog::CreateInternalCatalog(db, layout);
   };
   config.create_client_context = CreateClientContext;
   config.create_secret_storage = catalog::CreateSecretStorage;
+  config.copy_to_written_type = sdb::pg::ColumnarWrittenType;
+  config.create_postgres_decoder = sdb::formats::MakePostgresDecoder;
   connector::RegisterSereneDBStorage(config);
   connector::RegisterConfigVariables(config);
   config.AddExtensionOption(
     duckdb::Identifier{"data_directory"}, "Shows the server directory.",
     duckdb::LogicalType::VARCHAR, duckdb::Value{layout.directory}, nullptr,
-    nullptr, duckdb::SetScope::AUTOMATIC, true, false, true);
+    nullptr, duckdb::SetScope::AUTOMATIC, true, false, true,
+    duckdb::SettingAccess{duckdb::SettingContext::INTERNAL, true});
   connector::RegisterIResearchReplacementScan(config);
 }
 
@@ -147,10 +166,7 @@ void ConfigureServerDBConfig(duckdb::DBConfig& config) {
   // feeding the scheduler. Default external_threads=1 would over-count
   // parallelism by one and make `threads`/`cpu_threads` resolve to N-1 internal
   // workers; zero makes the count exact and `threads=1` a true single worker.
-  // Sessions run as tasks on that pool, so it must never be left empty; the
-  // value is refused for the lifetime of the process (IsUnchangeableSetting),
-  // which is what keeps `threads -
-  // external_threads` from ever resolving to zero internal workers.
+  // Sessions run as tasks on that pool, so it must never be left empty.
   config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
 }
 
@@ -187,8 +203,6 @@ void RegisterEngineModules(duckdb::DatabaseInstance& db) {
 void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
   RegisterEngineModules(db);
 
-  connector::RegisterSubscriptionPragma(db);
-
   pg::RegisterFunctions(db);
 
   connector::RegisterEsFunctions(db);
@@ -209,7 +223,7 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 
   connector::RegisterPgBinaryCopyFunction(db);
 
-  connector::RegisterPgTextCopyFunction(db);
+  connector::RegisterPgTextCopyFunctions(db);
   replication::RegisterReplicationSourceFunction(db);
   replication::RegisterReplicationFunctions(db);
 
@@ -221,8 +235,8 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 
   connector::RegisterSereneDBOptimizers(db);
 
-  for (const auto name : Registry<SqlFunctions>::Names()) {
-    Registry<SqlFunctions>::Find(name)->register_functions(db);
+  for (const auto name : irs::Registry<SqlFunctions>::Names()) {
+    irs::Registry<SqlFunctions>::Find(name)->register_functions(db);
   }
 
   duckdb::IndexType inverted;

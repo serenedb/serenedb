@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/expression/bound_between_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/expression/bound_between_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <vector>
 
 #include "connector/scan/col_filter_share.h"

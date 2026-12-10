@@ -19,9 +19,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <string>
 
 #include "gtest/gtest.h"
@@ -65,7 +65,7 @@ T Deserialize(const std::string& bytes) {
 
 }  // namespace
 
-TEST(SerializerTest, AggregateRoundTrip) {
+TEST(IResearchSerializerTest, AggregateRoundTrip) {
   const auto v = Deserialize<RecordV2>(
     Serialize(RecordV2{.a = 7, .b = true, .c = "seven", .d = 9, .e = 11}));
   EXPECT_EQ(v.a, 7u);
@@ -75,7 +75,7 @@ TEST(SerializerTest, AggregateRoundTrip) {
   EXPECT_EQ(v.e, 11u);
 }
 
-TEST(SerializerTest, AppendedTrailingFieldsReadAsDefaults) {
+TEST(IResearchSerializerTest, AppendedTrailingFieldsReadAsDefaults) {
   const auto v =
     Deserialize<RecordV2>(Serialize(RecordV1{.a = 3, .b = true, .c = "old"}));
   EXPECT_EQ(v.a, 3u);
@@ -85,7 +85,7 @@ TEST(SerializerTest, AppendedTrailingFieldsReadAsDefaults) {
   EXPECT_EQ(v.e, 0u);
 }
 
-TEST(SerializerTest, ExtraSerializedFieldsAreRejected) {
+TEST(IResearchSerializerTest, ExtraSerializedFieldsAreRejected) {
   EXPECT_ANY_THROW(Deserialize<RecordV1>(
     Serialize(RecordV2{.a = 1, .b = false, .c = "new", .d = 2, .e = 3})));
 }

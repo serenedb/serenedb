@@ -1,0 +1,61 @@
+#include "iresearch/common/multi_file/base_file_reader.hpp"
+#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/parallel/async_result.hpp"
+
+namespace duckdb {
+
+unique_ptr<BaseStatistics> BaseFileReader::GetStatistics(ClientContext &context, const Identifier &name) {
+	return nullptr;
+}
+
+unique_ptr<BaseStatistics> BaseFileReader::GetVirtualColumnStatistics(ClientContext &context,
+                                                                      column_t virtual_column_id) {
+	return nullptr;
+}
+
+shared_ptr<BaseUnionData> BaseFileReader::GetUnionData(idx_t file_idx) {
+	throw NotImplementedException("Union by name not supported for reader of type %s", GetReaderType());
+}
+
+void BaseFileReader::PrepareScan(ClientContext &, GlobalTableFunctionState &, LocalTableFunctionState &) {
+}
+
+AsyncResult BaseFileReader::ScheduleIO(ClientContext &, GlobalTableFunctionState &, LocalTableFunctionState &) {
+	return SourceResultType::HAVE_MORE_OUTPUT;
+}
+
+void BaseFileReader::PrepareReader(ClientContext &context, GlobalTableFunctionState &) {
+}
+
+void BaseFileReader::PrepareReadAhead(ClientContext &context, GlobalTableFunctionState &) {
+}
+
+void BaseFileReader::Lookup(ClientContext &, GlobalTableFunctionState &, LocalTableFunctionState &,
+                            std::span<const int64_t>, std::span<idx_t>, DataChunk &) {
+	throw InternalException("Reader %s does not support Lookup", GetReaderType());
+}
+
+void BaseFileReader::FinishFile(ClientContext &context, GlobalTableFunctionState &gstate) {
+}
+
+double BaseFileReader::GetProgressInFile(ClientContext &context) {
+	return 0;
+}
+
+InsertionOrderPreservingMap<Value> BaseFileReader::GetMetadata() const {
+	return {};
+}
+
+bool BaseFileReader::ListPartitions(ClientContext &context, vector<PartitionStatistics> &result) {
+	return false;
+}
+
+void BaseFileReader::SetPartitionsToScan(vector<idx_t> partitions, optional<ScanSamplingInfo> sampling) {
+	throw InternalException("Reader %s does not support SetPartitionsToScan", GetReaderType());
+}
+
+unique_ptr<BaseStatistics> BaseUnionData::GetStatistics(ClientContext &context, const Identifier &name) {
+	return nullptr;
+}
+
+} // namespace duckdb

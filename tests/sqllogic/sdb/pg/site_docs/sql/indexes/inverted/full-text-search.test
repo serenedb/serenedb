@@ -34,57 +34,31 @@ a	b
 # DOCS_TEST_BODY
 
 query
-EXPLAIN SELECT a FROM sentences_idx WHERE b @@ 'fox';
+EXPLAIN (FORMAT compact) SELECT a FROM sentences_idx WHERE b @@ 'fox';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: sentences_idx │
-│ Lookup: search       │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: b(string) │ │
-│ │ Value: fox       │ │
-│ ╰──────────────────╯ │
-│ Projections: a       │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: sentences_idx; Lookup: search; Projections: a
+  Index Filter:
+    Term {Field: b(string); Value: fox}
 
 # DOCS_TEST: inspect_plan_lookup_join
 
 # DOCS_TEST_BODY
 
 query
-EXPLAIN SELECT a, b
+EXPLAIN (FORMAT compact) SELECT a, b
 FROM sentences_idx
 WHERE b @@ 'fox'
 ORDER BY BM25(sentences_idx.tableoid)
 LIMIT 1;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ───────────────────────────────────────────╮
-│ Key: rowid                                              │
-│ ~1 row                                                  │
-╰────────────────────────────┬────────────────────────────╯
-                             ├───────────────────────────────────────────╮
-╭─ TOP_N ────────────────────┴────────────────────────────╮  ╭─ IRESEARCH_SCAN ─────╮
-│ Top: 1                                                  │  │ Index: sentences_idx │
-│ Order By: #0 ASC                                        │  │ Lookup: search       │
-│ ~1 row                                                  │  │ Projections: b, a    │
-╰────────────────────────────┬────────────────────────────╯  │ ~1 row               │
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮  ╰──────────────────────╯
-│ Index: sentences_idx                                    │
-│ Lookup: search                                          │
-│ Index Filter:                                           │
-│ ╭─ Term ───────────╮                                    │
-│ │ Field: b(string) │                                    │
-│ │ Value: fox       │                                    │
-│ ╰──────────────────╯                                    │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: sdb_inverted_index_score, rowid            │
-│ ~1 row                                                  │
-╰─────────────────────────────────────────────────────────╯
+LOOKUP_JOIN (est=1) Key: rowid
+  TOP_N (est=1) Top: 1; Order By: #0 ASC
+    IRESEARCH_SCAN (est=1) Index: sentences_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
+      Index Filter:
+        Term {Field: b(string); Value: fox}
+  IRESEARCH_SCAN (est=1) Index: sentences_idx; Lookup: search; Projections: b, a
 
 # DOCS_TEST: example_002
 
@@ -507,29 +481,15 @@ id	scored
 # DOCS_TEST_BODY
 
 query
-EXPLAIN SELECT id FROM notes_idx WHERE body @@ ts_phrase('quick brown fox');
+EXPLAIN (FORMAT compact) SELECT id FROM notes_idx WHERE body @@ ts_phrase('quick brown fox');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: notes_idx                                         │
-│ Lookup: search                                           │
-│ Index Filter:                                            │
-│ ╭─ And ───────────────────────────╮                      │
-│ ╰────────────────┬────────────────╯                      │
-│ ╭─ Terms ────────┴────────────────╮                      │
-│ │ Field: body(string)             │                      │
-│ │ Values: 'brown', 'fox', 'quick' │                      │
-│ ╰─────────────────────────────────╯                      │
-│ Table Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                  │ │
-│ │ Parts:                                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);  │ │
-│ │ Verify: table filter                                 │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: notes_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'brown', 'fox', 'quick'}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Verify: table filter}
 
 # DOCS_TEST: range_bounds_by_column_type
 

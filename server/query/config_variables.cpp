@@ -29,20 +29,23 @@
 #include <fast_float/fast_float.h>
 
 #include <cmath>
-#include <duckdb/common/assert.hpp>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/interval.hpp>
-#include <duckdb/common/types/string.hpp>
-#include <duckdb/common/types/time.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/assert.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/enums/trigger_type.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/common/types/string.hpp>
+#include <iresearch/common/types/time.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
@@ -54,19 +57,20 @@
 #include <string>
 #include <string_view>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/role.h"
 #include "catalog/transaction.h"
-#include "icu-helpers.hpp"
+#include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/utils/log.hpp"
 #include "jobs/scheduler.h"
+#include "network/pg/hba.h"
+#include "network/pg/ident_map.h"
 #include "pg/connection_context.h"
 #include "pg/types/xml.h"
 #include "pg/version.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "search/engine.h"
 
 namespace sdb {
 namespace {
@@ -144,6 +148,31 @@ duckdb::Value GetSetting(duckdb::ClientContext& context,
   return value;
 }
 
+CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
+  CreateroleSelfGrant result;
+  if (text.empty()) {
+    return result;
+  }
+  for (const auto option : absl::StrSplit(text, ',')) {
+    const auto keyword =
+      absl::AsciiStrToLower(absl::StripAsciiWhitespace(option));
+    if (keyword == "set") {
+      result.set = true;
+    } else if (keyword == "inherit") {
+      result.inherit = true;
+    } else {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"createrole_self_grant\": \"",
+                text, "\""),
+        ERR_DETAIL(keyword.empty() ? std::string{"List syntax is invalid."}
+                                   : absl::StrCat("Unrecognized key word: \"",
+                                                  keyword, "\".")));
+    }
+  }
+  return result;
+}
+
 }  // namespace
 
 uint32_t GetIntSetting(duckdb::ClientContext& context, std::string_view name) {
@@ -175,17 +204,13 @@ uint32_t GetEnumSetting(duckdb::ClientContext& context, std::string_view name,
   return static_cast<uint32_t>(options.size());
 }
 
+CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context) {
+  return ParseCreateroleSelfGrant(
+    duckdb::StringValue::Get(GetSetting(context, "createrole_self_grant")));
+}
+
 using duckdb::LogicalTypeId;
 
-// Defined in network/pg/hba.cpp; declared here to drive the `hba` GUC without
-// pulling in the heavy hba/session headers (resolved at link time). Applies the
-// ruleset and returns a formatted "line N: <msg>" error string on a parse
-// failure (leaving the live ruleset untouched), or nullopt on success.
-namespace network::pg::hba {
-
-std::optional<std::string> SetHbaFromTextString(std::string_view text);
-
-}  // namespace network::pg::hba
 namespace {
 
 template<irs::utils::detail::FixedString Name>
@@ -224,6 +249,21 @@ void StackTraceTimeout(duckdb::ClientContext& context, duckdb::SetScope scope,
   }
 }
 
+constexpr uint32_t kMaxCompactionThreads = 1024;
+
+void CompactionThreads(duckdb::ClientContext&, duckdb::SetScope,
+                       duckdb::Value& value) {
+  const auto threads = value.GetValue<uint32_t>();
+  if (threads > kMaxCompactionThreads) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(threads,
+                            " is outside the valid range for parameter "
+                            "\"compaction_threads\" (0 .. ",
+                            kMaxCompactionThreads, ")"));
+  }
+  search::SearchEngine::SetConcurrentCompactions(threads);
+}
+
 template<irs::utils::detail::FixedString Name>
 void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
@@ -236,25 +276,27 @@ void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
   }
 }
 
-template<typename E, irs::utils::detail::FixedString Name>
-void OneOfEnum(duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-  const auto mode = value.ToString();
-  if (magic_enum::enum_cast<E>(mode, magic_enum::case_insensitive)) {
+void RequireOneOf(std::string_view name,
+                  std::span<const std::string_view> values,
+                  duckdb::Value& value) {
+  const auto text = value.ToString();
+  const auto chosen = absl::c_find_if(values, [&](std::string_view candidate) {
+    return absl::EqualsIgnoreCase(text, candidate);
+  });
+  if (chosen != values.end()) {
+    value = duckdb::Value{absl::AsciiStrToLower(*chosen)};
     return;
-  }
-  constexpr auto kNames = magic_enum::enum_names<E>();
-  std::string choices;
-  for (size_t i = 0; i < kNames.size(); ++i) {
-    absl::StrAppend(&choices,
-                    i == 0                   ? ""
-                    : i + 1 == kNames.size() ? " or "
-                                             : ", ",
-                    absl::AsciiStrToLower(kNames[i]));
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid value for parameter \"", std::string_view{Name}, "\": \"",
-            mode, "\" (", choices, ")"));
+    ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
+    ERR_HINT("Available values: ",
+             absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
+}
+
+template<typename E, irs::utils::detail::FixedString Name>
+void OneOfEnum(duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+  RequireOneOf(std::string_view{Name}, magic_enum::enum_names<E>(), value);
 }
 
 template<irs::utils::detail::FixedString Name>
@@ -331,27 +373,8 @@ void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
     duckdb::Value::BIGINT(0));
 }
 
-// PG's rule for a GUC whose effect reaches past the session that set it is
-// PGC_SUSET: still readable by everyone, settable only by a superuser, 42501
-// otherwise. Every developer knob that can damage or kill the backend is in
-// that class -- zero_damaged_pages, ignore_checksum_failure,
-// allow_system_table_mods, debug_discard_caches, wal_consistency_checking.
-void RequireSuperuser(duckdb::ClientContext& ctx, std::string_view name,
-                      std::string_view detail) {
-  if (auth::ClosureFor(&ctx, ConnectionContext::Get(ctx).GetRoleId())
-        ->is_superuser) {
-    return;
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                  ERR_MSG("permission denied to set parameter \"", name, "\""),
-                  ERR_DETAIL(detail));
-}
-
 void SetObjectCacheSize(duckdb::ClientContext& context,
                         const duckdb::Value& value) {
-  RequireSuperuser(context, kObjectCacheSizeSetting,
-                   "Only roles with the SUPERUSER attribute may change the "
-                   "size of the server-wide object cache.");
   auto& cache = duckdb::DatabaseInstance::GetDatabase(context).GetObjectCache();
   if (const auto bytes = value.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
@@ -369,46 +392,19 @@ void SetServerDuration(duckdb::ClientContext&, duckdb::SetScope,
     kName, value.ToString(), static_cast<double>(UnitlessMs)))};
 }
 
-void SetReplicationRole(duckdb::ClientContext& ctx, duckdb::SetScope,
-                        duckdb::Value& value) {
-  if (!auth::ClosureFor(&ctx, ConnectionContext::Get(ctx).GetRoleId())
-         ->is_superuser) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG(
-        "permission denied to set parameter \"session_replication_role\""));
-  }
-  const auto role = absl::AsciiStrToLower(value.ToString());
-  if (role != "origin" && role != "replica" && role != "local") {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value for parameter "
-                            "\"session_replication_role\": \"",
-                            value.ToString(), "\""),
-                    ERR_HINT("Available values: origin, replica, local."));
-  }
-  value = duckdb::Value{role};
+void SetCreateroleSelfGrant(duckdb::ClientContext&, duckdb::SetScope,
+                            duckdb::Value& value) {
+  ParseCreateroleSelfGrant(value.ToString());
 }
 
-#ifdef SDB_FAULT_INJECTION
-void RequireFaultSuperuser(duckdb::ClientContext& ctx) {
-  RequireSuperuser(ctx, "sdb_faults",
-                   "Only roles with the SUPERUSER attribute may arm failure "
-                   "points: the registry is process-global, so a fault armed "
-                   "by one session fires in all of them.");
-}
-#endif
-
-const catalog::RoleCatalogEntry& RoleNamed(duckdb::ClientContext& ctx,
-                                           std::string_view name) {
-  auto& cluster = catalog::ClusterOf(ctx);
-  auto entry =
-    cluster.Set(duckdb::CatalogType::ROLE_ENTRY)
-      .Get(cluster.GetCatalogTransaction(ctx), duckdb::Identifier{name});
-  if (!entry) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG("role \"", name, "\" does not exist"));
-  }
-  return entry->Cast<catalog::RoleCatalogEntry>();
+const duckdb::RoleEntry& RoleNamed(duckdb::ClientContext& ctx,
+                                   std::string_view name) {
+  return duckdb::CatalogEntryRetriever{ctx}
+    .GetEntry(
+      duckdb::AclMode::NoRights,
+      duckdb::EntryLookupInfo{duckdb::CatalogType::ROLE_ENTRY,
+                              duckdb::QualifiedName{duckdb::Identifier{name}}})
+    ->Cast<duckdb::RoleEntry>();
 }
 
 void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -428,16 +424,9 @@ void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
   }
 }
 
-void RefreshSuperuser(ConnectionContext& conn) {
-  const bool superuser =
-    auth::ClosureFor(&conn, conn.GetRoleId())->is_superuser;
-  conn.SetSetting("is_superuser", superuser ? "on" : "off", false);
-}
-
 void ResetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
   auto& conn = ConnectionContext::Get(ctx);
   conn.SetEffectiveRole(conn.GetSessionRoleId());
-  RefreshSuperuser(conn);
 }
 
 void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
@@ -450,16 +439,14 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
   }
   auto& conn = ConnectionContext::Get(ctx);
   const auto& role = RoleNamed(ctx, name);
-  const auto session_role = conn.GetSessionRoleId();
-  const auto session =
-    auth::ComputeRoleClosure(*auth::RolesOf(&ctx), session_role);
-  if (role.oid != session_role && !session.is_superuser &&
-      !session.CanSet(role.oid)) {
+  if (!duckdb::Check<duckdb::AclMode::SetRole>(
+        ctx, duckdb::Role(ctx, conn.GetSessionRoleId()),
+        duckdb::PrivilegeTarget::Role(role.oid))) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied to set role \"", name, "\""));
   }
+  SDB_PARK_ONCE_ON_FAILURE("pause_set_role");
   conn.SetEffectiveRole(role.oid);
-  RefreshSuperuser(conn);
 }
 
 void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -468,21 +455,21 @@ void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
   auto& conn = ConnectionContext::Get(ctx);
   const auto& role = RoleNamed(ctx, name);
   const auto login = conn.GetLoginRoleId();
-  if (role.oid != login && !auth::ClosureFor(&ctx, login)->is_superuser) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG("permission denied to set session authorization \"", name, "\""));
+  if (role.oid != login) {
+    const duckdb::Identifier identifier{name};
+    const duckdb::StatementNaming naming{.name = {&identifier, 1}};
+    duckdb::Check<duckdb::StatementRule::SetSessionAuthorization>(
+      duckdb::Role(ctx, login))
+      .Require(&naming);
   }
   conn.SetSessionRole(role.oid);
-  conn.SetSetting("role", "none", false);
-  RefreshSuperuser(conn);
+  conn.SetSetting("role", "none");
 }
 
 void ResetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
   auto& conn = ConnectionContext::Get(ctx);
   conn.ResetIdentity();
-  conn.SetSetting("role", "none", false);
-  RefreshSuperuser(conn);
+  conn.SetSetting("role", "none");
 }
 
 void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -601,11 +588,26 @@ void CheckApplicationName(duckdb::ClientContext&, duckdb::SetScope,
   }
 }
 
+constexpr duckdb::SettingAccess kUserSetting{duckdb::SettingContext::USER};
+constexpr duckdb::SettingAccess kSuperuserSetting{
+  duckdb::SettingContext::SUPERUSER};
+constexpr duckdb::SettingAccess kSessionIdentitySetting{
+  duckdb::SettingContext::USER, false, true, true};
+constexpr duckdb::SettingAccess kInternalSetting{
+  duckdb::SettingContext::INTERNAL};
+constexpr duckdb::SettingAccess kHiddenInternalSetting{
+  duckdb::SettingContext::INTERNAL, false, true};
+constexpr duckdb::SettingAccess kSecretSetting{
+  .context = duckdb::SettingContext::SUPERUSER, .secret = true};
+[[maybe_unused]] constexpr duckdb::SettingAccess kHiddenSetting{
+  duckdb::SettingContext::SUPERUSER, false, true};
+
 constexpr std::pair<std::string_view, VariableDescription>
   kEngineVariableDescription[] = {
     {
       "sdb_ai_text_default_secret",
       {
+        kSuperuserSetting,
         LogicalTypeId::VARCHAR,
         "Name of the openai secret used by ai_generate, ai_classify, "
         "ai_classify_labels, ai_extract, ai_filter, ai_translate, ai_redact, "
@@ -618,6 +620,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_embedding_default_secret",
       {
+        kSuperuserSetting,
         LogicalTypeId::VARCHAR,
         "Name of the openai secret used by ai_embed and ai_similarity when "
         "the call does not pass secret_name. Default: '' (no default).",
@@ -628,6 +631,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_system_one_default_secret",
       {
+        kSuperuserSetting,
         LogicalTypeId::VARCHAR,
         "Name of the typesafe secret used by ai_system_one when the call does "
         "not pass secret_name. Default: '' (no default).",
@@ -638,6 +642,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_throw_on_error",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "When true, a row whose AI function request fails fails the query; "
         "when false, that row returns NULL. Authentication, not-found, "
@@ -650,6 +655,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_throw_on_quota_exceeded",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "When true, exceeding sdb_ai_max_api_calls_per_query or "
         "sdb_ai_max_output_tokens_per_query fails the query; when false, the "
@@ -661,6 +667,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_max_api_calls_per_query",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Maximum number of AI provider requests a single query may send. "
         "0 = unlimited. Default: 0.",
@@ -671,6 +678,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_max_output_tokens_per_query",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Maximum number of output tokens, as reported by the provider, a "
         "single query may consume; checked before each request, so requests "
@@ -682,6 +690,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_max_retries",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "How many times an AI provider request is retried after a connection "
         "error or HTTP 408, 429, 5xx or 529. Default: 3.",
@@ -692,6 +701,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_retry_initial_delay_ms",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Delay before the first AI provider retry, in milliseconds; each "
         "further retry doubles it, up to 60 seconds. A Retry-After response "
@@ -704,6 +714,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_request_timeout",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Timeout of a single AI provider request, in seconds. Default: 120.",
         [] { return duckdb::Value::UINTEGER(120); },
@@ -713,6 +724,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_max_concurrent_requests",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Maximum number of AI provider requests a query has in flight, across "
         "all of its AI calls and threads. Requests are sent by async tasks "
@@ -725,6 +737,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_embedding_max_batch_size",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Maximum number of texts ai_embed and ai_similarity send in one "
         "embeddings request. Default: 100.",
@@ -735,6 +748,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ai_allow_insecure_endpoint",
       {
+        kSuperuserSetting,
         LogicalTypeId::BOOLEAN,
         "When false, AI functions refuse a secret whose base_url sends "
         "requests over plain http:// to a host other than localhost, "
@@ -747,6 +761,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "extra_float_digits",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "Sets the number of digits displayed for floating-point values.",
         [] { return duckdb::Value{"1"}; },
@@ -764,24 +779,17 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "bytea_output",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Sets the output format for bytea.",
         [] { return duckdb::Value{"hex"}; },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          if (!magic_enum::enum_cast<ByteaOutput>(value.ToString(),
-                                                  magic_enum::case_insensitive)
-                 .has_value()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid value for parameter "
-                                    "\"bytea_output\": \"",
-                                    value.ToString(), "\""));
-          }
-        },
+        OneOfEnum<ByteaOutput, "bytea_output">,
       },
     },
     {
       "xmloption",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Sets whether XML data in implicit parsing and serialization "
         "operations is to be considered as documents or content fragments.",
@@ -797,24 +805,56 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "hba",
       {
+        kSecretSetting,
         LogicalTypeId::VARCHAR,
         "Host-based authentication ruleset (pg_hba.conf syntax) as a single "
         "string: one rule per line, first match wins, applied to connections "
-        "opened after the SET. An un-removable local + loopback trust rule is "
-        "force-prepended so a bad ruleset cannot lock you out; an empty value "
-        "restores the default (SCRAM for every role). Server-global.",
+        "opened after the SET. An un-removable local + loopback rule for the "
+        "bootstrap superuser is force-prepended so a bad ruleset cannot lock "
+        "you out; it asks for the superuser's password once it has one. An "
+        "empty value restores the default (SCRAM for every role). "
+        "Server-global.",
         [] { return duckdb::Value{""}; },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          if (auto err =
-                network::pg::hba::SetHbaFromTextString(value.ToString())) {
+          if (const auto error =
+                network::pg::hba::SetHbaFromTextString(value.ToString());
+              !error.empty()) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid hba ruleset: ", *err));
+                            ERR_MSG("invalid hba ruleset: ", error));
           }
         },
         [](duckdb::ClientContext&, duckdb::SetScope) {
-          // RESET => default
-          if (auto err = network::pg::hba::SetHbaFromTextString("")) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(*err));
+          if (const auto error = network::pg::hba::SetHbaFromTextString("");
+              !error.empty()) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
+          }
+        },
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
+      "sdb_ident",
+      {
+        kSecretSetting,
+        LogicalTypeId::VARCHAR,
+        "User name maps (pg_ident.conf syntax) as a single string: one "
+        "\"map system-user role\" line per mapping, used by the map= option "
+        "of ident, peer, cert and oauth rules in hba; applied to "
+        "connections opened after the SET. Empty means no maps. "
+        "Server-global.",
+        [] { return duckdb::Value{""}; },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          if (const auto error =
+                network::pg::hba::SetIdentFromTextString(value.ToString());
+              !error.empty()) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                            ERR_MSG("invalid ident map: ", error));
+          }
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          if (const auto error = network::pg::hba::SetIdentFromTextString("");
+              !error.empty()) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
           }
         },
         duckdb::SetScope::GLOBAL,
@@ -824,6 +864,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_faults",
       {
+        kHiddenSetting,
         LogicalTypeId::VARCHAR,
         "Fault injection control. SET sdb_faults = 'name' to add a failure "
         "point, SET sdb_faults = '-name' to remove one, RESET sdb_faults to "
@@ -831,8 +872,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "failure-point registry is "
         "process-global, so an armed point fires for every session.",
         [] { return duckdb::Value{""}; },
-        [](duckdb::ClientContext& ctx, duckdb::SetScope, duckdb::Value& value) {
-          RequireFaultSuperuser(ctx);
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
           auto s = value.ToString();
           if (s.starts_with('-')) {
             if (!duckdb::FaultPoints::Disarm(std::string_view{s}.substr(1))) {
@@ -850,8 +890,7 @@ constexpr std::pair<std::string_view, VariableDescription>
           auto points = duckdb::FaultPoints::List();
           value = duckdb::Value(absl::StrJoin(points, ","));
         },
-        [](duckdb::ClientContext& ctx, duckdb::SetScope) {
-          RequireFaultSuperuser(ctx);
+        [](duckdb::ClientContext&, duckdb::SetScope) {
           duckdb::FaultPoints::Clear();
         },
         // SESSION scope, though the registry behind it is process-global: it
@@ -869,6 +908,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "debug_verification",
       {
+        kHiddenSetting,
         LogicalTypeId::BOOLEAN,
         "Toggle the engine's debug Verify() calls. SET debug_verification = "
         "false to disable verification projections in EXPLAIN and speed "
@@ -893,6 +933,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ivf_search_nprobe",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "Number of IVF cluster lists each segment scans per vector-similarity "
         "query. Higher values improve recall at the cost of latency. A value "
@@ -907,6 +948,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ivf_max_search_fanout",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "Upper bound on the beam of the descent through a multi-level IVF "
         "centroid tree, where each level keeps the beam\'s worth of its "
@@ -922,6 +964,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ivf_min_search_fanout",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "Lower bound on the beam of the descent through a multi-level IVF "
         "centroid tree, where each level keeps the beam\'s worth of its "
@@ -937,6 +980,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_hnsw_ef_search",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "Search-time beam width (ef) of each segment's HNSW search. Higher "
         "values improve recall at the cost of latency. A value is used as "
@@ -952,6 +996,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_hnsw_filter_mode",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "How an HNSW vector index answers a query with a WHERE: 'auto' picks "
         "by the predicate's estimated selectivity, and walks as 'twohop' "
@@ -970,6 +1015,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_hnsw_column_filter",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "How an HNSW graph walk answers a predicate the columnstore can "
         "evaluate: 'fold' evaluates one only the columnstore answers over the "
@@ -985,8 +1031,23 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      "sdb_rendering",
+      {
+        kUserSetting,
+        LogicalTypeId::VARCHAR,
+        "The text form of the values in query results sent as text: "
+        "'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans "
+        "as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true "
+        "and false). COPY takes its RENDERING option instead. Default "
+        "'postgres'.",
+        [] { return duckdb::Value{"postgres"}; },
+        OneOfEnum<Rendering, "sdb_rendering">,
+      },
+    },
+    {
       "sdb_ann_force_exact",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "When true, a vector search (ORDER BY <distance> LIMIT k, or a "
         "distance "
@@ -1003,6 +1064,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ivf_sample_factor",
       {
+        kUserSetting,
         LogicalTypeId::DOUBLE,
         "Fraction of rows used to train the IVF centroid tree "
         "(sample_size = sample_factor * N), captured into the index config at "
@@ -1022,6 +1084,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ivf_posting_size",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "Target IVF posting-list size (leaf cap t), captured into the index "
         "config at CREATE INDEX. Smaller values force deeper multi-level "
@@ -1041,6 +1104,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_ann_rescore_width",
       {
+        kUserSetting,
         LogicalTypeId::DOUBLE,
         "Rescore width z for a quantized vector-similarity query, HNSW and "
         "IVF alike: the search runs on quantized codes, and a candidate from "
@@ -1074,6 +1138,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_levenshtein_max_terms",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "The maximum number of dictionary terms a fuzzy predicate "
         "(`ts_levenshtein`) expands to per index segment. Terms closest to the "
@@ -1096,6 +1161,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_pattern_cache_size",
       {
+        kSuperuserSetting,
         LogicalTypeId::UBIGINT,
         "Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and "
         "fused alternations over an inverted index) kept across queries, so "
@@ -1119,6 +1185,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kMaxWalSizeSetting,
       {
+        kSuperuserSetting,
         LogicalTypeId::VARCHAR,
         "Size of the write-ahead log (WAL) written since the last snapshot at "
         "which the server writes a new snapshot and removes the WAL files it "
@@ -1139,6 +1206,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_job_history_size",
       {
+        kSuperuserSetting,
         LogicalTypeId::UBIGINT,
         "Number of recent job runs, across all jobs, that sdb_job_runs() "
         "returns; the oldest run is dropped first. 0 keeps none. Default "
@@ -1154,6 +1222,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_job_max_depth",
       {
+        kSuperuserSetting,
         LogicalTypeId::UINTEGER,
         "Maximum number of job runs in one chain of EXECUTE JOB calls, where "
         "a job's body executes another job; a run that would go deeper fails. "
@@ -1167,6 +1236,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_stack_trace_timeout",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "How long sdb_stack_trace() waits for each thread to report its "
         "stack, in milliseconds, from 1 to 10000; a thread that does not "
@@ -1178,6 +1248,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_disable_top_k_optimization",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "When true, the optimizer skips pulling `ORDER BY <scorer>(...) DESC "
         "LIMIT k` into the inverted-index scan, so block-max score pruning "
@@ -1189,6 +1260,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_index_profile_nodes",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "When true, a profiled inverted-index scan also times the nested "
         "parts of its execution plans, at a cost per document. Default: "
@@ -1200,6 +1272,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_lookup_join_source_hop",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "When true, a LOOKUP_JOIN over an inverted index that returns only "
         "source columns reads the row keys from the index in one LOOKUP_JOIN "
@@ -1211,6 +1284,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "sdb_compact_target_segments",
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "How many segments VACUUM (COMPACT_*) leaves in a table. 0 or "
         "1 (default) merges every segment into one; a larger N splits the "
@@ -1224,6 +1298,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kRowGroupSizeSetting,
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Default columnstore row-group size for newly created tables and "
         "inverted indexes over views. Their WITH (row_group_size = ...) "
@@ -1247,6 +1322,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kReindexIntervalSetting,
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Periodic reindex interval (ms) for newly created VIEW-backed "
         "inverted indexes: a non-zero value creates a job named after the "
@@ -1263,6 +1339,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kCompactionIntervalSetting,
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Background compaction interval (ms) for newly created tables and "
         "inverted indexes over views. Their WITH (compaction_interval = ...) "
@@ -1276,6 +1353,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kSearchBackfillGroupBytesSetting,
       {
+        kUserSetting,
         LogicalTypeId::UBIGINT,
         "Bytes of existing segments a CREATE INDEX on a table rewrites "
         "before swapping them in and moving on. Bounds the build's peak disk "
@@ -1289,6 +1367,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kObjectCacheSizeSetting,
       {
+        kSuperuserSetting,
         LogicalTypeId::UBIGINT,
         "Bytes the database's object cache may hold: decoded columnstore "
         "dictionaries, idle tokenizers and other reusable objects, evicted "
@@ -1306,6 +1385,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kSegmentMemoryMaxSetting,
       {
+        kUserSetting,
         LogicalTypeId::UBIGINT,
         "In-memory bytes of committed rows, deletes and in-place updates a "
         "table holds before writing them to disk, and the bytes a parallel "
@@ -1328,6 +1408,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kSegmentDocsMaxSetting,
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Document count at which the segment writer of an inverted index over "
         "a view rolls over to a new on-disk segment. The index's WITH "
@@ -1340,6 +1421,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kCompactionMaxSegmentsSetting,
       {
+        kUserSetting,
         LogicalTypeId::UINTEGER,
         "Maximum segments of a table or of an inverted index over a view "
         "merged by one background compaction. Their WITH "
@@ -1352,8 +1434,28 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      kCompactionThreadsSetting,
+      {
+        kSuperuserSetting,
+        LogicalTypeId::UINTEGER,
+        "Background compactions that run at once, over all tables and "
+        "inverted indexes on views. 0 chooses "
+        "it from the machine: a quarter of its cores minus one, at least 1. "
+        "Raise it to finish compaction sooner after a bulk load, lower it to "
+        "leave more of the machine to queries. At most 1024. Default 0. "
+        "Server-global.",
+        [] { return duckdb::Value::UINTEGER(0); },
+        CompactionThreads,
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          search::SearchEngine::SetConcurrentCompactions(0);
+        },
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
       kCompactionMaxSegmentsBytesSetting,
       {
+        kUserSetting,
         LogicalTypeId::UBIGINT,
         "Byte budget of one background compaction of a table or of an "
         "inverted index over a view (the tier target size). Their WITH "
@@ -1369,6 +1471,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kCompactionFloorSegmentBytesSetting,
       {
+        kUserSetting,
         LogicalTypeId::UBIGINT,
         "Segments of a table or of an inverted index over a view below this "
         "size count as equal-sized for compaction candidate selection. Their "
@@ -1384,6 +1487,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "client_encoding",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Sets the client's character set encoding.",
         [] { return duckdb::Value{"UTF8"}; },
@@ -1393,6 +1497,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "application_name",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Sets the application name to be reported in statistics and logs.",
         [] { return duckdb::Value{""}; },
@@ -1402,15 +1507,17 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "in_hot_standby",
       {
+        kInternalSetting,
         LogicalTypeId::BOOLEAN,
         "Shows whether hot standby is currently active.",
         [] { return duckdb::Value{false}; },
-        nullptr,  // refused via kUnchangeableSettings
+        nullptr,
       },
     },
     {
       "integer_datetimes",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "Shows whether datetimes are integer based.",
         [] { return duckdb::Value{true}; },
@@ -1418,8 +1525,30 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      "createrole_self_grant",
+      {
+        kUserSetting,
+        LogicalTypeId::VARCHAR,
+        "Sets whether a CREATEROLE user automatically grants the role to "
+        "themselves, and with which options.",
+        [] { return duckdb::Value{""}; },
+        SetCreateroleSelfGrant,
+      },
+    },
+    {
+      "password_encryption",
+      {
+        kUserSetting,
+        LogicalTypeId::VARCHAR,
+        "Chooses the algorithm for encrypting passwords.",
+        [] { return duckdb::Value{"scram-sha-256"}; },
+        OneOfEnum<PasswordEncryption, "password_encryption">,
+      },
+    },
+    {
       "scram_iterations",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "Sets the iteration count for SCRAM secret generation.",
         [] { return duckdb::Value{"4096"}; },
@@ -1429,60 +1558,67 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "server_encoding",
       {
+        kInternalSetting,
         LogicalTypeId::VARCHAR,
         "Shows the server (database) character set encoding.",
         [] { return duckdb::Value{"UTF8"}; },
-        nullptr,  // refused via kUnchangeableSettings
+        nullptr,
       },
     },
     {
       "server_version",
       {
+        kInternalSetting,
         LogicalTypeId::VARCHAR,
         "Shows the server version.",
         [] { return duckdb::Value{pg::kPgServerVersion}; },
-        nullptr,  // refused via kUnchangeableSettings
+        nullptr,
       },
     },
     {
       "server_version_num",
       {
+        kInternalSetting,
         LogicalTypeId::INTEGER,
         "Shows the server version as an integer.",
         [] { return duckdb::Value::INTEGER(pg::kPgServerVersionNum); },
-        nullptr,  // refused via kUnchangeableSettings
+        nullptr,
       },
     },
     {
       "archive_mode",
       {
+        kInternalSetting,
         LogicalTypeId::VARCHAR,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{"off"}; },
-        nullptr,  // refused via kUnchangeableSettings
+        nullptr,
       },
     },
     {
       "archive_command",
       {
+        kInternalSetting,
         LogicalTypeId::VARCHAR,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{""}; },
-        nullptr,  // refused via kUnchangeableSettings
+        nullptr,
       },
     },
     {
       "checkpoint_timeout",
       {
+        kInternalSetting,
         LogicalTypeId::INTEGER,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value::INTEGER(300); },
-        nullptr,  // refused via kUnchangeableSettings
+        nullptr,
       },
     },
     {
       "max_parallel_workers_per_gather",
       {
+        kUserSetting,
         LogicalTypeId::INTEGER,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value::INTEGER(2); },
@@ -1491,6 +1627,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "standard_conforming_strings",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "Causes '...' strings to treat backslashes literally.",
         [] { return duckdb::Value{true}; },
@@ -1500,6 +1637,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "client_min_messages",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Sets the message levels that are sent to the client.",
         [] { return duckdb::Value{"notice"}; },
@@ -1509,6 +1647,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "lock_timeout",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{"0"}; },
@@ -1518,6 +1657,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "idle_in_transaction_session_timeout",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{"0"}; },
@@ -1527,6 +1667,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "transaction_timeout",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{"0"}; },
@@ -1536,6 +1677,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "check_function_bodies",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{true}; },
@@ -1545,6 +1687,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "row_security",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{true}; },
@@ -1553,6 +1696,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "default_table_access_method",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{"heap"}; },
@@ -1562,6 +1706,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "synchronize_seqscans",
       {
+        kUserSetting,
         LogicalTypeId::BOOLEAN,
         "Not used. Added for PostgreSQL compatibility only.",
         [] { return duckdb::Value{true}; },
@@ -1570,6 +1715,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "statement_timeout",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Aborts any statement that takes more than the specified amount of "
         "time (milliseconds without a unit). 0 disables the timeout.",
@@ -1581,6 +1727,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kWalReceiverTimeoutSetting,
       {
+        kSuperuserSetting,
         LogicalTypeId::VARCHAR,
         "Terminates a logical replication worker whose publisher sent "
         "nothing for this long (milliseconds without a unit); 0 disables the "
@@ -1594,6 +1741,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kWalReceiverStatusIntervalSetting,
       {
+        kSuperuserSetting,
         LogicalTypeId::VARCHAR,
         "How often a logical replication worker reports its position to the "
         "publisher (seconds without a unit); 0 disables the periodic "
@@ -1607,6 +1755,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kWalRetrieveRetryIntervalSetting,
       {
+        kSuperuserSetting,
         LogicalTypeId::VARCHAR,
         "How long a failed logical replication worker waits before it "
         "reconnects (milliseconds without a unit). Server-wide, superuser "
@@ -1620,6 +1769,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       kMaxSyncWorkersPerSubscriptionSetting,
       {
+        kSuperuserSetting,
         LogicalTypeId::UINTEGER,
         "How many tables one subscription copies at the same time during "
         "its initial synchronization. Server-wide, superuser only.",
@@ -1632,59 +1782,67 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "session_replication_role",
       {
+        .access = kSuperuserSetting,
         .type = LogicalTypeId::VARCHAR,
         .description =
           "Sets the session's behavior for triggers and rewrite rules.",
         .default_value = [] { return duckdb::Value{"origin"}; },
-        .set_callback = SetReplicationRole,
+        .set_callback =
+          OneOfEnum<duckdb::ReplicationRole, "session_replication_role">,
         .rebind = true,
       },
     },
     {
       "session_authorization",
       {
+        .access = kSessionIdentitySetting,
         .type = LogicalTypeId::VARCHAR,
         .description = "Sets the current session's user name.",
         .default_value =
           [] { return duckdb::Value{irs::StaticStrings::kDefaultUser}; },
         .set_callback = SetSessionAuthCallback,
         .reset_callback = ResetSessionAuthCallback,
-        .no_reset_all = true,
       },
     },
     {
       "role",
       {
+        .access = kSessionIdentitySetting,
         .type = LogicalTypeId::VARCHAR,
         .description = "Sets the current role.",
         .default_value = [] { return duckdb::Value{"none"}; },
         .set_callback = SetRoleCallback,
         .reset_callback = ResetRoleCallback,
-        .no_reset_all = true,
       },
     },
     {
       kDefaultTablespaceSetting,
       {
-        LogicalTypeId::VARCHAR,
-        "The tablespace tables and inverted indexes on views are created in "
-        "when CREATE names none. Default: '' (the database's own tablespace).",
-        [] { return duckdb::Value{""}; },
-        SetDefaultTablespace,
+        .access = kUserSetting,
+        .type = LogicalTypeId::VARCHAR,
+        .description =
+          "The tablespace tables and inverted indexes on views are created in "
+          "when CREATE names none. Default: '' (the database's own "
+          "tablespace).",
+        .default_value = [] { return duckdb::Value{""}; },
+        .set_callback = SetDefaultTablespace,
+        .rebind = true,
       },
     },
     {
       "is_superuser",
       {
+        kHiddenInternalSetting,
         LogicalTypeId::BOOLEAN,
         "Shows whether the current session's user is a superuser.",
         [] { return duckdb::Value{true}; },
-        nullptr,  // refused via kUnchangeableSettings
+        nullptr,
       },
     },
     {
       "DateStyle",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Sets the display format for date and time values.",
         [] { return duckdb::Value{"ISO, MDY"}; },
@@ -1694,6 +1852,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "IntervalStyle",
       {
+        kUserSetting,
         LogicalTypeId::VARCHAR,
         "Sets the display format for interval values.",
         [] { return duckdb::Value{"postgres"}; },
@@ -1703,6 +1862,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "TimeZone",
       {
+        .access = kUserSetting,
         .type = LogicalTypeId::VARCHAR,
         .description =
           "Sets the time zone for displaying and interpreting time stamps.",
@@ -1714,6 +1874,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "max_identifier_length",
       {
+        kInternalSetting,
         LogicalTypeId::INTEGER,
         "Shows the maximum identifier length. SereneDB keeps longer "
         "identifiers in full.",
@@ -1723,6 +1884,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "max_index_keys",
       {
+        kInternalSetting,
         LogicalTypeId::INTEGER,
         "Shows the maximum number of index keys. Clients read it as the bound "
         "of index and constraint key arrays, such as pg_index.indkey and "
@@ -1745,6 +1907,10 @@ const duckdb::case_insensitive_set_view_t kVariableIndex = [] {
   return m;
 }();
 
+const duckdb::case_insensitive_set_view_t kNonTransactionalSettings = {
+  "sdb_faults",
+};
+
 }  // namespace
 
 std::string_view GetOriginalName(std::string_view name) {
@@ -1755,45 +1921,8 @@ std::string_view GetOriginalName(std::string_view name) {
   return *it;
 }
 
-// Settings a client may never change, refused for the lifetime of the process
-// by OnSettingChange.
-const duckdb::case_insensitive_set_view_t kUnchangeableSettings = {
-  // Describes how this process is wired rather than a preference, and is pinned
-  // at startup in
-  // ConfigureServerDBConfig.
-  "external_threads",
-  // Read-only in PostgreSQL, where reporting the value is the whole point of
-  // the GUC.
-  "archive_command",
-  "archive_mode",
-  "checkpoint_timeout",
-  "data_directory",
-  "in_hot_standby",
-  "is_superuser",
-  "max_identifier_length",
-  "max_index_keys",
-  "server_encoding",
-  "server_version",
-  "server_version_num",
-};
-
-bool IsUnchangeableSetting(std::string_view name) {
-  return kUnchangeableSettings.contains(name);
-}
-
-const duckdb::case_insensitive_set_view_t kNonTransactionalSettings = {
-  "sdb_faults",
-};
-
 bool IsNonTransactionalSetting(std::string_view name) {
   return kNonTransactionalSettings.contains(name);
-}
-
-void RequireSuperuserToSetGlobal(duckdb::ClientContext& ctx,
-                                 std::string_view name) {
-  RequireSuperuser(ctx, name,
-                   "Only roles with the SUPERUSER attribute may change the "
-                   "server-wide value of a parameter.");
 }
 
 namespace {
@@ -1809,7 +1938,9 @@ void TryRegister(duckdb::DBConfig& config, std::string_view name,
     setting, std::string{desc.description}, duckdb::LogicalType{desc.type},
     desc.default_value ? desc.default_value() : duckdb::Value{},
     desc.set_callback, desc.reset_callback, desc.scope,
-    desc.no_reset_all || IsUnchangeableSetting(name), desc.rebind, true);
+    desc.access.context == duckdb::SettingContext::INTERNAL ||
+      desc.access.session_identity,
+    desc.rebind, true, desc.access);
 }
 
 }  // namespace

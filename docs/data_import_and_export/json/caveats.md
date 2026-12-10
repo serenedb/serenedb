@@ -1,5 +1,6 @@
 ---
 title: Caveats
+description: "JSON equality and ordering in SereneDB compare values as written, so JSON that differs only in whitespace, number format or key order is not equal."
 split: page
 ---
 

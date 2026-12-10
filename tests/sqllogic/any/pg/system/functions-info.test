@@ -198,36 +198,15 @@ pg_trigger_depth
 0
 
 
-onlyif serenedb
 query
-SELECT inet_client_addr() IS NULL;
+SELECT inet_client_addr() IS NOT NULL AS client_addr,
+       inet_client_port() > 0 AS client_port,
+       inet_server_addr() IS NOT NULL AS server_addr,
+       inet_server_port() > 0 AS server_port,
+       pg_typeof(inet_client_addr()) AS addr_type;
 ----
-?column?
-t
-
-
-onlyif serenedb
-query
-SELECT inet_client_port() IS NULL;
-----
-?column?
-t
-
-
-onlyif serenedb
-query
-SELECT inet_server_addr() IS NULL;
-----
-?column?
-t
-
-
-onlyif serenedb
-query
-SELECT inet_server_port() IS NULL;
-----
-?column?
-t
+client_addr	client_port	server_addr	server_port	addr_type
+t	t	t	t	inet
 
 
 # 9.27.2 Access Privilege Inquiry Functions

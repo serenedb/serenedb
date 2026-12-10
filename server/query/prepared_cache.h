@@ -24,7 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <utility>

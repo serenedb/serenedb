@@ -20,24 +20,29 @@
 
 #include "catalog/entry/foreign_server.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "catalog/boot.h"
+#include "catalog/catalog.h"
 
 namespace sdb::catalog {
 namespace {
@@ -50,12 +55,62 @@ std::string ConnectionString(const ServerOptions& options) {
   });
 }
 
+const duckdb::RoleAccess& OwnerAccess(duckdb::ClientContext& context,
+                                      duckdb::idx_t owner) {
+  return owner == 0 ? duckdb::RoleAccess::System()
+                    : duckdb::Role(context, owner);
+}
+
 }  // namespace
 
+void ForeignServerCatalogEntry::CheckRestrictedOwner(
+  duckdb::optional_ptr<const duckdb::StorageExtension> storage) const {
+  if (!storage || storage->user_options.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("permission denied for foreign-data wrapper ", _fdw_name),
+      ERR_DETAIL("Only roles with the SUPERUSER attribute may "
+                 "own a ",
+                 _fdw_name, " server."));
+  }
+  bool password = false;
+  for (const auto& [key, value] : _options) {
+    if (!absl::c_linear_search(storage->user_options, key)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                      ERR_MSG("permission denied to use option \"", key, "\""),
+                      ERR_DETAIL("Only roles with the SUPERUSER attribute may "
+                                 "own a server that sets it."));
+    }
+    password |=
+      absl::c_linear_search(storage->password_options, key) && !value.empty();
+  }
+  if (!password) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED),
+      ERR_MSG("password is required"),
+      ERR_DETAIL("A server owned by a role without the SUPERUSER attribute "
+                 "must set a password in its options."));
+  }
+}
+
 void ForeignServerCatalogEntry::Attach(duckdb::ClientContext& context) const {
+  Attach(context, OwnerAccess(context, permissions.owner),
+         duckdb::OnCreateConflict::ERROR_ON_CONFLICT);
+}
+
+void ForeignServerCatalogEntry::Attach(
+  duckdb::ClientContext& context, const duckdb::RoleAccess& owner,
+  duckdb::OnCreateConflict on_conflict) const {
+  const bool restricted = !owner.is_superuser;
   const std::string_view type = absl::StripSuffix(_fdw_name, "_fdw");
+  const auto storage = duckdb::StorageExtension::Find(
+    duckdb::DBConfig::GetConfig(context), std::string{type});
+  if (restricted) {
+    CheckRestrictedOwner(storage.get());
+  }
   duckdb::AttachInfo info;
   info.name = name;
+  info.on_conflict = on_conflict;
   auto access_mode = duckdb::AccessMode::READ_WRITE;
   if (type == "clickhouse") {
     info.path = ConnectionString(_options);
@@ -66,26 +121,68 @@ void ForeignServerCatalogEntry::Attach(duckdb::ClientContext& context) const {
     if (type == "iceberg") {
       auto warehouse = info.options.extract("warehouse");
       info.path = warehouse ? warehouse.mapped().ToString() : "";
-    } else if (type == "duckdb" || type == "serenedb") {
+    } else if (type == "serenedb") {
       auto path = info.options.extract("path");
       if (!path) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
                         ERR_MSG("option \"path\" is required for ", _fdw_name));
       }
       info.path = path.mapped().ToString();
-      access_mode = type == "serenedb" ? duckdb::AccessMode::READ_ONLY
-                                       : duckdb::AccessMode::AUTOMATIC;
+      access_mode = duckdb::AccessMode::READ_ONLY;
+    }
+    if (restricted) {
+      for (const auto& [key, value] : storage->user_forced_options) {
+        info.options.insert_or_assign(key, value);
+      }
     }
   }
+  const duckdb::ClientContext::AccessScope scope{.role = &owner,
+                                                 .during_execution = true};
+  const duckdb::ClientContext::AccessScopeGuard guard{
+    restricted ? &context : nullptr, scope};
   catalog::Attach(context, info, type, access_mode,
-                  duckdb::AttachVisibility::SHOWN);
+                  duckdb::AttachVisibility::SHOWN, oid);
+}
+
+void ForeignServerCatalogEntry::FollowOwner(
+  duckdb::ClientContext& context, duckdb::idx_t previous_owner) const {
+  if (permissions.owner == previous_owner) {
+    return;
+  }
+  const auto& owner = OwnerAccess(context, permissions.owner);
+  if (owner.is_superuser != OwnerAccess(context, previous_owner).is_superuser) {
+    Attach(context, owner, duckdb::OnCreateConflict::REPLACE_ON_CONFLICT);
+  }
+}
+
+void FollowOwnerStatus(duckdb::ClientContext& context,
+                       const duckdb::RoleAccess& owner) {
+  std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;
+  for (const auto& db :
+       SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
+    auto& catalog = db->GetCatalog().Cast<SereneDBCatalog>();
+    catalog.Servers().Scan(
+      catalog.GetCatalogTransaction(context), [&](duckdb::CatalogEntry& entry) {
+        if (entry.permissions.owner == owner.role) {
+          servers.emplace_back(entry.Cast<ForeignServerCatalogEntry>());
+        }
+      });
+  }
+  for (const auto& server : servers) {
+    server.get().Attach(context, owner,
+                        duckdb::OnCreateConflict::REPLACE_ON_CONFLICT);
+  }
 }
 
 void ForeignServerCatalogEntry::OnDrop() {
   if (catalog.GetAttached().IsReadOnly()) {
     return;
   }
-  duckdb::DatabaseManager::Get(catalog.GetDatabase()).DetachInternal(name);
+  auto& manager = duckdb::DatabaseManager::Get(catalog.GetDatabase());
+  if (auto attached = manager.GetDatabase(name);
+      attached && attached->ForeignServer() == duckdb::optional_idx{oid}) {
+    manager.DetachInternal(name);
+  }
 }
 
 ForeignServerCatalogEntry::ForeignServerCatalogEntry(

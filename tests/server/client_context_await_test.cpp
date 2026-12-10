@@ -23,9 +23,9 @@
 
 #include <atomic>
 #include <chrono>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/main/connection.hpp>
 #include <future>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
 namespace sdb {

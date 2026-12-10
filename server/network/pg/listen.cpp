@@ -108,6 +108,7 @@ class PgListener final : public AcceptorBase {
       spec.max_connections.value_or(context.max_connections);
     _deps.auth_timeout = AuthTimeout();
     _deps.proxy = spec.proxy;
+    _deps.proxy_from = spec.proxy_from;
     if (spec.transport == ListenTransport::Unix) {
       ListenOnUnix(context, spec);
     } else {

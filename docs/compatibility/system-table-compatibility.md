@@ -1,4 +1,5 @@
 ---
+description: "See which PostgreSQL system tables and views SereneDB supports in pg_catalog and information_schema, and which ones are empty stubs."
 split: headings
 ---
 
@@ -46,7 +47,7 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_enum                     | 🟢            | Contains information about enum types. |
 | pg_event_trigger            | 🟡            | Stores information about event triggers. |
 | pg_extension                | 🟡            | Contains information about installed extensions. |
-| pg_foreign_data_wrapper     | 🟢            | Lists the foreign-data wrappers [`CREATE SERVER`](../sql/statements/create_server/index.md) accepts: `clickhouse_fdw`, `duckdb_fdw`, `iceberg_fdw`, `postgres_fdw` and `serenedb_fdw`. Every role may use them, so each grants `USAGE` to `PUBLIC`. |
+| pg_foreign_data_wrapper     | 🟢            | Lists the foreign-data wrappers [`CREATE SERVER`](../sql/statements/create_server/index.md) accepts: `clickhouse_fdw`, `iceberg_fdw`, `postgres_fdw` and `serenedb_fdw`. `fdwacl` holds the `GRANT USAGE ON FOREIGN DATA WRAPPER` grants made in the current database, and is NULL for a wrapper that has none. |
 | pg_foreign_server           | 🟢            | Contains information about foreign servers created with [`CREATE SERVER`](../sql/statements/create_server/index.md). **Superuser-only** -- its `srvoptions` carry credentials and are shown unredacted. `srvfdw` names the server's wrapper in `pg_foreign_data_wrapper`. |
 | pg_foreign_table            | 🟡            | Stores information about foreign tables. |
 | pg_index                    | 🟢            | Contains information about indexes. |
@@ -72,7 +73,7 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_seclabel                 | 🟡            | Stores security labels on database objects. |
 | pg_sequence                 | 🟢            | Contains information about sequences. |
 | pg_shdepend                 | 🟢            | Records dependencies between database objects and shared objects. |
-| pg_shdescription            | 🟡            | Stores optional descriptions for shared database objects. |
+| pg_shdescription            | 🟢            | Stores optional descriptions (comments) for databases and roles. |
 | pg_shseclabel               | 🟡            | Stores security labels for shared database objects. |
 | pg_statistic                | 🟡            | Stores planner statistics. |
 | pg_statistic_ext            | 🟡            | Stores extended statistics definitions. |
@@ -103,7 +104,7 @@ System views provide convenient access to system information. System tables ofte
 | pg_file_settings | 🟡 | Summarizes contents of configuration files. |
 | pg_group | 🟢 | Displays groups of database users. |
 | pg_hba_file_rules | 🟢 | Summarizes client authentication configuration. |
-| pg_ident_file_mappings | 🟡 | Summarizes client user name mapping configuration. |
+| pg_ident_file_mappings | 🟢 | Lists the user name maps in effect, from `pg_ident.conf` in the server directory or from `SET sdb_ident`. `error` is always `NULL`: a map file with an error is not loaded, and the maps before it stay in effect. |
 | pg_indexes | 🟢 | Shows information about indexes. |
 | pg_locks | 🟡 | Displays locks currently held or awaited. |
 | pg_matviews | 🟡 | Lists materialized views. |
@@ -120,13 +121,15 @@ System views provide convenient access to system information. System tables ofte
 | pg_settings | 🟢 | Lists SereneDB's settings and the [PostgreSQL settings it accepts](../configuration/overview.md), each with SereneDB's own value, with PostgreSQL's columns. A lookup by `name` reads only that setting. |
 | pg_shadow | 🟢 | Displays database users. |
 | pg_shmem_allocations | 🟡 | Shows shared memory allocations. |
-| pg_stat_activity | 🟡 | Shows one row per session. `state` (`active`, `idle`, `idle in transaction` or `idle in transaction (aborted)`), `backend_start`, `xact_start`, `query_start` (the last statement's start while idle), `state_change` and `query` follow PostgreSQL. `application_name`, the client's address, host name and port, the wait events, `backend_xid`, `backend_xmin`, `leader_pid` and `query_id` are `NULL`, and `backend_type` is `client backend`. Another role's sessions show only their `pid`, database and user, with `query` `<insufficient privilege>`, unless you are a superuser or a member of that role. |
+| pg_stat_activity | 🟡 | Shows one row per session. `state` (`active`, `idle`, `idle in transaction` or `idle in transaction (aborted)`), `backend_start`, `xact_start`, `query_start` (the last statement's start while idle), `state_change`, `query`, `application_name`, `client_addr` and `client_port` (`-1` on a unix socket) follow PostgreSQL; `client_hostname` is set when a host name rule of the [HBA ruleset](../security/client_authentication.md#the-hba-ruleset) looked the client up. The wait events, `backend_xid`, `backend_xmin`, `leader_pid` and `query_id` are `NULL`, and `backend_type` is `client backend`. Another role's sessions show only their `pid`, database, user and `application_name`, with `query` `<insufficient privilege>`, unless you are a superuser, a member of that role or a role with the privileges of `pg_read_all_stats`. A superuser's sessions show their details only to superusers. A session in a database you have no `CONNECT` on shows only its `pid` and user, with `query` `<insufficient privilege>`, unless you are a superuser. |
 | pg_stat_database | 🟢 | Shows one row per database, plus a row with `datid` `0` for shared objects. `numbackends`, `xact_commit`, `xact_rollback`, `sessions` and `session_time` count from the moment the server started; a restart sets them back to `0`. The other counters are always `0` and `stats_reset` is `NULL`. |
+| pg_stat_gssapi | 🟢 | Shows one row per client connection. SereneDB has no GSSAPI, so `gss_authenticated`, `encrypted` and `credentials_delegated` are `false` and `principal` is `NULL`. |
+| pg_stat_ssl | 🟢 | Shows one row per client connection: whether it uses TLS and, if so, the protocol version, the cipher and its key bits, and the subject, serial number and issuer of the client certificate. `client_serial` is `text` rather than `numeric`, so a serial number of any length shows whole. |
 | pg_stats | 🟡 | Provides planner statistics. |
 | pg_stats_ext | 🟡 | Displays extended planner statistics. |
 | pg_stats_ext_exprs | 🟡 | Shows extended planner statistics for expressions. |
 | pg_tables | 🟢 | Lists tables. |
-| pg_timezone_abbrevs | 🟡 | Displays time zone abbreviations. |
+| pg_timezone_abbrevs | 🟢 | Lists the time zone abbreviations date and time input accepts, with the offset each stands for at the start of the transaction. The abbreviations of the session's own time zone are not added. |
 | pg_timezone_names | 🟢 | Lists time zone names. |
 | pg_user | 🟢 | Shows database users. |
 | pg_user_mappings | 🟡 | Displays user mappings. |
@@ -176,7 +179,7 @@ name:
 | enabled_roles | 🟢 |  |
 | foreign_data_wrapper_options | 🟡 |  |
 | foreign_data_wrappers | 🟡 |  |
-| foreign_server_options | 🟡 |  |
+| foreign_server_options | 🟡 | `option_value` is shown only to superusers, since server options carry credentials. |
 | foreign_servers | 🟡 |  |
 | foreign_table_options | 🟡 |  |
 | foreign_tables | 🟡 |  |

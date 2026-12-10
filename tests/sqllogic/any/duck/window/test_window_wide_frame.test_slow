@@ -1,0 +1,24 @@
+mode skip https://github.com/serenedb/serenedb/issues/3051
+show-column-names false
+
+# description: Test wide temporal range frames
+
+statement ok
+SELECT setseed(0.618033);
+
+statement ok
+CREATE TABLE flog AS
+	SELECT (random() * 100)::INTEGER AS laufzeit
+	, TIMESTAMP '2020-10-15 16:45:00' + INTERVAL (random() * 15 * 60) SECOND AS "timestamp"
+	FROM range(26000);
+
+query
+select timestamp
+, median(laufzeit) over w
+, count(*) over w
+from flog
+window w as (order by timestamp asc range between interval 55 seconds preceding and interval 58 seconds following)
+order by 3 desc, 1
+limit 1;
+----
+2020-10-15 16:54:37.416129	49.5	3376

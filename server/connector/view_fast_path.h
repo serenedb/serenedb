@@ -21,12 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -59,12 +59,10 @@ struct ExternalKeyColumn {
 // How a view-backed index identifies a source row, and therefore what its
 // generated pk column carries.
 enum class PkSpec : uint8_t {
-  DuckDBRowId,
   FileRowNumber,
   FileIndexPlusRowNumber,
   FileOffset,
   FileIndexPlusOffset,
-  FileIndexPlusDuckDBRowId,
   ExternalPostgresCtid,
   ExternalColumnKey,
 };
@@ -75,9 +73,7 @@ constexpr bool IsGlobPK(PkSpec spec) noexcept {
   switch (spec) {
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileIndexPlusOffset:
-    case PkSpec::FileIndexPlusDuckDBRowId:
       return true;
-    case PkSpec::DuckDBRowId:
     case PkSpec::FileRowNumber:
     case PkSpec::FileOffset:
     case PkSpec::ExternalPostgresCtid:
@@ -93,12 +89,10 @@ constexpr bool IsExternalPK(PkSpec spec) noexcept {
     case PkSpec::ExternalPostgresCtid:
     case PkSpec::ExternalColumnKey:
       return true;
-    case PkSpec::DuckDBRowId:
     case PkSpec::FileRowNumber:
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileOffset:
     case PkSpec::FileIndexPlusOffset:
-    case PkSpec::FileIndexPlusDuckDBRowId:
       return false;
   }
 }
@@ -113,9 +107,7 @@ constexpr bool IsFilePkSpec(PkSpec spec) noexcept {
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileOffset:
     case PkSpec::FileIndexPlusOffset:
-    case PkSpec::FileIndexPlusDuckDBRowId:
       return true;
-    case PkSpec::DuckDBRowId:
     case PkSpec::ExternalPostgresCtid:
     case PkSpec::ExternalColumnKey:
       return false;
@@ -146,9 +138,6 @@ struct ViewFastPath {
   // ExternalColumnKey: the key columns in order (any types, count >= 1);
   // empty for ExternalPostgresCtid (keyed on the virtual duckdb rowid).
   std::vector<ExternalKeyColumn> key_columns;
-  // Whether the backing reader's lookup applies pushed table filters (parquet /
-  // duckdb yes; csv / json / text no). Drives filter pushdown -- see
-  // IResearchSupportsPushdownFilter.
   bool supports_filters = false;
   // The view supports per-file DELTA refresh -- it decomposes exactly per
   // source file: glob pk shape, no union_by_name, no LIMIT. LIMIT is the
@@ -168,7 +157,8 @@ struct ViewFastPath {
 // Build and lookup must pass the SAME value (CREATE INDEX / persisted opts).
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, duckdb::Catalog& view_catalog,
-  const duckdb::CreateViewInfo& view, std::span<const std::string> key_columns);
+  const duckdb::CreateViewInfo& view, bool as_owner,
+  std::span<const std::string> key_columns);
 
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp);
 

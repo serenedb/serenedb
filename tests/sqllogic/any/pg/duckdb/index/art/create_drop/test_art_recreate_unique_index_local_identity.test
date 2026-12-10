@@ -1,0 +1,36 @@
+# description: Match transaction-local indexes after recreating a same-name unique index on another column
+
+statement ok
+CREATE TABLE t(a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1, 10), (2, 20);
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE UNIQUE INDEX idx ON t(a);
+
+statement ok
+DROP INDEX idx;
+
+statement ok
+CREATE UNIQUE INDEX IF NOT EXISTS idx ON t(b);
+
+statement ok
+DELETE FROM t WHERE a = 1;
+
+# The new index must use its own delete index when checking the reused key.
+statement ok
+INSERT INTO t VALUES (3, 10);
+
+statement ok
+COMMIT;
+
+query
+SELECT * FROM t ORDER BY a;
+----
+a	b
+2	20
+3	10

@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/import/fastly_object_storage_import
 - /docs/guides/network_cloud_storage/fastly_object_storage_import
 - /docs/preview/guides/network_cloud_storage/fastly_object_storage_import
 - /docs/stable/guides/network_cloud_storage/fastly_object_storage_import
-title: Fastly Object Storage Import
+title: "Fastly Object Storage Import: secret setup and queries"
+sidebar_label: Fastly Object Storage Import
+description: "Query CSV and Parquet files in Fastly Object Storage from SereneDB: create an S3 secret with the regional endpoint and path URL style, then read s3:// paths."
 split: page
 ---
 

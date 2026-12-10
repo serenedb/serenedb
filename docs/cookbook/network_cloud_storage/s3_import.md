@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/import/s3_import
 - /docs/guides/network_cloud_storage/s3_import
 - /docs/preview/guides/network_cloud_storage/s3_import
 - /docs/stable/guides/network_cloud_storage/s3_import
-title: S3 Parquet Import
+title: "S3 Parquet Import: create a secret and read files"
+sidebar_label: S3 Parquet Import
+description: "Read Parquet files from Amazon S3 in SereneDB: create an S3 secret with your access key and region, then query s3:// paths with read_parquet."
 split: page
 ---
 

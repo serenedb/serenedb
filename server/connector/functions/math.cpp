@@ -28,34 +28,34 @@
 #include <boost/multiprecision/cpp_int.hpp>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <duckdb/common/enums/date_part_specifier.hpp>
-#include <duckdb/common/operator/add.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/operator/multiply.hpp>
-#include <duckdb/common/operator/subtract.hpp>
-#include <duckdb/common/random_engine.hpp>
-#include <duckdb/common/types/date.hpp>
-#include <duckdb/common/types/decimal.hpp>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/types/interval.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/common/vector_operations/generic_executor.hpp>
-#include <duckdb/common/vector_operations/ternary_executor.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/create_sort_key.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/function/scalar/date_bucket_rewrite.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/optimizer/expression_rewriter.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression_binder.hpp>
-#include <icu-datefunc.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/common/enums/date_part_specifier.hpp>
+#include <iresearch/common/operator/add.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/operator/multiply.hpp>
+#include <iresearch/common/operator/subtract.hpp>
+#include <iresearch/common/random_engine.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/decimal.hpp>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/common/vector_operations/generic_executor.hpp>
+#include <iresearch/common/vector_operations/ternary_executor.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/create_sort_key.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/function/scalar/date_bucket_rewrite.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/icu/icu-datefunc.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/optimizer/expression_rewriter.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -189,10 +189,7 @@ void DivDoubleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         ERR_MSG("division by zero"));
       }
       double truncated = std::trunc(y / x);
-      if (truncated <
-            static_cast<double>(std::numeric_limits<int64_t>::min()) ||
-          truncated >
-            static_cast<double>(std::numeric_limits<int64_t>::max())) {
+      if (!(truncated >= -0x1p63 && truncated < 0x1p63)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                         ERR_MSG("bigint out of range"));
       }

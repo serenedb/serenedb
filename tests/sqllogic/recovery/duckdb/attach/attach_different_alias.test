@@ -1,0 +1,24 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+# description: Test ATTACH of a database with a different alias
+
+statement ok
+CREATE DATABASE alias1;
+
+statement ok
+create table alias1.tbl1 as select 1 as a;
+
+query
+FROM alias1.tbl1
+----
+1
+
+statement ok
+CREATE DATABASE alias2;
+
+query
+FROM alias2.tbl1
+----
+1

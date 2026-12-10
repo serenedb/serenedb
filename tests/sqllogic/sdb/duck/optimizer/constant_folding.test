@@ -1,0 +1,61 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Constant folding test
+
+statement ok
+CREATE TABLE test(X BOOLEAN);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort cfold1
+EXPLAIN SELECT 1+1
+----
+
+query nosort cfold1
+EXPLAIN SELECT 2
+----
+
+query nosort cfold2
+EXPLAIN SELECT (1+1+1)*2
+----
+
+query nosort cfold2
+EXPLAIN SELECT 6
+----
+
+query nosort cfold3
+EXPLAIN SELECT CASE WHEN 1 IN (1, 2, 3, 4) THEN 3 ELSE 5 END
+----
+
+query nosort cfold3
+EXPLAIN SELECT 3
+----
+
+query nosort cfold4
+EXPLAIN SELECT CASE WHEN 1 IN (1+1, 2, 3, 4) THEN 3 ELSE 5 END
+----
+
+query nosort cfold4
+EXPLAIN SELECT 5
+----
+
+query nosort cfold5
+EXPLAIN SELECT 1 IN (1+1, 2, 3, 4, NULL)
+----
+
+query nosort cfold5
+EXPLAIN SELECT NULL::BOOLEAN
+----
+
+query nosort cfold6
+EXPLAIN SELECT CASE WHEN 1 IN (1+1, 2, 3, 4, NULL, 1) THEN (3+4) ELSE 2+2+2 END
+----
+
+query nosort cfold6
+EXPLAIN SELECT 7
+----

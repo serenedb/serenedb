@@ -21,29 +21,29 @@
 #include "sql_tokenizer.hpp"
 
 #include <array>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/column_definition.hpp>
-#include <duckdb/parser/column_list.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression_binder/check_binder.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector_size.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/column_definition.hpp>
+#include <iresearch/parser/column_list.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression_binder/check_binder.hpp>
 #include <memory>
 #include <vector>
 
@@ -160,9 +160,11 @@ duckdb::unique_ptr<duckdb::Expression> BindInputExpression(
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(owner, e);
   }
-  if (bound->IsVolatile()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-                    ERR_MSG(owner, ": volatile expressions are not allowed"));
+  if (!bound->IsConsistent() ||
+      binder->GetStatementProperties().always_require_rebind) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+      ERR_MSG(owner, ": functions in the expression must be immutable"));
   }
   return bound;
 }

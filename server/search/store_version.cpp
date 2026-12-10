@@ -25,12 +25,12 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/type_util.hpp>
-#include <duckdb/common/types/hyperloglog.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/type_util.hpp>
+#include <iresearch/common/types/hyperloglog.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 
@@ -60,7 +60,7 @@ uint64_t DistinctOfOverlapping(uint64_t terms, uint64_t docs, uint64_t sum) {
 }
 
 bool Opened(const irs::SegmentView& segment) noexcept {
-  return segment.Base().ColumnsOpened() && segment.Base().IndexOpened();
+  return segment.Base().Opened();
 }
 
 enum class Bound : bool {
@@ -270,26 +270,29 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
   for (const auto& [id, i] : before) {
     removed.push_back(prev._views[i]);
   }
-  if (prev._terms_once.Done()) {
-    _terms_once.Call([&] {
-      _terms.reserve(prev._terms.size());
-      for (const auto& [key, stats] : prev._terms) {
-        _terms.try_emplace(key, TermStats{.segments = stats.segments});
+  if (const auto* prev_terms = prev._terms.TryGet()) {
+    _terms.Get([&] {
+      Terms terms;
+      terms.reserve(prev_terms->size());
+      for (const auto& [key, stats] : *prev_terms) {
+        terms.try_emplace(key, TermStats{.segments = stats.segments});
       }
       for (const auto& segment : removed) {
-        RemoveTerms(_terms, segment);
+        RemoveTerms(terms, segment);
       }
       for (const auto& segment : added) {
-        AddTerms(_terms, segment, /*keep_sorted=*/true);
+        AddTerms(terms, segment, /*keep_sorted=*/true);
       }
-      PublishTerms(_terms);
+      PublishTerms(terms);
+      return terms;
     });
   }
-  if (prev._columns_once.Done()) {
-    _columns_once.Call([&] {
-      _columns.reserve(prev._columns.size());
-      for (const auto& [field, column] : prev._columns) {
-        _columns.try_emplace(
+  if (const auto* prev_columns = prev._columns.TryGet()) {
+    _columns.Get([&] {
+      Columns columns;
+      columns.reserve(prev_columns->size());
+      for (const auto& [field, column] : *prev_columns) {
+        columns.try_emplace(
           field,
           ColumnStatsEntry{
             .merged = column.merged->ToUnique(),
@@ -298,15 +301,15 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
           });
       }
       for (const auto& segment : removed) {
-        RemoveColumns(_columns, segment);
+        RemoveColumns(columns, segment);
       }
       for (const auto& segment : added) {
-        AddColumns(_columns, segment);
+        AddColumns(columns, segment);
       }
       std::vector<ReplacedColumn> replaced;
       for (const auto& [old_view, new_view] : patched) {
-        RemoveColumns(_columns, old_view);
-        AddColumns(_columns, new_view);
+        RemoveColumns(columns, old_view);
+        AddColumns(columns, new_view);
         if (const auto* patches = new_view.Patches()) {
           for (const auto& [field, patch] : patches->Fields()) {
             const auto* before = old_view.Column(field);
@@ -316,15 +319,17 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
           }
         }
       }
-      RecomputeLost(added, removed, replaced);
-      PublishColumns(_columns);
+      RecomputeLost(columns, added, removed, replaced);
+      PublishColumns(columns);
+      return columns;
     });
   }
 }
 
-void StoreVersion::RecomputeLost(std::span<const irs::SegmentView> added,
-                                 std::span<const irs::SegmentView> removed,
-                                 std::span<const ReplacedColumn> replaced) {
+void StoreVersion::RecomputeLost(
+  Columns& columns, std::span<const irs::SegmentView> added,
+  std::span<const irs::SegmentView> removed,
+  std::span<const ReplacedColumn> replaced) const {
   struct Lost {
     irs::field_id field;
     ColumnStatsEntry* stats;
@@ -365,21 +370,21 @@ void StoreVersion::RecomputeLost(std::span<const irs::SegmentView> added,
   };
   for (const auto& segment : removed) {
     for (const auto* column : segment.Columns()) {
-      const auto it = _columns.find(column->Id());
-      if (it == _columns.end()) {
+      const auto it = columns.find(column->Id());
+      if (it == columns.end()) {
         continue;
       }
       if (it->second.docs == 0) {
-        _columns.erase(it);
+        columns.erase(it);
         continue;
       }
       lose(*column, it->second, nullptr);
     }
   }
   for (const auto& [before, after] : replaced) {
-    if (const auto it = _columns.find(before->Id()); it != _columns.end()) {
-      lose(*before, it->second, after);
-    }
+    const auto it = columns.find(before->Id());
+    SDB_ASSERT(it != columns.end());
+    lose(*before, it->second, after);
   }
   auto pending = lost.size();
   for (size_t i = 0; pending != 0 && i != _views.size(); ++i) {
@@ -408,28 +413,16 @@ void StoreVersion::RecomputeLost(std::span<const irs::SegmentView> added,
   }
 }
 
-void StoreVersion::Open(bool columns, bool index) const {
-  const auto closed = [&](const irs::SegmentView& view) {
-    return (columns && !view.Base().ColumnsOpened()) ||
-           (index && !view.Base().IndexOpened());
-  };
-  if (absl::c_none_of(_views, closed)) {
+void StoreVersion::Open() const {
+  if (absl::c_all_of(_views, Opened)) {
     return;
   }
-  const size_t parts = size_t{columns} + size_t{index};
   irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                   parts * _views.size(), [&](size_t i) {
-                     const auto& segment = _views[i / parts].Base();
-                     if (columns && (parts == 1 || i % 2 == 0)) {
-                       segment.Columns();
-                     } else {
-                       segment.Index();
-                     }
-                   });
+                   _views.size(), [&](size_t i) { _views[i].Base().Reader(); });
 }
 
 StoreVersion::Columns StoreVersion::BuildColumns() const {
-  OpenColumns();
+  Open();
   Columns columns;
   for (const auto& view : _views) {
     AddColumns(columns, view);
@@ -439,7 +432,7 @@ StoreVersion::Columns StoreVersion::BuildColumns() const {
 }
 
 StoreVersion::Terms StoreVersion::BuildTerms() const {
-  OpenIndex();
+  Open();
   Terms terms;
   for (const auto& view : _views) {
     AddTerms(terms, view, /*keep_sorted=*/false);
@@ -452,13 +445,11 @@ StoreVersion::Terms StoreVersion::BuildTerms() const {
 }
 
 const StoreVersion::Columns& StoreVersion::LoadedColumns() const {
-  _columns_once.Call([&] { _columns = BuildColumns(); });
-  return _columns;
+  return _columns.Get([&] { return BuildColumns(); });
 }
 
 const StoreVersion::Terms& StoreVersion::LoadedTerms() const {
-  _terms_once.Call([&] { _terms = BuildTerms(); });
-  return _terms;
+  return _terms.Get([&] { return BuildTerms(); });
 }
 
 void StoreVersion::LoadStats() const {

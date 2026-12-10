@@ -1,5 +1,7 @@
 ---
-title: Regular Expressions
+title: "Regular Expressions: match, extract and replace text"
+sidebar_label: Regular Expressions
+description: "Use regular expressions in SQL with regexp_matches, regexp_extract and regexp_replace. Covers RE2 syntax, capture groups and option flags."
 split: headings
 ---
 

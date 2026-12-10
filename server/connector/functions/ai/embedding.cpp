@@ -24,10 +24,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/catalog/role_graph.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -37,6 +38,7 @@
 #include <vector>
 
 #include "connector/functions/ai/common.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
@@ -133,27 +135,27 @@ std::string BuildBody(const EmbeddingBindData& bind, std::string_view model,
   for (const auto text : texts) {
     total += text.size() + 4;
   }
-  simdjson::builder::string_builder builder(total);
-  builder.start_object();
-  builder.append_raw("\"model\":");
-  builder.escape_and_append_with_quotes(model);
+  sdb::utils::JsonBuilder builder(total);
+  builder.StartObject();
+  builder.AppendRaw("\"model\":");
+  builder.AppendQuoted(model);
   if (bind.dimensions != 0) {
-    builder.append_comma();
-    builder.append_raw("\"dimensions\":");
-    builder.append(bind.dimensions);
+    builder.Comma();
+    builder.AppendRaw("\"dimensions\":");
+    builder.Append(bind.dimensions);
   }
-  builder.append_comma();
-  builder.append_raw("\"input\":");
-  builder.start_array();
+  builder.Comma();
+  builder.AppendRaw("\"input\":");
+  builder.StartArray();
   for (size_t i = 0; i != texts.size(); ++i) {
     if (i != 0) {
-      builder.append_comma();
+      builder.Comma();
     }
-    builder.escape_and_append_with_quotes(texts[i]);
+    builder.AppendQuoted(texts[i]);
   }
-  builder.end_array();
-  builder.end_object();
-  return std::string{builder.view().value()};
+  builder.EndArray();
+  builder.EndObject();
+  return std::string{builder.View()};
 }
 
 class EmbeddingWork : public BatchWork {
@@ -324,6 +326,7 @@ duckdb::unique_ptr<duckdb::FunctionData> EmbeddingBind(
     .api = &kEmbeddingApi,
     .secret_name = FoldString(input, options + 1, fn, "secret_name"),
     .model = std::move(model),
+    .superuser = input.Role().is_superuser,
   };
   LoadEndpoint(context, bind->endpoint);
   bind->similarity = fn == "ai_similarity";

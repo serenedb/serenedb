@@ -22,12 +22,12 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/common/sorting/sort_key.hpp>
-#include <duckdb/common/types/string_heap.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/function/create_sort_key.hpp>
+#include <iresearch/common/sorting/sort_key.hpp>
+#include <iresearch/common/types/string_heap.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/function/create_sort_key.hpp>
 #include <random>
 #include <string>
 #include <vector>

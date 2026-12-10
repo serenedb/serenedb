@@ -1,5 +1,6 @@
 ---
 title: What to Index
+description: "Plan an inverted index: choose indexed or INCLUDE columns, index expressions such as lower(s), and index arrays. See what adds to the index size."
 sidebar_position: 3
 split: headings
 ---
@@ -32,7 +33,7 @@ You can index an **expression** over one or more columns, not just a bare column
 
 <SqlLogicTest id="sql/indexes/inverted/modeling/example_001" />
 
-A cast that changes the expression's type makes another expression, which the query computes from the table: `lower(s)::BYTEA = 'a'::BYTEA` returns the same rows as without the index, and `@@` on such a cast fails with `@@ requires an inverted-indexed column on one side`. A numeric expression still uses the index through a cast that widens it without loss, such as `INTEGER` to `BIGINT`, and a [`->` extraction](./json.md#indexing-raw-json-text) through its casts to `DOUBLE` and `BOOLEAN`.
+A cast that changes the expression's type or its value makes another expression, which the query computes from the table: `lower(s)::BYTEA = 'a'::BYTEA` and `lower(s)::"char" = 'a'`, which compares the first byte, return the same rows as without the index, and `@@` on such a cast fails with `@@ requires an inverted-indexed column on one side`. A cast that only renames the type, such as to `name`, still uses the index. A numeric expression still uses the index through a cast that widens it without loss, such as `INTEGER` to `BIGINT`, and a [`->` extraction](./json.md#indexing-raw-json-text) through its casts to `DOUBLE` and `BOOLEAN`.
 
 To store an indexed expression's value in the index, list it a second time with `included()`, as in `(lower(s)) words, (lower(s)) included()`. A query from the index that returns, filters, groups or sorts on the same expression then reads the stored value instead of computing it, so the columns the expression reads don't have to be in the index, and [phrases without positions](./full-text-search.md#phrases-without-positions) work on it.
 
@@ -89,7 +90,7 @@ The index only stores what you ask it to -- keep it lean:
 
 ## Limitations
 
-Some column types cannot be searchable keys, and a column or expression is listed once as a key; see the [Inverted Index limitations](./index.md#limitations). To search the fields of a `STRUCT` column, index each field as an expression, such as `(s['id']::INTEGER)`.
+Some column types cannot be searchable keys, and a column or expression takes at most one dictionary as a key; see the [Inverted Index limitations](./index.md#limitations). To search the fields of a `STRUCT` column, index each field as an expression, such as `(s['id']::INTEGER)`.
 
 ## See also
 

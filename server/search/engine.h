@@ -46,17 +46,29 @@ const irs::Workers& BuildWorkers();
 class SearchEngine final {
  public:
   inline static SearchEngine* gInstance = nullptr;
+  inline static std::atomic<uint32_t> gCompactionThreads{0};
 
   static uint32_t MaxAnnBuildWorkers() noexcept;
   static uint32_t MaxAnnWorkersPerBuild() noexcept {
     return std::clamp<uint32_t>(
-      static_cast<uint32_t>(MaxConcurrentCompactions()), 1, 16);
+      static_cast<uint32_t>(DefaultConcurrentCompactions()), 1, 16);
   }
 
-  static int MaxConcurrentCompactions() noexcept;
+  static int DefaultConcurrentCompactions() noexcept;
+  static int MaxConcurrentCompactions() noexcept {
+    const auto set = gCompactionThreads.load(std::memory_order_relaxed);
+    return set != 0 ? static_cast<int>(set) : DefaultConcurrentCompactions();
+  }
+  static void SetConcurrentCompactions(uint32_t count) noexcept {
+    gCompactionThreads.store(count, std::memory_order_relaxed);
+  }
 
   explicit SearchEngine(Runtime& runtime);
-  ~SearchEngine() { gInstance = nullptr; }
+  ~SearchEngine() {
+    if (gInstance == this) {
+      gInstance = nullptr;
+    }
+  }
 
   void Start();
   void Stop();
@@ -130,7 +142,7 @@ inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
 
 class [[nodiscard]] ManualCompactionSlot {
  public:
-  ManualCompactionSlot() noexcept;
+  explicit ManualCompactionSlot(SearchEngine& engine) noexcept;
   ~ManualCompactionSlot();
 
   ManualCompactionSlot(const ManualCompactionSlot&) = delete;
@@ -139,6 +151,7 @@ class [[nodiscard]] ManualCompactionSlot {
   const irs::Workers& BuildWorkers() const noexcept;
 
  private:
+  SearchEngine& _engine;
   bool _held;
 };
 

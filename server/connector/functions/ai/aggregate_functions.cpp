@@ -23,18 +23,20 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/function/aggregate_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/catalog/role_graph.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/function/aggregate_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
@@ -175,7 +177,8 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
   }
 
   auto bind = duckdb::make_uniq<AggBindData>(context);
-  bind->chat = BindChat(input, name, summarize ? 1 : 2, 0.0, bind->endpoint);
+  bind->chat = BindChat(input, input.Role().is_superuser, name,
+                        summarize ? 1 : 2, 0.0, bind->endpoint);
   const auto max_context =
     FoldArgument(input, args.size() - 1, name, "max_context_chars");
   const auto chars =
@@ -202,7 +205,7 @@ using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
-    return (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80;
+    return duckdb::Utf8Proc::IsContinuation(text[i]);
   };
   auto end = limit;
   while (end > 0 && continues(end)) {

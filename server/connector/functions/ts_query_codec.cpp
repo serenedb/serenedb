@@ -26,30 +26,33 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/logical_type_info.hpp>
-#include <duckdb/common/sql_identifier.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/expression/cast_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/expression/operator_expression.hpp>
-#include <duckdb/parser/expression/type_expression.hpp>
-#include <duckdb/parser/keyword_helper.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression_binder/constant_binder.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
+#include <charconv>
+#include <cmath>
 #include <exception>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/logical_type_info.hpp>
+#include <iresearch/common/number_text.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/expression/cast_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/expression/operator_expression.hpp>
+#include <iresearch/parser/expression/type_expression.hpp>
+#include <iresearch/parser/keyword_helper.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression_binder/constant_binder.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <limits>
 #include <span>
 
 #include "connector/functions/search.h"
@@ -280,6 +283,86 @@ std::optional<std::string> RenderPlainValue(const duckdb::Value& value) {
   return out;
 }
 
+auto AppendTo(std::string& out) {
+  return [&out](std::string_view text) { out.append(text); };
+}
+
+void WriteQuotedSQL(TSQueryTextWrite write, std::string_view text) {
+  write("'");
+  for (auto pos = text.find('\''); pos != std::string_view::npos;
+       pos = text.find('\'')) {
+    write(text.substr(0, pos + 1));
+    write("'");
+    text.remove_prefix(pos + 1);
+  }
+  write(text);
+  write("'");
+}
+
+bool IsChr0(std::string_view text) {
+  return text.size() == 1 && text[0] == '\0';
+}
+
+void WriteVarcharSQL(TSQueryTextWrite write, std::string_view text) {
+  if (IsChr0(text)) {
+    write("chr(0)");
+    return;
+  }
+  WriteQuotedSQL(write, text);
+}
+
+void WriteDoubleSQL(TSQueryTextWrite write, double value) {
+  if (!std::isfinite(value) || (value == 0 && std::signbit(value))) {
+    write(duckdb::Value::DOUBLE(value).ToSQLString());
+    return;
+  }
+  char buffer[duckdb::NumberText::SLACK];
+  const auto* end =
+    duckdb::NumberText::WriteFloat<duckdb::NumberText::DuckDB>(value, buffer);
+  write({buffer, static_cast<size_t>(end - buffer)});
+}
+
+template<typename T>
+void WriteIntSQL(TSQueryTextWrite write, T value) {
+  char buffer[std::numeric_limits<T>::digits10 + 2];
+  const auto result = std::to_chars(buffer, std::end(buffer), value);
+  write({buffer, static_cast<size_t>(result.ptr - buffer)});
+}
+
+void WriteTokenizeSQL(TSQueryTextWrite write, std::string_view tokenizer) {
+  write("::tokenize(");
+  WriteQuotedSQL(write, tokenizer);
+  write(")");
+}
+
+void WriteSlopSQL(TSQueryTextWrite write, int64_t slop) {
+  write("::slop(");
+  WriteIntSQL(write, slop);
+  write(")");
+}
+
+void WriteMergeSQL(TSQueryTextWrite write, TSQueryMerge merge) {
+  write("::merge(");
+  WriteQuotedSQL(write, magic_enum::enum_name(merge));
+  write(")");
+}
+
+void WriteMinMatchSQL(TSQueryTextWrite write, uint32_t min_match) {
+  write("::min_match(");
+  WriteIntSQL(write, min_match);
+  write(")");
+}
+
+void WriteScoreSQL(TSQueryTextWrite write, std::string_view scorer) {
+  write("::score(");
+  if (scorer == irs::Unscored::type_name()) {
+    write("NULL");
+  } else {
+    WriteVarcharSQL(write, scorer);
+  }
+  write(")");
+}
+
 std::string BoostOperand(std::string rendered) {
   if (rendered.size() >= 2 && rendered.front() == '\'' &&
       rendered.back() == '\'') {
@@ -289,56 +372,70 @@ std::string BoostOperand(std::string rendered) {
 }
 
 std::string RenderBoosted(std::string operand, double factor) {
-  return absl::StrCat("(", BoostOperand(std::move(operand)), " ^ ",
-                      duckdb::Value::DOUBLE(factor).ToSQLString(), ")");
+  auto out = absl::StrCat("(", BoostOperand(std::move(operand)), " ^ ");
+  WriteDoubleSQL(AppendTo(out), factor);
+  out += ')';
+  return out;
 }
 
-std::string RenderTokenized(std::string operand, std::string_view tokenizer) {
-  return absl::StrCat(std::move(operand), "::tokenize(",
-                      duckdb::SQLString::ToString(tokenizer), ")");
+void WriteTSQueryPartsSQL(const TSQueryRowView& parts, TSQueryTextWrite write) {
+  const bool boosted = parts.boost != 1.0f;
+  if (boosted) {
+    write("(");
+  }
+  const bool structured = IsStructuredText(parts.text);
+  if (structured) {
+    write("(");
+    write(parts.text);
+    write(")");
+  } else {
+    WriteVarcharSQL(write, parts.text);
+  }
+  if (!parts.tokenizer.empty()) {
+    WriteTokenizeSQL(write, parts.tokenizer);
+  }
+  if (parts.slop != 0) {
+    WriteSlopSQL(write, parts.slop);
+  }
+  if (boosted) {
+    if (!structured && !IsChr0(parts.text) && parts.tokenizer.empty() &&
+        parts.slop == 0) {
+      write("::tsquery");
+    }
+    write(" ^ ");
+    WriteDoubleSQL(write, static_cast<double>(parts.boost));
+    write(")");
+  }
+  if (parts.merge != TSQueryMerge::Default) {
+    WriteMergeSQL(write, parts.merge);
+  }
+  if (parts.min_match != 0) {
+    WriteMinMatchSQL(write, parts.min_match);
+  }
+  if (!parts.scorer.empty()) {
+    WriteScoreSQL(write, parts.scorer);
+  }
 }
 
 }  // namespace
 
-std::string RenderTSQueryPartsSQL(const TSQueryParts& parts) {
-  std::string out;
-  if (IsStructuredText(parts.text)) {
-    out = absl::StrCat("(", parts.text, ")");
-  } else {
-    out = duckdb::Value(parts.text).ToSQLString();
+void WriteTSQueryValueText(const TSQueryRowView& parts,
+                           TSQueryTextWrite write) {
+  if (!HasModifiers(parts)) {
+    write(parts.text);
+    return;
   }
-  if (!parts.tokenizer.empty()) {
-    out = RenderTokenized(std::move(out), parts.tokenizer);
-  }
-  if (parts.slop != 0) {
-    absl::StrAppend(&out, "::slop(", parts.slop, ")");
-  }
-  if (parts.boost != 1.0f) {
-    out = RenderBoosted(std::move(out), static_cast<double>(parts.boost));
-  }
-  if (parts.merge != TSQueryMerge::Default) {
-    absl::StrAppend(
-      &out, "::merge(",
-      duckdb::SQLString::ToString(magic_enum::enum_name(parts.merge)), ")");
-  }
-  if (parts.min_match != 0) {
-    absl::StrAppend(&out, "::min_match(", parts.min_match, ")");
-  }
-  if (!parts.scorer.empty()) {
-    absl::StrAppend(&out, "::score(",
-                    parts.scorer == irs::Unscored::type_name()
-                      ? std::string{"NULL"}
-                      : duckdb::Value(parts.scorer).ToSQLString(),
-                    ")");
-  }
-  return out;
+  WriteTSQueryPartsSQL(parts, write);
 }
 
-std::string RenderTSQueryValueText(const TSQueryParts& parts) {
+std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
+                                        std::string& scratch) {
   if (!HasModifiers(parts)) {
     return parts.text;
   }
-  return RenderTSQueryPartsSQL(parts);
+  scratch.clear();
+  WriteTSQueryPartsSQL(parts, AppendTo(scratch));
+  return scratch;
 }
 
 namespace {
@@ -348,7 +445,19 @@ std::string RenderTSQueryValueConstant(const duckdb::Value& value) {
   if (!parts) {
     return "NULL";
   }
-  return RenderTSQueryPartsSQL(*parts);
+  std::string out;
+  WriteTSQueryPartsSQL(
+    {
+      .text = parts->text,
+      .tokenizer = parts->tokenizer,
+      .scorer = parts->scorer,
+      .slop = parts->slop,
+      .boost = parts->boost,
+      .merge = parts->merge,
+      .min_match = parts->min_match,
+    },
+    AppendTo(out));
+  return out;
 }
 
 std::optional<std::string> RenderConstant(const duckdb::Value& value) {
@@ -405,47 +514,33 @@ std::optional<std::string> RenderCast(
     }
     return RenderBoosted(std::move(*child), *boost);
   }
+  const auto suffixed = [&](auto&& write_suffix) -> std::optional<std::string> {
+    auto child = RenderTSQueryExpression(context, inner);
+    if (child) {
+      write_suffix(AppendTo(*child));
+    }
+    return child;
+  };
   if (const auto tokenizer = TryGetTokenizerModifier(target);
       !tokenizer.empty()) {
-    auto child = RenderTSQueryExpression(context, inner);
-    if (!child) {
-      return std::nullopt;
-    }
-    return RenderTokenized(std::move(*child), tokenizer);
+    return suffixed(
+      [&](TSQueryTextWrite write) { WriteTokenizeSQL(write, tokenizer); });
   }
   if (const auto slop = TryGetSlopModifier(target)) {
-    auto child = RenderTSQueryExpression(context, inner);
-    if (!child) {
-      return std::nullopt;
-    }
-    return absl::StrCat(std::move(*child), "::slop(", *slop, ")");
+    return suffixed(
+      [&](TSQueryTextWrite write) { WriteSlopSQL(write, *slop); });
   }
   if (const auto merge = TryGetMergeModifier(target)) {
-    auto child = RenderTSQueryExpression(context, inner);
-    if (!child) {
-      return std::nullopt;
-    }
-    return absl::StrCat(
-      std::move(*child), "::merge(",
-      duckdb::SQLString::ToString(magic_enum::enum_name(*merge)), ")");
+    return suffixed(
+      [&](TSQueryTextWrite write) { WriteMergeSQL(write, *merge); });
   }
   if (const auto min_match = TryGetMinMatchModifier(target)) {
-    auto child = RenderTSQueryExpression(context, inner);
-    if (!child) {
-      return std::nullopt;
-    }
-    return absl::StrCat(std::move(*child), "::min_match(", *min_match, ")");
+    return suffixed(
+      [&](TSQueryTextWrite write) { WriteMinMatchSQL(write, *min_match); });
   }
   if (const auto scorer = TryGetScoreModifier(target)) {
-    auto child = RenderTSQueryExpression(context, inner);
-    if (!child) {
-      return std::nullopt;
-    }
-    return absl::StrCat(std::move(*child), "::score(",
-                        *scorer == irs::Unscored::type_name()
-                          ? std::string{"NULL"}
-                          : duckdb::Value(*scorer).ToSQLString(),
-                        ")");
+    return suffixed(
+      [&](TSQueryTextWrite write) { WriteScoreSQL(write, *scorer); });
   }
   if (IsTSQueryStructType(target)) {
     auto child = RenderTSQueryExpression(context, inner);

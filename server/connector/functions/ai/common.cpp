@@ -28,17 +28,16 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension_helper.hpp>
-#include <duckdb/main/secret/secret.hpp>
-#include <duckdb/main/secret/secret_manager.hpp>
-#include <duckdb/parallel/task.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/secret/secret.hpp>
+#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/parallel/task.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -49,6 +48,7 @@
 #include <utility>
 
 #include "query/config.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
@@ -195,11 +195,11 @@ std::string ProviderError(std::string_view body) {
 [[noreturn]] void ThrowReplyError(const Endpoint& endpoint,
                                   const Response& response) {
   if (response.status == 0) {
-    ThrowRowError(absl::StrCat(endpoint.fn, ": request to '", endpoint.url,
-                               "' failed: ", ReadableText(response.body)));
+    ThrowRowError(absl::StrCat(endpoint.fn, ": request to ", endpoint.shown,
+                               " failed: ", ReadableText(response.body)));
   }
   auto message =
-    absl::StrCat(endpoint.fn, ": '", endpoint.url, "' returned HTTP ",
+    absl::StrCat(endpoint.fn, ": ", endpoint.shown, " returned HTTP ",
                  response.status, ": ", ProviderError(response.body));
   if (const auto code = FatalErrorCode(response.status, response.body);
       code != 0) {
@@ -230,6 +230,18 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
                     ERR_HINT("Pass secret_name := '<name>' or SET ",
                              api.default_secret, " = '<name>'."));
   }
+  if (!ref.superuser) {
+    const auto shared = GetGlobalSetting(duckdb::DBConfig::GetConfig(context),
+                                         api.default_secret);
+    if (shared.IsNull() || shared.ToString() != name) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG(fn, ": permission denied for secret '", name, "'"),
+        ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
+                 "other than the server-wide ",
+                 api.default_secret, "."));
+    }
+  }
   auto& secret_manager = duckdb::SecretManager::Get(context);
   auto txn = duckdb::CatalogTransaction::GetSystemCatalogTransaction(context);
   auto entry = secret_manager.GetSecretByName(txn, name);
@@ -259,15 +271,20 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
       !GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint '",
-              base_url, "'"),
+      ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
+              ref.superuser ? absl::StrCat(" '", base_url, "'") : ""),
       ERR_HINT("Use an https:// base_url, or SET "
                "sdb_ai_allow_insecure_endpoint = true to send requests over "
                "plain HTTP to hosts other than localhost."));
   }
+  auto url = JoinUrl(std::move(base_url), get(api.path_key, api.path));
+  auto shown = ref.superuser
+                 ? absl::StrCat("'", url, "'")
+                 : absl::StrCat("the endpoint of secret '", name, "'");
   Endpoint endpoint{
     .fn = ref.fn,
-    .url = JoinUrl(std::move(base_url), get(api.path_key, api.path)),
+    .url = std::move(url),
+    .shown = std::move(shown),
     .api_key = get("api_key", ""),
     .model = ref.model ? *ref.model : get("model", api.default_model),
     .usage_key = api.usage_key,
@@ -642,13 +659,12 @@ std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {
   ResolveEndpoint(context, ref);
-  duckdb::ExtensionHelper::TryAutoLoadExtension(*context.db, "httpfs");
 }
 
 std::string ToJson(std::string_view text) {
-  simdjson::builder::string_builder builder(text.size() + 8);
-  builder.escape_and_append_with_quotes(text);
-  return std::string{builder.view().value()};
+  sdb::utils::JsonBuilder builder(text.size() + 8);
+  builder.AppendQuoted(text);
+  return std::string{builder.View()};
 }
 
 std::string MinifyJson(std::string_view json) {

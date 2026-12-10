@@ -22,18 +22,18 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/type_visitor.hpp>
-#include <duckdb/execution/column_binding_resolver.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/optimizer/optimizer.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_lambda_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/execution/column_binding_resolver.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/optimizer/optimizer.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_lambda_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <utility>
 

@@ -406,6 +406,7 @@ def collect(docs_dir: pathlib.Path, snippets: dict, report) -> list[Unit]:
     errors = []
     pages = {}
     keys = {}
+    titles = {}
     for path in sorted(docs_dir.rglob("*")):
         if not path.is_file() or path.suffix not in EXTENSIONS:
             continue
@@ -418,6 +419,10 @@ def collect(docs_dir: pathlib.Path, snippets: dict, report) -> list[Unit]:
                           f"(name the page index.md to serve its folder)")
             continue
         title = meta.get("title") or path.stem
+        first = titles.setdefault(" ".join(title.casefold().split()), rel)
+        if first != rel:
+            errors.append(f"{rel}: title {title!r} is the title of {first} too; search results name a page by its "
+                          f"title, so give each page its own")
         split = meta.get("split")
         if split not in SPLIT_MODES:
             errors.append(f"{rel}: frontmatter key 'split' must be one of {', '.join(SPLIT_MODES)} (got {split!r})")

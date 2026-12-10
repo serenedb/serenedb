@@ -376,62 +376,24 @@ i	nxt
 
 
 query
-EXPLAIN SELECT i, lead(i) OVER () AS nxt FROM window_lead_delim
+EXPLAIN (FORMAT compact) SELECT i, lead(i) OVER () AS nxt FROM window_lead_delim
 WHERE i < (SELECT max(window_lead_delim.i + j) FROM range(5) r(j))
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: #0, #1                      │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ WINDOW ────────────┴────────────────────╮
-│ Projections:                             │
-│ lead(i, 1, NULL::INTEGER) OVER ()        │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections: #1                          │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ FILTER ────────────┴────────────────────╮
-│ Expression: CAST(i AS BIGINT) < SUBQUERY │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ RIGHT_DELIM_JOIN ──┴────────────────────╮
-│ Join Type: RIGHT                         │
-│ Conditions: i IS NOT DISTINCT FROM i     │
-│ Delim Index: 1                           │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-                      ├───────────────────────────────────────────┬──────────────────────────────╮
-╭─ IRESEARCH_SCAN ────┴────────────────────╮  ╭─ HASH_JOIN ───────┴──────────────────╮  ╭─ HASH_GROUP_BY ─╮
-│ Table: window_lead_delim                 │  │ Join Type: RIGHT                     │  │ Groups: #0      │
-│ Projections: i                           │  │ Conditions: i IS NOT DISTINCT FROM i │  │ ~1 row          │
-│ ~1 row                                   │  │ ~2 rows                              │  ╰─────────────────╯
-╰──────────────────────────────────────────╯  ╰───────────────────┬──────────────────╯
-                                                                  ├─────────────────────────────╮
-                                              ╭─ PROJECTION ──────┴──────────────────╮  ╭─ DUMMY_SCAN ─╮
-                                              │ Projections:                         │  ╰──────────────╯
-                                              │ max((CAST(i AS BIGINT) + j)), i      │
-                                              │ ~2 rows                              │
-                                              ╰───────────────────┬──────────────────╯
-                                              ╭─ HASH_GROUP_BY ───┴──────────────────╮
-                                              │ Groups: #0                           │
-                                              │ Aggregates: max(#1)                  │
-                                              │ ~2 rows                              │
-                                              ╰───────────────────┬──────────────────╯
-                                              ╭─ PROJECTION ──────┴──────────────────╮
-                                              │ Projections: i,                      │
-                                              │              CAST(i AS BIGINT) + j   │
-                                              │ ~5 rows                              │
-                                              ╰───────────────────┬──────────────────╯
-                                              ╭─ CROSS_PRODUCT ───┴──────────────────╮
-                                              ╰───────────────────┬──────────────────╯
-                                                                  ├──────────────────────────────╮
-                                              ╭─ RANGE ───────────┴──────────────────╮  ╭─ DELIM_SCAN ───╮
-                                              │ Function: RANGE                      │  │ Delim Index: 1 │
-                                              │ ~5 rows                              │  │ ~1 row         │
-                                              ╰──────────────────────────────────────╯  ╰────────────────╯
+WINDOW (est=2) Projections: lead(i, 1, NULL::INTEGER) OVER ()
+  PROJECTION (est=2) Projections: #1
+    FILTER (est=2) Expression: (CAST(i AS BIGINT) < SUBQUERY)
+      RIGHT_DELIM_JOIN (est=2) Join Type: RIGHT; Conditions: i IS NOT DISTINCT FROM i; Delim Index: 1
+        IRESEARCH_SCAN (est=1) Table: window_lead_delim; Projections: i
+        HASH_JOIN (est=2) Join Type: RIGHT; Conditions: i IS NOT DISTINCT FROM i
+          PROJECTION (est=2) Projections: max((CAST(i AS BIGINT) + j)), i
+            HASH_GROUP_BY (est=2) Groups: #0; Aggregates: max(#1)
+              PROJECTION (est=5) Projections: i, (CAST(i AS BIGINT) + j)
+                CROSS_PRODUCT
+                  RANGE (est=5) Function: RANGE
+                  DELIM_SCAN (est=1) Delim Index: 1
+          DUMMY_SCAN
+        HASH_GROUP_BY (est=1) Groups: #0
 
 
 query

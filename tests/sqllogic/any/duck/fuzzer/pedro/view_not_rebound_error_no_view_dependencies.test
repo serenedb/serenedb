@@ -1,0 +1,21 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+
+# FIXME: for this to work we need to serialize/deserialize dependencies
+statement ok
+CREATE TABLE t1 (c1 INT);
+
+statement ok
+CREATE VIEW t0 AS SELECT 1 FROM t1 GROUP BY c1;
+
+statement ok
+DROP TABLE t1;
+
+statement ok
+CREATE TABLE t2 (c1 INT);
+
+statement ok
+CREATE TABLE t1 (c2 INT);
+
+statement error Referenced column "c1" not found in FROM clause
+SELECT 1 FROM t2 JOIN t1 ON (SELECT TRUE FROM t0);

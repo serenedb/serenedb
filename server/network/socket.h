@@ -152,8 +152,9 @@ class Socket final {
     return false;
   }
 
-  [[nodiscard]] auto Write(message::SequenceView data) {
-    return Async<std::size_t>([this, data](auto&& handler) {
+  [[nodiscard]] auto Write(message::SequenceView view) {
+    return Async<std::size_t>([this, view](auto&& handler) {
+      const message::AsioBuffers data{view};
       if constexpr (kUpgradeable) {
         if (!_tls) {
           asio_ns::async_write(_stream.next_layer(), data,

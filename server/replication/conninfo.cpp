@@ -165,11 +165,12 @@ bool ParseServiceFile(const std::string& path, std::string_view service,
 }
 
 void ApplyService(const irs::containers::FlatHashSet<std::string>& keywords,
-                  Options& options) {
+                  Options& options, bool server_defaults) {
   std::string service;
   if (const auto it = options.find("service"); it != options.end()) {
     service = it->second;
-  } else if (const char* env = std::getenv("PGSERVICE")) {
+  } else if (const char* env = std::getenv("PGSERVICE");
+             env && server_defaults) {
     service = env;
   }
   if (service.empty()) {
@@ -242,7 +243,32 @@ bool FileExists(const std::string& path) {
   return !path.empty() && std::filesystem::exists(path, ec);
 }
 
-ConnInfo ParseConnInfo(std::string_view conninfo) {
+bool NamesServerFiles(std::string_view conninfo) {
+  char* error = nullptr;
+  std::unique_ptr<PQconninfoOption, decltype(&PQconninfoFree)> parsed{
+    PQconninfoParse(std::string{conninfo}.c_str(), &error), &PQconninfoFree};
+  if (!parsed) {
+    PQfreemem(error);
+    return false;
+  }
+  for (const auto* option = parsed.get(); option->keyword; ++option) {
+    if (!option->val) {
+      continue;
+    }
+    const std::string_view keyword{option->keyword};
+    if (keyword == "sslrootcert" && std::string_view{option->val} == "system") {
+      continue;
+    }
+    if (keyword == "passfile" || keyword == "service" || keyword == "sslcert" ||
+        keyword == "sslkey" || keyword == "sslrootcert" ||
+        keyword == "sslcrl" || keyword == "sslcrldir") {
+      return true;
+    }
+  }
+  return false;
+}
+
+ConnInfo ParseConnInfo(std::string_view conninfo, bool server_defaults) {
   char* error = nullptr;
   std::unique_ptr<PQconninfoOption, decltype(&PQconninfoFree)> parsed{
     PQconninfoParse(std::string{conninfo}.c_str(), &error), &PQconninfoFree};
@@ -259,9 +285,10 @@ ConnInfo ParseConnInfo(std::string_view conninfo) {
       options.emplace(option->keyword, option->val);
     }
   }
-  ApplyService(keywords, options);
+  ApplyService(keywords, options, server_defaults);
   for (const auto* option = parsed.get(); option->keyword; ++option) {
-    if (option->envvar == nullptr || options.contains(option->keyword)) {
+    if (!server_defaults || option->envvar == nullptr ||
+        options.contains(option->keyword)) {
       continue;
     }
     if (const char* env = std::getenv(option->envvar)) {
@@ -298,17 +325,17 @@ ConnInfo ParseConnInfo(std::string_view conninfo) {
   if (const auto sni = value("sslsni"); !sni.empty()) {
     info.sslsni = sni;
   }
-  if (info.sslcert.empty()) {
+  if (info.sslcert.empty() && server_defaults) {
     info.sslcert = DefaultSslFile("postgresql.crt");
   }
-  if (info.sslkey.empty() && !info.sslcert.empty()) {
+  if (info.sslkey.empty() && !info.sslcert.empty() && server_defaults) {
     info.sslkey = DefaultSslFile("postgresql.key");
   }
-  if (info.sslcrl.empty() && info.sslcrldir.empty()) {
+  if (info.sslcrl.empty() && info.sslcrldir.empty() && server_defaults) {
     info.sslcrl = DefaultSslFile("root.crl");
   }
   info.passfile = value("passfile");
-  if (info.passfile.empty()) {
+  if (info.passfile.empty() && server_defaults) {
     if (const char* env = std::getenv("PGPASSFILE")) {
       info.passfile = env;
     } else {

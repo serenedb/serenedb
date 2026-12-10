@@ -8,7 +8,6 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/appender.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -34,7 +33,7 @@ using namespace duckdb;
 namespace tpch {
 
 struct tpch_append_information {
-	duckdb::unique_ptr<InternalAppender> appender;
+	duckdb::unique_ptr<TableAppendSink> sink;
 	DataChunk chunk;
 	idx_t row = 0;
 	idx_t active_row = DConstants::INVALID_INDEX;
@@ -54,8 +53,8 @@ struct tpch_append_information {
 		}
 	}
 
-	void Initialize(ClientContext &context, TableCatalogEntry &table, idx_t flush_count) {
-		appender = make_uniq<InternalAppender>(context, table, flush_count);
+	void Initialize(ClientContext &context, TableCatalogEntry &table, TableAppend &append) {
+		sink = append.NewSink();
 		chunk.Initialize(context, table.GetTypes());
 		RefreshColumnPointers();
 	}
@@ -66,7 +65,7 @@ struct tpch_append_information {
 		}
 		D_ASSERT(active_row == DConstants::INVALID_INDEX);
 		chunk.SetChildCardinality(row);
-		appender->AppendDataChunk(chunk);
+		sink->Append(chunk);
 		chunk.Reset();
 		RefreshColumnPointers();
 		row = 0;
@@ -75,13 +74,17 @@ struct tpch_append_information {
 
 	void Flush() {
 		FlushChunk();
-		appender->Flush();
-		appender.reset();
+		sink->Seal();
+	}
+
+	void Combine(TableAppend &append) {
+		append.Combine(*sink);
+		sink.reset();
 	}
 };
 
 static void append_begin_row(tpch_append_information &info) {
-	D_ASSERT(info.appender);
+	D_ASSERT(info.sink);
 	D_ASSERT(info.active_row == DConstants::INVALID_INDEX);
 	if (info.row >= STANDARD_VECTOR_SIZE) {
 		info.FlushChunk();
@@ -767,6 +770,7 @@ void skip(int table, int children, DSS_HUGE step, DBGenContext &dbgen_ctx) {
 struct TPCHDBgenParameters {
 	TPCHDBgenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const string &suffix) {
 		tables.resize(REGION + 1);
+		appends.resize(REGION + 1);
 		for (size_t i = PART; i <= REGION; i++) {
 			auto tname = get_table_name(i);
 			if (!tname.empty()) {
@@ -774,11 +778,21 @@ struct TPCHDBgenParameters {
 				auto &tbl_catalog = catalog.GetEntry<TableCatalogEntry>(
 				    context, QualifiedName(catalog.GetName(), schema, Identifier(full_tname)));
 				tables[i] = &tbl_catalog;
+				appends[i] = tbl_catalog.BeginAppend(context);
+			}
+		}
+	}
+
+	void Finish() {
+		for (auto &append : appends) {
+			if (append) {
+				append->Finish();
 			}
 		}
 	}
 
 	vector<optional_ptr<TableCatalogEntry>> tables;
+	vector<unique_ptr<TableAppend>> appends;
 };
 
 static constexpr int DBGEN_TABLES[] = {SUPP, CUST, ORDER_LINE, PART_PSUPP, NATION, REGION};
@@ -872,8 +886,7 @@ static idx_t GetDefaultTableChildCount(const DBGenContext &dbgen_ctx, int table_
 class TPCHDataAppender {
 public:
 	TPCHDataAppender(ClientContext &context, TPCHDBgenParameters &parameters, DBGenContext base_context,
-	                 idx_t flush_count, optional_ptr<atomic<idx_t>> generated_work_counter = nullptr,
-	                 int target_table = -1)
+	                 optional_ptr<atomic<idx_t>> generated_work_counter = nullptr, int target_table = -1)
 	    : context(context), parameters(parameters), generated_work_counter(generated_work_counter) {
 		dbgen_ctx = base_context;
 		append_info = duckdb::unique_ptr<tpch_append_information[]>(new tpch_append_information[REGION + 1]);
@@ -882,7 +895,7 @@ public:
 				continue;
 			}
 			if (parameters.tables[i]) {
-				append_info[i].Initialize(context, *parameters.tables[i], flush_count);
+				append_info[i].Initialize(context, *parameters.tables[i], *parameters.appends[i]);
 			}
 		}
 	}
@@ -930,10 +943,17 @@ public:
 	}
 
 	void Flush() {
-		// flush any incomplete chunks
 		for (idx_t i = PART; i <= REGION; i++) {
-			if (append_info[i].appender) {
+			if (append_info[i].sink) {
 				append_info[i].Flush();
+			}
+		}
+	}
+
+	void Combine() {
+		for (idx_t i = PART; i <= REGION; i++) {
+			if (append_info[i].sink) {
+				append_info[i].Combine(*parameters.appends[i]);
 			}
 		}
 	}
@@ -968,6 +988,7 @@ public:
 
 	void ExecuteTask() override {
 		appender.AppendTableData(work_item.table_index, work_item.children, work_item.step);
+		appender.Flush();
 	}
 
 	string TaskType() const override {
@@ -1191,7 +1212,7 @@ private:
 				continue;
 			}
 			auto flushed_count = finished_appender.appender->GeneratedWork();
-			finished_appender.appender->Flush();
+			finished_appender.appender->Combine();
 			flushed_work.fetch_add(flushed_count);
 			parallel_next_flush_step[table_index]++;
 			finished_appenders.erase(finished_appenders.begin() + UnsafeNumericCast<int64_t>(appender_idx));
@@ -1224,9 +1245,8 @@ private:
 			for (idx_t thr_idx = 0; thr_idx < parallel_thread_count && launched_offset < parallel_work_items.size();
 			     thr_idx++, launched_offset++) {
 				auto &work_item = parallel_work_items[launched_offset];
-				new_appenders.push_back(make_uniq<TPCHDataAppender>(context, *parameters, base_context,
-				                                                    NumericLimits<int64_t>::Maximum(), &generated_work,
-				                                                    work_item.table_index));
+				new_appenders.push_back(
+				    make_uniq<TPCHDataAppender>(context, *parameters, base_context, &generated_work, work_item.table_index));
 			}
 			for (auto &appender : new_appenders) {
 				auto task = make_uniq<ParallelTPCHAppendTask>(executor, *appender,
@@ -1251,8 +1271,7 @@ private:
 		if (sequential_appender) {
 			return;
 		}
-		sequential_appender = make_uniq<TPCHDataAppender>(context, *parameters, base_context,
-		                                                  BaseAppender::DEFAULT_FLUSH_COUNT, &generated_work);
+		sequential_appender = make_uniq<TPCHDataAppender>(context, *parameters, base_context, &generated_work);
 		sequential_table = 0;
 		sequential_table_started = false;
 	}
@@ -1288,6 +1307,7 @@ private:
 			}
 			flushed_work.fetch_add(sequential_appender->GeneratedWork());
 			sequential_appender->Flush();
+			sequential_appender->Combine();
 			sequential_appender.reset();
 			sequential_step++;
 		}
@@ -1300,7 +1320,11 @@ private:
 		if (sequential_appender) {
 			flushed_work.fetch_add(sequential_appender->GeneratedWork());
 			sequential_appender->Flush();
+			sequential_appender->Combine();
 			sequential_appender.reset();
+		}
+		if (parameters) {
+			parameters->Finish();
 		}
 		if (distributions_loaded) {
 			cleanup_dists();

@@ -17,10 +17,9 @@
 
 using namespace tpcds;
 
-tpcds_append_information::tpcds_append_information(duckdb::ClientContext &context_p, duckdb::TableCatalogEntry *table,
-                                                   duckdb::idx_t flush_count)
-    : context(context_p), types(table->GetTypes()) {
-	appender = duckdb::make_uniq<duckdb::InternalAppender>(context_p, *table, flush_count);
+tpcds_append_information::tpcds_append_information(duckdb::ClientContext &context_p, duckdb::TableCatalogEntry &table,
+                                                   duckdb::TableAppend &append)
+    : context(context_p), sink(append.NewSink()), types(table.GetTypes()) {
 	append_types.reserve(types.size());
 	decimal_scales.reserve(types.size());
 	for (auto &type : types) {
@@ -80,7 +79,7 @@ bool tpcds_append_information::IsNull(int nColumn) {
 }
 
 void tpcds_append_information::BeginRow() {
-	D_ASSERT(appender);
+	D_ASSERT(sink);
 	D_ASSERT(active_row == duckdb::DConstants::INVALID_INDEX);
 	if (row >= STANDARD_VECTOR_SIZE) {
 		FlushChunk();
@@ -102,7 +101,7 @@ void tpcds_append_information::FlushChunk() {
 	}
 	D_ASSERT(active_row == duckdb::DConstants::INVALID_INDEX);
 	chunk.SetChildCardinality(row);
-	appender->AppendDataChunk(chunk);
+	sink->Append(chunk);
 	chunk.Reset();
 	row = 0;
 	active_col = 0;
@@ -110,9 +109,15 @@ void tpcds_append_information::FlushChunk() {
 
 void tpcds_append_information::Close() {
 	FlushChunk();
-	if (appender) {
-		appender->Close();
-		appender.reset();
+	if (sink) {
+		sink->Seal();
+	}
+}
+
+void tpcds_append_information::Combine(duckdb::TableAppend &append) {
+	if (sink) {
+		append.Combine(*sink);
+		sink.reset();
 	}
 }
 

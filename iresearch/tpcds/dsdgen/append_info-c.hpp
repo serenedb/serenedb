@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/main/appender.hpp"
+#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/exception.hpp"
@@ -41,11 +41,11 @@ enum class TPCDSAppendType : uint8_t {
 };
 
 struct tpcds_append_information {
-	tpcds_append_information(duckdb::ClientContext &context_p, duckdb::TableCatalogEntry *table,
-	                         duckdb::idx_t flush_count = duckdb::BaseAppender::DEFAULT_FLUSH_COUNT);
+	tpcds_append_information(duckdb::ClientContext &context_p, duckdb::TableCatalogEntry &table,
+	                         duckdb::TableAppend &append);
 
 	duckdb::ClientContext &context;
-	duckdb::unique_ptr<duckdb::InternalAppender> appender;
+	duckdb::unique_ptr<duckdb::TableAppendSink> sink;
 	duckdb::DataChunk chunk;
 	duckdb::vector<duckdb::LogicalType> types;
 	duckdb::vector<TPCDSAppendType> append_types;
@@ -61,6 +61,7 @@ struct tpcds_append_information {
 	void EndRow();
 	void FlushChunk();
 	void Close();
+	void Combine(duckdb::TableAppend &append);
 	duckdb::Vector &NextColumn();
 	TPCDSAppendType ActiveAppendType() const;
 	uint8_t ActiveDecimalScale() const;

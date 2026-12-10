@@ -62,6 +62,7 @@ class SearchSinkRows {
  public:
   void Append(duckdb::ClientContext& context, SearchSinkTable& table,
               duckdb::DataChunk& rows);
+  void Seal();
   void Combine(duckdb::ClientContext& context, SearchSinkTable& table,
                search::Writes& writes);
 
@@ -69,6 +70,7 @@ class SearchSinkRows {
   uint64_t _bytes = 0;
   std::unique_ptr<duckdb::ColumnDataCollection> _rows;
   SearchSinkWriter _writer;
+  std::span<const irs::WrittenSegment> _flushed;
 };
 
 void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table,

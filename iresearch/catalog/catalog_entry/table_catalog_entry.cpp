@@ -3,6 +3,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
+#include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/enum_util.hpp"
@@ -246,10 +247,20 @@ const vector<unique_ptr<Constraint>> &TableCatalogEntry::GetConstraints() const 
 }
 
 // LCOV_EXCL_START
-void TableCatalogEntry::InternalAppend(ClientContext &context, ColumnDataCollection &collection) {
-	throw InternalException("Calling InternalAppend on a TableCatalogEntry that does not support it");
+unique_ptr<TableAppend> TableCatalogEntry::BeginAppend(ClientContext &context) {
+	throw InternalException("Calling BeginAppend on a TableCatalogEntry that does not support it");
 }
 // LCOV_EXCL_STOP
+
+void TableCatalogEntry::InternalAppend(ClientContext &context, ColumnDataCollection &collection) {
+	auto append = BeginAppend(context);
+	auto sink = append->NewSink();
+	for (auto &chunk : collection.Chunks()) {
+		sink->Append(chunk);
+	}
+	append->Combine(*sink);
+	append->Finish();
+}
 
 static void VerifyNotNullConstraint(const TableCatalogEntry &table, const Vector &vector, const Identifier &col_name) {
 	if (!VectorOperations::HasNull(vector)) {

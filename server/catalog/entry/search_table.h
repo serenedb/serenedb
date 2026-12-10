@@ -158,8 +158,8 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
     duckdb::ClientContext& context,
     duckdb::vector<duckdb::LogicalType> row_id_types) const final;
 
-  void InternalAppend(duckdb::ClientContext& context,
-                      duckdb::ColumnDataCollection& collection) final;
+  duckdb::unique_ptr<duckdb::TableAppend> BeginAppend(
+    duckdb::ClientContext& context) final;
 
   void BeforeDrop(duckdb::CatalogTransaction transaction) final;
   void OnDrop() final;

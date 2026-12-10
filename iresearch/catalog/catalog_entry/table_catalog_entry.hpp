@@ -58,6 +58,22 @@ class LogicalGet;
 class LogicalProjection;
 class LogicalUpdate;
 
+class TableAppendSink {
+public:
+	virtual ~TableAppendSink() = default;
+	virtual void Append(DataChunk &chunk) = 0;
+	virtual void Seal() {
+	}
+};
+
+class TableAppend {
+public:
+	virtual ~TableAppend() = default;
+	virtual unique_ptr<TableAppendSink> NewSink() = 0;
+	virtual void Combine(TableAppendSink &sink) = 0;
+	virtual void Finish() = 0;
+};
+
 //! A table catalog entry
 class TableCatalogEntry : public StandardEntry {
 public:
@@ -94,8 +110,9 @@ public:
 
 	idx_t row_type_oid = 0;
 
-	//! Appends rows within the current transaction, checking the table's constraints
-	virtual void InternalAppend(ClientContext &context, ColumnDataCollection &collection);
+	//! Starts an append of rows within the current transaction, checking the table's constraints
+	virtual unique_ptr<TableAppend> BeginAppend(ClientContext &context);
+	void InternalAppend(ClientContext &context, ColumnDataCollection &collection);
 
 	static void VerifyRowConstraint(ClientContext &context, const TableCatalogEntry &table,
 	                                const BoundConstraint &constraint, DataChunk &chunk);

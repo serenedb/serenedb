@@ -69,6 +69,7 @@
 #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -803,29 +804,81 @@ void SearchTableEntry::RequireCurrentSchema() const {
   }
 }
 
-void SearchTableEntry::InternalAppend(
-  duckdb::ClientContext& context, duckdb::ColumnDataCollection& collection) {
-  connector::SearchSinkTable target{.store = _storage,
-                                    .catalog = &catalog,
-                                    .table_id = oid,
-                                    .buffer_bytes = _storage->InlineRowsMax()};
-  for (const auto& column : GetColumns().Physical()) {
-    target.column_ids.emplace_back(connector::TableColumnId(column));
-    target.types.push_back(column.Type());
+namespace {
+
+class SearchAppend;
+
+class SearchAppendSink final : public duckdb::TableAppendSink {
+ public:
+  explicit SearchAppendSink(SearchAppend& append) : _append{append} {}
+
+  void Append(duckdb::DataChunk& chunk) final;
+  void Seal() final { _rows.Seal(); }
+
+  connector::SearchSinkRows& Rows() noexcept { return _rows; }
+
+ private:
+  SearchAppend& _append;
+  connector::SearchSinkRows _rows;
+};
+
+class SearchAppend final : public duckdb::TableAppend {
+ public:
+  SearchAppend(duckdb::ClientContext& context, SearchTableEntry& table,
+               std::shared_ptr<search::Store> store, search::Writes& writes)
+    : _context{context}, _table{table}, _writes{writes} {
+    _target.store = std::move(store);
+    _target.catalog = &table.catalog;
+    _target.table_id = table.oid;
+    _target.buffer_bytes = _target.store->InlineRowsMax();
+    for (const auto& column : table.GetColumns().Physical()) {
+      _target.column_ids.emplace_back(connector::TableColumnId(column));
+      _target.types.push_back(column.Type());
+    }
+    _constraints =
+      duckdb::Binder::CreateBinder(context)->BindConstraints(table);
   }
+
+  duckdb::unique_ptr<duckdb::TableAppendSink> NewSink() final {
+    return duckdb::make_uniq<SearchAppendSink>(*this);
+  }
+
+  void Append(connector::SearchSinkRows& rows, duckdb::DataChunk& chunk) {
+    duckdb::TableCatalogEntry::VerifyRowConstraints(_context, _table,
+                                                    _constraints, chunk);
+    rows.Append(_context, _target, chunk);
+  }
+
+  void Combine(duckdb::TableAppendSink& sink) final {
+    irs::utils::downCast<SearchAppendSink>(sink).Rows().Combine(
+      _context, _target, _writes);
+  }
+
+  void Finish() final {
+    connector::FinishSearchSink(_context, _target, _writes);
+  }
+
+ private:
+  duckdb::ClientContext& _context;
+  SearchTableEntry& _table;
+  search::Writes& _writes;
+  connector::SearchSinkTable _target;
+  duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> _constraints;
+};
+
+void SearchAppendSink::Append(duckdb::DataChunk& chunk) {
+  _append.Append(_rows, chunk);
+}
+
+}  // namespace
+
+duckdb::unique_ptr<duckdb::TableAppend> SearchTableEntry::BeginAppend(
+  duckdb::ClientContext& context) {
   auto& transaction = SessionOf(context, catalog);
-  transaction.SearchTxn().RegisterWriter(target.store, *this);
+  transaction.SearchTxn().RegisterWriter(_storage, *this);
   RequireCurrentSchema();
-  const auto constraints =
-    duckdb::Binder::CreateBinder(context)->BindConstraints(*this);
-  connector::SearchSinkRows rows;
-  for (auto& chunk : collection.Chunks()) {
-    VerifyRowConstraints(context, *this, constraints, chunk);
-    rows.Append(context, target, chunk);
-  }
-  auto& writes = transaction.SearchTxn();
-  rows.Combine(context, target, writes);
-  connector::FinishSearchSink(context, target, writes);
+  return duckdb::make_uniq<SearchAppend>(context, *this, _storage,
+                                         transaction.SearchTxn());
 }
 
 namespace {

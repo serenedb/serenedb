@@ -122,11 +122,11 @@ void BinaryCopyDecoder::FailRow(uint64_t record, std::exception_ptr error,
 }
 
 void ThrowCopyRowError(const pg::CopyInTarget& target,
-                       const CopyRowError& error, uint64_t line) {
+                       const CopyRowError& error, const std::string& position) {
   pg::ThrowInContext(
     error.error,
     duckdb::CopyContext(
-      target.source, line,
+      target.source, position,
       error.column == kNoColumn ? std::string{} : target.names[error.column],
       false, std::string{}));
 }

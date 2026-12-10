@@ -5,6 +5,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <bit>
 #include <cstring>
 
@@ -294,12 +295,17 @@ string CopyInvalidUtf8(std::string_view bytes) {
 }
 
 string CopyContext(const string &source, idx_t line, const string &column, bool has_value, const string &value) {
-	auto context = source + ", line " + std::to_string(line);
+	return CopyContext(source, absl::StrCat("line ", line), column, has_value, value);
+}
+
+string CopyContext(const string &source, const string &position, const string &column, bool has_value,
+                   const string &value) {
+	auto context = absl::StrCat(source, ", ", position);
 	if (!column.empty()) {
-		context += ", column " + column;
+		absl::StrAppend(&context, ", column ", column);
 	}
 	if (has_value) {
-		context += ": \"" + value + "\"";
+		absl::StrAppend(&context, ": \"", value, "\"");
 	}
 	return context;
 }

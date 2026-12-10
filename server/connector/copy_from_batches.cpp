@@ -22,6 +22,7 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
@@ -158,11 +159,12 @@ class BinaryRanges {
     return std::make_unique<duckdb::RowLookup>(*_ranges);
   }
 
-  bool ReadRow(duckdb::RowLookup& lookup, duckdb::idx_t offset, size_t columns,
-               std::string& out) const {
+  bool ReadRow(duckdb::RowLookup& lookup, duckdb::idx_t offset,
+               const pg::CopyInTarget& target, std::string& out) const {
     if (offset < _start) {
       return false;
     }
+    const auto columns = target.types.size();
     auto stop = pg::BinaryStop::More;
     duckdb::idx_t end = 0;
     const auto found = lookup.Record(
@@ -185,7 +187,8 @@ class BinaryRanges {
     }
     const std::string_view bytes{lookup.At(base), lookup.End() - base};
     if (auto error = pg::BinaryStopError(stop, bytes, 0, columns)) {
-      std::rethrow_exception(error);
+      formats::ThrowCopyRowError(target, {.error = std::move(error)},
+                                 absl::StrCat("byte offset ", offset));
     }
     return false;
   }
@@ -505,7 +508,8 @@ class CopyErrors {
       if (!failure.row) {
         std::rethrow_exception(failure.error.error);
       }
-      formats::ThrowCopyRowError(_target, failure.error, line);
+      formats::ThrowCopyRowError(_target, failure.error,
+                                 absl::StrCat("line ", line));
     };
   }
 
@@ -724,7 +728,7 @@ void LookupCopyFrom(duckdb::ClientContext& context,
     const auto offset = input.pk_lookups[i];
     if (offset >= 0 &&
         g.ranges->ReadRow(*l.lookup, static_cast<duckdb::idx_t>(offset),
-                          g.target.types.size(), l.lookup_bytes)) {
+                          g.target, l.lookup_bytes)) {
       input.pk_survivors[l.lookup_starts.size()] = i;
       l.lookup_starts.push_back(offset);
     }
@@ -735,8 +739,9 @@ void LookupCopyFrom(duckdb::ClientContext& context,
   parser.Start(batch, l.lookup_starts);
   const auto rows = l.lookup_starts.empty() ? 0 : parser.Parse(output, 0);
   if (parser.Failed()) {
-    formats::ThrowCopyRowError(g.target, parser.Error(),
-                               parser.Error().record + 1);
+    formats::ThrowCopyRowError(
+      g.target, parser.Error(),
+      absl::StrCat("byte offset ", l.lookup_starts[parser.Error().record]));
   }
   parser.Stop();
   if (!l.filters.Empty() && rows < l.lookup_starts.size()) {

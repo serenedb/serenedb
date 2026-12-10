@@ -34,10 +34,10 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/segment_view.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/memory.hpp"
@@ -249,8 +249,7 @@ class FieldsItem final : public PostingsItem {
       }
       _fields.SetProperties(
         MergedFieldProperties(key.id, meta.index_features, _merged_norm_ids));
-      if (_next_split != _splits.size() &&
-          _splits[_next_split]->Key() == key) {
+      if (_next_split != _splits.size() && _splits[_next_split]->Key() == key) {
         _split = _splits[_next_split++].get();
         SDB_ASSERT(_fields.key_width == _split->KeyWidth());
         _split_part = 0;
@@ -327,12 +326,12 @@ std::unique_ptr<PostingsItem> WritePostings(
   const MergeProgress& progress, const MergedNormIdMap& merged_norm_ids,
   uint64_t keyed_dicts, std::span<const std::unique_ptr<SplitDict>> splits,
   PostingsInputs& postings) {
-  return Resolve(
-    order, [&]<MergedDocOrder Order>() -> std::unique_ptr<PostingsItem> {
-      return std::make_unique<FieldsItem<MergedPostingsOf<Order>>>(
-        flush_state, inputs, field_options, progress, merged_norm_ids,
-        keyed_dicts, splits, postings);
-    });
+  return Resolve(order,
+                 [&]<MergedDocOrder Order>() -> std::unique_ptr<PostingsItem> {
+                   return std::make_unique<FieldsItem<MergedPostingsOf<Order>>>(
+                     flush_state, inputs, field_options, progress,
+                     merged_norm_ids, keyed_dicts, splits, postings);
+                 });
 }
 
 }  // namespace irs

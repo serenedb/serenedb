@@ -241,9 +241,9 @@ class ReorderedPostings : public TermPostings {
 };
 
 template<MergedDocOrder Order>
-using MergedPostingsOf = std::conditional_t<
-  Order == MergedDocOrder::Concatenated, CompoundPostings,
-  std::conditional_t<Order == MergedDocOrder::Interleaved, SortedPostings,
-                     ReorderedPostings>>;
+using MergedPostingsOf =
+  std::conditional_t<Order == MergedDocOrder::Concatenated, CompoundPostings,
+                     std::conditional_t<Order == MergedDocOrder::Interleaved,
+                                        SortedPostings, ReorderedPostings>>;
 
 }  // namespace irs

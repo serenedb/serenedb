@@ -169,7 +169,8 @@ tests::IndexDir MemoryDir();
 SegmentPtr MergeInto(const tests::IndexDir& out,
                      std::span<const irs::SegmentView* const> inputs,
                      const irs::SegmentWriterOptions& options,
-                     size_t threads = 1, const irs::MergeProgress& progress = {},
+                     size_t threads = 1,
+                     const irs::MergeProgress& progress = {},
                      irs::MergeProfile* profile = nullptr,
                      bool presorted = true);
 

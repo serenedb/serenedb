@@ -273,7 +273,8 @@ std::vector<uint64_t> PlanRowGroups(
         starts.push_back(out);
         pos = out + live;
         auto& ranges = kept[si];
-        if (!ranges.empty() && ranges.back().begin + ranges.back().rows == out &&
+        if (!ranges.empty() &&
+            ranges.back().begin + ranges.back().rows == out &&
             ranges.back().first + ranges.back().rows == first) {
           ranges.back().rows += live;
         } else {
@@ -311,15 +312,16 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
     _field_options{options.field_options},
     _serial{options.workers
               ? std::nullopt
-              : std::optional<irs::Workers>{
-                  std::in_place, duckdb::TaskScheduler::GetScheduler(_db)}},
+              : std::optional<irs::Workers>{std::in_place,
+                                            duckdb::TaskScheduler::GetScheduler(
+                                              _db)}},
     _workers{options.workers ? options.workers : &*_serial},
     _record_decoded{options.record_decoded_sizes},
     _progress{[this, outer = progress] {
       return !_aborted.load(std::memory_order_relaxed) && (!outer || outer());
     }},
-    _key_order{options.sort ? std::make_unique<KeyOrder>(
-                                doc_map, *options.sort, &_cache, presorted)
+    _key_order{options.sort ? std::make_unique<KeyOrder>(doc_map, *options.sort,
+                                                         &_cache, presorted)
                             : nullptr} {
   SDB_ASSERT(!options.sort || !options.sort->empty());
 }
@@ -380,8 +382,8 @@ std::vector<ColumnRange> MergePlan::RangesOf(field_id id) const {
                                          last - first, rows);
       }
     }
-    const auto pooled = math::Proportion(
-      pooled_bytes, end - row - placed_rows, std::max<uint64_t>(pooled_rows, 1));
+    const auto pooled = math::Proportion(pooled_bytes, end - row - placed_rows,
+                                         std::max<uint64_t>(pooled_rows, 1));
     out.push_back({
       .begin = row,
       .end = end,
@@ -583,8 +585,9 @@ void MergePlan::PlanTermSplits() {
 
 void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   const auto permuted = DocsOrder() == MergedDocOrder::Permuted;
-  const uint64_t norm_memory = (permuted ? uint64_t{_docs} : 0) * sizeof(uint32_t) +
-                               2 * kMergeStepRows * sizeof(uint32_t);
+  const uint64_t norm_memory =
+    (permuted ? uint64_t{_docs} : 0) * sizeof(uint32_t) +
+    2 * kMergeStepRows * sizeof(uint32_t);
   for (const auto id : norm_fields) {
     AddUnit({
       .kind = MergeUnitKind::Norms,
@@ -614,7 +617,8 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
       }
     }
     if (vectors) {
-      AddUnit({.kind = MergeUnitKind::Ann, .cost = vector_bytes, .memory = decoded});
+      AddUnit(
+        {.kind = MergeUnitKind::Ann, .cost = vector_bytes, .memory = decoded});
       _ivf = ivf;
     }
   }
@@ -650,7 +654,8 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   }
   const auto links = std::max<size_t>(part_costs.size(), 1);
   for (uint32_t link = 0; link != links; ++link) {
-    uint64_t cost = link < part_costs.size() ? part_costs[link] / kCopyCostDivisor : 0;
+    uint64_t cost =
+      link < part_costs.size() ? part_costs[link] / kCopyCostDivisor : 0;
     if (link + 1 == links) {
       cost += postings_bytes - std::min(postings_bytes, split_bytes);
     }
@@ -672,17 +677,16 @@ std::unique_ptr<MergeItem> MergePlan::MergeColumn(const MergeUnit& unit) {
   const auto it = _parts.find(unit.id);
   if (it == _parts.end()) {
     return std::make_unique<BudgetedItem>(
-      std::move(budget),
-      _columns->MergeColumn(unit.id, *_col_writer, staging));
+      std::move(budget), _columns->MergeColumn(unit.id, *_col_writer, staging));
   }
   const auto& parts = it->second;
   const auto first = parts.starts[unit.part];
   return std::make_unique<BudgetedItem>(
     std::move(budget),
-    _columns->MergePart(
-      unit.id, unit.part,
-      std::span{parts.ranges}.subspan(first, parts.starts[unit.part + 1] - first),
-      *_col_writer, staging));
+    _columns->MergePart(unit.id, unit.part,
+                        std::span{parts.ranges}.subspan(
+                          first, parts.starts[unit.part + 1] - first),
+                        *_col_writer, staging));
 }
 
 uint64_t MergePlan::UnitMemory(size_t unit) const noexcept {
@@ -717,11 +721,12 @@ std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
       .clusters = _idx->Clusters(),
     };
     _postings_item = WritePostings(
-      state, _doc_map, DocsOrder(), _field_options, _progress,
-      _merged_norm_ids, KeyedDicts(_field_meta_map), _splits, _postings);
+      state, _doc_map, DocsOrder(), _field_options, _progress, _merged_norm_ids,
+      KeyedDicts(_field_meta_map), _splits, _postings);
   }
   _postings_item->AllowParts(std::min(link + 1, _term_parts.size()));
-  return std::make_unique<FunctionItem>([this] { return _postings_item->Step(); });
+  return std::make_unique<FunctionItem>(
+    [this] { return _postings_item->Step(); });
 }
 
 bool MergePlan::EndPostings(size_t link) {
@@ -879,8 +884,7 @@ void MergePlan::PlanPrep(uint64_t live_docs) {
   }
   PlanTermSplits();
   for (uint32_t split = 0; split != _candidates.size(); ++split) {
-    const auto group =
-      AddPrepGroup({.kind = PrepKind::Terms, .split = split});
+    const auto group = AddPrepGroup({.kind = PrepKind::Terms, .split = split});
     const auto inputs =
       static_cast<uint32_t>(_candidates[split]->Inputs().size());
     AddPrepUnits(group, 0, inputs, 1);
@@ -978,12 +982,12 @@ bool MergePlan::Plan() {
   }
   _begins.reserve(_sources.size());
   for (uint64_t row = 0; const auto& source : _sources) {
-    _begins.push_back(
-      _key_order ? _key_order->IsolatedBegin(_begins.size()) : row);
+    _begins.push_back(_key_order ? _key_order->IsolatedBegin(_begins.size())
+                                 : row);
     row += source.alive_count;
   }
-  _col_writer->SetRowGroupStarts(PlanRowGroups(
-    _sources, _begins, _docs, _columns->RowGroupSize(), _kept));
+  _col_writer->SetRowGroupStarts(
+    PlanRowGroups(_sources, _begins, _docs, _columns->RowGroupSize(), _kept));
   _norms_writer.emplace(_tracker);
   _idx.emplace(_tracker);
   std::vector<field_id> merged_norms;
@@ -1039,7 +1043,8 @@ std::vector<ColumnBytes> MergePlan::DecodedColumns() const {
       bytes += source.col_reader->DecodedBytes(id);
     }
     SDB_ASSERT(type);
-    decoded.push_back({.id = id, .bytes = bytes + missing * NullRowBytes(*type)});
+    decoded.push_back(
+      {.id = id, .bytes = bytes + missing * NullRowBytes(*type)});
   }
   return decoded;
 }
@@ -1114,11 +1119,9 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
       });
     case MergeUnitKind::TermPart: {
       const auto [split, part] = _term_parts[work.part];
-      return make(MergeStep::Postings,
-                  _splits[split]->StartPart(part, OrdinalWidth()),
-                  [this, split, part] {
-                    return !_splits[split]->PartFailed(part);
-                  });
+      return make(
+        MergeStep::Postings, _splits[split]->StartPart(part, OrdinalWidth()),
+        [this, split, part] { return !_splits[split]->PartFailed(part); });
     }
     case MergeUnitKind::Postings:
       return make(MergeStep::Postings, MergePostings(work.part),

@@ -33,8 +33,8 @@ namespace irs::term_dict {
 namespace {
 
 uint64_t WordsWithin(uint64_t budget) noexcept {
-  return budget >= std::numeric_limits<uint64_t>::max() /
-                     SplitDocs::kWordsPerUnit
+  return budget >=
+             std::numeric_limits<uint64_t>::max() / SplitDocs::kWordsPerUnit
            ? std::numeric_limits<uint64_t>::max()
            : budget * SplitDocs::kWordsPerUnit;
 }
@@ -52,8 +52,8 @@ bool SplitDocs::Count(size_t& word, uint64_t& count, uint64_t& budget) const {
     if (budget == 0) {
       return false;
     }
-    const auto take =
-      static_cast<size_t>(std::min<uint64_t>(_end_word - word, WordsWithin(budget)));
+    const auto take = static_cast<size_t>(
+      std::min<uint64_t>(_end_word - word, WordsWithin(budget)));
     count += _bits.count(word, word + take);
     word += take;
     budget -= std::min(budget, UnitsOf(take));
@@ -84,9 +84,10 @@ bool DictPart::Step(uint64_t budget) {
     return false;
   }
   if (!_written) {
-    if (!_cursor.Step(_pw, budget, [&](bytes_view term, const PostingMeta& meta) {
-          AddTerm(term, meta);
-        })) {
+    if (!_cursor.Step(_pw, budget,
+                      [&](bytes_view term, const PostingMeta& meta) {
+                        AddTerm(term, meta);
+                      })) {
       return true;
     }
     Finish();
@@ -142,8 +143,8 @@ void DictPart::Cut() {
   if (_assembler.Empty()) {
     return;
   }
-  _assembler.Seal([&](BlockBuilder& block, BlockRecords& records,
-                      uint64_t size, uint64_t records_bytes) {
+  _assembler.Seal([&](BlockBuilder& block, BlockRecords& records, uint64_t size,
+                      uint64_t records_bytes) {
     _blocks.push_back({
       .keys = std::exchange(block, {}),
       .records = std::exchange(records, {}),

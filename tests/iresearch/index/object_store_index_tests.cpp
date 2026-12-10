@@ -1015,10 +1015,10 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   irs::MergeWriter merger{merged.Directory(), irs::SegmentWriterOptions{}};
   merger.Reset(reader);
   const tests::merge::MergeSession session{1};
-  ASSERT_NE(nullptr, merger
-                       .Flush(session.Context(),
-                              irs::NextSegmentId(merged.SegmentIds()))
-                       .segment);
+  ASSERT_NE(
+    nullptr,
+    merger.Flush(session.Context(), irs::NextSegmentId(merged.SegmentIds()))
+      .segment);
   EXPECT_LT(store.Requests().get, blocks / 3);
 }
 

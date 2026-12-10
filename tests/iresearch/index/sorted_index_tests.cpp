@@ -278,8 +278,7 @@ void StoreEuroparlAt(irs::ColWriter& columns, irs::doc_id_t doc,
                duckdb::Value{std::string{title->value()}});
 }
 
-void StoreEuroparl(irs::SegmentWriter::Batch& doc,
-                   const tests::Document& src) {
+void StoreEuroparl(irs::SegmentWriter::Batch& doc, const tests::Document& src) {
   StoreEuroparlAt(*doc.Columns(), doc.DocId(), src);
 }
 
@@ -563,10 +562,9 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   constexpr size_t kLimit = size_t{256} << 10;
   constexpr irs::doc_id_t kDocs = 20000;
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
-  const auto key_bytes =
-    duckdb::RowSort::KeySize(
-      duckdb::RowSort::KeyWidth(duckdb::LogicalType::BIGINT)) +
-    sizeof(uint32_t);
+  const auto key_bytes = duckdb::RowSort::KeySize(duckdb::RowSort::KeyWidth(
+                           duckdb::LogicalType::BIGINT)) +
+                         sizeof(uint32_t);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
     auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns,

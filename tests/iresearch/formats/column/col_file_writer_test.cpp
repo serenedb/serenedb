@@ -412,8 +412,7 @@ TEST(ColFileWriterWriterTest, AnIdleAppendWritesTheBytesQueuedBeforeItsOwn) {
   const std::string_view parts[] = {last};
   EXPECT_EQ(2 * kChunk + 16, file.AppendAligned(parts));
   Close(file);
-  EXPECT_TRUE(ReadAll(dir) ==
-              first + queued + std::string(3, '\0') + last);
+  EXPECT_TRUE(ReadAll(dir) == first + queued + std::string(3, '\0') + last);
 }
 
 class FunctionTask final : public duckdb::Task {
@@ -503,7 +502,8 @@ std::string ErrorOf(const std::function<void()>& write) {
   return "no error";
 }
 
-TEST(ColFileWriterWriteErrorTest, AFailedWriteFailsEveryLaterOneAndWritesNoMore) {
+TEST(ColFileWriterWriteErrorTest,
+     AFailedWriteFailsEveryLaterOneAndWritesNoMore) {
   constexpr std::string_view kPoint = "irs::ColFileWriter::Write";
   if (!duckdb::FaultPoints::Arm("irs::ColFileWriter::Write")) {
     GTEST_SKIP() << "built without fault injection";
@@ -651,9 +651,8 @@ TEST(ColFileWriterWriteErrorTest,
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
     fs, "failing", duckdb::make_uniq<FirstCommitFails>(committed)))};
   std::string failed;
-  std::thread writer{[&] {
-    failed = ErrorOf([&] { file.Append(Content(0, 0, 2 * kChunk)); });
-  }};
+  std::thread writer{
+    [&] { failed = ErrorOf([&] { file.Append(Content(0, 0, 2 * kChunk)); }); }};
   absl::Cleanup release = [&] {
     duckdb::FaultPoints::Arm(absl::StrCat(kWrite, ":release"));
     writer.join();
@@ -744,7 +743,8 @@ TEST(ColFileWriterWriterTest, LargeAppendsReachTheFileInWholeChunks) {
               head + first + second + framed);
 }
 
-TEST(ColFileWriterWriterTest, LargeAppendsOfSeveralPartsReachTheFileInWholeChunks) {
+TEST(ColFileWriterWriterTest,
+     LargeAppendsOfSeveralPartsReachTheFileInWholeChunks) {
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   std::string written;
   std::vector<std::string> calls;
@@ -776,7 +776,8 @@ TEST(ColFileWriterWriterTest, LargeAppendsOfSeveralPartsReachTheFileInWholeChunk
               head + big + small + last);
 }
 
-TEST(ColFileWriterWriterTest, AnAppendWaitingForRoomLeavesItsWorkerToOtherTasks) {
+TEST(ColFileWriterWriterTest,
+     AnAppendWaitingForRoomLeavesItsWorkerToOtherTasks) {
   constexpr std::string_view kPoint = "irs::ColFileWriter::Write";
   if (!duckdb::FaultPoints::Arm("irs::ColFileWriter::Write")) {
     GTEST_SKIP() << "built without fault injection";
@@ -814,10 +815,10 @@ TEST(ColFileWriterWriterTest, AnAppendWaitingForRoomLeavesItsWorkerToOtherTasks)
   auto appender = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
   scheduler.ScheduleTask(*appender, duckdb::make_shared_ptr<FunctionTask>([&] {
-                           waiting = true;
-                           file.Append(last);
-                           appended = true;
-                         }));
+    waiting = true;
+    file.Append(last);
+    appended = true;
+  }));
   ASSERT_TRUE(WaitFor([&] { return waiting.load(); }));
   auto producer = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
@@ -831,8 +832,9 @@ TEST(ColFileWriterWriterTest, AnAppendWaitingForRoomLeavesItsWorkerToOtherTasks)
   EXPECT_TRUE(ReadAll(dir) == expected);
 }
 
-INSTANTIATE_TEST_SUITE_P(ColFileWriter, ColFileWriterTest,
-                         ::testing::Combine(::testing::ValuesIn(tests::kDirParams)),
-                         tests::DirectoryTestCaseBase::to_string);
+INSTANTIATE_TEST_SUITE_P(
+  ColFileWriter, ColFileWriterTest,
+  ::testing::Combine(::testing::ValuesIn(tests::kDirParams)),
+  tests::DirectoryTestCaseBase::to_string);
 
 }  // namespace

@@ -428,8 +428,8 @@ void WriteEfKeys(duckdb::WriteStream& out, const BlockBuilder& block,
               [&](uint64_t i) { return value(i) & mask; });
 }
 
-void WriteHead(duckdb::WriteStream& out, const BlockBuilder& block,
-               size_t size, bytes_view ordinal) {
+void WriteHead(duckdb::WriteStream& out, const BlockBuilder& block, size_t size,
+               bytes_view ordinal) {
   SDB_ASSERT(ordinal.size() <= size);
   out.WriteData(ordinal.data(), ordinal.size());
   out.WriteData(block.keys.data() + ordinal.size(), size - ordinal.size());
@@ -548,17 +548,15 @@ duckdb_fsst_encoder_t* BlockEncoder::Encoder() {
 DictFsst TrainDictFsst(const BasicTermReader& reader) {
   bstring arena;
   std::vector<size_t> lengths;
-  reader.SampleTerms(
-    kFsstSampleBytes, [&](std::span<const bytes_view> run) {
-      for (size_t i = 1; i < run.size(); ++i) {
-        const auto suffix =
-          run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
-        if (!suffix.empty()) {
-          arena.append(suffix);
-          lengths.push_back(suffix.size());
-        }
+  reader.SampleTerms(kFsstSampleBytes, [&](std::span<const bytes_view> run) {
+    for (size_t i = 1; i < run.size(); ++i) {
+      const auto suffix = run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
+      if (!suffix.empty()) {
+        arena.append(suffix);
+        lengths.push_back(suffix.size());
       }
-    });
+    }
+  });
   if (lengths.empty()) {
     return {};
   }

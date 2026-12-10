@@ -114,10 +114,9 @@ bool FixedRows(const duckdb::LogicalType& type) {
   switch (type.InternalType()) {
     case duckdb::PhysicalType::STRUCT:
       return type.id() != duckdb::LogicalTypeId::VARIANT &&
-             absl::c_all_of(duckdb::StructType::GetChildTypes(type),
-                            [](const auto& child) {
-                              return FixedRows(child.second);
-                            });
+             absl::c_all_of(
+               duckdb::StructType::GetChildTypes(type),
+               [](const auto& child) { return FixedRows(child.second); });
     case duckdb::PhysicalType::ARRAY:
       return FixedRows(duckdb::ArrayType::GetChildType(type));
     default:
@@ -175,7 +174,6 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
   }
   return columns;
 }
-
 
 std::vector<duckdb::sel_t>& ColumnMerger::KeptFor(size_t si, uint64_t pos) {
   auto& kept = _kept_rows[si];
@@ -311,7 +309,8 @@ class ColumnMerger::RowsCursor final : public Cursor {
     if (_pos >= _stop) {
       return false;
     }
-    const auto take = std::min<duckdb::idx_t>(_stop - _pos, STANDARD_VECTOR_SIZE);
+    const auto take =
+      std::min<duckdb::idx_t>(_stop - _pos, STANDARD_VECTOR_SIZE);
     auto& batch = _scratch.Reset();
     _col->Scan(_state, batch, take);
     out = {.at = _source_begin + _pos,
@@ -619,10 +618,10 @@ class ColumnMerger::OrderedCursor final : public Cursor {
       }
       duckdb::FlatVector::SetSize(merged, off + (_nulls ? 1 : 0));
       for (uint32_t k = 0; k != _n; ++k) {
-        _out_sel.set_index(k, _slot_input[k] == kNullSlot
-                                ? off
-                                : _cursors[_slot_input[k]]->base +
-                                    _slot_index[k]);
+        _out_sel.set_index(k,
+                           _slot_input[k] == kNullSlot
+                             ? off
+                             : _cursors[_slot_input[k]]->base + _slot_index[k]);
       }
       _result.emplace(merged, _out_sel, _n);
     }
@@ -701,7 +700,8 @@ class ColumnMerger::PermutedCursor final : public Cursor {
     if (_first >= _rows) {
       return false;
     }
-    const auto n = std::min<duckdb::idx_t>(_rows - _first, STANDARD_VECTOR_SIZE);
+    const auto n =
+      std::min<duckdb::idx_t>(_rows - _first, STANDARD_VECTOR_SIZE);
     for (duckdb::idx_t i = 0; i != n; ++i) {
       _sel.set_index(i, _permutation[_first + i]);
     }
@@ -826,9 +826,8 @@ class ColumnMerger::CopyItem final : public MergeItem {
     if (_at < rows) {
       const auto stop =
         _next != _starts.size() ? std::min(_starts[_next++], rows) : rows;
-      [[maybe_unused]] const bool done =
-        _cw->CopyRows(_begin + (_at - _first), _from, _at, stop - _at,
-                      [] { return true; });
+      [[maybe_unused]] const bool done = _cw->CopyRows(
+        _begin + (_at - _first), _from, _at, stop - _at, [] { return true; });
       SDB_ASSERT(done);
       _at = stop;
       if (_at < rows) {
@@ -1017,8 +1016,9 @@ bool ColumnMerger::Copyable(field_id column, size_t input) const {
                                     WriterOptions(column));
 }
 
-std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(
-  field_id column, uint64_t begin, uint64_t end) {
+std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(field_id column,
+                                                                uint64_t begin,
+                                                                uint64_t end) {
   SDB_ASSERT(begin < end);
   SDB_ASSERT(!_order || !_order->Permuted());
   if (_order) {

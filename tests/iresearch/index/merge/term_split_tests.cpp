@@ -28,12 +28,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <filesystem>
-#include <functional>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <filesystem>
+#include <functional>
 #include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
@@ -100,9 +100,7 @@ std::string Key(std::string_view prefix, size_t n) {
 
 char Letter(size_t n) { return static_cast<char>('a' + n % 26); }
 
-int64_t KeyOf(size_t row) {
-  return static_cast<int64_t>(row * 7919 % 1000003);
-}
+int64_t KeyOf(size_t row) { return static_cast<int64_t>(row * 7919 % 1000003); }
 
 absl::flat_hash_map<irs::field_id, size_t> TermParts(
   const irs::MergePlan& plan) {
@@ -180,8 +178,8 @@ class StepRecorder {
     if (_calls[call] < 0) {
       return 0;
     }
-    return static_cast<size_t>(absl::c_count(
-      std::span{_calls}.subspan(call + 1), _calls[call]));
+    return static_cast<size_t>(
+      absl::c_count(std::span{_calls}.subspan(call + 1), _calls[call]));
   }
 
   std::vector<size_t> CallsOf(
@@ -221,10 +219,9 @@ class TermSplitTest : public ::testing::Test {
   }
 
   void AddSegments(size_t segments,
-                   irs::IndexFeatures text_features = irs::IndexFeatures::Freq |
-                                                      irs::IndexFeatures::Pos |
-                                                      irs::IndexFeatures::Offs |
-                                                      irs::IndexFeatures::Norm) {
+                   irs::IndexFeatures text_features =
+                     irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
+                     irs::IndexFeatures::Offs | irs::IndexFeatures::Norm) {
     for (size_t s = 0; s != segments; ++s) {
       auto batch = _writer->Session();
       for (size_t n = 0; n != kDocs; ++n) {
@@ -303,18 +300,19 @@ class TermSplitTest : public ::testing::Test {
   std::unique_ptr<Writer> _writer;
   tests::Reader _reader;
   irs::FunctionFieldOptions _field_options{
-    SketchedColumns, irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE, {}};
+    SketchedColumns,
+    irs::tests::MakeNormColumnIdProvider(),
+    DEFAULT_ROW_GROUP_SIZE,
+    {}};
   irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
   PlannedMerge _planned;
   SegmentPtr _merged;
   std::optional<irs::MergePlan> _plan;
 };
 
-class TermSplitOracleTest
-  : public TermSplitTest,
-    public ::testing::WithParamInterface<
-      std::tuple<irs::MergedDocOrder, size_t, bool>> {};
+class TermSplitOracleTest : public TermSplitTest,
+                            public ::testing::WithParamInterface<
+                              std::tuple<irs::MergedDocOrder, size_t, bool>> {};
 
 TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
   const auto [order, threads, shuffled] = GetParam();
@@ -331,9 +329,8 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
     sorted ? ExpectedSortedMerge(inputs, spec) : ExpectedMerge(inputs);
   const auto out = MemoryDir();
   const irs::BM25 bm25;
-  auto& plan =
-    MakePlan(out, inputs, sorted ? &spec : nullptr, {},
-             order != irs::MergedDocOrder::Permuted, &bm25);
+  auto& plan = MakePlan(out, inputs, sorted ? &spec : nullptr, {},
+                        order != irs::MergedDocOrder::Permuted, &bm25);
   const MergeSession session{threads};
   ASSERT_TRUE(
     plan.Prepare(duckdb::TaskScheduler::QueryThreads(session.Context())));
@@ -382,8 +379,8 @@ std::string DictionaryStats(const irs::SegmentView& segment) {
         if (meta.docs_count > irs::doc_limits::kBlockSize) {
           const bool bounds = terms->HasScoreBounds();
           irs::BlockCursor<duckdb::InputFileReader> cursor;
-          cursor.Arm(meta, irs::BlockIndexShapeOf(terms->meta().index_features,
-                                                  bounds));
+          cursor.Arm(
+            meta, irs::BlockIndexShapeOf(terms->meta().index_features, bounds));
           const duckdb::InputFileReader in{*terms->Handles().doc};
           const auto& index = cursor.Loaded(in);
           if (bounds) {
@@ -661,8 +658,8 @@ TEST_F(TermSplitTest, StoppedMergesFailAndLeaveNoPartFiles) {
   std::atomic_size_t total{0};
   ASSERT_NE(nullptr, MergeInto(MemoryDir(), inputs, options, 4,
                                [&] { return ++total != 0; }));
-  for (const auto stop_at : {size_t{1}, total / 4, total / 2, total * 3 / 4,
-                             total - 1}) {
+  for (const auto stop_at :
+       {size_t{1}, total / 4, total / 2, total * 3 / 4, total - 1}) {
     SCOPED_TRACE(stop_at);
     std::atomic_size_t calls{0};
     EXPECT_EQ(nullptr, MergeInto(MemoryDir(), inputs, options, 4,
@@ -678,12 +675,12 @@ TEST_F(TermSplitTest, StoppedStatementsFailAndLeaveNoPartFiles) {
   const irs::SegmentWriterOptions options{.field_options = &_field_options};
   const MergeSession session{4};
   std::atomic_size_t total{0};
-  const auto merged = MergeInto(session.Context(), MemoryDir(), inputs,
-                                options, [&] { return ++total != 0; });
+  const auto merged = MergeInto(session.Context(), MemoryDir(), inputs, options,
+                                [&] { return ++total != 0; });
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
-  for (const auto stop_at : {size_t{1}, total / 4, total / 2, total * 3 / 4,
-                             total - 1}) {
+  for (const auto stop_at :
+       {size_t{1}, total / 4, total / 2, total * 3 / 4, total - 1}) {
     SCOPED_TRACE(stop_at);
     const auto out = MemoryDir();
     std::atomic_size_t calls{0};
@@ -707,15 +704,15 @@ TEST_F(TermSplitTest, AThrowingStepFailsItsStatementAndLeavesNoPartFiles) {
     SCOPED_TRACE(throw_at);
     const auto out = MemoryDir();
     std::atomic_size_t calls{0};
-    EXPECT_THROW(std::ignore = MergeInto(session.Context(), out, inputs,
-                                         options,
-                                         [&] {
-                                           if (++calls == throw_at) {
-                                             throw std::runtime_error{"stop"};
-                                           }
-                                           return true;
-                                         }),
-                 std::runtime_error);
+    EXPECT_THROW(
+      std::ignore = MergeInto(session.Context(), out, inputs, options,
+                              [&] {
+                                if (++calls == throw_at) {
+                                  throw std::runtime_error{"stop"};
+                                }
+                                return true;
+                              }),
+      std::runtime_error);
     EXPECT_EQ(std::vector<std::string>{}, out.Files());
     EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
   }
@@ -785,17 +782,17 @@ TEST_F(TermSplitTest, AnInterruptStopsTheStatementAtTheEndOfItsStep) {
     const auto out = MemoryDir();
     size_t calls = 0;
     size_t after = 0;
-    EXPECT_THROW(std::ignore = MergeInto(session.Context(), out, inputs,
-                                         options,
-                                         [&] {
-                                           if (++calls == interrupt_at) {
-                                             session.Context().Interrupt();
-                                           } else if (calls > interrupt_at) {
-                                             ++after;
-                                           }
-                                           return true;
-                                         }),
-                 duckdb::InterruptException);
+    EXPECT_THROW(
+      std::ignore = MergeInto(session.Context(), out, inputs, options,
+                              [&] {
+                                if (++calls == interrupt_at) {
+                                  session.Context().Interrupt();
+                                } else if (calls > interrupt_at) {
+                                  ++after;
+                                }
+                                return true;
+                              }),
+      duckdb::InterruptException);
     EXPECT_EQ(recorder.RestOfStep(interrupt_at - 1), after);
     EXPECT_EQ(std::vector<std::string>{}, out.Files());
   }
@@ -862,8 +859,7 @@ TEST_F(TermSplitTest, AnAbortedPlanRemovesItsUnappendedParts) {
       return unit.kind == MergeUnitKind::TermPart && unit.part != 0;
     });
     ASSERT_NE(units.end(), part);
-    for (size_t unit = 0; units[unit].kind != MergeUnitKind::TermPart;
-         ++unit) {
+    for (size_t unit = 0; units[unit].kind != MergeUnitKind::TermPart; ++unit) {
       ASSERT_TRUE(plan.RunUnit(unit)) << unit;
     }
     ASSERT_TRUE(plan.RunUnit(part - units.begin()));
@@ -998,8 +994,7 @@ TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
     IvfColumns, irs::tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
     IvfAnns()};
   const auto out = MemoryDir();
-  auto& plan =
-    MakePlan(out, inputs, nullptr, {}, true, nullptr, &ivf_options);
+  auto& plan = MakePlan(out, inputs, nullptr, {}, true, nullptr, &ivf_options);
   ASSERT_TRUE(PreparePlan(plan, 4));
   const auto units = plan.Units();
   const auto ann = absl::c_find_if(units, [](const irs::MergeUnit& unit) {

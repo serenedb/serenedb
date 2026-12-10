@@ -575,8 +575,8 @@ TEST_F(SegmentWriterTests, reorder) {
       ASSERT_NE(nullptr, written.segment);
       EXPECT_EQ(remove ? 1u : 0u,
                 written.deleted ? written.deleted->Count() : 0u);
-      EXPECT_EQ(remove, written.deleted &&
-                          written.deleted->Contains(irs::doc_limits::min() + 3));
+      EXPECT_EQ(remove, written.deleted && written.deleted->Contains(
+                                             irs::doc_limits::min() + 3));
       EXPECT_EQ(5u, written.segment->Docs());
       const auto reader = written.View();
       EXPECT_EQ(remove ? 4u : 5u, reader.LiveDocs());

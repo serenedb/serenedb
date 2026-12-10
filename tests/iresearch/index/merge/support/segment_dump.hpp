@@ -85,9 +85,8 @@ SegmentDump Concat(std::span<const SegmentDump> inputs);
 
 SegmentDump ExpectedMerge(std::span<const irs::SegmentView* const> inputs);
 
-SegmentDump ExpectedSortedMerge(
-  std::span<const irs::SegmentView* const> inputs,
-  const std::vector<irs::SortKey>& spec);
+SegmentDump ExpectedSortedMerge(std::span<const irs::SegmentView* const> inputs,
+                                const std::vector<irs::SortKey>& spec);
 
 SegmentDump AlignTies(SegmentDump expected, const SegmentDump& actual,
                       const irs::SegmentView& segment,

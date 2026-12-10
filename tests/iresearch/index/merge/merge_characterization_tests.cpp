@@ -251,8 +251,9 @@ TEST_F(MergeCharacterizationTest, FullyDeletedInputYieldsNoSegment) {
 std::unique_ptr<Writer> MakeWriter(const tests::IndexDir& dir,
                                    irs::ColumnOptionsProvider columns,
                                    irs::AnnFieldsByColumn anns = {}) {
-  return OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE,
-                                       std::move(columns), {}, std::move(anns)));
+  return OpenWriter(
+    dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, std::move(columns), {},
+                       std::move(anns)));
 }
 
 TEST(MergeColumnsTest, InputWithoutColumnsIsPaddedWithNulls) {
@@ -431,8 +432,8 @@ std::string LogLine(size_t g) {
 }
 
 template<typename Value>
-void AppendStringRows(const Writer& writer, irs::field_id column,
-                      size_t rows, Value&& value) {
+void AppendStringRows(const Writer& writer, irs::field_id column, size_t rows,
+                      Value&& value) {
   auto trx = writer.Session();
   for (size_t begin = 0; begin < rows; begin += STANDARD_VECTOR_SIZE) {
     const auto count = std::min<size_t>(STANDARD_VECTOR_SIZE, rows - begin);

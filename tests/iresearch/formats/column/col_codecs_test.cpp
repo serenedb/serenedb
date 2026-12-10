@@ -5964,10 +5964,9 @@ TEST_F(ColCodecsTest, StreamingScanMatchesBlockScan) {
 TEST_F(ColCodecsTest, StreamingPlainScanHoldsOnlyItsBatchesFrames) {
   constexpr uint64_t kRows = 6000;
   constexpr duckdb::idx_t kBatch = 256;
-  for (const auto codec :
-       {COMPRESSION_LZ4, COMPRESSION_ZSTD, COMPRESSION_FSST,
-        COMPRESSION_COL_FSST_PLUS, COMPRESSION_COL_FSST12,
-        COMPRESSION_COL_ONPAIR}) {
+  for (const auto codec : {COMPRESSION_LZ4, COMPRESSION_ZSTD, COMPRESSION_FSST,
+                           COMPRESSION_COL_FSST_PLUS, COMPRESSION_COL_FSST12,
+                           COMPRESSION_COL_ONPAIR}) {
     SCOPED_TRACE(magic_enum::enum_name(codec));
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     Write(dir, codec, {.segment_target = 1024 * 1024}, kRows, 4096,

@@ -359,10 +359,9 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
 
   return [max_segments_per_tier, min_segments_per_tier, floor_segment_bytes,
           max_segments_bytes, min_score, min_singleton_removals,
-          min_singleton_deletes, max_largest_share,
-          too_big_segments_threshold](Compaction& candidates,
-                             std::span<const SegmentView> reader,
-                             const CompactingSegments& compacting_segments) {
+          min_singleton_deletes, max_largest_share, too_big_segments_threshold](
+           Compaction& candidates, std::span<const SegmentView> reader,
+           const CompactingSegments& compacting_segments) {
     // total number of documents in index
     size_t total_docs_count = 0;
     // total number of live documents in index
@@ -455,10 +454,9 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
           continue;
         }
 
-        candidate.score =
-          tier::CompactionScore(candidate, max_segments_per_tier,
-                                floor_segment_bytes, min_singleton_removals,
-                                min_singleton_deletes);
+        candidate.score = tier::CompactionScore(
+          candidate, max_segments_per_tier, floor_segment_bytes,
+          min_singleton_removals, min_singleton_deletes);
 
         if (candidate.score < min_score) {
           // score is too small

@@ -258,11 +258,9 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
   constexpr uint64_t kCopyChunk = 64 << 10;
   constexpr uint8_t kStreams[]{kDocFile, kPosFile, kPayFile};
   auto& part = *_split.part;
-  const uint64_t sizes[]{part.Sizes().doc, part.Sizes().pos,
-                         part.Sizes().pay};
-  const duckdb::InputFile* files[]{part.Inputs().doc.get(),
-                                   part.Inputs().pos.get(),
-                                   part.Inputs().pay.get()};
+  const uint64_t sizes[]{part.Sizes().doc, part.Sizes().pos, part.Sizes().pay};
+  const duckdb::InputFile* files[]{
+    part.Inputs().doc.get(), part.Inputs().pos.get(), part.Inputs().pay.get()};
   while (_split.stream != std::size(kStreams)) {
     const auto size = sizes[_split.stream];
     if (_split.copied == size) {
@@ -669,12 +667,12 @@ void FieldWriter::Cut() {
       static_cast<uint32_t>(_separators.arena.size()));
   }
   _last.assign(_assembler.Key(_assembler.Count() - 1));
-  _assembler.Seal([&](BlockBuilder& block, BlockRecords& records,
-                      uint64_t size, uint64_t) {
-    WriteBlock(size, [&](duckdb::WriteStream& out) {
-      SerializeBlock(block, records, out, {});
+  _assembler.Seal(
+    [&](BlockBuilder& block, BlockRecords& records, uint64_t size, uint64_t) {
+      WriteBlock(size, [&](duckdb::WriteStream& out) {
+        SerializeBlock(block, records, out, {});
+      });
     });
-  });
 }
 
 void FieldWriter::WriteBlock(

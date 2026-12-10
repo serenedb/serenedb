@@ -102,16 +102,16 @@ irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings,
   if (quiet_claims < kQuietClaims) {
     return irs::index_utils::MakePolicy(bounded);
   }
-  return [bounded = irs::index_utils::MakePolicy(bounded),
-          unbounded = irs::index_utils::MakePolicy(unbounded)](
-           irs::Compaction& candidates,
-           std::span<const irs::SegmentView> segments,
-           const irs::CompactingSegments& compacting) {
-    bounded(candidates, segments, compacting);
-    if (candidates.empty()) {
-      unbounded(candidates, segments, compacting);
-    }
-  };
+  return
+    [bounded = irs::index_utils::MakePolicy(bounded),
+     unbounded = irs::index_utils::MakePolicy(unbounded)](
+      irs::Compaction& candidates, std::span<const irs::SegmentView> segments,
+      const irs::CompactingSegments& compacting) {
+      bounded(candidates, segments, compacting);
+      if (candidates.empty()) {
+        unbounded(candidates, segments, compacting);
+      }
+    };
 }
 
 struct Target {
@@ -152,8 +152,8 @@ void NoteWrite(Target& target, const Store& store, Clock::time_point now) {
   target.last_write = write;
   target.quiet_claims = 0;
   target.backoff = {};
-  target.compaction_at = std::min(
-    target.compaction_at, now + ToDuration(target.compaction_interval));
+  target.compaction_at = std::min(target.compaction_at,
+                                  now + ToDuration(target.compaction_interval));
 }
 
 void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
@@ -178,10 +178,9 @@ void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
       target->backoff = {};
       target->cascade = true;
     } else {
-      target->backoff =
-        std::min(kMaxCompactionBackoff, target->backoff == Clock::duration{}
-                                          ? every
-                                          : target->backoff * 2);
+      target->backoff = std::min(
+        kMaxCompactionBackoff,
+        target->backoff == Clock::duration{} ? every : target->backoff * 2);
     }
     target->compaction_at = Clock::now() + every + target->backoff;
   }
@@ -210,9 +209,9 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   }
   auto& engine = GetSearchEngine();
   const auto workers = engine.BackgroundMerges();
-  auto merge =
-    store->Claim(MakeTierPolicy(settings, quiet_claims), [] { return true; },
-                 std::move(options), engine.BackgroundWorkers(workers.threads));
+  auto merge = store->Claim(
+    MakeTierPolicy(settings, quiet_claims), [] { return true; },
+    std::move(options), engine.BackgroundWorkers(workers.threads));
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {
@@ -221,11 +220,10 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
       target->merging = true;
     }
   }
-  Store::Merge::Submit(std::move(merge), workers,
-                       [weak = std::weak_ptr{target},
-                        id = store->GetId()](const MergeOutcome& outcome) {
-                         Merged(weak, id, outcome);
-                       });
+  Store::Merge::Submit(
+    std::move(merge), workers,
+    [weak = std::weak_ptr{target}, id = store->GetId()](
+      const MergeOutcome& outcome) { Merged(weak, id, outcome); });
 }
 
 struct Released {

@@ -121,8 +121,7 @@ class MergeExecutorTest : public ::testing::Test {
     size_t threads = 1, const irs::MergeProgress& progress = {},
     bool planned = true) {
     auto plan = MakeUnprepared(out, field_options, progress);
-    EXPECT_TRUE(planned ? PreparePlan(*plan, threads)
-                        : plan->Prepare(threads));
+    EXPECT_TRUE(planned ? PreparePlan(*plan, threads) : plan->Prepare(threads));
     EXPECT_EQ(planned ? irs::MergeStage::Work : irs::MergeStage::Prep,
               plan->Stage());
     return plan;
@@ -198,7 +197,8 @@ void FinishNorms(irs::MergeWork& work, std::span<const size_t> norms) {
   work.Finish(norms.back());
 }
 
-TEST_F(MergeExecutorTest, NormsChainWhileColumnsMergeAndPostingsWaitForTheCommit) {
+TEST_F(MergeExecutorTest,
+       NormsChainWhileColumnsMergeAndPostingsWaitForTheCommit) {
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, _plain);
   const auto norms = UnitsOf(*plan, MergeUnitKind::Norms);
@@ -255,8 +255,8 @@ TEST_F(MergeExecutorTest, VectorsBuildAfterTheFooterBeforePostings) {
   const auto postings = Find(*plan, MergeUnitKind::Postings);
   const auto index = Find(*plan, MergeUnitKind::Index);
   const auto units = plan->Units();
-  EXPECT_EQ(1, std::ranges::count(units, MergeUnitKind::Ann,
-                                  &irs::MergeUnit::kind));
+  EXPECT_EQ(
+    1, std::ranges::count(units, MergeUnitKind::Ann, &irs::MergeUnit::kind));
   EXPECT_GT(units[ann].cost, 0);
   ASSERT_TRUE(plan->Ivf());
   irs::MergeWork work{units, plan->Ivf(), 4};
@@ -374,8 +374,8 @@ TEST_F(MergeExecutorTest, StoppedMergeFails) {
   std::atomic<size_t> calls{0};
   const auto out = MemoryDir();
   const auto plan = MakePlan(
-    out, _plain, 1,
-    [&] { return !executing.load() || calls.fetch_add(1) < 3; }, false);
+    out, _plain, 1, [&] { return !executing.load() || calls.fetch_add(1) < 3; },
+    false);
   executing = true;
   EXPECT_FALSE(ExecutePlan(*plan));
 }

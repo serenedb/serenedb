@@ -106,8 +106,8 @@ class PieceCursor {
     const auto& region = piece.reader->Region(piece.region);
     if (planned.min == planned.max) {
       const uint64_t rows = region.end_doc - region.first_doc;
-      _repeat =
-        _has_mask ? rows - _mask.CountIn(region.first_doc, region.end_doc)
+      _repeat = _has_mask
+                  ? rows - _mask.CountIn(region.first_doc, region.end_doc)
                   : rows;
       _value = planned.min;
       return;

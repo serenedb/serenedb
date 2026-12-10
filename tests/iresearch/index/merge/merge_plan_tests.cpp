@@ -71,10 +71,9 @@ constexpr irs::field_id kStructColumn = kFirstColumn + 6;
 irs::ColumnOptions PlainColumns(irs::field_id) { return {}; }
 
 irs::ColumnOptions UncompressedText(irs::field_id id) {
-  return {.compression =
-            id == kTextColumn
-              ? duckdb::CompressionType::COMPRESSION_UNCOMPRESSED
-              : duckdb::CompressionType::COMPRESSION_AUTO};
+  return {.compression = id == kTextColumn
+                           ? duckdb::CompressionType::COMPRESSION_UNCOMPRESSED
+                           : duckdb::CompressionType::COMPRESSION_AUTO};
 }
 
 std::vector<size_t> UnitsOf(std::span<const irs::MergeUnit> units,
@@ -264,8 +263,8 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
       continue;
     }
     const auto* mask = segments[i]->Deleted();
-    for (irs::doc_id_t doc = irs::doc_limits::min();
-         doc <= segments[i]->Docs(); ++doc) {
+    for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= segments[i]->Docs();
+         ++doc) {
       if (mask->Contains(doc)) {
         ASSERT_TRUE(irs::doc_limits::eof(remap.id_map[doc])) << doc;
       } else {
@@ -554,9 +553,9 @@ class ColumnSplitTest : public ::testing::Test {
       _merge_anns);
     _planned = PlanMerge(
       out, {.field_options = _with_options ? _options.get() : nullptr});
-    _plan = std::make_unique<irs::MergePlan>(
-      out.Directory(), *_planned.tracker, _doc_map, _planned.options,
-      _progress);
+    _plan =
+      std::make_unique<irs::MergePlan>(out.Directory(), *_planned.tracker,
+                                       _doc_map, _planned.options, _progress);
     EXPECT_TRUE(PreparePlan(*_plan, threads));
     return _plan->Units();
   }
@@ -1012,8 +1011,7 @@ class ColumnCopyTest : public ColumnSplitTest {
   static constexpr uint32_t kTrainedRowGroup = 16384;
   static constexpr uint32_t kTrainingRowGroup = 8192;
 
-  SegmentPtr TrainedSegment(
-    const tests::IndexDir& dir, size_t rows = 60000) {
+  SegmentPtr TrainedSegment(const tests::IndexDir& dir, size_t rows = 60000) {
     AddSegment(rows, [](auto& doc, size_t row) {
       WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
                  duckdb::Value{TemplatedLine(row)});
@@ -1244,7 +1242,8 @@ TEST_F(ColumnCopyTest, CheapNeighbouringRangesShareAPart) {
     MergeUnitKind kind;
     uint64_t cost;
   };
-  std::vector<Range> ranges{{MergeUnitKind::ColumnCopy, bytes[0] / kCopyCostDivisor}};
+  std::vector<Range> ranges{
+    {MergeUnitKind::ColumnCopy, bytes[0] / kCopyCostDivisor}};
   const uint64_t row_groups = (rows[1] + kRowGroup - 1) / kRowGroup;
   const uint64_t pieces =
     dense_cost <= target

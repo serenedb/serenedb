@@ -294,8 +294,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
     irs::MergeWriter writer(dir.Directory(), options);
     writer.Reset(reader);
 
-    const auto merged_segment =
-      FlushInto(writer, dir);
+    const auto merged_segment = FlushInto(writer, dir);
     ASSERT_NE(nullptr, merged_segment.segment);
 
     const auto segment_view = merged_segment.View();
@@ -403,8 +402,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     irs::MergeWriter writer(dir.Directory(), options);
 
     writer.Reset(reader);
-    const auto merged_segment =
-      FlushInto(writer, dir, progress);
+    const auto merged_segment = FlushInto(writer, dir, progress);
     ASSERT_NE(nullptr, merged_segment.segment);
 
     ASSERT_NE(0, merged_segment.segment->Files().kinds);
@@ -425,9 +423,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     irs::MergeWriter writer(dir.Directory(), options);
 
     writer.Reset(reader);
-    ASSERT_EQ(
-      nullptr,
-      FlushInto(writer, dir, progress).segment);
+    ASSERT_EQ(nullptr, FlushInto(writer, dir, progress).segment);
   }
 
   std::atomic<size_t> progress_call_count{0};
@@ -445,8 +441,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     irs::MergeWriter writer(dir.Directory(), options);
 
     writer.Reset(reader);
-    const auto merged_segment =
-      FlushInto(writer, dir, progress);
+    const auto merged_segment = FlushInto(writer, dir, progress);
     ASSERT_NE(nullptr, merged_segment.segment);
 
     ASSERT_NE(0, merged_segment.segment->Files().kinds);
@@ -468,17 +463,14 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     size_t call_count = i;
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    irs::MergeWriter::FlushProgress progress = [&mutex,
-                                                &call_count]() -> bool {
+    irs::MergeWriter::FlushProgress progress = [&mutex, &call_count]() -> bool {
       absl::MutexLock lock{&mutex};
       return call_count != 0 && --call_count != 0;
     };
     const irs::SegmentWriterOptions options{};
     irs::MergeWriter writer(dir.Directory(), options);
     writer.Reset(reader);
-    ASSERT_EQ(
-      nullptr,
-      FlushInto(writer, dir, progress).segment);
+    ASSERT_EQ(nullptr, FlushInto(writer, dir, progress).segment);
     ASSERT_EQ(0, call_count);
   }
 }
@@ -541,8 +533,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     irs::MergeWriter writer(dir.Directory(), options);
     writer.Reset(segments);
 
-    const auto merged_segment =
-      FlushInto(writer, dir);
+    const auto merged_segment = FlushInto(writer, dir);
     ASSERT_NE(nullptr, merged_segment.segment);
   }
 
@@ -558,8 +549,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     irs::MergeWriter writer(dir.Directory(), options);
     writer.Reset(segments);
 
-    const auto merged_segment =
-      FlushInto(writer, dir);
+    const auto merged_segment = FlushInto(writer, dir);
     ASSERT_NE(nullptr, merged_segment.segment);
   }
 }
@@ -1211,8 +1201,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
   };
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
-  const auto merged_segment =
-    FlushInto(writer, dir);
+  const auto merged_segment = FlushInto(writer, dir);
   ASSERT_NE(nullptr, merged_segment.segment);
 
   const auto segment_view = merged_segment.View();
@@ -2161,8 +2150,8 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
         duckdb::StringVector::AddString(
           v, "value-" + std::to_string(s * kDocsPerSegment + i));
-      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
-                v, 1);
+      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v,
+                1);
     }
     dir.Commit(batch);
   }
@@ -2246,8 +2235,8 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
       duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
         duckdb::StringVector::AddString(v, value(s * kDocsPerSegment + i));
-      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
-                v, 1);
+      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v,
+                1);
     }
     dir.Commit(batch);
   }
@@ -2256,8 +2245,8 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
 
   irs::FunctionFieldOptions field_options{
     [](irs::field_id) {
-      return irs::ColumnOptions{
-        .compression = duckdb::CompressionType::COMPRESSION_LZ4};
+      return irs::ColumnOptions{.compression =
+                                  duckdb::CompressionType::COMPRESSION_LZ4};
     },
     irs::tests::MakeNormColumnIdProvider(),
     DEFAULT_ROW_GROUP_SIZE,
@@ -2316,14 +2305,14 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
       if (!key) {
         continue;
       }
-      auto& cw = doc.Columns()->OpenColumn(kDocStringId,
-                                           duckdb::LogicalType::VARCHAR);
+      auto& cw =
+        doc.Columns()->OpenColumn(kDocStringId, duckdb::LogicalType::VARCHAR);
       duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
         duckdb::StringVector::AddString(v, *key);
       duckdb::FlatVector::SetSize(v, 1);
-      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
-                v, 1);
+      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v,
+                1);
     }
     dir.Commit(batch);
   }
@@ -2402,8 +2391,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
   ASSERT_TRUE(
     same_it->seek(irs::ViewCast<irs::byte_type>(std::string_view{"AAA"})));
   std::vector<irs::doc_id_t> same_docs;
-  auto same_postings = tests::MaskPostings(
-    segment, same_it->postings(irs::IndexFeatures::None));
+  auto same_postings =
+    tests::MaskPostings(segment, same_it->postings(irs::IndexFeatures::None));
   for (auto doc = same_postings->Next(); !irs::doc_limits::eof(doc);
        doc = same_postings->Next()) {
     same_docs.push_back(doc);
@@ -2454,10 +2443,10 @@ TEST_P(MergeWriterTestCase, sorted_compaction_keeps_each_segment_contiguous) {
     }
   }
 
-  ASSERT_NE(0, dir.Merge(irs::index_utils::MakePolicy(
-                           irs::index_utils::CompactionCount{
-                             std::numeric_limits<size_t>::max()}),
-                         options));
+  ASSERT_NE(
+    0, dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{
+                   std::numeric_limits<size_t>::max()}),
+                 options));
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto& segment = reader[0];
@@ -2560,8 +2549,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   const irs::SegmentWriterOptions options{};
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
-  const auto merged_segment =
-    FlushInto(writer, dir);
+  const auto merged_segment = FlushInto(writer, dir);
   ASSERT_NE(nullptr, merged_segment.segment);
   const auto segment_view = merged_segment.View();
   const auto* segment = &segment_view;
@@ -2665,8 +2653,7 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
   const irs::SegmentWriterOptions options{};
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
-  const auto merged_segment =
-    FlushInto(writer, dir);
+  const auto merged_segment = FlushInto(writer, dir);
   ASSERT_NE(nullptr, merged_segment.segment);
   const auto segment_view = merged_segment.View();
   const auto* segment = &segment_view;
@@ -2732,8 +2719,7 @@ TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {
   const irs::SegmentWriterOptions options{};
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
-  ASSERT_SQL_ERROR(FlushInto(writer, dir),
-                   ERRCODE_INDEX_CORRUPTED);
+  ASSERT_SQL_ERROR(FlushInto(writer, dir), ERRCODE_INDEX_CORRUPTED);
 }
 
 INSTANTIATE_TEST_SUITE_P(

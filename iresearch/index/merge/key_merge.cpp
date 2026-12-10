@@ -218,7 +218,11 @@ class SortedRunsItem final : public MergeItem {
   }
 
  private:
-  enum class Phase : uint8_t { Read, Merge, Assign, };
+  enum class Phase : uint8_t {
+    Read,
+    Merge,
+    Assign,
+  };
 
   void Read() {
     if (_appended - _sorted >= kMergeStepRows) {
@@ -274,8 +278,8 @@ class SortedRunsItem final : public MergeItem {
 
   void Merge() {
     const auto count = std::min(_rows - _merged, kMergeStepRows);
-    const auto written = _sort->MergeRuns(
-      std::span{_permutation}.subspan(_merged, count));
+    const auto written =
+      _sort->MergeRuns(std::span{_permutation}.subspan(_merged, count));
     SDB_ASSERT(written == count);
     for (auto row = _merged; row != _merged + written; ++row) {
       _rank_rows[_permutation[row]] = static_cast<uint32_t>(row);
@@ -293,15 +297,14 @@ class SortedRunsItem final : public MergeItem {
     auto mask = MakeGenericDocsMask(reader);
     const auto end = static_cast<doc_id_t>(
       std::min<uint64_t>(LiveEnd(reader), _first + kMergeStepRows));
-    VisitLive(mask, _first, end,
-              [&](doc_id_t window, std::span<const uint32_t> live) {
-                for (const auto doc : live) {
-                  const auto row = _rank_rows[_rank++];
-                  _order.Set(row, _input);
-                  id_map[window + doc] =
-                    static_cast<doc_id_t>(row + doc_limits::min());
-                }
-              });
+    VisitLive(
+      mask, _first, end, [&](doc_id_t window, std::span<const uint32_t> live) {
+        for (const auto doc : live) {
+          const auto row = _rank_rows[_rank++];
+          _order.Set(row, _input);
+          id_map[window + doc] = static_cast<doc_id_t>(row + doc_limits::min());
+        }
+      });
     _first = end;
     if (_first != LiveEnd(reader)) {
       return true;
@@ -562,9 +565,8 @@ std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
     case Mode::Concat:
       return std::make_unique<ConcatItem>(*this);
     case Mode::Runs:
-      return std::make_unique<SortedRunsItem>(_doc_map, _keys, _types,
-                                              _modifiers, _rows, _cache,
-                                              *_order);
+      return std::make_unique<SortedRunsItem>(
+        _doc_map, _keys, _types, _modifiers, _rows, _cache, *_order);
     case Mode::Presorted:
       break;
   }
@@ -675,8 +677,8 @@ SortFootprint InputSortFootprint(const SegmentView& input,
   const auto& columns = input.Base().Reader();
   uint64_t null_row = 0;
   for (const auto* column : columns.Columns()) {
-    footprint.widest_column = std::max(footprint.widest_column,
-                                       columns.DecodedBytes(column->Id()));
+    footprint.widest_column =
+      std::max(footprint.widest_column, columns.DecodedBytes(column->Id()));
     null_row = std::max(null_row, NullRowBytes(column->Type()));
   }
   footprint.widest_column =
@@ -700,10 +702,9 @@ uint64_t InputTermBuffer(const SegmentView& input) {
   uint64_t widest = 0;
   for (const auto id : input.FieldIds()) {
     for (const auto* field : input.Fields(id)) {
-      widest = std::max(
-        widest, ReorderedPostings::BufferBytes(field->docs_count(),
-                                               field->total_term_freq(),
-                                               field->meta().index_features));
+      widest = std::max(widest, ReorderedPostings::BufferBytes(
+                                  field->docs_count(), field->total_term_freq(),
+                                  field->meta().index_features));
     }
   }
   return widest;

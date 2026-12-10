@@ -751,10 +751,11 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
   return !field_itr.Aborted();
 }
 
-bool ComputeDocMappingsAndFieldMeta(
-  MergeDocMap& readers, doc_id_t& docs,
-  FieldMetaMapT& field_meta_map, CompoundFieldIterator& fields_itr,
-  IndexFeatures& index_features, const IndexFieldOptions* field_options) {
+bool ComputeDocMappingsAndFieldMeta(MergeDocMap& readers, doc_id_t& docs,
+                                    FieldMetaMapT& field_meta_map,
+                                    CompoundFieldIterator& fields_itr,
+                                    IndexFeatures& index_features,
+                                    const IndexFieldOptions* field_options) {
   doc_id_t base_id = doc_limits::min();
   for (auto& reader_ctx : readers) {
     SDB_ASSERT(reader_ctx.reader);

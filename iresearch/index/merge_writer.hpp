@@ -23,12 +23,11 @@
 
 #pragma once
 
+#include <duckdb/main/client_context.hpp>
 #include <functional>
 #include <memory>
 #include <span>
 #include <vector>
-
-#include <duckdb/main/client_context.hpp>
 
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_executor.hpp"
@@ -57,8 +56,7 @@ class MergeWriter : public util::Noncopyable {
 
   WrittenSegment Flush(duckdb::ClientContext& context, uint64_t id,
                        const FlushProgress& progress = {},
-                       const Workers* workers = nullptr,
-                       bool presorted = true);
+                       const Workers* workers = nullptr, bool presorted = true);
 
   WrittenSegment FlushPiece(uint64_t id);
 

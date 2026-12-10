@@ -72,8 +72,8 @@ class ColWriter final {
   template<typename Self>
   auto* StagedColumn(this Self& self, field_id id) noexcept {
     SDB_ASSERT(self._deferred);
-    using Writer =
-      std::conditional_t<std::is_const_v<Self>, const ColumnWriter, ColumnWriter>;
+    using Writer = std::conditional_t<std::is_const_v<Self>, const ColumnWriter,
+                                      ColumnWriter>;
     const auto it = self._by_id.find(id);
     return it == self._by_id.end()
              ? static_cast<Writer*>(nullptr)

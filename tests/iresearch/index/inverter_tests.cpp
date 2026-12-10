@@ -890,8 +890,8 @@ TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {
       size_t cursor = 0;
       batch->count = 0;
       FillSplitBatch("k", cursor, field->Layout(), *batch);
-      ASSERT_TRUE(::tests::InvertTokens(*field, doc_limits::min() + row,
-                                        *batch, true));
+      ASSERT_TRUE(
+        ::tests::InvertTokens(*field, doc_limits::min() + row, *batch, true));
     }
     MaxMemoryCounter plain_rm;
     ScatterScratch plain_scratch{plain_rm};

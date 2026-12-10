@@ -1736,8 +1736,8 @@ duckdb::unique_ptr<duckdb::Expression> SearchTableEntry::BindConversion(
 }
 
 bool SearchTableEntry::SortsBy(duckdb::LogicalIndex column) const {
-  return absl::c_any_of(_sort_keys,
-                        [&](const SortKey& key) { return key.column == column; });
+  return absl::c_any_of(
+    _sort_keys, [&](const SortKey& key) { return key.column == column; });
 }
 
 void SearchTableEntry::RequireOutsideSortKey(duckdb::LogicalIndex column,

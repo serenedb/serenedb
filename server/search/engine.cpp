@@ -81,16 +81,16 @@ SearchEngine::SearchEngine(Runtime& runtime)
 
 MergeWorkers SearchEngine::BackgroundMerges() const {
   const auto threads =
-    GetGlobalSetting(duckdb::DBConfig::GetConfig(
-                       irs::DuckDBEngine::Instance().instance()),
-                     kCompactionThreadsSetting)
+    GetGlobalSetting(
+      duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance()),
+      kCompactionThreadsSetting)
       .GetValue<uint32_t>();
   return {
     .account = _merge_account,
-    .threads = threads != 0
-                 ? threads
-                 : std::max<size_t>(
-                     1, _build_workers.scheduler.NumberOfThreads() / 2),
+    .threads =
+      threads != 0
+        ? threads
+        : std::max<size_t>(1, _build_workers.scheduler.NumberOfThreads() / 2),
   };
 }
 
@@ -111,10 +111,9 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
     }
   }
   if (!_idle.connection) {
-    _idle.connection =
-      MakeConnection(irs::DuckDBEngine::Instance().instance(),
-                     {.user = irs::StaticStrings::kDefaultUser,
-                      .role = pg::kRootUser});
+    _idle.connection = MakeConnection(
+      irs::DuckDBEngine::Instance().instance(),
+      {.user = irs::StaticStrings::kDefaultUser, .role = pg::kRootUser});
     auto& context = *_idle.connection->context;
     duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
       context, duckdb::SetScope::SESSION, duckdb::Value::BIGINT(0));

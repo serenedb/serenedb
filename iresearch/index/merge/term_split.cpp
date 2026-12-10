@@ -183,8 +183,7 @@ std::unique_ptr<MergeItem> SplitDict::StartPart(size_t index,
   SDB_ASSERT(!part.writer);
   part.files = std::make_unique<FileTracker>(
     _target.fs, _target.root,
-    absl::StrCat(_key.id, "_", static_cast<uint32_t>(_key.member), "_",
-                 index));
+    absl::StrCat(_key.id, "_", static_cast<uint32_t>(_key.member), "_", index));
   part.terms = MakeTerms(index);
   const FlushState state{
     .tracker = *part.files,
@@ -196,14 +195,13 @@ std::unique_ptr<MergeItem> SplitDict::StartPart(size_t index,
   part.writer = std::make_unique<term_dict::DictPart>(
     state, *part.terms, Stride(_key_width), _fsst, _docs, ordinal_bytes,
     index == 0);
-  return std::make_unique<FunctionItem>(
-    [this, index, &writer = *part.writer] {
-      if (writer.Step(kMergeStepRows)) {
-        return true;
-      }
-      HoldPart(index);
-      return false;
-    });
+  return std::make_unique<FunctionItem>([this, index, &writer = *part.writer] {
+    if (writer.Step(kMergeStepRows)) {
+      return true;
+    }
+    HoldPart(index);
+    return false;
+  });
 }
 
 void SplitDict::HoldPart(size_t index) noexcept {

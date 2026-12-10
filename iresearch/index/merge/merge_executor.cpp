@@ -195,8 +195,8 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
     memory.SetReservation(global.reservation->GetReservation());
     SDB_IF_FAILURE("irs::ExecuteMerge::NoMemory") { memory.SetReservation(0); }
     const bool idle = memory.Units() == 0;
-    auto unit = _run.stages.Pick(
-      [&](uint64_t bytes) { return memory.Within(bytes); });
+    auto unit =
+      _run.stages.Pick([&](uint64_t bytes) { return memory.Within(bytes); });
     const bool fits = static_cast<bool>(unit);
     if (!idle && !fits) {
       global.admission->Park(global.waker);
@@ -350,8 +350,8 @@ WrittenSegment MergeSegments(duckdb::ClientContext& context,
                              const SegmentWriterOptions& options,
                              const MergeProgress& progress,
                              MergeProfile* profile, bool presorted) {
-  RunningMerge merge{context, std::move(directory), id, doc_map, options,
-                     progress, presorted};
+  RunningMerge merge{
+    context, std::move(directory), id, doc_map, options, progress, presorted};
   const absl::Cleanup report = [&merge, profile]() noexcept {
     if (profile) {
       *profile = merge.Profile();

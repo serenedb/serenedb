@@ -30,8 +30,8 @@
 
 namespace irs {
 
-MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf,
-                     size_t threads, bool shuffled)
+MergeWork::MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
+                     bool shuffled)
   : _units{units},
     _state(units.size(), State::Waiting),
     _threads{std::max<uint64_t>(threads, 1)},
@@ -116,13 +116,12 @@ uint64_t MergeWork::PartsTail() const noexcept {
 }
 
 uint64_t MergeWork::AfterColumns() const noexcept {
-  return CostOf(_footer) + CostOf(_ann) +
-         (_ivf ? PartsTail() : CostOf(_index));
+  return CostOf(_footer) + CostOf(_ann) + (_ivf ? PartsTail() : CostOf(_index));
 }
 
 std::optional<size_t> MergeWork::FirstFitting(std::span<const size_t> ranked,
-                                               size_t next,
-                                               UnitFits fits) const {
+                                              size_t next,
+                                              UnitFits fits) const {
   for (; next != ranked.size(); ++next) {
     const auto unit = ranked[next];
     if (Is(unit, State::Waiting) && fits(unit)) {
@@ -353,7 +352,8 @@ void PrepWork::Start(size_t unit) {
   _started[unit] = true;
   auto& group = _groups[_units[unit].group];
   SDB_ASSERT(_units[unit].phase == group.phase);
-  while (group.next != group.units.size() && _started[group.units[group.next]]) {
+  while (group.next != group.units.size() &&
+         _started[group.units[group.next]]) {
     ++group.next;
   }
 }
@@ -397,9 +397,8 @@ std::optional<StageUnit> MergeStages::Pick(MergeFits fits) const {
     return std::nullopt;
   }
   if (_prep) {
-    if (const auto unit = _prep->Pick([&](size_t unit) {
-          return fits(_plan.PrepUnits()[unit].memory);
-        })) {
+    if (const auto unit = _prep->Pick(
+          [&](size_t unit) { return fits(_plan.PrepUnits()[unit].memory); })) {
       return StageUnit{.stage = MergeStage::Prep, .unit = *unit};
     }
     return std::nullopt;

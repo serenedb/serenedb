@@ -199,8 +199,7 @@ TEST(RowSortTest, MergedRunsOrderRowsByEveryKeyLayout) {
     std::vector<duckdb::sel_t> order(total);
     for (size_t merged = 0; merged != total;) {
       const auto want = std::min(kMergeRows, total - merged);
-      ASSERT_EQ(want,
-                sort.MergeRuns(std::span{order}.subspan(merged, want)));
+      ASSERT_EQ(want, sort.MergeRuns(std::span{order}.subspan(merged, want)));
       merged += want;
     }
     std::vector<duckdb::sel_t> rest(kMergeRows);

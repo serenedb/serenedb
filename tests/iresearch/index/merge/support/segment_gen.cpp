@@ -339,10 +339,10 @@ SegmentShape RandomShape(Generator& gen) {
 }
 
 irs::ColumnOptions SketchedColumns(irs::field_id id) {
-  return irs::ColumnOptions{
-    .distinct = id == kFirstColumn || id == kFirstColumn + 2
-                  ? irs::DistinctStats::Exact
-                  : irs::DistinctStats::None};
+  return irs::ColumnOptions{.distinct =
+                              id == kFirstColumn || id == kFirstColumn + 2
+                                ? irs::DistinctStats::Exact
+                                : irs::DistinctStats::None};
 }
 
 std::vector<const irs::SegmentView*> Segments(const tests::Reader& reader) {
@@ -364,9 +364,9 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
                      irs::MergeProfile* profile, bool presorted) {
   auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
   const MergeSession session{threads};
-  return Own(irs::MergeSegments(
-    session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
-    doc_map, options, progress, profile, presorted));
+  return Own(irs::MergeSegments(session.Context(), out.Directory(),
+                                irs::NextSegmentId(out.SegmentIds()), doc_map,
+                                options, progress, profile, presorted));
 }
 
 SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
@@ -382,9 +382,9 @@ SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
 std::shared_ptr<const irs::SegmentView> AllDeleted(
   const irs::SegmentView& segment) {
   irs::DocumentMaskBuilder all;
-  all.AddRange(irs::doc_limits::min(),
-               static_cast<irs::doc_id_t>(segment.Docs() +
-                                          irs::doc_limits::min()));
+  all.AddRange(
+    irs::doc_limits::min(),
+    static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min()));
   return std::make_shared<const MaskedView>(
     segment,
     std::make_shared<const irs::DocumentMask>(std::move(all).Finish()));
@@ -400,10 +400,9 @@ PlannedMerge PlanMerge(const tests::IndexDir& out,
 
 SegmentPtr OpenMerged(const tests::IndexDir& out, const PlannedMerge& planned,
                       irs::MergePlan& plan) {
-  return Own({.segment = irs::OpenWritten(out.Directory(), *planned.tracker,
-                                          planned.id, plan.Docs(),
-                                          plan.TakeColumns(),
-                                          plan.TakeInputs(), {})});
+  return Own({.segment = irs::OpenWritten(
+                out.Directory(), *planned.tracker, planned.id, plan.Docs(),
+                plan.TakeColumns(), plan.TakeInputs(), {})});
 }
 
 MaskedSegment::MaskedSegment(irs::doc_id_t docs, uint64_t every)

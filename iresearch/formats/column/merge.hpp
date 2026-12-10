@@ -67,7 +67,8 @@ struct ColumnRange {
 
 class ColumnMerger {
  public:
-  static constexpr uint64_t kPadRowsPerStep = uint64_t{16} * STANDARD_VECTOR_SIZE;
+  static constexpr uint64_t kPadRowsPerStep =
+    uint64_t{16} * STANDARD_VECTOR_SIZE;
 
   ColumnMerger(std::span<const MergeSource> sources,
                const IndexFieldOptions* field_options, const MergeOrder* order,

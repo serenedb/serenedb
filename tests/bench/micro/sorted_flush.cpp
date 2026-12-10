@@ -226,10 +226,8 @@ void BM_Flush(benchmark::State& state) {
       absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_flush/",
                    dirs.fetch_add(1, std::memory_order_relaxed))};
     tests::IndexOptions options;
-    options.fields =
-      tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions {
-        return {};
-      });
+    options.fields = tests::FieldOptions(
+      [](irs::field_id) -> irs::ColumnOptions { return {}; });
     if (sorted) {
       options.sort = std::make_shared<const std::vector<irs::SortKey>>(spec);
     }

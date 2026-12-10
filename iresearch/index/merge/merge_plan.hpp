@@ -52,10 +52,10 @@
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/store/storage.hpp"
-#include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {

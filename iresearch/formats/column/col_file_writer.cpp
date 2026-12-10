@@ -50,7 +50,9 @@ class WriteBytes {
     return _piece;
   }
 
-  void Skip(uint64_t n) { Consume(n, [](std::string_view) {}); }
+  void Skip(uint64_t n) {
+    Consume(n, [](std::string_view) {});
+  }
 
   void CopyTo(byte_type* to, uint64_t n) {
     Consume(n, [&](std::string_view piece) {
@@ -115,9 +117,7 @@ void WriteChunks(duckdb::BufferedFileWriter& out, WriteBytes& bytes, uint64_t n,
 }  // namespace
 
 ColFileWriter::Buffer::ptr ColFileWriter::Buffer::make() {
-  SDB_IF_FAILURE("irs::ColFileWriter::Allocate") {
-    throw std::bad_alloc{};
-  }
+  SDB_IF_FAILURE("irs::ColFileWriter::Allocate") { throw std::bad_alloc{}; }
   return std::make_unique_for_overwrite<Buffer>();
 }
 
@@ -324,9 +324,7 @@ void ColFileWriter::ThrowIfFailed() const {
   }
 }
 
-bool ColFileWriter::HasRoom() const {
-  return _error || _queued < kMaxQueued;
-}
+bool ColFileWriter::HasRoom() const { return _error || _queued < kMaxQueued; }
 
 bool ColFileWriter::Idle() const { return !_writing && _copying == 0; }
 

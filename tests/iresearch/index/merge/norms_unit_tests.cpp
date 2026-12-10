@@ -152,9 +152,9 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
     irs::MergePlan plan{_out.Directory(), tracker, _doc_map, options, {}};
     ASSERT_TRUE(plan.Prepare(1));
     ASSERT_TRUE(ExecutePlan(plan));
-    _merged = Own({.segment = irs::OpenWritten(
-                     _out.Directory(), tracker, id, plan.Docs(),
-                     plan.TakeColumns(), plan.TakeInputs(), {})});
+    _merged = Own(
+      {.segment = irs::OpenWritten(_out.Directory(), tracker, id, plan.Docs(),
+                                   plan.TakeColumns(), plan.TakeInputs(), {})});
     ASSERT_NE(nullptr, _merged);
     const auto* field = _merged->Field(kNormField);
     ASSERT_NE(nullptr, field);
@@ -217,9 +217,9 @@ TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
   }
   const auto rows = merged.Rows();
   irs::SegmentNormsWriter out{_out.Tracker("permuted")};
-  ASSERT_TRUE(RunSteps(*irs::MergeNormColumn(out.Stream(_column),
-                                                  kNormField, sources, &merged),
-                            [] { return true; }));
+  ASSERT_TRUE(RunSteps(
+    *irs::MergeNormColumn(out.Stream(_column), kNormField, sources, &merged),
+    [] { return true; }));
   const auto written = out.Commit(rows);
   const auto* column = written.norms.Column(_column);
   ASSERT_NE(nullptr, column);
@@ -253,8 +253,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   auto dir = MemoryDir();
   auto writer =
     OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
-  WriteNormedDocs(*writer,
-                  std::vector<std::string>(kDocs, "alpha beta gamma"));
+  WriteNormedDocs(*writer, std::vector<std::string>(kDocs, "alpha beta gamma"));
   std::vector<std::string> varied(kDocs, "alpha");
   for (size_t i = 0; i != kDocs; ++i) {
     for (size_t w = 0; w != i % 7; ++w) {
@@ -269,10 +268,9 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   std::vector<uint32_t> live;
   std::vector<uint64_t> starts;
   for (const auto* input : inputs) {
-    sources.push_back(
-      irs::MergeSource{.reader = input,
-                       .col_reader = &input->Base().Reader(),
-                       .alive_count = input->LiveDocs()});
+    sources.push_back(irs::MergeSource{.reader = input,
+                                       .col_reader = &input->Base().Reader(),
+                                       .alive_count = input->LiveDocs()});
     starts.push_back(live.size());
     auto norms = input->Norms(NormColumnOf(*input));
     ASSERT_NE(nullptr, norms);
@@ -349,14 +347,12 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
 TEST_P(MergedNormsTest, LiveStatsMatchTheMergedColumn) {
   const auto run = [] { return true; };
   irs::LiveNormStats stats;
-  ASSERT_TRUE(
-    RunSteps(*irs::CountLiveNorms(kNormField, _sources, stats), run));
+  ASSERT_TRUE(RunSteps(*irs::CountLiveNorms(kNormField, _sources, stats), run));
   EXPECT_TRUE(stats.present);
   EXPECT_EQ(MergedColumn().Sum(), stats.sum);
   EXPECT_EQ(MergedColumn().NonZeroCount(), stats.non_zero);
   irs::LiveNormStats absent;
-  ASSERT_TRUE(
-    RunSteps(*irs::CountLiveNorms(kIdField, _sources, absent), run));
+  ASSERT_TRUE(RunSteps(*irs::CountLiveNorms(kIdField, _sources, absent), run));
   EXPECT_FALSE(absent.present);
 }
 
@@ -365,8 +361,7 @@ TEST(NormItemsTest, LiveStatsDecodeAtMostAStepOfDeletedDocsAtATime) {
   auto dir = MemoryDir();
   auto writer =
     OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
-  WriteNormedDocs(*writer,
-                  std::vector<std::string>(kDocs, "alpha beta gamma"));
+  WriteNormedDocs(*writer, std::vector<std::string>(kDocs, "alpha beta gamma"));
   const auto reader = writer->GetSnapshot();
   const auto inputs = Segments(reader);
   ASSERT_EQ(1, inputs.size());

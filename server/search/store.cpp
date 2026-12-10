@@ -550,18 +550,17 @@ void Store::RewriteDirtiest() {
     };
   auto& engine = GetSearchEngine();
   const auto merge = engine.BackgroundMerges();
-  Merge::Submit(
-    Claim(fold, [] { return true; }, std::move(options),
-          engine.BackgroundWorkers(merge.threads)),
-    merge,
-    [weak = weak_from_this()](const MergeOutcome& outcome) {
-      if (!outcome.merged) {
-        return;
-      }
-      if (const auto store = weak.lock()) {
-        store->PiecesAdded();
-      }
-    });
+  Merge::Submit(Claim(
+                  fold, [] { return true; }, std::move(options),
+                  engine.BackgroundWorkers(merge.threads)),
+                merge, [weak = weak_from_this()](const MergeOutcome& outcome) {
+                  if (!outcome.merged) {
+                    return;
+                  }
+                  if (const auto store = weak.lock()) {
+                    store->PiecesAdded();
+                  }
+                });
 }
 
 bool Store::MergePiecesLocked(

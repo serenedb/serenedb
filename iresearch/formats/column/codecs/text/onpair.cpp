@@ -157,8 +157,7 @@ struct Scan : EntryScan {
 
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
-    WalkFrame(s, f, out,
-              [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+    WalkFrame(s, f, out, [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
   }
 
   template<typename Frames>

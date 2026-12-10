@@ -211,9 +211,10 @@ double Recall(const tests::Reader& reader, const Vectors& vecs,
 
 void CompactAll(const tests::IndexDir& dir,
                 const tests::IndexOptions& options) {
-  ASSERT_NE(0, dir.Merge(irs::index_utils::MakePolicy(
-                           irs::index_utils::CompactionCount()),
-                         options));
+  ASSERT_NE(
+    0,
+    dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+              options));
 }
 
 TEST(MergeAnnTest, SortedMergeBuildsTheGraphOverTheSortedRows) {

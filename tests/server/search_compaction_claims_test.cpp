@@ -193,8 +193,8 @@ TEST_F(CompactionClaimsTest,
   search::CompactionClaims::FloorGuard guard;
   {
     const auto reader = _dir.Read();
-    const auto running = _claims.Select(FullMerge(), reader,
-                                        std::numeric_limits<size_t>::max());
+    const auto running =
+      _claims.Select(FullMerge(), reader, std::numeric_limits<size_t>::max());
     ASSERT_FALSE(running.Empty());
 
     guard = _claims.ClaimFloor();
@@ -204,8 +204,8 @@ TEST_F(CompactionClaimsTest,
     Commit(3);
     Commit(4);
     const auto snapshot = _dir.Read();
-    const auto later = _claims.Select(FullMerge(), snapshot,
-                                      std::numeric_limits<size_t>::max());
+    const auto later =
+      _claims.Select(FullMerge(), snapshot, std::numeric_limits<size_t>::max());
     EXPECT_TRUE(later.Empty()) << "a merge started while the floor was claimed";
     EXPECT_FALSE(guard.Arm(_dir.SegmentIds()));
   }

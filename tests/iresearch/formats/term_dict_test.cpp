@@ -400,8 +400,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       if (!irs::IsTermMember(field->dict.member)) {
         ASSERT_EQ(1, field->entries.size());
         if (budget != 0) {
-          tests::FormatTestCase::TestPostings slot{
-            field->entries.front().docs};
+          tests::FormatTestCase::TestPostings slot{field->entries.front().docs};
           writer.StartSlot(field->id, field->dict, slot);
           drain();
           continue;
@@ -576,9 +575,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     const auto& index = cursor.Loaded(in);
     ASSERT_EQ(irs::BlockIndex::Blocks(meta.docs_count), index.Size());
     for (uint32_t k = 0; k != index.Size(); ++k) {
-      const auto last =
-        std::min<size_t>((k + 1) * size_t{irs::doc_limits::kBlockSize},
-                         entry.docs.size());
+      const auto last = std::min<size_t>(
+        (k + 1) * size_t{irs::doc_limits::kBlockSize}, entry.docs.size());
       ASSERT_EQ(entry.docs[last - 1].first, index.Last(k)) << "block " << k;
     }
   }

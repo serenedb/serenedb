@@ -8684,14 +8684,14 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     std::vector<duckdb::Value> live;
     std::vector<duckdb::Value> second;
-    WriteViaSql(Db(), dir, "first", kId, type,
-                absl::StrCat("SELECT ", expr, " FROM range(", kFirstRows,
-                             ") t(i)"),
-                DEFAULT_ROW_GROUP_SIZE, live);
-    WriteViaSql(Db(), dir, "second", kId, type,
-                absl::StrCat("SELECT ", expr, " FROM range(", kSecondRows,
-                             ") t(i)"),
-                DEFAULT_ROW_GROUP_SIZE, second);
+    WriteViaSql(
+      Db(), dir, "first", kId, type,
+      absl::StrCat("SELECT ", expr, " FROM range(", kFirstRows, ") t(i)"),
+      DEFAULT_ROW_GROUP_SIZE, live);
+    WriteViaSql(
+      Db(), dir, "second", kId, type,
+      absl::StrCat("SELECT ", expr, " FROM range(", kSecondRows, ") t(i)"),
+      DEFAULT_ROW_GROUP_SIZE, second);
     live.insert(live.end(), second.begin(), second.end());
     live.resize(kRows, duckdb::Value{type});
     const auto first_written = tests::MakeSegment(
@@ -8743,8 +8743,7 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
     const auto values = ScanValues(*col, merged.Ctx());
     ASSERT_EQ(kRows, values.size());
     for (uint64_t row = 0; row != kRows; ++row) {
-      ASSERT_TRUE(
-        duckdb::Value::NotDistinctFrom(values[row], live[ranks[row]]))
+      ASSERT_TRUE(duckdb::Value::NotDistinctFrom(values[row], live[ranks[row]]))
         << "row " << row << " got " << values[row].ToString() << " want "
         << live[ranks[row]].ToString();
     }
@@ -8913,9 +8912,9 @@ TEST_F(ColumnReaderTest, ARefusedStagingGrowthSealsShorterRowGroups) {
     dir.Seal(budget ? "capped" : "plain", *out.TakeReader());
   }
   constexpr uint64_t kSealed = kChunks * STANDARD_VECTOR_SIZE;
-  EXPECT_EQ((std::vector<uint64_t>{kSealed, kSealed, kSealed,
-                                   kRows - 3 * kSealed}),
-            capped.SealedRows());
+  EXPECT_EQ(
+    (std::vector<uint64_t>{kSealed, kSealed, kSealed, kRows - 3 * kSealed}),
+    capped.SealedRows());
   irs::SegmentReader plain = irs::tests::OpenColReader(dir, "plain");
   irs::SegmentReader sealed = irs::tests::OpenColReader(dir, "capped");
   EXPECT_LT(plain.Column(kId)->DataBlocks().size(),

@@ -103,9 +103,9 @@ TEST(MergeWorkTest, OneCopyRunsFromTheStartBesideTheEncoding) {
   units.Add(MergeUnitKind::Index);
   {
     irs::MergeWork work{units.Get(), false, 4};
-    EXPECT_EQ(
-      (std::vector<size_t>{large_copy, large, middle, small, small_copy, commit}),
-      StartAll(work));
+    EXPECT_EQ((std::vector<size_t>{large_copy, large, middle, small, small_copy,
+                                   commit}),
+              StartAll(work));
   }
   irs::MergeWork work{units.Get(), false, 2};
   EXPECT_EQ(large_copy, work.Pick());
@@ -290,9 +290,12 @@ class Rules {
       case MergeUnitKind::TermPart:
         return PostingsOpen();
       case MergeUnitKind::Postings:
-        return PostingsOpen() && Each(MergeUnitKind::TermPart, [&](size_t u) {
-                 return _units[u].part != work.part || _done[u];
-               }) && Each(MergeUnitKind::Postings, [&](size_t u) {
+        return PostingsOpen() &&
+               Each(MergeUnitKind::TermPart,
+                    [&](size_t u) {
+                      return _units[u].part != work.part || _done[u];
+                    }) &&
+               Each(MergeUnitKind::Postings, [&](size_t u) {
                  return _units[u].part >= work.part || _done[u];
                });
       case MergeUnitKind::Index:
@@ -340,15 +343,14 @@ std::vector<MergeUnit> RandomUnits(std::mt19937& rng) {
   std::uniform_int_distribution<uint64_t> cost{0, 100};
   std::vector<MergeUnit> units;
   for (size_t n = count(rng); n != 0; --n) {
-    units.push_back({.kind = MergeUnitKind::Norms,
-                     .cost = cost(rng),
-                     .memory = cost(rng)});
+    units.push_back(
+      {.kind = MergeUnitKind::Norms, .cost = cost(rng), .memory = cost(rng)});
   }
   for (size_t n = count(rng); n != 0; --n) {
-    units.push_back({.kind = rng() % 2 ? MergeUnitKind::Column
-                                       : MergeUnitKind::ColumnCopy,
-                     .cost = cost(rng),
-                     .memory = cost(rng)});
+    units.push_back(
+      {.kind = rng() % 2 ? MergeUnitKind::Column : MergeUnitKind::ColumnCopy,
+       .cost = cost(rng),
+       .memory = cost(rng)});
   }
   units.push_back({.kind = MergeUnitKind::ColumnsFooter, .cost = cost(rng)});
   units.push_back({.kind = MergeUnitKind::NormsCommit, .cost = cost(rng)});

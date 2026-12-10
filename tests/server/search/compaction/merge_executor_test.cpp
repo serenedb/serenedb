@@ -169,10 +169,10 @@ class MergeExecutorTest : public ::testing::Test {
 
   void Reopen(std::vector<irs::SortKey> sort) {
     _dir.Clear();
-    _options.sort = sort.empty()
-                      ? nullptr
-                      : std::make_shared<const std::vector<irs::SortKey>>(
-                          std::move(sort));
+    _options.sort =
+      sort.empty()
+        ? nullptr
+        : std::make_shared<const std::vector<irs::SortKey>>(std::move(sort));
   }
 
   void Insert(std::span<const int64_t> rowids) {
@@ -286,8 +286,8 @@ class MergeExecutorTest : public ::testing::Test {
 
   std::vector<int64_t> Rows() const { return Rows(_dir.Read()); }
 
-  static std::vector<std::tuple<irs::field_id, irs::bstring, int64_t>>
-  Postings(std::span<const irs::SegmentView> reader) {
+  static std::vector<std::tuple<irs::field_id, irs::bstring, int64_t>> Postings(
+    std::span<const irs::SegmentView> reader) {
     std::vector<std::tuple<irs::field_id, irs::bstring, int64_t>> out;
     for (const auto& segment : reader) {
       const auto rowids = Read(segment, kGeneratedPKId);
@@ -526,8 +526,8 @@ TEST_F(MergeExecutorTest, UnitErrorReachesTheCaller) {
   const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
   const auto planned = PlanOutput(failing);
   const irs::SegmentWriterOptions options{};
-  irs::MergePlan plan{failing.Directory(), *planned.tracker, doc_map, options,
-                      {}};
+  irs::MergePlan plan{
+    failing.Directory(), *planned.tracker, doc_map, options, {}};
   ASSERT_TRUE(plan.Prepare(1));
   EXPECT_THROW(std::ignore = tests::merge::ExecutePlan(plan),
                irs::SqlException);
@@ -576,8 +576,8 @@ TEST_F(MergeExecutorTest, AStoppedStartedMergeCallsBackAndLeavesNoFiles) {
   const tests::merge::MergeSession session{4};
   Finished finished;
   std::atomic<size_t> calls{0};
-  auto merge = Start(session, doc_map, out,
-                     [&] { return calls.fetch_add(1) < stop; });
+  auto merge =
+    Start(session, doc_map, out, [&] { return calls.fetch_add(1) < stop; });
   merge->OnFinished(finished.Callback());
   ASSERT_TRUE(finished.Await());
   EXPECT_FALSE(merge->Finish().segment);

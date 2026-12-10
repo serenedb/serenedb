@@ -331,8 +331,8 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   const auto make_options = [](bool sorted) {
     ::tests::IndexOptions options;
     if (sorted) {
-      options.sort = std::make_shared<const std::vector<SortKey>>(
-        std::vector<SortKey>{
+      options.sort =
+        std::make_shared<const std::vector<SortKey>>(std::vector<SortKey>{
           {.column = kKey, .order = duckdb::OrderType::DESCENDING}});
     }
     return options;
@@ -374,22 +374,21 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   MergeWriter writer{written_dir.Directory(), merge_options.Writer()};
   writer.Reset(source);
   const ::tests::merge::MergeSession session{1};
-  const auto written =
-    writer.Flush(session.Context(), NextSegmentId(written_dir.SegmentIds()),
-                 [] { return true; }, nullptr, /*presorted=*/false);
+  const auto written = writer.Flush(
+    session.Context(), NextSegmentId(written_dir.SegmentIds()),
+    [] { return true; }, nullptr, /*presorted=*/false);
   ASSERT_NE(nullptr, written.segment);
   ExpectSameSegment(flushed[0], written.View());
   const auto values = ::tests::merge::LiveValues(written.View(), kKey);
   ASSERT_EQ(kDocs, values.size());
   for (uint32_t row = 0; row != kDocs; ++row) {
-    ASSERT_EQ(int64_t{kDocs - 1 - row}, values[row].GetValue<int64_t>())
-      << row;
+    ASSERT_EQ(int64_t{kDocs - 1 - row}, values[row].GetValue<int64_t>()) << row;
   }
   uint64_t mapped = 0;
   first = 0;
   for (size_t i = 0; i != kPieceDocs.size(); ++i) {
-    for (doc_id_t doc = doc_limits::min(); doc != doc_limits::min() + kPieceDocs[i];
-         ++doc) {
+    for (doc_id_t doc = doc_limits::min();
+         doc != doc_limits::min() + kPieceDocs[i]; ++doc) {
       const auto key = keys[first + doc - doc_limits::min()];
       ASSERT_EQ(kDocs - 1 - key,
                 int64_t{writer[i].remap.Remap(doc) - doc_limits::min()})

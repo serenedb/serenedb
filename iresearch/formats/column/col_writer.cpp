@@ -86,7 +86,8 @@ ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
   : _tracker{tracker},
     _db{&db},
     _tier{tier},
-    _file{[&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
+    _file{
+      [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
     _write_ctx{db.GetBufferManager(), _file} {}
 
 ColWriter::~ColWriter() = default;
@@ -208,9 +209,7 @@ ColumnMeta ColWriter::Assemble(Column& column) {
   return meta;
 }
 
-void ColWriter::Rollback() noexcept {
-  _reader.reset();
-}
+void ColWriter::Rollback() noexcept { _reader.reset(); }
 
 void ColWriter::Reorder(uint64_t rows, std::span<const uint32_t> new2old) {
   SDB_ASSERT(new2old.empty() || new2old.size() == rows);

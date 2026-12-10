@@ -163,9 +163,7 @@ const Inputs& InputsOf(Layout layout) {
   cached = std::make_unique<Inputs>();
   tests::IndexOptions options;
   options.fields =
-    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions {
-      return {};
-    });
+    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions { return {}; });
   static constexpr std::array<std::string_view, 10> kServices{
     "cart",    "checkout", "frontend", "shipping", "currency",
     "payment", "email",    "ads",      "quote",    "recommendation"};
@@ -243,9 +241,9 @@ void BM_Merge(benchmark::State& state) {
     auto doc_map = irs::MakeMergeDocMap(inputs.reader.Segments(),
                                         irs::IResourceManager::gNoop);
     irs::MergeProfile profile;
-    const auto merged = irs::MergeSegments(
-      session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
-      doc_map, options, {}, &profile);
+    const auto merged = irs::MergeSegments(session.Context(), out.Directory(),
+                                           irs::NextSegmentId(out.SegmentIds()),
+                                           doc_map, options, {}, &profile);
     if (!merged.segment) {
       state.SkipWithError("merge failed");
       return;

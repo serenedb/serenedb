@@ -107,7 +107,8 @@ SegmentPtr SortedMerge(const tests::IndexDir& out,
                        uint32_t row_group_size,
                        irs::ColumnOptionsProvider columns, bool& flushed,
                        size_t threads = 1, irs::ScorerPtr scorer = nullptr,
-                       irs::AnnFieldsByColumn anns = {}, bool presorted = true) {
+                       irs::AnnFieldsByColumn anns = {},
+                       bool presorted = true) {
   irs::FunctionFieldOptions field_options{
     std::move(columns), irs::tests::MakeNormColumnIdProvider(), row_group_size,
     std::move(anns)};
@@ -198,13 +199,13 @@ TEST_P(UnsortedMergeOracleTest, RandomUnsortedSegmentSets) {
   auto spec = RandomSpec(gen);
   if (gen.Coin(0.5)) {
     const auto at = gen.Uniform(0, spec.size());
-    spec.insert(spec.begin() + static_cast<ptrdiff_t>(at),
-                {.column = gen.Coin(0.5) ? kList : kStruct,
-                 .order = gen.Coin(0.3) ? duckdb::OrderType::DESCENDING
-                                        : duckdb::OrderType::ASCENDING,
-                 .null_order = gen.Coin(0.5)
-                                 ? duckdb::OrderByNullType::NULLS_FIRST
-                                 : duckdb::OrderByNullType::NULLS_LAST});
+    spec.insert(
+      spec.begin() + static_cast<ptrdiff_t>(at),
+      {.column = gen.Coin(0.5) ? kList : kStruct,
+       .order = gen.Coin(0.3) ? duckdb::OrderType::DESCENDING
+                              : duckdb::OrderType::ASCENDING,
+       .null_order = gen.Coin(0.5) ? duckdb::OrderByNullType::NULLS_FIRST
+                                   : duckdb::OrderByNullType::NULLS_LAST});
   }
   const uint32_t row_group_size =
     gen.Coin(0.5) ? kSmallRowGroup : DEFAULT_ROW_GROUP_SIZE;
@@ -237,8 +238,8 @@ TEST_P(UnsortedMergeOracleTest, RandomUnsortedSegmentSets) {
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ(merged->Docs(), merged->LiveDocs());
   const auto actual = Dump(*merged);
-  EXPECT_EQ("", FirstDifference(AlignTies(expected, actual, *merged, spec),
-                                actual));
+  EXPECT_EQ(
+    "", FirstDifference(AlignTies(expected, actual, *merged, spec), actual));
 }
 
 INSTANTIATE_TEST_SUITE_P(seeds, UnsortedMergeOracleTest,
@@ -431,8 +432,7 @@ TEST_F(SortedMergeTest, CopiedInputsKeepTheirRowGroupsAfterInterleavedOnes) {
   ASSERT_TRUE(PreparePlan(plan, 4));
   ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
-  const auto merged =
-    Merged(out);
+  const auto merged = Merged(out);
   ASSERT_NE(nullptr, merged);
   const auto blocks = [](const irs::SegmentView& segment) {
     std::vector<std::tuple<uint64_t, uint64_t, duckdb::CompressionType>> out;
@@ -487,8 +487,7 @@ TEST_F(SortedMergeTest, ContiguousInputsThatCannotBeCopiedCostTheirOwnBytes) {
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
   ASSERT_TRUE(PreparePlan(plan, 1));
-  const auto interleaved =
-    inputs[0]->LiveDocs() + inputs[1]->LiveDocs();
+  const auto interleaved = inputs[0]->LiveDocs() + inputs[1]->LiveDocs();
   for (const auto id : {kBigint, kDouble}) {
     SCOPED_TRACE(id);
     std::vector<MergeUnitKind> kinds;
@@ -507,8 +506,8 @@ TEST_F(SortedMergeTest, ContiguousInputsThatCannotBeCopiedCostTheirOwnBytes) {
       (std::vector<uint64_t>{
         EncodeCost(ColumnBytes(*inputs[0], id) + ColumnBytes(*inputs[1], id),
                    interleaved) +
-        ColumnBytes(*inputs[2], id) / kCopyCostDivisor +
-        EncodeCost(ColumnBytes(*inputs[3], id), inputs[3]->LiveDocs()),
+          ColumnBytes(*inputs[2], id) / kCopyCostDivisor +
+          EncodeCost(ColumnBytes(*inputs[3], id), inputs[3]->LiveDocs()),
       }),
       costs);
   }
@@ -627,7 +626,9 @@ TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
   const auto permutation = merged.Permutation();
   ASSERT_EQ(live.size(), permutation.size());
 
-  const auto text = [](int64_t key) { return absl::StrCat("value-", key % 300); };
+  const auto text = [](int64_t key) {
+    return absl::StrCat("value-", key % 300);
+  };
   auto expected = live;
   absl::c_sort(expected, [&](int64_t lhs, int64_t rhs) {
     const auto l = text(lhs);
@@ -753,7 +754,9 @@ TEST_F(SortedMergeTest, UnsortedInputsLargerThanARunMergeTheirSortedRuns) {
   }
   ASSERT_LT(2 * kStep, live.size());
 
-  const auto text = [](int64_t key) { return absl::StrCat("value-", key % 300); };
+  const auto text = [](int64_t key) {
+    return absl::StrCat("value-", key % 300);
+  };
   const std::vector<irs::SortKey> by_text{
     {.column = kText},
     {.column = kBigint, .order = duckdb::OrderType::DESCENDING}};
@@ -983,8 +986,7 @@ TEST_F(SortedMergeTest, KeysNoInputHasKeepTheInputOrder) {
   ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_FALSE(plan.Units().empty());
   ASSERT_TRUE(ExecutePlan(plan));
-  const auto merged =
-    Merged(out);
+  const auto merged = Merged(out);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
 }
@@ -996,7 +998,7 @@ TEST_F(SortedMergeTest, FullyDeletedInputsAddNoRows) {
   const auto deleted = AllDeleted(*inputs.back());
   ASSERT_EQ(0, deleted->LiveDocs());
   const std::vector<const irs::SegmentView*> with_deleted{deleted.get(),
-                                                        inputs.front()};
+                                                          inputs.front()};
   for (const auto column : {kBigint, irs::field_id{kFirstColumn + 50}}) {
     SCOPED_TRACE(column);
     const std::vector<irs::SortKey> spec{{{.column = column}}};
@@ -1136,8 +1138,8 @@ TEST_F(SortedMergeTest, DocMapsThatCannotBeChargedRefuseTheMerge) {
   const auto out = MemoryDir();
   const auto planned =
     PlanMerge(out, {.field_options = &_field_options, .sort = &spec});
-  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map,
-                      planned.options, {}};
+  irs::MergePlan plan{
+    out.Directory(), *planned.tracker, doc_map, planned.options, {}};
   EXPECT_THROW(PreparePlan(plan, 1), std::runtime_error);
 }
 
@@ -1155,8 +1157,8 @@ TEST_F(SortedMergeTest, AnOrderThatCannotBeChargedRefusesTheMerge) {
   const auto out = MemoryDir();
   const auto planned =
     PlanMerge(out, {.field_options = &_field_options, .sort = &spec});
-  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map,
-                      planned.options, {}};
+  irs::MergePlan plan{
+    out.Directory(), *planned.tracker, doc_map, planned.options, {}};
   EXPECT_THROW(PreparePlan(plan, 1), std::runtime_error);
 }
 
@@ -1246,8 +1248,8 @@ TEST_F(SortedMergeTest, WideMergesReadInputsInSmallerBatches) {
 TEST_F(SortedMergeTest, MoreInputsThanTheFanInAreRefused) {
   AddSegment(Keys(0, 1, 3));
   const auto inputs = Snapshot();
-  const std::vector<const irs::SegmentView*> many(irs::kSortedMergeInputsMax + 1,
-                                                inputs.front());
+  const std::vector<const irs::SegmentView*> many(
+    irs::kSortedMergeInputsMax + 1, inputs.front());
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, many, spec);
@@ -1260,8 +1262,7 @@ TEST_F(SortedMergeTest, MoreInputsThanTheFanInAreRefused) {
   EXPECT_TRUE(merged.Files().empty());
 }
 
-uint64_t RunWithin(irs::MergePlan& plan, uint64_t reservation,
-                   size_t threads) {
+uint64_t RunWithin(irs::MergePlan& plan, uint64_t reservation, size_t threads) {
   struct Running {
     size_t unit;
     uint64_t memory;
@@ -1310,15 +1311,14 @@ TEST_F(SortedMergeTest, ASmallReservationRunsOneUnitAtATimeAndMergesTheSame) {
     auto batch = _writer->Session();
     for (const auto key : Keys(input, kInputs, 6000)) {
       auto doc = batch.Insert();
-      tests::TextField<std::string> text{"text",
-                                         absl::StrCat("word", key % 5)};
+      tests::TextField<std::string> text{"text", absl::StrCat("word", key % 5)};
       text.id = kTextField;
       tests::InsertField(doc, text);
       WriteValue(doc, kBigint, duckdb::LogicalType::BIGINT,
                  duckdb::Value::BIGINT(key));
-      WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
-                 duckdb::Value{std::string(200, static_cast<char>(
-                                                  'a' + key % 3))});
+      WriteValue(
+        doc, kText, duckdb::LogicalType::VARCHAR,
+        duckdb::Value{std::string(200, static_cast<char>('a' + key % 3))});
     }
     _writer->Commit(batch);
   }
@@ -1429,9 +1429,8 @@ TEST(SortedMergeAnnTest, IvfClustersCoverTheSortedDocs) {
     {{.column = kBigint, .order = duckdb::OrderType::DESCENDING}}};
   const auto out = MemoryDir();
   bool flushed = false;
-  const auto merged =
-    SortedMerge(out, inputs, &spec, DEFAULT_ROW_GROUP_SIZE, IvfColumns, flushed,
-                1, nullptr, IvfAnns());
+  const auto merged = SortedMerge(out, inputs, &spec, DEFAULT_ROW_GROUP_SIZE,
+                                  IvfColumns, flushed, 1, nullptr, IvfAnns());
   ASSERT_TRUE(flushed);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ(nullptr, merged->Hnsw(kVector));

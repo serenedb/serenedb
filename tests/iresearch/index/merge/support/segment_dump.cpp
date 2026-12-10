@@ -25,10 +25,10 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
+#include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/norm_column_reader.hpp>
@@ -425,9 +425,8 @@ SegmentDump ExpectedMerge(std::span<const irs::SegmentView* const> inputs) {
   return Concat(dumps);
 }
 
-SegmentDump ExpectedSortedMerge(
-  std::span<const irs::SegmentView* const> inputs,
-  const std::vector<irs::SortKey>& spec) {
+SegmentDump ExpectedSortedMerge(std::span<const irs::SegmentView* const> inputs,
+                                const std::vector<irs::SortKey>& spec) {
   auto expected = ExpectedMerge(inputs);
   std::vector<std::vector<duckdb::Value>> keys(spec.size());
   for (const auto* input : inputs) {

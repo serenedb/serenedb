@@ -621,9 +621,9 @@ void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
   const auto source_maps = irs::MapsOf(maps, source);
   absl::btree_map<uint64_t, std::vector<irs::FieldPatch>> by_target;
   for (size_t f = 0; f != fields.size(); ++f) {
-    CarryEntries(
-      fields[f].field, fields[f].patch->Type(), entries[f], source_maps,
-      [&](uint64_t target) -> auto& { return by_target[target]; });
+    CarryEntries(fields[f].field, fields[f].patch->Type(), entries[f],
+                 source_maps,
+                 [&](uint64_t target) -> auto& { return by_target[target]; });
   }
   std::vector<SegmentPatch> carried;
   for (auto& [target, fields_of] : by_target) {

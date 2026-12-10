@@ -61,7 +61,8 @@ bool PreparePlan(irs::MergePlan& plan, size_t threads);
 
 bool ExecutePlan(irs::MergePlan& plan);
 
-bool OrderKeys(irs::KeyOrder& order, size_t partitions,
-               const irs::MergeProgress& progress = [] { return true; });
+bool OrderKeys(
+  irs::KeyOrder& order, size_t partitions,
+  const irs::MergeProgress& progress = [] { return true; });
 
 }  // namespace tests::merge

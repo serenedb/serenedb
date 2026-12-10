@@ -1,0 +1,85 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Manifest merge on a V3 table with row-level deletes; verifies merge is a pure physical reorganization and all surviving rows stay correct
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.merge_v3;
+
+# V3 table (deletion vectors) with an aggressive merge threshold so merges are observable quickly.
+statement ok
+create table my_datalake.default_${__DATABASE__}.merge_v3 (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'format-version' = 3,
+	'commit.manifest.min-count-to-merge' = '2',
+	'commit.manifest.target-size-bytes' = '8388608'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_v3 values (1, 'a'), (2, 'b'), (3, 'c');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_v3 values (4, 'd'), (5, 'e'), (6, 'f');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_v3 values (7, 'g'), (8, 'h'), (9, 'i');
+
+# Delete some rows: produces DELETE manifests / deletion vectors that also participate in merging.
+statement ok
+delete from my_datalake.default_${__DATABASE__}.merge_v3 where id in (2, 5, 8);
+
+# Data correctness after merge + deletes: the deleted rows are gone, everything else survives.
+query
+select id, data from my_datalake.default_${__DATABASE__}.merge_v3 order by id;
+----
+1	a
+3	c
+4	d
+6	f
+7	g
+9	i
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.merge_v3;
+----
+6
+
+# Another insert after deletes (multi-round merge with mixed DATA/DELETE manifests) keeps data intact.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_v3 values (10, 'j'), (11, 'k');
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.merge_v3;
+----
+8
+
+# A second delete round, then read: still correct (no lost/duplicated rows across merge rounds).
+statement ok
+delete from my_datalake.default_${__DATABASE__}.merge_v3 where id = 10;
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.merge_v3 order by id;
+----
+1	a
+3	c
+4	d
+6	f
+7	g
+9	i
+11	k
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.merge_v3;

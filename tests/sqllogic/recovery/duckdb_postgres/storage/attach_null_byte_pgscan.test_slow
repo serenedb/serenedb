@@ -1,0 +1,66 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting null byte values through ATTACH
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+USE s1
+
+foreach pg_binary true false
+
+statement ok
+SET pg_use_binary_copy=${pg_binary}
+
+statement ok
+CREATE OR REPLACE TABLE nullbyte_tbl(s VARCHAR);
+
+statement error Postgres does not support NULL-bytes in VARCHAR values
+INSERT INTO nullbyte_tbl VALUES (chr(0))
+
+statement ok
+SET pg_null_byte_replacement=''
+
+statement ok
+INSERT INTO nullbyte_tbl VALUES (chr(0)), ('FF' || chr(0) || 'FF');
+
+query rowsort
+SELECT * FROM nullbyte_tbl
+----
+(empty)
+FFFF
+
+statement ok
+SET pg_null_byte_replacement='NULLBYTE'
+
+statement ok
+INSERT INTO nullbyte_tbl VALUES (chr(0)), ('FF' || chr(0) || 'FF');
+
+query rowsort
+SELECT * FROM nullbyte_tbl
+----
+(empty)
+FFFF
+FFNULLBYTEFF
+NULLBYTE
+
+statement ok
+RESET pg_null_byte_replacement
+
+endloop
+
+statement error NULL byte replacement string cannot contain NULL values
+SET pg_null_byte_replacement=chr(0)

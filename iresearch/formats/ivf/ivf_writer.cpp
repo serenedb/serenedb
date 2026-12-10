@@ -24,9 +24,9 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <pcg_random.hpp>
 #include <span>
 #include <utility>

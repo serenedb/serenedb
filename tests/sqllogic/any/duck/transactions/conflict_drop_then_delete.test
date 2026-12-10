@@ -1,0 +1,72 @@
+mode skip https://github.com/serenedb/serenedb/issues/3095
+show-column-names false
+
+# description: Conflict: drop a table, then delete from a table in another transaction
+
+statement ok
+create or replace table original_table as from range(10) select 1 as col
+
+# drop a table, then delete from that table in another transaction
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+connection con1
+statement ok
+create table new_incremental as
+  from range(10000)
+  select 42 as col
+
+connection con2
+statement ok
+drop table original_table
+
+connection con2
+statement ok
+COMMIT
+
+connection con1
+statement ok
+delete from original_table where rowid % 2 = 0
+
+connection con1
+statement error another transaction has dropped this table
+COMMIT
+
+statement ok
+create or replace table original_table as from range(10) select 1 as col
+
+# do the same - but now reverse: delete from the table, then drop
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+connection con1
+statement ok
+delete from original_table where rowid % 2 = 0
+
+connection con1
+statement ok
+create table new_incremental as
+  from range(10000)
+  select 42 as col
+
+connection con2
+statement ok
+drop table original_table
+
+connection con2
+statement ok
+COMMIT
+
+connection con1
+statement error another transaction has dropped this table
+COMMIT

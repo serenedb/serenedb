@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/common/enums/row_id_handling.hpp>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/planner/bound_constraint.hpp>
-#include <duckdb/planner/column_binding.hpp>
+#include <iresearch/common/enums/row_id_handling.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/planner/bound_constraint.hpp>
+#include <iresearch/planner/column_binding.hpp>
 #include <memory>
 #include <string>
 #include <vector>

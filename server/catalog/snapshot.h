@@ -23,10 +23,10 @@
 #include <absl/base/call_once.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/dependency.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/dependency.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>

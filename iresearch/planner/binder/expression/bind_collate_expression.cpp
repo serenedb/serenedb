@@ -1,0 +1,43 @@
+#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/enums/sql_compatibility.hpp"
+#include "iresearch/main/database_manager.hpp"
+#include "iresearch/parser/expression/collate_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression/bound_parameter_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
+
+namespace duckdb {
+
+BindResult ExpressionBinder::BindExpression(CollateExpression &expr, idx_t depth) {
+	// first try to bind the child of the cast expression
+	auto result = Bind(expr.ChildMutable(), depth);
+	if (result.HasError()) {
+		return result;
+	}
+	auto child = std::move(result.expression);
+	if (child->HasParameter()) {
+		throw ParameterNotResolvedException();
+	}
+	if (child->GetReturnType().id() != LogicalTypeId::VARCHAR) {
+		throw BinderException(child->GetQueryLocation(), "collations are only supported for type varchar");
+	}
+	// Validate the collation, but don't use it
+	auto collation_test = make_uniq_base<Expression, BoundConstantExpression>(Value(child->GetReturnType()));
+	auto &collation = expr.Collation();
+	auto collation_type = LogicalType::VARCHAR_COLLATION(collation);
+	PushCollation(context, collation_test, collation_type);
+	const bool apply_default_collation =
+	    (StringUtil::CIEquals(collation, "default") || StringUtil::CIEquals(collation, "pg_catalog.default")) &&
+	    Catalog::GetCatalog(context, DatabaseManager::GetDefaultDatabase(context)).Compatibility() ==
+	        SqlCompatibility::POSTGRES;
+	if (apply_default_collation) {
+		if (!StringType::GetCollation(child->GetReturnType()).empty()) {
+			child->SetReturnType(LogicalType::VARCHAR_COLLATION(child->GetReturnType(), {}));
+		}
+		return BindResult(std::move(child));
+	}
+	child->SetReturnType(LogicalType::VARCHAR_COLLATION(child->GetReturnType(), collation));
+	return BindResult(std::move(child));
+}
+
+} // namespace duckdb

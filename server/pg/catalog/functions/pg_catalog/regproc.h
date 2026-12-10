@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/function/macro_function.hpp>
-#include <duckdb/parser/qualified_name.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/function/macro_function.hpp>
+#include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string>

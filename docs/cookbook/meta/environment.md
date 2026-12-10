@@ -61,7 +61,6 @@ SereneDB has the following built-in table functions to obtain metadata about ava
 * [`sdb_columns()`](../../sql/functions/metadata.md#sdb_columns): columns
 * [`sdb_constraints()`](../../sql/functions/metadata.md#sdb_constraints): constraints
 * [`sdb_databases()`](../../sql/functions/metadata.md#sdb_databases): lists the databases that are accessible from within the current SereneDB process
-* [`sdb_dependencies()`](../../sql/functions/metadata.md#sdb_dependencies): dependencies between objects
 * [`sdb_functions()`](../../sql/functions/metadata.md#sdb_functions): functions
 * [`sdb_indexes()`](../../sql/functions/metadata.md#sdb_indexes): secondary indexes
 * [`sdb_keywords()`](../../sql/functions/metadata.md#sdb_keywords): SereneDB's keywords and reserved words

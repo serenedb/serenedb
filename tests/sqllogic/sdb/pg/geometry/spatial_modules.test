@@ -1,5 +1,5 @@
 # Pins the *shape* of the compiled-in spatial extension: geometry operations run
-# on Boost.Geometry (SPATIAL_USE_BOOST in third_party/CMakeLists.txt). GEOS,
+# on Boost.Geometry (SPATIAL_USE_BOOST in iresearch/spatial/CMakeLists.txt). GEOS,
 # PROJ and GDAL are not vendored at all, so the extension has no dependency
 # outside the repository and every geometry function is its own code.
 #

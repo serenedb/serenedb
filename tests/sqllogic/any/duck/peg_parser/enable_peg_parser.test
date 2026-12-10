@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test enabling and disabling the PEG Parser
+
+statement error syntax error at or near "="
+select xvariable a = 1;
+
+statement error syntax error at or near "="
+select xvariable a = 1;
+
+# Just check that it works properly
+query
+SELECT * FROM values(1);
+----
+1

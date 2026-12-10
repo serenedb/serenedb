@@ -1,0 +1,128 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test reading unbound numerics as varchar with pg_numeric_as_varchar
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE IF EXISTS unbound_numerics')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE unbound_numerics(n NUMERIC)')
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO unbound_numerics VALUES (12345678901234567890123456789012345678901234567890), (0.12345678901234567890123456789012345678901234567890), (NULL)')
+
+# by default unbound numerics are read as double
+query
+SELECT typeof(n) FROM s.unbound_numerics LIMIT 1
+----
+DOUBLE
+
+statement ok
+SET pg_numeric_as_varchar=true
+
+statement ok
+CALL pg_clear_cache();
+
+# with pg_numeric_as_varchar the values are read as varchar without precision loss
+query
+SELECT typeof(n) FROM s.unbound_numerics LIMIT 1
+----
+VARCHAR
+
+query rowsort
+SELECT n FROM s.unbound_numerics
+----
+0.12345678901234567890123456789012345678901234567890
+12345678901234567890123456789012345678901234567890
+NULL
+
+# the setting also applies to postgres_query
+query
+SELECT * FROM postgres_query('s', 'SELECT n FROM unbound_numerics WHERE n > 1')
+----
+12345678901234567890123456789012345678901234567890
+
+# unbound numerics inside arrays
+statement ok
+CALL postgres_execute('s', 'DROP TABLE IF EXISTS unbound_numeric_arrays')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE unbound_numeric_arrays(n NUMERIC[])')
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO unbound_numeric_arrays VALUES (ARRAY[12345678901234567890123456789012345678901234567890::NUMERIC, 2])')
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT n FROM s.unbound_numeric_arrays
+----
+{12345678901234567890123456789012345678901234567890,2}
+
+# bounded numerics with a precision above DuckDB's decimal maximum of 38 take the same fallback
+statement ok
+CALL postgres_execute('s', 'DROP TABLE IF EXISTS oversized_numerics')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE oversized_numerics(n NUMERIC(50,10))')
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO oversized_numerics VALUES (1234567890123456789012345678901234567890.0123456789)')
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT typeof(n) FROM s.oversized_numerics
+----
+VARCHAR
+
+query
+SELECT n FROM s.oversized_numerics
+----
+1234567890123456789012345678901234567890.0123456789
+
+statement ok
+SET pg_numeric_as_varchar=false
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT typeof(n) FROM s.unbound_numerics LIMIT 1
+----
+DOUBLE
+
+query
+SELECT typeof(n) FROM s.oversized_numerics
+----
+DOUBLE
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE unbound_numerics')
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE oversized_numerics')
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE unbound_numeric_arrays')

@@ -1,0 +1,83 @@
+show-column-names false
+
+control substitution on
+
+# description: Test invisible spaces
+
+# non-breaking space
+query
+SELECT 42;
+----
+42
+
+# test all special unicode spaces
+# see https://jkorpela.fi/chars/spaces.html for a list
+foreach unicode_space ​ ﻿
+
+query
+SELECT${unicode_space}42;
+----
+42
+
+# unicode space in strings are not modified
+query
+SELECT${unicode_space}strlen('${unicode_space}')>=2;
+----
+t
+
+# unicode spaces in strings with escaped quotes
+query
+SELECT${unicode_space}strlen(' ''${unicode_space}')>=4;
+----
+t
+
+# unicode space in comment
+query
+SELECT${unicode_space} -- ${unicode_space};
+42
+----
+42
+
+# multiple unicode spaces
+query
+SELECT${unicode_space}42${unicode_space}${unicode_space}${unicode_space}${unicode_space}${unicode_space}
+----
+42
+
+# invisible space in identifiers
+query
+SELECT a${unicode_space} FROM (SELECT 42) t(a);
+----
+42
+
+endloop
+
+# the query can still fail even after replacing unicode spaces
+onlyif duckdb
+statement error
+SELEC 
+----
+<REGEX>:(.*Parser Error: syntax error.*|.*Catalog Error: Table with name SELEC does not exist!.*)
+
+
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error: syntax error.*|.*Catalog Error: Table with name SELEC does not exist!.*)
+skipif duckdb
+statement error
+SELEC 
+
+
+# only a unicode space
+statement ok
+ 
+
+onlyif duckdb
+statement error
+S
+----
+<REGEX>:(.*Parser Error: syntax error.*|.*Catalog Error: Table with name S does not exist!.*)
+
+
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error: syntax error.*|.*Catalog Error: Table with name S does not exist!.*)
+skipif duckdb
+statement error
+S

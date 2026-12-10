@@ -1,0 +1,174 @@
+mode skip https://github.com/serenedb/serenedb/issues/3032
+# Simple parse test
+query
+SELECT 1_2
+----
+?column?
+12
+
+# With decimal notation
+query
+SELECT 1_2.1_2E1_0
+----
+?column?
+121200000000
+
+# Cant start with an underscore
+statement error
+SELECT '_1_2'::INT
+----
+db error: ERROR: invalid input syntax for type integer: "_1_2"
+
+
+# Cant end with an underscore
+statement error
+SELECT '1_2_'::INT
+----
+db error: ERROR: invalid input syntax for type integer: "1_2_"
+
+
+# Decimals
+query
+SELECT 1_2.1_2
+----
+?column?
+12.12
+
+query
+SELECT 12.1_2
+----
+?column?
+12.12
+
+query
+SELECT 1_2.12
+----
+?column?
+12.12
+
+# Cant start with an underscore
+statement error
+SELECT '_12.12'::DECIMAL(4,2)
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type numeric: "_12.12"<slt:ignore>
+
+
+statement error
+SELECT '12._12'::DECIMAL(4,2)
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type numeric: "12._12"<slt:ignore>
+
+
+# Cant end with an underscore
+statement error
+SELECT '12_.12'::DECIMAL(4,2)
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type numeric: "12_.12"<slt:ignore>
+
+
+statement error
+SELECT '12.12_'::DECIMAL(4,2)
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type numeric: "12.12_"<slt:ignore>
+
+
+# Cant start with an underscore
+statement error
+SELECT '_12.12'::FLOAT == 12.12
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "_12.12"<slt:ignore>
+
+
+statement error
+SELECT '12._12'::FLOAT == 12.12
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12._12"<slt:ignore>
+
+
+statement error
+SELECT '12._12e2'::FLOAT == 12.12e2
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12._12e2"<slt:ignore>
+
+
+# Cant end with an underscore
+statement error
+SELECT '12_.12'::FLOAT == 12.12
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12_.12"<slt:ignore>
+
+
+statement error
+SELECT '12.12_'::FLOAT == 12.12
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12.12_"<slt:ignore>
+
+
+statement error
+SELECT '12.12_e2'::FLOAT == 12.12e2
+----
+<slt:ignore>db error: ERROR: invalid input syntax for type double precision: "12.12_e2"<slt:ignore>
+
+
+# Binary notation (trailing, leading and duplicate underscores)
+
+query
+SELECT '0b01_01'::INT
+----
+int4
+5
+
+query
+SELECT '0b0_1_0_1'::INT
+----
+int4
+5
+
+statement error
+SELECT '0b0_1_0_1_'::INT
+----
+db error: ERROR: invalid input syntax for type integer: "0b0_1_0_1_"
+
+
+query
+SELECT '0b_0_1_0_1'::INT
+----
+int4
+5
+
+statement error
+SELECT '0b0__1_0_1'::INT
+----
+db error: ERROR: invalid input syntax for type integer: "0b0__1_0_1"
+
+
+# Hex notation (trailing, leading and duplicate underscores)
+
+query
+SELECT '0xFF_FF'::INT;
+----
+int4
+65535
+
+query
+SELECT '0xF_F_F_F'::INT;
+----
+int4
+65535
+
+statement error
+SELECT '0x0_F_F_F_'::INT
+----
+db error: ERROR: invalid input syntax for type integer: "0x0_F_F_F_"
+
+
+query
+SELECT '0x_F_F_F'::INT
+----
+int4
+4095
+
+statement error
+SELECT '0x0__F_F_F'::INT
+----
+db error: ERROR: invalid input syntax for type integer: "0x0__F_F_F"

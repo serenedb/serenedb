@@ -1,0 +1,70 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test copy from database
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+DROP SCHEMA IF EXISTS s1.copy_schema CASCADE
+
+statement ok
+CREATE SCHEMA s1.copy_schema
+
+statement ok
+USE s1.copy_schema
+
+foreach table_name pg_numtypes pg_bytetypes pg_datetypes
+
+statement ok
+CREATE TABLE ${table_name} AS FROM public.${table_name}
+
+endloop
+
+statement ok
+USE ${__DATABASE__}
+
+statement ok
+DETACH s1
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES, SCHEMA 'copy_schema')
+
+statement ok
+USE s1.copy_schema
+
+statement ok
+create table big_tbl as from range(100000) t(id)
+
+statement ok
+create index i_index on big_tbl(id)
+
+statement ok
+create view my_view as select min(id) from copy_schema.big_tbl
+
+statement ok
+CREATE DATABASE new_db;
+
+statement ok
+COPY FROM DATABASE s1 TO new_db
+
+foreach table_name pg_numtypes pg_bytetypes pg_datetypes big_tbl my_view
+
+query
+SELECT COUNT(*) FROM (FROM new_db.copy_schema.${table_name} EXCEPT FROM ${table_name})
+----
+0
+
+endloop

@@ -24,7 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstring>
-#include <duckdb/common/number_text.hpp>
+#include <iresearch/common/number_text.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <string>
 #include <utility>

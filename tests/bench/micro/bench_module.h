@@ -34,6 +34,10 @@ bool AddMain(std::string_view module,
              int (*main)(int argc, const char* argv[]));
 bool AddMain(std::string_view module, int (*main)());
 
+void InitEngine();
+
+void StopEngine();
+
 }  // namespace sdb::bench
 namespace benchmark::internal {
 

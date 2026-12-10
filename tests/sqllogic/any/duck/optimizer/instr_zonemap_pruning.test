@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: INSTR prefix comparisons use string statistics for row-group pruning
+
+statement ok
+CREATE TABLE instr_pruning AS
+SELECT CASE WHEN i < 122880 THEN 'aaa' || i::VARCHAR
+            WHEN i < 245760 THEN 'mmm' || i::VARCHAR
+            ELSE 'zzz' || i::VARCHAR
+       END AS s
+FROM range(368640) tbl(i);
+
+query
+SELECT count(*) FROM instr_pruning WHERE instr(s, 'mmm') = 1;
+----
+122880
+
+query
+SELECT count(*) FROM instr_pruning WHERE instr(s, 'aaa') = 1;
+----
+122880
+
+query
+SELECT count(*) FROM instr_pruning WHERE instr(s, 'zzz') = 1;
+----
+122880
+
+# Equality matching is unordered
+# A prefix outside all row-group ranges does not scan any row groups

@@ -1,0 +1,46 @@
+show-column-names false
+
+# description: TRY(epoch_ns) over a column with timestamps outside the nanosecond range
+
+statement ok
+CREATE TABLE t(o TIMESTAMP);
+
+statement ok
+INSERT INTO t VALUES (TIMESTAMP '2300-01-01'), (TIMESTAMP '2000-01-01');
+
+query rowsort
+SELECT TRY(epoch_ns(o)) FROM t;
+----
+946684800000000000
+NULL
+
+statement error
+SELECT epoch_ns(o) FROM t;
+
+statement ok
+CREATE TABLE d(o DATE);
+
+statement ok
+INSERT INTO d VALUES (DATE '2300-01-01'), (DATE '2000-01-01');
+
+query rowsort
+SELECT TRY(epoch_ns(o)) FROM d;
+----
+946684800000000000
+NULL
+
+# the same holds for epoch_us of a date beyond the microsecond range
+statement ok
+CREATE TABLE d_us(o DATE);
+
+statement ok
+INSERT INTO d_us VALUES (DATE '300000-01-01'), (DATE '2000-01-01');
+
+query rowsort
+SELECT TRY(epoch_us(o)) FROM d_us;
+----
+946684800000000
+NULL
+
+statement error
+SELECT epoch_us(o) FROM d_us;

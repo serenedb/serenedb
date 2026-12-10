@@ -1,0 +1,56 @@
+show-column-names false
+
+control substitution on
+
+# description: Test deeply nested input with the PEG parser
+
+# Exercise nested list expressions through transformation and binding.
+foreach depth 1 10 100
+
+query
+FROM query('SELECT (' || repeat('[', ${depth}) || '1' || repeat(']', ${depth}) || ') IS NOT NULL');
+----
+t
+
+endloop
+
+query
+FROM query('SELECT ' || repeat('1 - (2 - (', 50) || '3' || repeat('))', 50));
+----
+-47
+
+onlyif duckdb
+statement error
+FROM query('SELECT (' || repeat('[', 300000) || '1' || repeat(']', 300000) || ') IS NOT NULL AS result');
+----
+Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.
+
+LINE 1: FROM query('SELECT (' || repeat('[', 300000) || '1' || repeat...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+# DUCKDB_ERROR: Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.\n\nLINE 1: FROM query('SELECT (' || repeat('[', 300000) || '1' || repeat...\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+skipif duckdb
+statement error
+FROM query('SELECT (' || repeat('[', 300000) || '1' || repeat(']', 300000) || ') IS NOT NULL AS result');
+
+
+query
+FROM query('SELECT (NULL::INT' || repeat('[]', 100) || ') IS NULL');
+----
+t
+
+onlyif duckdb
+statement error
+FROM query('SELECT (NULL::INT' || repeat('[]', 300000) || ') IS NULL');
+----
+Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.
+
+LINE 1: FROM query('SELECT (NULL::INT' || repeat('[]', 300000) || ')...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+# DUCKDB_ERROR: Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.\n\nLINE 1: FROM query('SELECT (NULL::INT' || repeat('[]', 300000) || ')...\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+skipif duckdb
+statement error
+FROM query('SELECT (NULL::INT' || repeat('[]', 300000) || ') IS NULL');

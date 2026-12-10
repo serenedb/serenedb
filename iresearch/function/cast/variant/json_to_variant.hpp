@@ -100,9 +100,10 @@ static JSONConversionFrame ConvertJSONArray(const JSONNode &arr, ToVariantGlobal
 	WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data, blob_offset_data[result_index], nullptr,
 	                                 0, VariantLogicalType::ARRAY);
 
-	auto &children_list_entry = variant.children_data[result_index];
 	uint32_t count = arr.size;
-	frame.child_index = children_list_entry.offset + children_offset_data[result_index];
+	if (WRITE_DATA) {
+		frame.child_index = variant.children_data[result_index].offset + children_offset_data[result_index];
+	}
 	WriteContainerData<WRITE_DATA>(result.variant, result_index, blob_offset_data[result_index], count,
 	                               children_offset_data[result_index]);
 
@@ -130,9 +131,10 @@ static JSONConversionFrame ConvertJSONObject(const JSONNode &obj, ToVariantGloba
 	                                 0, VariantLogicalType::OBJECT);
 
 	auto &variant = result.variant;
-	auto &children_list_entry = variant.children_data[result_index];
 	uint32_t count = NumericCast<uint32_t>(frame.members_end - frame.members_begin);
-	frame.child_index = children_list_entry.offset + children_offset_data[result_index];
+	if (WRITE_DATA) {
+		frame.child_index = variant.children_data[result_index].offset + children_offset_data[result_index];
+	}
 	WriteContainerData<WRITE_DATA>(result.variant, result_index, blob_offset_data[result_index], count,
 	                               children_offset_data[result_index]);
 

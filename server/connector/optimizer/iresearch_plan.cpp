@@ -1229,11 +1229,62 @@ bool TryClaimAnnRange(
   const PlannedScan& planned, duckdb::ClientContext& context) {
   auto& scan = planned.Bind();
   if (!scan.score.vector ||
-      scan.score.vector->natural_order != duckdb::OrderType::ASCENDING ||
-      scan.score.vector->radius != std::numeric_limits<float>::max()) {
+      scan.score.vector->natural_order != duckdb::OrderType::ASCENDING) {
     return false;
   }
+  auto& vs = *scan.score.vector;
+  const auto on_score = [&](const duckdb::Expression& side) {
+    bool negated = false;
+    const auto binding = ScoreSideBinding(&side, negated);
+    return binding &&
+           planned.IdOf(*binding) == connector::kInvertedIndexScoreId;
+  };
+  const auto bounds_score = [&](const duckdb::Expression& e) {
+    if (duckdb::BoundComparisonExpression::IsComparison(e)) {
+      const auto& cmp = e.Cast<duckdb::BoundFunctionExpression>();
+      return on_score(duckdb::BoundComparisonExpression::Left(cmp)) ||
+             on_score(duckdb::BoundComparisonExpression::Right(cmp));
+    }
+    return e.GetExpressionType() == duckdb::ExpressionType::COMPARE_BETWEEN &&
+           on_score(duckdb::BoundBetweenExpression::Input(
+             e.Cast<duckdb::BoundFunctionExpression>()));
+  };
+  for (duckdb::idx_t i = 0; i < filters.size(); ++i) {
+    auto& expr = *filters[i];
+    if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
+      auto& children =
+        expr.Cast<duckdb::BoundConjunctionExpression>().GetChildrenMutable();
+      if (absl::c_any_of(children, [&](const auto& child) {
+            return bounds_score(*child);
+          })) {
+        auto parts = std::move(children);
+        filters.erase(filters.begin() + i);
+        for (auto& part : parts) {
+          filters.push_back(std::move(part));
+        }
+        --i;
+      }
+      continue;
+    }
+    if (expr.GetExpressionType() != duckdb::ExpressionType::COMPARE_BETWEEN ||
+        !bounds_score(expr)) {
+      continue;
+    }
+    auto& between = expr.Cast<duckdb::BoundFunctionExpression>();
+    const auto& input = duckdb::BoundBetweenExpression::Input(between);
+    auto lower = duckdb::BoundComparisonExpression::Create(
+      duckdb::BoundBetweenExpression::LowerComparisonType(between),
+      input.Copy(), duckdb::BoundBetweenExpression::LowerBound(between).Copy());
+    auto upper = duckdb::BoundComparisonExpression::Create(
+      duckdb::BoundBetweenExpression::UpperComparisonType(between),
+      input.Copy(), duckdb::BoundBetweenExpression::UpperBound(between).Copy());
+    filters.erase(filters.begin() + i);
+    filters.push_back(std::move(lower));
+    filters.push_back(std::move(upper));
+    --i;
+  }
 
+  bool claimed = false;
   for (duckdb::idx_t i = 0; i < filters.size(); ++i) {
     auto& expr = *filters[i];
     if (!duckdb::BoundComparisonExpression::IsComparison(expr)) {
@@ -1286,29 +1337,36 @@ bool TryClaimAnnRange(
       continue;
     }
 
-    // Normalize to `score <op> radius` (score = the raw vector distance): put
+    // Normalize to `score <op> bound` (score = the raw vector distance): put
     // the score on the left, then fold away a `-(score)` wrapper. A radius is
-    // an upper bound on the distance; a lower bound stays a residual filter
-    // (the scan evaluates it in user-facing space).
-    float radius = *bound;
+    // an upper bound on the distance, a floor a lower one.
+    float distance = *bound;
     if (!score_on_left) {
       op = duckdb::FlipComparisonExpression(op);
     }
     if (negated) {
       op = duckdb::FlipComparisonExpression(op);
-      radius = -radius;
+      distance = -distance;
     }
-    const bool inclusive =
-      op == duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO;
-    if (op != duckdb::ExpressionType::COMPARE_LESSTHAN && !inclusive) {
+    const bool upper = op == duckdb::ExpressionType::COMPARE_LESSTHAN ||
+                       op == duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO;
+    if (upper ? vs.radius != std::numeric_limits<float>::max() : vs.Floored()) {
       continue;
     }
-    scan.score.vector->radius = radius;
-    scan.score.vector->radius_inclusive = inclusive;
+    if (upper) {
+      vs.radius = distance;
+      vs.radius_inclusive =
+        op == duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO;
+    } else {
+      vs.floor = distance;
+      vs.floor_inclusive =
+        op == duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO;
+    }
     filters.erase(filters.begin() + i);
-    return true;
+    --i;
+    claimed = true;
   }
-  return false;
+  return claimed;
 }
 
 bool ClaimSearchConjuncts(

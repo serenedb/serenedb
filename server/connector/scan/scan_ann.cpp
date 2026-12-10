@@ -151,7 +151,8 @@ void RescoreWhileReachable(ScanGlobalState& g, AnnLocalState& l,
     if (const auto& row = rows[i % rows.size()]; row.reader) {
       hit.score = row.reader->ComputeDistance(hit.doc, row.data);
     }
-    if (hit.score >= a.rescore_bar.load(std::memory_order_relaxed)) {
+    if (hit.score >= a.rescore_bar.load(std::memory_order_relaxed) &&
+        a.Beyond(hit.score)) {
       pending[pending_size++] = hit;
       if (pending_size == kPushBatch) {
         PushBest(g, pending);
@@ -181,7 +182,7 @@ void FlushSegment(ScanGlobalState& g, AnnLocalState& l) {
         RescoreUnit(g, l, pool);
       }
       for (const auto& hit : pool) {
-        if (hit.score > g.score_static_floor) {
+        if (hit.score > g.score_static_floor && g.ann.Beyond(hit.score)) {
           l.rescored.push_back(hit);
         }
       }
@@ -262,8 +263,8 @@ std::vector<irs::ScoreDoc> RankExactly(ScanGlobalState& g, RankedLocalState& l,
                                        uint64_t per_segment) {
   auto vs = *g.vector_scorer;
   vs.exact = true;
-  const auto filter =
-    MakeVectorFilter(vs, g.ClaimedWhere(), vs.EffectiveRadius());
+  const auto filter = MakeVectorFilter(
+    vs, g.ClaimedWhere(), vs.EffectiveRadius(), vs.EffectiveFloor());
   std::vector<irs::ScoreDoc> ranked;
   for (const auto seg : g.segment_order) {
     l.Classify(g, seg);
@@ -380,6 +381,8 @@ void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {
     a.rescore =
       vs->rescore_width > 0.f ||
       (g.has_lookup_filter && vs->quant != irs::VectorQuantization::None);
+    a.beyond = vs->FloorMode();
+    a.beyond_edge = irs::RadiusThreshold(vs->metric, vs->EffectiveFloor());
     if (g.has_lookup_filter) {
       constexpr double kLookupFilterOverfetch = 4.0;
       pool = std::max(pool, vs->kind == irs::AnnKind::Hnsw

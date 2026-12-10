@@ -1,0 +1,496 @@
+control substitution on
+
+statement ok
+CREATE TABLE vf (pk INTEGER PRIMARY KEY, emb FLOAT[2], grp INTEGER);
+
+
+statement ok
+INSERT INTO vf
+SELECT i, [i, 0]::FLOAT[2], CASE WHEN i >= 900 THEN 1 ELSE 0 END FROM range(1000) t(i);
+
+
+query
+SELECT pk FROM vf
+WHERE emb <-> [0, 0]::FLOAT[2] > 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+501
+502
+503
+
+
+statement ok
+CREATE INDEX vf_idx ON vf
+    USING inverted (pk, emb hnsw (metric = 'l2', quant = 'none')) INCLUDE (grp);
+
+
+query
+SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] > 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+501
+502
+503
+
+
+query
+EXPLAIN SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] > 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ──────────────────╮
+│ Index: vf_idx                     │
+│ Lookup: search                    │
+│ Score: l2_distance(emb, FLOAT[2]) │
+│ Floor: > 500                      │
+│ Top: 3                            │
+│ Projections: pk                   │
+│ ~1,000 rows                       │
+╰───────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] >= 500 AND emb <-> [0, 0]::FLOAT[2] < 504
+ORDER BY pk;
+----
+QUERY PLAN
+╭─ ORDER_BY ─────────╮
+│ Order By: pk ASC   │
+│ ~1,000 rows        │
+╰──────────┬─────────╯
+╭─ IRESEARCH_SCAN ───╮
+│ Index: vf_idx      │
+│ Lookup: search     │
+│ Index Filter:      │
+│ ╭─ Vector Range ─╮ │
+│ │ Field: emb     │ │
+│ │ Metric: l2     │ │
+│ │ Radius: < 504  │ │
+│ │ Floor: >= 500  │ │
+│ ╰────────────────╯ │
+│ Projections: pk    │
+│ ~1,000 rows        │
+╰────────────────────╯
+
+
+query
+SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] >= 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+500
+501
+502
+
+
+query
+SELECT pk FROM vf_idx
+WHERE 500 < emb <-> [0, 0]::FLOAT[2]
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+501
+502
+503
+
+
+query
+SELECT pk FROM vf_idx
+WHERE grp = 1 AND emb <-> [0, 0]::FLOAT[2] > 0.5
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+900
+901
+902
+
+
+query
+SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] > 500 AND emb <-> [0, 0]::FLOAT[2] < 504
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 10;
+----
+pk
+501
+502
+503
+
+
+query
+SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] >= 500 AND emb <-> [0, 0]::FLOAT[2] <= 503
+ORDER BY pk;
+----
+pk
+500
+501
+502
+503
+
+
+query
+SELECT count(*) AS n FROM vf_idx WHERE emb <-> [0, 0]::FLOAT[2] > 989.5;
+----
+n
+10
+
+
+query
+SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] > 997
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 5;
+----
+pk
+998
+999
+
+
+query
+SELECT count(*) AS n FROM (
+  SELECT pk FROM vf_idx
+  WHERE emb <-> [0, 0]::FLOAT[2] > 2000
+  ORDER BY emb <-> [0, 0]::FLOAT[2]
+  LIMIT 5) far;
+----
+n
+0
+
+
+statement ok
+SET sdb_ann_force_exact = true;
+
+
+query
+SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] > 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+501
+502
+503
+
+
+query
+SELECT pk FROM vf_idx
+WHERE emb <-> [0, 0]::FLOAT[2] >= 500 AND emb <-> [0, 0]::FLOAT[2] < 503
+ORDER BY pk;
+----
+pk
+500
+501
+502
+
+
+statement ok
+RESET sdb_ann_force_exact;
+
+
+statement ok
+COPY (SELECT i AS pk, [i, 0]::FLOAT[] AS emb FROM range(1000) t(i))
+TO '${__TEST_DIR__}/vector_floor.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vf_view AS
+    SELECT pk, emb::FLOAT[2] AS emb FROM read_parquet('${__TEST_DIR__}/vector_floor.parquet');
+
+
+statement ok
+CREATE INDEX vf_view_idx ON vf_view
+    USING inverted (pk, emb hnsw (metric = 'l2'));
+
+
+query
+SELECT pk FROM vf_view_idx
+WHERE emb <-> [0, 0]::FLOAT[2] > 500
+ORDER BY emb <-> [0, 0]::FLOAT[2]
+LIMIT 3;
+----
+pk
+501
+502
+503
+
+
+statement ok
+CREATE TABLE vfg (pk INTEGER PRIMARY KEY, emb FLOAT[8]) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX vfg_none ON vfg USING inverted (pk, emb hnsw (metric = 'l2', quant = 'none'));
+
+
+statement ok
+CREATE INDEX vfg_sq8 ON vfg USING inverted (pk, emb hnsw (metric = 'l2', quant = 'sq8'));
+
+
+statement ok
+CREATE INDEX vfg_ivf ON vfg USING inverted (pk, emb ivf (metric = 'l2'));
+
+
+statement ok
+CREATE MACRO vfg_row(i) AS
+  [sin(i * 0.37), cos(i * 0.11), sin(i * 1.3), cos(i * 0.7),
+   sin(i * 2.1), cos(i * 0.29), sin(i * 0.05), cos(i * 1.7)]::FLOAT[8];
+
+
+statement ok
+INSERT INTO vfg SELECT i, vfg_row(i) FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vfg;
+
+
+statement ok
+INSERT INTO vfg SELECT i, vfg_row(i) FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vfg;
+
+
+statement ok
+INSERT INTO vfg SELECT i, vfg_row(i) FROM range(2000, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vfg;
+
+
+statement ok
+CREATE MACRO vfg_q() AS [0.1, -0.2, 0.3, 0.0, 0.05, -0.1, 0.2, 0.1]::FLOAT[8];
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 2.3
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_none WHERE emb <-> vfg_q() > 2.3
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() >= 1.9
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_none WHERE emb <-> vfg_q() >= 1.9
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 2.6
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_none WHERE emb <-> vfg_q() > 2.6
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_none WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT (SELECT count(*) FROM vfg_none WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0)
+     = (SELECT count(*) FROM vfg WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0) AS same;
+----
+same
+t
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE emb <-> vfg_q() <= 2.3) AS outside
+FROM (SELECT pk, emb FROM vfg_sq8 WHERE emb <-> vfg_q() > 2.3
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	outside
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE emb <-> vfg_q() < 1.9) AS outside
+FROM (SELECT pk, emb FROM vfg_sq8 WHERE emb <-> vfg_q() >= 1.9
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	outside
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE emb <-> vfg_q() <= 1.9 OR emb <-> vfg_q() >= 2.0) AS outside
+FROM (SELECT pk, emb FROM vfg_sq8 WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	outside
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE emb <-> vfg_q() <= 2.3) AS outside
+FROM (SELECT pk, emb FROM vfg_ivf WHERE emb <-> vfg_q() > 2.3
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	outside
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE emb <-> vfg_q() < 1.9) AS outside
+FROM (SELECT pk, emb FROM vfg_ivf WHERE emb <-> vfg_q() >= 1.9
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	outside
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE emb <-> vfg_q() <= 1.9 OR emb <-> vfg_q() >= 2.0) AS outside
+FROM (SELECT pk, emb FROM vfg_ivf WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	outside
+10	0
+
+
+statement ok
+SET sdb_hnsw_ef_search = 3000;
+
+
+statement ok
+SET sdb_ivf_search_nprobe = 4096;
+
+
+statement ok
+SET sdb_ann_rescore_width = 8;
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 2.3
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_sq8 WHERE emb <-> vfg_q() > 2.3
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() >= 1.9
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_sq8 WHERE emb <-> vfg_q() >= 1.9
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 2.6
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_sq8 WHERE emb <-> vfg_q() > 2.6
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_sq8 WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 2.3
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_ivf WHERE emb <-> vfg_q() > 2.3
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() >= 1.9
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_ivf WHERE emb <-> vfg_q() >= 1.9
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 2.6
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_ivf WHERE emb <-> vfg_q() > 2.6
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+query
+SELECT count(*) AS hits, count(*) FILTER (WHERE pk NOT IN (
+  SELECT pk FROM vfg WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0
+  ORDER BY emb <-> vfg_q() LIMIT 10)) AS missed
+FROM (SELECT pk FROM vfg_ivf WHERE emb <-> vfg_q() > 1.9 AND emb <-> vfg_q() < 2.0
+      ORDER BY emb <-> vfg_q() LIMIT 10) found;
+----
+hits	missed
+10	0
+
+
+statement ok
+RESET sdb_hnsw_ef_search;
+
+
+statement ok
+RESET sdb_ivf_search_nprobe;
+
+
+statement ok
+RESET sdb_ann_rescore_width;

@@ -43,7 +43,7 @@ QueryBuilder::ptr ByRadius::PrepareSegment(const SegmentView& segment,
   return PrepareExactVectors(segment, ctx, field_id(), opts.query, opts.ann_id,
                              opts.metric, opts.inner, opts.index_part,
                              opts.has_column_part, opts.radius, opts.inclusive,
-                             GetBoost());
+                             opts.floor, opts.floor_mode, GetBoost());
 }
 
 PrepareCollector::ptr ByRadius::MakeCollectorImpl(const Scorer* scorer,

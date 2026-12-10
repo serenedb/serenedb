@@ -231,6 +231,7 @@ struct HnswFrontierOrder {
 struct HnswSearchScratch {
   HnswVisited visited;
   HnswVisited visited_hop2;
+  HnswVisited inside;
   std::vector<HnswCandidate> nearest;
   std::vector<HnswCandidate> frontier;
   std::vector<uint32_t> batch;
@@ -248,6 +249,26 @@ struct HnswAcceptAll {
   static constexpr bool kAll = true;
   bool operator()(uint32_t) const noexcept { return true; }
 };
+
+struct HnswKeepAll {
+  static constexpr bool kAll = true;
+  bool operator()(uint32_t) const noexcept { return true; }
+};
+
+struct HnswKeepOutside {
+  static constexpr bool kAll = false;
+  const HnswVisited* inside;
+  bool operator()(uint32_t node) const noexcept { return !inside->Test(node); }
+};
+
+template<typename Keep>
+IRS_FORCE_INLINE bool HnswKept(const Keep& keep, uint32_t node) noexcept {
+  if constexpr (Keep::kAll) {
+    return true;
+  } else {
+    return keep(node);
+  }
+}
 
 enum class HnswWalk : uint8_t {
   Through,
@@ -437,6 +458,59 @@ void HnswComputeDistances(const float* q, const float* base, uint32_t d,
 
 inline constexpr score_t kHnswNoThreshold =
   std::numeric_limits<score_t>::lowest();
+
+template<bool Inclusive, typename Dist>
+class HnswShellDist {
+ public:
+  HnswShellDist(Dist& inner, score_t floor, HnswVisited& inside,
+                float width) noexcept
+    : _inner{inner}, _floor{floor}, _inside{inside}, _width{width} {}
+
+  score_t One(uint32_t id) {
+    score_t out = 0;
+    Batch({&id, 1}, &out);
+    return out;
+  }
+
+  void Batch(std::span<const uint32_t> ids, score_t* out,
+             score_t = kHnswNoThreshold) {
+    _inner.Batch(ids, out, kHnswNoThreshold);
+    if constexpr (requires { _inner.qr; }) {
+      if (_width > 0.f) {
+        _errors.resize(ids.size());
+        _inner.qr->ScoreErrors(_inner.codes, _inner.record_size, ids,
+                               {out, ids.size()}, _errors.data());
+        for (size_t i = 0; i < ids.size(); ++i) {
+          out[i] = Shell(ids[i], out[i], _width * _errors[i]);
+        }
+        return;
+      }
+    }
+    for (size_t i = 0; i < ids.size(); ++i) {
+      out[i] = Shell(ids[i], out[i], 0);
+    }
+  }
+
+  void Prefetch(uint32_t id) { _inner.Prefetch(id); }
+
+  score_t Unshell(score_t score) const noexcept { return score + _floor; }
+
+ private:
+  score_t Shell(uint32_t id, score_t score, score_t spread) {
+    const auto lowest = score - spread;
+    if (Inclusive ? lowest <= _floor : lowest < _floor) {
+      return score - _floor;
+    }
+    _inside.Set(id);
+    return _floor - score;
+  }
+
+  Dist& _inner;
+  score_t _floor;
+  HnswVisited& _inside;
+  float _width;
+  std::vector<score_t> _errors;
+};
 
 inline constexpr uint32_t kHnswPanoramaLevel = 64;
 inline constexpr uint32_t kHnswPanoramaMinDim = 4 * kHnswPanoramaLevel;
@@ -680,10 +754,11 @@ void HnswCollectAsked(const HnswGraph& graph, Dist& dist, uint32_t level,
   }
 }
 
-template<HnswWalk Walk = HnswWalk::Through, typename Dist, typename Accept>
+template<HnswWalk Walk = HnswWalk::Through, typename Dist, typename Accept,
+         typename Keep = HnswKeepAll>
 bool HnswExpandLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
                      uint32_t ef, HnswSearchScratch& s, const Accept& accept,
-                     uint64_t budget = kHnswNoBudget) {
+                     uint64_t budget = kHnswNoBudget, const Keep& keep = {}) {
   auto& nearest = s.nearest;
   auto& frontier = s.frontier;
 
@@ -766,9 +841,10 @@ bool HnswExpandLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
       if (nearest.size() >= ef && cand.score <= nearest.front().score) {
         continue;
       }
-      if ((Walk != HnswWalk::Through && Walk != HnswWalk::Bridge &&
-           Walk != HnswWalk::Adaptive) ||
-          accept(cand.node)) {
+      if (((Walk != HnswWalk::Through && Walk != HnswWalk::Bridge &&
+            Walk != HnswWalk::Adaptive) ||
+           accept(cand.node)) &&
+          HnswKept(keep, cand.node)) {
         HnswKeepNearest(nearest, cand, ef);
       }
       __builtin_prefetch(graph.Neighbors(cand.node, level).data(), 0, 1);
@@ -1092,10 +1168,10 @@ void HnswInsert(HnswGraphWriter& graph, uint32_t node, Dist& dist,
 }
 
 template<HnswWalk Walk = HnswWalk::Through, typename Dist,
-         typename Accept = HnswAcceptAll>
+         typename Accept = HnswAcceptAll, typename Keep = HnswKeepAll>
 bool HnswSearchTopK(const HnswGraph& graph, Dist& dist, uint32_t ef,
                     HnswSearchScratch& s, const Accept& accept = {},
-                    uint64_t budget = kHnswNoBudget) {
+                    uint64_t budget = kHnswNoBudget, const Keep& keep = {}) {
   HnswResetSearch(s);
   if (graph.Empty()) {
     return true;
@@ -1106,7 +1182,7 @@ bool HnswSearchTopK(const HnswGraph& graph, Dist& dist, uint32_t ef,
   }
   const auto cur = HnswDescendToBase(graph, dist, ef, s);
   s.frontier.assign(1, cur);
-  if (accept(cur.node)) {
+  if (accept(cur.node) && HnswKept(keep, cur.node)) {
     s.nearest.assign(1, cur);
   }
   if constexpr (Walk == HnswWalk::Adaptive) {
@@ -1122,13 +1198,15 @@ bool HnswSearchTopK(const HnswGraph& graph, Dist& dist, uint32_t ef,
     }
     s.two_hop = HnswScarce(admitted, seen, s.admit_share);
   }
-  return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
+  return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget, keep);
 }
 
-template<HnswWalk Walk, typename Dist, typename Accept>
+template<HnswWalk Walk, typename Dist, typename Accept,
+         typename Keep = HnswKeepAll>
 bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
                         HnswSearchScratch& s, std::span<const uint32_t> seeds,
-                        const Accept& accept, uint64_t budget) {
+                        const Accept& accept, uint64_t budget,
+                        const Keep& keep = {}) {
   HnswResetSearch(s);
   s.visited.Reset(graph.Size(), HnswWalkVisits(ef, graph.M0()), HnswWalks::One);
   if constexpr (kHnswHops<Walk>) {
@@ -1151,7 +1229,7 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
   for (size_t i = 0; i < s.batch.size(); ++i) {
     const HnswCandidate cand{s.scores[i], s.batch[i]};
     s.frontier.push_back(cand);
-    if (accept(cand.node)) {
+    if (accept(cand.node) && HnswKept(keep, cand.node)) {
       s.nearest.push_back(cand);
     }
   }
@@ -1161,18 +1239,31 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
     std::pop_heap(s.nearest.begin(), s.nearest.end(), HnswNearestOrder{});
     s.nearest.pop_back();
   }
-  return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
+  return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget, keep);
 }
 
-template<bool Inclusive, typename Dist, typename Accept = HnswAcceptAll>
+struct HnswNoFloor {
+  bool operator()(score_t) const noexcept { return true; }
+};
+
+template<bool Inclusive>
+struct HnswBelow {
+  score_t floor;
+  bool operator()(score_t score) const noexcept {
+    return Inclusive ? score <= floor : score < floor;
+  }
+};
+
+template<bool Inclusive, typename Dist, typename Accept = HnswAcceptAll,
+         typename Below = HnswNoFloor>
 void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
                       size_t max_results, HnswSearchScratch& s,
-                      const Accept& admit = {}) {
-  const auto accept = [threshold](score_t score) {
+                      const Accept& admit = {}, const Below& below = {}) {
+  const auto accept = [threshold, &below](score_t score) {
     if constexpr (Inclusive) {
-      return score >= threshold;
+      return score >= threshold && below(score);
     } else {
-      return score > threshold;
+      return score > threshold && below(score);
     }
   };
   auto& found = s.nearest;

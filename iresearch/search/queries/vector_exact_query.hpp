@@ -39,7 +39,8 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
                    VectorMetric metric, score_t boost,
                    VectorPrefilter&& prefilter, AnnExactCodes codes = {},
                    std::optional<score_t> threshold = {},
-                   bool inclusive = false)
+                   bool inclusive = false, score_t floor = 0,
+                   VectorFloor floor_mode = VectorFloor::None)
     : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                        QueryKind::Ann},
       _column{&column},
@@ -50,6 +51,8 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
       _metric{metric},
       _boost{boost},
       _threshold{threshold},
+      _floor{floor},
+      _floor_mode{floor_mode},
       _inclusive{inclusive} {}
 
   const ColumnReader& Column() const noexcept { return *_column; }
@@ -66,6 +69,8 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   ann::Root::ptr PlanAnn(const ann::Context& ctx) const final;
   std::optional<score_t> Threshold() const noexcept { return _threshold; }
   bool Inclusive() const noexcept { return _inclusive; }
+  score_t Floor() const noexcept { return _floor; }
+  VectorFloor FloorMode() const noexcept { return _floor_mode; }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}
 
@@ -80,6 +85,8 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   VectorMetric _metric;
   score_t _boost;
   std::optional<score_t> _threshold;
+  score_t _floor;
+  VectorFloor _floor_mode;
   bool _inclusive;
 };
 

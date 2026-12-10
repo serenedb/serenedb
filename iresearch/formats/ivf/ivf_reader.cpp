@@ -118,12 +118,17 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
     effort != 0 ? effort
                 : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
                                 tree.Levels() == 1 ? tree.Root().size : 0);
-  if (!PrepareVectorState(tree, segment, ctx, opts, nprobe, state, inner,
-                          CodebookUse::Search,
-                          IvfSearchBeam(nprobe, opts.min_search_fanout,
-                                        opts.max_search_fanout))) {
+  const bool widens = opts.floor_mode != VectorFloor::None;
+  if (!PrepareVectorState(
+        tree, segment, ctx, opts,
+        widens ? std::numeric_limits<uint32_t>::max() : nprobe, state, inner,
+        CodebookUse::Search,
+        widens ? std::numeric_limits<uint32_t>::max()
+               : IvfSearchBeam(nprobe, opts.min_search_fanout,
+                               opts.max_search_fanout))) {
     return QueryBuilder::Empty();
   }
+  state.probe = nprobe;
   state.top_k = opts.top_k;
   state.rescore_width = opts.rescore_width;
 

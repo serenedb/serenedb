@@ -23,11 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -88,13 +90,13 @@ struct CentroidsNode {
     std::span<const size_t> starts, std::span<const size_t> sizes,
     LayerBuffers& bufs, size_t& n_total);
 
-  template<VectorMetric Metric>
+  template<VectorMetric Metric, bool Shell = false>
   static void Search(std::span<const float> query, duckdb::InputFileReader& in,
                      uint32_t beam, size_t level,
                      std::span<const CentroidsNodeView> nodes,
                      size_t layer_base, size_t layer_total,
                      std::vector<LayerBuffers>& layers,
-                     std::vector<Candidate>& leaves) {
+                     std::vector<Candidate>& leaves, score_t shell = 0) {
     SDB_ASSERT(!nodes.empty());
     const auto d = query.size();
     const float* q = query.data();
@@ -109,7 +111,10 @@ struct CentroidsNode {
     for (const auto& node : nodes) {
       for (size_t i = 0; i < node.size; ++i) {
         const auto centroid = node.centroids.subspan(i * d, d);
-        const float dist = ComputeDistance<Metric>(q, centroid.data(), d);
+        float dist = ComputeDistance<Metric>(q, centroid.data(), d);
+        if constexpr (Shell) {
+          dist = -std::abs(dist - shell);
+        }
         const bool is_leaf =
           level == 0 || node.child_offsets[i + 1] == node.child_offsets[i];
         if (is_leaf) {
@@ -137,8 +142,9 @@ struct CentroidsNode {
     size_t n_total = 0;
     auto next = CentroidsNode::ReadLayer(in, level - 1, d, starts, sizes,
                                          layers.emplace_back(), n_total);
-    Search<Metric>(query, in, beam, level - 1, next, layer_base + layer_total,
-                   n_total, layers, leaves);
+    Search<Metric, Shell>(query, in, beam, level - 1, next,
+                          layer_base + layer_total, n_total, layers, leaves,
+                          shell);
   }
 };
 
@@ -156,7 +162,8 @@ class CentroidsTree {
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,
-              std::vector<float>* out_centroids, uint32_t beam = 0) const;
+              std::vector<float>* out_centroids, uint32_t beam = 0,
+              std::optional<score_t> shell = std::nullopt) const;
 
   const duckdb::InputFile& File() const noexcept { return _file; }
   size_t Dim() const noexcept { return _meta.d; }

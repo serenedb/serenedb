@@ -437,7 +437,7 @@ void ScanBindData::AppendSummary(
     vector && vector->radius != std::numeric_limits<float>::max();
   if (vector_is_range) {
     const auto display =
-      MakeVectorFilter(*vector, search.filter, vector->radius);
+      MakeVectorFilter(*vector, search.filter, vector->radius, vector->floor);
     out.insert("Index Filter", duckdb::ExplainValue(irs::ToExplainNode(
                                  *display, name_of, type_of, key_of)));
   } else if (search.filter) {
@@ -484,6 +484,10 @@ void ScanBindData::AppendSummary(
                absl::StrCat(VectorMetricFunctionName(vector->metric), "(",
                             name_of(col_id, irs::StringLayout::kStrings), ", ",
                             ctype.ToString(), ")"));
+    if (vector->Floored()) {
+      out.insert("Floor", absl::StrCat(vector->floor_inclusive ? ">= " : "> ",
+                                       vector->floor));
+    }
     if (vector->exact || !score.HasTopK()) {
       out.insert("Exact", "brute force over the stored vectors");
     }
@@ -619,6 +623,10 @@ irs::FilterTree IndexFilterTree(const ScanBindData& bind,
     } else {
       attributes["Radius"] =
         absl::StrCat(vector->radius_inclusive ? "<= " : "< ", vector->radius);
+    }
+    if (vector->Floored()) {
+      attributes["Floor"] =
+        absl::StrCat(vector->floor_inclusive ? ">= " : "> ", vector->floor);
     }
   }
   return tree;

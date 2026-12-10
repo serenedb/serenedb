@@ -24,6 +24,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
+#include <absl/synchronization/mutex.h>
 #include <fast_float/fast_float.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -32,6 +33,7 @@
 
 #include <charconv>
 #include <cstring>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 
 // SCRAM-SHA-256 crypto (RFC 5802) over OpenSSL -- the same primitives libpq's
 // scram-common wraps. SASLprep (RFC 4013) is not applied: ASCII passwords are
@@ -51,6 +53,49 @@ std::string Md5Hex(std::string_view data) {
   EVP_Digest(data.data(), data.size(), digest, &len, EVP_md5(), nullptr);
   return absl::BytesToHexString(
     {reinterpret_cast<const char*>(digest), sizeof(digest)});
+}
+
+class VerifiedPasswords {
+ public:
+  VerifiedPasswords() : _keyed{RandomBytes(_key)} {}
+
+  bool Contains(const ScramVerifier& verifier, std::string_view password) {
+    if (!_keyed) {
+      return false;
+    }
+    const auto mac = Mac(password);
+    absl::ReaderMutexLock lock{&_mutex};
+    const auto it = _macs.find(verifier.stored_key);
+    return it != _macs.end() && ConstantTimeEqual(it->second, mac);
+  }
+
+  void Add(const ScramVerifier& verifier, std::string_view password) {
+    if (!_keyed) {
+      return;
+    }
+    const auto mac = Mac(password);
+    absl::MutexLock lock{&_mutex};
+    _macs.insert_or_assign(verifier.stored_key, mac);
+  }
+
+ private:
+  using Digest = std::array<uint8_t, kScramKeyLen>;
+
+  Digest Mac(std::string_view password) const {
+    Digest mac{};
+    Hmac256(_key, password, mac.data());
+    return mac;
+  }
+
+  Digest _key{};
+  bool _keyed;
+  absl::Mutex _mutex;
+  irs::containers::FlatHashMap<Digest, Digest> _macs ABSL_GUARDED_BY(_mutex);
+};
+
+VerifiedPasswords& Verified() {
+  static VerifiedPasswords gVerified;
+  return gVerified;
 }
 
 }  // namespace
@@ -191,6 +236,9 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
 
 bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
                                  std::string_view password) {
+  if (Verified().Contains(verifier, password)) {
+    return true;
+  }
   const std::string prepared = SaslPrep(password);
   uint8_t salted[kScramKeyLen];
   if (PKCS5_PBKDF2_HMAC(
@@ -204,8 +252,12 @@ bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
   Hmac256({salted, kScramKeyLen}, "Client Key", client_key);
   uint8_t computed_stored[kScramKeyLen];
   SHA256(client_key, kScramKeyLen, computed_stored);
-  return ConstantTimeEqual({computed_stored, kScramKeyLen},
-                           verifier.stored_key);
+  const bool ok =
+    ConstantTimeEqual({computed_stored, kScramKeyLen}, verifier.stored_key);
+  if (ok) {
+    Verified().Add(verifier, password);
+  }
+  return ok;
 }
 
 bool VerifyClientProof(const ScramVerifier& verifier,

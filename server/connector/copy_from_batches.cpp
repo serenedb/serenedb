@@ -360,7 +360,7 @@ class BinaryRanges {
       }
       _file->ReadInOrder();
       _stream_bytes = duckdb::RowInput::StreamBytes(_file->HostStream());
-      SDB_ENSURE(_file->Rows().Viewable());
+      SDB_ASSERT(_file->Rows().Viewable());
       _ranges = std::make_unique<duckdb::RowRanges>(
         duckdb::BufferAllocator::Get(context), _file->Rows(), _start, size,
         _stream_bytes);

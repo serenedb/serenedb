@@ -298,7 +298,7 @@ string CopyContext(const string &source, idx_t line, const string &column, bool 
 	return CopyContext(source, absl::StrCat("line ", line), column, has_value, value);
 }
 
-string CopyContext(const string &source, const string &position, const string &column, bool has_value,
+string CopyContext(const string &source, std::string_view position, const string &column, bool has_value,
                    const string &value) {
 	auto context = absl::StrCat(source, ", ", position);
 	if (!column.empty()) {

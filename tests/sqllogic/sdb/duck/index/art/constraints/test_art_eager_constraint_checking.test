@@ -5,6 +5,7 @@ control comparemode duckdb
 # description: Contains tests previously triggering the eager constraint checking limitation.
 
 # Keep rowid assertions stable under automatic checkpoints.
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 0;
 

@@ -14,9 +14,11 @@ control comparemode duckdb
 statement ok
 CREATE DATABASE db1 WITH (BLOCK_SIZE = 16384);
 
+onlyif duckdb
 statement ok
 SET force_column_metadata_reuse=true
 
+onlyif duckdb
 statement ok
 SET debug_verify_blocks=true
 

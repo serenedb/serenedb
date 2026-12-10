@@ -6,6 +6,11 @@ control substitution on
 
 # description: Test the file_row_number option of the parquet reader
 
+#
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # lets eliminate some row groups using parquet stats and see what happens
 query
 select row_group_id, row_group_num_rows, stats_min, stats_max from parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/file_row_number.parquet') order by row_group_id

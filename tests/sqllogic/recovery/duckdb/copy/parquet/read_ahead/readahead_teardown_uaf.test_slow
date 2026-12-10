@@ -6,6 +6,10 @@ control substitution on
 
 # description: Read-ahead use-after-free when LIMIT frees TaskExecutor mid async I/O
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET async_threads=1
 

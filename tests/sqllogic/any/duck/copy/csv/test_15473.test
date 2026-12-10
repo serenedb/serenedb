@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test for issue 15473
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/15473.csv');
 ----

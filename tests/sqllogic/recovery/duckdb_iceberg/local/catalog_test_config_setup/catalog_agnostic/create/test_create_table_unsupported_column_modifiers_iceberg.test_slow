@@ -33,11 +33,13 @@ statement error Column collations are not supported for Iceberg tables
 CREATE TABLE unsupported_create (i VARCHAR COLLATE nocase);
 
 # Column compression
-statement error Column compression is not supported for Iceberg tables
+# DUCKDB_ERROR: Column compression is not supported for Iceberg tables
+statement error
 CREATE TABLE unsupported_create (i INTEGER USING COMPRESSION rle);
 
 # Explicitly uncompressed column
-statement error Column compression is not supported for Iceberg tables
+# DUCKDB_ERROR: Column compression is not supported for Iceberg tables
+statement error
 CREATE TABLE unsupported_create (i INTEGER USING COMPRESSION uncompressed);
 
 # CTAS can inherit collation from its query result.

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Fields spanning whole 64-byte blocks that hold nothing to end or change them, read by the general lexing step
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT line FROM (VALUES (1, repeat('x', 100)), (2, 'y')) t(i, line) ORDER BY i)
 TO '${__TEST_DIR__}/first_line_long.csv' (HEADER false, DELIMITER '|', QUOTE '~');

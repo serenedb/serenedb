@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test DML statements (INSERT/UPDATE/DELETE) as CTE bodies, including RETURNING, unreferenced CTEs, side-effect semantics, multiple DML CTEs, snapshot isolation, nested WITH, transactions, prepared statements, and rejection of DML CTEs inside views
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t (i INTEGER, j INTEGER);
 
@@ -1321,6 +1325,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query rowsort
 FROM persist_v;

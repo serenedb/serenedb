@@ -1,12 +1,12 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
-control comparemode duckdb
 
 # description: Test ART creation very long BLOBs.
 
+onlyif duckdb
 statement ok
 SET index_scan_max_count = 1;
 
+onlyif duckdb
 statement ok
 SET index_scan_percentage = 1.0;
 
@@ -42,7 +42,7 @@ CREATE INDEX idx ON long_strings(id);
 query rowsort
 SELECT octet_length(id) FROM long_strings WHERE id = repeat('hello', 16_000_000);
 ----
-80_000_000
-80_000_000
-80_000_000
-80_000_000
+80000000
+80000000
+80000000
+80000000

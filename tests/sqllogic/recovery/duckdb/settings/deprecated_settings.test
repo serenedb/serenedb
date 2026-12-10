@@ -35,6 +35,7 @@ SET experimental_metadata_reuse=false;
 <slt:ignore>The 'experimental_metadata_reuse' setting is deprecated and will be removed in a future release.<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SET force_column_metadata_reuse=true;
 ----

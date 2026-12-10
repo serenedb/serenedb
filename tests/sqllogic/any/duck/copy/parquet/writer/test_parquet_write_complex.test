@@ -5,6 +5,10 @@ control substitution on
 # description: Parquet read and re-write various files
 
 # alltypes_dictionary: scan as parquet
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort alltypes_dictionary
 SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_dictionary.parquet');
 ----

@@ -10,6 +10,7 @@ control substitution on
 statement ok
 CREATE DATABASE geom_no_merge WITH (ROW_GROUP_SIZE = 4096);
 
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 0;
 
@@ -67,6 +68,7 @@ SELECT rowid, i FROM geom_no_merge.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
 statement ok
 DELETE FROM geom_no_merge.t WHERE i >= 1000 AND i < 2000;
 
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 99;
 

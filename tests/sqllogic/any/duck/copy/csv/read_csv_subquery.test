@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Issue #7599 - read_json/auto with SELECT output as source parameter raises INTERNAL Error
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error subqueries
 WITH urls AS (
 	SELECT 'a.csv' AS url UNION ALL SELECT 'b.csv'

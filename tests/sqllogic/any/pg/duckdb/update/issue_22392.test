@@ -1,11 +1,10 @@
-show-column-names false
-control comparemode duckdb
-
 # description: Regression for issue #22392.
 
+onlyif duckdb
 statement ok
 SET index_scan_percentage = 1.0;
 
+onlyif duckdb
 statement ok
 SET index_scan_max_count = 0;
 
@@ -21,9 +20,11 @@ UPDATE t SET v = 99 WHERE k = 1;
 query
 SELECT k, v FROM t WHERE k IN (0);
 ----
+k	v
 0	0
 
 query
 SELECT k, v FROM t WHERE k IN (1);
 ----
+k	v
 1	99

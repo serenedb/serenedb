@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test CSV Sniffer correctly sniffs doubles with special decimal seperators
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT typeof(number) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/double_trouble.csv', decimal_separator=',') limit 1;
 ----

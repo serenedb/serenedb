@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test Parquet Reader with files on $TEST_DATA_LOC/parquet-testing/compression
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach codec NONE SNAPPY GZIP ZSTD LZ4 BROTLI
 
 query rowsort

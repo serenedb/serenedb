@@ -4,6 +4,10 @@ control substitution on
 
 # description: UNION_BY_NAME test
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT typeof(#1), typeof(#2), typeof(#3), typeof(#4), typeof(#5), typeof(#6), typeof(#7), typeof(#8), typeof(#9), typeof(#10), typeof(#11), typeof(#12), typeof(#13)
 FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/union-by-name/gabor/Post/*.csv', '${TEST_RESOURCES}/duckdb/data/csv/union-by-name/gabor/Comment/*.csv'], union_by_name=true)

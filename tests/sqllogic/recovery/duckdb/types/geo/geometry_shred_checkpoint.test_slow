@@ -5,6 +5,7 @@ control substitution on
 
 # description: Test consecutive concurrent checkpoints
 
+onlyif duckdb
 statement ok
 SET geometry_minimum_shredding_size = 0;
 

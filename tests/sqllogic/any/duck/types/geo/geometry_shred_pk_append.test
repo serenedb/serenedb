@@ -1,5 +1,4 @@
 show-column-names false
-control comparemode duckdb
 
 # description: Append into a re-shredded rowgroup through the index append path
 
@@ -7,6 +6,7 @@ control comparemode duckdb
 # a new row segment is created or not. If the row group has a non-updateable type (like GEOMETRY), new segments should
 # be created regardless, and the rowgroup should not be marked as updateable.
 
+onlyif duckdb
 statement ok
 SET geometry_minimum_shredding_size = 0;
 

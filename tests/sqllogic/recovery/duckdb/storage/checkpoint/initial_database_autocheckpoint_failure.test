@@ -6,6 +6,7 @@ control substitution on
 
 # description: A failing autocheckpoint on the initial database surfaces at commit time as a fatal error
 
+onlyif duckdb
 statement ok
 SET auto_checkpoint_skip_wal_threshold = 9999999999;
 

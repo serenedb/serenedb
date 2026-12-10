@@ -5,6 +5,10 @@ control substitution on
 # description: Read a CSV with names flags
 
 # Duplicate names shuold not be accepted
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error read_csv "names" must have unique values
 from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_bug.csv', names=['col1', 'col1']) LIMIT 1;
 

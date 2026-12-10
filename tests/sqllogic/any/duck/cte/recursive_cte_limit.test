@@ -2,6 +2,10 @@ show-column-names false
 
 # description: LIMIT can stop recursive CTE input before caching operators fill a vector
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET max_execution_time=5000
 

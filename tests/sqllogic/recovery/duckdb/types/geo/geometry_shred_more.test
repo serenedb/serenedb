@@ -15,6 +15,7 @@ CREATE DATABASE db WITH (ROW_GROUP_SIZE = ${rgsize});
 statement ok
 USE db;
 
+onlyif duckdb
 statement ok
 SET geometry_minimum_shredding_size=30000;
 
@@ -98,6 +99,7 @@ SELECT count(*) FROM pts WHERE g && 'POLYGON((10 10, 10 50, 50 50, 50 10, 10 10)
 41
 
 # 5) Shredded columns: lower the threshold so each row group shreds to a specialized layout
+onlyif duckdb
 statement ok
 SET geometry_minimum_shredding_size=512;
 
@@ -118,6 +120,7 @@ SELECT count(*) FROM pts_shred WHERE g::VARCHAR = 'POINT (5 5)';
 1
 
 # 6) Shredding disabled entirely
+onlyif duckdb
 statement ok
 SET geometry_minimum_shredding_size=-1;
 

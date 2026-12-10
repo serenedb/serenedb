@@ -5,6 +5,10 @@ control substitution on
 
 # description: Parquet reader schema parameter tests
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 42::INTEGER i) TO '${__TEST_DIR__}/integers.parquet' (FIELD_IDS {i: 0})
 

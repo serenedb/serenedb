@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test CSV type detection for large integer values
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE large_integer_detection AS
 SELECT * FROM (VALUES (

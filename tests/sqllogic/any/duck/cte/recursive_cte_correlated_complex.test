@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Must not report "More than one row returned by a subquery used as an expression"
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=0.001);
 

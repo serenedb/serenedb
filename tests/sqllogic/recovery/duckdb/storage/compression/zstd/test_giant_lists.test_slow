@@ -13,6 +13,7 @@ CREATE DATABASE db2;
 statement ok
 USE db2;
 
+onlyif duckdb
 statement ok
 set zstd_min_string_length=1;
 

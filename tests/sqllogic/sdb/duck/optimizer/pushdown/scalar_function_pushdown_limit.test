@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test Parquet With Pushing Down Scalar Function With Limit
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE pep_test (str VARCHAR);
 

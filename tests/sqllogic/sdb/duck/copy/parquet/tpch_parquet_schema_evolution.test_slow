@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test more complex type evolution on TPC-H schema
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE SCHEMA tpch
 

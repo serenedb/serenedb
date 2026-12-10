@@ -50,9 +50,11 @@ statement ok
 CHECKPOINT
 
 # force index scans so the lookups probe the index content
+onlyif duckdb
 statement ok
 SET index_scan_percentage=1
 
+onlyif duckdb
 statement ok
 SET index_scan_max_count=999999999
 

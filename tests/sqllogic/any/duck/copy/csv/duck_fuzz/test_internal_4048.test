@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test Fuzz Issue 4048
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error read_csv "names" parameter cannot have a NULL value
 FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/14512.csv', names := [NULL]);
 

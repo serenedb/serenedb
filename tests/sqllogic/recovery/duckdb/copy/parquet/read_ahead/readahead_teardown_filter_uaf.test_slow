@@ -5,6 +5,10 @@ control substitution on
 
 # description: Read-ahead use-after-free of join-pushed dynamic filters at scan teardown
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET read_ahead_depth=400
 

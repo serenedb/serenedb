@@ -4,6 +4,10 @@ control substitution on
 
 # description: Parquet signed types round trip
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE values_TINYINT AS SELECT d::TINYINT d FROM (VALUES
     (-128), (42), (NULL), (127)) tbl (d);

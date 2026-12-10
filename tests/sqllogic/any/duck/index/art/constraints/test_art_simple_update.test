@@ -1,10 +1,10 @@
 mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
-control comparemode duckdb
 
 # description: Test a simple update on a PK with a LIST column.
 
 # Keep rowid assertions stable under automatic checkpoints.
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 0;
 

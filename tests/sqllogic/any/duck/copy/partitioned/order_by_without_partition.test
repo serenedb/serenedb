@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test ORDER_BY for COPY without PARTITION_BY
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET partitioned_write_flush_threshold=2048;
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: The sniffer counts rows that cross the buffers of plain and compressed files, and finds a line too long across them
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS a, repeat('x', (i * 7) % 50) AS b, i * 3 AS c FROM range(2000) t(i)) TO '${__TEST_DIR__}/sniff_across.csv' (HEADER true);
 

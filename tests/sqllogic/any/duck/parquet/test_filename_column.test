@@ -6,6 +6,10 @@ control substitution on
 # description: Test MultiFileReader filename column rename
 
 # anything non-VARCHAR will be cast to boolean, and interpreted as such
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT pq.filename FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/enum.parquet', filename=true) pq LIMIT 1
 ----

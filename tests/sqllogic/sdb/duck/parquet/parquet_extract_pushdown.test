@@ -4,6 +4,10 @@ control comparemode duckdb
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach logical_type struct variant
 
 onlyif logical_type=struct

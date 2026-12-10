@@ -41,6 +41,7 @@ SELECT min(rowid), max(rowid), count(*) FROM rowid_gap_bulk_append.t;
 0	6143	4096
 
 # Keep the rowid gap until the bulk-append frontier is checked.
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 0;
 

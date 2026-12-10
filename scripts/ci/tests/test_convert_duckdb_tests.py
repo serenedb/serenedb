@@ -819,6 +819,8 @@ def test_a_dollar_quoted_body_is_not_substituted(conv, tmp_path):
     ("storage_version/version.test", "DuckDB's storage versions, the format of its database files"),
     ("extensions/load.test", "DuckDB's extension loading: serened links its extensions"),
     ("storage/wal/wal_autocheckpoint_entries.test", "feature removed in #2983: DuckDB database files"),
+    ("storage/row_group_fetch_bulk.test",
+     "feature removed in #2983: DuckDB tables (storage settings, metadata, WAL, ART, ...)"),
     ("connect/connect_syntax.test", "feature removed in #2983: DuckDB in-memory databases"),
     ("table_function/duckdb_extensions.test", "feature removed in #2983: extension framework"),
 ])
@@ -854,6 +856,34 @@ def test_the_extension_framework_s_statements_run_on_duckdb_only(conv, tmp_path,
     assert query.conditions == []
 
 
+@pytest.mark.parametrize("sql, what", [
+    ("SET debug_verify_blocks=true", "`debug_verify_blocks`"),
+    ("RESET index_scan_percentage", "`index_scan_percentage`"),
+    ("SELECT * FROM pragma_metadata_info()", "`pragma_metadata_info`"),
+    ("SELECT count(*) FROM duckdb_dependencies", "`duckdb_dependencies`"),
+    ("SELECT index_key(i) FROM t", "`index_key`"),
+])
+def test_the_removed_duckdb_tables_run_on_duckdb_only(conv, tmp_path, sql, what):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    statement = next(o for o in out.records if o.kind == "statement")
+    assert statement.conditions == ["onlyif duckdb"]
+    assert (1, f"{what}: feature removed in #2983: DuckDB tables (storage settings, metadata, WAL, ART, ...), DuckDB "
+               f"alone runs it") in out.changes
+
+
+def test_a_record_whose_subject_went_with_duckdb_tables_runs_on_duckdb_only(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET memory_limit = '100MB';\n\nstatement error\nCALL dbgen(sf=1);\n"
+                                       "----\nIO Error: Failed to create directory\n", rel="tpch/dbgen_error.test_slow")
+    assert [o.conditions for o in out.records if o.kind == "statement"] == [[], ["onlyif duckdb"]]
+    assert (4, "`CALL dbgen(sf=1)` spills DuckDB's tables to `temp_directory`: feature removed in #2983: DuckDB tables "
+               "(storage settings, metadata, WAL, ART, ...), DuckDB alone runs it") in out.changes
+
+
+def test_a_column_named_like_a_removed_function_stays(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(index_key INTEGER, seq_scan INTEGER)\n")
+    assert all(o.conditions == [] for o in out.records if o.kind == "statement")
+
+
 def test_a_query_of_the_extension_framework_runs_on_duckdb_only(conv, tmp_path):
     out = convert_text(conv, tmp_path, "query I\nSELECT count(*) FROM duckdb_extensions() WHERE loaded\n----\n0\n")
     assert [o.conditions for o in out.records if o.kind == "query"] == [["onlyif duckdb"]]
@@ -869,6 +899,9 @@ def test_a_query_of_the_extension_framework_runs_on_duckdb_only(conv, tmp_path):
      "query I\nSELECT * FROM read_csv('__TEST_DIR__/u.csv')\n----\n1\n2\n", False),
     ("query I\nSELECT i FROM read_csv('{DATA_DIR}/csv/a.csv') ORDER BY i LIMIT 1\n----\n1\n", False),
     ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t LIMIT 1\n----\n1\n", False),
+    ("query I\nWITH RECURSIVE r(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM r WHERE i < 3) "
+     "SELECT * FROM (SELECT i FROM r LIMIT 1)\n----\n0\n", True),
+    ("query I\nWITH r(i) AS (SELECT 0) SELECT * FROM r ORDER BY i LIMIT 1\n----\n0\n", False),
 ])
 def test_a_file_whose_results_follow_a_file_s_row_order_keeps_insertion_order(conv, tmp_path, text, keeps):
     out = convert_text(conv, tmp_path, text)

@@ -6,6 +6,10 @@ control substitution on
 
 # Primitive
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * from (VALUES
         (21::VARIANT),

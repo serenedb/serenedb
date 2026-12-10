@@ -4,6 +4,7 @@ control comparemode duckdb
 # description: Test duckdb_dependencies function
 
 # test the base dependencies
+onlyif duckdb
 statement ok
 SELECT * FROM sdb_dependencies();
 
@@ -14,5 +15,6 @@ CREATE TABLE integers(i INTEGER);
 statement ok
 CREATE INDEX i_index ON integers(i)
 
+onlyif duckdb
 statement ok
 SELECT * FROM sdb_dependencies();

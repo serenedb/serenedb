@@ -8,6 +8,10 @@ control substitution on
 
 # Object shredding: each named field group under typed_value must be REQUIRED.
 # typed_value itself, and the field's value/typed_value children, remain OPTIONAL.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
 	SELECT {'a': 42::INTEGER, 'b': 'x'}::VARIANT AS v

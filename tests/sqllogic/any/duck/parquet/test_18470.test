@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test issue #18470 - Internal Error when querying multiple Parquet files that have mixed data type for same column
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SELECT setseed(0.42);
 

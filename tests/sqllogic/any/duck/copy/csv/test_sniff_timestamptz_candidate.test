@@ -4,6 +4,10 @@ control substitution on
 
 # description: The sniffer detects TIMESTAMPTZ from offsets and zone names, and rejects text and unknown zones
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET Calendar = 'gregorian';
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test that the comment option of csv reading works properly
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 from read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/14648.csv',
    header=false,

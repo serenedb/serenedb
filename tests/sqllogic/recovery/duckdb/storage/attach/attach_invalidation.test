@@ -6,6 +6,7 @@ control comparemode duckdb
 
 foreach abort_mode before_header before_header_non_fatal
 
+onlyif duckdb
 statement ok
 SET auto_checkpoint_skip_wal_threshold = 9999999999;
 

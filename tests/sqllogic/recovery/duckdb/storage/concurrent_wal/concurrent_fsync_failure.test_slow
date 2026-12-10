@@ -13,6 +13,7 @@ CREATE TABLE t(i INTEGER)
 statement ok
 INSERT INTO t SELECT range FROM range(50)
 
+onlyif duckdb
 statement ok
 SET debug_force_wal_fsync_failure=true
 

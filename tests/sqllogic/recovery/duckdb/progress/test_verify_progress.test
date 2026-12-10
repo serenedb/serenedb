@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test the debug_verify_progress setting
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error
 SET debug_verify_progress='unknown'
 ----

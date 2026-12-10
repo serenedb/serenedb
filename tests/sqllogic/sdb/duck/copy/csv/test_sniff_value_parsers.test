@@ -6,6 +6,10 @@ control substitution on
 
 # description: the CSV and JSON sniffers accept a candidate type only for values the scan's own parsers read as that type
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES ('1.0'), ('2'), ('-7')) t(v)) TO '${__TEST_DIR__}/fractional.csv' (HEADER false);
 

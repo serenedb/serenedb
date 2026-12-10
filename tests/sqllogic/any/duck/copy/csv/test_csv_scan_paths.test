@@ -5,6 +5,10 @@ control substitution on
 
 # description: Counting, sniffing and decoding paths of the CSV scan that only some inputs take
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error
 SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_first_column.csv', auto_detect = false, header = true, columns = {'a': 'VARCHAR', 'b': 'VARCHAR'});
 ----

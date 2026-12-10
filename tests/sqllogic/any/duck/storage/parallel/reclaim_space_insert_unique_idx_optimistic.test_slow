@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test space reclamation of optimistic writing with a UNIQUE constraint violation.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE integers AS SELECT * FROM range(1_000_000) t(i);
 

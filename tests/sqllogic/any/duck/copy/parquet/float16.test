@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test reading half-floats
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select type, type_length, logical_type from parquet_schema('${TEST_RESOURCES}/duckdb/data/parquet-testing/float16.parquet') where name = 'x'
 ----

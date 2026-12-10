@@ -5,6 +5,10 @@ control substitution on
 
 # ---- DATE ----
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
     from values ('2024-01-15'::DATE), (NULL) t(date_col)

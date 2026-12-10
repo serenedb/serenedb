@@ -3,6 +3,10 @@ show-column-names false
 # description: Recursive payload clauses retain nested collations, effects and failures
 
 # These checks depend on session state across statements.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE nested_payload AS SELECT ['A' COLLATE nocase] v UNION ALL SELECT ['a' COLLATE nocase];
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test quoted file, with escapes only happening much later.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE T as select '1, "Oogie Boogie"' from range (100000)
 

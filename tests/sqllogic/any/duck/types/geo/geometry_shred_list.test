@@ -1,7 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
-control comparemode duckdb
 
+onlyif duckdb
 statement ok
 SET geometry_minimum_shredding_size = 0;
 
@@ -17,10 +16,10 @@ CHECKPOINT;
 query
 select g, id from t1 order by id limit 1;
 ----
-{"POINT (0 0)"}	0
+{010100000000000000000000000000000000000000}	0
 
 # Trigger both ScanCount and Skip in the storage
 query
 select g, id from t1 where id > 200 and id < 2500 order by id desc limit 1
 ----
-{"POINT (2499 2499)"}	2499
+{0101000000000000000086A340000000000086A340}	2499

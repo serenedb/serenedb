@@ -39,6 +39,7 @@ SELECT min(rowid), max(rowid), count(*) FROM rowid_gap_append_latest.t;
 0	6143	4096
 
 # Keep the rowid gap until the append frontier is checked.
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 0;
 
@@ -67,6 +68,7 @@ SELECT rowid, i FROM rowid_gap_append_latest.t WHERE i = 999999;
 ----
 6144	999999
 
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 99;
 

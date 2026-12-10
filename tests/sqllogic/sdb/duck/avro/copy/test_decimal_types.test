@@ -3,6 +3,10 @@ control comparemode duckdb
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
     from values (12.23232::DECIMAL(18,5)), (NULL) t(decimal_col)

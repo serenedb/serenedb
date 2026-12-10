@@ -7,6 +7,10 @@ control substitution on
 # description: Structs created without member names are TUPLEs, structs with some empty member names stay STRUCTs
 
 # a parquet group whose only field has an empty name is read as a TUPLE
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT s, m, typeof(s), typeof(m) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/empty_field_names.parquet' ORDER BY ALL
 ----
@@ -56,6 +60,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 SELECT typeof(s), typeof(m) FROM tbl LIMIT 1

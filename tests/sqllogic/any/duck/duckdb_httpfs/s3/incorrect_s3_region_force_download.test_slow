@@ -4,6 +4,10 @@ show-column-names false
 # description: Test force_download when the incorrect S3 region is specified
 
 # override MinIO setup
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET s3_access_key_id='';
 

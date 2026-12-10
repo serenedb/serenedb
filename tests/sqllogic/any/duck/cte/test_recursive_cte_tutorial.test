@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test Recursive CTEs from the CyberTec tutorial: https://www.cybertec-postgresql.com/en/recursive-queries-postgresql/
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE emp (empno INTEGER PRIMARY KEY,
                   ename VARCHAR,

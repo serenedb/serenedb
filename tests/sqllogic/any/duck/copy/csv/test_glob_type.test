@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test globbing files with different types
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT typeof(bar) FROM '${TEST_RESOURCES}/duckdb/data/csv/17451/*.csv' limit 1
 ----

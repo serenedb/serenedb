@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Test histogram aggregation
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select histogram(NULL)
 ----

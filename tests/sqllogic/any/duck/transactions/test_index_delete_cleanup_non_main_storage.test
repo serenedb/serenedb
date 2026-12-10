@@ -1,18 +1,21 @@
 show-column-names false
-control comparemode duckdb
 
 # description: Index delete cleanup can target non-main table storage versions
 
+onlyif duckdb
 statement ok
 SET index_scan_percentage=1.0
 
+onlyif duckdb
 statement ok
 SET index_scan_max_count=1
 
+onlyif duckdb
 connection con3
 statement ok
 SET index_scan_percentage=1.0
 
+onlyif duckdb
 connection con3
 statement ok
 SET index_scan_max_count=1

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Without error mode no range settles by its length, so each range waits for the end state of the one before; counts, rows and early stops match one sequential scan
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS id, CASE WHEN i % 5 = 0 THEN 'two' || chr(10) || 'lines' WHEN i % 5 = 1 THEN 'quote "' || i || '"' ELSE 'plain ' || i END AS note, i * 0.5 AS half FROM range(20000) t(i)) TO '${__TEST_DIR__}/unsettled.csv' (HEADER false);
 

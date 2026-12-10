@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test basic parquet reading
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal/fixed_length_decimal.parquet')
 ----

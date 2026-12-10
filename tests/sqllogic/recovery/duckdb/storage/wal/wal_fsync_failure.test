@@ -12,6 +12,7 @@ CREATE TABLE t(i INTEGER)
 statement ok
 INSERT INTO t VALUES (1)
 
+onlyif duckdb
 statement ok
 SET debug_force_wal_fsync_failure=true
 

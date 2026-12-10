@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test issue 12188 - Issue with Parsing NDJSON File in DuckDB: Unexpected Quotation Marks
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT typeof(field1), typeof(field2) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/parquet_with_json.parquet' LIMIT 1
 ----

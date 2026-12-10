@@ -4,6 +4,7 @@ control comparemode duckdb
 
 # description: A failing autocheckpoint on an in-memory database invalidates it and its data is unrecoverable
 
+onlyif duckdb
 statement ok
 SET auto_checkpoint_skip_wal_threshold = 9999999999;
 

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Type detection keeps a column's candidate type over a run of values that parse as it and reacts to the first one that does not
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT
     CASE WHEN i = 2046 THEN '1.5' ELSE i::VARCHAR END AS last_sniffed,

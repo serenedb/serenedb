@@ -51,6 +51,7 @@ CONDITIONS = {"skipif", "onlyif"}
 KINDS = SINGLE_LINE | CONDITIONS | {"statement", "query"}
 RUNNABLE = ("statement", "query", "system")
 
+TABLES = "DuckDB tables (storage settings, metadata, WAL, ART, ...)"
 REMOVED = {
     "DuckDB database files": (
         "attach/attach_checkpoint_on_detach.test", "attach/attach_duckdb_type.test", "attach/attach_or_replace.test",
@@ -67,6 +68,32 @@ REMOVED = {
         "peg_parser/parser/load_extension.test", "peg_parser/transformer/load_statement.test",
         "peg_parser/transformer/update_extensions.test", "settings/test_external_access_metadata.test",
         "table_function/duckdb_extensions.test"),
+    TABLES: (
+        "index/art/issues/test_art_issue_25155.test", "index/art/nodes/test_art_prefix_transform_deprecated_gated.test",
+        "index/art/scan/test_art_adaptive_scan.test", "index/art/scan/test_art_node256_byte_edges.test",
+        "index/art/scan/test_art_rowid_collection.test", "index/art/scan/test_art_scan_thresholds.test",
+        "index/art/storage/test_art_node256_leaf_layout.test", "index/art/storage/test_art_wal_checkpoint_minimal.test",
+        "optimizer/struct_segment_pruning.test", "parallelism/interquery/concurrent_append_metadata_queries.test_slow",
+        "parallelism/interquery/concurrent_checkpoint_deletes_mix_fk.test_slow", "parallelism/interquery/concurrent_checkpoint_deletes_mix_index.test_slow",
+        "parallelism/interquery/concurrent_checkpoint_wal_index.test_slow", "parallelism/interquery/concurrent_checkpoint_wal_optimistic_index.test_slow",
+        "pragma/test_metadata_info.test", "storage/adaptive_segment_allocation.test",
+        "storage/compression/bitpacking/bitpacking_fetch_group_boundary.test", "storage/compression/bitpacking/bitpacking_mode.test",
+        "storage/compression/bitpacking/bitpacking_storage_info.test", "storage/compression/string/lists_vector_type_assertion.test_slow",
+        "storage/compression/string/null_large.test_slow", "storage/compression/zstd/zstd_big_badly_compressed_list.test_slow",
+        "storage/concurrent_wal/concurrent_checkpoint_pending_commits.test_slow", "storage/concurrent_wal/concurrent_commit_read_own_write.test_slow",
+        "storage/concurrent_wal/concurrent_conflicting_updates.test_slow", "storage/concurrent_wal/concurrent_ddl_replay.test_slow",
+        "storage/concurrent_wal/concurrent_primary_key_race.test_slow", "storage/concurrent_wal/concurrent_updates_cleanup_order.test_slow",
+        "storage/in_memory_autocheckpoint_large_commit.test", "storage/metadata/full_table_metadata_reuse_v7.test",
+        "storage/metadata/partial_column_metadata_reuse_small_block.test", "storage/metadata/partial_column_metadata_reuse_v7.test",
+        "storage/optimistic_write/optimistic_write_alter_then_append.test", "storage/optimistic_write/optimistic_write_commit_failure.test",
+        "storage/optimistic_write/optimistic_write_concurrent_checkpoint_drop.test_slow", "storage/optimistic_write/optimistic_write_cyclic_scan_single_thread.test",
+        "storage/optimistic_write/optimistic_write_no_block_reuse.test_slow", "storage/optimistic_write/optimistic_write_unique_index_wal_replay.test",
+        "storage/optimistic_write/optimistic_write_unique_index_wal_replay_desync.test", "storage/relocate_metadata.test_slow",
+        "storage/row_group_fetch_bulk.test"),
+}
+REMOVED_RECORDS = {
+    ("tpch/dbgen_error.test_slow", "CALL dbgen(sf=1);"): ("`CALL dbgen(sf=1)` spills DuckDB's tables to `temp_directory`",
+                                                         TABLES),
 }
 AREAS = [
     *((rel, "drop", f"feature removed in #2983: {feature}") for feature, rels in REMOVED.items() for rel in rels),
@@ -144,6 +171,17 @@ EXTENSION_SETTINGS = frozenset((
     "allow_unsigned_extensions", "autoinstall_extension_repository", "autoinstall_known_extensions",
     "autoload_known_extensions", "custom_extension_repository", "extension_directories", "extension_directory",
     "extension_repository_directory"))
+TABLE_SETTINGS = frozenset((
+    "auto_checkpoint_skip_wal_threshold", "checkpoint_threshold", "debug_checkpoint_scan_sleep_ms",
+    "debug_checkpoint_sleep_ms", "debug_force_bitpacking_mode", "debug_force_commit_revert_failure",
+    "debug_force_fetch_row", "debug_force_wal_fsync_failure", "debug_skip_checkpoint_on_commit", "debug_verify_blocks",
+    "debug_wal_fsync_sleep_ms", "enable_fsst_vectors", "enable_optimistic_write", "force_column_metadata_reuse",
+    "force_dict_fsst_mode", "geometry_minimum_shredding_size", "index_scan_max_count", "index_scan_percentage",
+    "initial_column_segment_size", "max_vacuum_tasks", "vacuum_rebuild_indexes", "write_buffer_row_group_count",
+    "write_buffer_row_group_memory_limit", "zstd_min_string_length"))
+TABLE_FUNCTIONS = re.compile(r"\b((?:duckdb|sdb)_dependencies|(?:duckdb|sdb)_table_sample|pragma_metadata_info)\b|"
+                             r"\b(index_key|seq_scan)\s*\(|^\s*PRAGMA\s+(metadata_info)\b",
+                             re.I | re.M)
 EXTENSION_FUNCTIONS = re.compile(r"\b(duckdb_extensions|duckdb_extension_repositories|pragma_extension_versions)\s*\(|"
                                  r"^\s*PRAGMA\s+(extension_versions)\b", re.I | re.M)
 EXTENSION_OPTION = re.compile(r"\bAddExtensionOption\(\s*\"(\w+)\"")
@@ -237,6 +275,7 @@ READ_FILE = re.compile(r"\b(?:read_(?:csv|csv_auto|parquet|json|json_auto|json_o
 COPY_TO_FILE = re.compile(r"^\s*COPY\b(?:\s*\(.*\)|\s+[^\s(]+)\s+TO\s+'([^']+)'", re.I | re.S)
 LIMIT_OFFSET = re.compile(r"\b(?:LIMIT|OFFSET)\b", re.I)
 SNIFF_CSV = re.compile(r"\bsniff_csv\s*\(", re.I)
+CTE = re.compile(r"(?:^|\()\s*WITH\b", re.I | re.M)
 KEEP_ORDER = "SET SESSION preserve_insertion_order = true;"
 S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", "false"),
                ("s3_url_style", "'path'"), ("s3_region", "'eu-west-1'"),
@@ -697,16 +736,21 @@ def rename_namespaces(sql, names):
 
 
 @functools.cache
-def extension_framework(sql):
+def removed_feature(sql):
     m = EXTENSION_STATEMENT.match(sql)
     if m:
-        return f"`{' '.join(m.group(1).split()).upper()}`"
+        return f"`{' '.join(m.group(1).split()).upper()}`", "extension framework"
     m = SETTING.match(sql)
     if m and m.group(2).lower() in EXTENSION_SETTINGS:
-        return f"`{m.group(2).lower()}`"
+        return f"`{m.group(2).lower()}`", "extension framework"
+    if m and m.group(2).lower() in TABLE_SETTINGS:
+        return f"`{m.group(2).lower()}`", TABLES
     m = EXTENSION_FUNCTIONS.search(sql)
     if m:
-        return f"`{(m.group(1) or m.group(2)).lower()}`"
+        return f"`{(m.group(1) or m.group(2)).lower()}`", "extension framework"
+    m = TABLE_FUNCTIONS.search(sql)
+    if m:
+        return f"`{next(g for g in m.groups() if g).lower()}`", TABLES
     return None
 
 
@@ -1026,6 +1070,9 @@ class Converter:
             if (copied or READ_FILE.search(o.sql)) and LIMIT_OFFSET.search(o.sql) and not ORDER_BY.search(o.sql):
                 return o.src, "a LIMIT or OFFSET without ORDER BY reads a file or feeds a COPY: the file keeps " \
                               "insertion order, DuckDB's default, in each session"
+            if CTE.search(o.sql) and LIMIT_OFFSET.search(o.sql) and not ORDER_BY.search(o.sql):
+                return o.src, "a LIMIT or OFFSET without ORDER BY reads a common table expression: the file keeps " \
+                              "insertion order, DuckDB's default, in each session"
             read_back = [p for p, by in written.items() if p in o.sql and READ_FILE.search(o.sql)]
             if read_back and (SNIFF_CSV.search(o.sql) or o.kind == "query" and o.tags & {"hash", "file"} and
                               "rowsort" not in o.header and not ORDER_BY.search(o.sql)):
@@ -1286,9 +1333,10 @@ class Converter:
             self.change(r.line, "follows an unconditional `continue`, dropped")
             return []
         produced = getattr(self, "on_" + r.kind.replace("-", "_"))(r)
-        what = extension_framework(r.sql) if r.kind in ("statement", "query") and produced else None
-        if what:
-            self.change(r.line, f"{what}: feature removed in #2983: extension framework, DuckDB alone runs it")
+        removed = (REMOVED_RECORDS.get((self.rel, r.sql)) or removed_feature(r.sql)) \
+            if r.kind in ("statement", "query") and produced else None
+        if removed:
+            self.change(r.line, f"{removed[0]}: feature removed in #2983: {removed[1]}, DuckDB alone runs it")
             for o in produced:
                 o.conditions.append("onlyif duckdb")
         own = [f"{k} {t}" for k, t in kept]

@@ -5,9 +5,11 @@ control substitution on
 
 # description: Test WAL replay with large interleaved insert/delete batches on indexed column
 
+onlyif duckdb
 statement ok
 SET index_scan_percentage = 1.0;
 
+onlyif duckdb
 statement ok
 SET index_scan_max_count = 1;
 
@@ -36,9 +38,11 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+onlyif duckdb
 statement ok
 SET index_scan_percentage = 1.0;
 
+onlyif duckdb
 statement ok
 SET index_scan_max_count = 1;
 

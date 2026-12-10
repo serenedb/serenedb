@@ -7,6 +7,10 @@ control substitution on
 
 # INTEGER types
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach type tinyint smallint integer bigint utinyint usmallint uinteger ubigint
 
 statement ok

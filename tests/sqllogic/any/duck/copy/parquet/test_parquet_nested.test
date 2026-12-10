@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test basic parquet reading
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 select * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/map.parquet') sq limit 3;
 ----

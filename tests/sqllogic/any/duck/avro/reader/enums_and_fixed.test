@@ -4,6 +4,10 @@ control substitution on
 
 # description: read_avro reads enums, also with more than 256 or 65536 symbols and by name in a union, and fixed of several sizes
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/enums_and_fixed.avro')) WHERE column_name <> 'big'
 ----

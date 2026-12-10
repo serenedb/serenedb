@@ -5,6 +5,10 @@ control substitution on
 # description: Test read_csv_auto with column_types option
 
 # Test read_csv wout auto_detect throws
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error Columns with names: "a" do not exist in the CSV File
 select * from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/multi_column_string.csv',  COLUMN_TYPES=STRUCT_PACK(a := 'INTEGER'))
 

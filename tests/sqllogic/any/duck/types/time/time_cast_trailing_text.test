@@ -5,6 +5,10 @@ control substitution on
 
 # description: A VARCHAR to TIME, TIME_NS or TIMETZ cast rejects text after the time and its offset, except a zone name after a TIME or TIME_NS
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error
 SELECT CAST('12:00:00xyz' AS TIME)
 ----

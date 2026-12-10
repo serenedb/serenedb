@@ -36,6 +36,7 @@ connection con1
 statement ok
 INSERT INTO b.tbl VALUES (99);
 
+onlyif duckdb
 connection con2
 statement ok
 SET auto_checkpoint_skip_wal_threshold=9999999999;

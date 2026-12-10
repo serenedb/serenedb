@@ -5,6 +5,10 @@ control substitution on
 
 # description: Read a CSV with dtypes and UNION BY NAME
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE ubn1(a BIGINT);
 

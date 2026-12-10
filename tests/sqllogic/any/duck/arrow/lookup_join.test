@@ -4,6 +4,10 @@ control substitution on
 
 # description: read_arrow numbers the rows of a file and fetches rows by their number for a LOOKUP_JOIN
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

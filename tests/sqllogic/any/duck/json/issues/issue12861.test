@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test issue 12861 - Autodetected type of nested JSON field in read_json_auto depends on amount of null values in input
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table tbl (test struct(one bigint, two varchar));
 

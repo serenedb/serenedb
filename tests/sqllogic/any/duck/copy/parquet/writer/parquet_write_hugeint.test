@@ -4,6 +4,10 @@ control substitution on
 
 # description: Parquet hugeint round trip
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE hugeints(h HUGEINT)
 

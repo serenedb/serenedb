@@ -10,6 +10,7 @@ control comparemode duckdb
 statement ok
 CREATE DATABASE rowid_gap_dense_vacuum WITH (ROW_GROUP_SIZE = 4096);
 
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 0;
 
@@ -37,6 +38,7 @@ CHECKPOINT rowid_gap_dense_vacuum;
 statement ok
 CREATE INDEX t_i_idx ON rowid_gap_dense_vacuum.t(i);
 
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 99;
 

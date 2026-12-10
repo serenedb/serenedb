@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test the generation of lineitem csv files in different orders
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=0.01);
 

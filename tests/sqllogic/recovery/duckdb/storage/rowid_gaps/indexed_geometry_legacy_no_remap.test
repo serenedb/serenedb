@@ -10,6 +10,7 @@ control substitution on
 statement ok
 CREATE DATABASE geom_legacy WITH (ROW_GROUP_SIZE = 2048);
 
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 99;
 

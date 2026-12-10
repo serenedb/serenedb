@@ -3,6 +3,10 @@ show-column-names false
 # description: SQL export preserves recurring state, key collations, iteration effects and early limits
 
 # These checks depend on session state across statements.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET max_execution_time=60000;
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Read a CSV with dtypes flags
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select typeof(Year), typeof(Quarter) from '${TEST_RESOURCES}/duckdb/data/csv/real/ontime_sample.csv' LIMIT 1;
 ----

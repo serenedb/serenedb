@@ -9,12 +9,14 @@ create table t1 as select range a from range(204800);
 statement ok
 create view v1 as select * from t1;
 
+onlyif duckdb
 statement error
 select * from sdb_table_sample('v1');
 ----
 <REGEX>:.*Invalid Catalog type.*
 
 
+onlyif duckdb
 statement error
 select * from sdb_table_sample('a');
 ----

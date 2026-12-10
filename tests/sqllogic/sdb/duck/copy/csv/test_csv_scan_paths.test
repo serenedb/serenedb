@@ -6,6 +6,10 @@ control substitution on
 
 # description: Counting, sniffing and decoding paths of the CSV scan that only some inputs take
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (FROM (VALUES ('1,234|5'), ('22,345|6'), ('3|7'))) TO '${__TEST_DIR__}/thousands.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 

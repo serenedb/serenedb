@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test binary_as_string BLOB Function
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT typeof(#1) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/binary_string.parquet',binary_as_string=False) limit 1
 ----

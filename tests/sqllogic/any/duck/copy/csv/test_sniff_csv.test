@@ -6,6 +6,10 @@ control substitution on
 
 # requires notwindows because tests will return \r\n to be used in the parameters
 # This has a row with an extra column, so with ignore_errors we give preference to that
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT quote, escape from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/16857.csv', ignore_errors = true);
 ----

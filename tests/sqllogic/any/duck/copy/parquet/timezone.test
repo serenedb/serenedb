@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test reading from a Parquet file with timezone information
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select typeof(TimeRecStart) from '${TEST_RESOURCES}/duckdb/data/parquet-testing/tz.parquet' limit 1;
 ----

@@ -8,6 +8,7 @@ mode skip flaky
 statement ok
 create table string_samples as select range::Varchar a from range(204800);
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('string_samples') where a is NULL;
 ----
@@ -16,6 +17,7 @@ select count(*) from sdb_table_sample('string_samples') where a is NULL;
 statement ok
 create table struct_samples as select {'key1': 'quack-a-lack', 'key2': range} a from range(204800);
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('struct_samples') where a is null;
 ----
@@ -24,6 +26,7 @@ select count(*) from sdb_table_sample('struct_samples') where a is null;
 statement ok
 create table blob_samples as select from_hex('AAABAC')::BLOB a from range(204800);
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('blob_samples') where a is NULL;
 ----
@@ -32,26 +35,31 @@ select count(*) from sdb_table_sample('blob_samples') where a is NULL;
 statement ok
 create table integral_samples as select range::BIGINT a, range::DOUBLE b, range::FLOAT c, range::HUGEINT d, INTERVAL 1 YEAR e from range(204800);
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integral_samples') where a NOT null;
 ----
 2048
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integral_samples') where b NOT null;
 ----
 2048
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integral_samples') where c NOT null;
 ----
 2048
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integral_samples') where d NOT null;
 ----
 2048
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integral_samples') where e IS null;
 ----
@@ -60,16 +68,19 @@ select count(*) from sdb_table_sample('integral_samples') where e IS null;
 statement ok
 CREATE or replace TABLE t1 as select range a, [1, a, 2] b, a::VARCHAR || 'ducktastic' c, get_current_timestamp() d from range(1000000);
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('t1') where b is null;
 ----
 2048
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('t1') where c is null;
 ----
 2048
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('t1') where d is null;
 ----

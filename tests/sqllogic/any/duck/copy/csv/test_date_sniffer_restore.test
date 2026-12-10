@@ -4,6 +4,10 @@ control substitution on
 
 # description: Date format candidates the sniffer gives back or generates again match the ones it tried first
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES ('01/02/2020', '03/04/2021'), ('13/13/2020', '05/06/2021')) t(a, b)) TO '${__TEST_DIR__}/restore_order.csv' (HEADER true);
 

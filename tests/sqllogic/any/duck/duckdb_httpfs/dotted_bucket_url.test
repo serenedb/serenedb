@@ -1,8 +1,11 @@
 mode skip https://github.com/serenedb/serenedb/issues/3055
-
 show-column-names false
 
 # description: Test getting metadata stats
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 SET s3_access_key_id='';

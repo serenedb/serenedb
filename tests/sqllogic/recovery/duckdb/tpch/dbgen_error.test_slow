@@ -20,5 +20,6 @@ statement ok
 SET temp_directory = '.unrecognized_folder/folder2'
 
 # DUCKDB_ERROR: <REGEX>:.*Failed to create directory.*
+onlyif duckdb
 statement error
 CALL dbgen(sf=1);

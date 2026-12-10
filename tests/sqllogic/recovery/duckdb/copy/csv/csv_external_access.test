@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test that enable_external_access blocks CSV readers
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE date_test(d date);
 

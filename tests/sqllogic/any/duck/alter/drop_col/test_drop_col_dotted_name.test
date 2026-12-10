@@ -1,8 +1,8 @@
 show-column-names false
-control comparemode duckdb
 
 # description: Dropping a column whose name contains a dot frees the blocks of that column only
 
+onlyif duckdb
 statement ok
 SET debug_verify_blocks=true
 
@@ -13,15 +13,30 @@ statement ok
 CHECKPOINT
 
 # qualified column names are parsed as struct field paths and rejected
+onlyif duckdb
+statement error Cannot drop field from column "t"
+ALTER TABLE t DROP COLUMN t.a
+
 # DUCKDB_ERROR: Cannot drop field from column "t"
+skipif duckdb
 statement error
 ALTER TABLE t DROP COLUMN t.a
 
+onlyif duckdb
+statement error Cannot drop field from column "main"
+ALTER TABLE t DROP COLUMN main.t.a
+
 # DUCKDB_ERROR: Cannot drop field from column "main"
+skipif duckdb
 statement error
 ALTER TABLE t DROP COLUMN main.t.a
 
+onlyif duckdb
+statement error Cannot drop field from column "drop_col_dotted_name"
+ALTER TABLE t DROP COLUMN drop_col_dotted_name.main.t.a
+
 # DUCKDB_ERROR: Cannot drop field from column "drop_col_dotted_name"
+skipif duckdb
 statement error
 ALTER TABLE t DROP COLUMN drop_col_dotted_name.main.t.a
 

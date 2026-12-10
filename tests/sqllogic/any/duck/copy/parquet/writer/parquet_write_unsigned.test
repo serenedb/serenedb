@@ -4,6 +4,10 @@ control substitution on
 
 # description: Parquet unsigned types round trip
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE values_UTINYINT AS SELECT d::UTINYINT d FROM (VALUES
     (0), (42), (NULL), (255)) tbl (d);

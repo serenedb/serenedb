@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test writing of large blobs into parquet files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/sequences.csv.gz', delim=',', header=True) LIMIT 25000) TO '${__TEST_DIR__}/duckseq.parquet' (FORMAT 'PARQUET', CODEC 'ZSTD', ROW_GROUP_SIZE 25000);
 

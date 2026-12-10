@@ -4,6 +4,7 @@ control comparemode duckdb
 
 control substitution on
 
+onlyif duckdb
 statement ok
 SET geometry_minimum_shredding_size = 0;
 

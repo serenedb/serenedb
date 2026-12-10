@@ -5,6 +5,10 @@ control substitution on
 
 # description: Read json files straight to columnar data
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error
 SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', auto_detect=false)
 

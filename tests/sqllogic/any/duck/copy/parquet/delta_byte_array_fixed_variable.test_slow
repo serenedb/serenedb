@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test reading a delta byte array encoded columns with fixed length
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 FROM 'http://blobs.duckdb.org/data/owi-remote-index-nl-metadata.parquet' limit 10;
 

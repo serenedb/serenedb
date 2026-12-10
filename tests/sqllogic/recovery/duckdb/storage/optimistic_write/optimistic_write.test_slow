@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test large appends within individual transactions
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach skip_checkpoint true false
 
 statement ok
@@ -27,6 +31,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 SELECT SUM(a) FROM test

@@ -103,6 +103,7 @@ SELECT count(*), min(i), max(i) FROM t WHERE i > 99999
 0	NULL	NULL
 
 # Index scan disabled during partial precompute
+onlyif duckdb
 statement ok
 SET index_scan_percentage = 1.0
 
@@ -126,6 +127,7 @@ SELECT count(*), min(i), max(i) FROM t WHERE j > 5000
 ----
 5691	2501	8191
 
+onlyif duckdb
 statement ok
 SET index_scan_percentage = 0.001
 

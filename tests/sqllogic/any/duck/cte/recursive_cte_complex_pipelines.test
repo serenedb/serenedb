@@ -3,6 +3,10 @@ show-column-names false
 # description: Recursive CTEs with complex pipelines
 
 # recursive CTE with various cross products
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 WITH RECURSIVE t AS
 (

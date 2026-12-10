@@ -12,6 +12,7 @@ statement ok
 create table materialized_range as select 1 a from range(102400);
 
 # only 1% of 102400
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('materialized_range');
 ----
@@ -30,11 +31,13 @@ statement ok
 insert into materialized_range select 2 a from range(102400);
 
 # collect another 1% of 102400
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('materialized_range');
 ----
 2048
 
+onlyif duckdb
 query
 select a, count(*) from sdb_table_sample('materialized_range') group by all order by a;
 ----
@@ -46,12 +49,14 @@ statement ok
 insert into materialized_range select 3 a from range(102400);
 
 # sample remains at 2048 values
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('materialized_range');
 ----
 2048
 
 # 2048 / 3 = 682. so each value should have at least >650
+onlyif duckdb
 query
 select a, count(*) > 650 from sdb_table_sample('materialized_range') group by all order by a;
 ----

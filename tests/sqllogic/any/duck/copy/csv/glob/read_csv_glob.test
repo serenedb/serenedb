@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test globbing CSVs
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select typeof(#1),typeof(#2),typeof(#3),typeof(#4),typeof(#5) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/per_thread/*.csv') limit 1
 ----

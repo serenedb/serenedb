@@ -11,6 +11,7 @@ create table materialized_range as select * from range(5000000);
 statement ok
 create table integers_1 as (select (range + 5) a, range b, get_current_time() as time from materialized_range);
 
+onlyif duckdb
 query nosort result_1
 select a::INT, b from sdb_table_sample('integers_1') order by all;
 ----
@@ -19,6 +20,7 @@ statement ok
 create table integers_2 as (select (range + 5) a, range b, get_current_time() as time from materialized_range);
 
 ## samples should be the same given the same table and the same contents.
+onlyif duckdb
 query nosort result_1
 select a::INT, b from sdb_table_sample('integers_2') order by all;
 ----
@@ -30,11 +32,13 @@ statement ok
 create or replace table integers_2 as (select (range + 5) a, range b from materialized_range);
 
 # sample only has values in the table it was sampled from
+onlyif duckdb
 query
 select count(*) from (select b from sdb_table_sample('integers_1') intersect (select b from integers_1));
 ----
 2048
 
+onlyif duckdb
 query
 select count(*) from (select b from sdb_table_sample('integers_2') intersect (select b from integers_2));
 ----
@@ -50,16 +54,19 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integers_1');
 ----
 2048
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integers_2');
 ----
 2048
 
+onlyif duckdb
 query
 select floor(b / 1000000) as interval, count(*) as frequency from sdb_table_sample('integers_1') group by interval order by all;
 ----
@@ -73,6 +80,7 @@ select floor(b / 1000000) as interval, count(*) as frequency from sdb_table_samp
 statement ok
 insert into integers_1 (select (range + 5) a, range b from range(5000000,6000000));
 
+onlyif duckdb
 query
 select floor(b / 1000000) as interval, count(*) as frequency from sdb_table_sample('integers_1') group by interval order by all;
 ----
@@ -94,6 +102,7 @@ select count(*) from integers_1;
 
 ## about half of the samples should have the pair '-1', 1.
 # on latest storage test its something like 997
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integers_1') where a = -1 and b = -1;
 ----
@@ -109,12 +118,14 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # updated sample is also newly serialized
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('integers_1') where a = -1 and b = -1;
 ----
 914
 
 # create a view on top of the sample
+onlyif duckdb
 statement ok
 create view sample_view as select * from sdb_table_sample('integers_1');
 

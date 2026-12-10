@@ -5,6 +5,12 @@ control substitution on
 
 # description: Test the UnnestRewriter optimizer
 
+# first test that the output is correct
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # now test that the unnest optimizer rewrote the plan
 
 statement ok

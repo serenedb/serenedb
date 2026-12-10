@@ -2,6 +2,10 @@ show-column-names false
 
 # description: SQL export preserves UNION values and evaluation when an arm is empty
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 SELECT 1 x UNION ALL SELECT 2 x WHERE false;
 ----

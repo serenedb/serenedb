@@ -13,6 +13,7 @@ CREATE INDEX idx ON t(a);
 statement ok
 INSERT INTO t VALUES (1), (2), (3);
 
+onlyif duckdb
 statement ok
 PREPARE stmt AS SELECT index_key({'table': 't'}, 'idx', CAST(random() * 0 AS INTEGER) + 42);
 
@@ -40,6 +41,7 @@ INSERT INTO aux.t VALUES (1), (2), (3);
 statement ok
 CHECKPOINT aux;
 
+onlyif duckdb
 statement ok
 PREPARE detached_stmt AS
 SELECT index_key({'catalog': 'aux', 'table': 't'}, 'idx', CAST(random() * 0 AS INTEGER) + 42);

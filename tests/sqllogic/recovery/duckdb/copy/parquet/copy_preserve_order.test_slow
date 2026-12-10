@@ -7,6 +7,10 @@ control substitution on
 # description: Test order preservation with the PRESERVE_ORDER flag
 
 # test the PRESERVE_ORDER option
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET preserve_insertion_order=false
 

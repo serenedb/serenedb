@@ -13,6 +13,7 @@ control substitution on
 statement ok
 CREATE DATABASE rowid_gap_old_storage_idx WITH (ROW_GROUP_SIZE = 2048);
 
+onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 99;
 

@@ -4,6 +4,10 @@ show-column-names false
 
 # This may or may not work, depending if we encounter a value that breaks the quote on the thread set
 # But this will finish
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement maybe .*
 from read_csv('https://github.com/duckdb/duckdb-data/releases/download/v1.0/title.principals.tsv', quote='"') limit 10
 

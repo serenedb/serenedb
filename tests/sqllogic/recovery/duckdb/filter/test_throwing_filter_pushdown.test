@@ -8,6 +8,10 @@ control substitution on
 
 # the value that the cast cannot convert only occurs in rows that the other filter removes, but it is part of the
 # dictionary of the segment - a filter evaluated on the dictionary rather than on the selected rows would throw
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE dict_strings AS
     SELECT (i % 5)::INTEGER AS id, CASE WHEN i % 5 = 0 THEN 'not_a_number' ELSE ((i % 5) * 10)::VARCHAR END AS s
@@ -29,6 +33,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 SELECT count(*) FROM dict_strings WHERE id <> 0 AND s::INT = 10

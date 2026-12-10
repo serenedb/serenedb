@@ -32,6 +32,7 @@ SELECT 1;
 # the crash simulation is done - the abort setting survives the restart, reset it
 # the checkpoint completed cleanly, so the WAL is discarded without being replayed -
 # the deserialize-only scan must not have leaked block usage marks for the ROW_GROUP_DATA blocks
+onlyif duckdb
 statement ok
 SET debug_verify_blocks=true;
 

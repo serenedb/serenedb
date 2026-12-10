@@ -3,6 +3,10 @@ show-column-names false
 
 # description: A buffered LIMIT consumer keeps its earliest batch when another of its threads fills the limit first
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t AS SELECT range AS i FROM range(2000000)
 

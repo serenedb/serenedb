@@ -6,6 +6,10 @@ control substitution on
 
 # dir: {DATA_DIR}/csv/hive-partitioning/hive_types/
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 copy '${TEST_RESOURCES}/duckdb/data/csv/hive-partitioning/hive_types/himym.csv' to '${__TEST_DIR__}/partition' (format parquet, partition_by(season,director,aired));
 

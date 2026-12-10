@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test read_arrow over multiple files.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Test inlining a CTE whose definition was reduced to an empty result
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE typed_scalars(id INT);
 

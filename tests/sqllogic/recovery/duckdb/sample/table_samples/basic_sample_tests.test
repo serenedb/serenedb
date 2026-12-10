@@ -23,12 +23,14 @@ select count(*) from range(205000) using sample (10000);
 statement ok
 create table t1 as select range a from range(204800);
 
+onlyif duckdb
 statement ok
 select * from sdb_table_sample('t1');
 
 statement ok
 create or replace table t1 as select range a from range(1000);
 
+onlyif duckdb
 query
 select avg(a) > 200, avg(a) < 800 from sdb_table_sample('t1');
 ----
@@ -38,17 +40,20 @@ statement ok
 create or replace table t1 as select range a from range(204800);
 
 # average is not skewed
+onlyif duckdb
 query
 select avg(a) > (0.2*204800), avg(a) < (0.8*204800) from sdb_table_sample('t1');
 ----
 true	true
 
 # about half the samples are below 102400 and half above
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('t1') where a < 102400;
 ----
 1069
 
+onlyif duckdb
 query
 select count(*) from sdb_table_sample('t1') where a > 102400;
 ----
@@ -65,6 +70,7 @@ create or replace table materialized_range as select * from range(100);
 statement ok
 create or replace table integers_1 as (select range b from materialized_range);
 
+onlyif duckdb
 query
 select count(b) from sdb_table_sample('integers_1') where b in (select * from materialized_range);
 ----
@@ -80,6 +86,7 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+onlyif duckdb
 query
 select count(b) from sdb_table_sample('integers_1') where b in (select * from materialized_range);
 ----

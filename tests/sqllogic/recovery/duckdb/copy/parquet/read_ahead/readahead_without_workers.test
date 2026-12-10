@@ -6,6 +6,10 @@ control substitution on
 
 # description: With one thread no worker runs read-ahead I/O, so a scan must not wait for it
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i FROM range(10000) t(i)) TO '${__TEST_DIR__}/readahead_without_workers.parquet' (ROW_GROUP_SIZE 2048)
 

@@ -4,6 +4,10 @@ show-column-names false
 # description: Stress mixed direct and buffered materialized CTE fanout
 
 # The buffered LIMIT may unregister while the direct aggregate still consumes input.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 loop iteration 0 100
 
 query

@@ -6,6 +6,10 @@ control substitution on
 
 # no newline at end of file with simple delimiter
 # load CSV file into a table
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE no_newline (a INTEGER, b INTEGER, c VARCHAR(10));
 

@@ -5,6 +5,7 @@ control substitution on
 
 # description: Test index delete replays.
 
+onlyif duckdb
 statement ok
 SET index_scan_max_count = 1;
 

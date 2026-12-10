@@ -670,31 +670,26 @@ Log::Replayed Log::Replay(Apply apply, CatalogPart part) {
   }
   const auto end = scanned.end;
   auto next = scanned.next;
+  bool prepared = false;
   if (!chunks.empty()) {
     auto& last = *chunks.rbegin()->second->file;
-    const auto size = static_cast<uint64_t>(last.GetFileSize());
+    prepared = static_cast<uint64_t>(last.GetFileSize()) >= kChunkBytes;
     if (scanned.torn_to > scanned.torn_from) {
       ZeroFill(last, scanned.torn_from, scanned.torn_to);
-    }
-    if (size < kChunkBytes) {
-      ZeroFill(last, size, kChunkBytes);
-    }
-    if (scanned.torn_to > scanned.torn_from || size < kChunkBytes) {
       last.Sync();
     }
   }
   if (chunks.empty() ||
       scanned.chain.back().version != irs::BuildVersions().written) {
     const auto begin = chunks.empty() ? scanned.first_begin : end;
-    auto file = CreateChunkFile(_fs, ChunkPath(next));
-    FillChunk(*file);
     chunks.emplace(begin, std::make_shared<Chunk>(Chunk{
                             .number = next,
                             .begin = begin,
-                            .file = std::move(file),
+                            .file = CreateChunkFile(_fs, ChunkPath(next)),
                           }));
     ++next;
     removed = true;
+    prepared = false;
   }
   if (!duckdb::Path::IsRemote(_snapshot_path)) {
     _fs.TryRemoveFile(absl::StrCat(_snapshot_path, irs::kReplacingSuffix));
@@ -713,6 +708,7 @@ Log::Replayed Log::Replay(Apply apply, CatalogPart part) {
   _next_number = next;
   _oldest.store(chunks.begin()->first, std::memory_order_relaxed);
   _newest.store(chunks.rbegin()->first, std::memory_order_relaxed);
+  _newest_prepared.store(prepared, std::memory_order_relaxed);
   _chunks = std::move(chunks);
   _replayed = end;
   _reserved = end;
@@ -736,11 +732,14 @@ Log::Range Log::Reserve(size_t payload_size) {
   SDB_ASSERT(!_chunks.empty());
   for (;;) {
     const auto current = _chunks.rbegin()->first;
-    if (_reserved == current ||
-        _reserved - current + bytes <= kChunkRecordBytes) {
+    if (_reserved == current) {
       break;
     }
-    if (_preparing) {
+    const bool fits = _reserved - current + bytes <= kChunkRecordBytes;
+    if (fits && (!_next || _newest_prepared.load(std::memory_order_relaxed))) {
+      break;
+    }
+    if (!fits && _preparing) {
       _mutex.Await(absl::Condition{this, &Log::NotPreparing});
       continue;
     }
@@ -764,6 +763,7 @@ void Log::StartChunk() {
   }
   auto file = std::exchange(_next, nullptr);
   _has_next.store(false, std::memory_order_relaxed);
+  const bool prepared = file != nullptr;
   if (!file) {
     file = CreateChunkFile(_fs, ChunkPath(number));
     ++_directory_changes;
@@ -775,6 +775,7 @@ void Log::StartChunk() {
                              }));
   _next_number = number + 1;
   _newest.store(_reserved, std::memory_order_relaxed);
+  _newest_prepared.store(prepared, std::memory_order_relaxed);
 }
 
 void Log::PrepareNext() {

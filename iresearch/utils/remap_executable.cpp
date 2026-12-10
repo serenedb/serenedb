@@ -20,36 +20,49 @@
 
 #include "iresearch/utils/remap_executable.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/config.h>
 #include <absl/debugging/internal/symbolize.h>
+#include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
+#include "iresearch/utils/shared.hpp"
+
 #if defined(__linux__)
+#include <cxxabi.h>
 #include <dirent.h>
+#include <elf.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
 
-#if defined(__linux__) && defined(__x86_64__) && defined(__SSE2__) && \
-  defined(NDEBUG) && !defined(ABSL_HAVE_ADDRESS_SANITIZER) &&         \
+#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && \
+  defined(__OPTIMIZE__) && !defined(SDB_COVERAGE) &&                       \
+  !defined(ABSL_HAVE_ADDRESS_SANITIZER) &&                                 \
   !defined(ABSL_HAVE_THREAD_SANITIZER) && !defined(ABSL_HAVE_MEMORY_SANITIZER)
 #define IRS_REMAP_EXECUTABLE 1
+#if defined(__x86_64__)
 #include <emmintrin.h>
+#endif
 #endif
 
 #ifndef MADV_POPULATE_READ
@@ -166,6 +179,126 @@ void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
 
 #if defined(IRS_REMAP_EXECUTABLE)
 
+template<typename T>
+bool ReadAt(int fd, T* to, size_t count, uint64_t offset) {
+  const auto bytes = count * sizeof(T);
+  return pread(fd, to, bytes, static_cast<off_t>(offset)) ==
+         static_cast<ssize_t>(bytes);
+}
+
+class ElfFile {
+ public:
+  ElfFile(const std::string& path, const Mapping& text)
+    : _fd{open(path.c_str(), O_RDONLY | O_CLOEXEC)} {
+    Elf64_Ehdr header{};
+    std::vector<Elf64_Phdr> segments;
+    if (_fd < 0 || !ReadAt(_fd, &header, 1, 0) ||
+        std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
+        header.e_ident[EI_CLASS] != ELFCLASS64 ||
+        header.e_phentsize != sizeof(Elf64_Phdr) ||
+        header.e_shentsize != sizeof(Elf64_Shdr)) {
+      return;
+    }
+    segments.resize(header.e_phnum);
+    _sections.resize(header.e_shnum);
+    if (!ReadAt(_fd, segments.data(), segments.size(), header.e_phoff) ||
+        !ReadAt(_fd, _sections.data(), _sections.size(), header.e_shoff)) {
+      return;
+    }
+    const auto segment = absl::c_find_if(segments, [&](const Elf64_Phdr& load) {
+      return load.p_type == PT_LOAD && load.p_offset <= text.offset &&
+             text.offset < load.p_offset + load.p_filesz;
+    });
+    if (segment == segments.end()) {
+      return;
+    }
+    _bias = text.begin - (segment->p_vaddr + (text.offset - segment->p_offset));
+    _valid = true;
+  }
+
+  ~ElfFile() {
+    if (_fd >= 0) {
+      close(_fd);
+    }
+  }
+
+  bool Valid() const noexcept { return _valid; }
+  uint64_t Bias() const noexcept { return _bias; }
+
+  std::string PerfMap(const Mapping& text) const {
+    const auto symtab = absl::c_find_if(
+      _sections, [](const Elf64_Shdr& s) { return s.sh_type == SHT_SYMTAB; });
+    if (symtab == _sections.end() || symtab->sh_link >= _sections.size()) {
+      return {};
+    }
+    const auto& strtab = _sections[symtab->sh_link];
+    std::vector<Elf64_Sym> symbols(symtab->sh_size / sizeof(Elf64_Sym));
+    std::string names(strtab.sh_size, '\0');
+    if (!ReadAt(_fd, symbols.data(), symbols.size(), symtab->sh_offset) ||
+        !ReadAt(_fd, names.data(), names.size(), strtab.sh_offset)) {
+      return {};
+    }
+    std::string lines;
+    for (const auto& symbol : symbols) {
+      const uint64_t at = symbol.st_value + _bias;
+      if (ELF64_ST_TYPE(symbol.st_info) != STT_FUNC || symbol.st_size == 0 ||
+          at < text.begin || at >= text.end || symbol.st_name >= names.size()) {
+        continue;
+      }
+      const char* name = names.data() + symbol.st_name;
+      int status = 0;
+      char* demangled = abi::__cxa_demangle(name, nullptr, nullptr, &status);
+      absl::StrAppendFormat(&lines, "%x %x %s\n", at, symbol.st_size,
+                            status == 0 ? demangled : name);
+      std::free(demangled);
+    }
+    return lines;
+  }
+
+ private:
+  int _fd;
+  std::vector<Elf64_Shdr> _sections;
+  uint64_t _bias = 0;
+  bool _valid = false;
+};
+
+void LinkPerfMap(const std::string& exe, const Mapping& text) {
+  struct stat file{};
+  const ElfFile elf{exe, text};
+  if (!elf.Valid() || stat(exe.c_str(), &file) != 0) {
+    return;
+  }
+  const auto path =
+    absl::StrFormat("irs-perf-%x-", std::hash<std::string>{}(exe));
+  const auto build = absl::StrFormat("%s%x-%x-%x-", path, file.st_ino,
+                                     file.st_size, file.st_mtim.tv_sec);
+  const auto cached = absl::StrFormat("/tmp/%s%x.map", build, elf.Bias());
+  std::error_code ignored;
+  for (const auto& entry :
+       std::filesystem::directory_iterator{"/tmp", ignored}) {
+    const auto name = entry.path().filename().string();
+    if (name.starts_with(path) && name.ends_with(".map") &&
+        entry.path() != cached) {
+      std::filesystem::remove(entry.path(), ignored);
+    }
+  }
+  if (access(cached.c_str(), R_OK) != 0) {
+    const auto lines = elf.PerfMap(text);
+    if (lines.empty()) {
+      return;
+    }
+    const auto temp = absl::StrFormat("%s.%d", cached, getpid());
+    std::ofstream{temp, std::ios::binary} << lines;
+    if (std::rename(temp.c_str(), cached.c_str()) != 0) {
+      std::filesystem::remove(temp, ignored);
+      return;
+    }
+  }
+  const auto link = absl::StrFormat("/tmp/perf-%d.map", getpid());
+  unlink(link.c_str());
+  symlink(cached.c_str(), link.c_str());
+}
+
 size_t ThreadCount() {
   size_t count = 0;
   if (auto* dir = opendir("/proc/self/task")) {
@@ -181,6 +314,7 @@ using RawSyscallFn = int64_t (*)(...);
 using RemapStep3Fn = void (*)(void*, size_t, size_t);
 using RemapStep2Fn = void (*)(void*, size_t, void*, RawSyscallFn, RemapStep3Fn);
 
+#if defined(__x86_64__)
 __attribute__((naked, __noinline__)) int64_t RawSyscall(...) {
   __asm__ __volatile__(R"(
     movq %%rdi,%%rax;
@@ -198,6 +332,8 @@ __attribute__((naked, __noinline__)) int64_t RawSyscall(...) {
                        : "memory");
 }
 
+static_assert(SYS_munmap == 11);
+
 __attribute__((naked, __noinline__)) void RemapStep3(void*, size_t, size_t) {
   __asm__ __volatile__(R"(
     subq %%rdx, (%%rsp);
@@ -209,6 +345,90 @@ __attribute__((naked, __noinline__)) void RemapStep3(void*, size_t, size_t) {
                        :
                        : "memory");
 }
+
+IRS_FORCE_INLINE void CopyText(void* begin, const void* scratch, size_t size) {
+  auto* __restrict dst = static_cast<__m128i*>(begin);
+  const auto* __restrict src = static_cast<const __m128i*>(scratch);
+  const auto* __restrict src_end =
+    reinterpret_cast<const __m128i*>(static_cast<const char*>(scratch) + size);
+  while (src < src_end) {
+    _mm_storeu_si128(dst, _mm_loadu_si128(src));
+    ++dst;
+    ++src;
+  }
+}
+
+IRS_FORCE_INLINE void SyncInstructions(const void*, size_t) {}
+#else
+__attribute__((naked, __noinline__)) int64_t RawSyscall(...) {
+  __asm__ __volatile__(R"(
+    mov x8, x0
+    mov x0, x1
+    mov x1, x2
+    mov x2, x3
+    mov x3, x4
+    mov x4, x5
+    mov x5, x6
+    svc #0
+    ret
+  )"
+                       :
+                       :
+                       : "memory");
+}
+
+static_assert(SYS_munmap == 215);
+
+__attribute__((naked, __noinline__)) void RemapStep3(void*, size_t, size_t) {
+  __asm__ __volatile__(R"(
+    sub x30, x30, x2
+    mov x8, #215
+    svc #0
+    ret
+  )"
+                       :
+                       :
+                       : "memory");
+}
+
+IRS_FORCE_INLINE void CopyText(void* begin, const void* scratch, size_t size) {
+  auto* dst = static_cast<char*>(begin);
+  const auto* src = static_cast<const char*>(scratch);
+  const auto* const src_end = src + size;
+  __asm__ __volatile__(R"(
+  1:
+    ldp q0, q1, [%[src]], #32
+    stp q0, q1, [%[dst]], #32
+    cmp %[src], %[end]
+    b.lo 1b
+  )"
+                       : [src] "+r"(src), [dst] "+r"(dst)
+                       : [end] "r"(src_end)
+                       : "v0", "v1", "cc", "memory");
+}
+
+IRS_FORCE_INLINE void SyncInstructions(const void* begin, size_t size) {
+  uint64_t ctr = 0;
+  __asm__ __volatile__("mrs %0, ctr_el0" : "=r"(ctr));
+  const auto start = reinterpret_cast<uintptr_t>(begin);
+  const auto end = start + size;
+  if ((ctr >> 28 & 1) == 0) {
+    const uintptr_t line = uintptr_t{4} << (ctr >> 16 & 0xF);
+    for (auto at = start & ~(line - 1); at < end; at += line) {
+      __asm__ __volatile__("dc cvau, %0" : : "r"(at) : "memory");
+    }
+  }
+  __asm__ __volatile__("dsb ish" : : : "memory");
+  if ((ctr >> 29 & 1) == 0) {
+    const uintptr_t line = uintptr_t{4} << (ctr & 0xF);
+    for (auto at = start & ~(line - 1); at < end; at += line) {
+      __asm__ __volatile__("ic ivau, %0" : : "r"(at) : "memory");
+    }
+    __asm__ __volatile__("dsb ish" : : : "memory");
+  }
+  __asm__ __volatile__("isb" : : : "memory");
+}
+#endif
 
 __attribute__((__noinline__)) void RemapStep2(void* begin, size_t size,
                                               void* scratch,
@@ -226,19 +446,10 @@ __attribute__((__noinline__)) void RemapStep2(void* begin, size_t size,
     raw_syscall(int64_t{SYS_exit}, int64_t{1});
   }
   raw_syscall(int64_t{SYS_madvise}, begin, size, int64_t{MADV_HUGEPAGE});
-
-  auto* __restrict dst = reinterpret_cast<__m128i*>(begin);
-  const auto* __restrict src = reinterpret_cast<const __m128i*>(scratch);
-  const auto* __restrict src_end = reinterpret_cast<const __m128i*>(
-    reinterpret_cast<const char*>(scratch) + size);
-  while (src < src_end) {
-    _mm_storeu_si128(dst, _mm_loadu_si128(src));
-    ++dst;
-    ++src;
-  }
-
+  CopyText(begin, scratch, size);
   raw_syscall(int64_t{SYS_mprotect}, begin, size,
               int64_t{PROT_READ | PROT_EXEC});
+  SyncInstructions(begin, size);
   step3(scratch, size, static_cast<size_t>(offset));
   __asm__ __volatile__("" : : : "memory");
 }
@@ -250,6 +461,8 @@ __attribute__((__noinline__)) bool RemapStep1(void* begin, size_t size) {
     return false;
   }
   std::memcpy(scratch, begin, size);
+  __builtin___clear_cache(static_cast<char*>(scratch),
+                          static_cast<char*>(scratch) + size);
   const int64_t offset =
     reinterpret_cast<intptr_t>(scratch) - reinterpret_cast<intptr_t>(begin);
   const auto step2 = reinterpret_cast<RemapStep2Fn>(
@@ -293,6 +506,14 @@ bool SetAllocatorBackgroundThreads(bool enabled) {
 ExecutableRemap RemapExecutable(bool remap_text, size_t threads) {
   ExecutableRemap remap;
 #if defined(__linux__)
+  if (const char* env = std::getenv("IRS_REMAP_EXECUTABLE");
+      env != nullptr && *env != '\0') {
+    remap_text = std::string_view{env} != "0";
+  }
+  const char* perf_map = std::getenv("IRS_PERF_MAP");
+  [[maybe_unused]] const bool write_perf_map =
+    perf_map != nullptr && *perf_map != '\0' &&
+    std::string_view{perf_map} != "0";
   const auto exe = ExecutablePath();
   const auto mappings = ExecutableMappings(exe);
   if (mappings.empty()) {
@@ -330,6 +551,9 @@ ExecutableRemap RemapExecutable(bool remap_text, size_t threads) {
           reinterpret_cast<const void*>(mapping.end), mapping.offset,
           exe.c_str());
         remap.remapped += mapping.end - mapping.begin;
+        if (write_perf_map) {
+          LinkPerfMap(exe, mapping);
+        }
         continue;
       }
       remap.skipped = std::strerror(errno);

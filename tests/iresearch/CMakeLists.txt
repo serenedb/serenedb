@@ -222,6 +222,7 @@ add_library(
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
     utils/registry_test.cpp
+    utils/remap_executable_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp
     utils/string_tests.cpp

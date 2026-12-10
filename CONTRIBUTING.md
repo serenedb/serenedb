@@ -100,7 +100,7 @@ The `tpch` and `tpcds` extensions, linked by default, carry the TPC-H and TPC-DS
 
 ### IVF builds on a GPU
 
-`-DSDB_IVF_BUILD_CUDA=ON`, on Linux, builds IVF indexes on an NVIDIA GPU: k-means (always Lloyd's), the nearest-centroid assignment and, with `quant = 'none'`, the Panorama rotation run there. Without a GPU the build runs on the CPU. Configuring needs the CUDA toolkit 13.4 or newer (`-DCUDAToolkit_ROOT=<dir>`) and the GPU architectures to compile for (`-DCMAKE_CUDA_ARCHITECTURES`). The binary links the CUDA runtime statically and cuBLAS dynamically, so the machine that runs it needs the NVIDIA driver, `libcublas.so.13` and `libcublasLt.so.13`.
+`-DSDB_IVF_BUILD_CUDA=ON`, on Linux, builds IVF indexes on an NVIDIA GPU: k-means (always Lloyd's), the nearest-centroid assignment, the Panorama rotation with `quant = 'none'` and the `osq`, `tq` and `pq` encoding run there; the other quantizers encode on the CPU. Without a GPU the build runs on the CPU. Configuring needs the CUDA toolkit 13.4 or newer (`-DCUDAToolkit_ROOT=<dir>`) and the GPU architectures to compile for (`-DCMAKE_CUDA_ARCHITECTURES`). The binary links the CUDA runtime statically and cuBLAS dynamically, so the machine that runs it needs the NVIDIA driver, `libcublas.so.13` and `libcublasLt.so.13`.
 
 ### Code from another repository
 

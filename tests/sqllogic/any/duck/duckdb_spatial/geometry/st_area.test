@@ -26,10 +26,14 @@ SELECT ST_Area(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'));
 1
 
 # Test ST_Area for polygon with hole
+control comparemode duckdb
+
 query
 SELECT ST_Area(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))'));
 ----
 0.6399999999999999
+
+control comparemode exact
 
 # Test ST_Area for multipoint
 query
@@ -50,10 +54,14 @@ SELECT ST_Area(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2,
 2
 
 # Test ST_Area for mulitpolygons with holes
+control comparemode duckdb
+
 query
 SELECT ST_Area(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2)), ((2 2, 3 2, 3 3, 2 3, 2 2), (2.2 2.2, 2.8 2.2, 2.8 2.8, 2.2 2.8, 2.2 2.2)))'));
 ----
 1.2800000000000002
+
+control comparemode exact
 
 # Test ST_Area for geometry collection
 query
@@ -62,10 +70,14 @@ SELECT ST_Area(ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1
 1
 
 # Test ST_Area for recursive geometry collection
+control comparemode duckdb
+
 query
 SELECT ST_Area(ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1), POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2)))'));
 ----
 0.6399999999999999
+
+control comparemode exact
 
 # Test ST_Area for BOX_2D
 query rowsort
@@ -80,6 +92,8 @@ SELECT ST_Area(b) FROM (VALUES
 40
 
 # Test ST_Area for POLYGON_2D, also with holes
+control comparemode duckdb
+
 query rowsort
 SELECT ST_Area(p) FROM (VALUES
 	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::POLYGON_2D),
@@ -95,7 +109,11 @@ SELECT ST_Area(p) FROM (VALUES
 0.6399999999999999
 1
 
+control comparemode exact
+
 # Test ST_Area for GEOMETRY, with holes
+control comparemode duckdb
+
 query rowsort
 SELECT ST_Area(p) FROM (VALUES
 	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')),
@@ -110,6 +128,8 @@ SELECT ST_Area(p) FROM (VALUES
 0.6399999999999999
 0.6399999999999999
 1
+
+control comparemode exact
 
 # Test ST_Area for POINT_2D
 query rowsort

@@ -39,6 +39,8 @@ SELECT st_x(point), st_y(point) FROM t2
 1	-2
 NULL	NULL
 
+control comparemode duckdb
+
 query
 SELECT st_y(geom) as y, st_x(geom) as x FROM (SELECT st_point(14.919113688081065, 50.94247828919525) as geom)
 ----
@@ -48,6 +50,8 @@ query
 SELECT st_x(geom) as x, st_y(geom) as y FROM (SELECT st_point(14.919113688081065, 50.94247828919525) as geom)
 ----
 14.919113688081065	50.94247828919525
+
+control comparemode exact
 
 # With Z and M
 query

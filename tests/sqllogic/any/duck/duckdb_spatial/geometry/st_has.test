@@ -1,4 +1,4 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
+show-column-names false
 
 control substitution on
 
@@ -13,49 +13,49 @@ foreach FUNCTION ST_GeomFromText() ST_GeomFromText().ST_AsWKB()::WKB_BLOB
 query
 SELECT ST_HasZ(('POINT(1 1)').${FUNCTION});
 ----
-false
+f
 
 # HasZ for a 3DZ geometry
 query
 SELECT ST_HasZ(('POINT Z(1 1 1)').${FUNCTION});
 ----
-true
+t
 
 # HasZ for a 3DM geometry
 query
 SELECT ST_HasZ(('POINT M(1 1 1)').${FUNCTION});
 ----
-false
+f
 
 # HasZ for a 4D geometry
 query
 SELECT ST_HasZ(('POINT ZM(1 1 1 1)').${FUNCTION});
 ----
-true
+t
 
 # HasM for a 2D geometry
 query
 SELECT ST_HasM(('POINT(1 1)').${FUNCTION});
 ----
-false
+f
 
 # HasM for a 3DZ geometry
 query
 SELECT ST_HasM(('POINT Z(1 1 1)').${FUNCTION});
 ----
-false
+f
 
 # HasM for a 3DM geometry
 query
 SELECT ST_HasM(('POINT M(1 1 1)').${FUNCTION});
 ----
-true
+t
 
 # HasM for a 4D geometry
 query
 SELECT ST_HasM(('POINT ZM(1 1 1 1)').${FUNCTION});
 ----
-true
+t
 
 # ZMFlag for a 2D geometry
 query

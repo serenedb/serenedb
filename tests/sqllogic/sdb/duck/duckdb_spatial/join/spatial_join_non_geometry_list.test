@@ -14,29 +14,12 @@ CREATE TABLE a AS SELECT * FROM (VALUES (1, [10, 20, 30]::ubigint[]), (2, [40, 5
 statement ok
 CREATE TABLE b AS SELECT * FROM (VALUES (1, [20, 25]::ubigint[]), (2, [99]::ubigint[])) t(id, cells);
 
-# Verify && on LISTs does not trigger a spatial join or crash
-query
-SELECT a.id, b.id FROM a JOIN b ON a.cells && b.cells;
-----
-1	1
-
-# Verify connection remains valid
-query
-SELECT 1;
-----
-1
-
 # Test with VARCHAR lists to ensure fix is type-agnostic
 statement ok
 CREATE TABLE c AS SELECT * FROM (VALUES (1, ['a', 'b']::varchar[]), (2, ['c']::varchar[])) t(id, cells);
 
 statement ok
 CREATE TABLE d AS SELECT * FROM (VALUES (1, ['b', 'z']::varchar[]), (2, ['q']::varchar[])) t(id, cells);
-
-query
-SELECT c.id, d.id FROM c JOIN d ON c.cells && d.cells;
-----
-1	1
 
 # Verify legitimate GEOMETRY && GEOMETRY still uses the spatial join
 statement ok

@@ -1,4 +1,4 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
+show-column-names false
 
 onlyif duckdb
 statement ok
@@ -14,7 +14,7 @@ FROM VALUES (
     ST_GeomFromText('POLYGON ((0 0, 0 100, 90 90, 90 0, 0 0))')
 ) AS x(a, b);
 ----
-true
+t
 
 # 2 - Polygon covers line (lying on it's boundary), but polygons do not contain their boundary so it should not contain the line
 query
@@ -24,7 +24,7 @@ FROM VALUES (
     ST_GeomFromText('LINESTRING (0 0, 0 100)')
 ) AS x(a, b);
 ----
-true
+t
 
 # 3 - Line covers point (laying on it's boundary or interior)
 query
@@ -37,7 +37,7 @@ FROM VALUES (
     ST_GeomFromText('POINT (0 2)')
 ) AS x(a, b, c);
 ----
-true
+t
 
 # 4 - Advanced case http://trac.osgeo.org/geos/ticket/580
 query
@@ -47,4 +47,4 @@ FROM VALUES (
     ST_GeomFromText('POINT (-1.183972 52.951871)')
 ) AS x(a, b);
 ----
-true
+t

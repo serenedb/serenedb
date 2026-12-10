@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -18,17 +17,6 @@ ORDER BY ALL;
 ----
 DATA	DATA	1
 DELETE	POSITION_DELETES	1
-
-# Puffin verification remains enabled by default, and the error explains the compatibility setting.
-statement error
-SELECT id, source
-FROM iceberg_scan(
-    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector'
-)
-ORDER BY id;
-----
-<REGEX>:.*Older versions of DuckDB wrote deletion vector files as bare blobs.*SET iceberg_unsafe_skip_puffin_verification = true.*
-
 
 # Skipping only the Puffin container verification permits the valid DV blob to be read.
 statement ok

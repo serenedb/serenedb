@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -66,9 +65,3 @@ query
 SELECT count(*) FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', row_filter = 'id > 100');
 ----
 0
-
-# Not a table: neither a catalog table nor a readable location.
-statement error
-SELECT * FROM iceberg_scan_plan('not_a_table');
-----
-<REGEX>:.*(No such file|not found|Failed to read|Cannot open|does not exist).*

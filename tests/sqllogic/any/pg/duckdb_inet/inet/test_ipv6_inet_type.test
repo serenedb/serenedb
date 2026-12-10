@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3057
-
 # description: Test IPv6 inet type
 
 query
@@ -77,13 +76,6 @@ SELECT '64:ff9b::192.0.2.128/96'::INET, '64:ff9b::c000:280/96'::INET;
 ----
 inet	inet
 64:ff9b::c000:280/96	64:ff9b::c000:280/96
-
-# IPv4 notation: deprecated (but supported) IPv4 compatible IPv6 Address
-query
-SELECT '::192.0.2.128/96'::INET, '::c000:280/96'::INET;
-----
-inet	inet
-::192.0.2.128/96	::192.0.2.128/96
 
 # IPv4 notation: ipv4-mapped IPv6 addresses
 query

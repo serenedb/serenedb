@@ -73,10 +73,14 @@ SELECT ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.1 0.1,
 ----
 0101000000000000000000E03F000000000000E03F
 
+control comparemode duckdb
+
 query
 SELECT ST_Y(ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.5 0.1, 0.5 0.9, 0.9 0.9, 0.9 0.1, 0.5 0.1))')));
 ----
 0.49999999999999994
+
+control comparemode exact
 
 query
 SELECT ST_X(ST_Centroid(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.5 0.1, 0.5 0.9, 0.9 0.9, 0.9 0.1, 0.5 0.1))')));

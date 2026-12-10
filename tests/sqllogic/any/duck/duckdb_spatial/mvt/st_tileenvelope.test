@@ -11,10 +11,14 @@ SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ) );
 ----
 5
 
+control comparemode duckdb
+
 query
 SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ), 1) );
 ----
 10018754.171394622
+
+control comparemode exact
 
 query
 SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ), 1) );

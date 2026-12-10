@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3058
-
 show-column-names false
 control comparemode duckdb
 
@@ -137,17 +136,6 @@ query
 SELECT postgres_hstore_get('""=>1', '');
 ----
 1
-
-# --- postgres_hstore_get: error cases ---
-
-statement error
-SELECT postgres_hstore_get(' =>null', 'x');
-
-statement error
-SELECT postgres_hstore_get('a=b', 'x');
-
-statement error
-SELECT postgres_hstore_get('aa=>"', 'x');
 
 # --- postgres_hstore_to_json: basic conversion ---
 

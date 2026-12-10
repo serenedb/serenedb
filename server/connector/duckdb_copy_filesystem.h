@@ -20,22 +20,24 @@
 
 #pragma once
 
-#include <duckdb/common/file_system.hpp>
+#include <cstddef>
+#include <iresearch/common/file_system.hpp>
+#include <string_view>
 
-namespace sdb::message {
-
-class Buffer;
-}
-
-namespace sdb::pg {}
+#include "server/utils/message_buffer.h"
 
 namespace sdb::connector {
 
-// Bridges the PostgreSQL COPY wire protocol into DuckDB's FileSystem.
-// Intercepts "/dev/stdin" (read) and "/dev/stdout" (write); the SQL
-// identifiers STDIN and STDOUT are mapped to these paths by the PEG
-// transformer. Registered only on the server-side DuckDB instance, so
-// shell/psql mode falls through to the OS filesystem.
+inline constexpr std::string_view kDevStdin = "/dev/stdin";
+inline constexpr std::string_view kDevStdout = "/dev/stdout";
+
+class CopyOutput {
+ public:
+  virtual ~CopyOutput() = default;
+
+  virtual size_t Write(std::string_view bytes) = 0;
+};
+
 class SereneDBCopyFileSystem final : public duckdb::FileSystem {
  public:
   std::string GetName() const final { return "SereneDBCopyFileSystem"; }
@@ -68,9 +70,7 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
   int64_t GetFileSize(duckdb::FileHandle& handle) final;
   bool CanSeek() final { return false; }
   bool OnDiskFile(duckdb::FileHandle& handle) final { return false; }
-  // Mirror PipeFileSystem: the base versions throw NotImplemented, so a reader
-  // or writer that probes a stream handle would fail. A wire stream has no
-  // durability barrier (FileSync no-op) and no meaningful mtime (epoch).
+  bool WritesMayBlock(duckdb::FileHandle& handle) final { return false; }
   void FileSync(duckdb::FileHandle& handle) final {}
   duckdb::timestamp_t GetLastModifiedTime(duckdb::FileHandle& handle) final {
     return duckdb::timestamp_t(0);
@@ -80,7 +80,5 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
   duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) final;
   duckdb::FileType GetFileType(duckdb::FileHandle& handle) final;
 };
-
-void DrainToHandle(message::Buffer& buffer, duckdb::FileHandle& handle);
 
 }  // namespace sdb::connector

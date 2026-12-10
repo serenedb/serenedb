@@ -1,6 +1,7 @@
 ---
 title: Full-Text Search Functions
 sidebar_label: Full-Text
+description: "Write full-text queries with the `@@` operator and TSQUERY functions for phrase, prefix and fuzzy matching. Includes Elasticsearch query equivalents."
 sidebar_position: 1
 split: headings
 ---
@@ -36,7 +37,7 @@ Filters to rows where the indexed `column` satisfies a [`TSQUERY`](../../data_ty
 | `column` | any indexed column | — | A column covered by an [inverted index](../../indexes/inverted/index.md). |
 | `tsquery` | `TSQUERY` | — | The query to test against the column. A bare string literal is accepted and tokenized by the column's [dictionary](../../statements/create_text_search_dictionary/index.md), unless its whole text is a [query expression](../../data_types/tsquery.md#query-text). |
 
-**How it works.** `@@` is the single entry point that turns a `TSQUERY` into an inverted-index scan. The whole expression on the right of `@@` is claimed by the index at bind time and evaluated by the index scan, not row by row. The operator is **commutative** — `tsquery @@ column` is identical. Although it is typed `BOOLEAN`, it is only valid in a `WHERE` clause against an inverted-indexed column; using it as a standalone expression (for example in the `SELECT` list) raises an error, so it is not a general-purpose boolean. Likewise the `TSQUERY` constructors below only have meaning *inside* an `@@` match — evaluating one on its own raises an error.
+**How it works.** The index answers the whole expression on the right of `@@`; it is not evaluated row by row. The operator is **commutative** — `tsquery @@ column` is identical. Although it is typed `BOOLEAN`, it is only valid in a `WHERE` clause against an inverted-indexed column; using it as a standalone expression (for example in the `SELECT` list) raises an error, so it is not a general-purpose boolean. Likewise the `TSQUERY` constructors below only have meaning *inside* an `@@` match — evaluating one on its own raises an error.
 
 | Query | Matches `id` | Why |
 | :--- | :--- | :--- |
@@ -49,6 +50,8 @@ Filters to rows where the indexed `column` satisfies a [`TSQUERY`](../../data_ty
 ## TSQUERY Constructors {#tsquery-constructors}
 
 Each returns a [`TSQUERY`](../../data_types/tsquery.md). A bare string literal is also a valid `TSQUERY` — it is tokenized by the column's [dictionary](../../statements/create_text_search_dictionary/index.md) (multi-token input uses `OR` semantics), unless its whole text is a [query expression](../../data_types/tsquery.md#query-text).
+
+A column's terms are bytes when the column is `BYTEA`, unless its dictionary turns the bytes into text, and when its dictionary turns text into bytes, as `(lambda x: encode(x))` does. The terms of a [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md) dictionary are those of the tokenizer it wraps. Patterns and edit distances count the bytes of byte terms and the characters of text terms.
 
 | Function | Description |
 | :--- | :--- |
@@ -100,9 +103,9 @@ Precisely, a match costs the spread of its shifts: shift each query token by its
 
 When a `gap` is declared, the budget counts deviation from *that* gap rather than from adjacency: `ts_phrase('quick', 1, 'fox', slop := 1)` accepts `quick fox` and `quick a b fox` — one step either side of the declared single-token gap. Interval gaps already express a range, so `ts_phrase('a', [1, 3], 'b', slop := 2)` is an error.
 
-`(...)::slop(N)` applies the same budget, with the same `0` to `65535` range, as a modifier to an already-built phrase, including one from [`phraseto_tsquery`](#phraseto_tsquery). Lucene's `"..."~N` reaches it through [`to_tsquery`](#to_tsquery). The forms are mutually exclusive: specifying slop twice on one phrase is an error, and `::slop` on a non-phrase query (or on a `##` part) is rejected.
+`(...)::slop(N)` applies the same budget, with the same `0` to `65535` range, as a modifier to an already-built phrase, including one from [`phraseto_tsquery`](#phraseto_tsquery). Lucene's `"..."~N` reaches it through [`to_tsquery`](#to_tsquery). The forms are mutually exclusive: specifying slop twice on one phrase is an error, `::slop` on a non-phrase query is rejected, and so is either form on a [`##` part](../../indexes/inverted/full-text-search.md#phrase-parts).
 
-See [Phrase and Proximity Search](../../../cookbook/search/phrase-and-proximity-search.md#proximity-search-with-slop) for worked examples.
+See [Phrase and Proximity Search](../../../cookbook/search/phrase-and-proximity-search.md#proximity-search-with-slop) for worked examples, and [Phrases with gaps, intervals and slop](https://serenedb.com/blog/phrases-gaps-intervals-slop) for how the positional index answers gaps, intervals and slop and what each costs.
 
 #### `ts_tokenize(text[, dictionary])` {#ts_tokenize}
 
@@ -135,7 +138,7 @@ Match indexed tokens against a SQL `LIKE` pattern.
 | :--- | :--- | :--- | :--- |
 | `pattern` | `VARCHAR`/`BLOB` | — | A `LIKE` pattern. `%` matches any run of characters (including none), `_` matches exactly one character, and `\` makes the next character literal (`\%`, `\_`, `\\`). A pattern that ends in an unpaired `\` is an error. The pattern is matched against terms as they are stored in the index. |
 
-**How it works.** `ts_like` is applied to the *indexed* term form, not the raw text, so it is not tokenized further — match it against a column whose dictionary stores whole values (such as a `keyword`-style category column). It is the inverted-index analogue of SQL `LIKE`: a row matches when any of its indexed tokens satisfies the pattern. On a `BYTEA` column it compares bytes, as `LIKE` does there: `_` matches exactly one byte and `%` any run of bytes.
+**How it works.** `ts_like` is applied to the *indexed* term form, not the raw text, so it is not tokenized further — match it against a column whose dictionary stores whole values (such as a `keyword`-style category column). It is the inverted-index analogue of SQL `LIKE`: a row matches when any of its indexed tokens satisfies the pattern. On [byte terms](#tsquery-constructors), or when `pattern` is `BYTEA`, it compares bytes, as `LIKE` does on `BYTEA`: `_` matches exactly one byte and `%` any run of bytes.
 
 On a `VARCHAR` column indexed with `keyword()` or with [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md) over `keyword()`, the SQL forms need no `@@`: `LIKE`, `ILIKE` and their `NOT` forms, with or without `ESCAPE`, `~`, `~*`, `!~*`, `SIMILAR TO`, `regexp_matches` and `regexp_full_match` (unless their options include `'l'` or `'s'`), `starts_with`, `prefix`, `ends_with`, `suffix` and `contains` are answered from the index and return the same rows as on the table, except that `ILIKE` through the index ignores case the way `~*` does: there `'İstanbul' ILIKE 'istanbul%'` is false, and `σ` also matches `ς`.
 
@@ -175,15 +178,15 @@ Match indexed tokens against a regular expression.
 | `pattern` | `VARCHAR`/`BLOB` | — | The regular expression. It must match a whole indexed term (anchored implicitly, not a substring search). |
 | `syntax` | `VARCHAR` | `'perl'` | Dialect: `'perl'` (RE2 / Perl-compatible) or `'posix'` (POSIX ERE). Case-insensitive. |
 
-**How it works.** The pattern is applied to each indexed term and a row matches when any term matches. Because terms are stored in their analyzed form (lower-cased by the dictionary in our setup), write the pattern against that form — `ts_regexp('QUICK')` finds nothing, but the inline flag `ts_regexp('(?i)QUICK')` does (in `'perl'` mode). The `'posix'` dialect is handy for bracket-class patterns such as `gr[ae]y`. On a `BYTEA` column the pattern is matched byte by byte: `.` and a character class match exactly one byte, and a pattern character that takes two bytes in UTF-8 stands for those two bytes.
+**How it works.** The pattern is applied to each indexed term and a row matches when any term matches. Because terms are stored in their analyzed form (lower-cased by the dictionary of the examples), write the pattern against that form — `ts_regexp('QUICK')` finds nothing, but the inline flag `ts_regexp('(?i)QUICK')` does (in `'perl'` mode). The `'posix'` dialect is handy for bracket-class patterns such as `gr[ae]y`. On [byte terms](#tsquery-constructors), or when `pattern` is `BYTEA`, the pattern is matched byte by byte: `.` and a character class match exactly one byte, and a pattern character that takes two bytes in UTF-8 stands for those two bytes.
 
 A pattern that is not valid in its dialect, such as `ts_regexp('(abc')` or `ts_regexp('\d+', 'posix')`, fails the query with `invalid regular expression: …`, and so does one too large to compile. On a [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md#searching) column, an invalid pattern matches no row instead, and one too large fails with `pattern cannot be verified: …`.
 
-A pattern's size never changes its answer: a long alternation — hundreds of generated names, synonyms or term lists — returns exactly the terms it matches, only more slowly past the point where the index can no longer prune the dictionary with it. Alternatives that begin or end the same way are merged before matching, so thousands of `^(the\s+)?<name>\b.*` branches cost about as much as the distinct names they spell. A pattern that can only match a short list of words (up to 1024), such as `x|y|zz` or `gr[ae]y`, looks those words up directly, as `ts_any` does. A prepared statement compiles its patterns once; to reuse compiled patterns across queries as well, set [`sdb_pattern_cache_size`](../../../configuration/overview.md#search-and-indexing) to the number of bytes the server may keep for them.
+A pattern's size never changes its answer: a long alternation — hundreds of generated names, synonyms or term lists — returns exactly the terms it matches, only more slowly once it grows very large. Alternatives that begin or end the same way cost little, so thousands of `^(the\s+)?<name>\b.*` branches cost about as much as the distinct names they spell. A pattern that can only match a short list of words (up to 1024), such as `x|y|zz` or `gr[ae]y`, looks those words up directly, as `ts_any` does. A prepared statement compiles its patterns once; to reuse compiled patterns across queries as well, set [`sdb_pattern_cache_size`](../../../configuration/overview.md#search-and-indexing) to the number of bytes the server may keep for them.
 
 Anchors and word boundaries keep their RE2 meaning inside a term: `^` and `$` hold only at its ends (and, with `(?m)`, around line breaks), and `\b` and `\B` look at the characters on either side. Over whole values indexed with a `keyword()` dictionary, `ts_regexp('(?i)^(the\s+)?siemens\b.*')` matches `The Siemens AG` and `siemens financial services` but not `siemensland`.
 
-On a column indexed with [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md#searching), the pattern still matches whole terms, but it goes through the same filter as [`ts_like`](#ts_like): the candidates come from the grams of the text the pattern requires, and each one is re-checked against the stored term unless the grams alone decide the match.
+On a column indexed with [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md#searching), the pattern still matches whole terms, and the grams of the text it requires narrow the rows down, as for [`ts_like`](#ts_like).
 
 | Query | Matches `id` | Why |
 | :--- | :--- | :--- |
@@ -218,10 +221,11 @@ Fuzzy match: find tokens within a bounded edit distance of `text` — the standa
 
 - **Auto distance.** The one-argument form picks the distance from the query length: `0` for two characters or fewer, `1` for three to five, `2` from six up. Short queries tolerate fewer edits, which keeps them from drifting into unrelated tokens.
 - **Transpositions.** On by default, so a single adjacent-character swap costs one edit instead of two: `quikc` reaches `quick` at distance 1, where strict Levenshtein needs distance 2.
-- **Prefix.** Anchors an exact leading substring and fuzzy-matches only the rest, which both narrows the candidate set and speeds the scan. `ts_levenshtein('X', 1, prefix := 'quic')` requires the literal `quic`, then allows one edit on `X`, reaching `quick`.
-- **Starts with.** `starts_with := true` compares the query with the beginning of each term instead of the whole term, which is what completing a word the user is still typing needs. `ts_levenshtein('trutl', 1, starts_with := true)` reaches `turtle`, because its first five letters `turtl` are one transposition from `trutl`, where the whole word is two edits away. The similarity that [`ts_dict_score`](./term-dictionary.md) reports is that of the closest beginning, and distance `0` matches exactly like [`ts_starts_with`](#ts_starts_with). A `text` no longer than `distance` matches every term, because the empty beginning is already within the distance; the automatic distance never picks one that long. It combines with `transpositions` and `prefix`, and the expansion cap below applies to it.
-- **Expansion cap.** [`sdb_levenshtein_max_terms`](../../indexes/inverted/maintenance.md#session-settings) (default `50`) bounds how many dictionary terms the predicate expands to. The terms closest to the query survive; the rest neither match nor score. Set it to `0` to match every term within the edit distance, or narrow the candidate set with `prefix`. The cap applies per index segment, so a wide predicate can match more terms while they sit in separate segments than after a merge.
+- **Prefix.** Anchors an exact leading substring and fuzzy-matches only the rest, which is faster and matches fewer terms. `ts_levenshtein('X', 1, prefix := 'quic')` requires the literal `quic`, then allows one edit on `X`, reaching `quick`.
+- **Starts with.** `starts_with := true` compares the query with the beginning of each term instead of the whole term, which is what completing a word the user is still typing needs. `ts_levenshtein('trutl', 1, starts_with := true)` reaches `turtle`, because its first five letters `turtl` are one transposition from `trutl`, where the whole word is two edits away. The similarity that [`ts_dict_score`](./term-dictionary.md) reports is that of the closest beginning. Distance `0` matches every term [`ts_starts_with`](#ts_starts_with) matches, but [scores](./scoring.md#patterns) them as a fuzzy match rather than with its constant. A `text` no longer than `distance` matches every term, because the empty beginning is already within the distance; the automatic distance never picks one that long. It combines with `transpositions` and `prefix`, and the expansion cap below applies to it.
+- **Expansion cap.** [`sdb_levenshtein_max_terms`](../../indexes/inverted/maintenance.md#session-settings) (default `50`) bounds how many dictionary terms the predicate expands to. The terms closest to the query survive; the rest neither match nor score. Set it to `0` to match every term within the edit distance, or narrow the terms it considers with `prefix`. The cap applies per index segment, so a wide predicate can match more terms while they sit in separate segments than after a merge.
 - **Term enumeration.** A predicate on the column that a [`ts_dict_*`](./term-dictionary.md) query enumerates is exempt from the cap, because there the terms are the result rather than a means to one. Other predicates in the same query keep it, and since enumeration only sees matching documents, capping one of those narrows the returned terms too.
+- **Bytes.** On [byte terms](#tsquery-constructors), or when `text` or `prefix` is `BYTEA`, every byte is a character: `é` is two edits from `e`, the automatic distance counts bytes, and a value that is not valid UTF-8 matches itself.
 
 | Query | Matches `id` | Why |
 | :--- | :--- | :--- |
@@ -250,7 +254,7 @@ Match by n-gram similarity — fuzzy matching that scores on shared character se
 | `text` | `VARCHAR`/`BLOB` | — | The term to match approximately. |
 | `threshold` | `DOUBLE` | `0.7` | Minimum similarity, in `0.0`–`1.0`. A term matches when the fraction of n-grams it shares with `text` is at least `threshold`. Lower values widen the match (higher recall); higher values tighten it (higher precision). |
 
-**How it works.** This requires a column tokenized with an [n-gram dictionary](./tokenizers/generate_ngrams.md) of a single gram size (our `bigram` dictionary splits `hello` into `he`, `el`, `ll`, `lo`). The query string is split the same way, and a term's similarity is the share of the query's n-grams it contains in the same order, gaps allowed: `help` holds `he` and `el` of `hello`'s four bigrams, a similarity of 0.5. N-gram similarity therefore tolerates insertions and deletions but not reordered chunks, and suits short strings and approximate matching where edit distance is too rigid. `1.0` demands every n-gram in order; `0.3` is permissive.
+**How it works.** This requires a column tokenized with an [n-gram dictionary](./tokenizers/generate_ngrams.md) of a single gram size (the examples' `bigram` dictionary splits `hello` into `he`, `el`, `ll`, `lo`). The query string is split the same way, and a term's similarity is the share of the query's n-grams it contains in the same order, gaps allowed: `help` holds `he` and `el` of `hello`'s four bigrams, a similarity of 0.5. N-gram similarity therefore tolerates insertions and deletions but not reordered chunks, and suits short strings and approximate matching where edit distance is too rigid. `1.0` demands every n-gram in order; `0.3` is permissive.
 
 The matcher counts one n-gram per position, so a dictionary that puts several tokens at one position is rejected with `ts_ngram needs a dictionary that emits one token per position`. That covers different `MIN_GRAM` and `MAX_GRAM` (the defaults of `generate_ngrams()` are 2 and 3), `PRESERVE_ORIGINAL` and synonym stages.
 
@@ -280,7 +284,7 @@ Range match between two bounds, with explicit control over each end's inclusivit
 | `min_incl` | `BOOLEAN` | — *(required)* | `true` includes `min` (`>=`), `false` excludes it (`>`). |
 | `max_incl` | `BOOLEAN` | — *(required)* | `true` includes `max` (`<=`), `false` excludes it (`<`). |
 
-**How it works.** `ts_between` performs a range scan over a numeric, temporal, boolean, text or `BLOB` column. Unlike `BETWEEN` in plain SQL, both inclusivity flags are explicit and **required** -- there is no default. Either bound may be `NULL` to make that side unbounded; both `NULL` matches every row, including rows where the column is `NULL`. (For a one-sided range you can also use the shorthand [`ts_lt`](#ts_lt)/[`ts_le`](#ts_le)/[`ts_gt`](#ts_gt)/[`ts_ge`](#ts_ge), which take a single non-`NULL` bound.)
+**How it works.** `ts_between` matches a range of values of a numeric, temporal, boolean, text or `BLOB` column. Unlike `BETWEEN` in plain SQL, both inclusivity flags are explicit and **required** -- there is no default. Either bound may be `NULL` to make that side unbounded; both `NULL` matches every row, including rows where the column is `NULL`. (For a one-sided range you can also use the shorthand [`ts_lt`](#ts_lt)/[`ts_le`](#ts_le)/[`ts_gt`](#ts_gt)/[`ts_ge`](#ts_ge), which take a single non-`NULL` bound.)
 
 On text and `BLOB` columns, each non-`NULL` bound is analyzed with the column's dictionary, just like the one-sided functions. A bound must produce one token: multiple tokens are an error, and no tokens makes the range match nothing. An empty-string token is still a valid bound. This supports `keyword`, `normalize_tokens` and `collate_tokens` dictionaries, as well as tokenizing dictionaries when each bound produces one token. Comparisons use the resulting token bytes, so `collate_tokens` ranges follow the dictionary's locale order.
 
@@ -373,7 +377,7 @@ OR over a list of sub-queries, with an optional "match at least N" threshold.
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `list` | `LIST(TSQUERY)` (bare strings allowed) | — | The alternatives. Each element is a `TSQUERY`; a plain string is tokenized by the column dictionary. |
+| `list` | `LIST(TSQUERY)` (bare strings and `BYTEA` values allowed) | — | The alternatives. Each element is a `TSQUERY`; a plain string or a `BYTEA` value is tokenized by the column dictionary. |
 | `min_match` | `INTEGER` | `1` | How many alternatives a row must satisfy. Must be between `1` and the list length. `1` is a plain `OR`; raising it demands more of the alternatives. |
 
 **How it works.** `ts_any` is a disjunction with a tunable floor. At `min_match = 1` it is a straight `OR` — match any alternative. Raising `min_match` turns it into an "N of M" query: with three alternatives and `min_match = 2`, a row must contain at least two of them. This is the equivalent of Elasticsearch's `minimum_should_match` (integer form) and the `terms_set` query. SereneDB takes an integer count only — it does not accept percentage or negative `minimum_should_match` formats, nor a per-document min-match field. Over [`ts_tokenize`](#ts_tokenize) a position counts once: the synonyms of one word are one alternative, so `min_match` counts words, not synonyms. For "N of M" over predicates on different columns, use [`::min_match(K)`](#min-match) on an `OR`.
@@ -396,7 +400,7 @@ AND over a list of sub-queries — every element must match.
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `list` | `LIST(TSQUERY)` (bare strings allowed) | — | The conjuncts. A row matches only when it satisfies *all* of them. |
+| `list` | `LIST(TSQUERY)` (bare strings and `BYTEA` values allowed) | — | The conjuncts. A row matches only when it satisfies *all* of them. |
 
 **How it works.** `ts_all` is the conjunction (`AND`) of every element — equivalent to chaining the elements with [`&&`](#a--b-and), or to `ts_any(list, len(list))`. Use it to require that several tokens or sub-queries all appear in the same row. Over [`ts_tokenize`](#ts_tokenize) the synonyms of one word are alternatives: any one of them satisfies that word.
 
@@ -500,7 +504,7 @@ Ordered proximity: require the sub-queries to appear close together, in order.
 
 | Operand | Type | Meaning |
 | :--- | :--- | :--- |
-| `a`, `b` | `TSQUERY` or `VARCHAR` | The two ends of the phrase. |
+| `a`, `b` | `TSQUERY` or `VARCHAR` | The two ends of the phrase. A string is analyzed by the column's dictionary as [`ts_phrase`](#ts_phrase) analyzes it; [phrase parts](../../indexes/inverted/full-text-search.md#phrase-parts) lists the queries an end can be. |
 | gap (between) | `INTEGER` or `INTEGER[]` | Optional. `a ## b` is strict adjacency; `a ## N ## b` requires exactly `N` tokens between; `a ## [min, max] ## b` allows a gap range. |
 
 **How it works.** `##` is an **ordered** proximity operator: `a` must precede `b`. The integer counts the tokens *between* the two ends — `a ## b` (no integer) and `a ## 0 ## b` both mean immediate adjacency, `a ## 2 ## b` means exactly two intervening tokens. Order matters: `'quick' ## 'brown'` matches `quick brown` but `'brown' ## 'quick'` does not.
@@ -569,7 +573,7 @@ Where the threshold has no meaning, the query fails instead of ignoring the modi
 - when `K` is below `1` or above the number of branches;
 - twice on the same group, as in `(a OR b OR c)::min_match(2)::min_match(1)`. Each group takes one threshold;
 - directly under `NOT`. "Fewer than `K` of `n`" is "at least `n - K + 1` of the negations", so write `(NOT a OR NOT b OR ...)::min_match(n - K + 1)` instead. A group inside a larger negated `OR`, as in `NOT ((a OR b)::min_match(2) OR c)`, is fine: a branch on a `NULL` value is unknown, so the group is false only when fewer than `K` branches can still match;
-- inside a negated `OR` over nullable columns, unless every branch, both in the group and in the rest of that `OR`, is a comparison, `BETWEEN`, `IN`, `NOT IN`, `LIKE`, `starts_with` or an `@@` match (also through [`phrase_matches`](#phrase_matches) and the other convenience predicates). An `IS NULL`, `IS NOT NULL`, `NOT`, `AND` or nested group branch there fails with `negated group over nullable columns mixes index-only search predicates with a shape that must stay a row filter`, or, when the negated `OR` has no `@@` match, with `::min_match(K) is only meaningful on an OR of predicates the inverted index answers.` To keep an `IS NULL` or `IS NOT NULL` branch, write the negation out: `NOT (g OR c)` is `NOT g AND NOT c`, and `NOT g` is the `n - K + 1` rewrite above;
+- inside a negated `OR` over nullable columns, unless every branch, both in the group and in the rest of that `OR`, is a comparison, `BETWEEN`, `IN`, `NOT IN`, `LIKE`, `starts_with` or an `@@` match (also through [`phrase_matches`](#phrase_matches) and the other convenience predicates). With an `IS NULL`, `IS NOT NULL`, `NOT`, `AND` or nested group branch there, `NOT (g OR c)` runs as `NOT g AND NOT c`, so the group fails as it does directly under `NOT`: write `NOT g` as the `n - K + 1` rewrite above;
 - when a branch is not an index predicate;
 - outside a `WHERE` clause on an inverted index, for example in the `SELECT` list.
 
@@ -602,7 +606,7 @@ The same threshold on a `TSQUERY` value, inside one `@@`. Like the other [`TSQUE
 - **[`ts_any(list)`](#ts_any)**: one alternative per element, the same as `ts_any(list, K)`. Given both, `::min_match` wins: `ts_any(list, 1)::min_match(2)` requires two elements. `K` above the number of elements is an error.
 - **Anything else** (a phrase, `&&`, `!!`, a range, `to_tsquery`) is one alternative: `K = 1` changes nothing, a larger `K` is an error.
 
-**`K` above the count.** Where you list the alternatives yourself (the operands of `||`, the elements of `ts_any(list)`, the branches of an [`OR` of predicates](#min-match)), their number is in the query text, so a larger `K` is a mistake and the query fails. Where the dictionary derives them from text (the words of a string or of `ts_tokenize`), their number depends on stopwords, repeated words, synonyms and the column's dictionary, and is often unknown when the query is written, for example for text a user typed into a search box. There a larger `K` is capped: a row has to contain all of the words. Elasticsearch documents the same cap for `minimum_should_match`, but its implementation returns no hits when `K` exceeds the terms of a query with several terms.
+**`K` above the count.** Where you list the alternatives yourself (the operands of `||`, the elements of `ts_any(list)`, the branches of an [`OR` of predicates](#min-match)), their number is in the query text, so a larger `K` is a mistake and the query fails. Where the dictionary derives them from text (the words of a string or of `ts_tokenize`), their number depends on stopwords, repeated words, synonyms and the column's dictionary, and is often unknown when the query is written, for example for text a user typed into a search box. There a larger `K` is capped: a row has to contain all of the words.
 
 A second `::min_match` replaces the first, like a second `::merge` or `::score`: `'a b c'::min_match(2)::min_match(1)` requires one word, and so does a bound parameter `$1::min_match(1)` whose value already carries `::min_match(2)`, such as the [query text](../../data_types/tsquery.md#query-text) `'a b c'::min_match(2)`. `NOT` and `!!` negate the whole threshold: `NOT body @@ 'quick red grey'::min_match(2)` matches rows that have fewer than two of the words, and `!! (('a'::TSQUERY || 'b')::min_match(2) || 'c')` matches rows that have neither both `a` and `b` nor `c`. `::merge`, `::boost` and `::score` combine with it.
 
@@ -643,6 +647,7 @@ Parse a single Lucene-style query string into a `TSQUERY`.
 | `a*` | Prefix (wildcard) match. |
 | `a?c` · `a*c` | Wildcard match: `?` is exactly one character, `*` any run of characters. Every other character matches itself, `%` and `_` included, and `\` makes the next character literal. |
 | `a~N` | Fuzzy match within edit distance `N`. |
+| `/re/` | Regular expression that must match a whole token, as [`ts_regexp`](#ts_regexp). |
 | `a*~N` | Fuzzy prefix: tokens that start within edit distance `N` of `a`, as [`ts_levenshtein`](#ts_levenshtein) with `starts_with := true`. A bare `~` allows two edits. Also a phrase part, `"a b*~N"`; write `"a b\*\~N"` to search those characters instead, as the column's dictionary analyzes them. |
 | `"a b"` | Phrase match. |
 | `"a b"~N` | Proximity phrase: `a` and `b` within `N` positions. |
@@ -650,6 +655,8 @@ Parse a single Lucene-style query string into a `TSQUERY`.
 | `a^N` | Boost `a`'s relevance contribution by factor `N`. |
 
 A quoted single word or pattern needs neither positions nor the column's text: `"car"` matches and scores like [`ts_phrase('car')`](#ts_phrase), and `"b*"` like `b*`.
+
+On [byte terms](#tsquery-constructors) every byte is a character: `?` matches exactly one byte, `~N` counts edits in bytes, and `/re/` matches bytes, as [`ts_like`](#ts_like), [`ts_levenshtein`](#ts_levenshtein) and [`ts_regexp`](#ts_regexp) do there.
 
 These combine freely. Despite the PostgreSQL-compatible name, this builds a SereneDB inverted-index query, not a PostgreSQL `tsquery`.
 
@@ -763,7 +770,7 @@ Function form of a two-term proximity phrase, using PostgreSQL's distance conven
 
 ## Convenience Predicates {#convenience-predicates}
 
-Sugar that rewrites to `@@` at bind time. Each takes the indexed column as its first argument and returns `BOOLEAN`.
+Shorthands for `@@`. Each takes the indexed column as its first argument and returns `BOOLEAN`.
 
 | Function | Description |
 | :--- | :--- |
@@ -781,9 +788,9 @@ Phrase-match sugar for `column @@ ts_phrase(text, ...)`.
 | :--- | :--- | :--- | :--- |
 | `column` | any indexed column | — | The inverted-indexed column to match. |
 | `text` | `VARCHAR`/`BLOB` | — | A phrase segment, as in [`ts_phrase`](#ts_phrase). |
-| `text, ...` | `INTEGER`/`INTEGER[]` + `VARCHAR` | — | Optional `gap, text` pairs, identical to `ts_phrase`'s gap grammar. |
+| `text, ...` | `INTEGER`/`INTEGER[]` + `VARCHAR`/`BLOB` | — | Optional `gap, text` pairs, identical to `ts_phrase`'s gap grammar. |
 
-**How it works.** `phrase_matches(column, ...)` rewrites at bind time to `column @@ ts_phrase(...)`, inheriting the full gap grammar. It reads as a predicate, which is convenient when the `@@` form feels verbose.
+**How it works.** `phrase_matches(column, ...)` is `column @@ ts_phrase(...)`, with the full gap grammar. It reads as a predicate, which is convenient when the `@@` form feels verbose.
 
 | Query | Matches `id` | Why |
 | :--- | :--- | :--- |
@@ -803,7 +810,7 @@ N-gram-match sugar for `column @@ ts_ngram(text[, threshold])`.
 | `text` | `VARCHAR`/`BLOB` | — | Term to match by similarity. |
 | `threshold` | `DOUBLE` | `0.7` | Minimum n-gram similarity, as in [`ts_ngram`](#ts_ngram). |
 
-**How it works.** Rewrites to `column @@ ts_ngram(text[, threshold])`; see [`ts_ngram`](#ts_ngram) for the similarity model.
+**How it works.** The same as `column @@ ts_ngram(text[, threshold])`; see [`ts_ngram`](#ts_ngram) for the similarity model.
 
 | Query | Matches `id`, `title` | Why |
 | :--- | :--- | :--- |
@@ -825,7 +832,7 @@ Fuzzy-match sugar for `column @@ ts_levenshtein(...)`.
 | `prefix` | `VARCHAR` | `''` | Exact leading substring; only the suffix spends the edit budget. Also by name. |
 | `starts_with` | `BOOLEAN` | `false` | Named argument: match the terms that start within `distance` edits of `text`. |
 
-**How it works.** Rewrites to `column @@ ts_levenshtein(text, distance, ...)` with the same positional and named arguments. See [`ts_levenshtein`](#ts_levenshtein) for the edit-distance, prefix and starts-with semantics.
+**How it works.** The same as `column @@ ts_levenshtein(text, distance, ...)`, with the same positional and named arguments. See [`ts_levenshtein`](#ts_levenshtein) for the edit-distance, prefix and starts-with semantics.
 
 | Query | Matches `id` | Why |
 | :--- | :--- | :--- |
@@ -841,7 +848,7 @@ True when every token in `list` is present.
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
 | `column` | any indexed column | — | The column to match. |
-| `list` | `LIST(VARCHAR)` | — | Tokens that must *all* appear. Each element is tokenized by the column dictionary. |
+| `list` | `LIST(VARCHAR)`/`LIST(BLOB)` | — | Tokens that must *all* appear. Each element is tokenized by the column dictionary. |
 
 **How it works.** Tokenizes each element and requires all of them — sugar for `column @@ ts_all(ts_tokenize(list))`. Use it for "contains every one of these words" filters.
 
@@ -860,7 +867,7 @@ True when at least `min_match` tokens in `list` are present.
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
 | `column` | any indexed column | — | The column to match. |
-| `list` | `LIST(VARCHAR)` (or a single `VARCHAR`) | — | Candidate tokens. |
+| `list` | `LIST(VARCHAR)`/`LIST(BLOB)` (or a single `VARCHAR`/`BLOB`) | — | Candidate tokens. |
 | `min_match` | `INTEGER` | `1` | Minimum number of tokens that must appear. `1` is a plain `OR`. |
 
 **How it works.** Tokenizes the candidates and requires at least `min_match` of them — sugar for `column @@ ts_any(ts_tokenize(list)[, min_match])`. Raise `min_match` for an "N of M" filter, exactly as in [`ts_any`](#ts_any).
@@ -875,7 +882,7 @@ True when at least `min_match` tokens in `list` are present.
 
 ## NULL Checks {#null-checks}
 
-There is no dedicated TSQUERY constructor for nullness — the plain SQL operators do the job and the index claims them.
+There is no dedicated TSQUERY constructor for nullness — the plain SQL operators do the job and the index answers them.
 
 #### `column IS NULL` / `column IS NOT NULL` {#is-null}
 
@@ -896,7 +903,7 @@ The index answers `IS NULL` and `IS NOT NULL` on an indexed column by itself, wi
 
 | Function | Description |
 | :--- | :--- |
-| [`ts_lexize(dictionary, text)`](#ts_lexize) | Return the tokens a dictionary produces for `text`. |
+| [`ts_lexize(dictionary, text)`](#ts_lexize) | Return the tokens a dictionary or a `tokenizer` produces for `text`. |
 | [`minhash(tokens, num_hashes)`](#minhash) | Reduce a token list to a MinHash signature of at most `num_hashes` components. |
 
 #### `ts_lexize(dictionary, text)` {#ts_lexize}
@@ -905,10 +912,10 @@ Return the tokens a dictionary produces for `text` — the tool for inspecting a
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `dictionary` | `VARCHAR` | — | Name of an existing [text-search dictionary](../../statements/create_text_search_dictionary/index.md). It must exist in the catalog (`'keyword'` is not a real dictionary here). |
-| `text` | `VARCHAR` or `LIST(VARCHAR)` | — | The text to analyze. A list analyzes each element and concatenates the results; an element the dictionary rejects is dropped like a `NULL` element. |
+| `dictionary` | `VARCHAR` or `tokenizer` | — | Name of an existing [text-search dictionary](../../statements/create_text_search_dictionary/index.md), which must exist in the catalog (`'keyword'` is not a real dictionary here), or a constant `tokenizer` expression written like a dictionary definition, such as `split_text(case := 'lower') \| stem_words(locale := 'en_US.UTF-8')`. |
+| `text` | `VARCHAR`, `BLOB`, `LIST(VARCHAR)` or `LIST(BLOB)` | — | The text to analyze. A list analyzes each element and concatenates the results; an element the dictionary rejects is dropped like a `NULL` element. |
 
-**How it works.** `ts_lexize` is the only function on this page that runs on its own (not inside `@@`): it applies a named dictionary's analysis pipeline — lower-casing, stemming, stop-word removal, n-gram splitting — and returns the resulting lexemes as a `LIST(VARCHAR)`. A dictionary has no call form of its own, so `ts_lexize` is how a query runs one; it takes the name as a value, which is what a query that picks a dictionary per row needs. Use it to see exactly how a query string or a document will be tokenized when [tuning an index](../../indexes/inverted/text-analysis.md): if your search misses, lexize both the query and the source text and compare. As in PostgreSQL, the result tells a rejected value from an empty one: a value the dictionary rejects — such as a `NULL` result of a [`sql`](../../statements/create_text_search_dictionary/sql.md) dictionary, or input a geo dictionary cannot parse — returns `NULL`, while a value it accepts without producing tokens, such as a stop word, returns an empty list.
+**How it works.** `ts_lexize` is the only function on this page that runs on its own (not inside `@@`): it applies a dictionary's analysis pipeline — lower-casing, stemming, stop-word removal, n-gram splitting — and returns the resulting lexemes as a `LIST(VARCHAR)`, or a `LIST(BLOB)` for `BLOB` input. A geo dictionary also reads a `GEOMETRY('OGC:CRS84')` value, as it does in a `GEOMETRY` column, and returns its cells as `LIST(BLOB)`. A dictionary has no call form of its own, so `ts_lexize` is how a query runs one; it takes the name as a value, which is what a query that picks a dictionary per row needs. In an [index key](../../indexes/inverted/modeling.md) the dictionary is a constant name or a `tokenizer` expression: the index keeps what the call resolved when the index was created, the dictionary and the types its stages name, and every write and every restart tokenizes with it, whatever the writer's `search_path` or database. A name taken from a row reads the catalog for every row, so `CREATE INDEX` refuses it, as it refuses the other functions that read the catalog. A `CHECK` constraint, a `DEFAULT` or a view resolves the dictionary and the types its stages name in its own schema and database whenever it runs, whatever the session's `search_path` or database; on a temporary table or in a temporary view they resolve through the session's `search_path`. A `tokenizer` expression runs the same way without creating a dictionary; there, a template call gives the options that have a default by name, because a call with a value is the template's function form. Use it to see exactly how a query string or a document will be tokenized when [tuning an index](../../indexes/inverted/text-analysis.md): if your search misses, lexize both the query and the source text and compare. As in PostgreSQL, the result tells a rejected value from an empty one: a value the dictionary rejects — such as a `NULL` result of a [`sql`](../../statements/create_text_search_dictionary/sql.md) dictionary, or input a geo dictionary cannot parse — returns `NULL`, while a value it accepts without producing tokens, such as a stop word, returns an empty list.
 
 | Input | Tokens | Why |
 | :--- | :--- | :--- |
@@ -921,6 +928,10 @@ Lexize against an n-gram dictionary to see how a term is split for [`ts_ngram`](
 
 <SqlLogicTest id="sql/functions/full_text_search/ts_lexize_ngram" />
 
+Try a chain before creating a dictionary from it:
+
+<SqlLogicTest id="sql/functions/full_text_search/ts_lexize_tokenizer" />
+
 #### `minhash(tokens, num_hashes)` {#minhash}
 
 Reduce a list of tokens to a [MinHash](./tokenizers/minhash.md) signature and return it as a `LIST(BLOB)`. Two documents that share most of their tokens share most of their signature, so the number of matching components estimates the Jaccard similarity of their token sets.
@@ -928,7 +939,7 @@ Reduce a list of tokens to a [MinHash](./tokenizers/minhash.md) signature and re
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
 | `tokens` | `LIST(VARCHAR)` or `LIST(BLOB)` | — | The token set to summarize. A `NULL` list yields `NULL`; `NULL` elements are skipped. |
-| `num_hashes` | `INTEGER` | — | Signature width. Must be a foldable constant and `>= 1`, or the query fails when it is bound. |
+| `num_hashes` | `INTEGER` | — | Signature width: a constant of at least `1`, or the query fails. |
 
 Every element is hashed to a 64-bit value and the `num_hashes` smallest distinct hashes are kept, each returned as 8 bytes. The result depends only on which distinct tokens the input holds, not on their order or their frequency, and it is shorter than `num_hashes` when the input holds fewer distinct tokens. The components are opaque hashes, so match whole signatures — index the signature as an expression, or build it in the `expression` of a [`sql`](../../statements/create_text_search_dictionary/sql.md) dictionary, and compare with [`ts_any`](#ts_any) where `min_match` is the similarity threshold. The [`minhash` page](./tokenizers/minhash.md) works both shapes through.
 
@@ -951,7 +962,7 @@ The functions on this page cover most of the Elasticsearch / OpenSearch query DS
 | [`regexp`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-regexp-query.html) | [`ts_regexp`](#ts_regexp) |
 | [`fuzzy`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-fuzzy-query.html) | [`ts_levenshtein`](#ts_levenshtein) |
 | [`range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-range-query.html) | [`ts_between`](#ts_between), [`ts_lt`](#ts_lt)/[`ts_le`](#ts_le)/[`ts_gt`](#ts_gt)/[`ts_ge`](#ts_ge) |
-| [`exists`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-exists-query.html) | Plain SQL [`IS NOT NULL` / `IS NULL`](#is-null) — the index claims both on indexed columns. |
+| [`exists`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-exists-query.html) | Plain SQL [`IS NOT NULL` / `IS NULL`](#is-null) — the index answers both on indexed columns. |
 | [`bool`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-bool-query.html) (`must`/`must_not`/`should`) | [`ts_compound`](#ts_compound), or [`&&`](#a--b-and)/[`!!`](#-a-not)/[`ts_any`](#ts_any) |
 | [`query_string`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-query-string-query.html) / [`simple_query_string`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-simple-query-string-query.html) | [`to_tsquery`](#to_tsquery) (strict), [`websearch_to_tsquery`](#websearch_to_tsquery) (lenient) |
 

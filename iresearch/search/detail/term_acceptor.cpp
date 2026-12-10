@@ -29,8 +29,8 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
@@ -184,20 +184,28 @@ class FuzzySource final : public TermAcceptorSource {
   bool ok() const noexcept final { return true; }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
-    _once.Call([this] {
-      if (_acceptor->LowerBound().empty()) {
-        _dfa = FuzzyConjunctionOf<Acceptor>::Make(_acceptor);
-      }
-    });
-    if (_dfa) {
-      return reader.iterator(*_dfa);
+    const auto& dfa =
+      _dfa.Get([this]() -> std::unique_ptr<const FuzzyConjunction> {
+        if (!_acceptor->LowerBound().empty()) {
+          return nullptr;
+        }
+        return _acceptor->Visit([&]<typename A>(const A& typed)
+                                  -> std::unique_ptr<const FuzzyConjunction> {
+          return FuzzyConjunctionOf<A>::Make(
+            std::shared_ptr<const A>{_acceptor, &typed});
+        });
+      });
+    if (dfa) {
+      return reader.iterator(*dfa);
     }
     return reader.iterator(*_acceptor);
   }
 
   TermPredicate::ptr Predicate() const final {
-    return MakeTermPredicate([acceptor = _acceptor](bytes_view term) {
-      return acceptor->Matches(term);
+    return _acceptor->Visit([&]<typename A>(const A& typed) {
+      return MakeTermPredicate(
+        [acceptor = std::shared_ptr<const A>{_acceptor, &typed}](
+          bytes_view term) { return acceptor->Matches(term); });
     });
   }
 
@@ -205,16 +213,14 @@ class FuzzySource final : public TermAcceptorSource {
   static std::shared_ptr<const Acceptor> Wrap(
     std::shared_ptr<const LevenshteinAcceptor> fuzzy) {
     if constexpr (kStartsWith) {
-      return std::make_shared<const LevenshteinPrefixAcceptor>(
-        std::move(fuzzy));
+      return MakeLevenshteinPrefixAcceptor(std::move(fuzzy));
     } else {
       return fuzzy;
     }
   }
 
   std::shared_ptr<const Acceptor> _acceptor;
-  mutable BlockingOnce _once;
-  mutable std::shared_ptr<const FuzzyConjunction> _dfa;
+  Lazy<std::unique_ptr<const FuzzyConjunction>> _dfa;
 };
 
 class BothPredicate final : public TermPredicate {
@@ -322,13 +328,16 @@ TermAcceptorSource::ptr MakeJointSource(
     return std::make_shared<const WalkSource<RegexpConjunction>>(
       std::make_shared<const RegexpConjunction>(patterns));
   }
-  if (patterns.empty()) {
-    return std::make_shared<const WalkSource<LevenshteinAcceptor>>(
-      std::move(fuzzy));
-  }
-  return std::make_shared<const WalkSource<FuzzyConjunction>>(
-    std::make_shared<const FuzzyConjunctionOf<LevenshteinAcceptor>>(
-      patterns, std::move(fuzzy)));
+  return fuzzy->Visit(
+    [&]<typename A>(const A& typed) -> TermAcceptorSource::ptr {
+      std::shared_ptr<const A> acceptor{fuzzy, &typed};
+      if (patterns.empty()) {
+        return std::make_shared<const WalkSource<A>>(std::move(acceptor));
+      }
+      return std::make_shared<const WalkSource<FuzzyConjunction>>(
+        std::make_shared<const FuzzyConjunctionOf<A>>(patterns,
+                                                      std::move(acceptor)));
+    });
 }
 
 TermAcceptorSource::ptr MakeConjunctionSource(TermAcceptorSource::ptr driver,

@@ -429,8 +429,12 @@ SELECT ts_lexize('expr_lambda_identity', 'Hello World');
 ts_lexize
 {"Hello World"}
 
-statement error a lambda stage takes exactly one parameter
+statement error
 CREATE TEXT SEARCH DICTIONARY bad_lambda AS split_text_csv(',') | (lambda x, y: upper(x));
+----
+db error: ERROR: a lambda stage takes exactly one parameter
+HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
+
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY expr_lambda_last AS split_text_csv(',') | lambda x: upper(x);
@@ -462,6 +466,7 @@ SELECT ts_lexize('expr_lambda_arrow', 'red,green');
 ----
 ts_lexize
 {RED,GREEN}
+
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY opt_list AS remove_stopwords(['the', 'a']);
@@ -666,6 +671,7 @@ HINT: chain analyzers with |, or call the SQL function as main.stem_words(...)
 statement error pipeline\(\) is not available in the expression form
 CREATE TEXT SEARCH DICTIONARY bad_pipeline AS pipeline(split_text_csv(','), stem_words('en_US.UTF-8'));
 
+
 statement error union\(\) is not available in the expression form
 CREATE TEXT SEARCH DICTIONARY bad_union AS "union"(keyword(), generate_ngrams(2, 2));
 
@@ -717,27 +723,48 @@ CREATE TEXT SEARCH DICTIONARY ok_real_fn AS split_text_csv(',') | upper();
 statement error db error: ERROR: unknown stage "txt"
 CREATE TEXT SEARCH DICTIONARY bad_typo AS txt('en_US.UTF-8');
 
+
 statement error is a text search template and cannot be nested inside an SQL expression
 CREATE TEXT SEARCH DICTIONARY bad_sql_nested AS (lambda x: lower(split_text(x, 'en_US.UTF-8')));
+
 
 statement error a list stage must hold analyzers
 CREATE TEXT SEARCH DICTIONARY bad_list AS [keyword(), 'x'];
 
+
 statement error given more than once
 CREATE TEXT SEARCH DICTIONARY bad_twice AS split_text('lower', case := 'upper');
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_twice_named AS split_text(case := 'lower', case := 'upper');
+----
+db error: ERROR: split_text(): option "case" given more than once
+
 
 statement error takes at most 2 positional arguments
 CREATE TEXT SEARCH DICTIONARY bad_positional AS
     split_text('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j');
 
+
 statement error is not a constant
 CREATE TEXT SEARCH DICTIONARY bad_identifier AS split_text(en_US);
+
 
 statement error unknown option "cas"
 CREATE TEXT SEARCH DICTIONARY bad_option AS split_text(cas := 'lower');
 
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_value AS split_text(value := 'a b');
+----
+db error: ERROR: split_text(): unknown option "value"
+HINT: known names: case, break
+
+
+
 statement error required option "delimiter" not given
 CREATE TEXT SEARCH DICTIONARY bad_required AS split_text_csv();
+
 
 statement error required parameter "delimiters" was not found
 CREATE TEXT SEARCH DICTIONARY repro_delims_null AS split_by_delimiters(NULL);
@@ -745,8 +772,15 @@ CREATE TEXT SEARCH DICTIONARY repro_delims_null AS split_by_delimiters(NULL);
 statement error requires a nested analyzer as its first argument
 CREATE TEXT SEARCH DICTIONARY bad_shingle AS generate_shingles(2, 3);
 
+
 statement error text search dictionary "nosuchdict" does not exist
 CREATE TEXT SEARCH DICTIONARY bad_dict AS nosuchdict | stem_words('en_US.UTF-8');
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_reference AS a.b.c;
+----
+db error: ERROR: invalid text search dictionary reference "a.b.c"
+
 
 statement error option "template" is set by the expression
 CREATE TEXT SEARCH DICTIONARY bad_with_template AS
@@ -764,8 +798,60 @@ CREATE TEXT SEARCH DICTIONARY bad_reserved AS union(keyword(), generate_ngrams(2
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_option_value AS split_text(case := 'x'::INTEGER);
 ----
-db error: ERROR: split_text(): option "case": Could not convert string 'x' to INT32
+db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
 
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_no_base AS generate_shingles(min_gram := 2);
+----
+db error: ERROR: generate_shingles() requires a nested analyzer as its first argument
+HINT: generate_shingles(split_text(...), ...)
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_pipe_option AS stem_words(locale := split_text() | keyword());
+----
+db error: ERROR: stem_words() does not take an analyzer argument
+HINT: chain analyzers with |: ... | stem_words(...)
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_lambda_option AS split_text(case := lambda x: x);
+----
+db error: ERROR: split_text() does not take an analyzer argument
+HINT: chain analyzers with |: ... | split_text(...)
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_stage_list AS remove_stopwords(stopwords := [split_text()]);
+----
+db error: ERROR: remove_stopwords() does not take an analyzer argument
+HINT: chain analyzers with |: ... | remove_stopwords(...)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY call_option AS split_text(case := pg_catalog.lower('LOWER'));
+
+query
+SELECT ts_lexize('call_option', 'A B') AS tokens;
+----
+tokens
+{a,b}
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_nested_pipeline AS split_text(case := lower(pipeline()));
+----
+db error: ERROR: Scalar Function with name pipeline does not exist!<slt:ignore>
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY no_stopwords AS split_text() | remove_stopwords(stopwords := []);
+
+query
+SELECT ts_lexize('no_stopwords', 'a b') AS tokens;
+----
+tokens
+{a,b}
 
 statement ok
 CREATE SCHEMA expr_outer;

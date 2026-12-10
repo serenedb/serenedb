@@ -1,5 +1,6 @@
 ---
 title: Elasticsearch API
+description: "Enable a subset of the Elasticsearch REST API on SereneDB, so Elasticsearch clients can create indices, bulk-load documents and search with the Query DSL."
 sidebar_position: 14
 split: headings
 ---
@@ -22,9 +23,17 @@ serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:9200?api=es'
 
 Indices live in the listener's database, which is `postgres` unless `db=` names another one, as in `?api=es&db=shop`. That database must exist, or the server does not start and logs `database 'shop' does not exist`.
 
-To serve another HTTP API on the same port, repeat the `api` key: `?api=es&api=mcp` also serves the [MCP endpoint](../sql/functions/docs.md#documentation-for-ai-agents-over-mcp). Do not join the values with a comma. The comma separates endpoints in `--listen`, so `?api=es,mcp` stops the server at startup with `invalid network endpoint 'mcp'`.
+The Elasticsearch API needs a listener of its own: its index routes (`PUT /<index>`, `GET /<index>` and the rest) take every path at the root, so another API on the same port would hide some index names. A listener that names `es` with another API stops the server at startup with `needs a listener of its own`. Serve the other HTTP APIs on another endpoint, for example the [MCP endpoint](../sql/functions/docs.md#documentation-for-ai-agents-over-mcp):
 
-Browser-based tools need CORS. `--http_cors_origins` takes a comma-separated list of allowed origins or `*`. The server echoes an allowed `Origin` and answers preflight `OPTIONS` requests.
+```bash
+serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:9200?api=es,http://127.0.0.1:8080?api=mcp&api=otel'
+```
+
+A listener serves several APIs when the `api` key repeats, as in `?api=mcp&api=otel`. Do not join the values with a comma. The comma separates endpoints in `--listen`, so `?api=mcp,otel` stops the server at startup with `invalid network endpoint 'otel'`.
+
+Browser-based tools need CORS. `--http_cors_origins` takes a comma-separated list of allowed origins or `*`, and the server answers preflight `OPTIONS` requests. For a listed origin, the server echoes the request's `Origin` and allows credentials. With `*`, it answers `Access-Control-Allow-Origin: *` without allowing credentials, so a browser tool that sends credentials must be listed by its origin.
+
+A client that closes its connection before the answer arrives cancels the statement its request runs.
 
 Check that the listener answers:
 
@@ -48,7 +57,7 @@ Every request needs an `Authorization` header, from the local machine too. A req
 | `Bearer` | a static token | `--auth_bearer_token=<token>` |
 | `ApiKey` | base64 of a static `<id>:<key>` pair | `--auth_api_key=<id>:<key>` |
 
-A role without a password, such as `postgres` on a fresh server, is accepted only from a loopback address. That is why the examples on this page use `-u postgres:`. From any other address such a role gets `401`.
+A Basic login follows the server's [client authentication rules](../security/client_authentication.md), as a `psql` login does: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
 
 Bearer and ApiKey answer `401` until their flag is set. They have no role of their own: requests that use them act as the `postgres` superuser.
 
@@ -56,6 +65,21 @@ Bearer and ApiKey answer `401` until their flag is set. They have no role of the
 serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:9200?api=es' --auth_bearer_token=s3cret
 curl -s -H 'Authorization: Bearer s3cret' http://127.0.0.1:9200/_cat/indices
 ```
+
+## Privileges
+
+An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), so a request needs the [privileges](../security/privileges.md) its role would need in SQL:
+
+| Request | Privilege |
+|---|---|
+| `PUT /<index>` | `CREATE` on the `es` schema, or on the database while `es` does not exist |
+| writing documents | `INSERT` on the index's table |
+| reading documents, searching | `SELECT` on the index's table |
+| `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` | any privilege on the index's table |
+| `POST /<index>/_refresh` | `MAINTAIN` on the index's table |
+| `DELETE /<index>` | ownership of the index's table |
+
+Every request on an existing index also needs `USAGE` on the `es` schema. The role that creates an index owns its table, and the `es` schema when the request creates it; the role's `ALTER DEFAULT PRIVILEGES` apply to both, as they do to `CREATE TABLE` and `CREATE SCHEMA`.
 
 ## Indices and mappings
 
@@ -180,7 +204,7 @@ EOF
 ### Refresh and request bodies
 
 - `?refresh=true`, `?refresh=wait_for` or a bare `?refresh` on a write, `POST /<index>/_refresh` and `POST /_refresh` are accepted and change nothing: a document is searchable as soon as its write returns. See [Visibility](#visibility).
-- A request body is at most 100 MiB, Elasticsearch's default `http.max_content_length`. A larger one gets `413`. A listener that also serves other APIs (`?api=es&api=otel`) applies the largest of their limits to every request.
+- A request body is at most 100 MiB, Elasticsearch's default `http.max_content_length`. A larger one gets `413`.
 - A request body can be compressed. A body sent with `Content-Encoding` is decompressed before the request reaches the API; see [HTTP Compression](../configuration/http_compression.md#compressed-request-bodies) for the codings and limits.
 
 ## Reading documents
@@ -501,11 +525,12 @@ Errors use the Elasticsearch envelope:
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
-| 403 | `security_exception` | the role does not exist or cannot log in |
+| 403 | `security_exception` | the role does not exist or cannot log in, or lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a document with that ID already exists |
+| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
 | 500 | `exception` | any other failure |
 
 A few answers have no envelope: `401` with `{"error":"unauthorized"}` for missing or wrong credentials, `404` with `{"error":"not_found"}` for a path the API does not serve, `413` for a body over 100 MiB and, as in Elasticsearch, the `404` with `"found": false` for a missing document on `GET /<index>/_doc/<id>`.

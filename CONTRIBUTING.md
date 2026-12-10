@@ -28,6 +28,7 @@ git submodule update --init --depth 1 --jobs=$(nproc)
 - Compiler: clang-23 / clang++-23, the same as CI. `sudo scripts/setup_dev_toolchain.sh` installs it from apt.llvm.org on Ubuntu and points `clang`, `clang++`, `lld`, `lldb`, `clangd` and the other LLVM tools at it.
 - Build system: Ninja
 - CMake >= 3.28
+- Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from the specs under `iresearch/` with `scripts/codegen/`.
 
 The toolchain only moves forward.
 
@@ -91,7 +92,7 @@ cmake --build build_sbg -t search-benchmark-game
 `docs/` and a search index of it are built into `serenedb` and `serenedb-tests`, where the `sdb_docs` functions and the shell's `.docs` read them; a `docs/` change needs only a rebuild.
 
 - To skip it, configure with `-DSDB_EMBEDDED_DOCS=OFF`; that build has no documentation to read.
-- The build indexes the docs with the freshly linked binary, `serenedb docs-index <corpus> <index-dir>`, then embeds the index into it.
+- The build indexes the docs in memory with the freshly linked `serenedb`, `serenedb docs-index <corpus> <image>`, and `scripts/embed_docs_index.py` embeds the image into `serenedb` and `serenedb-tests`; no index files or data directory are written.
 - On macOS the index gets a fixed 4 MiB region. When the build fails because the index outgrew it, raise `kCapacity` in `server/docs/docs_index_image.cpp`.
 
 ### The TPC data generators
@@ -108,7 +109,7 @@ Code plugs into `serenedb` by registering itself in its own file, one line per e
 
 ### Commands
 
-`serenedb <command>` runs one of the registered commands, such as `server` in `server/app/server.cpp` and `shell` and `psql` in `server/app/cli.cpp`; `serenedb` alone lists them. `serened`, a link to `serenedb` next to it, always runs `server`.
+`serenedb <command>` runs one of the registered commands, such as `server` in `server/app/server.cpp` and `shell` and `psql` in `server/app/cli.cpp`; `serenedb` alone lists them. `serened`, a link to `serenedb` next to it, always runs `server`. A command that needs the server between steps of its own, such as filling the data directory before it starts or reading it after a clean stop, runs `app::Serve()` inside `app::RunWithEngine()` (`server/app/server.h`), as `server` does.
 
 ### Launch
 
@@ -123,7 +124,7 @@ Connect via psql: `psql -h localhost -p 7890 -U postgres`
 Everything else has a page of its own under `.claude/rules/`. Claude Code loads a page when it opens a file the page covers, and "Branching, commits, PRs" in every session.
 
 - [Branching, commits, PRs](.claude/rules/pull-requests.md), forks included.
-- [C++](.claude/rules/cpp.md): what all our C++ shares, performance included, and the pages for [our code](.claude/rules/cpp-serenedb.md), [the DuckDB family](.claude/rules/cpp-duckdb.md) and [the other submodules](.claude/rules/cpp-third-party.md).
+- [C++](.claude/rules/cpp.md): what all our C++ shares, performance included, and the pages for [our code](.claude/rules/cpp-serenedb.md), [the code from DuckDB](.claude/rules/cpp-duckdb.md) and [the submodules](.claude/rules/cpp-third-party.md).
 - [Tests](.claude/rules/testing.md) and [writing sqllogic tests](.claude/rules/sqllogic.md).
 - [CI](.claude/rules/ci.md).
 - [Documentation](.claude/rules/docs.md).

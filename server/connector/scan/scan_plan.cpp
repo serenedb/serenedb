@@ -25,23 +25,23 @@
 
 #include <algorithm>
 #include <cmath>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/scalar/generic_common.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/filter/table_filter_functions.hpp>
-#include <duckdb/planner/table_filter_set.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/scalar/generic_common.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
+#include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/search/explain/plan.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -346,37 +346,6 @@ void BuildDualFilters(ScanGlobalState& state,
   }
 }
 
-void AddDeferredColumnFilter(ScanGlobalState& state,
-                             DeferredColumnFilter&& deferred) {
-  using ColFilter = ScanGlobalState::ColFilter;
-  auto existing = absl::c_find_if(state.col_filters, [&](const ColFilter& cf) {
-    return cf.field == deferred.column && !cf.is_score && !cf.is_dynamic &&
-           !cf.optional && !cf.row_gather && cf.extract_path.empty() &&
-           cf.row_fields.empty();
-  });
-  if (existing != state.col_filters.end()) {
-    auto conjunction = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
-      duckdb::ExpressionType::CONJUNCTION_AND);
-    conjunction->GetChildrenMutable().push_back(
-      duckdb::ExpressionFilter::GetExpressionFilter(*existing->filter,
-                                                    "AddDeferredColumnFilter")
-        .expr->Copy());
-    conjunction->GetChildrenMutable().push_back(
-      std::move(duckdb::ExpressionFilter::GetExpressionFilter(
-                  *deferred.filter, "AddDeferredColumnFilter")
-                  .expr));
-    deferred.filter =
-      duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(conjunction));
-  }
-  const auto& owned =
-    state.deferred_filters.emplace_back(std::move(deferred.filter));
-  auto& cf = existing != state.col_filters.end()
-               ? *existing
-               : state.col_filters.emplace_back();
-  cf.field = deferred.column;
-  BindExpressionFilter(cf, *owned, std::move(deferred.type));
-}
-
 std::optional<ColumnId> FetchableColumn(
   const ScanBindData& bind, const duckdb::ColumnIndex& column_index) {
   const auto bind_col = column_index.GetPrimaryIndex();
@@ -395,9 +364,6 @@ void ApplyDeferredClaim(ScanGlobalState& state, DeferredBuild&& built) {
   state.owned_where = std::move(built.filter);
   state.owned_index_only = std::move(built.index_only);
   state.owned_where_scorers = std::move(built.scorers);
-  for (auto& column_filter : built.column_filters) {
-    AddDeferredColumnFilter(state, std::move(column_filter));
-  }
   for (auto& dual : built.dual_filters) {
     const auto& owned =
       state.deferred_filters.emplace_back(std::move(dual.filter));
@@ -524,10 +490,10 @@ void AcquireScanSnapshot(ScanGlobalState& state, duckdb::ClientContext& context,
   state.view = bind_data.Read(context);
   std::optional<DeferredBuild> built;
   if (bind_data.plan_cache.deferred) {
-    built = BuildDeferredFilter(context, bind_data, *state.view.reader);
+    built = BuildDeferredFilter(context, bind_data, *state.view.version);
   }
-  state.reader = state.view.reader;
-  state.total_segments = state.view.reader->size();
+  state.reader = state.view.version->Segments();
+  state.total_segments = state.view.version->Segments().size();
   if (built) {
     ApplyDeferredClaim(state, std::move(*built));
   }
@@ -882,7 +848,7 @@ std::unique_ptr<irs::explain::Explainer> MakeExplainer(const ScanGlobalState& g,
                                                        uint32_t seg) {
   if (const auto* vs = g.vector_scorer) {
     return std::make_unique<DistanceExplainer>(
-      (*g.reader)[seg], *vs, g.Bind().DisplayColumnName(vs->field_id));
+      g.reader[seg], *vs, g.Bind().DisplayColumnName(vs->field_id));
   }
   const auto& seg_query = g.queries[seg];
   SDB_ASSERT(seg_query && g.scorer_obj);

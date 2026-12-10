@@ -47,13 +47,13 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/index/composite_reader.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/docs/make.hpp>
@@ -71,7 +71,7 @@
 #include <utility>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
@@ -357,7 +357,7 @@ constexpr irs::PosAttr::value_t kSlopValues[] = {1, 2, 5};
 
 struct Corpus {
   std::filesystem::path dir_path;
-  irs::CompositeReader reader;
+  tests::Reader reader;
 };
 
 [[noreturn]] void Die(const char* msg) {
@@ -393,29 +393,24 @@ Corpus BuildIndex() {
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions writer_opts;
+  tests::IndexOptions writer_opts;
 
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
-  if (!writer) {
-    Die("IndexWriter::Make returned null");
-  }
+  auto writer = dir.Session(std::move(writer_opts));
 
   bench_sloppy::EuroparlBodyTemplate tpl;
   bench_sloppy::EuroparlReader reader{data_path, tpl};
 
   size_t inserted = 0;
   while (auto* doc = reader.Next()) {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     auto inserter = trx.Insert();
     if (!tests::InsertFields(inserter, doc->indexed.begin(),
                              doc->indexed.end())) {
       Die("Insert returned false");
     }
-    trx.Commit();
     ++inserted;
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
   if (inserted == 0) {
     Die("inserted 0 documents - dataset file empty?");
@@ -426,8 +421,7 @@ Corpus BuildIndex() {
     "sloppy_phrase_vs_disjunction bench: indexed %zu documents from %s\n",
     inserted, data_path.string().c_str());
 
-  irs::IndexReaderOptions reader_opts;
-  auto rdr = tests::OpenReader(dir, reader_opts);
+  auto rdr = dir.Read();
   return Corpus{.dir_path = std::move(tmp_root), .reader = std::move(rdr)};
 }
 
@@ -446,13 +440,9 @@ Corpus BuildSyntheticIndex() {
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions writer_opts;
+  tests::IndexOptions writer_opts;
 
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
-  if (!writer) {
-    Die("IndexWriter::Make returned null");
-  }
+  auto writer = dir.Session(std::move(writer_opts));
 
   std::string body;
   body.reserve(512);
@@ -467,24 +457,22 @@ Corpus BuildSyntheticIndex() {
   bench_sloppy::EuroparlBodyTemplate tpl;
   for (size_t d = 0; d < kSyntheticDocs; ++d) {
     tpl.SetColumn(2, body);
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     auto inserter = trx.Insert();
     const auto& doc = tpl.Get();
     if (!tests::InsertFields(inserter, doc.indexed.begin(),
                              doc.indexed.end())) {
       Die("synthetic Insert returned false");
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
   std::fprintf(stderr,
                "sloppy_phrase_vs_disjunction bench: indexed %zu synthetic "
                "documents (60:1 skew)\n",
                kSyntheticDocs);
 
-  irs::IndexReaderOptions reader_opts;
-  auto rdr = tests::OpenReader(dir, reader_opts);
+  auto rdr = dir.Read();
   return Corpus{.dir_path = std::move(tmp_root), .reader = std::move(rdr)};
 }
 
@@ -503,13 +491,9 @@ Corpus BuildDense3Index() {
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions writer_opts;
+  tests::IndexOptions writer_opts;
 
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
-  if (!writer) {
-    Die("IndexWriter::Make returned null");
-  }
+  auto writer = dir.Session(std::move(writer_opts));
 
   std::string body;
   body.reserve(static_cast<size_t>(kDense3Reps) * 12);
@@ -520,24 +504,22 @@ Corpus BuildDense3Index() {
   bench_sloppy::EuroparlBodyTemplate tpl;
   for (size_t d = 0; d < kDense3Docs; ++d) {
     tpl.SetColumn(2, body);
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     auto inserter = trx.Insert();
     const auto& doc = tpl.Get();
     if (!tests::InsertFields(inserter, doc.indexed.begin(),
                              doc.indexed.end())) {
       Die("dense3 Insert returned false");
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
   std::fprintf(stderr,
                "sloppy_phrase_vs_disjunction bench: indexed %zu dense3 "
                "documents (%d reps of 'aaa bbb ccc')\n",
                kDense3Docs, kDense3Reps);
 
-  irs::IndexReaderOptions reader_opts;
-  auto rdr = tests::OpenReader(dir, reader_opts);
+  auto rdr = dir.Read();
   return Corpus{.dir_path = std::move(tmp_root), .reader = std::move(rdr)};
 }
 
@@ -553,13 +535,9 @@ Corpus BuildAllSameIndex() {
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions writer_opts;
+  tests::IndexOptions writer_opts;
 
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
-  if (!writer) {
-    Die("IndexWriter::Make returned null");
-  }
+  auto writer = dir.Session(std::move(writer_opts));
 
   std::string body;
   body.reserve(static_cast<size_t>(kAllSameReps) * 4);
@@ -570,24 +548,22 @@ Corpus BuildAllSameIndex() {
   bench_sloppy::EuroparlBodyTemplate tpl;
   for (size_t d = 0; d < kAllSameDocs; ++d) {
     tpl.SetColumn(2, body);
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     auto inserter = trx.Insert();
     const auto& doc = tpl.Get();
     if (!tests::InsertFields(inserter, doc.indexed.begin(),
                              doc.indexed.end())) {
       Die("allsame Insert returned false");
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
   std::fprintf(stderr,
                "sloppy_phrase_vs_disjunction bench: indexed %zu allsame "
                "documents (%d reps of 'aaa')\n",
                kAllSameDocs, kAllSameReps);
 
-  irs::IndexReaderOptions reader_opts;
-  auto rdr = tests::OpenReader(dir, reader_opts);
+  auto rdr = dir.Read();
   return Corpus{.dir_path = std::move(tmp_root), .reader = std::move(rdr)};
 }
 
@@ -607,13 +583,9 @@ Corpus BuildFarApartIndex() {
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions writer_opts;
+  tests::IndexOptions writer_opts;
 
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
-  if (!writer) {
-    Die("IndexWriter::Make returned null");
-  }
+  auto writer = dir.Session(std::move(writer_opts));
 
   std::string body;
   body.reserve(static_cast<size_t>(kFarApartReps * 2 + kFarApartGap) * 4);
@@ -630,50 +602,58 @@ Corpus BuildFarApartIndex() {
   bench_sloppy::EuroparlBodyTemplate tpl;
   for (size_t d = 0; d < kFarApartDocs; ++d) {
     tpl.SetColumn(2, body);
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     auto inserter = trx.Insert();
     const auto& doc = tpl.Get();
     if (!tests::InsertFields(inserter, doc.indexed.begin(),
                              doc.indexed.end())) {
       Die("farapart Insert returned false");
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
   std::fprintf(stderr,
                "sloppy_phrase_vs_disjunction bench: indexed %zu farapart "
                "documents (%d aaa, %d ccc, %d bbb)\n",
                kFarApartDocs, kFarApartReps, kFarApartGap, kFarApartReps);
 
-  irs::IndexReaderOptions reader_opts2;
-  auto rdr2 = tests::OpenReader(dir, reader_opts2);
+  auto rdr2 = dir.Read();
   return Corpus{.dir_path = std::move(tmp_root), .reader = std::move(rdr2)};
 }
 
-const Corpus& GetCorpus() {
-  static const Corpus corpus = BuildIndex();
-  return corpus;
+struct Corpora {
+  std::unique_ptr<const Corpus> europarl;
+  std::unique_ptr<const Corpus> synthetic;
+  std::unique_ptr<const Corpus> dense3;
+  std::unique_ptr<const Corpus> all_same;
+  std::unique_ptr<const Corpus> far_apart;
+};
+
+constinit Corpora gCorpora;
+
+const Corpus& Cached(std::unique_ptr<const Corpus>& slot, Corpus (*build)()) {
+  if (!slot) {
+    slot = std::make_unique<const Corpus>(build());
+  }
+  return *slot;
 }
 
+const Corpus& GetCorpus() { return Cached(gCorpora.europarl, &BuildIndex); }
+
 const Corpus& GetSyntheticCorpus() {
-  static const Corpus corpus = BuildSyntheticIndex();
-  return corpus;
+  return Cached(gCorpora.synthetic, &BuildSyntheticIndex);
 }
 
 const Corpus& GetDense3Corpus() {
-  static const Corpus corpus = BuildDense3Index();
-  return corpus;
+  return Cached(gCorpora.dense3, &BuildDense3Index);
 }
 
 const Corpus& GetAllSameCorpus() {
-  static const Corpus corpus = BuildAllSameIndex();
-  return corpus;
+  return Cached(gCorpora.all_same, &BuildAllSameIndex);
 }
 
 const Corpus& GetFarApartCorpus() {
-  static const Corpus corpus = BuildFarApartIndex();
-  return corpus;
+  return Cached(gCorpora.far_apart, &BuildFarApartIndex);
 }
 
 irs::ByPhrase MakeSlopPhrase(std::string_view t0, std::string_view t1,
@@ -880,7 +860,7 @@ struct BenchPrepared {
 
 template<typename Filter>
 BenchPrepared Prepare(
-  const Filter& q, const irs::CompositeReader& rdr,
+  const Filter& q, const tests::Reader& rdr,
   irs::IResourceManager& memory = irs::IResourceManager::gNoop) {
   BenchPrepared out;
   out.queries.reserve(rdr.size());
@@ -894,7 +874,7 @@ BenchPrepared Prepare(
 }
 
 template<typename MakeFn>
-void BenchPrepare(benchmark::State& state, const irs::CompositeReader& rdr,
+void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
                   MakeFn make) {
   {
     auto q = make();
@@ -918,8 +898,7 @@ void BenchPrepare(benchmark::State& state, const irs::CompositeReader& rdr,
 
 template<typename MakeFn>
 [[gnu::noinline]] void BenchExecuteOnly(benchmark::State& state,
-                                        const irs::CompositeReader& rdr,
-                                        MakeFn make) {
+                                        const tests::Reader& rdr, MakeFn make) {
   auto q = make();
   auto prepared = Prepare(q, rdr);
   if (prepared.AnyNull()) {
@@ -1014,7 +993,7 @@ irs::BooleanFilter MakeDisjunctionEquivalentVariadic4(
 // pos->next() per matched doc.
 template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
 [[gnu::noinline]] void BenchExecuteWithOffsets(benchmark::State& state,
-                                               const irs::CompositeReader& rdr,
+                                               const tests::Reader& rdr,
                                                MakeFn make) {
   auto q = make();
   auto prepared = Prepare(q, rdr);
@@ -1054,8 +1033,8 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
       if (!docs || !offs) {
         continue;
       }
-      const auto end = irs::doc_limits::min() +
-                       static_cast<irs::doc_id_t>(rdr[seg].docs_count());
+      const auto end =
+        irs::doc_limits::min() + static_cast<irs::doc_id_t>(rdr[seg].Docs());
       for (auto min = irs::doc_limits::min(); min < end;
            min += static_cast<irs::doc_id_t>(doc_buf.size())) {
         const auto max = std::min<irs::doc_id_t>(
@@ -1443,17 +1422,12 @@ void RegisterAll() {
 
 static int Main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
-  // iresearch indexes require a process-wide duckdb::DatabaseInstance,
-  // passed to IndexWriter::Make and CompositeReader. The
-  // corpora are built lazily inside the benchmark lambdas, so the engine
-  // must be up before RunSpecifiedBenchmarks. Not torn down here: the
-  // cached Corpus statics (reader + directory) outlive main and touch the
-  // db in their destructors, so the instance must survive into the
-  // static-destruction phase.
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   RegisterAll();
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  gCorpora = {};
+  sdb::bench::StopEngine();
   return 0;
 }
 

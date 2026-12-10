@@ -21,15 +21,17 @@
 #include "catalog/entry_set.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_versions.hpp>
-#include <duckdb/catalog/schema_info.hpp>
-#include <duckdb/catalog/standard_entry.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_versions.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/catalog/schema_info.hpp>
+#include <iresearch/catalog/standard_entry.hpp>
+#include <iresearch/main/database_manager.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -123,13 +125,13 @@ void ForEachSubject(
       }
     }
   }
+  ForEachRoleReference(version,
+                       [&](duckdb::idx_t role) { subject(role, nullptr); });
   if (version.type == duckdb::CatalogType::ROLE_ENTRY) {
-    return;
-  }
-  subject(version.permissions.owner, nullptr);
-  for (const auto& item : version.permissions.acl) {
-    subject(item.grantee, nullptr);
-    subject(item.grantor, nullptr);
+    for (const auto& membership :
+         version.Cast<duckdb::RoleEntry>().MemberOf()) {
+      subject(membership.role, nullptr);
+    }
   }
 }
 
@@ -215,6 +217,16 @@ void ForEachSubject(const duckdb::CatalogEntry& version,
     [&](duckdb::idx_t oid, const duckdb::LogicalDependency*) { visit(oid); });
 }
 
+void ForEachRoleReference(const duckdb::CatalogEntry& entry,
+                          absl::FunctionRef<void(duckdb::idx_t)> visit) {
+  duckdb::AnyRoleReference(entry, [&](const duckdb::RoleReference& reference) {
+    if (reference.role != duckdb::ACL_ID_PUBLIC) {
+      visit(reference.role);
+    }
+    return false;
+  });
+}
+
 void DependentIndex::Add(duckdb::idx_t subject, duckdb::idx_t dependent,
                          OidIndex& index) {
   auto database = index.Database();
@@ -240,8 +252,8 @@ void DependentIndex::Remove(duckdb::idx_t subject, duckdb::idx_t dependent,
   }
 }
 
-std::vector<Dependent> DependentIndex::Of(duckdb::idx_t subject) {
-  std::vector<Dependent> dependents;
+absl::InlinedVector<Dependent, 8> DependentIndex::Of(duckdb::idx_t subject) {
+  absl::InlinedVector<Dependent, 8> dependents;
   absl::ReaderMutexLock lock{&_mutex};
   if (const auto it = _dependents.find(subject); it != _dependents.end()) {
     dependents.reserve(it->second.size());
@@ -317,14 +329,17 @@ void OidIndex::Forget(const EntrySet& set,
 void OidIndex::Alias(std::span<const duckdb::idx_t> oids, duckdb::idx_t owner) {
   absl::MutexLock lock{&_owners_mutex};
   for (const auto oid : oids) {
-    _owners.try_emplace(oid, owner);
+    auto& owners = _owners[oid];
+    if (!absl::c_linear_search(owners, owner)) {
+      owners.push_back(owner);
+    }
   }
 }
 
-duckdb::idx_t OidIndex::Owner(duckdb::idx_t oid) {
+OidIndex::Owners OidIndex::OwnersOf(duckdb::idx_t oid) {
   absl::ReaderMutexLock lock{&_owners_mutex};
   const auto it = _owners.find(oid);
-  return it == _owners.end() ? 0 : it->second;
+  return it == _owners.end() ? Owners{} : it->second;
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> OidIndex::Find(
@@ -480,11 +495,7 @@ void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
       roles.CheckLive(view, role, false);
     }
   };
-  check_role(version.permissions.owner);
-  for (const auto& item : version.permissions.acl) {
-    check_role(item.grantee);
-    check_role(item.grantor);
-  }
+  ForEachRoleReference(version, check_role);
 }
 
 void OidIndex::CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
@@ -497,7 +508,8 @@ void OidIndex::CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
   if (indexed) {
     return;
   }
-  if (const auto owner = Owner(oid)) {
+  if (const auto owners = OwnersOf(oid); !owners.empty()) {
+    const auto owner = owners.back();
     VisitNewest(owner, [&](EntrySet& set, const duckdb::Identifier& name) {
       set.CheckSubjectLive(view, name, owner, oid, false);
     });
@@ -802,9 +814,8 @@ duckdb::CatalogEntry& EntrySet::Push(
   if (head->type == duckdb::CatalogType::SCHEMA_ENTRY) {
     head->Cast<duckdb::SchemaCatalogEntry>().GetSchemaInfo()->versions->Install(
       *head);
-  } else if (head->type == duckdb::CatalogType::TABLE_ENTRY) {
-    _oids.Alias(head->Cast<duckdb::TableCatalogEntry>().GetSubObjectOids(),
-                head->oid);
+  } else if (const auto oids = head->GetSubObjectOids(); !oids.empty()) {
+    _oids.Alias(oids, head->oid);
   }
   PushChange(transaction, Change{.set = this,
                                  .version = head.get(),
@@ -1025,6 +1036,11 @@ void EntrySet::Undo(duckdb::CatalogEntry& version, ChangeKind kind) {
     version.Cast<duckdb::SchemaCatalogEntry>()
       .GetSchemaInfo()
       ->versions->Rollback(version);
+  }
+  if (kind == ChangeKind::Create &&
+      version.type == duckdb::CatalogType::DATABASE_ENTRY) {
+    version.ParentCatalog().Cast<ClusterCatalog>().DropDatabaseStorage(
+      version.oid);
   }
   if (kind != ChangeKind::Alter ||
       !duckdb::CatalogEntry::CreatedObject(version.Child())) {

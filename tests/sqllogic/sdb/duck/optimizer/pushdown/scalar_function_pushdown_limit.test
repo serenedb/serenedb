@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test Parquet With Pushing Down Scalar Function With Limit
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE pep_test (str VARCHAR);
+
+statement ok
+INSERT INTO pep_test VALUES ('Hello'), ('Hi'), ('Hey');
+
+statement ok
+COPY (SELECT * FROM pep_test) TO '${__TEST_DIR__}/pe-pushdown-limit.parquet';
+
+statement ok
+CREATE VIEW pe AS SELECT str FROM '${__TEST_DIR__}/pe-pushdown-limit.parquet';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (FORMAT json) SELECT strlen(str) FROM pe LIMIT 1;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*

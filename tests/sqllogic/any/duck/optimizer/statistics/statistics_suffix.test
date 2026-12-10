@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Row-group pruning for suffix predicates using string statistics
+
+statement ok
+CREATE TABLE suffix_constants AS
+SELECT i, CASE WHEN i < 122880 THEN 'abc' ELSE 'xyz' END AS s
+FROM range(245760) tbl(i);
+
+# Exact min/max prove the predicate false for the first row group and true for the second
+query
+SELECT count(*) FROM suffix_constants WHERE suffix(s, 'z');
+----
+122880
+
+# Both exact row-group values prove the predicate false
+# Exact min/max with NULL values: false-or-NULL can be pruned, while true-or-NULL must be scanned
+statement ok
+CREATE TABLE nullable_suffix_constants AS
+SELECT i, CASE
+         WHEN i % 2 = 0 THEN NULL
+         WHEN i < 122880 THEN 'abc'
+         ELSE 'xyz'
+       END AS s
+FROM range(245760) tbl(i);
+
+query
+SELECT count(*) FROM nullable_suffix_constants WHERE suffix(s, 'z');
+----
+61440
+
+query
+SELECT count(*) FROM nullable_suffix_constants WHERE NOT suffix(s, 'c');
+----
+61440
+
+# The first row group produces true-or-NULL, so its negation cannot match any rows.
+statement ok
+CREATE TABLE suffix_lengths AS
+SELECT i, CASE WHEN i < 122880 THEN 'short' ELSE repeat('x', 50) END AS s
+FROM range(245760) tbl(i);
+
+# The first row group's maximum string length is shorter than the constant suffix

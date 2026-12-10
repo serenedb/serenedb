@@ -1,5 +1,6 @@
 ---
 title: WHERE
+description: "Filter rows with the WHERE clause. Examples match exact values, LIKE and ILIKE patterns, and combined conditions."
 sidebar_position: 3
 split: headings
 ---

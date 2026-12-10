@@ -9,14 +9,13 @@ sdb_test_targets() {
 		[[ "$1" == --suite ]] && suites+=("$2") && shift
 		shift
 	done
-	((${#suites[@]})) || suites=(gtest iresearch iresearch-load duckdb re2 croaring)
+	((${#suites[@]})) || suites=(gtest iresearch iresearch-load re2 croaring)
 	local suite
 	for suite in "${suites[@]}"; do
 		case "$suite" in
 		gtest) echo serenedb-tests ;;
 		iresearch) echo iresearch-tests ;;
 		iresearch-load) echo iresearch-load-tests ;;
-		duckdb) echo unittest ;;
 		re2) echo re2-tests ;;
 		croaring) echo croaring-tests ;;
 		esac
@@ -36,14 +35,22 @@ sdb_config() {
 	SDB_DEV=On
 	SDB_GTEST=On
 	SDB_FAULT_INJECTION=On
-	EXTRA_CMAKE_FLAGS="-DSDB_BUILD_DUCKDB_UNITTESTS=ON"
+	EXTRA_CMAKE_FLAGS=""
 	TARGETS=(serenedb)
 	case "$CONFIG" in
 	perf)
 		SDB_DEV=Off
 		SDB_GTEST=Off
 		SDB_FAULT_INJECTION=Off
-		EXTRA_CMAKE_FLAGS="-DSDB_BUILD_DUCKDB_UNITTESTS=OFF"
+		;;
+	bench)
+		BUILDMODE=Release
+		SDB_LTO=On
+		SDB_DEV=Off
+		SDB_GTEST=Off
+		SDB_FAULT_INJECTION=Off
+		EXTRA_CMAKE_FLAGS="-DSDB_FRAME_POINTERS=ON -DSDB_REMAP_EXECUTABLE=OFF"
+		TARGETS+=(search-benchmark-game)
 		;;
 	dev) SDB_COVERAGE=On ;;
 	asan) SANITIZERS=UndefinedAddress ;;

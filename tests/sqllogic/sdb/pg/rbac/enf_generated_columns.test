@@ -1,0 +1,97 @@
+statement ok
+CREATE FUNCTION egc_inc(x INTEGER) RETURNS INTEGER LANGUAGE SQL IMMUTABLE AS 'SELECT x + 1';
+
+
+statement ok
+CREATE TYPE egc_mood AS ENUM ('calm', 'loud');
+
+
+statement error
+CREATE TABLE egc_random (a INTEGER, b INTEGER GENERATED ALWAYS AS (a + random()::INTEGER) VIRTUAL);
+----
+db error: ERROR: generation expression is not immutable
+
+
+statement error
+CREATE TABLE egc_setting (a TEXT, b TEXT GENERATED ALWAYS AS (set_config('search_path', a, false)) VIRTUAL);
+----
+db error: ERROR: generation expression is not immutable
+
+
+statement error
+CREATE TABLE egc_now (a INTEGER, b TIMESTAMPTZ GENERATED ALWAYS AS (now()) VIRTUAL);
+----
+db error: ERROR: generation expression is not immutable
+
+
+statement error
+CREATE TABLE egc_function (a INTEGER, b INTEGER GENERATED ALWAYS AS (egc_inc(a)) VIRTUAL);
+----
+db error: ERROR: generation expression uses user-defined function
+DETAIL: Virtual generated columns that make use of user-defined functions are not yet supported.
+
+
+statement ok
+CREATE TABLE egc_stored (a INTEGER, b INTEGER GENERATED ALWAYS AS (egc_inc(a)) STORED);
+
+
+statement ok
+CREATE TABLE egc_type (a TEXT, b egc_mood GENERATED ALWAYS AS (a::egc_mood) VIRTUAL);
+
+
+statement ok
+CREATE TABLE egc_ok (a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2 + length(CAST(a AS TEXT))) VIRTUAL);
+
+
+statement ok
+INSERT INTO egc_ok (a) VALUES (7), (10);
+
+
+statement ok
+INSERT INTO egc_stored (a) VALUES (7);
+
+
+statement ok
+INSERT INTO egc_type (a) VALUES ('loud');
+
+
+query
+SELECT a, b FROM egc_ok ORDER BY a;
+----
+a	b
+7	15
+10	22
+
+
+query
+SELECT a, b FROM egc_stored;
+----
+a	b
+7	8
+
+
+query
+SELECT a, b FROM egc_type;
+----
+a	b
+loud	loud
+
+
+statement ok
+DROP TABLE egc_ok;
+
+
+statement ok
+DROP TABLE egc_type;
+
+
+statement ok
+DROP TABLE egc_stored;
+
+
+statement ok
+DROP TYPE egc_mood;
+
+
+statement ok
+DROP FUNCTION egc_inc(INTEGER);

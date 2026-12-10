@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test updates/deletes and strings
+
+# load the DB from disk
+# create a database and insert values
+statement ok
+CREATE TABLE test (a INTEGER, b VARCHAR);
+
+# insert 3 tuples and checkpoint
+statement ok
+INSERT INTO test VALUES (NULL, 'hello'), (13, 'abcdefgh'), (12, NULL)
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	hello
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b FROM test ORDER BY a
+----
+12	NULL
+13	abcdefgh
+NULL	hello
+
+# now we have persistent segments containing 3 tuples
+# now insert many values
+statement ok
+INSERT INTO test SELECT CASE WHEN i%2=0 THEN i ELSE NULL END, CASE WHEN i%2=0 THEN 'hello'||i::VARCHAR ELSE NULL END FROM range(10000) tbl(i)
+
+query
+SELECT COUNT(*), SUM(a), MIN(a), MAX(a), MIN(b), MAX(b), COUNT(a), COUNT(b) FROM test
+----
+10003	24995025	0	9998	abcdefgh	hello9998	5002	5002

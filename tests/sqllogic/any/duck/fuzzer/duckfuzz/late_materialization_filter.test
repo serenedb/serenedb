@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: NULL input to json_extract_string - found by fuzzer
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+create table tbl(z int, i bool, j bool, k uhugeint);
+
+statement ok
+insert into tbl (i, j, k) values (true, 'true', 3), (NULL, NULL, NULL), (false, 'false', 1);
+
+query
+select k
+from tbl
+where i and j
+limit 30;
+----
+3

@@ -22,10 +22,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <core_functions/array_kernels.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <limits>
 #include <random>

@@ -33,10 +33,9 @@ bool HasTerms(const FieldInverter* field) noexcept {
 
 }  // namespace
 
-void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
-                           std::span<const BasicTermReader* const> extra) {
+void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
   IndexFeatures index_features{IndexFeatures::None};
-  uint64_t keyed_dicts = extra.size();
+  uint64_t keyed_dicts = 0;
 
   ManagedVector<const FieldsMap::value_type*> sorted{
     ManagedTypedAllocator<const FieldsMap::value_type*>{_mem.rm}};
@@ -50,7 +49,9 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
       } else if (const auto* field =
                    _terms[entry.terms + TermIndex(member)].field;
                  HasTerms(field)) {
-        keyed_dicts += field->Dictionary().Size() != 1;
+        if (field->Dictionary().Size() != 1) {
+          keyed_dicts += term_dict::KeyedDictsOf(field->Meta().index_features);
+        }
         index_features |= field->Meta().index_features;
         used = true;
       }
@@ -59,9 +60,6 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
       sorted.push_back(&item);
     }
   }
-  for (const auto* reader : extra) {
-    index_features |= reader->properties().index_features;
-  }
   state.index_features = index_features;
 
   absl::c_sort(sorted, [](const FieldsMap::value_type* lhs,
@@ -69,29 +67,14 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
     return lhs->first < rhs->first;
   });
 
-  ManagedVector<const BasicTermReader*> sorted_extra{
-    ManagedTypedAllocator<const BasicTermReader*>{_mem.rm}};
-  sorted_extra.assign(extra.begin(), extra.end());
-  absl::c_sort(sorted_extra,
-               [](const BasicTermReader* lhs, const BasicTermReader* rhs) {
-                 return lhs->id() < rhs->id();
-               });
-
   ScatterScratch scratch{_mem.rm};
   ScatteredField scattered{_mem, scratch};
   ColumnarTermReader terms;
 
   fw.prepare(state, keyed_dicts);
-  size_t ei = 0;
   for (const auto* item : sorted) {
     const auto id = item->first;
     const auto& entry = item->second;
-    for (; ei < sorted_extra.size() && sorted_extra[ei]->id() < id; ++ei) {
-      fw.write(StringLayout::kStrings, *sorted_extra[ei]);
-    }
-    const bool has_extra =
-      ei < sorted_extra.size() && sorted_extra[ei]->id() == id;
-    SDB_ASSERT(!has_extra || entry.layout == DictLayout::String);
     for (const auto member : LayoutMembers(entry.layout)) {
       const DictRef dict{.layout = entry.layout, .member = member};
       if (!IsTermMember(member)) {
@@ -101,20 +84,14 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
         }
         continue;
       }
-      const auto* field = _terms[entry.terms + TermIndex(member)].field;
-      if (has_extra && dict == StringLayout::kStrings) {
-        SDB_ASSERT(!HasTerms(field));
-        fw.write(dict, *sorted_extra[ei++]);
-      } else if (HasTerms(field)) {
+      if (const auto* field = _terms[entry.terms + TermIndex(member)].field;
+          HasTerms(field)) {
         scattered.Reset(*field);
         SDB_ASSERT(scattered.TermCount() != 0);
         terms.Reset(scattered);
         fw.write(dict, terms);
       }
     }
-  }
-  for (; ei < sorted_extra.size(); ++ei) {
-    fw.write(StringLayout::kStrings, *sorted_extra[ei]);
   }
   fw.end();
 }

@@ -45,23 +45,14 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE scope != 'y'
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE scope != 'y'
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: ns_idx                                    │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ Not ────────────────╮                         │
-│ ╰───────────┬──────────╯                         │
-│             ├────────────────────────╮           │
-│ ╭─ Terms ───┴──────────╮  ╭─ Terms ──┴─────────╮ │
-│ │ Field: scope(string) │  │ Field: scope(null) │ │
-│ │ Values: 'y'          │  ╰────────────────────╯ │
-│ ╰──────────────────────╯                         │
-│ Projections: id                                  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: scope(string); Values: 'y'}
+      Terms {Field: scope(null)}
 
 query I
 SELECT id FROM ns WHERE scope NOT IN ('y', 'z') ORDER BY id
@@ -76,23 +67,14 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE scope NOT IN ('y', 'z')
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE scope NOT IN ('y', 'z')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: ns_idx                                    │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ Not ────────────────╮                         │
-│ ╰───────────┬──────────╯                         │
-│             ├────────────────────────╮           │
-│ ╭─ Terms ───┴──────────╮  ╭─ Terms ──┴─────────╮ │
-│ │ Field: scope(string) │  │ Field: scope(null) │ │
-│ │ Values: 'y', 'z'     │  ╰────────────────────╯ │
-│ ╰──────────────────────╯                         │
-│ Projections: id                                  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: scope(string); Values: 'y', 'z'}
+      Terms {Field: scope(null)}
 
 query I
 SELECT id FROM ns WHERE NOT (scope = 'y') ORDER BY id
@@ -119,23 +101,14 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE scope NOT LIKE 'y%'
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE scope NOT LIKE 'y%'
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: ns_idx                                    │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ Not ──────────────╮                           │
-│ ╰──────────┬─────────╯                           │
-│            ├────────────────────────╮            │
-│ ╭─ Terms ──┴─────────╮  ╭─ Starts With ────────╮ │
-│ │ Field: scope(null) │  │ Field: scope(string) │ │
-│ ╰────────────────────╯  │ Prefix: y            │ │
-│                         ╰──────────────────────╯ │
-│ Projections: id                                  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: scope(null)}
+      Starts With {Field: scope(string); Prefix: y}
 
 # IS DISTINCT FROM keeps NULL rows: distinctness is not a comparison.
 query I
@@ -153,17 +126,10 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE scope IS DISTINCT FROM 'y'
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE scope IS DISTINCT FROM 'y'
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: ns_idx                  │
-│ Lookup: search                 │
-│ Projections: id                │
-│ Column Filter:                 │
-│ scope IS DISTINCT FROM 'y'     │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id; Column Filter: (scope IS DISTINCT FROM 'y')
 
 query I
 SELECT id FROM ns WHERE scope IS NULL ORDER BY id
@@ -178,20 +144,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE scope IS NULL
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE scope IS NULL
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: ns_idx          │
-│ Lookup: search         │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: scope(null) │ │
-│ │ Value:             │ │
-│ ╰────────────────────╯ │
-│ Projections: id        │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: scope(null); Value: }
 
 query I
 SELECT id FROM ns WHERE scope IS NOT NULL ORDER BY id
@@ -208,21 +166,13 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE scope IS NOT NULL
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE scope IS NOT NULL
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: ns_idx          │
-│ Lookup: search         │
-│ Index Filter:          │
-│ ╭─ Not ──────────────╮ │
-│ ╰──────────┬─────────╯ │
-│ ╭─ Terms ──┴─────────╮ │
-│ │ Field: scope(null) │ │
-│ ╰────────────────────╯ │
-│ Projections: id        │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: scope(null)}
 
 # Negated tsquery forms: a NULL document has no tokens and never matches,
 # negated or not.
@@ -233,23 +183,14 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE NOT (body @@ 'blue')
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE NOT (body @@ 'blue')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────╮
-│ Index: ns_idx                                  │
-│ Lookup: search                                 │
-│ Index Filter:                                  │
-│ ╭─ Not ───────────────╮                        │
-│ ╰──────────┬──────────╯                        │
-│            ├───────────────────────╮           │
-│ ╭─ Terms ──┴──────────╮  ╭─ Terms ─┴─────────╮ │
-│ │ Field: body(string) │  │ Field: body(null) │ │
-│ │ Values: 'blue'      │  ╰───────────────────╯ │
-│ ╰─────────────────────╯                        │
-│ Projections: id                                │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: body(string); Values: 'blue'}
+      Terms {Field: body(null)}
 
 query I
 SELECT id FROM ns_idx WHERE body @@ !!('blue') ORDER BY id
@@ -277,23 +218,14 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE body @@ !!(ts_any(['blue', 'green']))
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE body @@ !!(ts_any(['blue', 'green']))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: ns_idx                                      │
-│ Lookup: search                                     │
-│ Index Filter:                                      │
-│ ╭─ Not ───────────────────╮                        │
-│ ╰────────────┬────────────╯                        │
-│              ├─────────────────────────╮           │
-│ ╭─ Terms ────┴────────────╮  ╭─ Terms ─┴─────────╮ │
-│ │ Field: body(string)     │  │ Field: body(null) │ │
-│ │ Values: 'blue', 'green' │  ╰───────────────────╯ │
-│ ╰─────────────────────────╯                        │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: body(string); Values: 'blue', 'green'}
+      Terms {Field: body(null)}
 
 # Range negation inverts the operator; postings-only, no null wrap needed.
 query I
@@ -309,20 +241,12 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE NOT (scope < 'y')
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE NOT (scope < 'y')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: ns_idx            │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Range ──────────────╮ │
-│ │ Field: scope(string) │ │
-│ │ Range: >=y           │ │
-│ ╰──────────────────────╯ │
-│ Projections: id          │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Range {Field: scope(string); Range: >=y}
 
 # NOT over a comparison group De-Morgans into inverted leaves; each leaf
 # stays null-safe on its own column.
@@ -339,23 +263,15 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE NOT (scope = 'y' OR pad = 'q')
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE NOT (scope = 'y' OR pad = 'q')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────╮
-│ Index: ns_idx                                                            │
-│ Lookup: search                                                           │
-│ Index Filter:                                                            │
-│ ╭─ Not ────────────────╮                                                 │
-│ ╰───────────┬──────────╯                                                 │
-│             ├────────────────────────┬───────────────────────╮           │
-│ ╭─ Terms ───┴──────────╮  ╭─ Terms ──┴─────────╮  ╭─ Terms ──┴─────────╮ │
-│ │ Field: scope(string) │  │ Field: scope(null) │  │ Field: pad(string) │ │
-│ │ Values: 'y'          │  ╰────────────────────╯  │ Values: 'q'        │ │
-│ ╰──────────────────────╯                          ╰────────────────────╯ │
-│ Projections: id                                                          │
-│ ~1 row                                                                   │
-╰──────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: scope(string); Values: 'y'}
+      Terms {Field: scope(null)}
+      Terms {Field: pad(string); Values: 'q'}
 
 # A NOT NULL column has no null-marker to exclude: negations stay plain
 # acceptor shapes, and IS [NOT] NULL declines the claim (row filter over the
@@ -374,34 +290,19 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE pad IS NULL
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE pad IS NULL
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────╮
-│ Index: ns_idx              │
-│ Lookup: search             │
-│ Projections: id            │
-│ Column Filter: pad IS NULL │
-│ ~1 row                     │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id; Column Filter: (pad IS NULL)
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE pad != 'q'
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE pad != 'q'
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: ns_idx          │
-│ Lookup: search         │
-│ Index Filter:          │
-│ ╭─ Not ──────────────╮ │
-│ ╰──────────┬─────────╯ │
-│ ╭─ Terms ──┴─────────╮ │
-│ │ Field: pad(string) │ │
-│ │ Values: 'q'        │ │
-│ ╰────────────────────╯ │
-│ Projections: id        │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: pad(string); Values: 'q'}
 
 
 # ---- NOT IN with a NULL list element is never TRUE: the implicit
@@ -417,18 +318,12 @@ SELECT id FROM ns_idx WHERE scope NOT IN ('y', 'z', NULL) ORDER BY id
 id
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE scope NOT IN ('y', 'z', NULL)
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE scope NOT IN ('y', 'z', NULL)
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─╮
-│ Index: ns_idx    │
-│ Lookup: search   │
-│ Index Filter:    │
-│ ╭─ Empty ─╮      │
-│ ╰─────────╯      │
-│ Projections: id  │
-│ ~0 rows          │
-╰──────────────────╯
+IRESEARCH_SCAN (est=0) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Empty
 
 
 # ---- Degenerate negated match: '' tokenizes to nothing, so `body @@ ''`
@@ -442,21 +337,13 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE NOT (body @@ '')
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE NOT (body @@ '')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: ns_idx         │
-│ Lookup: search        │
-│ Index Filter:         │
-│ ╭─ Not ─────────────╮ │
-│ ╰─────────┬─────────╯ │
-│ ╭─ Terms ─┴─────────╮ │
-│ │ Field: body(null) │ │
-│ ╰───────────────────╯ │
-│ Projections: id       │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: body(null)}
 
 
 query
@@ -501,21 +388,13 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM ns_idx WHERE NOT (body @@ ts_lt(''))
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE NOT (body @@ ts_lt(''))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: ns_idx         │
-│ Lookup: search        │
-│ Index Filter:         │
-│ ╭─ Not ─────────────╮ │
-│ ╰─────────┬─────────╯ │
-│ ╭─ Terms ─┴─────────╮ │
-│ │ Field: body(null) │ │
-│ ╰───────────────────╯ │
-│ Projections: id       │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: body(null)}
 
 
 # ---- Negated strict disjunction over an indexed EXPRESSION collects the
@@ -544,24 +423,15 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM nse_idx
+EXPLAIN (FORMAT compact) SELECT id FROM nse_idx
 WHERE NOT (lower(raw) = 'a' OR lower(raw) = 'b')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────╮
-│ Index: nse_idx                                             │
-│ Lookup: search                                             │
-│ Index Filter:                                              │
-│ ╭─ Not ─────────────────────╮                              │
-│ ╰─────────────┬─────────────╯                              │
-│               ├─────────────────────────────╮              │
-│ ╭─ Terms ─────┴─────────────╮  ╭─ Terms ────┴────────────╮ │
-│ │ Field: lower(raw)(string) │  │ Field: lower(raw)(null) │ │
-│ │ Values: 'a', 'b'          │  ╰─────────────────────────╯ │
-│ ╰───────────────────────────╯                              │
-│ Projections: id                                            │
-│ ~1 row                                                     │
-╰────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: nse_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: lower(raw)(string); Values: 'a', 'b'}
+      Terms {Field: lower(raw)(null)}
 
 
 # ---- Regression: a LazySeek probe that commits an exclusion's include

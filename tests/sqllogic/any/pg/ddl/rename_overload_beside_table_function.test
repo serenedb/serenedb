@@ -1,0 +1,49 @@
+statement ok
+DROP FUNCTION IF EXISTS robtf_f(integer);
+
+
+statement ok
+DROP FUNCTION IF EXISTS robtf_f(text);
+
+
+statement ok
+DROP FUNCTION IF EXISTS robtf_t(integer);
+
+
+statement ok
+DROP FUNCTION IF EXISTS robtf_t();
+
+
+statement ok
+CREATE FUNCTION robtf_f(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x';
+
+
+statement ok
+CREATE FUNCTION robtf_f(x text) RETURNS text LANGUAGE sql AS 'SELECT x';
+
+
+statement ok
+CREATE FUNCTION robtf_t() RETURNS TABLE (a integer) LANGUAGE sql AS 'SELECT 1';
+
+
+statement ok
+ALTER FUNCTION robtf_f(integer) RENAME TO robtf_t;
+
+
+query
+SELECT robtf_t(5) AS scalar, (SELECT a FROM robtf_t()) AS from_table, robtf_f('x') AS kept;
+----
+scalar	from_table	kept
+5	1	x
+
+
+statement ok
+DROP FUNCTION robtf_t(integer);
+
+
+statement ok
+DROP FUNCTION robtf_t();
+
+
+statement ok
+DROP FUNCTION robtf_f(text);

@@ -1,0 +1,166 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test iceberg deletes
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set logging_level='debug'
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_TABLE_STALENESS '5 minutes'
+);
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# request to table
+query
+select request.url[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# no new requests to the catalog
+query
+select request.url[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_TABLE_STALENESS '10 seconds'
+);
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# just 1 catalog request to the table
+query
+select request.url[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# no new requests to the table
+query
+select request.url[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_TABLE_STALENESS '4 hours'
+);
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# just 1 catalog request to the table
+query
+select request.url[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# no new requests to the table
+query
+select request.url[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_TABLE_STALENESS '10 seconds'
+);
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# request to table
+query
+select request.url[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+sleep 11s
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# table staleness has passed, so another request is made to the table metadata endpoint
+query rowsort
+select request.url[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+namespaces/default/tables/spark_written_upper_lower_bounds
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement error
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_TABLE_STALENESS 'blah blah'
+);
+----
+<REGEX>:.*Could not convert string 'blah blah' to INTERVAL.*
+
+
+statement error
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_TABLE_STALENESS '1000000 years'
+);

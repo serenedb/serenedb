@@ -1,0 +1,14 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_struct_in_list') order by all;
+----
+{"(Alice,43)","(Bob,35)"}
+{"(\\"Ancient Being\\",9223372036854775807)","(\\"Bobby Droptables\\",2147483649)"}
+{"(Duck,5)"}
+{"(Hello,9223372036854775807)"}

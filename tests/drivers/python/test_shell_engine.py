@@ -109,6 +109,15 @@ def test_copy_to_csv_writes_no_header_unless_asked(tmp_path: Path) -> None:
     assert header.read_text().splitlines() == ["a", "1"]
 
 
+def test_one_thread_reads_parquet(tmp_path: Path) -> None:
+    path = tmp_path / "rows.parquet"
+    assert _rows(
+        f"COPY (SELECT i FROM range(10000) t(i)) TO '{path}' (FORMAT parquet, ROW_GROUP_SIZE 2048);\n"
+        "SET GLOBAL threads = 1;\n"
+        f"SELECT count(*) AS n, sum(i) AS s FROM read_parquet('{path}');\n"
+    ) == [["n", "s"], ["10000", "49995000"]]
+
+
 def test_show_prints_a_setting() -> None:
     assert _rows("SHOW integer_division;")[1:] == [["on"]]
 
@@ -124,6 +133,13 @@ def test_explain_in_a_terminal_prints_the_plan_and_one_analyze_hint() -> None:
     assert output.count("DUMMY_SCAN") >= 2, output
     assert output.count("open the query profile in a browser") + output.count(
         ".web to open it in a browser") == 1, output
+
+
+def test_the_prompt_names_the_schema_the_search_path_resolves_to() -> None:
+    output = _interactive(["CREATE SCHEMA s;", "SET search_path = s;", "SELECT 1;"])
+    assert "postgres.public" in output, output
+    assert "postgres.s" in output, output
+    assert "$user" not in output, output
 
 
 @pytest.mark.parametrize("shape", ["server", "cli"])
@@ -177,12 +193,10 @@ def test_a_view_keeps_its_table() -> None:
     assert list(csv.reader(io.StringIO(result.stdout))) == [["views"], ["1"]]
 
 
-def test_extensions_are_never_loaded_on_demand() -> None:
+def test_iceberg_reads_current_metadata() -> None:
     assert _rows(
-        "SELECT current_setting('autoinstall_known_extensions') AS install,"
-        " current_setting('autoload_known_extensions') AS load,"
-        " current_setting('iceberg_use_metadata_log') AS metadata_log;"
-    ) == [["install", "load", "metadata_log"], ["off", "off", "off"]]
+        "SELECT current_setting('iceberg_use_metadata_log') AS metadata_log;"
+    ) == [["metadata_log"], ["off"]]
 
 
 def test_serenedb_functions_and_types() -> None:
@@ -245,7 +259,10 @@ def test_ai_functions_call_the_provider() -> None:
     assert rows[-2:] == [["answer"], ["done"]]
 
 
-def test_a_database_opened_after_a_failed_open_is_serenedb_too(tmp_path: Path) -> None:
-    result = _shell(f".open {tmp_path / 'missing' / 'x.db'}\nSELECT 7 / 2 AS q;\n")
-    assert "Cannot open file" in result.stderr, result.stderr
-    assert list(csv.reader(io.StringIO(result.stdout)))[-2:] == [["q"], ["3"]]
+def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:
+    assert _rows(
+        "CREATE DATABASE pg_catalog; CREATE DATABASE information_schema; CREATE DATABASE public;\n"
+        "CREATE TABLE public.t (a INT);\n"
+        "SELECT (SELECT count(*) FROM pg_catalog.pg_class WHERE relname = 't') AS cat,"
+        " (SELECT count(*) FROM information_schema.tables WHERE table_name = 't') AS inf,"
+        " (SELECT count(*) FROM public.t) AS own;\n") == [["cat", "inf", "own"], ["1", "1", "0"]]

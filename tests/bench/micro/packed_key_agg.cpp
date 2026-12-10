@@ -22,12 +22,15 @@
 
 #include <cstdint>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/types/hash.hpp>
-#include <duckdb/execution/aggregate_hashtable.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/types/hash.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/aggregate_hashtable.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <memory>
 #include <string>
 #include <vector>
+
+#include "test_resources.hpp"
 
 namespace {
 
@@ -67,9 +70,13 @@ const std::vector<Dataset>& Datasets() {
   return datasets;
 }
 
+constinit std::unique_ptr<duckdb::DuckDB> gDb;
+
 duckdb::DuckDB& Db() {
-  static duckdb::DuckDB db(nullptr);
-  return db;
+  if (!gDb) {
+    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
+  }
+  return *gDb;
 }
 
 void DuckDBTable(benchmark::State& state, const Dataset& data) {
@@ -331,6 +338,7 @@ int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  gDb.reset();
   return 0;
 }
 

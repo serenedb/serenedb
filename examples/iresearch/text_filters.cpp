@@ -20,14 +20,13 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/main/database.hpp>
 #include <iostream>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
@@ -71,8 +70,10 @@ inline constexpr irs::field_id kBodyFieldId = 1;
 struct TextField {
   irs::field_id id{kBodyFieldId};
   std::string_view text;
-  irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+  irs::analysis::Tokenizer::ptr tokenizer{
+    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
+                                       {.input = duckdb::LogicalTypeId::VARCHAR,
+                                        .cache = Db().GetSharedObjectCache()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -86,7 +87,7 @@ struct TextField {
   std::string_view Value() const noexcept { return text; }
 };
 
-bool InsertTokens(const irs::IndexWriter::Document& doc, const auto& field) {
+bool InsertTokens(const irs::SegmentWriter::Batch& doc, const auto& field) {
   const duckdb::string_t value{field.Value().data(),
                                static_cast<uint32_t>(field.Value().size())};
   const irs::doc_id_t doc_id = doc.DocId();
@@ -110,41 +111,30 @@ constexpr std::pair<std::string_view, std::string_view> kCorpus[] = {
   {"d5", "fix the broken latch"},
 };
 
-irs::IndexWriterOptions MakeWriterOptions() {
-  irs::IndexWriterOptions options;
-  options.norm_column_id = [next = std::make_shared<std::atomic<irs::field_id>>(
-                              0)](irs::field_id) -> irs::field_id {
-    return next->fetch_add(1, std::memory_order_relaxed);
-  };
-  return options;
-}
-
 // Build the index from kCorpus, return the snapshot. Doc ids are assigned
 // in order, so doc_id N corresponds to kCorpus[N-min_doc_id].
-irs::CompositeReader BuildIndex(duckdb::FileSystem& fs, std::string_view root,
-                                std::vector<std::string>& names_out) {
-  auto options = MakeWriterOptions();
-  examples::Segments segments{fs, root};
-  auto writer = irs::IndexWriter::Make(Db(), fs, root, std::move(options));
+examples::Segments BuildIndex(std::string_view root,
+                              std::vector<std::string>& names_out) {
+  examples::Segments segments{Db(), root};
 
   TextField body;
 
   {
-    auto trx = writer->GetBatch();
+    auto trx = segments.Session();
     for (auto [name, text] : kCorpus) {
       body.text = text;
       auto doc = trx.Insert();
       InsertTokens(doc, body);
       names_out.emplace_back(name);
     }
-    segments.Add(trx.FlushSegments(true));
+    segments.Add(trx.Flush(true));
   }
-  return segments.Reader();
+  return segments;
 }
 
 // Run a prepared filter over all segments, collect doc names
 // (kCorpus[i].first).
-std::vector<std::string> RunFilter(const irs::CompositeReader& reader,
+std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
                                    irs::Filter::ptr filter,
                                    const std::vector<std::string>& names) {
   irs::Optimize(filter, {.scored = false});
@@ -169,8 +159,8 @@ std::vector<std::string> RunFilter(const irs::CompositeReader& reader,
     // carries slack beyond the window it is asked for.
     constexpr auto kWindow = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<irs::doc_id_t, kWindow, irs::doc_limits::kDocsSlack> docs;
-    const auto end = irs::doc_limits::min() +
-                     static_cast<irs::doc_id_t>(reader[seg].docs_count());
+    const auto end =
+      irs::doc_limits::min() + static_cast<irs::doc_id_t>(reader[seg].Docs());
     for (auto min = irs::doc_limits::min(); min < end; min += kWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
       const auto n = plan->Run(min, max, docs.data());
@@ -219,10 +209,9 @@ int TextFiltersMain() {
   // down the duckdb::DuckDB it was dispatching through.
   {
     std::vector<std::string> names;
-    auto reader = BuildIndex(duckdb::FileSystem::GetFileSystem(Db()),
-                             "memory://text_filters", names);
-    std::cout << "Indexed " << reader.docs_count() << " docs across "
-              << reader.size() << " segment(s).\n\n";
+    auto reader = BuildIndex("memory://text_filters", names);
+    std::cout << "Indexed " << reader.Docs() << " docs across " << reader.size()
+              << " segment(s).\n\n";
 
     // 1) Phrase: "quick brown fox" -- positional, requires the three terms
     //    to appear in order with no gap.

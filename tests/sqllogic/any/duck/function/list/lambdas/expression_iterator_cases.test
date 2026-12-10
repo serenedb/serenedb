@@ -1,0 +1,155 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+
+# description: Test the different possible cases of the expression iterator
+
+# these tests check the different cases of the expression iterator
+
+statement ok
+SET lambda_syntax='DISABLE_SINGLE_ARROW'
+
+# this BOUND_AGGREGATE is a constant, so we can allow it inside lambda functions
+
+query
+SELECT list_transform([10], lambda x: sum(1) + x)
+----
+{11}
+
+query
+SELECT list_filter([10], lambda x: sum(1) > 0)
+----
+{10}
+
+# BOUND_BETWEEN
+
+query
+SELECT list_transform([NULL, DATE '1992-09-20', DATE '2021-09-20'], lambda elem: extract('year' FROM elem) BETWEEN 2000 AND 2022)
+----
+{NULL,f,t}
+
+query
+SELECT list_filter([NULL, DATE '1992-09-20', DATE '2021-09-20'], lambda elem: extract('year' FROM elem) BETWEEN 2000 AND 2022)
+----
+{2021-09-20}
+
+# BOUND_CASE
+
+query
+SELECT list_transform(['hello', 'duck', 'sunshine'], lambda str: CASE WHEN str LIKE '%e%' THEN 'e' ELSE 'other' END)
+----
+{e,other,e}
+
+query
+SELECT list_filter(['hello', 'duck', 'sunshine'], lambda str: (CASE WHEN str LIKE '%e%' THEN 'e' ELSE 'other' END) LIKE 'e')
+----
+{hello,sunshine}
+
+# BOUND_CAST
+
+query
+SELECT list_transform([2.0::DOUBLE], lambda x: x::INTEGER)
+----
+{2}
+
+query
+SELECT list_filter([2], lambda x: x::DOUBLE == 2)
+----
+{2}
+
+# BOUND_COMPARISON
+
+query
+SELECT list_transform([2.4, NULL, -4.7], lambda x: x != 10.4)
+----
+{t,NULL,t}
+
+query
+SELECT list_filter([2.4, NULL, -4.7], lambda x: x != -4.7)
+----
+{2.4}
+
+# BOUND_CONJUNCTION
+
+query
+SELECT list_transform([True, False, NULL], lambda x: x AND true)
+----
+{t,f,NULL}
+
+query
+SELECT list_filter([True, False, NULL], lambda x: x AND true)
+----
+{t}
+
+# BOUND_FUNCTION
+
+query
+SELECT list_transform([TIMESTAMP '1992-03-22', TIMESTAMP '209-03-22', TIMESTAMP '1700-03-22'], lambda x: century(x))
+----
+{20,3,17}
+
+query
+SELECT list_filter([TIMESTAMP '1992-03-22', TIMESTAMP '209-03-22', TIMESTAMP '1700-03-22'], lambda x: century(x) > 16)
+----
+{"1992-03-22 00:00:00","1700-03-22 00:00:00"}
+
+# BOUND_OPERATOR
+
+query
+SELECT list_transform([2], lambda x: x + x)
+----
+{4}
+
+query
+SELECT list_filter([2], lambda x: x + x = 4)
+----
+{2}
+
+# BOUND_SUBQUERY
+
+statement error
+SELECT list_transform([2], lambda x: (SELECT 1 - x) * x)
+----
+<REGEX>:.*subqueries in lambda expressions are not supported.*
+
+
+statement error
+SELECT list_filter([2], lambda x: (SELECT 1 - x) * x > 2)
+----
+<REGEX>:.*subqueries in lambda expressions are not supported.*
+
+
+statement ok
+CREATE MACRO list_contains_macro(x, y) AS (SELECT list_contains(x, y))
+
+# BOUND_UNNEST
+
+statement error
+SELECT list_transform([1], lambda x: x = UNNEST([1]));
+----
+<REGEX>:.*UNNEST in lambda expressions is not supported.*
+
+
+statement error
+SELECT list_filter([1], lambda x: x = UNNEST([1]));
+----
+<REGEX>:.*UNNEST in lambda expressions is not supported.*
+
+
+# BOUND_WINDOW
+
+statement ok
+CREATE TABLE my_window (l integer[], g integer, o integer)
+
+statement ok
+INSERT INTO my_window VALUES ([1], 1, 1), ([1, NULL, 2], 1, 2), ([], 2, 3), (NULL, NULL, NULL), ([1, 2], 2, 4)
+
+query
+SELECT list(list_transform(l, lambda e: e + 1)) OVER (PARTITION BY g ORDER BY o)
+FROM my_window
+ORDER BY ALL
+----
+{{}}
+{{},{2,3}}
+{{2}}
+{{2},{2,NULL,3}}
+{NULL}

@@ -75,26 +75,14 @@ lo	hi
 ba	bz
 
 query
-EXPLAIN SELECT ts_dict_min(cat) AS lo, ts_dict_max(cat) AS hi
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(cat) AS lo, ts_dict_max(cat) AS hi
 FROM mmx1_idx WHERE cat LIKE 'b%'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: min(#0), max(#0)             │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mmx1_idx                          │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ Starts With ──────╮                   │
-│ │ Field: cat(string) │                   │
-│ │ Prefix: b          │                   │
-│ ╰────────────────────╯                   │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=1) Index: mmx1_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+    Index Filter:
+      Starts With {Field: cat(string); Prefix: b}
 
 query TT
 SELECT ts_dict_min(cat) AS lo, ts_dict_max(cat) AS hi
@@ -257,26 +245,13 @@ mn	mx
 bb	cc
 
 query
-EXPLAIN SELECT ts_dict_min(cat) AS mn, ts_dict_max(cat) AS mx FROM mmx2_idx
+EXPLAIN (FORMAT compact) SELECT ts_dict_min(cat) AS mn, ts_dict_max(cat) AS mx FROM mmx2_idx
 WHERE length(cat) = 2
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: min(#0), max(#0)             │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ FILTER ────────────┴────────────────────╮
-│ Expression:                              │
-│ length(sdb_inverted_index_term$cat) = 2  │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mmx2_idx                          │
-│ Lookup: search                           │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~4 rows                                  │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  FILTER (est=1) Expression: (length(sdb_inverted_index_term$cat) = 2)
+    IRESEARCH_SCAN (est=4) Index: mmx2_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query T
 SELECT min(cat) AS mn FROM mmx2_idx WHERE cat <> 'a'

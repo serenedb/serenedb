@@ -507,6 +507,49 @@ id
 3
 5
 
+# A phrase part reads `~N` as a term does: at most two edits, and below one a
+# similarity, here one edit for four characters.
+query
+SELECT id
+FROM swp_idx
+WHERE body @@ to_tsquery('"quick brwn*~4"')
+ORDER BY id
+----
+id
+1
+2
+3
+5
+
+query
+SELECT id
+FROM swp_idx
+WHERE body @@ to_tsquery('"quick brwn*~0.75"')
+ORDER BY id
+----
+id
+1
+2
+3
+5
+
+query
+SELECT id
+FROM swp_idx
+WHERE body @@ to_tsquery('"quick brwn~4"')
+ORDER BY id
+----
+id
+1
+2
+5
+
+statement error
+SELECT id FROM swp_idx WHERE body @@ to_tsquery('fn:fuzzyTerm(brwn 4)')
+----
+db error: ERROR: `fn:fuzzyTerm` allows at most 3 edits, got 4
+
+
 query
 SELECT id
 FROM swp_idx
@@ -689,30 +732,15 @@ Dog Days	1
 New York Times	1
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(title)) AS title
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(title)) AS title
 FROM swq_idx
 WHERE body @@ ('quick' ## ts_levenshtein('brwn', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ───────────────────────────────────────────────────╮
-│ Groups: #0                                                        │
-│ ~2 rows                                                           │
-╰─────────────────────────────────┬─────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────┴─────────────────────────────────╮
-│ Index: swq_idx                                                    │
-│ Lookup: search                                                    │
-│ Index Filter:                                                     │
-│ ╭─ Phrase ──────────────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                           │ │
-│ │ Parts:                                                        │ │
-│ │ Term:quick(0, 0); LevenshteinAutomatonStartsWith:brwn(1, 1);  │ │
-│ │ Verify: inline                                                │ │
-│ ╰───────────────────────────────────────────────────────────────╯ │
-│ TsDict: title                                                     │
-│ Projections:                                                      │
-│ sdb_inverted_index_term$title                                     │
-│ ~4 rows                                                           │
-╰───────────────────────────────────────────────────────────────────╯
+HASH_GROUP_BY (est=2) Groups: #0
+  IRESEARCH_SCAN (est=4) Index: swq_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title
+    Index Filter:
+      Phrase {Field: body(string); Parts: "Term:quick(0, 0); LevenshteinAutomatonStartsWith:brwn(1, 1);"; Verify: inline}
 
 # Phrases are terms of a shingle column: a fuzzy prefix completes them, with
 # the documents that hold each phrase.
@@ -872,7 +900,7 @@ statement ok
 RESET sdb_levenshtein_max_terms
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(kw))   AS t,
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(kw))   AS t,
                unnest(ts_dict_score(kw)) AS s
 FROM swk_idx
 WHERE kw @@ ts_levenshtein('abcd', 2, starts_with := true)
@@ -880,95 +908,42 @@ ORDER BY s DESC, t
 LIMIT 2
 ----
 QUERY PLAN
-╭─ TOP_N ───────────────────────────╮
-│ Top: 2                            │
-│ Order By: s DESC, t ASC           │
-│ ~0 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ─┴─────────────────╮
-│ Groups: #0                        │
-│ Aggregates: max(#1)               │
-│ ~0 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Index: swk_idx                    │
-│ Lookup: search                    │
-│ Index Filter:                     │
-│ ╭─ Levenshtein ─────╮             │
-│ │ Field: kw(string) │             │
-│ │ Target: abcd      │             │
-│ │ Starts With: true │             │
-│ │ Max Terms: 2      │             │
-│ ╰───────────────────╯             │
-│ TsDict: kw                        │
-│ Projections:                      │
-│ sdb_inverted_index_term$kw,       │
-│ sdb_inverted_index_term_score$kw  │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+TOP_N (est=0) Top: 2; Order By: s DESC, t ASC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+    IRESEARCH_SCAN (est=1) Index: swk_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw, sdb_inverted_index_term_score$kw
+      Index Filter:
+        Levenshtein {Field: kw(string); Target: abcd; Starts With: true; Max Terms: 2}
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(title)) AS suggestion
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(title)) AS suggestion
 FROM sw_idx
 WHERE title @@ ts_levenshtein('Nwe Y', 1, starts_with := true)
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ────────────────╮
-│ Groups: #0                     │
-│ ~0 rows                        │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: sw_idx                  │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Levenshtein ────────╮       │
-│ │ Field: title(string) │       │
-│ │ Target: Nwe Y        │       │
-│ │ Starts With: true    │       │
-│ │ Max Terms: 0         │       │
-│ ╰──────────────────────╯       │
-│ TsDict: title                  │
-│ Projections:                   │
-│ sdb_inverted_index_term$title  │
-│ ~1 row                         │
-╰────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: sw_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title
+    Index Filter:
+      Levenshtein {Field: title(string); Target: Nwe Y; Starts With: true; Max Terms: 0}
 
 query
-EXPLAIN SELECT id
+EXPLAIN (FORMAT compact) SELECT id
 FROM sw_idx
 WHERE title @@ ts_levenshtein('New Y', 0, starts_with := true)
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: sw_idx            │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Starts With ────────╮ │
-│ │ Field: title(string) │ │
-│ │ Prefix: New Y        │ │
-│ ╰──────────────────────╯ │
-│ Projections: id          │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: sw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: title(string); Prefix: New Y}
 
 query
-EXPLAIN SELECT id
+EXPLAIN (FORMAT compact) SELECT id
 FROM sw_idx
 WHERE body @@ ('the' ## ts_levenshtein('quik', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────╮
-│ Index: sw_idx                                                   │
-│ Lookup: search                                                  │
-│ Index Filter:                                                   │
-│ ╭─ Phrase ────────────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                         │ │
-│ │ Parts:                                                      │ │
-│ │ Term:the(0, 0); LevenshteinAutomatonStartsWith:quik(1, 1);  │ │
-│ ╰─────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                 │
-│ ~1 row                                                          │
-╰─────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: sw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:the(0, 0); LevenshteinAutomatonStartsWith:quik(1, 1);"}
 
 # A TSQUERY parameter written as text keeps the named argument.
 statement ok
@@ -1035,24 +1010,96 @@ apple pie	0.8
 apply	0.8
 
 query
-EXPLAIN SELECT id
+EXPLAIN (FORMAT compact) SELECT id
 FROM swf_idx
 WHERE kw @@ (ts_starts_with('app') && ts_levenshtein('appel', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: swf_idx        │
-│ Lookup: search        │
-│ Index Filter:         │
-│ ╭─ Levenshtein ─────╮ │
-│ │ Field: kw(string) │ │
-│ │ Target: appel     │ │
-│ │ Starts With: true │ │
-│ │ Max Terms: 50     │ │
-│ ╰───────────────────╯ │
-│ Projections: id       │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Index: swf_idx; Lookup: search; Projections: id
+  Index Filter:
+    Levenshtein {Field: kw(string); Target: appel; Starts With: true; Max Terms: 50}
+
+statement ok
+INSERT INTO swf VALUES (6, 'appels')
+
+# Ranked, the exact prefix joins the fuzzy match only when both score with one
+# scorer: by default the prefix scores a constant and the fuzzy match its
+# similarity, so both stay. Joined, the match scores what the two did.
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(swf_idx.tableoid) AS score
+FROM swf_idx
+WHERE kw @@ (ts_starts_with('app') && ts_levenshtein('appel', 1, starts_with := true))
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: swf_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Starts With {Field: kw(string); Prefix: app}
+      Levenshtein {Field: kw(string); Target: appel; Starts With: true; Max Terms: 50}
+
+query
+SELECT id, BM25(swf_idx.tableoid) AS score
+FROM swf_idx
+WHERE kw @@ (ts_starts_with('app')::score('constant(1)') &&
+             ts_levenshtein('appel', 1, starts_with := true)::score('constant(1)'))
+ORDER BY id
+----
+id	score
+1	2
+2	2
+3	2
+6	2
+
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(swf_idx.tableoid) AS score
+FROM swf_idx
+WHERE kw @@ (ts_starts_with('app')::score('constant(1)') &&
+             ts_levenshtein('appel', 1, starts_with := true)::score('constant(1)'))
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: swf_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Levenshtein {Field: kw(string); Target: appel; Starts With: true; Max Terms: 50; Boost: 2; Score: constant(value=1)}
+
+# A fuzzy match whose own prefix is at least as long as the exact prefix
+# already implies it, and an exact prefix as long as the whole text leaves the
+# fuzzy match only the edits after it.
+query
+SELECT id, BM25(swf_idx.tableoid) AS score
+FROM swf_idx
+WHERE kw @@ (ts_starts_with('ap')::score('constant(1)') &&
+             ts_levenshtein('el', 1, prefix := 'app')::score('constant(1)'))
+ORDER BY id
+----
+id	score
+3	2
+6	2
+
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(swf_idx.tableoid) AS score
+FROM swf_idx
+WHERE kw @@ (ts_starts_with('ap')::score('constant(1)') &&
+             ts_levenshtein('el', 1, prefix := 'app')::score('constant(1)'))
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: swf_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Levenshtein {Field: kw(string); Target: appel; Max Terms: 50; Boost: 2; Score: constant(value=1)}
+
+query
+SELECT id FROM swf_idx WHERE kw @@ (ts_starts_with('appel') && ts_levenshtein('appel', 1)) ORDER BY id
+----
+id
+3
+6
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM swf_idx WHERE kw @@ (ts_starts_with('appel') && ts_levenshtein('appel', 1))
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: swf_idx; Lookup: search; Projections: id
+  Index Filter:
+    Levenshtein {Field: kw(string); Target: appel; Max Terms: 50}
 
 # Without the expansion cap, an OR with exact matches the fuzzy match already
 # accepts at distance 0 is the fuzzy match alone: one walk, and enumeration
@@ -1081,33 +1128,16 @@ running	0.8
 ruin	0.75
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(kw))   AS t,
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(kw))   AS t,
                unnest(ts_dict_score(kw)) AS s
 FROM swo_idx
 WHERE kw @@ (ts_starts_with('runin') || ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ───────────────────╮
-│ Groups: #0                        │
-│ Aggregates: max(#1)               │
-│ ~0 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Index: swo_idx                    │
-│ Lookup: search                    │
-│ Index Filter:                     │
-│ ╭─ Levenshtein ─────╮             │
-│ │ Field: kw(string) │             │
-│ │ Target: runin     │             │
-│ │ Starts With: true │             │
-│ │ Max Terms: 0      │             │
-│ ╰───────────────────╯             │
-│ TsDict: kw                        │
-│ Projections:                      │
-│ sdb_inverted_index_term$kw,       │
-│ sdb_inverted_index_term_score$kw  │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+  IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw, sdb_inverted_index_term_score$kw
+    Index Filter:
+      Levenshtein {Field: kw(string); Target: runin; Starts With: true; Max Terms: 0}
 
 query
 SELECT unnest(ts_dict_agg(kw))   AS t,
@@ -1122,7 +1152,7 @@ runin	1
 runing	1
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(kw))   AS t,
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(kw))   AS t,
                unnest(ts_dict_score(kw)) AS s
 FROM swo_idx
 WHERE kw @@ (ts_starts_with('runin') || ts_levenshtein('runin', 1, starts_with := true))
@@ -1130,61 +1160,25 @@ ORDER BY s DESC, t
 LIMIT 2
 ----
 QUERY PLAN
-╭─ TOP_N ───────────────────────────╮
-│ Top: 2                            │
-│ Order By: s DESC, t ASC           │
-│ ~0 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ─┴─────────────────╮
-│ Groups: #0                        │
-│ Aggregates: max(#1)               │
-│ ~0 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Index: swo_idx                    │
-│ Lookup: search                    │
-│ Index Filter:                     │
-│ ╭─ Levenshtein ─────╮             │
-│ │ Field: kw(string) │             │
-│ │ Target: runin     │             │
-│ │ Starts With: true │             │
-│ │ Max Terms: 2      │             │
-│ ╰───────────────────╯             │
-│ TsDict: kw                        │
-│ Projections:                      │
-│ sdb_inverted_index_term$kw,       │
-│ sdb_inverted_index_term_score$kw  │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+TOP_N (est=0) Top: 2; Order By: s DESC, t ASC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+    IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw, sdb_inverted_index_term_score$kw
+      Index Filter:
+        Levenshtein {Field: kw(string); Target: runin; Starts With: true; Max Terms: 2}
 
 # 'run' reaches terms the fuzzy match scores below 1, so the OR stays.
 query
-EXPLAIN SELECT unnest(ts_dict_agg(kw)) AS t
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(kw)) AS t
 FROM swo_idx
 WHERE kw @@ (ts_starts_with('run') || ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────────╮
-│ Groups: #0                                   │
-│ ~0 rows                                      │
-╰───────────────────────┬──────────────────────╯
-╭─ IRESEARCH_SCAN ──────┴──────────────────────╮
-│ Index: swo_idx                               │
-│ Lookup: search                               │
-│ Index Filter:                                │
-│ ╭─ Or ──────────────╮                        │
-│ ╰─────────┬─────────╯                        │
-│           ├──────────────────────╮           │
-│ ╭─ Starts With ─────╮  ╭─ Levenshtein ─────╮ │
-│ │ Field: kw(string) │  │ Field: kw(string) │ │
-│ │ Prefix: run       │  │ Target: runin     │ │
-│ ╰───────────────────╯  │ Starts With: true │ │
-│                        │ Max Terms: 0      │ │
-│                        ╰───────────────────╯ │
-│ TsDict: kw                                   │
-│ Projections: sdb_inverted_index_term$kw      │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw
+    Index Filter:
+      Or
+        Starts With {Field: kw(string); Prefix: run}
+        Levenshtein {Field: kw(string); Target: runin; Starts With: true; Max Terms: 0}
 
 # A whole-term fuzzy match accepts only its own text at distance 0.
 query
@@ -1200,28 +1194,15 @@ runing	0.8
 ruin	0.75
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(kw)) AS t
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(kw)) AS t
 FROM swo_idx
 WHERE kw @@ (ts_any(['runin']) || ts_levenshtein('runin', 1))
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ─────────────────────────╮
-│ Groups: #0                              │
-│ ~0 rows                                 │
-╰────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ───┴────────────────────╮
-│ Index: swo_idx                          │
-│ Lookup: search                          │
-│ Index Filter:                           │
-│ ╭─ Levenshtein ─────╮                   │
-│ │ Field: kw(string) │                   │
-│ │ Target: runin     │                   │
-│ │ Max Terms: 0      │                   │
-│ ╰───────────────────╯                   │
-│ TsDict: kw                              │
-│ Projections: sdb_inverted_index_term$kw │
-│ ~1 row                                  │
-╰─────────────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw
+    Index Filter:
+      Levenshtein {Field: kw(string); Target: runin; Max Terms: 0}
 
 # Matching documents, the capped fuzzy match keeps only its closest terms,
 # while the exact prefix keeps all of its own: the OR stays.
@@ -1239,27 +1220,16 @@ id
 5
 
 query
-EXPLAIN SELECT id
+EXPLAIN (FORMAT compact) SELECT id
 FROM swo_idx
 WHERE kw @@ (ts_starts_with('runin') || ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: swo_idx                               │
-│ Lookup: search                               │
-│ Index Filter:                                │
-│ ╭─ Or ──────────────╮                        │
-│ ╰─────────┬─────────╯                        │
-│           ├──────────────────────╮           │
-│ ╭─ Starts With ─────╮  ╭─ Levenshtein ─────╮ │
-│ │ Field: kw(string) │  │ Field: kw(string) │ │
-│ │ Prefix: runin     │  │ Target: runin     │ │
-│ ╰───────────────────╯  │ Starts With: true │ │
-│                        │ Max Terms: 50     │ │
-│                        ╰───────────────────╯ │
-│ Projections: id                              │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Starts With {Field: kw(string); Prefix: runin}
+      Levenshtein {Field: kw(string); Target: runin; Starts With: true; Max Terms: 50}
 
 statement ok
 SET sdb_levenshtein_max_terms = 0
@@ -1278,24 +1248,14 @@ id
 5
 
 query
-EXPLAIN SELECT id
+EXPLAIN (FORMAT compact) SELECT id
 FROM swo_idx
 WHERE kw @@ (ts_starts_with('runin') || ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: swo_idx        │
-│ Lookup: search        │
-│ Index Filter:         │
-│ ╭─ Levenshtein ─────╮ │
-│ │ Field: kw(string) │ │
-│ │ Target: runin     │ │
-│ │ Starts With: true │ │
-│ │ Max Terms: 0      │ │
-│ ╰───────────────────╯ │
-│ Projections: id       │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; Projections: id
+  Index Filter:
+    Levenshtein {Field: kw(string); Target: runin; Starts With: true; Max Terms: 0}
 
 statement ok
 RESET sdb_levenshtein_max_terms
@@ -1313,27 +1273,15 @@ runing
 runing shoes
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(kw)) AS t
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(kw)) AS t
 FROM swo_idx
 WHERE kw @@ (ts_starts_with('runing') && ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ─────────────────────────╮
-│ Groups: #0                              │
-│ ~0 rows                                 │
-╰────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ───┴────────────────────╮
-│ Index: swo_idx                          │
-│ Lookup: search                          │
-│ Index Filter:                           │
-│ ╭─ Starts With ─────╮                   │
-│ │ Field: kw(string) │                   │
-│ │ Prefix: runing    │                   │
-│ ╰───────────────────╯                   │
-│ TsDict: kw                              │
-│ Projections: sdb_inverted_index_term$kw │
-│ ~1 row                                  │
-╰─────────────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw
+    Index Filter:
+      Starts With {Field: kw(string); Prefix: runing}
 
 # A literal prefix keeps a fuzzy match under it, so an OR with a
 # ts_starts_with of that prefix is the prefix alone.
@@ -1351,27 +1299,15 @@ runing shoes
 running
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(kw)) AS t
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(kw)) AS t
 FROM swo_idx
 WHERE kw @@ (ts_starts_with('ru') || ts_levenshtein('nin', 1, prefix := 'run'))
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ─────────────────────────╮
-│ Groups: #0                              │
-│ ~0 rows                                 │
-╰────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ───┴────────────────────╮
-│ Index: swo_idx                          │
-│ Lookup: search                          │
-│ Index Filter:                           │
-│ ╭─ Starts With ─────╮                   │
-│ │ Field: kw(string) │                   │
-│ │ Prefix: ru        │                   │
-│ ╰───────────────────╯                   │
-│ TsDict: kw                              │
-│ Projections: sdb_inverted_index_term$kw │
-│ ~1 row                                  │
-╰─────────────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: swo_idx; Lookup: search; TsDict: kw; Projections: sdb_inverted_index_term$kw
+    Index Filter:
+      Starts With {Field: kw(string); Prefix: ru}
 
 # Excluding a match that covers a required one leaves nothing to match.
 query
@@ -1383,20 +1319,14 @@ ORDER BY id
 id
 
 query
-EXPLAIN SELECT id
+EXPLAIN (FORMAT compact) SELECT id
 FROM swo_idx
 WHERE kw @@ (ts_levenshtein('nin', 1, prefix := 'run') && !!ts_starts_with('ru'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─╮
-│ Index: swo_idx   │
-│ Lookup: search   │
-│ Index Filter:    │
-│ ╭─ Empty ─╮      │
-│ ╰─────────╯      │
-│ Projections: id  │
-│ ~0 rows          │
-╰──────────────────╯
+IRESEARCH_SCAN (est=0) Index: swo_idx; Lookup: search; Projections: id
+  Index Filter:
+    Empty
 
 statement ok
 SET sdb_levenshtein_max_terms = 0
@@ -1410,20 +1340,14 @@ ORDER BY id
 id
 
 query
-EXPLAIN SELECT id
+EXPLAIN (FORMAT compact) SELECT id
 FROM swo_idx
 WHERE kw @@ (ts_starts_with('runing') && !!ts_levenshtein('runin', 1, starts_with := true))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─╮
-│ Index: swo_idx   │
-│ Lookup: search   │
-│ Index Filter:    │
-│ ╭─ Empty ─╮      │
-│ ╰─────────╯      │
-│ Projections: id  │
-│ ~0 rows          │
-╰──────────────────╯
+IRESEARCH_SCAN (est=0) Index: swo_idx; Lookup: search; Projections: id
+  Index Filter:
+    Empty
 
 statement ok
 RESET sdb_levenshtein_max_terms
@@ -1446,3 +1370,88 @@ SELECT id FROM sw_idx WHERE body @@ ts_levenshtein('quik', 1, startswith := true
 ----
 db error: ERROR: ts_levenshtein has no argument named startswith
 HINT: Example: ts_levenshtein('test', 1, prefix := 'pre'). Distance must be 0-4 (0-3 with transpositions). `transpositions := false` counts swapping two adjacent characters as two edits, `prefix` must match exactly, and `starts_with := true` matches the terms that start within the distance of the text; `transpositions` and `prefix` may also follow the distance by position. If distance is omitted (ts_levenshtein('test')), it is picked automatically from the term length (0 for <=2 chars, 1 for 3-5, 2 for >=6).
+
+
+# With no edit allowed, a fuzzy prefix ranks rows as with one edit allowed.
+statement ok
+CREATE TABLE sw_rank(id INTEGER PRIMARY KEY, body VARCHAR)
+
+statement ok
+CREATE INDEX sw_rank_idx ON sw_rank USING inverted(id, body sw_words)
+
+statement ok
+INSERT INTO sw_rank VALUES
+  (1, 'quick quick quick'),
+  (2, 'quick brown fox jumps over the lazy dog'),
+  (3, 'quiet evening')
+
+query
+SELECT id, round(BM25(sw_rank_idx.tableoid), 4) AS score
+FROM sw_rank_idx
+WHERE body @@ ts_levenshtein('qu', starts_with := true)
+ORDER BY score DESC, id
+----
+id	score
+1	0.402
+2	0.3117
+3	0.3117
+
+query
+SELECT id, round(BM25(sw_rank_idx.tableoid), 4) AS score
+FROM sw_rank_idx
+WHERE body @@ ts_levenshtein('qu', 1, starts_with := true)
+ORDER BY score DESC, id
+----
+id	score
+1	0.402
+2	0.3117
+3	0.3117
+
+# Ranking keeps every term that starts with the text, as without it.
+statement ok
+SET sdb_levenshtein_max_terms = 1
+
+query
+SELECT id, round(BM25(sw_rank_idx.tableoid), 4) AS score
+FROM sw_rank_idx
+WHERE body @@ ts_levenshtein('qu', 0, starts_with := true)
+ORDER BY score DESC, id
+----
+id	score
+1	0.402
+2	0.3117
+3	0.3117
+
+statement ok
+RESET sdb_levenshtein_max_terms
+
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(sw_rank_idx.tableoid) AS score
+FROM sw_rank_idx
+WHERE body @@ ts_levenshtein('qu', 0, starts_with := true)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: sw_rank_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Levenshtein {Field: body(string); Target: qu; Starts With: true; Max Terms: 0}
+
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(sw_rank_idx.tableoid) AS score
+FROM sw_rank_idx
+WHERE body @@ ts_levenshtein('qu', 0, starts_with := true)::score('constant(2)')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: sw_rank_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Starts With {Field: body(string); Prefix: qu; Score: constant(value=2)}
+
+query
+SELECT id, BM25(sw_rank_idx.tableoid) AS score
+FROM sw_rank_idx
+WHERE body @@ ts_levenshtein('qu', 0, starts_with := true)::score('constant(2)')
+ORDER BY score DESC, id
+----
+id	score
+1	2
+2	2
+3	2

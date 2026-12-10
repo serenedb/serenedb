@@ -18,16 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/exclude_block.hpp>
 #include <iresearch/search/detail/exclusion_of.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -40,7 +41,7 @@
 #include <utility>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 
 namespace {
@@ -86,14 +87,17 @@ struct BodyField {
 
 struct Index {
   std::filesystem::path path;
-  irs::CompositeReader reader;
+  tests::Reader reader;
 };
 
+constinit std::unique_ptr<Index> gIndex;
+
 const Index& IndexOf() {
-  static Index index;
-  if (!index.path.empty()) {
-    return index;
+  if (gIndex) {
+    return *gIndex;
   }
+  gIndex = std::make_unique<Index>();
+  auto& index = *gIndex;
   index.path =
     std::filesystem::temp_directory_path() / "serenedb-bench-exclude-costs";
   std::filesystem::remove_all(index.path);
@@ -103,12 +107,12 @@ const Index& IndexOf() {
   const auto root = index.path.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions opts;
-  opts.column_options = [](irs::field_id) -> irs::ColumnOptions { return {}; };
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(opts));
+  tests::IndexOptions opts;
+  opts.fields =
+    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions { return {}; });
+  auto writer = dir.Session(std::move(opts));
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     BodyField field;
     for (uint64_t i = 0; i != kDocs; ++i) {
       field.value = "a";
@@ -122,10 +126,9 @@ const Index& IndexOf() {
       auto doc = trx.Insert();
       tests::InsertField(doc, field);
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
-  index.reader = tests::OpenReader(dir, irs::IndexReaderOptions{});
+  dir.Commit(writer);
+  index.reader = dir.Read();
   SDB_ASSERT(index.reader.size() == 1);
   return index;
 }
@@ -186,7 +189,7 @@ using Window = irs::probe::BooleanWindow<
 
 std::unique_ptr<Runner> Build(ExcludeForm form,
                               std::span<const PostingClause> metas,
-                              const irs::SubReader& segment,
+                              const irs::SegmentView& segment,
                               uint64_t candidates) {
   using Result = std::unique_ptr<Runner>;
   const auto make = [&]<typename Exclude>(auto&& args) -> Result {
@@ -199,7 +202,7 @@ std::unique_ptr<Runner> Build(ExcludeForm form,
         metas, {}, nullptr, segment, candidates, make);
     case ExcludeForm::Bitset:
       return irs::detail::BuildExcludeBitset<Result>(
-        metas, {}, nullptr, segment, *irs::detail::SegmentDoc(segment),
+        metas, {}, nullptr, segment, irs::detail::SegmentDoc(segment),
         [&](auto&& set) -> Result {
           return make.template operator()<irs::probe::BitsetDocs>(
             std::forward_as_tuple(std::forward<decltype(set)>(set)));
@@ -222,7 +225,7 @@ struct Point {
 };
 
 struct Setup {
-  const irs::SubReader& segment;
+  const irs::SegmentView& segment;
   PostingClause clause;
   const std::vector<irs::doc_id_t>& candidates;
   uint64_t span;
@@ -230,7 +233,7 @@ struct Setup {
 
 Setup SetupOf(const Point& p) {
   const auto& segment = IndexOf().reader[0];
-  const auto* field = segment.field(kBodyId);
+  const auto* field = segment.Field(kBodyId);
   SDB_ASSERT(field != nullptr);
   const auto term = ExcludedTerm(p.excluded);
   const auto meta =
@@ -246,9 +249,9 @@ ExcludeForm PickOf(const Point& p, const Setup& s) {
     {},
     s.candidates.size(),
     s.span,
-    static_cast<irs::doc_id_t>(s.segment.docs_count()),
+    static_cast<irs::doc_id_t>(s.segment.Docs()),
     p.use};
-  return costs.Probed(true);
+  return costs.Probed();
 }
 
 Point PointOf(const benchmark::State& state) {
@@ -326,7 +329,11 @@ BENCHMARK(BmExclude)->Apply(Args)->Unit(benchmark::kMicrosecond);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
+  absl::Cleanup shutdown = [] {
+    gIndex.reset();
+    sdb::bench::StopEngine();
+  };
 
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
@@ -334,8 +341,6 @@ static int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
-
-  irs::DuckDBEngine::Instance().Shutdown();
   return 0;
 }
 

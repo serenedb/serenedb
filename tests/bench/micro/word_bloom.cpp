@@ -178,9 +178,9 @@
 #include <boost/unordered/unordered_flat_set.hpp>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <iresearch/analysis/text/dict/string_table.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <random>

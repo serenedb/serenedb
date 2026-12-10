@@ -20,38 +20,49 @@
 
 #pragma once
 
-#include <duckdb/common/file_system.hpp>
-#include <iresearch/index/composite_reader.hpp>
+#include <atomic>
+#include <iresearch/index/column_info.hpp>
 #include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/index_meta.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
-#include <iresearch/store/storage.hpp>
+#include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/index/segment_writer.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/utils/index_utils.hpp>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace examples {
 
 class Segments {
  public:
-  Segments(duckdb::FileSystem& fs, std::string_view root,
-           std::shared_ptr<irs::ReleasedSegments> released = nullptr)
-    : _fs{fs}, _root{root}, _released{std::move(released)} {}
+  Segments(duckdb::DatabaseInstance& db, std::string_view root);
 
-  void Add(std::span<const irs::IndexWriter::FlushedSegment> flushed);
+  irs::SegmentSession Session() const;
+  void Add(std::span<const irs::WrittenSegment> segments);
   void Remove(const irs::DocRemoval& removal);
-  bool Replace(const irs::IndexWriter::Merged& merged);
-  irs::CompositeReader Reader() const;
+  size_t Merge(const irs::CompactionPolicy& policy);
+
+  operator std::span<const irs::SegmentView>() const noexcept { return _views; }
+  size_t size() const noexcept { return _views.size(); }
+  const irs::SegmentView& operator[](size_t i) const noexcept {
+    return _views[i];
+  }
+  auto begin() const noexcept { return _views.begin(); }
+  auto end() const noexcept { return _views.end(); }
+  uint64_t Docs() const noexcept;
+  uint64_t LiveDocs() const noexcept;
 
  private:
-  duckdb::FileSystem& _fs;
-  std::string _root;
-  std::shared_ptr<irs::ReleasedSegments> _released;
-  std::vector<std::shared_ptr<const irs::SegmentReaderImpl>> _segments;
+  void Rebuild();
+
+  std::shared_ptr<const irs::SegmentDirectory> _directory;
+  std::shared_ptr<const irs::IndexFieldOptions> _fields;
+  std::unique_ptr<std::atomic_uint64_t> _ids;
+  std::vector<irs::WrittenSegment> _segments;
+  std::vector<irs::SegmentView> _views;
 };
 
 }  // namespace examples

@@ -5,7 +5,7 @@ control substitution on
 # read back the same, and RESET restores the limit.
 
 statement ok
-SET sdb_faults = 'IndexWriter::CompactOutOfMemory';
+SET sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
@@ -27,7 +27,16 @@ CREATE INDEX spilled_body ON spilled USING inverted(body spill_words);
 
 
 statement ok
-SET GLOBAL memory_limit = '16MiB';
+SET GLOBAL memory_limit = '8MiB';
+
+
+# Matching every term reads more of the index than the limit holds, so some of
+# the blocks it reads were spilled, whichever ones the limit evicted.
+query
+SELECT count(*) AS n FROM spilled_body WHERE body @@ ts_like('%');
+----
+n
+200000
 
 
 query

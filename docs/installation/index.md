@@ -1,5 +1,6 @@
 ---
 title: Installation
+description: "Compare ways to install SereneDB, such as the shell script, Docker and the .deb package. Check the CPU, memory and storage requirements first."
 split: page
 ---
 

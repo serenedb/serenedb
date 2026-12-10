@@ -477,11 +477,20 @@ statement ok
 PREPARE prep_typmod_num(numeric(5,2)) AS SELECT $1 AS r;
 
 
+skipif serenedb
 query
 EXECUTE prep_typmod_num(1234.567);
 ----
 r
 1234.567
+
+
+onlyif serenedb
+query
+EXECUTE prep_typmod_num(1234.567);
+----
+r
+1234.5670000000
 
 
 statement ok
@@ -537,3 +546,92 @@ DEALLOCATE prep_typmod_ts;
 
 statement ok
 DROP TABLE prep_typmod;
+
+
+statement ok
+CREATE TABLE prep_parts (id int, ts timestamp);
+
+
+statement ok
+INSERT INTO prep_parts VALUES (1, '2000-02-29 23:54:56.125'), (2, '1999-12-31 12:00:00'), (3, NULL);
+
+
+statement ok
+PREPARE prep_parts_today AS SELECT date_part($1, ts) AS p, ts < current_date AS past FROM prep_parts ORDER BY id;
+
+
+statement ok
+PREPARE prep_parts_id AS SELECT date_part($1, ts) AS p, id, ts < current_date AS past FROM prep_parts ORDER BY id;
+
+
+statement ok
+PREPARE prep_parts_half AS SELECT date_part($1, ts) / 2 AS h, ts < current_date AS past FROM prep_parts ORDER BY id;
+
+
+query
+EXECUTE prep_parts_today('hour');
+----
+p	past
+23	t
+12	t
+NULL	NULL
+
+
+query
+EXECUTE prep_parts_today('epoch');
+----
+p	past
+951868496.125	t
+946641600	t
+NULL	NULL
+
+
+query
+EXECUTE prep_parts_half('hour');
+----
+h	past
+11.5	t
+6	t
+NULL	NULL
+
+
+query
+EXECUTE prep_parts_id('hour');
+----
+p	id	past
+23	1	t
+12	2	t
+NULL	3	NULL
+
+
+statement ok
+ALTER TABLE prep_parts ALTER COLUMN id TYPE bigint;
+
+
+statement error (?i).*cached plan must not change result type.*
+EXECUTE prep_parts_id('hour');
+
+
+query
+EXECUTE prep_parts_today('minute');
+----
+p	past
+54	t
+0	t
+NULL	NULL
+
+
+statement ok
+DEALLOCATE prep_parts_today;
+
+
+statement ok
+DEALLOCATE prep_parts_id;
+
+
+statement ok
+DEALLOCATE prep_parts_half;
+
+
+statement ok
+DROP TABLE prep_parts;

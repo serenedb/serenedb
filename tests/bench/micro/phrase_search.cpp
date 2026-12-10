@@ -18,21 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_split.h>
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
@@ -48,18 +51,18 @@
 #include <string_view>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 
 namespace {
 
 constexpr irs::field_id kBodyId = 2;
 
 class WhitespaceTokenizer final
-  : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
+  : public tests::MockTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   static constexpr std::string_view type_name() noexcept {
     return "bench_whitespace";
   }
@@ -195,7 +198,7 @@ constexpr Strategy kStrategies[] = {
 struct Index {
   const Strategy* strategy;
   std::unique_ptr<irs::analysis::Tokenizer> tokenizer;
-  irs::CompositeReader reader;
+  tests::Reader reader;
 };
 
 std::unique_ptr<irs::analysis::Tokenizer> MakeTokenizer(
@@ -218,9 +221,8 @@ Index BuildIndex(const std::vector<std::string>& docs,
   tests::IndexDir dir{*db, fs, root};
   Index index{.strategy = &strategy, .tokenizer = MakeTokenizer(strategy)};
 
-  irs::IndexWriterOptions writer_opts;
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
+  tests::IndexOptions writer_opts;
+  auto writer = dir.Session(std::move(writer_opts));
 
   BenchField field{
     .tokenizer = index.tokenizer.get(),
@@ -228,19 +230,17 @@ Index BuildIndex(const std::vector<std::string>& docs,
                   ? irs::IndexFeatures::Freq | irs::IndexFeatures::Pos
                   : irs::IndexFeatures::Freq,
   };
-  auto batch = writer->GetBatch();
+  auto& batch = writer;
   for (const auto& body : docs) {
     field.value = body;
     auto doc = batch.Insert();
     tests::InsertField(doc, field);
   }
-  batch.Commit();
-  writer->RefreshCommit();
+  dir.Commit(writer);
   std::fprintf(stderr, "[index] %-12s %12ju bytes\n", strategy.name,
                DirSize(path));
 
-  irs::IndexReaderOptions reader_opts;
-  index.reader = tests::OpenReader(dir, reader_opts);
+  index.reader = dir.Read();
   return index;
 }
 
@@ -258,9 +258,10 @@ const std::vector<std::string>& Docs() {
   return docs;
 }
 
+constinit std::array<std::unique_ptr<Index>, std::size(kStrategies)> gIndexes{};
+
 const Index& IndexOf(size_t strategy) {
-  static std::vector<std::unique_ptr<Index>> indexes(std::size(kStrategies));
-  auto& index = indexes[strategy];
+  auto& index = gIndexes[strategy];
   if (!index) {
     index = std::make_unique<Index>(BuildIndex(Docs(), kStrategies[strategy]));
   }
@@ -354,7 +355,7 @@ irs::Filter::ptr MakePhrase(const Index& index, std::string_view text,
   return MakeLoweredPhrase(std::move(phrase));
 }
 
-uint64_t Count(const irs::CompositeReader& reader, const irs::Filter& filter) {
+uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
   uint64_t hits = 0;
   for (const auto& segment : reader) {
     auto query = filter.PrepareSegment(segment, {});
@@ -368,7 +369,7 @@ uint64_t Count(const irs::CompositeReader& reader, const irs::Filter& filter) {
   return hits;
 }
 
-double Scored(const irs::CompositeReader& reader, const irs::Filter& filter,
+double Scored(const tests::Reader& reader, const irs::Filter& filter,
               uint64_t& hits) {
   static const irs::BM25 kScorer;
   irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
@@ -526,7 +527,11 @@ void RegisterAll() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
+  absl::Cleanup shutdown = [] {
+    gIndexes = {};
+    sdb::bench::StopEngine();
+  };
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;

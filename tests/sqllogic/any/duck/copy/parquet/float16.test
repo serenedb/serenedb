@@ -1,0 +1,59 @@
+show-column-names false
+
+control substitution on
+
+# description: Test reading half-floats
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+select type, type_length, logical_type from parquet_schema('${TEST_RESOURCES}/duckdb/data/parquet-testing/float16.parquet') where name = 'x'
+----
+FIXED_LEN_BYTE_ARRAY	2	Float16Type()
+
+query
+select typeof(x) from read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/float16.parquet') limit 1;
+----
+FLOAT
+
+query
+select x from read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/float16.parquet') order by x;
+----
+-Infinity
+0
+0.5
+1
+1.5
+Infinity
+NaN
+NaN
+
+query
+select x from read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/float16.parquet') where x > 1.1 order by x;
+----
+1.5
+Infinity
+NaN
+NaN
+
+# Replace the zero half-float in the fixture with the smallest positive subnormal
+query
+SELECT substr(hex(content), 41, 4)
+FROM read_blob('${TEST_RESOURCES}/duckdb/data/parquet-testing/float16.parquet')
+----
+0000
+
+statement ok
+COPY (
+	SELECT from_hex(substr(hex(content), 1, 40) || '0100' || substr(hex(content), 45))
+	FROM read_blob('${TEST_RESOURCES}/duckdb/data/parquet-testing/float16.parquet')
+) TO '${__TEST_DIR__}/float16_subnormal.parquet' (FORMAT BLOB);
+
+query
+SELECT printf('%.12g', x)
+FROM read_parquet('${__TEST_DIR__}/float16_subnormal.parquet')
+WHERE x > 0 AND x < 0.5
+----
+5.96046447754e-08

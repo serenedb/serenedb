@@ -1,0 +1,207 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test equaltiy deletes in an iceberg scan
+
+# for unpartitioned table:
+# create table by spark sql: create table mytable_partitioned(id int,name string,bir date );
+
+# First snapshot:
+# insert into mytable values(1,'a',date '2025-01-01'),(2,'b',date '2025-01-02'),(3,'c',date '2025-01-03'),(4,'d',date '2025-01-04');
+# Result: [(id=1, name=a, bir=2025-01-01), (id=2, name=b, bir=2025-01-02), (id=3, name=c, bir=2025-01-03), (id=4, name=d, bir=2025-01-04)]
+
+# Second snapshot:
+# delete where name=b
+# Result: [(id=1, name=a, bir=2025-01-01), (id=3, name=c, bir=2025-01-03), (id=4, name=d, bir=2025-01-04)]
+
+# Third snapshot:
+# delete where id = 1
+# Result: [ (id=3, name=c, bir=2025-01-03), (id=4, name=d, bir=2025-01-04)]
+
+# Fourth snapshot:
+# delete where id = 3 and name = c
+# Result: [(id=4, name=d, bir=2025-01-04)]
+
+# Fifth snapshot:
+#  insert into mytable values(5,'e',date '2025-01-05'),(6,'f',date '2025-01-06');
+# Result:[(id=4, name=d, bir=2025-01-04),(5,'e',date '2025-01-05'),(6,'f',date '2025-01-06')]
+
+# Sixth snapshot:
+# delete where  name = f
+# Result:[(id=4, name=d, bir=2025-01-04),(5,'e',date '2025-01-05')]
+
+# all
+query
+SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+----
+4	d	2025-01-04
+5	e	2025-01-05
+
+# only equality delete fields
+query
+SELECT id,name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+----
+4	d
+5	e
+
+# no equality delete fields
+query
+SELECT bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+----
+2025-01-04
+2025-01-05
+
+# partial equality delete field
+query
+SELECT name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+----
+d
+e
+
+# partial equality delete field and other
+query
+SELECT name,bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+----
+d	2025-01-04
+e	2025-01-05
+
+# contain metadata
+query
+SELECT filename[17:32], name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+----
+equality_deletes	d
+equality_deletes	e
+
+query
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable');
+----
+2
+
+# Equality deletes are a scan correctness requirement and must not depend on an optimizer extension.
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SELECT bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') ORDER BY ALL;
+----
+2025-01-04
+2025-01-05
+
+query
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable');
+----
+2
+
+query
+SELECT count(*)
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+WHERE bir >= DATE '2025-01-01';
+----
+2
+
+# `id` is used only by the pushed filter and is not part of the output projection.
+query
+SELECT bir
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+WHERE id = 4;
+----
+2025-01-04
+
+statement ok
+PRAGMA enable_optimizer;
+
+# Equality-delete key discovery must remain correct after complex and dynamic filter pushdown.
+# The static and runtime predicates deliberately target the same column.
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+query
+SELECT scan.id, scan.name
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') scan
+JOIN (VALUES (1), (4), (5), (6)) filter_ids(id) USING (id)
+WHERE scan.id >= 4
+ORDER BY ALL;
+----
+4	d
+5	e
+
+statement ok
+SET disabled_optimizers = '';
+
+# for partitioned table:
+# create table  :  mytable_partitioned(id int,name string,bir date ) partitioned by (name);
+
+# First snapshot:
+# insert into mytable_partitioned values(1,'a',date '2025-01-01'),(2,'b',date '2025-01-02'),(3,'c',date '2025-01-03'),(4,'d',date '2025-01-04');
+# Result: [(id=1, name=a, bir=2025-01-01), (id=2, name=b, bir=2025-01-02), (id=3, name=c, bir=2025-01-03), (id=4, name=d, bir=2025-01-04)]
+
+# Second snapshot:
+# delete where name=b
+# Result: [(id=1, name=a, bir=2025-01-01), (id=3, name=c, bir=2025-01-03), (id=4, name=d, bir=2025-01-04)]
+
+# Third snapshot:
+# delete where id = 3 and name = c
+# Result: [(id=1, name=a, bir=2025-01-01), (id=4, name=d, bir=2025-01-04)]
+
+# Fourth snapshot:
+#  insert into mytable_partitioned values(5,'e',date '2025-01-05'),(6,'f',date '2025-01-06');
+# Result:[(id=1, name=a, bir=2025-01-01), (id=4, name=d, bir=2025-01-04), (5,'e',date '2025-01-05'),(6,'f',date '2025-01-06')]
+
+# Fifth snapshot:
+# delete where  name = f
+# Result:[(id=1, name=a, bir=2025-01-01), (id=4, name=d, bir=2025-01-04), (5,'e',date '2025-01-05')]
+
+# only equality delete fields
+query
+SELECT name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+----
+a
+d
+e
+
+# no equality delete field
+query
+SELECT id FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+----
+1
+4
+5
+
+# partial equality delete field and other
+query
+SELECT name,bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+----
+a	2025-01-01
+d	2025-01-04
+e	2025-01-05
+
+# contain metadata
+query
+SELECT filename[17:32], name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+----
+equality_deletes	a
+equality_deletes	d
+equality_deletes	e
+
+query
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned');
+----
+3
+
+# all
+query
+SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned') order by all;
+----
+1	a	2025-01-01
+4	d	2025-01-04
+5	e	2025-01-05
+
+query
+SELECT filename[17:32], name, id FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') order by all;
+----
+equality_deletes	d	4
+equality_deletes	e	5

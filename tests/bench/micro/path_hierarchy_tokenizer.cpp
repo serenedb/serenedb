@@ -23,6 +23,7 @@
 #include <iresearch/analysis/path_hierarchy_tokenizer.hpp>
 
 #include "bench_token_sink.h"
+#include "test_resources.hpp"
 
 namespace {
 
@@ -62,8 +63,8 @@ static void BmForwardSingleCharZeroCopy(benchmark::State& state) {
   options.replacement = "/";
   options.reverse = false;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -87,8 +88,8 @@ static void BmForwardMultiCharZeroCopy(benchmark::State& state) {
   options.replacement = "::";
   options.reverse = false;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -112,8 +113,8 @@ static void BmForwardBuffered(benchmark::State& state) {
   options.replacement = "//";
   options.reverse = false;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -137,8 +138,8 @@ static void BmReverseSingleCharZeroCopy(benchmark::State& state) {
   options.replacement = "/";
   options.reverse = true;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -161,8 +162,8 @@ static void BmReverseMultiCharZeroCopy(benchmark::State& state) {
   options.replacement = "::";
   options.reverse = true;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -185,8 +186,8 @@ static void BmReverseBuffered(benchmark::State& state) {
   options.replacement = "->";
   options.reverse = true;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -214,8 +215,8 @@ static void BmForwardWithSkip(benchmark::State& state) {
   options.reverse = false;
   options.skip = skip;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -241,8 +242,8 @@ static void BmReverseWithSkip(benchmark::State& state) {
   options.reverse = true;
   options.skip = skip;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -265,8 +266,8 @@ static void BmForwardNoDelimiters(benchmark::State& state) {
   options.replacement = "/";
   options.reverse = false;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 
@@ -288,8 +289,8 @@ static void BmReverseNoDelimiters(benchmark::State& state) {
   options.replacement = "/";
   options.reverse = true;
 
-  auto tokenizer =
-    irs::analysis::PathHierarchyTokenizer::Make(Options{options});
+  auto tokenizer = irs::analysis::PathHierarchyTokenizer::Make(
+    Options{options}, tests::MakeCtx());
 
   bench::DrainSink sink;
 

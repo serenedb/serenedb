@@ -10,6 +10,11 @@ CREATE TABLE rgs (k INT)
 
 
 statement ok
+CREATE TABLE rgs_far (k INT)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
 SET threads = 1;
 
 
@@ -22,6 +27,14 @@ VACUUM (FLUSH_TABLE) rgs;
 
 
 statement ok
+INSERT INTO rgs_far SELECT 5 + i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rgs_far;
+
+
+statement ok
 INSERT INTO rgs SELECT i FROM range(1000, 3000) t(i);
 
 
@@ -30,7 +43,23 @@ VACUUM (FLUSH_TABLE) rgs;
 
 
 statement ok
+INSERT INTO rgs_far
+  SELECT CASE WHEN i < 2048 THEN 5 + i ELSE 100000 + i END
+  FROM range(1000, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rgs_far;
+
+
+statement ok
 INSERT INTO rgs SELECT i FROM range(3000, 10000) t(i);
+
+
+statement ok
+INSERT INTO rgs_far
+  SELECT CASE WHEN i = 3500 THEN 1 ELSE 100000 + i END
+  FROM range(3000, 10000) t(i);
 
 
 statement ok
@@ -42,11 +71,19 @@ VACUUM (FLUSH_TABLE) rgs;
 
 
 statement ok
+VACUUM (FLUSH_TABLE) rgs_far;
+
+
+statement ok
 SET sdb_faults = 'irs::ColWriterOmitsRowGroupStarts';
 
 
 statement ok
 VACUUM (COMPACT_TABLE) rgs;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) rgs_far;
 
 
 statement ok
@@ -68,22 +105,11 @@ SELECT 1;
 
 connection after_crash
 query
-EXPLAIN SELECT k FROM rgs ORDER BY k LIMIT 3 OFFSET 4100;
+EXPLAIN (FORMAT compact) SELECT k FROM rgs ORDER BY k LIMIT 3 OFFSET 4100;
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 3                           │
-│ Offset: 2052                     │
-│ Order By: k ASC                  │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: rgs                       │
-│ Projections: k                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (k < ?) │
-│ ~10,000 rows                     │
-╰──────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 2052; Order By: k ASC
+  IRESEARCH_SCAN (est=10000) Table: rgs; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 connection after_crash
@@ -105,6 +131,15 @@ n	lo	hi	total
 
 
 connection after_crash
+query
+SELECT k FROM rgs_far ORDER BY k LIMIT 2;
+----
+k
+1
+5
+
+
+connection after_crash
 statement ok
 INSERT INTO rgs SELECT i FROM range(10000, 12000) t(i);
 
@@ -121,22 +156,11 @@ VACUUM (COMPACT_TABLE) rgs;
 
 connection after_crash
 query
-EXPLAIN SELECT k FROM rgs ORDER BY k LIMIT 3 OFFSET 4100;
+EXPLAIN (FORMAT compact) SELECT k FROM rgs ORDER BY k LIMIT 3 OFFSET 4100;
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 3                           │
-│ Offset: 4                        │
-│ Order By: k ASC                  │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: rgs                       │
-│ Projections: k                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (k < ?) │
-│ ~12,000 rows                     │
-╰──────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 4; Order By: k ASC
+  IRESEARCH_SCAN (est=12000) Table: rgs; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 connection after_crash

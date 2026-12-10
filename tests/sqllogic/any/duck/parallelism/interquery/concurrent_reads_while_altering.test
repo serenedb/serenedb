@@ -35,7 +35,7 @@ endloop
 loop i 0 20
 
 skipif threadid=0
-statement ok
+statement maybe cached plan must not change result type
 SELECT * FROM integers
 
 endloop

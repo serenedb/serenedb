@@ -23,11 +23,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/vector_size.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"

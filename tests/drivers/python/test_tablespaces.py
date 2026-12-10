@@ -83,7 +83,8 @@ def _create_index(server: _Server, tablespace: bool = True) -> None:
         conn.execute(
             "CREATE TEXT SEARCH DICTIONARY words AS "
             "split_by_non_alpha(case := 'lower')")
-        conn.execute("CREATE TABLE docs(id INTEGER, body TEXT)"
+        conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) "
+                     "WITH (compaction_interval = 0)"
                      + (" TABLESPACE idx" if tablespace else ""))
         conn.execute(CREATE_INDEX)
         conn.execute(
@@ -450,6 +451,33 @@ def test_a_database_in_a_tablespace_needs_create_on_it(
     assert not list(home.glob("segments/*"))
 
 
+def test_a_prepared_create_table_is_checked_where_it_lands(
+        tmp_path: Path) -> None:
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(
+                f"CREATE TABLESPACE fenced LOCATION '{tmp_path / 'fenced'}'")
+            conn.execute("CREATE ROLE app LOGIN PASSWORD 'app_pw'")
+            conn.execute("GRANT ALL ON SCHEMA public TO app")
+        with psycopg.connect(host="127.0.0.1", port=server.port, user="app",
+                             password="app_pw", dbname="postgres",
+                             autocommit=True) as conn:
+            prepared = conn.pgconn.prepare(b"later",
+                                           b"CREATE TABLE later (id INT)")
+            assert prepared.status == psycopg.pq.ExecStatus.COMMAND_OK, (
+                prepared.error_message)
+            conn.execute("SET default_tablespace = fenced")
+            result = conn.pgconn.exec_prepared(b"later", [])
+            assert result.status == psycopg.pq.ExecStatus.FATAL_ERROR
+            assert (b"permission denied for tablespace fenced"
+                    in result.error_message)
+            assert _placement(conn, ["later"]) == {}
+    finally:
+        server.stop()
+
+
 MINIO = ("MINIO_HOST", "MINIO_PORT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY",
          "MINIO_BUCKET")
 
@@ -537,7 +565,7 @@ def test_a_request_that_never_connects_is_retried_whatever_its_method(
                 conn.execute("SET GLOBAL logging_storage = 'memory'")
                 conn.execute("CALL enable_logging('HTTP')")
                 fake.keep_alive = False
-                fake.close_after("HEAD", 2)
+                fake.close_after("HEAD", 1)
                 with pytest.raises(psycopg.Error):
                     conn.execute(
                         "COPY (SELECT i, repeat('x', 100) AS s FROM range(400000) t(i)) "
@@ -548,7 +576,7 @@ def test_a_request_that_never_connects_is_retried_whatever_its_method(
                     ("%uploads%",)).fetchone()[0]
         finally:
             server.stop()
-    assert fake.requests["HEAD"] == 2 and fake.requests["CREATE_UPLOAD"] == 0, fake.requests
+    assert fake.requests["HEAD"] == 1 and fake.requests["CREATE_UPLOAD"] == 0, fake.requests
     assert attempts == 4, attempts
 
 
@@ -1471,6 +1499,22 @@ def test_a_copy_to_a_dfs_file_reads_back(tmp_path: Path) -> None:
         finally:
             server.stop()
     assert fake.requests["APPEND"] > 1 and fake.requests["FLUSH"] > 0, fake.requests
+
+
+def test_an_empty_file_is_written_to_dfs(tmp_path: Path) -> None:
+    target = f"abfss://files/export-{tmp_path.name}"
+    with FakeAzure() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute("CREATE PERSISTENT SECRET dfs_store (TYPE azure, "
+                             f"CONNECTION_STRING '{fake.connection_string}', SCOPE 'abfss://files')")
+                conn.execute(f"EXPORT DATABASE '{target}'")
+                assert conn.execute(f"SELECT content FROM read_text('{target}/load.sql')").fetchone() == ("",)
+        finally:
+            server.stop()
+    assert f"export-{tmp_path.name}/load.sql" in fake.names("files"), fake.names("files")
 
 
 def test_a_table_in_a_dfs_tablespace_survives_a_restart(tmp_path: Path) -> None:

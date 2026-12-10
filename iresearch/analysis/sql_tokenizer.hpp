@@ -23,7 +23,7 @@
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

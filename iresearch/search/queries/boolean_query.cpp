@@ -343,6 +343,10 @@ void BooleanBuilder::FlattenAll() {
 }
 
 void BooleanBuilder::MergeBucket(BooleanQuery::PreparedBucket& from, Occur to) {
+  if (to == Occur::MustNot && !from.all_docs.empty()) {
+    _empty = true;
+    return;
+  }
   auto& bucket = _clauses[OccurIndex(to)];
   const uint32_t base = _groups;
   for (auto& clause : from.postings) {

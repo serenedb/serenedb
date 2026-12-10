@@ -11,7 +11,7 @@ statement ok
 VACUUM (FLUSH_TABLE) alr;
 
 statement ok
-ALTER TABLE alr ALTER COLUMN v SET COMPRESSION dict_zxc(compression_level = 4);
+ALTER TABLE alr ALTER COLUMN v SET COMPRESSION dict_lz4(compression_level = 4);
 
 statement ok
 ALTER TABLE alr SET (compaction_max_segments = 7);
@@ -41,7 +41,7 @@ query
 SELECT split_part(sql, ' WITH', 1) AS columns FROM sdb_tables() WHERE table_name IN ('alr', 'alr_tx') ORDER BY table_name;
 ----
 columns
-CREATE TABLE public.alr(id INTEGER PRIMARY KEY, v VARCHAR USING COMPRESSION DICT_ZXC(compression_level = 4))
+CREATE TABLE public.alr(id INTEGER PRIMARY KEY, v VARCHAR USING COMPRESSION DICT_LZ4(compression_level = 4))
 CREATE TABLE public.alr_tx(a INTEGER, b INTEGER USING COMPRESSION RLE);
 
 connection after_crash
@@ -73,4 +73,4 @@ WHERE column_name = 'v' AND segment_type <> 'VALIDITY'
   AND row_group_id = (SELECT max(row_group_id) FROM pragma_storage_info('alr'));
 ----
 compression
-DICT_ZXC
+DICT_LZ4

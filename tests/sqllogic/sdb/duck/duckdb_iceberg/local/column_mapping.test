@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test combinations of create secret and attah
+
+statement ok
+SET unsafe_enable_version_guessing = true;
+
+query
+select * from '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/column_mapping/warehouse/example/mock_data.parquet' order by all;
+----
+1	Alice	25	{"(height,5.5)","(weight,130)"}	{85,90}	(alice@example.com,t)
+2	Bob	30	{"(height,6.0)","(weight,180)"}	{78,82,88}	(bob@example.com,f)
+3	Charlie	35	{"(height,5.8)","(weight,160)"}	{92}	(charlie@example.com,t)
+
+query
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/column_mapping/warehouse/default.db/my_table') order by all;
+----
+1	Alice	25	{"(height,5.5)","(weight,130)"}	{85,90}	(alice@example.com,t)
+2	Bob	30	{"(height,6.0)","(weight,180)"}	{78,82,88}	(bob@example.com,f)
+3	Charlie	35	{"(height,5.8)","(weight,160)"}	{92}	(charlie@example.com,t)

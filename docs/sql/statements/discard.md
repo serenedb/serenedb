@@ -1,5 +1,6 @@
 ---
 title: DISCARD
+description: "Reset a session with DISCARD ALL, as connection poolers do between clients, or drop its temporary tables and other objects with DISCARD TEMP."
 split: headings
 ---
 

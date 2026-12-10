@@ -1,5 +1,6 @@
 ---
 title: Struct
+description: "Nest named fields in one STRUCT column. Build structs with struct_pack or {'key': value}, read fields with dot notation, and change fields with ALTER TABLE."
 split: headings
 ---
 

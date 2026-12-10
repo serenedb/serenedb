@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Get list of collations
+
+statement ok
+PRAGMA collations
+
+statement error
+PRAGMA collations=3
+----
+<REGEX>:.*unrecognized configuration parameter.*

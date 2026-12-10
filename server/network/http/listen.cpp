@@ -50,7 +50,8 @@ ABSL_FLAG(std::string, auth_bearer_token, "",
 
 ABSL_FLAG(std::string, http_cors_origins, "",
           "CORS allow-origin list for the HTTP/ES API: comma-separated origins "
-          "or '*' (empty disables CORS). Echoes an allowed Origin and answers "
+          "or '*' (empty disables CORS). Echoes a listed Origin with "
+          "credentials allowed, answers '*' without them, and answers "
           "preflight OPTIONS.");
 
 ABSL_FLAG(
@@ -111,11 +112,11 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
   std::string_view alone;
   for (const auto& [key, value] : params) {
     if (key == "api") {
-      const auto* api = Registry<http::Api>::Find(value);
+      const auto* api = irs::Registry<http::Api>::Find(value);
       if (!api) {
-        SDB_FATAL(
-          GENERAL, "unknown api '", value, "' in endpoint '", url,
-          "' (known: ", absl::StrJoin(Registry<http::Api>::Names(), ", "), ")");
+        SDB_FATAL(GENERAL, "unknown api '", value, "' in endpoint '", url,
+                  "' (known: ",
+                  absl::StrJoin(irs::Registry<http::Api>::Names(), ", "), ")");
       }
       if (api->own_listener || !api->login) {
         alone = value;
@@ -201,6 +202,7 @@ class HttpListener final : public AcceptorBase {
     _deps.database = options.database;
     _deps.schema = options.schema;
     _deps.proxy = spec.proxy;
+    _deps.proxy_from = spec.proxy_from;
     if (_ssl) {
       _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Ssl>>>(
         context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
@@ -236,8 +238,8 @@ std::unique_ptr<AcceptorBase> ListenHttp(const ListenContext& context,
       api->start(spec);
     }
   }
-  if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
-        database, [](const catalog::DatabaseCatalogEntry&) {})) {
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
+        database, [](const duckdb::DatabaseEntry&) {})) {
     SDB_FATAL(GENERAL, "endpoint '", spec.url, "': database '", database,
               "' does not exist");
   }

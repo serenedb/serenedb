@@ -22,9 +22,9 @@
 
 #include <absl/status/status.h>
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>

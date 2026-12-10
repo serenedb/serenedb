@@ -25,35 +25,35 @@
 
 #include <array>
 #include <cmath>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/optimizer/column_lifetime_analyzer.hpp>
-#include <duckdb/optimizer/optimizer.hpp>
-#include <duckdb/parser/expression_map.hpp>
-#include <duckdb/planner/expression/bound_between_expression.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression/bound_parameter_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/expression/bound_window_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/logical_operator_visitor.hpp>
-#include <duckdb/planner/operator/logical_aggregate.hpp>
-#include <duckdb/planner/operator/logical_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_join.hpp>
-#include <duckdb/planner/operator/logical_order.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
+#include <iresearch/optimizer/column_lifetime_analyzer.hpp>
+#include <iresearch/optimizer/optimizer.hpp>
+#include <iresearch/parser/expression_map.hpp>
+#include <iresearch/planner/expression/bound_between_expression.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/bound_parameter_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression/bound_window_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/logical_operator_visitor.hpp>
+#include <iresearch/planner/operator/logical_aggregate.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_join.hpp>
+#include <iresearch/planner/operator/logical_order.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/boolean_rules.hpp>
 #include <iresearch/search/queries/hnsw_query.hpp>
@@ -1065,7 +1065,9 @@ void RewriteCallInExpr(duckdb::unique_ptr<duckdb::Expression>& expr,
     const auto& name = func.Function().GetName().GetIdentifierName();
     if (const bool explain = name == connector::kExplain;
         explain || IsScorerFunctionName(name)) {
-      if (StrictOverNull(func)) {
+      if (const auto* anchor = AnchorOf(func);
+          StrictOverNull(func) ||
+          (anchor && index.Emptied(anchor->Binding().table_index))) {
         expr = duckdb::make_uniq<duckdb::BoundConstantExpression>(
           duckdb::Value{func.GetReturnType()});
         return;
@@ -1149,10 +1151,11 @@ void ReuseExistingScoreColumn(duckdb::Expression& order_expr,
 }
 
 void RewriteSearchCalls(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
+                        duckdb::optional_ptr<duckdb::LogicalOperator> parent,
                         duckdb::unique_ptr<duckdb::LogicalOperator>& root,
                         CallRewrite& rewrite) {
   for (auto& child : plan->children) {
-    RewriteSearchCalls(child, root, rewrite);
+    RewriteSearchCalls(child, *plan, root, rewrite);
   }
 
   const auto& op = *plan;
@@ -1173,8 +1176,8 @@ void RewriteSearchCalls(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      PushdownTsDictAggregates(plan, *root, rewrite.index, rewrite.binder,
-                               rewrite.context);
+      PushdownTsDictAggregates(plan, parent, *root, rewrite.index,
+                               rewrite.binder, rewrite.context);
       if (plan->type ==
           duckdb::LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
         for (auto& g : plan->Cast<duckdb::LogicalAggregate>().groups) {
@@ -1186,7 +1189,7 @@ void RewriteSearchCalls(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_UNNEST:
-      CollapseTsDictUnnest(plan, rewrite.index);
+      CollapseTsDictUnnest(plan, parent, *root, rewrite.index);
       break;
     default:
       break;
@@ -1443,7 +1446,7 @@ void RewriteSearchCallsToColumnRefs(
   if (rewrite.index.AnyScan()) {
     CollectTextCalls(*plan, rewrite);
   }
-  RewriteSearchCalls(plan, plan, rewrite);
+  RewriteSearchCalls(plan, nullptr, plan, rewrite);
 }
 
 bool HasRowOffsets(duckdb::LogicalOperator& op) {
@@ -1491,6 +1494,7 @@ void GiveOffsetsTheirFilter(duckdb::LogicalOperator& op, PlanIndex& index) {
 
 void FinishSearchScans(duckdb::OptimizerExtensionInput&,
                        duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
+  PushTsDictColumnFilters(plan);
   LimitTsDictEnumerations(*plan);
   if (HasRowOffsets(*plan)) {
     PlanIndex index{*plan};

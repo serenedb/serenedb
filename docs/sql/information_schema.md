@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/preview/sql/meta/information_schema
 - /docs/sql/meta/information_schema
 - /docs/stable/sql/meta/information_schema
-title: Information Schema
+title: "Information Schema: tables, columns and constraints"
+sidebar_label: Information Schema
+description: "Query the information_schema views to list the tables, columns and constraints of a database, with SQL that also runs on PostgreSQL."
 split: headings
 ---
 

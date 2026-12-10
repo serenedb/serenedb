@@ -1,0 +1,105 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: MERGE INTO update+insert on an unpartitioned unordered table
+
+statement ok
+set threads=1;
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered (
+	id int,
+	p int,
+	a int,
+	b int
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered values
+	(1, 1, 2, 20),
+	(2, 1, 1, 30),
+	(3, 2, 2, 10),
+	(4, 2, 1, 40);
+
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered AS t
+USING (VALUES
+	(3, 2, 1, 5),
+	(5, 1, 1, 10)
+) AS s(id, p, a, b)
+ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET
+	p = s.p,
+	a = s.a,
+	b = s.b
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.p, s.a, s.b);
+
+query
+select * from my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered order by id;
+----
+1	1	2	20
+2	1	1	30
+3	2	1	5
+4	2	1	40
+5	1	1	10
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable latest_manifest_sequence = (
+	select max(manifest_sequence_number)
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered')
+);
+
+statement ok
+set variable manifest_path = (
+	select manifest_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered')
+	where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+	and manifest_content = 'DATA'
+	and status = 'ADDED'
+	limit 1
+);
+
+query
+select count(*)
+from (select unnest(data_file) from read_avro(getvariable('manifest_path')))
+where file_path in (
+	select file_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered')
+	where manifest_sequence_number = cast(getvariable('latest_manifest_sequence') as bigint)
+	and manifest_content = 'DATA'
+	and status = 'ADDED'
+)
+and sort_order_id is not null;
+----
+0
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.merge_update_insert_unpartitioned_unordered;
+
+statement ok
+commit

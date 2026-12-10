@@ -1,5 +1,6 @@
 ---
 title: "encode_geopoint"
+description: "Index points stored as latitude and longitude fields of a JSON value for geospatial search, so rows can be found by region or distance."
 split: headings
 ---
 

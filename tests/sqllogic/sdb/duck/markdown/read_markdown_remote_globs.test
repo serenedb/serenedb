@@ -1,0 +1,23 @@
+mode skip https://github.com/serenedb/serenedb/issues/3080
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A glob over HTTP lists its path as it is, without a file type: a file it names that does not exist is refused, or skipped with a warning under ignore_errors
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+SET allow_asterisks_in_http_paths = true;
+
+# DUCKDB_ERROR: File does not exist
+statement error
+SELECT count(*) FROM read_markdown('${PYTHON_HTTP_SERVER_URL}/missing_*.md');
+
+query
+SELECT count(*) FROM read_markdown('${PYTHON_HTTP_SERVER_URL}/missing_*.md', ignore_errors = true);
+----
+0

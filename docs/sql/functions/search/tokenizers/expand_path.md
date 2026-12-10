@@ -1,5 +1,6 @@
 ---
 title: "expand_path"
+description: "Split a path into its cumulative prefixes, so a search for `/usr` finds `/usr/local/bin`. A reverse mode handles domain names such as `docs.serenedb.com`."
 split: headings
 ---
 

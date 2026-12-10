@@ -30,6 +30,15 @@ statement ok
 SET GLOBAL memory_limit = '8MiB';
 
 
+# Matching every term reads more of the index than the limit holds, so some of
+# the blocks it reads were spilled, whichever ones the limit evicted.
+query
+SELECT count(*) AS n FROM spilled_body WHERE body @@ ts_like('%');
+----
+n
+200000
+
+
 query
 SELECT count(*) AS n FROM spilled_body WHERE body @@ 'fox';
 ----

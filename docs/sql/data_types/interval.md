@@ -1,5 +1,6 @@
 ---
 title: Interval
+description: "The INTERVAL type counts time in months, days and microseconds. Add intervals to dates and timestamps, extract parts with datepart, and compare them."
 split: headings
 ---
 

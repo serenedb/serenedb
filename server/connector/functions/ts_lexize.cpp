@@ -20,19 +20,18 @@
 
 #include "connector/functions/ts_lexize.h"
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -52,13 +51,11 @@ namespace sdb::connector {
 namespace {
 
 const catalog::TokenizerCatalogEntry& LookupTokenizerDict(
-  duckdb::ClientContext& context, std::string_view dict_name) {
-  auto dict = duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
-    context,
-    duckdb::QualifiedName::Parse(
-      dict_name,
-      duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(context)),
-    duckdb::OnEntryNotFound::RETURN_NULL);
+  duckdb::ExpressionState& state, std::string_view dict_name) {
+  const auto dict = FindTokenizer(
+    state.GetContext(), duckdb::Role(state),
+    state.expr.Cast<duckdb::BoundFunctionExpression>().BoundSearchPath().get(),
+    dict_name);
   if (!dict) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -146,7 +143,7 @@ void TsLexizeFunctionDynamic(duckdb::DataChunk& args,
   });
   for (size_t g = 0; g < groups.names.size(); ++g) {
     const auto& rows = groups.rows[g];
-    const auto& dict = LookupTokenizerDict(state.GetContext(), groups.names[g]);
+    const auto& dict = LookupTokenizerDict(state, groups.names[g]);
     auto tokenizer = AcquireForRows(state.GetContext(), dict, groups.names[g],
                                     args.data[1].GetType());
     duckdb::SelectionVector sel{rows.size()};
@@ -193,7 +190,7 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
     if (total == 0) {
       continue;
     }
-    const auto& dict = LookupTokenizerDict(state.GetContext(), groups.names[g]);
+    const auto& dict = LookupTokenizerDict(state, groups.names[g]);
     auto tokenizer = AcquireForRows(state.GetContext(), dict, groups.names[g],
                                     child.GetType());
     duckdb::SelectionVector sel{total};
@@ -234,6 +231,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
   if (!input.TryGetConstant(0)) {
     fn.SetFallible();
   }
+  fn.SetStability(duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
   auto bind = duckdb::make_uniq<TsLexizeBindData>();
   bind->db_id = ConnectionContext::Get(context).GetDatabaseId();
   return bind;
@@ -249,6 +247,7 @@ duckdb::ScalarFunction MakeFn(duckdb::vector<duckdb::LogicalType> args,
     dynamic_fn,
     bind,
   };
+  f.SetDeserializeCallback(DeserializeLexize);
   f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   return f;
 }

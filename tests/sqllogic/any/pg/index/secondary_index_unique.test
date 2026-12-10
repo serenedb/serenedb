@@ -296,52 +296,31 @@ INSERT INTO vedernikoff_safehouse VALUES (5, NULL, 'central');
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, district FROM vedernikoff_safehouse WHERE code = 100;
+EXPLAIN (FORMAT compact) SELECT pid, district FROM vedernikoff_safehouse WHERE code = 100;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────╮
-│ Table: vedernikoff_safehouse │
-│ Index Filter:                │
-│ ╭─ Term ───────────────╮     │
-│ │ Field: code(numeric) │     │
-│ │ Value: 100           │     │
-│ ╰──────────────────────╯     │
-│ Projections: pid, district   │
-│ ~1 row                       │
-╰──────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_safehouse; Projections: pid, district
+  Index Filter:
+    Term {Field: code(numeric); Value: 100}
 
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, district FROM vedernikoff_safehouse WHERE code IS NULL;
+EXPLAIN (FORMAT compact) SELECT pid, district FROM vedernikoff_safehouse WHERE code IS NULL;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────╮
-│ Table: vedernikoff_safehouse │
-│ Index Filter:                │
-│ ╭─ Term ────────────╮        │
-│ │ Field: code(null) │        │
-│ │ Value:            │        │
-│ ╰───────────────────╯        │
-│ Projections: pid, district   │
-│ ~1 row                       │
-╰──────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_safehouse; Projections: pid, district
+  Index Filter:
+    Term {Field: code(null); Value: }
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, district FROM vedernikoff_safehouse WHERE code > 100;
+EXPLAIN (FORMAT compact) SELECT pid, district FROM vedernikoff_safehouse WHERE code > 100;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────╮
-│ Table: vedernikoff_safehouse │
-│ Index Filter:                │
-│ ╭─ Granular Range ─────╮     │
-│ │ Field: code(numeric) │     │
-│ │ Range: >100          │     │
-│ ╰──────────────────────╯     │
-│ Projections: pid, district   │
-│ ~1 row                       │
-╰──────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_safehouse; Projections: pid, district
+  Index Filter:
+    Granular Range {Field: code(numeric); Range: >100}
 
 
 query
@@ -353,20 +332,13 @@ pid	district
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, district FROM vedernikoff_safehouse WHERE code IS NOT NULL;
+EXPLAIN (FORMAT compact) SELECT pid, district FROM vedernikoff_safehouse WHERE code IS NOT NULL;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────╮
-│ Table: vedernikoff_safehouse │
-│ Index Filter:                │
-│ ╭─ Not ─────────────╮        │
-│ ╰─────────┬─────────╯        │
-│ ╭─ Terms ─┴─────────╮        │
-│ │ Field: code(null) │        │
-│ ╰───────────────────╯        │
-│ Projections: pid, district   │
-│ ~1 row                       │
-╰──────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_safehouse; Projections: pid, district
+  Index Filter:
+    Not
+      Terms {Field: code(null)}
 
 
 query
@@ -551,22 +523,14 @@ INSERT INTO vedernikoff_ledger VALUES (5, 1, 30, 'epsilon');
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, note FROM vedernikoff_ledger WHERE region = 1 AND tier = 10;
+EXPLAIN (FORMAT compact) SELECT pid, note FROM vedernikoff_ledger WHERE region = 1 AND tier = 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────╮
-│ Table: vedernikoff_ledger                            │
-│ Index Filter:                                        │
-│ ╭─ And ──────────────────╮                           │
-│ ╰────────────┬───────────╯                           │
-│              ├──────────────────────────╮            │
-│ ╭─ Terms ────┴───────────╮  ╭─ Terms ───┴──────────╮ │
-│ │ Field: region(numeric) │  │ Field: tier(numeric) │ │
-│ │ Values: 1              │  │ Values: 10           │ │
-│ ╰────────────────────────╯  ╰──────────────────────╯ │
-│ Projections: pid, note                               │
-│ ~1 row                                               │
-╰──────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_ledger; Projections: pid, note
+  Index Filter:
+    And
+      Terms {Field: region(numeric); Values: 1}
+      Terms {Field: tier(numeric); Values: 10}
 
 query
 SELECT pid, note FROM vedernikoff_ledger WHERE region = 1 AND tier = 10;
@@ -1066,22 +1030,15 @@ INSERT INTO vedernikoff_tri_uniq VALUES (4, 2, 1, 1, 'diff_a');
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, note FROM vedernikoff_tri_uniq WHERE a = 1 AND b = 1 AND c = 1;
+EXPLAIN (FORMAT compact) SELECT pid, note FROM vedernikoff_tri_uniq WHERE a = 1 AND b = 1 AND c = 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────╮
-│ Table: vedernikoff_tri_uniq                                         │
-│ Index Filter:                                                       │
-│ ╭─ And ─────────────╮                                               │
-│ ╰─────────┬─────────╯                                               │
-│           ├──────────────────────┬──────────────────────╮           │
-│ ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮ │
-│ │ Field: a(numeric) │  │ Field: b(numeric) │  │ Field: c(numeric) │ │
-│ │ Values: 1         │  │ Values: 1         │  │ Values: 1         │ │
-│ ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯ │
-│ Projections: pid, note                                              │
-│ ~1 row                                                              │
-╰─────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_tri_uniq; Projections: pid, note
+  Index Filter:
+    And
+      Terms {Field: a(numeric); Values: 1}
+      Terms {Field: b(numeric); Values: 1}
+      Terms {Field: c(numeric); Values: 1}
 
 query
 SELECT pid, note FROM vedernikoff_tri_uniq WHERE a = 1 AND b = 1 AND c = 1;
@@ -1216,22 +1173,15 @@ pid	a	b	c	note
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, note FROM vedernikoff_tri_uniq WHERE a = 1 and b IS NULL and c IS NULL;
+EXPLAIN (FORMAT compact) SELECT pid, note FROM vedernikoff_tri_uniq WHERE a = 1 and b IS NULL and c IS NULL;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────╮
-│ Table: vedernikoff_tri_uniq                                   │
-│ Index Filter:                                                 │
-│ ╭─ And ─────────────╮                                         │
-│ ╰─────────┬─────────╯                                         │
-│           ├─────────────────────┬───────────────────╮         │
-│ ╭─ Terms ─┴─────────╮  ╭─ Terms ┴───────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: a(numeric) │  │ Field: b(null) │  │ Field: c(null) │ │
-│ │ Values: 1         │  ╰────────────────╯  ╰────────────────╯ │
-│ ╰───────────────────╯                                         │
-│ Projections: pid, note                                        │
-│ ~3 rows                                                       │
-╰───────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Table: vedernikoff_tri_uniq; Projections: pid, note
+  Index Filter:
+    And
+      Terms {Field: a(numeric); Values: 1}
+      Terms {Field: b(null)}
+      Terms {Field: c(null)}
 
 query
 SELECT * FROM vedernikoff_tri_uniq WHERE a = 1 and b IS NULL and c IS NULL ORDER BY pid;
@@ -1342,21 +1292,13 @@ INSERT INTO babsky_uniq_in VALUES (6, NULL, 'zeta');
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, tag FROM babsky_uniq_in WHERE code IN (100, 300);
+EXPLAIN (FORMAT compact) SELECT pid, tag FROM babsky_uniq_in WHERE code IN (100, 300);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: babsky_uniq_in    │
-│ Index Filter:            │
-│ ╭─ Or ─────────────────╮ │
-│ ╰───────────┬──────────╯ │
-│ ╭─ Terms ───┴──────────╮ │
-│ │ Field: code(numeric) │ │
-│ │ Values: 100, 300     │ │
-│ ╰──────────────────────╯ │
-│ Projections: pid, tag    │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: babsky_uniq_in; Projections: pid, tag
+  Index Filter:
+    Or
+      Terms {Field: code(numeric); Values: 100, 300}
 
 query
 SELECT pid, tag FROM babsky_uniq_in WHERE code IN (100, 300) ORDER BY pid;
@@ -1442,20 +1384,12 @@ INSERT INTO vedernikoff_uniq_rem VALUES
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, tag FROM vedernikoff_uniq_rem WHERE key = 100 AND level = 10;
+EXPLAIN (FORMAT compact) SELECT pid, tag FROM vedernikoff_uniq_rem WHERE key = 100 AND level = 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: vedernikoff_uniq_rem │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: key(numeric) │     │
-│ │ Value: 100          │     │
-│ ╰─────────────────────╯     │
-│ Column Filter: level = 10   │
-│ Projections: pid, tag       │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_uniq_rem; Column Filter: (level = 10); Projections: pid, tag
+  Index Filter:
+    Term {Field: key(numeric); Value: 100}
 
 query
 SELECT pid, tag FROM vedernikoff_uniq_rem WHERE key = 100 AND level = 10;
@@ -1994,21 +1928,12 @@ pid	code	name
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, code, name FROM vedernikoff_uniq_idx_scan_code_idx WHERE code = 20;
+EXPLAIN (FORMAT compact) SELECT pid, code, name FROM vedernikoff_uniq_idx_scan_code_idx WHERE code = 20;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────╮
-│ Index:                             │
-│ vedernikoff_uniq_idx_scan_code_idx │
-│ Lookup: search                     │
-│ Index Filter:                      │
-│ ╭─ Term ───────────────╮           │
-│ │ Field: code(numeric) │           │
-│ │ Value: 20            │           │
-│ ╰──────────────────────╯           │
-│ Projections: pid, code, name       │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: vedernikoff_uniq_idx_scan_code_idx; Lookup: search; Projections: pid, code, name
+  Index Filter:
+    Term {Field: code(numeric); Value: 20}
 
 onlyif serenedb
 query

@@ -26,12 +26,13 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/path.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -319,6 +320,7 @@ void ReleaseLocation(std::string location) {
   }
   BeginStorageWork();
   RunRemoval([location = std::move(location)] {
+    SDB_PARK_ONCE_ON_FAILURE("pause_location_release");
     ReleaseIfEmpty(location);
     return true;
   });

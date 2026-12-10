@@ -1,0 +1,10 @@
+show-column-names false
+
+# description: Join on random condition
+
+statement ok
+CREATE TABLE t1(c1 INT);
+
+query
+SELECT * FROM (SELECT 1) JOIN t1 ON random();
+----

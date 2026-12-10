@@ -1,0 +1,105 @@
+show-column-names false
+
+# description: Test Table OR Filter Push Down
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE integers AS SELECT a as a, a as b FROM generate_series(1, 5, 1) tbl(a)
+
+######### Testing String ######################################################
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('AAAAAAAAAAAAAAA11111'), ('AAAAAAAAAAAAAAA99999')
+
+statement ok
+INSERT INTO strings VALUES ('BBBB'), ('CCCC')
+
+#### OR filters with NULL
+statement ok
+INSERT INTO integers VALUES (NULL, NULL)
+
+# test comparison with null in OR conjunctions uses ISNULL/ISNOTNULL table filter
+statement ok
+CREATE TABLE t0 as from values (1), (2), (2), (0), (NULL) t(c1);
+
+# is distinct from NULL
+query rowsort
+SELECT * FROM t0 WHERE ((t0.c1 IS DISTINCT FROM NULL) OR (NULL));
+----
+0
+1
+2
+2
+
+# is not distinct from NULL
+query
+SELECT * FROM t0 WHERE ((t0.c1 IS NOT DISTINCT FROM NULL) OR (NULL));
+----
+NULL
+
+# = NULL in conjunction or
+query
+SELECT * FROM t0 WHERE ((t0.c1 = NULL) OR (NULL));
+----
+
+query
+SELECT * FROM t0 WHERE ((t0.c1 != NULL) OR (NULL));
+----
+
+statement ok
+SELECT * FROM t0 WHERE ((t0.c1 = NULL) OR (NOT NULL) OR (t0.c1 = 1));
+
+query
+select * from t0 where (NULL OR cast(t0.c1 as bool)) order by all;
+----
+1
+2
+2
+
+mode skip instable
+#### numeric statistics
+# notequal and constant > max
+query
+EXPLAIN SELECT * FROM integers WHERE a!=10 OR a>3
+----
+physical_plan	<!REGEX>:.*SEQ_SCAN.*Column Filter.*
+
+## The predicate a!=10 is greater than the numeric_statistics::max implying that it is always true within an OR conjunction
+
+mode unskip
+
+query rowsort
+SELECT * FROM integers WHERE a!=10 OR a>3
+----
+1	1
+2	2
+3	3
+4	4
+5	5
+
+# Testing the number of rows filtered (column "a" has five values: 1 .. 5)
+statement ok
+PRAGMA enable_profiling
+
+mode skip instable
+# should return 2 rows: 1 and 5
+query
+EXPLAIN ANALYZE SELECT a FROM integers WHERE a<2 OR a>4
+----
+analyzed_plan	<REGEX>:.*SEQ_SCAN.*Column Filter.*a < 2.*OR.*a >.*4.*2 Rows.*
+
+# should return 1 row: 1
+query
+EXPLAIN ANALYZE SELECT a FROM integers WHERE a<2 OR a>5
+----
+analyzed_plan	<REGEX>:.*SEQ_SCAN.*Column Filter: a < 2.*OR.*a >.*5.*1 Rows.*
+
+mode unskip
+
+statement ok
+PRAGMA disable_profiling

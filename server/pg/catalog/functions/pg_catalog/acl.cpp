@@ -1308,12 +1308,13 @@ void RegisterAclFunctions(duckdb::ExtensionLoader& loader) {
   RegisterScalar(loader, pg_catalog, "makeaclitem",
                  duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY, nullptr,
                  {make_aclitem});
-  RegisterScalar(
-    loader, pg_catalog, "pg_get_acl",
-    duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY, InitObjectAcls,
-    {duckdb::ScalarFunction{{OID(), OID(), duckdb::LogicalType::INTEGER},
-                            duckdb::LogicalType::LIST(ACLITEM()),
-                            PgGetAclFunction}});
+  duckdb::ScalarFunction get_acl{{OID(), OID(), duckdb::LogicalType::INTEGER},
+                                 duckdb::LogicalType::LIST(ACLITEM()),
+                                 PgGetAclFunction};
+  get_acl.SetFallible();
+  RegisterScalar(loader, pg_catalog, "pg_get_acl",
+                 duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
+                 InitObjectAcls, {get_acl});
 }
 
 }  // namespace sdb::pg

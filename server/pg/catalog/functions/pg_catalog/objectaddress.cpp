@@ -641,16 +641,18 @@ void RegisterObjectAddressFunctions(duckdb::ExtensionLoader& loader) {
   const auto oid = OID();
   const auto int4 = duckdb::LogicalType::INTEGER;
   const auto text = duckdb::LogicalType::VARCHAR;
-  RegisterScalar(
-    loader, pg_catalog, "pg_describe_object", CONSISTENT_WITHIN_QUERY,
-    InitSession,
-    {duckdb::ScalarFunction{{oid, oid, int4}, text, PgDescribeObjectFunction}});
+  duckdb::ScalarFunction describe_object{
+    {oid, oid, int4}, text, PgDescribeObjectFunction};
+  describe_object.SetFallible();
+  RegisterScalar(loader, pg_catalog, "pg_describe_object",
+                 CONSISTENT_WITHIN_QUERY, InitSession, {describe_object});
   duckdb::ScalarFunction identify_object{
     {oid, oid, int4},
     duckdb::LogicalType::STRUCT(
       {{"type", text}, {"schema", text}, {"name", text}, {"identity", text}}),
     PgIdentifyObjectFunction};
   identify_object.GetSignature().SetRecordResult();
+  identify_object.SetFallible();
   RegisterScalar(loader, pg_catalog, "pg_identify_object",
                  CONSISTENT_WITHIN_QUERY, InitSession, {identify_object});
 }

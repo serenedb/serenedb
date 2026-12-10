@@ -133,3 +133,8 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/memory	slow	
 gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/sim	slow	takes 11 min under tsan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/memory	slow	takes 4 min under tsan; dev runs it
 iresearch-load:LoadTest	slow	takes 23 min under tsan; dev runs it
+gtest:re2-tests:CaseFolding.LikeShapes	slow	takes 3 min under tsan; dev runs it
+recovery:recovery/duckdb/catalog/function/test_procedure_definition_concurrent.test	slow	takes 4 min under tsan; dev runs it
+sqllogic:*:sdb/pg/index/geo_deferred_matrix.3.gen.test	slow	takes 3 min under tsan; dev runs it
+sqllogic:*:sdb/pg/index/search_table_positional_dml_long.gen.test	slow	takes 3 min under tsan; dev runs it
+sqllogic:*:sdb/pg/simple/nesting_depth.test	slow	takes 4 min under tsan; dev runs it

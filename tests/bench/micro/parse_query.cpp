@@ -46,7 +46,7 @@
 //
 // Flat profile of a single case, e.g.:
 //   perf record -g --call-graph fp -- \
-//     ./build_perf/bin/serenedb-bench-micro parse_query \
+//     ./build_perf/bin/serenedb bench-micro parse_query \
 //     --benchmark_filter='parse_select1' --benchmark_min_time=5s
 //   perf report --no-children --stdio | head -40
 

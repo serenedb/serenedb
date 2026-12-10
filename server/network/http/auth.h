@@ -75,7 +75,7 @@ class HeaderSecrets {
   std::string_view _password;
 };
 
-std::optional<std::string> DecodeAuthorization(std::string_view authorization);
+std::string DecodeAuthorization(std::string_view authorization);
 
 template<typename Session>
 yaclib::Task<AuthResult> Authenticate(const CredentialProvider* credentials,
@@ -89,10 +89,7 @@ yaclib::Task<AuthResult> Authenticate(const CredentialProvider* credentials,
     co_return peer.address.is_loopback() ? AuthResult{} : refused;
   }
   const auto decoded = DecodeAuthorization(authorization);
-  if (!decoded) {
-    co_return refused;
-  }
-  const std::string_view pair = *decoded;
+  const std::string_view pair = decoded;
   const auto colon = pair.find(':');
   if (colon == 0 || colon == std::string_view::npos) {
     co_return refused;

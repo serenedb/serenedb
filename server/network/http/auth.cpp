@@ -44,13 +44,13 @@ bool TakeScheme(std::string_view& header, std::string_view scheme) {
 
 }  // namespace
 
-std::optional<std::string> DecodeAuthorization(std::string_view authorization) {
+std::string DecodeAuthorization(std::string_view authorization) {
   if (!TakeScheme(authorization, "Basic") &&
       !TakeScheme(authorization, "ApiKey") &&
       !TakeScheme(authorization, "Bearer")) {
-    return std::nullopt;
+    return {};
   }
-  return Base64Decode(authorization);
+  return Base64Decode(authorization).value_or(std::string{});
 }
 
 yaclib::Task<pg::LoginStatus> HeaderSecrets::Prove(pg::hba::Method method,

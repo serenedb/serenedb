@@ -69,6 +69,7 @@ TEST(RowLexerTest, MultiByteDelimiterNeverMatchesPastTheInputsEnd) {
         delimiter, '"', '\0', '\0', duckdb::NewLineIdentifier::NOT_SET, strict);
       duckdb::CSVStateMachine machine(options, machine_options);
       const auto grammar = duckdb::CsvGrammar::For(machine);
+      const auto tail = delimiter.substr(1);
       for (const auto& input :
            {std::string("\"AAA\"BB"), std::string("x,yB"),
             std::string(60, 'x') + "B", std::string(kBlock - 1, 'x') + "B",
@@ -76,7 +77,6 @@ TEST(RowLexerTest, MultiByteDelimiterNeverMatchesPastTheInputsEnd) {
         SCOPED_TRACE(testing::Message()
                      << "delimiter size=" << delimiter.size()
                      << " strict=" << strict << " input=" << input);
-        const auto tail = delimiter.substr(1);
         const auto expected =
           Count(grammar, input + std::string(tail.size() + kBlock, '#'),
                 input.size());
@@ -85,6 +85,17 @@ TEST(RowLexerTest, MultiByteDelimiterNeverMatchesPastTheInputsEnd) {
         EXPECT_EQ(expected.rows, actual.rows);
         EXPECT_EQ(expected.invalid, actual.invalid);
         EXPECT_EQ(expected.unterminated, actual.unterminated);
+      }
+      for (const auto n : {kBlock, 2 * kBlock}) {
+        SCOPED_TRACE(testing::Message()
+                     << "delimiter size=" << delimiter.size()
+                     << " strict=" << strict << " block end=" << n);
+        const auto plain = std::string(n, 'x');
+        const auto input = std::string(n - 1, 'x') + "B";
+        EXPECT_EQ(
+          Count(grammar, plain + std::string(tail.size() + kBlock, '#'), n)
+            .rows,
+          Count(grammar, input + tail + std::string(kBlock, 'A'), n).rows);
       }
     }
   }

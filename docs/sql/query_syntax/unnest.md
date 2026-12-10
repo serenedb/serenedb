@@ -26,7 +26,7 @@ Limit depth of recursive unnest using `max_depth`:
 
 <SqlLogicTest id="sql/query_syntax/unnest/example_004" />
 
-The `unnest` special function is used to unnest lists or structs by one level. The function can be used as a regular scalar function, but only in the `SELECT` clause. Invoking `unnest` with the `recursive` parameter will unnest lists and structs of multiple levels. The depth of unnesting can be limited using the `max_depth` parameter (which assumes `recursive` unnesting by default).
+The `unnest` special function is used to unnest lists or structs by one level. The function can be used as a regular scalar function, but only in the `SELECT` clause. Invoking `unnest` with the `recursive` parameter will unnest lists and structs of multiple levels. The depth of unnesting can be limited using the `max_depth` parameter (which assumes `recursive` unnesting by default). Each named parameter of `unnest` takes a constant value, which can't be `NULL`.
 
 ### Unnesting Lists
 

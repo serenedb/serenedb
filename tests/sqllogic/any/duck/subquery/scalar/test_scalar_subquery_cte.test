@@ -1,0 +1,171 @@
+show-column-names false
+
+# description: Test subqueries with CTEs
+
+query
+SELECT 1+(WITH cte AS (SELECT 1) SELECT * FROM cte)
+----
+2
+
+query
+SELECT 1=(WITH cte AS (SELECT 1) SELECT * FROM cte)
+----
+t
+
+query
+SELECT 1<>(WITH cte AS (SELECT 1) SELECT * FROM cte)
+----
+f
+
+query
+SELECT 1=(WITH cte AS (SELECT NULL) SELECT * FROM cte)
+----
+NULL
+
+query
+SELECT NULL=(SELECT 1)
+----
+NULL
+
+# scalar subquery
+query
+SELECT (WITH cte AS (SELECT 42) SELECT * FROM cte)
+----
+42
+
+# nested subquery
+query
+SELECT (WITH cte1 AS (WITH cte2 AS (SELECT 42) SELECT * FROM cte2) SELECT * FROM cte1)
+----
+42
+
+# test aliasing of subquery
+query
+SELECT * FROM (WITH cte(x) AS (SELECT 42) SELECT x FROM cte) v1(a);
+----
+42
+
+# not enough aliases: defaults to using names for missing columns
+query
+SELECT * FROM (WITH cte AS (SELECT 42, 41 AS x) SELECT * FROM cte) v1(a);
+----
+42	41
+
+# too many aliases: fails
+statement error
+SELECT * FROM (WITH cte AS (SELECT 42, 41 AS x) SELECT * FROM cte) v1(a, b, c);
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22)
+
+statement ok
+INSERT INTO test VALUES (12, 21)
+
+statement ok
+INSERT INTO test VALUES (13, 22)
+
+# select single tuple only in scalar subquery
+statement error More than one row returned by a subquery
+SELECT (WITH cte AS (SELECT a * 42 FROM test) SELECT * FROM cte)
+
+statement ok
+SET scalar_subquery_error_on_multiple_rows=false
+
+# the result is non-deterministic, so any of the values can be returned
+query
+SELECT (WITH cte AS (SELECT a * 42 FROM test) SELECT * FROM cte) IN (462, 504, 546)
+----
+t
+
+# operations on subquery
+query rowsort
+SELECT a*(WITH cte AS (SELECT 42) SELECT * FROM cte) FROM test
+----
+462
+504
+546
+
+statement ok
+CREATE TABLE t1(a INTEGER, b INTEGER, c INTEGER, d INTEGER, e INTEGER)
+
+statement ok
+INSERT INTO t1(e,c,b,d,a) VALUES(103,102,100,101,104)
+
+statement ok
+INSERT INTO t1(a,c,d,e,b) VALUES(107,106,108,109,105)
+
+query rowsort
+SELECT c-(WITH cte AS (SELECT sum(c) FROM t1) SELECT * FROM cte) FROM t1
+----
+-102
+-106
+
+query rowsort
+SELECT CASE WHEN c>(WITH cte AS (SELECT sum(c)/count(*) FROM t1) SELECT * FROM cte) THEN a*2 ELSE b*10 END FROM t1
+----
+1000
+214
+
+# temporary solution until decorrelation of materialized CTEs is implemented
+# correlated subqueries
+query rowsort
+SELECT a, (WITH cte AS (SELECT SUM(b) FROM test tsub WHERE test.a=tsub.a) SELECT * FROM cte) FROM test
+----
+11	22
+12	21
+13	22
+
+query
+SELECT n, x, (WITH cte AS (SELECT n AS v) SELECT (SELECT v FROM cte WHERE x = 10 LIMIT 1)) AS z
+FROM (VALUES (1,10),(1,20),(2,10),(2,20)) t(n,x)
+ORDER BY n, x
+----
+1	10	1
+1	20	NULL
+2	10	2
+2	20	NULL
+
+query
+SELECT a, (WITH cte AS (SELECT CASE WHEN test.a=11 THEN 22 ELSE NULL END) SELECT * FROM cte) FROM test ORDER BY a
+----
+11	22
+12	NULL
+13	NULL
+
+# This test case is broken with PR #17459. Without CTE inlining, the result is arbitrary due to the materialization of the CTE.
+# Previously no_alternative_verify prevented that, but now it does not suffice anymore.
+# query II
+# SELECT a, (WITH cte AS (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub) SELECT * FROM cte) FROM test ORDER BY a
+# ----
+# 11	22
+# 12	NULL
+# 13	NULL
+
+query
+SELECT a, (WITH cte AS (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub LIMIT 1) SELECT * FROM cte) FROM test ORDER BY a
+----
+11	22
+12	NULL
+13	NULL
+
+query rowsort
+SELECT * from test where a=(WITH cte AS (SELECT a FROM test t WHERE t.b=test.b) SELECT min(a) FROM cte)
+----
+11	22
+12	21
+
+# exists / in / any subqueries
+query rowsort
+SELECT * FROM test WHERE EXISTS (WITH cte AS (SELECT * FROM test ts WHERE ts.a = test.a AND b>21) SELECT a FROM cte)
+----
+11	22
+13	22
+
+# duplicate name in subquery
+query
+SELECT * FROM (WITH cte AS (SELECT 42 AS a, 44 AS a) SELECT * FROM cte) tbl1
+----
+42	44

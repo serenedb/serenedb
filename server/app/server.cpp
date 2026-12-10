@@ -25,9 +25,9 @@
 
 #include <cstddef>
 #include <cstdlib>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>

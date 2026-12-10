@@ -1,0 +1,112 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test partition creations that are technically invalid
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_unsupported_transforms;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms (id int, val varchar, amount decimal(10,2), ts timestamp);
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (id + 20);
+----
+<REGEX>:.*Unrecognized transform \(\'\+\'\).*
+
+
+# String functions are not supported as partition transforms
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (upper(val));
+----
+<REGEX>:.*Unrecognized transform \(\'upper\'\).*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (lower(val));
+----
+<REGEX>:.*Unrecognized transform \(\'lower.*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (length(val));
+----
+<REGEX>:.*Unrecognized transform \(\'length\'\).*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (substr(val, 1, 3));
+----
+<REGEX>:.*Unrecognized transform \(\'substr\'\).*
+
+
+# Arithmetic functions are not supported as partition transforms
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (abs(amount));
+----
+<REGEX>:.*Unrecognized transform \(\'abs\'\).*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (floor(amount));
+----
+<REGEX>:.*Unrecognized transform \(\'floor\'\).*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (ceil(amount));
+----
+<REGEX>:.*Unrecognized transform \(\'ceil\'\).
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (round(amount));
+----
+<REGEX>:.*Unrecognized transform \(\'round\'\).*
+
+
+# Arithmetic operators are not supported as partition transforms
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (amount * 2);
+----
+<REGEX>:.*Unrecognized transform \(\'\*\'\).*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (id - 1);
+----
+<REGEX>:.*Unrecognized transform \(\'-\'\).*
+
+
+# Random/non-deterministic functions are not supported as partition transforms
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (random());
+----
+<REGEX>:.*Unrecognized transform \(\'random\'\).*
+
+
+# Date/time extraction functions (non-Iceberg) are not supported
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (date_part('month', ts));
+----
+<REGEX>:.*Unrecognized transform \(\'date_part\'\).*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_unsupported_transforms SET PARTITIONED BY (strftime(ts, '%Y'));
+----
+<REGEX>:.*Unrecognized transform \(\'strftime\'\).*

@@ -26,9 +26,9 @@
 
 #include <atomic>
 #include <chrono>
-#include <duckdb.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <functional>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -41,6 +41,7 @@
 #include <yaclib/lazy/make.hpp>
 
 #include "../http_server_harness.h"
+#include "app/embedded.h"
 #include "connector/functions/ai/ai.h"
 #include "gtest/gtest.h"
 #include "network/http/common.h"
@@ -170,9 +171,7 @@ std::chrono::steady_clock::duration Timed(Fn&& fn) {
 
 class AIFunctionsTest : public ::testing::Test {
  protected:
-  AIFunctionsTest() : _db{nullptr}, _conn{_db} {
-    connector::RegisterConfigVariables(
-      duckdb::DBConfig::GetConfig(*_db.instance));
+  AIFunctionsTest() : _db{app::NewInstance()}, _conn{_db} {
     connector::RegisterAIFunctions(*_db.instance);
   }
 

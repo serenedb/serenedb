@@ -22,8 +22,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/page_residency.hpp>
-#include <duckdb/storage/external_file_cache/read_ahead_window.hpp>
+#include <iresearch/common/page_residency.hpp>
+#include <iresearch/storage/external_file_cache/read_ahead_window.hpp>
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_block.hpp"

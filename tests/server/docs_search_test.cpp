@@ -28,8 +28,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <markdown_utils.hpp>
 #include <ranges>
 #include <string>
 #include <string_view>

@@ -1,0 +1,73 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Tests attaching database files with different block allocation sizes.
+
+statement error must be a power of two
+CREATE DATABASE not_pow_of_two WITH (BLOCK_SIZE = 123456);
+
+# DUCKDB_ERROR: the block size must be lesser or equal than the maximum block size
+statement error
+CREATE DATABASE exceeds_maximum WITH (BLOCK_SIZE = 2147483648);
+
+statement ok
+CREATE DATABASE not_default WITH (BLOCK_SIZE = 16384);
+
+# DUCKDB_ERROR: must be greater or equal than the minimum
+statement error
+CREATE DATABASE too_small WITH (BLOCK_SIZE = 128);
+
+# default block allocation size works
+
+statement ok
+CREATE DATABASE default_size WITH (BLOCK_SIZE = 262144);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE DATABASE default_size;
+
+# We detect the block allocation size in the header.
+
+statement ok
+CREATE DATABASE dbname WITH (BLOCK_SIZE = 16384);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error must be a power of two
+SET default_block_size = '123456';
+
+statement ok
+SET default_block_size = '16384';
+
+statement error must be greater or equal than the minimum
+SET default_block_size = '128';
+
+statement ok
+SET default_block_size = '262144';
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;

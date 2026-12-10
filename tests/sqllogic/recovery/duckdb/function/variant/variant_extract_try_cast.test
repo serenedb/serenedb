@@ -1,0 +1,87 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+create table tbl(col VARIANT);
+
+statement ok
+insert into tbl SELECT * FROM UNNEST([
+	{'almost_a_number': c, 'a_number': CAST(TRY_CAST(c AS INT) AS VARCHAR)} for c in ['12', '24', '25a6', '24c', '16']
+])
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+from tbl order by all
+----
+(12,12)
+(16,16)
+(24,24)
+(,24c)
+(,25a6)
+
+query
+select col.almost_a_number from tbl order by all
+----
+12
+16
+24
+24c
+25a6
+
+# Can't use CAST
+statement error
+select col.almost_a_number::BIGINT from tbl order by all
+
+# Use TRY_CAST instead
+query
+select TRY_CAST(col.almost_a_number AS BIGINT) from tbl order by all
+----
+12
+16
+24
+NULL
+NULL
+
+query
+select col.a_number from tbl order by all
+----
+12
+16
+24
+NULL
+NULL
+
+query
+select col.a_number::BIGINT from tbl order by all
+----
+12
+16
+24
+NULL
+NULL
+
+statement ok
+set explain_output='optimized_only';
+
+# Very that the EXPLAIN plan doesn't contain a pushed down extract
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN select TRY_CAST(col.almost_a_number AS BIGINT) from tbl order by all
+----
+logical_opt	<REGEX>:.*Expressions:.*TRY_CAST.*

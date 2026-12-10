@@ -70,7 +70,7 @@
 /* First part of user prologue.  */
 #line 65 "iresearch/parser/lucene_parser.y"
 
-#include "parser.hpp"
+#include "iresearch/parser/query_parser.hpp"
 
 #pragma clang diagnostic ignored "-Wunused-but-set-variable"
 

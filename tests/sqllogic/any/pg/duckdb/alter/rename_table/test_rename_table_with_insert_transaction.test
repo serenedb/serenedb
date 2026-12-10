@@ -1,0 +1,32 @@
+# description: Test RENAME TABLE with insert transactions
+
+connection con1
+statement ok
+CREATE TABLE t1 (i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO t1 VALUES (1)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+INSERT INTO t1 VALUES (2)
+
+connection con1
+statement ok
+ALTER TABLE t1 RENAME TO t2
+
+connection con1
+statement ok
+COMMIT
+
+query rowsort
+SELECT * FROM t2
+----
+i
+1
+2

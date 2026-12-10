@@ -23,16 +23,16 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/main/valid_checker.hpp>
-#include <duckdb/parser/sql_statement.hpp>
-#include <duckdb/parser/statement/transaction_statement.hpp>
-#include <duckdb/transaction/transaction_context.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/main/valid_checker.hpp>
+#include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/parser/statement/transaction_statement.hpp>
+#include <iresearch/transaction/transaction_context.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -167,10 +167,8 @@ class Statement {
   }
 
   // Drop the plan a re-plan is about to replace, unless a portal is still
-  // driving it. A plan can pin process-wide resources that its replacement
-  // re-acquires -- a view over read_duckdb keeps its source file attached for
-  // the life of the plan -- and duckdb's attach path waits on the first
-  // attachment rather than sharing it.
+  // driving it: a plan can pin process-wide resources that its replacement
+  // re-acquires.
   void ReleaseUnusedPlan() {
     DropResolution();
     if (_prepared.use_count() == 1) {

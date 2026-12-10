@@ -1,0 +1,28 @@
+control substitution on
+
+# description: Read several broken parquet files
+
+statement error
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatfront.parquet')
+
+statement error
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatend.parquet')
+
+statement error
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/firstmarker.parquet')
+
+statement error
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/twomarkers.parquet')
+
+statement error
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/footerlengthzero.parquet')
+
+statement error
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/hugefooter.parquet')
+
+statement error
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/garbledfooter.parquet')
+
+mode skip instable
+statement error Parquet file is likely corrupted
+from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/broken_structure.parquet')

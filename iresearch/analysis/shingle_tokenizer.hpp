@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <memory>
 #include <string>
 #include <tuple>

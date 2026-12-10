@@ -20,20 +20,20 @@
 
 #include "connector/functions/jobs.h"
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/qualified_name.hpp>
-#include <duckdb/planner/binder.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>

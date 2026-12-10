@@ -53,9 +53,7 @@ SereneDB parallelizes the workload based on _row groups,_ i.e., groups of rows t
 The default row group size is 122,880 rows.
 Parallelism starts at the level of row groups, therefore, for a query to run on _k_ threads, it needs to scan at least _k_ \* 122,880 rows.
 
-A table's row group size is set with its [`row_group_size` option](../../sql/statements/create_table/index.md#table-options) or its database's `ROW_GROUP_SIZE`. For a DuckDB database file, it can be specified as an option of the `ATTACH` statement:
-
-<SqlLogicTest id="cookbook/performance/how_to_tune_workloads/example_002" />
+A table's row group size is set with its [`row_group_size` option](../../sql/statements/create_table/index.md#table-options) or its database's `ROW_GROUP_SIZE`.
 
 The [performance considerations when choosing `ROW_GROUP_SIZE` for Parquet files](../../data_import_and_export/parquet/tips.md#selecting-a-row_group_size) apply verbatim to SereneDB's own database format.
 
@@ -72,7 +70,7 @@ This section explains the prerequisites, scope, and known limitations of larger-
 ### Spilling to Disk
 
 Larger-than-memory workloads are supported by spilling to disk.
-With the default configuration, the server spills to the `temp` directory of its server directory, and `serenedb shell` creates the `⟨database_file_name⟩.tmp`{:.language-sql .highlight} temporary directory (in persistent mode) or the `.tmp`{:.language-sql .highlight} directory (in in-memory mode). This directory can be changed using the [`temp_directory` configuration option](../../configuration/pragmas.md#temp-directory-for-spilling-data-to-disk), e.g.:
+With the default configuration, the server spills to the `temp` directory of its server directory, and `serenedb shell` creates the `.tmp`{:.language-sql .highlight} directory. This directory can be changed using the [`temp_directory` configuration option](../../configuration/pragmas.md#temp-directory-for-spilling-data-to-disk), e.g.:
 
 <SqlLogicTest id="cookbook/performance/how_to_tune_workloads/example_003" />
 
@@ -146,21 +144,3 @@ Starting with version 1.3.0, SereneDB supports caching remote data. A remote fil
 SereneDB will perform best when reusing the same database connection many times. Disconnecting and reconnecting on every query will incur some overhead, which can reduce performance when running many small queries. SereneDB also caches some data and metadata in memory, and that cache is lost when the last open connection is closed. Frequently, a single connection will work best, but a connection pool may also be used.
 
 Using multiple connections can parallelize some operations, although it is typically not necessary. SereneDB does attempt to parallelize as much as possible within each individual query, but it is not possible to parallelize in all cases. Making multiple connections can process more operations concurrently. This can be more helpful if SereneDB is not CPU limited, but instead bottlenecked by another resource like network transfer speed.
-
-## Persistent vs. In-Memory Tables
-
-SereneDB supports lightweight compression techniques. In DuckDB databases, such as those of `serenedb shell`, compression is by default only applied on persistent (on-disk) databases and not on in-memory tables.
-
-In some cases, this can result in counter-intuitive performance results where queries are faster on on-disk tables compared to in-memory ones. Let's take Q1 of the TPC-H workload for example on the SF30 dataset:
-
-<SqlLogicTest id="cookbook/performance/how_to_tune_workloads/example_005" hideResult />
-
-We run this script using three SereneDB prompts:
-
-| Database setup              | SereneDB prompt                                                    | Execution time |
-| --------------------------- | ------------------------------------------------------------------ | -------------: |
-| In-memory DB (uncompressed) | `serenedb shell`                                                    |         4.22 s |
-| In-memory DB (compressed)   | `serenedb shell -cmd "ATTACH ':memory:' AS db (COMPRESS); USE db;"` |         0.55 s |
-| Persistent DB (compressed)  | `serenedb shell tpch-sf30.db`                                       |         0.56 s |
-
-We can observe that the compressed databases are about 8x faster compared to the uncompressed in-memory database.

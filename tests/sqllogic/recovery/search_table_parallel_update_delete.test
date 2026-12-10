@@ -5,10 +5,6 @@ SET threads = 4;
 
 
 statement ok
-SET GLOBAL checkpoint_threshold = '64KB';
-
-
-statement ok
 CREATE TABLE pud (a BIGINT, b TEXT)
   WITH (compaction_interval = 0);
 

@@ -1,0 +1,58 @@
+# dbgen and dsdgen load our tables, into the schema the search path resolves
+# to: "$user" names no schema here, so they land in public.
+
+statement ok
+CALL dbgen(sf = 0.01);
+
+
+query
+SELECT table_schema, count(*) AS n FROM information_schema.tables
+WHERE table_name IN ('lineitem', 'orders', 'customer', 'part', 'partsupp', 'supplier', 'nation', 'region')
+GROUP BY ALL;
+----
+table_schema	n
+public	8
+
+
+query
+SELECT (SELECT count(*) FROM lineitem) AS lineitem, (SELECT count(*) FROM orders) AS orders,
+       (SELECT count(*) FROM customer) AS customer, (SELECT count(*) FROM part) AS part,
+       (SELECT count(*) FROM partsupp) AS partsupp, (SELECT count(*) FROM supplier) AS supplier,
+       (SELECT count(*) FROM nation) AS nation, (SELECT count(*) FROM region) AS region;
+----
+lineitem	orders	customer	part	partsupp	supplier	nation	region
+60175	15000	1500	2000	8000	100	25	5
+
+
+# On one thread the generator runs sequentially and writes the same rows.
+statement ok
+SET threads = 1;
+
+
+statement ok
+CALL dbgen(sf = 0.01, suffix = '_seq');
+
+
+query
+SELECT (SELECT count(*) FROM lineitem_seq) AS n,
+       (SELECT sum(hash(l_orderkey, l_linenumber, l_comment)) FROM lineitem) =
+       (SELECT sum(hash(l_orderkey, l_linenumber, l_comment)) FROM lineitem_seq) AS same;
+----
+n	same
+60175	t
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+CALL dsdgen(sf = 0.01, suffix = '_ds');
+
+
+query
+SELECT (SELECT count(*) FROM store_sales_ds) AS store_sales, (SELECT count(*) FROM store_returns_ds) AS store_returns,
+       (SELECT count(*) FROM inventory_ds) AS inventory, (SELECT count(*) FROM date_dim_ds) AS date_dim;
+----
+store_sales	store_returns	inventory	date_dim
+28810	2829	23490	73049

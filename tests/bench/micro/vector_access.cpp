@@ -30,8 +30,8 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/duckdb.hpp>
 #include <random>
 #include <string>
 #include <vector>

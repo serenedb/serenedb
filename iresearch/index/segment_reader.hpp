@@ -22,9 +22,9 @@
 
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
 #include <string_view>

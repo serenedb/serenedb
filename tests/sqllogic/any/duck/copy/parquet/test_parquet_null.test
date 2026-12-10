@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet file with random NULLs
+
+query
+select count(col1) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug687_nulls.parquet')
+----
+99000

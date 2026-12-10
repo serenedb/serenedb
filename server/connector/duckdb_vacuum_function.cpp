@@ -24,19 +24,17 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/function/pragma_function.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/keyword_helper.hpp>
-#include <duckdb/planner/binder.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/function/pragma_function.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/keyword_helper.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -240,7 +238,7 @@ void CompactInvertedStorage(search::Store& inverted,
     pg::ProgressMetrics::Add(progress.step, 1);
     return !context.InterruptPending();
   };
-  const search::ManualCompactionSlot slot;
+  const search::ManualCompactionSlot slot{search::GetSearchEngine()};
 
   for (size_t pass = 0; pass < 8; ++pass) {
     bool empty_compaction = false;

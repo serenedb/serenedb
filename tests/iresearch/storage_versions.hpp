@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb_versions/storage_version.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <string_view>
 #include <utility>
 

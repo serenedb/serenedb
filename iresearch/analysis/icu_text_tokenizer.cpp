@@ -20,8 +20,8 @@
 
 #include "icu_text_tokenizer.hpp"
 
+#include <iresearch/icu/text/text_break_iterator.hpp>
 #include <string_view>
-#include <text_break_iterator.hpp>
 
 #include "iresearch/analysis/text/segment/fill.hpp"
 #include "iresearch/analysis/token_batch.hpp"

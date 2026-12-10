@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Test struct with many default entries
+
+statement ok
+CREATE TABLE test_table (
+	  "id" VARCHAR,
+	  "str" STRUCT(
+		  a VARCHAR
+	  )
+  );
+
+statement ok
+INSERT INTO test_table(
+  "id"
+)
+(
+  SELECT
+	  "id",
+  FROM
+	  range(2000000) t(id)
+  QUALIFY
+	  ROW_NUMBER() OVER (
+		  PARTITION BY id
+	  ) = 1
+);
+
+query
+SELECT COUNT(DISTINCT id), COUNT(*), COUNT("str"), COUNT("str".a) FROM test_table
+----
+2000000	2000000	0	0

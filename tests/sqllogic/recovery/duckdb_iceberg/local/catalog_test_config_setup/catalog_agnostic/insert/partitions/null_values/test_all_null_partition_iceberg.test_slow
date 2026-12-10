@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test inserting when ALL partition values are NULL
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_all_null_partition;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_all_null_partition (id int, category varchar)
+PARTITIONED BY (category);
+
+# Insert all NULLs for partition column
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_all_null_partition
+select range, NULL::varchar from range(20);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_all_null_partition;
+----
+20
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_all_null_partition where category is null;
+----
+20
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_all_null_partition where category is not null;
+----
+0
+
+# Now insert some non-NULL values
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_all_null_partition
+select 100 + range, 'value_' || range::VARCHAR from range(10);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_all_null_partition;
+----
+30
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_all_null_partition where category is null;
+----
+20
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_all_null_partition where category is not null;
+----
+10

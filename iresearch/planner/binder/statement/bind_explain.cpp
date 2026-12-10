@@ -1,0 +1,50 @@
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/parser/statement/explain_statement.hpp"
+#include "iresearch/planner/operator/logical_explain.hpp"
+#include "iresearch/common/tree_renderer.hpp"
+#include "iresearch/main/settings.hpp"
+
+namespace duckdb {
+
+BoundStatement Binder::Bind(ExplainStatement &stmt) {
+	BoundStatement result;
+	if (stmt.explain_type == ExplainType::EXPLAIN_SQL && stmt.stmt->type != StatementType::SELECT_STATEMENT) {
+		throw NotImplementedException("EXPLAIN (SQL) supports SELECT, VALUES and WITH queries only");
+	}
+
+	auto output_shape = Settings::Get<ExplainOutputFormatSetting>(context);
+
+	// bind the underlying statement
+	auto plan = Bind(*stmt.stmt);
+	// render the unoptimized logical plan, but only when it will be shown: a plain EXPLAIN in a multi-plan format.
+	// (it is unused for EXPLAIN ANALYZE, and single-plan formats like FORMAT WEB render only the final plan)
+	string logical_plan_unopt;
+	if (stmt.explain_type == ExplainType::EXPLAIN_STANDARD &&
+	    Settings::Get<ExplainOutputSetting>(context) == ExplainOutputType::ALL) {
+		auto renderer = TreeRenderer::CreateRenderer(context, stmt.format);
+		if (!renderer || !renderer->RendersSinglePlan()) {
+			logical_plan_unopt = plan.plan->ToString(context, stmt.format);
+		}
+	}
+	auto explain = make_uniq<LogicalExplain>(std::move(plan.plan), stmt.explain_type, stmt.format, output_shape);
+	explain->logical_plan_unopt = std::move(logical_plan_unopt);
+	if (stmt.explain_type == ExplainType::EXPLAIN_SQL) {
+		explain->sql_output_names = std::move(plan.names);
+		explain->allow_unsupported_sql = stmt.allow_unsupported_sql;
+	}
+
+	result.plan = std::move(explain);
+	if (output_shape == ExplainFormatShape::SERVER) {
+		result.names = {"QUERY PLAN"};
+		result.types = {LogicalType::VARCHAR};
+	} else {
+		result.names = {"explain_key", "explain_value"};
+		result.types = {LogicalType::VARCHAR, LogicalType::VARCHAR};
+	}
+
+	auto &properties = GetStatementProperties();
+	properties.return_type = StatementReturnType::QUERY_RESULT;
+	return result;
+}
+
+} // namespace duckdb

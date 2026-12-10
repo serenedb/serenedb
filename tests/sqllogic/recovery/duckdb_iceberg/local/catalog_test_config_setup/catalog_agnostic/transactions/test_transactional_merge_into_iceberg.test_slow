@@ -1,0 +1,107 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: MERGE INTO update+insert uses transaction-start metadata and conflicts at catalog commit
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+SET warnings_as_errors = True;
+
+# Do not ignore HTTP error messages.
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_merge;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_merge (
+	id int,
+	value int
+);
+
+# Create a snapshot before either concurrent transaction starts.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_merge values
+	(0, 0);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+# Advance the catalog head after con1's transaction has started.
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_merge values
+	(2, 2);
+
+connection con2
+statement ok
+commit
+
+# con1 reads the table at its transaction-start snapshot.
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_merge order by id;
+----
+0	0
+
+# Build a single MERGE against stale catalog metadata. The first source row
+# updates an existing row and the second inserts a new row.
+connection con1
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.multi_transaction_merge AS target
+USING (VALUES
+	(0, 50),
+	(3, 3)
+) AS source(id, value)
+ON target.id = source.id
+WHEN MATCHED THEN UPDATE SET value = source.value
+WHEN NOT MATCHED THEN INSERT VALUES (source.id, source.value);
+
+# Both MERGE actions are visible locally, while con2's newer row remains hidden.
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_merge order by id;
+----
+0	50
+3	3
+
+# The client constructed the update from stale metadata; the catalog detects
+# the stale parent snapshot and rejects the atomic update+insert at commit.
+connection con1
+statement error
+commit;
+----
+<REGEX>:.*Failed to commit.*
+
+
+# Neither part of the rejected MERGE reached committed state.
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_merge order by id;
+----
+0	0
+2	2

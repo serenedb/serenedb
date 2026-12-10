@@ -25,12 +25,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
@@ -525,13 +525,13 @@ NESTED_CASES(DenseGather);
 NESTED_CASES(PointGather);
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   std::error_code ec;
   std::filesystem::remove_all(SegRoot(), ec);
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

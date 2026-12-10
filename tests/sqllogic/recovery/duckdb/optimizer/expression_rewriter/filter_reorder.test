@@ -1,0 +1,439 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: filter_reorder bounds how far filter reordering moves conjuncts that can throw
+
+statement ok
+CREATE TABLE t AS SELECT i % 300 AS a, i % 7 AS b, i % 5 AS c, i % 3 AS d, (i % 300)::VARCHAR AS s FROM range(1, 1001) r(i);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY
+
+query
+SELECT current_setting('filter_reorder')
+----
+fast
+
+statement ok
+SET filter_reorder = 'safe'
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT a FROM t WHERE a <> b AND s::INTEGER <> a AND s || b::VARCHAR <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d
+----
+logical_opt	<REGEX>:.*a != b.*s AS INTEGER.*b != c.*reverse.*TINYINT.*c != d.*
+
+statement ok
+SET filter_reorder = 'never'
+
+query
+EXPLAIN SELECT a FROM t WHERE a <> b AND s::INTEGER <> a AND s || b::VARCHAR <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d
+----
+logical_opt	<REGEX>:.*a != b.*s AS INTEGER.*reverse.*b != c.*TINYINT.*c != d.*
+
+statement ok
+SET filter_reorder = 'fast'
+
+query
+EXPLAIN SELECT a FROM t WHERE a <> b AND s::INTEGER <> a AND s || b::VARCHAR <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d
+----
+logical_opt	<REGEX>:.*a != b.*b != c.*c != d.*s AS INTEGER.*reverse.*TINYINT.*
+
+statement ok
+SET filter_reorder = 'always'
+
+query
+EXPLAIN SELECT a FROM t WHERE a <> b AND s::INTEGER <> a AND s || b::VARCHAR <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d
+----
+logical_opt	<REGEX>:.*a != b.*b != c.*c != d.*TINYINT.*s AS INTEGER.*reverse.*
+
+foreach level never safe fast always
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+EXPLAIN SELECT a FROM t WHERE a::TINYINT <> d AND a::DOUBLE <> d::DOUBLE
+----
+logical_opt	<REGEX>:.*TINYINT.*DOUBLE.*
+
+endloop
+
+foreach level safe fast always
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+EXPLAIN SELECT a FROM t WHERE s || b::VARCHAR <> reverse(s) AND s LIKE b::VARCHAR AND a <> b
+----
+logical_opt	<REGEX>:.*a != b.*~~.*reverse.*
+
+query
+EXPLAIN SELECT a FROM t WHERE (a::TINYINT <> d OR (s || b::VARCHAR <> reverse(s) AND a <> b)) AND c <> d
+----
+logical_opt	<REGEX>:.*TINYINT.*a != b.*reverse.*
+
+endloop
+
+foreach level never safe fast
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+EXPLAIN SELECT a FROM t WHERE a + b <> length(s) AND s::INTEGER <> a AND a::TINYINT <> d
+----
+logical_opt	<REGEX>:.*length.*INTEGER.*TINYINT.*
+
+endloop
+
+foreach level never safe
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+EXPLAIN SELECT a FROM t WHERE (a::TINYINT <> d OR (s || b::VARCHAR <> reverse(s) AND a <> b)) AND c <> d
+----
+logical_opt	<REGEX>:.*TINYINT.*c != d.*
+
+query
+EXPLAIN SELECT a FROM t WHERE a + b <> length(s) AND s LIKE b::VARCHAR
+----
+logical_opt	<REGEX>:.*length.*~~.*
+
+endloop
+
+foreach level fast always
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+EXPLAIN SELECT a FROM t WHERE (a::TINYINT <> d OR (s || b::VARCHAR <> reverse(s) AND a <> b)) AND c <> d
+----
+logical_opt	<REGEX>:.*c != d.*TINYINT.*
+
+query
+EXPLAIN SELECT a FROM t WHERE a + b <> length(s) AND s LIKE b::VARCHAR
+----
+logical_opt	<REGEX>:.*~~.*length.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s::INTEGER <> a AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*a != b.*INTEGER.*reverse.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s::INTEGER <> a OR s || b::VARCHAR <> reverse(s) OR a <> b
+----
+logical_opt	<REGEX>:.*a != b.*INTEGER.*reverse.*
+
+query
+EXPLAIN SELECT a FROM t WHERE (b <> c OR a::TINYINT <> d) AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*a != b.*b != c.*TINYINT.*reverse.*
+
+endloop
+
+statement ok
+SET filter_reorder = 'never'
+
+query
+EXPLAIN SELECT a FROM t WHERE s || b::VARCHAR <> reverse(s) AND s LIKE b::VARCHAR AND a <> b
+----
+logical_opt	<REGEX>:.*reverse.*~~.*a != b.*
+
+query
+EXPLAIN SELECT a FROM t WHERE (a::TINYINT <> d OR (s || b::VARCHAR <> reverse(s) AND a <> b)) AND c <> d
+----
+logical_opt	<REGEX>:.*TINYINT.*reverse.*a != b.*c != d.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s::INTEGER <> a AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*INTEGER.*reverse.*a != b.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s || b::VARCHAR <> reverse(s) AND a <> b AND a::TINYINT <> d
+----
+logical_opt	<REGEX>:.*reverse.*a != b.*TINYINT.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s LIKE b::VARCHAR AND a + b <> length(s) AND a::TINYINT <> d AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*~~.*length.*TINYINT.*reverse.*a != b.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s::INTEGER <> a OR s || b::VARCHAR <> reverse(s) OR a <> b
+----
+logical_opt	<REGEX>:.*INTEGER.*reverse.*a != b.*
+
+query
+EXPLAIN SELECT a FROM t WHERE (b <> c OR a::TINYINT <> d) AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*b != c.*TINYINT.*reverse.*a != b.*
+
+statement ok
+SET filter_reorder = 'safe'
+
+query
+EXPLAIN SELECT a FROM t WHERE s::INTEGER <> a AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*INTEGER.*a != b.*reverse.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s || b::VARCHAR <> reverse(s) AND a <> b AND a::TINYINT <> d
+----
+logical_opt	<REGEX>:.*a != b.*reverse.*TINYINT.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s LIKE b::VARCHAR AND a + b <> length(s) AND a::TINYINT <> d AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*~~.*length.*TINYINT.*a != b.*reverse.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s::INTEGER <> a OR s || b::VARCHAR <> reverse(s) OR a <> b
+----
+logical_opt	<REGEX>:.*INTEGER.*a != b.*reverse.*
+
+query
+EXPLAIN SELECT a FROM t WHERE (b <> c OR a::TINYINT <> d) AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*b != c.*TINYINT.*a != b.*reverse.*
+
+statement ok
+SET filter_reorder = 'fast'
+
+query
+EXPLAIN SELECT a FROM t WHERE s || b::VARCHAR <> reverse(s) AND a <> b AND a::TINYINT <> d
+----
+logical_opt	<REGEX>:.*a != b.*reverse.*TINYINT.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s LIKE b::VARCHAR AND a + b <> length(s) AND a::TINYINT <> d AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*a != b.*~~.*length.*TINYINT.*reverse.*
+
+query
+EXPLAIN SELECT a FROM t WHERE a <> b AND s || b::VARCHAR <> reverse(s) AND a::TINYINT <> d AND s LIKE b::VARCHAR
+----
+logical_opt	<REGEX>:.*a != b.*~~.*reverse.*TINYINT.*
+
+statement ok
+SET filter_reorder = 'FAST'
+
+query
+EXPLAIN SELECT a FROM t WHERE s::INTEGER <> a AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*a != b.*INTEGER.*reverse.*
+
+statement ok
+SET filter_reorder = 'always'
+
+query
+EXPLAIN SELECT a FROM t WHERE a + b <> length(s) AND s::INTEGER <> a AND a::TINYINT <> d
+----
+logical_opt	<REGEX>:.*TINYINT.*INTEGER.*length.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s || b::VARCHAR <> reverse(s) AND a <> b AND a::TINYINT <> d
+----
+logical_opt	<REGEX>:.*a != b.*TINYINT.*reverse.*
+
+query
+EXPLAIN SELECT a FROM t WHERE s LIKE b::VARCHAR AND a + b <> length(s) AND a::TINYINT <> d AND s || b::VARCHAR <> reverse(s) AND a <> b
+----
+logical_opt	<REGEX>:.*a != b.*TINYINT.*~~.*length.*reverse.*
+
+statement error
+SET filter_reorder = 'sometimes'
+----
+<REGEX>:.*unrecognized value.*
+
+
+statement error
+SET filter_reorder = NULL
+----
+<REGEX>:.*cannot be NULL.*
+
+
+statement ok
+RESET filter_reorder
+
+query
+SELECT current_setting('filter_reorder')
+----
+fast
+
+query
+SELECT count(*) FROM range(1000) WHERE range < 100 AND range::TINYINT < range + 1
+----
+100
+
+query
+SELECT count(*) FROM t WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d
+----
+388
+
+statement ok
+SET filter_reorder = 'safe'
+
+statement error
+SELECT count(*) FROM range(1000) WHERE range < 100 AND range::TINYINT < range + 1
+----
+<REGEX>:.*out of range.*
+
+
+query
+SELECT count(*) FROM t WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d
+----
+388
+
+statement ok
+SET filter_reorder = 'always'
+
+statement error
+SELECT count(*) FROM t WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d
+----
+<REGEX>:.*out of range.*
+
+
+statement ok
+CREATE TABLE big AS SELECT i % 300 AS a, i % 7 AS b, i % 5 AS c, i % 3 AS d, (i % 300)::VARCHAR AS s FROM range(1, 1000001) r(i);
+
+foreach level never safe fast always
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+SELECT count(*) FROM big WHERE b <> c AND c <> d AND length(s) < length(b::VARCHAR || 'xx')
+----
+225758
+
+query
+SELECT count(*) FROM big WHERE a + b <> length(s) AND b <> c AND c <> d
+----
+685712
+
+endloop
+
+foreach level never safe fast
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+SELECT count(*) FROM big WHERE b <> c AND c <> d AND length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d
+----
+225758
+
+query
+SELECT count(*) FROM big WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d AND a::TINYINT + b >= 0 AND b <> c
+----
+277199
+
+query
+SELECT count(*) FROM big WHERE length(s) >= 3 OR b = c OR c = d OR a::TINYINT <> d
+----
+1000000
+
+endloop
+
+statement ok
+SET filter_reorder = 'always'
+
+statement error
+SELECT count(*) FROM big WHERE b <> c AND c <> d AND length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d
+----
+<REGEX>:.*out of range.*
+
+
+statement error
+SELECT count(*) FROM big WHERE length(s) < length(b::VARCHAR || 'xx') AND a::TINYINT <> d AND a::TINYINT + b >= 0 AND b <> c
+----
+<REGEX>:.*out of range.*
+
+
+statement error
+SELECT count(*) FROM big WHERE length(s) >= 3 OR b = c OR c = d OR a::TINYINT <> d
+----
+<REGEX>:.*out of range.*
+
+
+statement ok
+SET threads = 1
+
+statement ok
+CALL enable_logging('AdaptiveFilter')
+
+statement ok
+SET filter_reorder = 'never'
+
+statement ok
+CALL truncate_sdb_logs()
+
+query
+SELECT count(*) FROM big WHERE b <> c AND c <> d AND length(s) < length(b::VARCHAR || 'xx')
+----
+225758
+
+query
+SELECT count(*) FILTER (event = 'INIT') > 0, count(*) FILTER (event = 'REORDER') FROM sdb_logs_parsed('AdaptiveFilter')
+----
+t	0
+
+statement ok
+SET filter_reorder = 'safe'
+
+statement ok
+CALL truncate_sdb_logs()
+
+query
+SELECT count(*) FROM big WHERE b <> c AND c <> d AND length(s) < length(b::VARCHAR || 'xx')
+----
+225758
+
+query
+SELECT count(*) FILTER (event = 'REORDER') > 0 FROM sdb_logs_parsed('AdaptiveFilter')
+----
+t
+
+statement ok
+CREATE TABLE lists AS SELECT i, ['c' || (i % 50), 'x' || i] AS l FROM range(1, 1001) r(i)
+
+foreach level safe fast always
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+EXPLAIN SELECT i FROM lists WHERE (len(list_filter(l, lambda x: x || x || x = 'zzz')) = 0 OR i IS NULL) AND (len(list_filter(l, lambda x: x = 'x7')) > 0 OR i IS NULL)
+----
+logical_opt	<REGEX>:.*x7.*zzz.*
+
+query
+SELECT i FROM lists WHERE (len(list_filter(l, lambda x: x || x || x = 'zzz')) = 0 OR i IS NULL) AND (len(list_filter(l, lambda x: x = 'x7')) > 0 OR i IS NULL)
+----
+7
+
+endloop
+
+foreach level never safe
+
+statement ok
+SET filter_reorder = '${level}'
+
+query
+EXPLAIN SELECT i FROM lists WHERE (len(list_filter(l, lambda x: x::INTEGER > 0)) = 0 OR i IS NULL) AND (len(list_filter(l, lambda x: x = 'x7')) > 0 OR i IS NULL)
+----
+logical_opt	<REGEX>:.*INTEGER.*x7.*
+
+endloop

@@ -1,0 +1,89 @@
+# description: Test subqueries
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# nested subquery
+query
+SELECT (SELECT (SELECT 42))
+----
+?column?
+42
+
+# test aliasing of subquery
+query
+SELECT * FROM (SELECT 42) v1(a);
+----
+a
+42
+
+# not enough aliases: defaults to using names for missing columns
+query
+SELECT * FROM (SELECT 42, 41 AS x) v1(a);
+----
+a	x
+42	41
+
+# too many aliases: fails
+statement error
+SELECT * FROM (SELECT 42, 41 AS x) v1(a, b, c);
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22)
+
+statement ok
+INSERT INTO test VALUES (12, 21)
+
+statement ok
+INSERT INTO test VALUES (13, 22)
+
+# operations on subquery
+query rowsort
+SELECT a*(SELECT 42) FROM test
+----
+?column?
+462
+504
+546
+
+statement ok
+CREATE TABLE t1(a INTEGER, b INTEGER, c INTEGER, d INTEGER, e INTEGER)
+
+statement ok
+INSERT INTO t1(e,c,b,d,a) VALUES(103,102,100,101,104)
+
+statement ok
+INSERT INTO t1(a,c,d,e,b) VALUES(107,106,108,109,105)
+
+query rowsort
+SELECT c-(SELECT sum(c) FROM t1) FROM t1
+----
+?column?
+-102
+-106
+
+query rowsort
+SELECT CASE WHEN c>(SELECT sum(c)/count(*) FROM t1) THEN a*2 ELSE b*10 END FROM t1
+----
+case
+1000
+214
+
+# exists / in / any subqueries
+query rowsort
+SELECT * FROM test WHERE EXISTS (SELECT a FROM test ts WHERE ts.a = test.a AND b>21)
+----
+a	b
+11	22
+13	22
+
+# duplicate name in subquery
+query
+SELECT * FROM (SELECT 42 AS a, 44 AS a) tbl1
+----
+a	a
+42	44

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <string_view>
 
 #include "iresearch/formats/column/codecs/text/segment_buffer.hpp"

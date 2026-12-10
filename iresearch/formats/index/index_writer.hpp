@@ -23,9 +23,9 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <memory>
 #include <optional>
 #include <span>

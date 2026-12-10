@@ -1,0 +1,13 @@
+# description: Issue #4571: Duplicate table name at CTE in INSERT statement
+
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+WITH t0 AS (SELECT 2) INSERT INTO t0 (WITH t0 AS (SELECT 2) SELECT 2);
+
+query
+SELECT * FROM t0
+----
+c0
+2

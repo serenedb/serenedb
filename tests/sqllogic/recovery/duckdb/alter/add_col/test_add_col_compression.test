@@ -1,0 +1,26 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ALTER TABLE ADD COLUMN with a compression option
+
+statement ok
+CREATE TABLE compression_test(i INTEGER)
+
+statement error unrecognized value
+ALTER TABLE compression_test ADD COLUMN invalid INTEGER USING COMPRESSION invalid
+
+statement ok
+ALTER TABLE compression_test ADD COLUMN added INTEGER USING COMPRESSION UNCOMPRESSED DEFAULT 42
+
+statement ok
+INSERT INTO compression_test SELECT i, i FROM range(10000) t(i)
+
+query
+SELECT contains(sql, 'USING COMPRESSION Uncompressed')
+FROM sdb_tables()
+WHERE table_name = 'compression_test'
+----
+t
+
+statement ok
+CHECKPOINT

@@ -1,0 +1,160 @@
+show-column-names false
+
+# description: TRANSLATE test
+
+# test translate on NULLs
+query
+select TRANSLATE('This is the main test string', NULL, 'ALT')
+----
+NULL
+
+query
+select TRANSLATE(NULL, 'main', 'ALT')
+----
+NULL
+
+query
+select TRANSLATE('This is the main test string', 'main', NULL)
+----
+NULL
+
+# test translate on scalars
+query
+select TRANSLATE('12', '2', 'a')
+----
+1a
+
+query
+select TRANSLATE('abcde', 'abcde', 'fghij')
+----
+fghij
+
+query
+select TRANSLATE('abcde', 'aabcc', '14235')
+----
+123de
+
+query
+select TRANSLATE('https://dxyzdb.org', 'zyx.orghttps:/', 'kcu')
+----
+duckdb
+
+query
+select TRANSLATE('12345', '14367', 'ax')
+----
+a2x5
+
+query
+select TRANSLATE('hacco worcdxxx', 'acx2', 'el')
+----
+hello world
+
+query
+select TRANSLATE('hacCo worcd', 'acC', 'ellaabb')
+----
+hello world
+
+query
+select TRANSLATE('RÄcks', 'Ä', 'A')
+----
+RAcks
+
+query
+select TRANSLATE('🦆', '🦆', 'D')
+----
+D
+
+query
+select TRANSLATE('MotörHeadΩ', 'aeΩ', 'eÄ')
+----
+MotörHÄed
+
+query
+select TRANSLATE('This is 🐱.', '🐱', '🦆')
+----
+This is 🦆.
+
+query
+select TRANSLATE('Äañt₡Xá你好世界我', 'ñá世界我xyz', 'naDBá')
+----
+Äant₡Xa你好DBá
+
+# test translate on tables
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('Hello', 'World'), ('HuLlD', NULL), ('MotörHead','RÄcks'), ('', NULL), ('Hi', '🦆')
+
+query rowsort
+select TRANSLATE(a, 'öHl', 'oA-') FROM strings
+----
+(empty)
+Ae--o
+Ai
+AuL-D
+MotorAead
+
+query rowsort
+select TRANSLATE(a, 'loD', '🦆') FROM strings
+----
+(empty)
+He🦆🦆
+Hi
+HuL🦆
+MtörHead
+
+query rowsort
+select TRANSLATE(b, 'ÄW🦆l', 'ow🐱') FROM strings
+----
+NULL
+NULL
+Rocks
+word
+🐱
+
+query rowsort
+select TRANSLATE(a, 'oel', 'OEL') FROM strings WHERE b IS NOT NULL
+----
+HELLO
+Hi
+MOtörHEad
+
+# test incorrect usage of translate
+statement error
+select TRANSLATE(1)
+----
+<REGEX>:.*No function matches.*
+
+
+statement error
+select TRANSLATE(1, 2)
+----
+<REGEX>:.*No function matches.*
+
+
+statement error
+select TRANSLATE(1, 2, 3, 4)
+----
+<REGEX>:.*No function matches.*
+
+
+# from and to differ per row
+query rowsort
+SELECT translate(s, f, t) FROM (VALUES ('abcde', 'aabcc', '14235'), ('MotörHeadΩ', 'aeΩ', 'eÄ'), ('hello', 'lo', ''),
+	('x', NULL, 'y'), ('🦆 duck', '🦆', 'D')) v(s, f, t)
+----
+123de
+D duck
+MotörHÄed
+NULL
+he
+
+query rowsort
+select TRANSLATE(a, NULL, 'x') FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+NULL

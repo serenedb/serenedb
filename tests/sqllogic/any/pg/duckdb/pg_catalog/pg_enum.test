@@ -1,0 +1,9 @@
+# description: Test pg_enum function
+
+query rowsort pg_enum
+SELECT * FROM pg_enum
+----
+
+query rowsort pg_enum
+SELECT * FROM pg_catalog.pg_enum
+----

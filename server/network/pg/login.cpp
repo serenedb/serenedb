@@ -23,11 +23,11 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>

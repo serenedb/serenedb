@@ -1,0 +1,37 @@
+# ALTER COLUMN TYPE rewrites a table in slices on several threads. When the
+# USING expression needs the rows in order, as nextval and set_config do, the
+# rewrite runs in one slice on the session's thread.
+
+statement ok
+CREATE TABLE atou_seq (id INT, v TEXT) WITH (row_group_size = 2048);
+
+statement ok
+INSERT INTO atou_seq SELECT i, i::TEXT FROM range(200000) t(i);
+
+statement ok
+CREATE SEQUENCE atou_s;
+
+statement ok
+ALTER TABLE atou_seq ALTER COLUMN v TYPE BIGINT USING nextval('atou_s');
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE step <> 1) AS out_of_order
+FROM (SELECT v - lag(v) OVER (ORDER BY rowid) AS step FROM atou_seq) s;
+----
+n	out_of_order
+200000	0
+
+statement ok
+CREATE TABLE atou_conf AS SELECT i::TEXT AS x FROM range(1000000) t(i);
+
+statement ok
+ALTER TABLE atou_conf ALTER COLUMN x TYPE INT USING length(set_config('application_name', x, false));
+
+query
+SELECT count(*) AS n, sum(x) AS total FROM atou_conf;
+----
+n	total
+1000000	5888890
+
+statement ok
+RESET application_name;

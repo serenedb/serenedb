@@ -751,10 +751,15 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   for (const auto& member : group) {
     rows += member.segment->Docs();
   }
+  const bool ordered = absl::c_any_of(target.added, [](const auto& added) {
+    return added->RequiresOrderedExecution();
+  });
   const uint64_t slice_rows = std::max<uint64_t>(1, shard.RowGroupSize());
-  const auto slice_count = static_cast<size_t>(
-    std::clamp<uint64_t>((rows + slice_rows - 1) / slice_rows, 1,
-                         duckdb::TaskScheduler::QueryThreads(context)));
+  const auto slice_count = ordered
+                             ? size_t{1}
+                             : static_cast<size_t>(std::clamp<uint64_t>(
+                                 (rows + slice_rows - 1) / slice_rows, 1,
+                                 duckdb::TaskScheduler::QueryThreads(context)));
 
   // Built here, never on a worker: the sink factory reads the catalog and
   // InitRowSource takes the context allocator.
@@ -815,8 +820,11 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   absl::Cleanup abort_slices = abort_all;
 
   {
-    duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(context),
-                                  context.GetSchedulerAccount()};
+    auto& scheduler = duckdb::TaskScheduler::GetScheduler(context);
+    duckdb::TaskExecutor executor{
+      scheduler, ordered
+                   ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)
+                   : context.GetSchedulerAccount()};
     for (auto& slice : slices) {
       if (slice->work.pieces.empty() && slice->work.kept.empty()) {
         continue;

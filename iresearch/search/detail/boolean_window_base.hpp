@@ -131,12 +131,12 @@ class BooleanWindowBase {
  protected:
   doc_id_t From(doc_id_t target) {
     if (doc_limits::eof(target)) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     for (;;) {
       if (!_filled || target >= _min + kWindowDocs) {
         if (_spent) {
-          return doc_limits::eof();
+          return doc_limits::kEOF;
         }
         Refill(target);
       }
@@ -145,10 +145,10 @@ class BooleanWindowBase {
         return _min + found;
       }
       if (_spent) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
       if (!NextWindow(_min, _next, target)) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
     }
   }
@@ -161,7 +161,7 @@ class BooleanWindowBase {
     } else {
       Clear(words, kWindowWords);
     }
-    _min = target;
+    _min = WindowStart(target);
     _filled = true;
     _next =
       static_cast<Derived&>(*this).FillWindow(_min, _min + kWindowDocs, words);
@@ -173,8 +173,8 @@ class BooleanWindowBase {
   [[no_unique_address]] utils::Need<Scored, SlackBuf<score_t, kScoreBlock, 0>>
     _gathered{};
   doc_id_t _min = 0;
-  doc_id_t _next = doc_limits::eof();
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _next = doc_limits::kEOF;
+  doc_id_t _doc = doc_limits::kInvalid;
   bool _filled = false;
   bool _spent = false;
   [[no_unique_address]] Score _score;

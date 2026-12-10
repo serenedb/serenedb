@@ -226,7 +226,7 @@ std::vector<irs::ScoreDoc> ScoreHits(const tests::Reader& reader,
                                        .bounds = true,
                                        .k = static_cast<uint32_t>(k)});
     if (plan) {
-      plan->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+      plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
     }
   }
   hits.resize(collector.AcceptedCount());
@@ -454,12 +454,12 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
     auto count = query->PlanCount({});
     ASSERT_NE(nullptr, count);
     ASSERT_EQ(expected,
-              count->Run(irs::doc_limits::min(), irs::doc_limits::eof()) +
+              count->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF) +
                 count->Finish());
     auto split = query->PlanCount({.partial = true});
     ASSERT_NE(nullptr, split);
     constexpr doc_id_t kBounds[]{
-      irs::doc_limits::min(), 777, 30001, 65536, 70001, irs::doc_limits::eof()};
+      irs::doc_limits::kMin, 777, 30001, 65536, 70001, irs::doc_limits::kEOF};
     uint64_t parts = 0;
     for (size_t i = 1; i != std::size(kBounds); ++i) {
       parts += split->Run(kBounds[i - 1], kBounds[i]);
@@ -504,8 +504,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
                            const std::vector<doc_id_t>& expected) {
     auto query = irs::PrepareMasked(filter, segment, {});
     ASSERT_NE(nullptr, query);
-    const auto end =
-      static_cast<doc_id_t>(irs::doc_limits::min() + segment.Docs());
+    const auto end = segment.Docs();
 
     auto lead = query->PlanLead({});
     if (expected.empty() && !lead) {
@@ -520,7 +519,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
       auto it = expected.begin();
       for (doc_id_t target = 1; target < end + 5; target += 997) {
         it = std::lower_bound(it, expected.end(), target);
-        const auto want = it == expected.end() ? irs::doc_limits::eof() : *it;
+        const auto want = it == expected.end() ? irs::doc_limits::kEOF : *it;
         ASSERT_EQ(want, seeker->Seek(target)) << target;
       }
     }
@@ -529,13 +528,12 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
       auto count = query->PlanCount({});
       ASSERT_NE(nullptr, count);
       ASSERT_EQ(expected.size(),
-                count->Run(irs::doc_limits::min(), irs::doc_limits::eof()) +
+                count->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF) +
                   count->Finish());
       auto split = query->PlanCount({.partial = true});
       ASSERT_NE(nullptr, split);
       constexpr doc_id_t kBounds[]{
-        irs::doc_limits::min(), 777, 30001, 65536, 70001,
-        irs::doc_limits::eof()};
+        irs::doc_limits::kMin, 777, 30001, 65536, 70001, irs::doc_limits::kEOF};
       uint64_t parts = 0;
       for (size_t i = 1; i != std::size(kBounds); ++i) {
         parts += split->Run(kBounds[i - 1], kBounds[i]);
@@ -546,14 +544,22 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
       auto fine = query->PlanCount({.partial = true});
       ASSERT_NE(nullptr, fine);
       uint64_t pieces = 0;
-      doc_id_t from = irs::doc_limits::min();
+      doc_id_t from = irs::doc_limits::kMin;
       for (doc_id_t step = 1; from < end; step = step * 7 % 1013 + 1) {
         const auto to = std::min<doc_id_t>(from + step, end);
         pieces += fine->Run(from, to);
         from = to;
       }
-      pieces += fine->Run(end, irs::doc_limits::eof()) + fine->Finish();
+      pieces += fine->Run(end, irs::doc_limits::kEOF) + fine->Finish();
       ASSERT_EQ(expected.size(), pieces);
+
+      constexpr doc_id_t kTail = 777;
+      auto tail = query->PlanCount({.partial = true});
+      ASSERT_NE(nullptr, tail);
+      ASSERT_EQ(static_cast<uint64_t>(
+                  expected.end() -
+                  std::lower_bound(expected.begin(), expected.end(), kTail)),
+                tail->Run(kTail, irs::doc_limits::kEOF) + tail->Finish());
     }
 
     for (const doc_id_t span : {doc_id_t{0}, irs::detail::kWindowDocs}) {
@@ -566,7 +572,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
         std::vector<doc_id_t> actual;
         std::vector<doc_id_t> want;
         uint32_t window = 0;
-        for (doc_id_t min = irs::doc_limits::min(); min < end;
+        for (doc_id_t min = irs::doc_limits::kMin; min < end;
              min += kWindow, ++window) {
           if (skip && window % 3 == 1) {
             continue;
@@ -587,7 +593,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
       auto it = expected.begin();
       for (doc_id_t target = 1; target < end; target += 1 + target % 13) {
         it = std::lower_bound(it, expected.end(), target);
-        const auto next = it == expected.end() ? irs::doc_limits::eof() : *it;
+        const auto next = it == expected.end() ? irs::doc_limits::kEOF : *it;
         const auto bound = probe->Probe(target);
         ASSERT_GE(bound, target);
         ASSERT_EQ(next == target, bound == target) << target;
@@ -599,7 +605,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
       auto fill = query->PlanFill({}, irs::ScoreMergeType::Noop);
       ASSERT_NE(nullptr, fill);
       std::vector<doc_id_t> actual;
-      for (doc_id_t min = irs::doc_limits::min(); min < end;
+      for (doc_id_t min = irs::doc_limits::kMin; min < end;
            min += irs::detail::kWindowDocs) {
         const auto max =
           std::min<doc_id_t>(min + irs::detail::kWindowDocs, end);

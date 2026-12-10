@@ -1237,7 +1237,7 @@ TEST_P(Bm25TestCase, test_query) {
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
-    irs::doc_id_t doc = irs::doc_limits::min();
+    irs::doc_id_t doc = irs::doc_limits::kMin;
     while (!irs::doc_limits::eof(docs->Next())) {
       fetcher.Fetch(docs->Value());
       ASSERT_EQ(doc, docs->Value());
@@ -1247,7 +1247,7 @@ TEST_P(Bm25TestCase, test_query) {
       ++doc;
       ASSERT_EQ(1.5f, score_value);
     }
-    ASSERT_EQ(irs::doc_limits::eof(), docs->Value());
+    ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
   }
   EXPECT_EQ(counter.current, 0);
   EXPECT_GT(counter.max, 0);
@@ -1265,7 +1265,7 @@ TEST_P(Bm25TestCase, test_query) {
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
-    irs::doc_id_t doc = irs::doc_limits::min();
+    irs::doc_id_t doc = irs::doc_limits::kMin;
     while (!irs::doc_limits::eof(docs->Next())) {
       ASSERT_EQ(doc, docs->Value());
 
@@ -1277,7 +1277,7 @@ TEST_P(Bm25TestCase, test_query) {
       ++doc;
       ASSERT_EQ(0.f, score_value);
     }
-    ASSERT_EQ(irs::doc_limits::eof(), docs->Value());
+    ASSERT_TRUE(irs::doc_limits::eof(docs->Value()));
   }
   EXPECT_EQ(counter.current, 0);
   EXPECT_GT(counter.max, 0);

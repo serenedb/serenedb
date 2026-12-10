@@ -173,9 +173,7 @@ std::pair<T, T> Bounds(const duckdb::BaseStatistics& stats) {
           duckdb::NumericStats::GetMax<T>(stats)};
 }
 
-irs::doc_id_t DocAt(uint64_t row) {
-  return static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
-}
+irs::doc_id_t DocAt(uint64_t row) { return static_cast<irs::doc_id_t>(row); }
 
 template<typename T>
 class KeyHalf {

@@ -34,7 +34,7 @@ TEST(RowPositionTest, PositionRoundTrips) {
   for (const uint32_t index : {uint32_t{0}, uint32_t{1}, uint32_t{77},
                                std::numeric_limits<uint32_t>::max()}) {
     for (const irs::doc_id_t doc :
-         {irs::doc_limits::min(), irs::doc_id_t{2}, irs::doc_id_t{1 << 20},
+         {irs::doc_limits::kMin, irs::doc_id_t{2}, irs::doc_id_t{1 << 20},
           std::numeric_limits<irs::doc_id_t>::max() - 1}) {
       const auto position = MakeRowPosition(index, doc);
       EXPECT_EQ(index, RowPositionIndex(position));
@@ -46,7 +46,7 @@ TEST(RowPositionTest, PositionRoundTrips) {
 TEST(RowPositionTest, PositionsOrderBySegmentThenDoc) {
   EXPECT_LT(MakeRowPosition(1, 5), MakeRowPosition(1, 6));
   EXPECT_LT(MakeRowPosition(1, std::numeric_limits<irs::doc_id_t>::max() - 1),
-            MakeRowPosition(2, irs::doc_limits::min()));
+            MakeRowPosition(2, irs::doc_limits::kMin));
 }
 
 TEST(RowPositionTest, FillRowPositions) {

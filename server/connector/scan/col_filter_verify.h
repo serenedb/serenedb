@@ -52,10 +52,8 @@ class ColFilterVerify : public irs::detail::TableFilter {
     if (_chain.Empty()) {
       return doc;
     }
-    const auto dead = _chain.DeadUntil(doc - irs::doc_limits::min());
-    return dead == 0
-             ? doc
-             : irs::doc_limits::min() + static_cast<irs::doc_id_t>(dead);
+    const auto dead = _chain.DeadUntil(doc);
+    return dead == 0 ? doc : static_cast<irs::doc_id_t>(dead);
   }
 
   uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final;
@@ -83,7 +81,7 @@ class ColFilterVerify : public irs::detail::TableFilter {
     if (PointReads() == irs::detail::PointRead::None) {
       return TableFilter::Admits(doc);
     }
-    return _chain.AdmitRow(doc - irs::doc_limits::min());
+    return _chain.AdmitRow(doc);
   }
 
   double Share() const final;

@@ -116,7 +116,7 @@ void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, float x) {
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
   duckdb::FlatVector::ValidityMutable(child).SetAllValid(kDim);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc) - irs::doc_limits::min(), v,
+  cw.Append(static_cast<uint64_t>(doc), v,
             /*count=*/1);
 }
 
@@ -215,7 +215,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
 TEST_F(VectorSimilarityQueryTest, AdvanceOnly) {
   Build(100);
   auto it = Execute();
-  for (irs::doc_id_t doc = 1; doc <= _docs; ++doc) {
+  for (irs::doc_id_t doc = 0; doc < _docs; ++doc) {
     ASSERT_EQ(doc, it->Next());
   }
   ASSERT_TRUE(irs::doc_limits::eof(it->Next()));
@@ -224,15 +224,15 @@ TEST_F(VectorSimilarityQueryTest, AdvanceOnly) {
 TEST_F(VectorSimilarityQueryTest, SeekOnly) {
   Build(100);
   auto it = Execute();
-  ASSERT_EQ(1, it->Seek(1));
+  ASSERT_EQ(0, it->Seek(0));
   ASSERT_EQ(42, it->Seek(42));
   ASSERT_EQ(42, it->Seek(42));
   ASSERT_EQ(42, it->Seek(7));
-  ASSERT_EQ(100, it->Seek(100));
-  ASSERT_TRUE(irs::doc_limits::eof(it->Seek(101)));
+  ASSERT_EQ(99, it->Seek(99));
+  ASSERT_TRUE(irs::doc_limits::eof(it->Seek(100)));
 
   auto beyond = Execute();
-  ASSERT_TRUE(irs::doc_limits::eof(beyond->Seek(101)));
+  ASSERT_TRUE(irs::doc_limits::eof(beyond->Seek(100)));
 }
 
 TEST_F(VectorSimilarityQueryTest, ScoredLeadAndProbe) {
@@ -250,7 +250,7 @@ TEST_F(VectorSimilarityQueryTest, ScoredLeadAndProbe) {
   tests::PreparedFilter prepared{filter, _reader, &scorer};
 
   const auto check_scores = [](auto& node, auto&& seek) {
-    constexpr std::array<irs::doc_id_t, 6> kDocs{1, 2, 127, 128, 129, 300};
+    constexpr std::array<irs::doc_id_t, 6> kDocs{0, 1, 126, 127, 128, 299};
     auto score = node.PrepareScore();
     // Save several slots across posting blocks before scoring the batch.
     for (uint32_t slot = 0; slot < kDocs.size(); ++slot) {
@@ -329,7 +329,7 @@ TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
     ASSERT_NE(nullptr, hits);
     std::vector<irs::doc_id_t> docs(_docs + irs::doc_limits::kDocsSlack);
     std::vector<irs::score_t> scores(_docs + irs::doc_limits::kScoresSlack);
-    const auto n = hits->Run(irs::doc_limits::min(), irs::doc_limits::eof(),
+    const auto n = hits->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF,
                              docs.data(), scores.data());
     ASSERT_EQ(_docs, n);
     for (uint32_t i = 0; i != n; ++i) {
@@ -338,11 +338,11 @@ TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
   }
   {
     SCOPED_TRACE("ann");
-    auto ann =
-      query->PlanAnn({.scorer = scorer, .fetcher = _fetcher, .k = _docs});
+    const auto k = static_cast<uint32_t>(_docs);
+    auto ann = query->PlanAnn({.scorer = scorer, .fetcher = _fetcher, .k = k});
     ASSERT_NE(nullptr, ann);
-    irs::ann::SharedFloor floor{_docs};
-    irs::ann::Collector collector{floor, _docs};
+    irs::ann::SharedFloor floor{k};
+    irs::ann::Collector collector{floor, k};
     ann->Run(collector);
     const auto hits = collector.Flush();
     ASSERT_EQ(_docs, hits.size());
@@ -358,23 +358,23 @@ TEST_F(VectorSimilarityQueryTest, MixedAdvanceSeekSingleBlock) {
   Build(100);
   {
     auto it = Execute();
-    ASSERT_EQ(1, it->Next());
+    ASSERT_EQ(0, it->Next());
+    ASSERT_EQ(4, it->Seek(4));
+    ASSERT_EQ(5, it->Next());
     ASSERT_EQ(5, it->Seek(5));
+    ASSERT_EQ(5, it->Seek(2));
     ASSERT_EQ(6, it->Next());
-    ASSERT_EQ(6, it->Seek(6));
-    ASSERT_EQ(6, it->Seek(3));
-    ASSERT_EQ(7, it->Next());
-    ASSERT_EQ(50, it->Seek(50));
-    ASSERT_EQ(51, it->Next());
-    ASSERT_EQ(100, it->Seek(100));
+    ASSERT_EQ(49, it->Seek(49));
+    ASSERT_EQ(50, it->Next());
+    ASSERT_EQ(99, it->Seek(99));
     ASSERT_TRUE(irs::doc_limits::eof(it->Next()));
   }
   // Every gap size: Next() to buffer the block, seek over 0..N-2 docs.
-  for (irs::doc_id_t target = 2; target <= _docs; ++target) {
+  for (irs::doc_id_t target = 1; target < _docs; ++target) {
     auto it = Execute();
-    ASSERT_EQ(1, it->Next());
+    ASSERT_EQ(0, it->Next());
     ASSERT_EQ(target, it->Seek(target));
-    if (target < _docs) {
+    if (target + 1 < _docs) {
       ASSERT_EQ(target + 1, it->Next());
     } else {
       ASSERT_TRUE(irs::doc_limits::eof(it->Next()));
@@ -388,29 +388,29 @@ TEST_F(VectorSimilarityQueryTest, MixedAdvanceSeekMultiBlock) {
   Build(300);
   {
     auto it = Execute();
-    ASSERT_EQ(1, it->Next());
-    ASSERT_EQ(100, it->Seek(100));
-    ASSERT_EQ(101, it->Next());
-    ASSERT_EQ(130, it->Seek(130));
-    ASSERT_EQ(131, it->Next());
-    ASSERT_EQ(256, it->Seek(256));
-    ASSERT_EQ(257, it->Next());
-    ASSERT_EQ(300, it->Seek(300));
+    ASSERT_EQ(0, it->Next());
+    ASSERT_EQ(99, it->Seek(99));
+    ASSERT_EQ(100, it->Next());
+    ASSERT_EQ(129, it->Seek(129));
+    ASSERT_EQ(130, it->Next());
+    ASSERT_EQ(255, it->Seek(255));
+    ASSERT_EQ(256, it->Next());
+    ASSERT_EQ(299, it->Seek(299));
     ASSERT_TRUE(irs::doc_limits::eof(it->Next()));
   }
   {
     auto it = Execute();
-    for (irs::doc_id_t doc = 1; doc <= _docs; ++doc) {
+    for (irs::doc_id_t doc = 0; doc < _docs; ++doc) {
       ASSERT_EQ(doc, it->Next());
     }
     ASSERT_TRUE(irs::doc_limits::eof(it->Next()));
   }
   for (irs::doc_id_t target :
-       {2u, 127u, 128u, 129u, 200u, 255u, 256u, 257u, 299u, 300u}) {
+       {1, 126, 127, 128, 199, 254, 255, 256, 298, 299}) {
     auto it = Execute();
-    ASSERT_EQ(1, it->Next());
+    ASSERT_EQ(0, it->Next());
     ASSERT_EQ(target, it->Seek(target));
-    if (target < _docs) {
+    if (target + 1 < _docs) {
       ASSERT_EQ(target + 1, it->Next());
     } else {
       ASSERT_TRUE(irs::doc_limits::eof(it->Next()));
@@ -442,20 +442,20 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
     ASSERT_NE(nullptr, query);
     std::vector<irs::doc_id_t> want;
     for (irs::doc_id_t doc = inclusive ? 147 : 148;
-         doc <= (inclusive ? 153U : 152U); ++doc) {
+         doc <= (inclusive ? 153 : 152); ++doc) {
       want.push_back(doc);
     }
 
     auto count = irs::count::MakeRoot(*query);
     ASSERT_NE(nullptr, count);
     EXPECT_EQ(want.size(),
-              count->Run(irs::doc_limits::min(), irs::doc_limits::eof()));
+              count->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF));
 
     auto docs = irs::docs::MakeRoot(*query);
     ASSERT_NE(nullptr, docs);
     std::vector<irs::doc_id_t> out(_docs);
     out.resize(
-      docs->Run(irs::doc_limits::min(), irs::doc_limits::eof(), out.data()));
+      docs->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, out.data()));
     EXPECT_EQ(want, out);
 
     auto hits =
@@ -463,7 +463,7 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
     ASSERT_NE(nullptr, hits);
     std::vector<irs::doc_id_t> hit_docs(_docs);
     std::vector<irs::score_t> scores(_docs);
-    hit_docs.resize(hits->Run(irs::doc_limits::min(), irs::doc_limits::eof(),
+    hit_docs.resize(hits->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF,
                               hit_docs.data(), scores.data()));
     EXPECT_EQ(want, hit_docs);
     for (size_t i = 0; i < hit_docs.size(); ++i) {
@@ -471,10 +471,11 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
       EXPECT_EQ(-x * x, scores[i]);
     }
 
-    irs::ann::SharedFloor floor{_docs};
-    irs::ann::Collector collector{floor, _docs};
+    const auto k = static_cast<uint32_t>(_docs);
+    irs::ann::SharedFloor floor{k};
+    irs::ann::Collector collector{floor, k};
     auto ranked = irs::ann::MakeRoot(
-      *query, {.scorer = scorer, .fetcher = _fetcher, .k = _docs});
+      *query, {.scorer = scorer, .fetcher = _fetcher, .k = k});
     ASSERT_NE(nullptr, ranked);
     ranked->Run(collector);
     EXPECT_EQ(want.size(), collector.Flush().size());
@@ -510,8 +511,7 @@ TEST_P(RerankExactDistancesTest, Rerank) {
   const auto& segment = (_reader)[0];
   const std::vector<float> query(kDim, 0.f);
   std::vector<irs::ScoreDoc> hits;
-  for (irs::doc_id_t doc :
-       {1u, 2u, 3u, 40u, 64u, 65u, 66u, 128u, 129u, 200u, 299u, 300u}) {
+  for (irs::doc_id_t doc : {0, 1, 2, 39, 63, 64, 65, 127, 128, 199, 298, 299}) {
     hits.push_back({.doc = doc});
   }
   irs::RerankExactDistances(segment, *segment.Column(kVec), kDim, query,
@@ -579,7 +579,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
     SCOPED_TRACE(first);
     std::vector<irs::doc_id_t> docs;
     for (uint64_t row = first; row < first + 21; ++row) {
-      docs.push_back(static_cast<irs::doc_id_t>(row + irs::doc_limits::min()));
+      docs.push_back(static_cast<irs::doc_id_t>(row));
     }
     std::vector<irs::score_t> scores(docs.size());
     reader.ComputeDistances(docs, scores);

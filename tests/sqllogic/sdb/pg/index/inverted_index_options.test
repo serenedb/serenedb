@@ -213,3 +213,29 @@ count
 
 statement ok
 DROP TABLE opt_t CASCADE;
+
+
+control substitution on
+
+
+statement ok
+COPY (SELECT i AS id, md5(i::text) AS label FROM range(10000) t(i)) TO '${__TEST_DIR__}/opt_docs_max.parquet';
+
+
+statement ok
+CREATE VIEW opt_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/opt_docs_max.parquet');
+
+
+statement ok
+CREATE INDEX opt_v_idx ON opt_v USING inverted(label) WITH (segment_docs_max = 3000000000);
+
+
+query
+SELECT value FROM sdb_metrics WHERE metric = 'num_segments' AND relation_id = (SELECT oid FROM pg_class WHERE relname = 'opt_v_idx');
+----
+value
+1
+
+
+statement ok
+DROP VIEW opt_v CASCADE;

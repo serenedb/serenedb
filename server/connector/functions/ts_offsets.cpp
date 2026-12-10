@@ -260,7 +260,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
   std::vector<highlight::HitRange> offsets;
   for (duckdb::idx_t r = 0; r < count; ++r) {
-    const auto target = static_cast<irs::doc_id_t>(irs::doc_limits::min() + r);
+    const auto target = static_cast<irs::doc_id_t>(r);
     FillRowOffsets(entry.state, target, bind.limit, offsets);
     WriteRowOffsets(result, r, offsets);
   }

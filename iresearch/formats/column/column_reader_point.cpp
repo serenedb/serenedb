@@ -123,17 +123,17 @@ bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,
   return valid.RowIsValid(out_offset);
 }
 
-void ColumnReader::PointReader::FetchPoints(std::span<const uint32_t> ids,
-                                            uint32_t first_id,
+void ColumnReader::PointReader::FetchPoints(std::span<const doc_id_t> docs,
                                             duckdb::Vector& out,
                                             duckdb::idx_t out_offset) {
-  SDB_ASSERT(out_offset + ids.size() <= STANDARD_VECTOR_SIZE);
+  SDB_ASSERT(out_offset + docs.size() <= STANDARD_VECTOR_SIZE);
   const bool strings =
     out.GetType().InternalType() == duckdb::PhysicalType::VARCHAR;
-  for (size_t i = 0; i < ids.size(); ++i) {
-    SDB_ASSERT(ids[i] >= first_id);
+  for (size_t i = 0; i < docs.size(); ++i) {
+    SDB_ASSERT(doc_limits::valid(docs[i]));
     const auto at = out_offset + i;
-    if (!_reader->FetchPoint(*this, ids[i] - first_id, out, at) || !strings) {
+    if (!_reader->FetchPoint(*this, static_cast<uint64_t>(docs[i]), out, at) ||
+        !strings) {
       continue;
     }
     auto& value = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out)[at];
@@ -162,18 +162,17 @@ void ColumnReader::PointReader::FetchBlock(OpenBlock& block,
 }
 
 void ColumnReader::PointReader::FetchBlocks(Blocks& blocks,
-                                            std::span<const uint32_t> ids,
-                                            uint32_t first_id,
+                                            std::span<const doc_id_t> docs,
                                             duckdb::Vector& out,
                                             duckdb::idx_t out_offset) {
-  for (size_t i = 0; i < ids.size();) {
-    auto& block = Block(blocks, ids[i] - first_id);
-    const uint64_t begin = blocks.window.begin + first_id;
-    const uint64_t end = blocks.window.end + first_id;
+  for (size_t i = 0; i < docs.size();) {
+    auto& block = Block(blocks, static_cast<uint64_t>(docs[i]));
+    const uint64_t begin = blocks.window.begin;
+    const uint64_t end = blocks.window.end;
     _local.clear();
     auto j = i;
-    for (; j < ids.size() && ids[j] < end; ++j) {
-      _local.push_back(ids[j] - begin);
+    for (; j < docs.size() && static_cast<uint64_t>(docs[j]) < end; ++j) {
+      _local.push_back(static_cast<uint64_t>(docs[j]) - begin);
     }
     FetchBlock(block, out, *duckdb::FlatVector::IncrementalSelectionVector(),
                out_offset + i);
@@ -181,28 +180,27 @@ void ColumnReader::PointReader::FetchBlocks(Blocks& blocks,
   }
 }
 
-void ColumnReader::PointReader::FetchStoredRows(std::span<const uint32_t> ids,
-                                                uint32_t first_id,
+void ColumnReader::PointReader::FetchStoredRows(std::span<const doc_id_t> docs,
                                                 duckdb::Vector& out,
                                                 duckdb::idx_t out_offset) {
-  SDB_ASSERT(out_offset + ids.size() <= STANDARD_VECTOR_SIZE);
-  SDB_ASSERT(ids.empty() || ids.front() >= first_id);
-  SDB_ASSERT(absl::c_adjacent_find(ids, std::greater_equal<>{}) == ids.end());
+  SDB_ASSERT(out_offset + docs.size() <= STANDARD_VECTOR_SIZE);
+  SDB_ASSERT(docs.empty() || doc_limits::valid(docs.front()));
+  SDB_ASSERT(absl::c_adjacent_find(docs, std::greater_equal<>{}) == docs.end());
   auto& mask = duckdb::FlatVector::ValidityMutable(out);
-  auto count = ids.size();
+  auto count = docs.size();
   for (size_t i = 0; i < count; ++i) {
     mask.SetValid(out_offset + i);
   }
-  const uint64_t stored = _reader->RowCount() + first_id;
-  while (count != 0 && ids[count - 1] >= stored) {
+  const uint64_t stored = _reader->RowCount();
+  while (count != 0 && static_cast<uint64_t>(docs[count - 1]) >= stored) {
     mask.SetInvalid(out_offset + --count);
   }
-  ids = ids.first(count);
+  docs = docs.first(count);
   if (!_validity.reader) {
-    FetchBlocks(_data, ids, first_id, out, out_offset);
+    FetchBlocks(_data, docs, out, out_offset);
     return;
   }
-  FetchBlocks(_validity, ids, first_id, out, out_offset);
+  FetchBlocks(_validity, docs, out, out_offset);
   _fetched.clear();
   for (size_t i = 0; i < count; ++i) {
     if (mask.RowIsValid(out_offset + i)) {
@@ -210,19 +208,21 @@ void ColumnReader::PointReader::FetchStoredRows(std::span<const uint32_t> ids,
     }
   }
   if (_fetched.size() == count) {
-    FetchBlocks(_data, ids, first_id, out, out_offset);
+    FetchBlocks(_data, docs, out, out_offset);
     return;
   }
   auto& sel = column_internal::Allocated(_sel);
   for (size_t i = 0; i < _fetched.size();) {
-    auto& block = Block(_data, ids[_fetched[i]] - first_id);
-    const uint64_t begin = _data.window.begin + first_id;
-    const uint64_t end = _data.window.end + first_id;
+    auto& block = Block(_data, static_cast<uint64_t>(docs[_fetched[i]]));
+    const uint64_t begin = _data.window.begin;
+    const uint64_t end = _data.window.end;
     _local.clear();
     auto j = i;
-    for (; j < _fetched.size() && ids[_fetched[j]] < end; ++j) {
+    for (;
+         j < _fetched.size() && static_cast<uint64_t>(docs[_fetched[j]]) < end;
+         ++j) {
       sel.set_index(_local.size(), out_offset + _fetched[j]);
-      _local.push_back(ids[_fetched[j]] - begin);
+      _local.push_back(static_cast<uint64_t>(docs[_fetched[j]]) - begin);
     }
     FetchBlock(block, out, sel, 0);
     i = j;

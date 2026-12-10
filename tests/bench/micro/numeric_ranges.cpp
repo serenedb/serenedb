@@ -198,7 +198,7 @@ Terms MakeTerms(const Shape& shape, std::span<const uint32_t> shifts,
   for (const uint32_t shift : shifts) {
     for (uint64_t row = 0; row != rows; ++row) {
       pairs[row] = {(shape.value(row, rows) ^ kSign) >> shift << shift,
-                    static_cast<irs::doc_id_t>(row + irs::doc_limits::min())};
+                    static_cast<irs::doc_id_t>(row)};
     }
     absl::c_sort(pairs);
     for (size_t i = 0; i != pairs.size(); ++i) {
@@ -451,8 +451,7 @@ double Levels(const Data& data) {
 irs::TermPostings::ptr OpenDocs(const Data& data,
                                 const irs::PostingMeta& meta) {
   return data.fields->Postings().Postings(data.field->meta().index_features,
-                                          irs::IndexFeatures::None, meta,
-                                          data.field->HasScoreBounds());
+                                          irs::IndexFeatures::None, meta, {});
 }
 
 uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
@@ -703,7 +702,7 @@ constexpr std::string_view kPhases[]{"collect", "open", "docs", "fold"};
 void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
           size_t kind, Phase phase) {
   const auto rows = WideRows();
-  if (rows < 10 || rows >= irs::doc_limits::eof()) {
+  if (rows < 10 || rows >= irs::doc_limits::kEOF) {
     state.SkipWithError(
       "NUMERIC_RANGES_WIDE_ROWS must be a row count from 10 up to 2^32");
     return;

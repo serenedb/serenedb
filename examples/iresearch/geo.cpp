@@ -108,7 +108,7 @@ void AppendStoredShape(irs::ColumnWriter& cw, irs::doc_id_t doc,
   slots[0] =
     duckdb::StringVector::AddStringOrBlob(v, shape.data(), shape.size());
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
-  const uint64_t row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
+  const uint64_t row = static_cast<uint64_t>(doc);
   cw.Append(row, v, /*count=*/1);
 }
 
@@ -220,14 +220,13 @@ std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
     // carries slack beyond the window it is asked for.
     constexpr auto kWindow = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<irs::doc_id_t, kWindow, irs::doc_limits::kDocsSlack> docs;
-    const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(reader[seg].Docs());
-    for (auto min = irs::doc_limits::min(); min < end; min += kWindow) {
+    const auto end = reader[seg].Docs();
+    for (auto min = irs::doc_limits::kMin; min < end; min += kWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
       const auto n = plan->Run(min, max, docs.data());
       for (uint32_t i = 0; i != n; ++i) {
-        const auto idx = docs[i] - irs::doc_limits::min();
-        if (idx < names.size()) {
+        const auto idx = docs[i];
+        if (static_cast<size_t>(idx) < names.size()) {
           hits.push_back(names[idx]);
         }
       }

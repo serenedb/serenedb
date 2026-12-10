@@ -144,7 +144,7 @@ void NormTestCase::AssertNormColumn(
   ASSERT_NE(nullptr, norms);
 
   // Norm column storage is positional: writer row N holds the norm value
-  // of doc_id (N + doc_limits::min()), padded with zeros for docs that
+  // of doc_id (N), padded with zeros for docs that
   // didn't have the field. Index by the doc_id from each expected pair,
   // not by the pair's position in the vector.
   const auto& reader = norms;
@@ -224,7 +224,7 @@ TEST_P(NormTestCase, CheckNorms) {
     ASSERT_NE(seed_mapping.end(), it);
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                               {{1, seed}, {2, seed * 2}, {3, seed * 3}});
+                               {{0, seed}, {1, seed * 2}, {2, seed * 3}});
   }
 
   {
@@ -234,7 +234,7 @@ TEST_P(NormTestCase, CheckNorms) {
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(
       segment, FieldIdFor(kName),
-      {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+      {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
   }
 
   {
@@ -244,7 +244,7 @@ TEST_P(NormTestCase, CheckNorms) {
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(
       segment, FieldIdFor(kName),
-      {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+      {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
   }
 
   {
@@ -253,7 +253,7 @@ TEST_P(NormTestCase, CheckNorms) {
     ASSERT_NE(seed_mapping.end(), it);
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                               {{1, seed}, {4, seed * 4}});
+                               {{0, seed}, {3, seed * 4}});
   }
 }
 
@@ -282,7 +282,7 @@ TEST_P(NormTestCase, StackedTokensCountOnce) {
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   AssertNormColumn<uint32_t>(reader[0], FieldIdFor(kName),
-                             {{1, 2}, {2, 3}, {3, 4}, {4, 683}});
+                             {{0, 2}, {1, 3}, {2, 4}, {3, 683}});
 }
 
 TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
@@ -335,9 +335,8 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
       doc.insert(std::make_shared<NormField>(
         std::string{kKey}, absl::StrCat("k", segment, "_", i), 1));
       ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
-      expected[segment].emplace_back(
-        static_cast<irs::doc_id_t>(i + irs::doc_limits::min()),
-        count_of(segment, i));
+      expected[segment].emplace_back(static_cast<irs::doc_id_t>(i),
+                                     count_of(segment, i));
     }
     dir().Commit(writer);
   }
@@ -365,9 +364,8 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
       if ((segment == 0 && i == 100) || (segment == 1 && i == 7)) {
         continue;
       }
-      merged.emplace_back(
-        static_cast<irs::doc_id_t>(merged.size() + irs::doc_limits::min()),
-        count_of(segment, i));
+      merged.emplace_back(static_cast<irs::doc_id_t>(merged.size()),
+                          count_of(segment, i));
     }
   }
   reader = open_reader();
@@ -451,7 +449,7 @@ TEST_P(NormTestCase, CheckNormsBatched) {
     ASSERT_NE(seed_mapping.end(), it);
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                               {{1, seed}, {2, seed * 2}, {3, seed * 3}});
+                               {{0, seed}, {1, seed * 2}, {2, seed * 3}});
   }
 
   {
@@ -461,7 +459,7 @@ TEST_P(NormTestCase, CheckNormsBatched) {
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(
       segment, FieldIdFor(kName),
-      {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+      {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
   }
 
   {
@@ -471,7 +469,7 @@ TEST_P(NormTestCase, CheckNormsBatched) {
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(
       segment, FieldIdFor(kName),
-      {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+      {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
   }
 
   {
@@ -480,7 +478,7 @@ TEST_P(NormTestCase, CheckNormsBatched) {
     ASSERT_NE(seed_mapping.end(), it);
     const uint32_t seed{it->second};
     AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                               {{1, seed}, {4, seed * 4}});
+                               {{0, seed}, {3, seed * 4}});
   }
 }
 
@@ -570,7 +568,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {2, seed * 2}, {3, seed * 3}});
+                                 {{0, seed}, {1, seed * 2}, {2, seed * 3}});
     }
 
     {
@@ -580,7 +578,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
     }
 
     {
@@ -590,7 +588,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
     }
 
     {
@@ -599,7 +597,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {4, seed * 4}});
+                                 {{0, seed}, {3, seed * 4}});
     }
   }
 
@@ -613,7 +611,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       const auto it = seed_mapping.find(kName);
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
-      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{1, seed * 5}});
+      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{0, seed * 5}});
     }
 
     {
@@ -622,7 +620,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed * 5}, {2, seed * 6}, {3, seed * 7}});
+                                 {{0, seed * 5}, {1, seed * 6}, {2, seed * 7}});
     }
 
     {
@@ -631,7 +629,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed * 5}, {2, seed * 6}, {3, seed * 7}});
+                                 {{0, seed * 5}, {1, seed * 6}, {2, seed * 7}});
     }
 
     {
@@ -682,7 +680,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint16_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {5, seed * 5}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {4, seed * 5}});
     }
 
     {
@@ -691,13 +689,13 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 4},
-                                 {5, seed * 5},
-                                 {6, seed * 6},
-                                 {7, seed * 7}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 4},
+                                 {4, seed * 5},
+                                 {5, seed * 6},
+                                 {6, seed * 7}});
     }
 
     {
@@ -706,13 +704,13 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 4},
-                                 {5, seed * 5},
-                                 {6, seed * 6},
-                                 {7, seed * 7}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 4},
+                                 {4, seed * 5},
+                                 {5, seed * 6},
+                                 {6, seed * 7}});
     }
 
     {
@@ -721,7 +719,7 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {4, seed * 4}});
+                                 {{0, seed}, {3, seed * 4}});
     }
   }
 }
@@ -812,7 +810,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {2, seed * 2}, {3, seed * 3}});
+                                 {{0, seed}, {1, seed * 2}, {2, seed * 3}});
     }
 
     {
@@ -822,7 +820,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
     }
 
     {
@@ -832,7 +830,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 4}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 4}});
     }
 
     {
@@ -841,7 +839,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {4, seed * 4}});
+                                 {{0, seed}, {3, seed * 4}});
     }
   }
 
@@ -855,7 +853,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const auto it = seed_mapping.find(kName);
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
-      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{1, seed * 5}});
+      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{0, seed * 5}});
     }
 
     {
@@ -864,7 +862,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed * 5}, {2, seed * 6}, {3, seed * 7}});
+                                 {{0, seed * 5}, {1, seed * 6}, {2, seed * 7}});
     }
 
     {
@@ -873,7 +871,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint32_t>(segment, FieldIdFor(kName),
-                                 {{1, seed * 5}, {2, seed * 6}, {3, seed * 7}});
+                                 {{0, seed * 5}, {1, seed * 6}, {2, seed * 7}});
     }
 
     {
@@ -930,7 +928,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint16_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 5}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 5}});
     }
 
     {
@@ -939,12 +937,12 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 5},
-                                 {5, seed * 6},
-                                 {6, seed * 7}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 5},
+                                 {4, seed * 6},
+                                 {5, seed * 7}});
     }
 
     {
@@ -953,12 +951,12 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 5},
-                                 {5, seed * 6},
-                                 {6, seed * 7}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 5},
+                                 {4, seed * 6},
+                                 {5, seed * 7}});
     }
 
     {
@@ -966,7 +964,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const auto it = seed_mapping.find(kName);
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
-      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{1, seed}});
+      AssertNormColumn<uint32_t>(segment, FieldIdFor(kName), {{0, seed}});
     }
   }
 
@@ -995,7 +993,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       const uint32_t seed{it->second};
       AssertNormColumn<uint16_t>(
         segment, FieldIdFor(kName),
-        {{1, seed}, {2, seed * 2}, {3, seed * 3}, {4, seed * 5}, {7, seed}});
+        {{0, seed}, {1, seed * 2}, {2, seed * 3}, {3, seed * 5}, {6, seed}});
     }
 
     {
@@ -1004,13 +1002,13 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 5},
-                                 {5, seed * 6},
-                                 {6, seed * 7},
-                                 {7, seed}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 5},
+                                 {4, seed * 6},
+                                 {5, seed * 7},
+                                 {6, seed}});
     }
 
     {
@@ -1019,13 +1017,13 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint8_t>(segment, FieldIdFor(kName),
-                                {{1, seed},
-                                 {2, seed * 2},
-                                 {3, seed * 3},
-                                 {4, seed * 5},
-                                 {5, seed * 6},
-                                 {6, seed * 7},
-                                 {7, seed}});
+                                {{0, seed},
+                                 {1, seed * 2},
+                                 {2, seed * 3},
+                                 {3, seed * 5},
+                                 {4, seed * 6},
+                                 {5, seed * 7},
+                                 {6, seed}});
     }
 
     {
@@ -1034,7 +1032,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
       ASSERT_NE(seed_mapping.end(), it);
       const uint32_t seed{it->second};
       AssertNormColumn<uint16_t>(segment, FieldIdFor(kName),
-                                 {{1, seed}, {7, seed}});
+                                 {{0, seed}, {6, seed}});
     }
   }
 }

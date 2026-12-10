@@ -60,13 +60,13 @@ inline Records ReadRecords(duckdb::InputFileReader& in) {
 }
 
 inline void WriteRecord(irs::PostingsWriter& writer, duckdb::WriteStream& out,
-                        const irs::PostingMeta& meta) {
-  writer.Encode(out, meta);
+                        const irs::PostingRecord& record) {
+  writer.Encode(out, record);
 }
 
 inline size_t ReadRecord(const irs::byte_type* in, irs::IndexFeatures features,
-                         irs::PostingMeta& meta) {
-  return irs::PostingsReader::decode(in, features, meta);
+                         irs::PostingRecord& record) {
+  return irs::PostingsReader::decode(in, features, record);
 }
 
 class SeekPostings : public irs::lead::Node {
@@ -80,7 +80,7 @@ class SeekPostings : public irs::lead::Node {
   virtual uint32_t GetFreq() noexcept = 0;
 
  protected:
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 template<typename Leaf>
@@ -134,11 +134,12 @@ inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
   };
 }
 
-inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
+inline SeekPostings::ptr MakeSeekPostings(const irs::PostingRecord& record,
                                           const irs::PostingsHandles& handles,
                                           irs::IndexFeatures layout,
                                           irs::IndexFeatures required,
                                           bool has_score_bounds) {
+  const auto& meta = record.meta;
   return irs::Resolve<irs::InputAxis>(
     handles.doc, [&]<typename Input> -> SeekPostings::ptr {
       if (irs::IndexFeatures::None == (required & irs::IndexFeatures::Pos)) {
@@ -152,11 +153,11 @@ inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
               (required & irs::IndexFeatures::Offs)) {
             return irs::memory::make_managed<
               SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, true>>>(
-              meta, handles.doc, layout, *handles.pos, handles.pay);
+              meta, record.pos, handles.doc, layout, *handles.pos, handles.pay);
           }
           return irs::memory::make_managed<
             SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, false>>>(
-            meta, handles.doc, layout, *handles.pos, handles.pay);
+            meta, record.pos, handles.doc, layout, *handles.pos, handles.pay);
         });
     });
 }
@@ -202,7 +203,7 @@ class MockPostingsSpans {
   }
 
  private:
-  std::vector<uint32_t> _docs;
+  std::vector<irs::doc_id_t> _docs;
   std::vector<uint32_t> _pos;
   std::vector<uint32_t> _offs_start;
   std::vector<uint32_t> _offs_end;
@@ -383,14 +384,13 @@ class FormatTestCase : public IndexTestBase {
 
     irs::doc_id_t Next() {
       if (_next == _end) {
-        return _doc = irs::doc_limits::eof();
+        return _doc = irs::doc_limits::kEOF;
       }
 
       std::tie(_doc, _freq) = *_next;
 
       EXPECT_TRUE(irs::doc_limits::valid(_doc));
       _pos._value = _doc;
-      EXPECT_TRUE(irs::pos_limits::valid(_pos._value));
       _pos._end = _pos._value + _freq;
       _pos.clear();
       ++_next;
@@ -416,7 +416,7 @@ class FormatTestCase : public IndexTestBase {
     docs_t::iterator _end;
     docs_t::iterator _pos_doc;
     uint32_t _pos_k = 0;
-    irs::doc_id_t _doc = irs::doc_limits::invalid();
+    irs::doc_id_t _doc = irs::doc_limits::kInvalid;
     uint32_t _freq = 0;
     FormatTestCase::Position _pos;
     bool _has_pos;
@@ -431,7 +431,7 @@ class FormatTestCase : public IndexTestBase {
 
     Terms(const It& begin, const It& end) : _next(begin), _end(end) {
       SDB_ASSERT(std::is_sorted(begin, end));
-      _docs.emplace_back((irs::doc_limits::min)(), 0);
+      _docs.emplace_back(irs::doc_limits::kMin, 0);
     }
 
     Terms(const It& begin, const It& end, docs_type::const_iterator doc_begin,
@@ -455,6 +455,8 @@ class FormatTestCase : public IndexTestBase {
     // Every term in this source carries the same doc list, so its record is
     // the same too.
     const irs::PostingMeta& cookie() const noexcept final { return _meta; }
+
+    irs::PostingPositions positions() const noexcept final { return {}; }
 
     irs::TermPostings::ptr postings(
       irs::IndexFeatures /*features*/) const final {

@@ -44,7 +44,7 @@ class WholeCount : public Root {
     : _count{count}, _reach{reach}, _make{std::move(make)} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    if (!_rest && min == doc_limits::min() && doc_limits::eof(max)) {
+    if (!_rest && min == doc_limits::kMin && doc_limits::eof(max)) {
       return _count;
     }
     if (!_rest) {

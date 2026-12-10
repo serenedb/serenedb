@@ -51,7 +51,7 @@ class ExactScanner {
       _keep_missing{admits_missing && !_threshold} {
     _reader.SetQuery(query.Query(), query.Metric());
     const auto rows = static_cast<doc_id_t>(query.Segment().Docs());
-    _last = doc_limits::min() + rows;
+    _last = rows;
     _doc = _last;
     _end = _last;
     if (prefilter) {
@@ -63,7 +63,7 @@ class ExactScanner {
   }
 
   void Reset(doc_id_t min, doc_id_t max) noexcept {
-    _doc = std::clamp(min, doc_limits::min(), _last);
+    _doc = std::clamp(min, doc_limits::kMin, _last);
     _end = doc_limits::eof(max) ? _last : std::clamp(max, _doc, _last);
     _at = 0;
     _len = 0;
@@ -115,9 +115,8 @@ class ExactScanner {
       }
       uint32_t kept = 0;
       for (uint32_t i = 0; i < n; ++i) {
-        if (_validity->reader.ValidRow(
-              static_cast<uint64_t>(docs[i]) - doc_limits::min(),
-              _validity->scratch)) {
+        if (_validity->reader.ValidRow(static_cast<uint64_t>(docs[i]),
+                                       _validity->scratch)) {
           docs[kept++] = docs[i];
         }
       }
@@ -135,9 +134,8 @@ class ExactScanner {
     auto& present = _validity->present;
     uint32_t count = 0;
     for (uint32_t i = 0; i < docs.size(); ++i) {
-      if (_validity->reader.ValidRow(
-            static_cast<uint64_t>(docs[i]) - doc_limits::min(),
-            _validity->scratch)) {
+      if (_validity->reader.ValidRow(static_cast<uint64_t>(docs[i]),
+                                     _validity->scratch)) {
         present.docs[count] = docs[i];
         present.slots[count] = i;
         ++count;

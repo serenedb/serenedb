@@ -54,7 +54,7 @@ class ColumnArgsFetcher {
       return nullptr;
     }
     auto& entry = _columns.emplace_back(std::move(reader), nullptr);
-    auto* norms = std::allocator<uint32_t>{}.allocate(kPostingBlock);
+    auto* norms = std::allocator<uint32_t>{}.allocate(PostingNorms::extent);
     entry.norms = norms;
     it->second = norms;
     return norms;
@@ -88,12 +88,12 @@ class ColumnArgsFetcher {
     }
   }
 
-  void FetchPostingBlock(const doc_id_t* docs, doc_id_t next_last) {
+  void FetchPostingBlock(const doc_id_t* docs, doc_id_t next_last,
+                         PostingBits bits) {
     for (auto& entry : _columns) {
       entry.reader->GetPostingBlock(
         std::span<const doc_id_t, kPostingBlock>{docs, kPostingBlock},
-        std::span<uint32_t, kPostingBlock>{entry.norms, kPostingBlock},
-        next_last);
+        PostingNorms{entry.norms, PostingNorms::extent}, next_last, bits);
     }
   }
 
@@ -106,7 +106,7 @@ class ColumnArgsFetcher {
  private:
   void Free() noexcept {
     for (auto& entry : _columns) {
-      std::allocator<uint32_t>{}.deallocate(entry.norms, kPostingBlock);
+      std::allocator<uint32_t>{}.deallocate(entry.norms, PostingNorms::extent);
     }
   }
 
@@ -137,8 +137,8 @@ inline IRS_FORCE_INLINE void FetchAndScoreBlock(ColumnArgsFetcher& fetcher,
 
 inline IRS_FORCE_INLINE void FetchAndScorePostingBlock(
   ColumnArgsFetcher& fetcher, const ScoreFunction& score, const doc_id_t* docs,
-  score_t* scores, doc_id_t next_last) {
-  fetcher.FetchPostingBlock(docs, next_last);
+  score_t* scores, doc_id_t next_last, PostingBits bits = {}) {
+  fetcher.FetchPostingBlock(docs, next_last, bits);
   score.ScorePostingBlock(scores);
 }
 

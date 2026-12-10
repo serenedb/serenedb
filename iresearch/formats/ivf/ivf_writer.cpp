@@ -59,7 +59,7 @@ struct DocRowView {
   size_t n;
   size_t size() const noexcept { return n; }
   uint64_t operator[](size_t i) const noexcept {
-    return static_cast<uint64_t>(docs[i]) - doc_limits::min();
+    return static_cast<uint64_t>(docs[i]);
   }
 };
 
@@ -166,8 +166,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
                          if (!mask.RowIsValid(k)) {
                            continue;
                          }
-                         valid_rows.push_back(static_cast<doc_id_t>(
-                           first + k + doc_limits::min()));
+                         valid_rows.push_back(static_cast<doc_id_t>(first + k));
                          const float* v = p + static_cast<size_t>(k) * d;
                          gather.insert(gather.end(), v, v + d);
                          if (++gathered >= STANDARD_VECTOR_SIZE) {

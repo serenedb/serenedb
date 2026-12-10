@@ -101,12 +101,12 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     CheckQuery(MakePrefixesFilter(kInvalidId, {"a"}), Docs{}, rdr);
     CheckQuery(MakePrefixesFilter(kSameId, {"xyz_invalid"}), Docs{}, rdr);
     CheckQuery(MakePrefixesFilter(kDuplicatedId, {"a", "vcz"}),
-               Docs{1, 2, 3, 5, 8, 11, 14, 17, 19, 21, 24, 27, 31}, rdr);
+               Docs{0, 1, 2, 4, 7, 10, 13, 16, 18, 20, 23, 26, 30}, rdr);
     CheckQuery(MakePrefixesFilter(kPrefixId, {"a", "abc"}),
-               Docs{1, 4, 16, 21, 26, 29, 31, 32}, rdr);
+               Docs{0, 3, 15, 20, 25, 28, 30, 31}, rdr);
     CheckQuery(MakePrefixesFilter(kPrefixId, {"0", "abc", "abz", "b", "zzz"}),
-               Docs{1, 4, 9, 21, 24, 26, 31, 32}, rdr);
-    CheckQuery(MakePrefixesFilter(kNameId, {"!"}), Docs{28}, rdr);
+               Docs{0, 3, 8, 20, 23, 25, 30, 31}, rdr);
+    CheckQuery(MakePrefixesFilter(kNameId, {"!"}), Docs{27}, rdr);
   }
 
   void ByPrefixOrder() {
@@ -124,7 +124,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
 
     // empty prefix test collector call count for field/term/finish
     {
-      Docs docs{1, 4, 9, 16, 21, 24, 26, 29, 31, 32};
+      Docs docs{0, 3, 8, 15, 20, 23, 25, 28, 30, 31};
       Costs costs{docs.size()};
       size_t finish_count = 0;
       uint64_t finish_docs_with_field = 0;
@@ -153,7 +153,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
 
     // empty prefix
     {
-      Docs docs{31, 32, 1, 4, 9, 16, 21, 24, 26, 29};
+      Docs docs{30, 31, 0, 3, 8, 15, 20, 23, 25, 28};
       Costs costs{docs.size()};
 
       irs::Scorer::ptr scorer{std::make_unique<tests::sort::FrequencySort>()};
@@ -164,7 +164,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
 
     // prefix
     {
-      Docs docs{31, 32, 1, 4, 16, 21, 26, 29};
+      Docs docs{30, 31, 0, 3, 15, 20, 25, 28};
       Costs costs{docs.size()};
 
       std::array<irs::Scorer::ptr, 1> order{
@@ -176,7 +176,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
 
     // prefix
     {
-      Docs docs{31, 32, 1, 4, 16, 21, 26, 29};
+      Docs docs{30, 31, 0, 3, 15, 20, 25, 28};
       Costs costs{docs.size()};
 
       std::array<irs::Scorer::ptr, 2> order{
@@ -220,7 +220,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     {
       Docs result;
       for (size_t i = 0; i < 32; ++i) {
-        result.push_back(irs::doc_id_t((irs::doc_limits::min)() + i));
+        result.push_back(irs::doc_id_t(i));
       }
 
       Costs costs{result.size()};
@@ -230,7 +230,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
 
     // empty prefix : get all fields
     {
-      Docs docs{1, 2, 3, 5, 8, 11, 14, 17, 19, 21, 24, 27, 31};
+      Docs docs{0, 1, 2, 4, 7, 10, 13, 16, 18, 20, 23, 26, 30};
       Costs costs{docs.size()};
 
       CheckQuery(MakeFilter(kDuplicatedId, ""), docs, costs, rdr);
@@ -238,38 +238,38 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
 
     // single digit prefix
     {
-      Docs docs{1, 5, 11, 21, 27, 31};
+      Docs docs{0, 4, 10, 20, 26, 30};
       Costs costs{docs.size()};
 
       CheckQuery(MakeFilter(kDuplicatedId, "a"), docs, costs, rdr);
     }
 
-    CheckQuery(MakeFilter(kNameId, "!"), Docs{28}, Costs{1}, rdr);
-    CheckQuery(MakeFilter(kPrefixId, "b"), Docs{9, 24}, Costs{2}, rdr);
+    CheckQuery(MakeFilter(kNameId, "!"), Docs{27}, Costs{1}, rdr);
+    CheckQuery(MakeFilter(kPrefixId, "b"), Docs{8, 23}, Costs{2}, rdr);
 
     // multiple digit prefix
     {
-      Docs docs{2, 3, 8, 14, 17, 19, 24};
+      Docs docs{1, 2, 7, 13, 16, 18, 23};
       Costs costs{docs.size()};
 
       CheckQuery(MakeFilter(kDuplicatedId, "vcz"), docs, costs, rdr);
     }
 
     {
-      Docs docs{1, 4, 21, 26, 31, 32};
+      Docs docs{0, 3, 20, 25, 30, 31};
       Costs costs{docs.size()};
       CheckQuery(MakeFilter(kPrefixId, "abc"), docs, costs, rdr);
     }
 
     {
-      Docs docs{1, 4, 21, 26, 31, 32};
+      Docs docs{0, 3, 20, 25, 30, 31};
       Costs costs{docs.size()};
 
       CheckQuery(MakeFilter(kPrefixId, "abc"), docs, costs, rdr);
     }
 
     // whole word
-    CheckQuery(MakeFilter(kPrefixId, "bateradsfsfasdf"), Docs{24}, Costs{1},
+    CheckQuery(MakeFilter(kPrefixId, "bateradsfsfasdf"), Docs{23}, Costs{1},
                rdr);
   }
 
@@ -293,7 +293,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
 
     auto rdr = open_reader();
 
-    CheckQuery(MakeFilter(kNameSchemaId, "Addr"), Docs{1, 2, 77, 78}, rdr);
+    CheckQuery(MakeFilter(kNameSchemaId, "Addr"), Docs{0, 1, 76, 77}, rdr);
   }
 };
 
@@ -429,7 +429,7 @@ TEST_P(PrefixFilterTestCase, by_prefixes_scored) {
     std::make_unique<tests::sort::FrequencySort>()};
   auto filter = MakePrefixesFilter(kPrefixId, {"a"});
   filter.SetScorer(order.front().get());
-  CheckQuery(filter, order, Docs{31, 32, 1, 4, 16, 21, 26, 29}, rdr);
+  CheckQuery(filter, order, Docs{30, 31, 0, 3, 15, 20, 25, 28}, rdr);
 }
 
 TEST(ByPrefixesOptionsTest, SetPrefixesKeepsSortedUncoveredPrefixes) {
@@ -577,12 +577,12 @@ TEST_P(PrefixFilterTestCase, by_prefix_order_multiple_terms_score) {
 
   // prefix "a" matches all three terms; each doc carries exactly one term, so
   // FrequencySort scores it 1 / docs_with_term:
-  //   doc 1,2 -> "aa" (freq 2) -> 0.5
-  //   doc 3   -> "ab" (freq 1) -> 1.0
-  //   doc 4,5,6 -> "ac" (freq 3) -> 1/3
+  //   doc 0,1 -> "aa" (freq 2) -> 0.5
+  //   doc 2   -> "ab" (freq 1) -> 1.0
+  //   doc 3,4,5 -> "ac" (freq 3) -> 1/3
   ScoredDocs expected{
-    {1, {0.5f}},    {2, {0.5f}},    {3, {1.f}},
-    {4, {1.f / 3}}, {5, {1.f / 3}}, {6, {1.f / 3}},
+    {0, {0.5f}},    {1, {0.5f}},    {2, {1.f}},
+    {3, {1.f / 3}}, {4, {1.f / 3}}, {5, {1.f / 3}},
   };
 
   irs::Scorer::ptr scorer{std::make_unique<tests::sort::FrequencySort>()};
@@ -718,7 +718,7 @@ TEST_P(PrefixFilterTestCase, by_prefixes_matches_every_prefix_of_a_network) {
         });
       });
       if (matches) {
-        expected.push_back(irs::doc_limits::min() + row);
+        expected.push_back(row);
       }
     }
     irs::ByPrefixes q;

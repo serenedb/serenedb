@@ -98,8 +98,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
     _row = kNoRow;
     _cursor = 0;
     for_each_row([&](uint32_t row, std::span<const duckdb::string_t> tokens) {
-      tokenizer.FillTokens(tokens, irs::doc_limits::min() + row, _writer,
-                           {irs::TokenLayout::Terms, {}});
+      tokenizer.FillTokens(tokens, row, _writer, {irs::TokenLayout::Terms, {}});
     });
     _writer.Finish();
   }
@@ -117,7 +116,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
               : nullptr;
     uint32_t t = 0;
     for (const auto& run : runs) {
-      const auto v = static_cast<uint32_t>(run.doc - irs::doc_limits::min());
+      const auto v = static_cast<uint32_t>(run.doc);
       const auto row = RowOf(v);
       if (row != _row) {
         _row = row;
@@ -148,8 +147,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
 
   void OnReject(irs::doc_id_t doc) final {
     if (_reject_rows) {
-      _validity.SetInvalid(
-        RowOf(static_cast<uint32_t>(doc - irs::doc_limits::min())));
+      _validity.SetInvalid(RowOf(static_cast<uint32_t>(doc)));
     }
   }
 
@@ -166,7 +164,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
     _cursor = 0;
     duckdb::StringVector::AddHeapReference(
       duckdb::ListVector::GetChildMutable(_result), source);
-    tokenizer.Fill(values, count, irs::doc_limits::min(), _writer,
+    tokenizer.Fill(values, count, irs::doc_limits::kMin, _writer,
                    {irs::TokenLayout::Terms, {}});
     _writer.Finish();
   }

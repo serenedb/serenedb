@@ -79,9 +79,29 @@ GROUP BY ALL ORDER BY kind;
 ----
 kind	files
 col	3
-doc	1
 idx	1
 seg	3
+
+
+statement ok
+INSERT INTO sfd_tags SELECT i, CASE WHEN i % 2 = 0 THEN 'spread' ELSE 'unique' || i END
+  FROM range(2000, 2020) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sfd_tags;
+
+
+query
+SELECT regexp_extract(file, '[.]([a-z]+)$', 1) AS kind, count(*) AS files
+FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
+GROUP BY ALL ORDER BY kind;
+----
+kind	files
+col	4
+doc	1
+idx	2
+seg	4
 
 
 statement ok
@@ -122,3 +142,11 @@ SELECT count(*) AS n, min(id) AS lo, max(id) AS hi FROM sfd_tags WHERE tag @@ 's
 ----
 n	lo	hi
 10	1000	1009
+
+
+connection after_crash
+query
+SELECT count(*) AS n, min(id) AS lo, max(id) AS hi FROM sfd_tags WHERE tag @@ 'spread';
+----
+n	lo	hi
+10	2000	2018

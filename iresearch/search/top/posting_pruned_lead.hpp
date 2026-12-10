@@ -53,9 +53,8 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const detail::ScoreArgs& args) {
-    if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _left_in_leaf = 1;
-    }
+    _most_freq = BestFreq(meta.best);
+    Base::PrepareCommon(meta, doc_in, layout, segment, field, args);
   }
 
   PostingPrunedLead(const PostingMeta& meta, const duckdb::InputFile* doc_in,
@@ -92,7 +91,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   IRS_FORCE_INLINE doc_id_t Next() {
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
       ReadLeaf(_doc);
@@ -154,7 +153,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
     if (!_walk.Armed() || Base::BoundScore({.freq = 1, .norm = 1}) > required) {
       return _least_freq;
     }
-    auto most = _walk.Index().Root().freq + 1;
+    auto most = _most_freq + 1;
     while (_least_freq < most) {
       const auto mid = _least_freq + (most - _least_freq) / 2;
       if (Base::BoundScore({.freq = mid, .norm = mid}) > required) {
@@ -175,7 +174,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
     if (!_needs_reposition || _walk.LandingDoc() + 1 != target) {
       return Seek(target);
     }
-    return _left_in_list != 0 ? target : doc_limits::eof();
+    return _left_in_list != 0 ? target : doc_limits::kEOF;
   }
 
   IRS_FORCE_INLINE doc_id_t Scan(doc_id_t target) noexcept {
@@ -190,7 +189,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
 
   IRS_NO_INLINE doc_id_t SeekSlow(doc_id_t target) {
     if (!_needs_reposition && _left_in_list != 0 &&
-        target - _last <= _last - _base) {
+        target - this->LeafSpan() <= _last) {
       ReadLeaf(_last);
       if (target <= _last) [[likely]] {
         return _doc = Scan(target);
@@ -199,7 +198,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
     Base::AdvanceBlock(target);
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
       ReadLeaf(_doc);
@@ -213,7 +212,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
         }
       }
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeaf(*(std::end(_docs) - 1));
     }
@@ -221,6 +220,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
 
   score_t _required = std::numeric_limits<score_t>::lowest();
   uint32_t _least_freq = 1;
+  uint32_t _most_freq = 0;
 };
 
 }  // namespace irs::top

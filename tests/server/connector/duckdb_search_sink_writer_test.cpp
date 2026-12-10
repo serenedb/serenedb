@@ -62,7 +62,7 @@ class DocCursor {
         _size = _postings->NextDocs(_docs, nullptr);
         _at = 0;
         if (_size == 0) {
-          return _doc = irs::doc_limits::eof();
+          return _doc = irs::doc_limits::kEOF;
         }
       }
       _doc = _docs[_at++];
@@ -80,7 +80,7 @@ class DocCursor {
   irs::doc_id_t _docs[irs::doc_limits::kBlockSize];
   uint32_t _at = 0;
   uint32_t _size = 0;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 irs::doc_id_t SeekPostings(DocCursor& postings, irs::doc_id_t target) {
@@ -338,7 +338,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
     auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{static_cast<uint64_t>(doc_id)};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       return duckdb::FlatVector::GetData<int64_t>(out)[0];
     };
@@ -419,8 +419,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
     const auto snapshot = _dir.Read();
     ASSERT_EQ(1, snapshot.size());
     irs::DocRemovalBuilder removal;
-    removal.Add(0, 2);
-    removal.Add(0, 4);
+    removal.Add(0, 1);
+    removal.Add(0, 3);
     _dir.Remove(*std::move(removal).Finish(snapshot));
   }
 
@@ -496,19 +496,19 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
   auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
     auto pk_state = pk_column->InitScan(pk_ctx);
     duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-    const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+    const std::array<uint64_t, 1> rows{static_cast<uint64_t>(doc_id)};
     irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };
   auto find_doc_for_pk = [&](int64_t target) -> irs::doc_id_t {
     const uint64_t rows = pk_column->RowCount();
     for (uint64_t row = 0; row < rows; ++row) {
-      const auto doc = static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+      const auto doc = static_cast<irs::doc_id_t>(row);
       if (read_pk_at(doc) == target) {
         return doc;
       }
     }
-    return irs::doc_limits::invalid();
+    return irs::doc_limits::kInvalid;
   };
   auto varchar_terms = segment.Field(connector::ColumnId{1});
   ASSERT_NE(nullptr, varchar_terms);
@@ -672,7 +672,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
          doc = docs->Next()) {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{static_cast<uint64_t>(doc)};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       pks.push_back(duckdb::FlatVector::GetData<int64_t>(out)[0]);
     }
@@ -746,7 +746,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
          doc = docs->Next()) {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{static_cast<uint64_t>(doc)};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       pks.push_back(duckdb::FlatVector::GetData<int64_t>(out)[0]);
     }
@@ -809,7 +809,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
     auto pk_state = pk_column->InitScan(pk_ctx);
     duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-    const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+    const std::array<uint64_t, 1> rows{static_cast<uint64_t>(doc_id)};
     irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };

@@ -318,7 +318,7 @@ TEST(TokenizerStore, FillRowMatchesPerValueFills) {
       SCOPED_TRACE(LayoutName(layout));
       const auto per_value =
         CollectDocs(traits, layout, [&](irs::TokenSink& w) {
-          irs::doc_id_t doc = irs::doc_limits::min();
+          irs::doc_id_t doc = irs::doc_limits::kMin;
           for (const auto& row : rows) {
             for (const auto& value : row) {
               tokenizer->Fill(value, doc, w, {layout});
@@ -327,7 +327,7 @@ TEST(TokenizerStore, FillRowMatchesPerValueFills) {
           }
         });
       const auto per_row = CollectDocs(traits, layout, [&](irs::TokenSink& w) {
-        irs::doc_id_t doc = irs::doc_limits::min();
+        irs::doc_id_t doc = irs::doc_limits::kMin;
         for (const auto& row : rows) {
           const auto fmt = tests::ValuesFormat(row);
           tokenizer->FillRow(fmt, 0, static_cast<uint32_t>(row.size()), doc++,

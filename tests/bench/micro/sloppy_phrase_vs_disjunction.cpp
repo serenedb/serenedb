@@ -917,7 +917,7 @@ template<typename MakeFn>
     for (const auto& query : prepared.queries) {
       auto plan = irs::count::MakeRoot(*query);
       if (plan) {
-        per_iter += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+        per_iter += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
       }
     }
     benchmark::DoNotOptimize(per_iter);
@@ -1033,9 +1033,8 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
       if (!docs || !offs) {
         continue;
       }
-      const auto end =
-        irs::doc_limits::min() + static_cast<irs::doc_id_t>(rdr[seg].Docs());
-      for (auto min = irs::doc_limits::min(); min < end;
+      const auto end = static_cast<irs::doc_id_t>(rdr[seg].Docs());
+      for (auto min = irs::doc_limits::kMin; min < end;
            min += static_cast<irs::doc_id_t>(doc_buf.size())) {
         const auto max = std::min<irs::doc_id_t>(
           min + static_cast<irs::doc_id_t>(doc_buf.size()), end);

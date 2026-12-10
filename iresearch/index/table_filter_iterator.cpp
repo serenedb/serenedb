@@ -299,7 +299,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
     mask = in;
   }
   auto& f = _cols.front();
-  const auto first = static_cast<uint64_t>(base) - irs::doc_limits::min();
+  const auto first = static_cast<uint64_t>(base);
   const auto end =
     std::min<uint64_t>(first + uint64_t{words} * 64, f.reader->RowCount());
   if (end <= first) {
@@ -482,8 +482,7 @@ duckdb::idx_t ColFilterChain::FilterRows(uint64_t anchor, duckdb::idx_t span,
                                   chunk.data[j]);
     }
     const auto approved = EvaluateRow(row, survivors, [&](duckdb::idx_t k) {
-      return static_cast<doc_id_t>(anchor + sel.get_index(k)) +
-             doc_limits::min();
+      return static_cast<doc_id_t>(anchor + sel.get_index(k));
     });
     if (approved != survivors) {
       sel.SliceInPlace(_row_sel, approved);
@@ -511,7 +510,7 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
       r.points[j]->FetchRow(row, vector, 0);
     }
     if (EvaluateRow(r, 1, [&](duckdb::idx_t) {
-          return static_cast<doc_id_t>(row) + doc_limits::min();
+          return static_cast<doc_id_t>(row);
         }) == 0) {
       return false;
     }
@@ -531,21 +530,19 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
   while (i < n) {
     // Group the ascending docs that fall in one columnstore block: zonemap
     // and the codec filter both work per block.
-    const uint64_t anchor = docs[i] - irs::doc_limits::min();
+    const uint64_t anchor = docs[i];
     const uint64_t rg_end = window_col != nullptr
                               ? window_col->RowGroupEnd(anchor)
                               : std::numeric_limits<uint64_t>::max();
     const auto limit =
       std::min<uint64_t>(rg_end, anchor + STANDARD_VECTOR_SIZE);
-    const auto j = static_cast<duckdb::idx_t>(GallopIndex(i, n, [&](size_t k) {
-      return docs[k] - irs::doc_limits::min() < limit;
-    }));
+    const auto j = static_cast<duckdb::idx_t>(GallopIndex(
+      i, n, [&](size_t k) { return static_cast<uint64_t>(docs[k]) < limit; }));
     const duckdb::idx_t run = j - i;
-    const auto span = static_cast<duckdb::idx_t>(
-      (docs[j - 1] - irs::doc_limits::min()) - anchor + 1);
+    const auto span = static_cast<duckdb::idx_t>(docs[j - 1] - anchor + 1);
     _sel.Initialize(_sel_data);
     for (duckdb::idx_t k = 0; k < run; ++k) {
-      _sel.set_index(k, (docs[i + k] - irs::doc_limits::min()) - anchor);
+      _sel.set_index(k, docs[i + k] - anchor);
     }
     const auto survivors = FilterWindow(anchor, span, _sel, run, nullptr);
     CompactByOffsets(_sel, run, survivors, anchor, docs + i,
@@ -671,17 +668,16 @@ duckdb::idx_t ColFilterChain::WalkMask(
     // The row of a bit is computed from the bit, never from a base of its
     // own: bit zero of a whole segment's set stands for document zero, which
     // is no row at all.
-    const uint64_t anchor = (base + off) - irs::doc_limits::min();
+    const uint64_t anchor = (base + off);
     if (const auto dead = DeadUntil(anchor); dead != 0) {
-      if (!skip(dead + irs::doc_limits::min() - base)) {
+      if (!skip(dead - base)) {
         return total;
       }
       continue;
     }
-    const uint64_t limit =
-      window_col != nullptr
-        ? window_col->RowGroupEnd(anchor) + irs::doc_limits::min() - base
-        : std::numeric_limits<uint64_t>::max();
+    const uint64_t limit = window_col != nullptr
+                             ? window_col->RowGroupEnd(anchor) - base
+                             : std::numeric_limits<uint64_t>::max();
     _sel.Initialize(_sel_data);
     duckdb::idx_t run = 0;
     uint64_t last = off;
@@ -915,8 +911,7 @@ void ColFilterChain::CompactByOffsets(const duckdb::SelectionVector& sel,
       }
       return;
     }
-    const auto first =
-      static_cast<irs::doc_id_t>(anchor) + irs::doc_limits::min();
+    const auto first = static_cast<irs::doc_id_t>(anchor);
     [[maybe_unused]] duckdb::idx_t k = 0;
     for (duckdb::idx_t s = 0; s < survivors; ++s) {
       const auto doc = first + static_cast<irs::doc_id_t>(sel.get_index(s));

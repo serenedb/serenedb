@@ -174,7 +174,7 @@ uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
     uint32_t n = 0;
     if (remap->id_map.empty()) {
       n = it->NextDocs(docs, freqs);
-      const auto shift = remap->base_id - doc_limits::min();
+      const auto shift = remap->base_id;
       for (uint32_t i = 0; i != n; ++i) {
         docs[i] += shift;
       }
@@ -572,11 +572,11 @@ uint64_t KeyedDicts(const FieldMetaMapT& field_meta_map) noexcept {
 
 doc_id_t ComputeDocIds(DocIdMapT& doc_id_map, const SegmentView& reader,
                        doc_id_t next_id) {
-  doc_id_map.resize(reader.Docs() + doc_limits::min(), doc_limits::eof());
+  doc_id_map.resize(reader.Docs(), doc_limits::kEOF);
   auto mask = MakeGenericDocsMask(reader);
   uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
   const auto end = LiveEnd(reader);
-  for (auto window = doc_limits::min(); window < end;) {
+  for (auto window = doc_limits::kMin; window < end;) {
     const auto count = std::min(end - window, detail::kWindowDocs);
     const auto alive = mask.FillLive(window, count, live);
     auto* IRS_RESTRICT out = doc_id_map.data() + window;
@@ -660,7 +660,7 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
       }
       continue;
     }
-    SDB_ASSERT(reader->RowCount() == src.reader->Docs());
+    SDB_ASSERT(reader->RowCount() == static_cast<uint64_t>(src.reader->Docs()));
     any_source_has_norm = true;
     for (size_t r = 0; r != reader->RegionCount(); ++r) {
       pieces.push_back({&src, reader, r, reader->Stats(r)});
@@ -761,15 +761,14 @@ bool ComputeDocMappingsAndFieldMeta(
   std::vector<MergeWriter::ReaderCtx>& readers, doc_id_t& docs,
   FieldMetaMapT& field_meta_map, CompoundFieldIterator& fields_itr,
   IndexFeatures& index_features, const IndexFieldOptions* field_options) {
-  doc_id_t base_id = doc_limits::min();
+  doc_id_t base_id = doc_limits::kMin;
   for (auto& reader_ctx : readers) {
     SDB_ASSERT(reader_ctx.reader);
     auto& reader = *reader_ctx.reader;
     const auto docs_count = reader.Docs();
-    SDB_ENSURE(
-      base_id - doc_limits::min() + reader.LiveDocs() <= doc_limits::kMaxDocs,
-      "a merge into one segment of more than ", doc_limits::kMaxDocs,
-      " documents");
+    SDB_ENSURE(reader.LiveDocs() <= doc_limits::kMaxDocs - base_id,
+               "a merge into one segment of more than ", doc_limits::kMaxDocs,
+               " documents");
     reader_ctx.remap.base_id = base_id;
     if (reader.LiveDocs() == docs_count) {
       base_id += static_cast<doc_id_t>(docs_count);
@@ -785,7 +784,7 @@ bool ComputeDocMappingsAndFieldMeta(
     }
     fields_itr.Add(reader, reader_ctx.remap);
   }
-  docs = base_id - doc_limits::min();
+  docs = base_id;
   return true;
 }
 
@@ -875,7 +874,7 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
       .tracker = tracker,
       .norms = &norms.norms,
       .scorer = _scorer,
-      .doc_count = docs,
+      .doc_count = static_cast<size_t>(docs),
       .index_features = index_features,
       .index = &idx,
       .clusters = idx.Clusters(),
@@ -926,7 +925,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   PieceFieldWriter field_writer{*reader, /*compaction=*/true};
   const FlushState state{
     .tracker = tracker,
-    .doc_count = docs,
+    .doc_count = static_cast<size_t>(docs),
     .index_features = index_features,
   };
   if (!WriteFields(field_writer, state, fields_itr, merged_norm_ids,

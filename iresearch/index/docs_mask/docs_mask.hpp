@@ -158,6 +158,8 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
   using Base = docs_mask::Chunked<DocsMask<K>, K>;
   using Base::_layout;
 
+  static constexpr auto kEnd = static_cast<uint32_t>(doc_limits::kEOF);
+
   template<typename P, typename Make>
   friend decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                         bool single);
@@ -170,10 +172,10 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
   using Base::Remove;
 
   IRS_FORCE_INLINE bool Test(doc_id_t doc) noexcept {
-    doc_id_t offset = doc - _base;
+    auto offset = static_cast<uint32_t>(doc - _base);
     if (offset >= _limit) [[unlikely]] {
       Rebase(doc);
-      offset = doc - _base;
+      offset = static_cast<uint32_t>(doc - _base);
     }
     return Bit(_words, offset);
   }
@@ -231,37 +233,35 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t doc) const noexcept {
     const auto begin = _layout.Begin();
-    const doc_id_t offset = doc - begin;
+    const auto offset = static_cast<uint32_t>(doc - begin);
     const auto chunk = offset >> docs_mask::kChunkShift;
     if (chunk >= _layout.Count()) [[unlikely]] {
-      return doc < begin ? begin : doc_limits::eof();
+      return doc < begin ? begin : doc_limits::kEOF;
     }
     const auto low = offset & docs_mask::kChunkLow;
     const auto rest = _layout.At(chunk).Words()[low / 64] & HeadMask(low);
-    const auto found =
-      uint64_t{doc} - low % 64 + static_cast<uint64_t>(std::countr_zero(rest));
-    return static_cast<doc_id_t>(std::min<uint64_t>(found, doc_limits::eof()));
+    const auto found = static_cast<uint32_t>(doc) - low % 64 +
+                       static_cast<uint32_t>(std::countr_zero(rest));
+    return static_cast<doc_id_t>(std::min(found, kEnd));
   }
 
   IRS_FORCE_INLINE doc_id_t NextLive(doc_id_t doc) const noexcept {
-    const auto begin = _layout.Begin();
-    uint64_t at = doc;
-    while (at < doc_limits::eof()) {
+    const auto begin = static_cast<uint32_t>(_layout.Begin());
+    auto at = static_cast<uint32_t>(doc);
+    while (at < kEnd) {
       const auto offset = at - begin;
       if (at < begin || (offset >> docs_mask::kChunkShift) >= _layout.Count()) {
         return static_cast<doc_id_t>(at);
       }
-      const auto low = static_cast<uint32_t>(offset & docs_mask::kChunkLow);
+      const auto low = offset & docs_mask::kChunkLow;
       const auto live =
-        _layout.At(static_cast<uint32_t>(offset >> docs_mask::kChunkShift))
-          .NextUnset(low);
+        _layout.At(offset >> docs_mask::kChunkShift).NextUnset(low);
       at += live - low;
       if (live != docs_mask::kChunkDocs) {
-        return at < doc_limits::eof() ? static_cast<doc_id_t>(at)
-                                      : doc_limits::eof();
+        return static_cast<doc_id_t>(std::min(at, kEnd));
       }
     }
-    return doc_limits::eof();
+    return doc_limits::kEOF;
   }
 
   void Remove(doc_id_t min, doc_id_t max,
@@ -271,33 +271,33 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
 
  private:
   explicit DocsMask(const DocumentMask* mask) noexcept : Base{mask} {
-    Rebase(doc_limits::min());
+    Rebase(doc_limits::kMin);
   }
 
   IRS_FORCE_INLINE static bool Bit(const uint64_t* words,
-                                   doc_id_t offset) noexcept {
+                                   uint32_t offset) noexcept {
     return ((words[offset / 64] >> (offset % 64)) & 1) != 0;
   }
 
   IRS_FORCE_INLINE bool PinBlock(doc_id_t first, doc_id_t last) noexcept {
-    if (first - _base >= _limit) {
+    if (static_cast<uint32_t>(first - _base) >= _limit) {
       Rebase(first);
     }
-    return last - _base < _limit;
+    return static_cast<uint32_t>(last - _base) < _limit;
   }
 
   IRS_NO_INLINE void Rebase(doc_id_t doc) noexcept {
     _base = doc & ~docs_mask::kChunkLow;
-    _limit = static_cast<doc_id_t>(docs_mask::kChunkDocs);
+    _limit = static_cast<uint32_t>(docs_mask::kChunkDocs);
     const auto begin = _layout.Begin();
-    const doc_id_t offset = doc - begin;
+    const auto offset = static_cast<uint32_t>(doc - begin);
     const auto chunk = offset >> docs_mask::kChunkShift;
     _words = doc >= begin && chunk < _layout.Count() ? _layout.At(chunk).Words()
                                                      : docs_mask::kNoWords;
   }
 
   doc_id_t _base = 0;
-  doc_id_t _limit = 0;
+  uint32_t _limit = 0;
   const uint64_t* _words = docs_mask::kNoWords;
 };
 
@@ -327,7 +327,7 @@ inline GenericDocsMask MakeGenericDocsMask(
 }
 
 inline doc_id_t LiveEnd(const SegmentView& segment) noexcept {
-  return static_cast<doc_id_t>(doc_limits::min() + segment.Docs());
+  return segment.Docs();
 }
 
 }  // namespace irs

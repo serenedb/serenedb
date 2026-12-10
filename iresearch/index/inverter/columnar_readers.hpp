@@ -114,7 +114,7 @@ class ColumnarTermIterator final : public TermOnlyIterator {
   }
 
   const ScatteredField* _scattered = nullptr;
-  uint32_t* const* _docs = nullptr;
+  doc_id_t* const* _docs = nullptr;
   uint32_t* const* _pos = nullptr;
   uint32_t* const* _offs_start = nullptr;
   uint32_t* const* _offs_end = nullptr;

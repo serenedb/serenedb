@@ -93,10 +93,10 @@ template<DocsMaskType Mask>
 IRS_FORCE_INLINE doc_id_t NextLiveBefore(Mask& mask, doc_id_t doc,
                                          doc_id_t end) noexcept {
   if (doc >= end) {
-    return doc_limits::eof();
+    return doc_limits::kEOF;
   }
   const auto next = mask.NextLive(doc);
-  return next < end ? next : doc_limits::eof();
+  return next < end ? next : doc_limits::kEOF;
 }
 
 template<DocsMaskType Mask, typename Rest>
@@ -178,7 +178,12 @@ class LiveDocs {
   LiveDocs(Mask mask, doc_id_t live_end) noexcept
     : _mask{std::move(mask)}, _end{live_end} {}
 
-  IRS_FORCE_INLINE doc_id_t Next() noexcept { return Seek(_doc + 1); }
+  IRS_FORCE_INLINE doc_id_t Next() noexcept {
+    if (doc_limits::eof(_doc)) [[unlikely]] {
+      return _doc;
+    }
+    return Seek(_doc + 1);
+  }
 
   IRS_FORCE_INLINE doc_id_t Seek(doc_id_t target) noexcept {
     if (target <= _doc) {
@@ -194,7 +199,7 @@ class LiveDocs {
  private:
   Mask _mask;
   doc_id_t _end;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::detail

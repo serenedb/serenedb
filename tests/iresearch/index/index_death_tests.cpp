@@ -156,8 +156,11 @@ void IndexDeathTest::OpenReader(
 
   tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                               &tests::PayloadedJsonFieldFactory);
-  const auto* doc1 = gen.next();
-  const auto* doc2 = gen.next();
+  constexpr std::string_view kNames[]{"A", "B", "C", "D", "E", "F", "G"};
+  std::vector<const tests::Document*> docs;
+  for (size_t i = 0; i != std::size(kNames); ++i) {
+    docs.push_back(gen.next());
+  }
   auto query_doc2 = MakeByTerm(kNameId, "B");
 
   // create source segment
@@ -167,8 +170,9 @@ void IndexDeathTest::OpenReader(
   // write index
   {
     auto writer = dir.Session();
-    ASSERT_TRUE(InsertWithName(writer, *doc1));
-    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    for (const auto* doc : docs) {
+      ASSERT_TRUE(InsertWithName(writer, *doc));
+    }
     dir.Commit(writer);
 
     tests::Remove(dir, query_doc2);
@@ -184,14 +188,15 @@ void IndexDeathTest::OpenReader(
   auto reader = dir.Reopen().Read();
 
   ASSERT_EQ(1, reader.size());
-  ASSERT_EQ(2, reader.Docs());
-  ASSERT_EQ(1, reader.LiveDocs());
+  ASSERT_EQ(std::size(kNames), reader.Docs());
+  ASSERT_EQ(std::size(kNames) - 1, reader.LiveDocs());
 
   // validate index
   tests::index_t expected_index;
   expected_index.emplace_back();
-  expected_index.back().insert(*doc1);
-  expected_index.back().insert(*doc2);
+  for (const auto* doc : docs) {
+    expected_index.back().insert(*doc);
+  }
   tests::AssertIndex(reader, expected_index, kAllFeatures);
 
   // validate columnstore
@@ -199,24 +204,25 @@ void IndexDeathTest::OpenReader(
   const auto* column = segment.Column(kNameId);
   ASSERT_NE(nullptr, column);
   irs::tests::BlobPointReader values{segment, *column};
-  ASSERT_EQ(2, segment.Docs());
-  ASSERT_EQ(1, segment.LiveDocs());
+  ASSERT_EQ(std::size(kNames), segment.Docs());
+  ASSERT_EQ(std::size(kNames) - 1, segment.LiveDocs());
   auto terms = segment.Field(kSameId);
   ASSERT_NE(nullptr, terms);
   auto term_itr = terms->iterator();
   ASSERT_TRUE(term_itr->next());
   auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-  ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-  ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                   values, docs_itr->Value()));
-  ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-  ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                   values, docs_itr->Value()));
+  for (const auto name : kNames) {
+    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
+    ASSERT_EQ(name, irs::tests::ReadStoredStr<std::string_view>(
+                      values, docs_itr->Value()));
+  }
   ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
 
   // validate live docs
   auto live_docs = segment.DocsIterator();
-  ASSERT_EQ(1, live_docs->Next());
+  for (const irs::doc_id_t doc : {0, 2, 3, 4, 5, 6}) {
+    ASSERT_EQ(doc, live_docs->Next());
+  }
   ASSERT_TRUE(irs::doc_limits::eof(live_docs->Next()));
 }
 

@@ -385,7 +385,7 @@ class ColNumericCodecTest : public TestBase {
     }
     for (const uint64_t stride : {uint64_t{2}, uint64_t{41}, uint64_t{5003}}) {
       irs::ColumnReader::PointReader cursor{r, *col};
-      std::vector<uint32_t> picked;
+      std::vector<irs::doc_id_t> picked;
       for (uint64_t g = stride / 2; g < rows; g += stride) {
         picked.push_back(g);
         if (g % 7 == 0 && g + 1 < rows) {
@@ -396,7 +396,7 @@ class ColNumericCodecTest : public TestBase {
         const auto take =
           std::min<size_t>(picked.size() - i, STANDARD_VECTOR_SIZE);
         duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
-        cursor.FetchRows(std::span<const uint32_t>{&picked[i], take}, 0, out,
+        cursor.FetchRows(std::span<const irs::doc_id_t>{&picked[i], take}, out,
                          0);
         for (size_t k = 0; k < take; ++k) {
           ExpectRow(out, k, picked[i + k], gen, type);
@@ -2450,7 +2450,7 @@ TEST_F(ColNumericCodecTest, RowsOfDifferenceBlocksReadInAnyOrder) {
          {uint64_t{1}, uint64_t{2}, uint64_t{37}, uint64_t{700}}) {
       SCOPED_TRACE(stride);
       irs::ColumnReader::PointReader cursor{r, *col};
-      std::vector<uint32_t> picked;
+      std::vector<irs::doc_id_t> picked;
       for (uint64_t g = stride / 2; g < kRows; g += stride) {
         picked.push_back(static_cast<uint32_t>(g));
       }
@@ -2458,7 +2458,7 @@ TEST_F(ColNumericCodecTest, RowsOfDifferenceBlocksReadInAnyOrder) {
         const auto take =
           std::min<size_t>(picked.size() - i, STANDARD_VECTOR_SIZE);
         duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
-        cursor.FetchRows(std::span<const uint32_t>{&picked[i], take}, 0, out,
+        cursor.FetchRows(std::span<const irs::doc_id_t>{&picked[i], take}, out,
                          0);
         for (size_t k = 0; k < take; ++k) {
           ExpectRow(out, k, picked[i + k], rising, type);
@@ -3442,12 +3442,12 @@ TEST_F(ColNumericCodecTest, PointReadsOnByteShuffledFrames) {
             uint64_t{164}, uint64_t{40000}, uint64_t{40001}, uint64_t{99}}) {
         expect(g);
       }
-      std::vector<uint32_t> picked;
+      std::vector<irs::doc_id_t> picked;
       for (uint64_t g = 7; g < kRows; g += 1531) {
         picked.push_back(static_cast<uint32_t>(g));
       }
       duckdb::Vector batch{c.type, STANDARD_VECTOR_SIZE};
-      cursor.FetchRows(std::span<const uint32_t>{picked}, 0, batch, 0);
+      cursor.FetchRows(std::span<const irs::doc_id_t>{picked}, batch, 0);
       for (size_t k = 0; k < picked.size(); ++k) {
         ExpectRow(batch, k, picked[k], c.gen, c.type);
       }
@@ -5934,7 +5934,7 @@ TEST_F(ColNumericCodecTest, PointReadsOfNeighboursInTwoFramesReadBack) {
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
   irs::ColumnReader::PointReader cursor{r, *col};
-  std::vector<uint32_t> picked;
+  std::vector<irs::doc_id_t> picked;
   for (uint64_t f = 1; f < 4; ++f) {
     for (const uint64_t g :
          {f * kFrameRows - 1, f * kFrameRows + 1, f * kFrameRows + 2}) {
@@ -5942,7 +5942,7 @@ TEST_F(ColNumericCodecTest, PointReadsOfNeighboursInTwoFramesReadBack) {
     }
   }
   duckdb::Vector batch{type, STANDARD_VECTOR_SIZE};
-  cursor.FetchRows(std::span<const uint32_t>{picked}, 0, batch, 0);
+  cursor.FetchRows(std::span<const irs::doc_id_t>{picked}, batch, 0);
   for (size_t k = 0; k < picked.size(); ++k) {
     ExpectRow(batch, k, picked[k], four_bytes, type);
   }

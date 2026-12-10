@@ -390,7 +390,7 @@ void KeyProbe::ForEach(std::string_view key,
   }
   for (const auto& hot : _hots) {
     hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
-      const auto row = doc - irs::doc_limits::min();
+      const auto row = doc;
       if (row >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
         return true;
       }
@@ -417,7 +417,8 @@ void KeyProbe::ForEachSorted(
     }
     source.field->LookupBatch(
       rest.size(), [&](size_t i) { return Bytes(keys[rest[i]]); },
-      [&](size_t i, const irs::PostingMeta& meta) {
+      [&](size_t i, const irs::PostingMeta& meta,
+          irs::TermReader::PositionsOf) {
         source.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
           if (source.masks.Contains(doc)) {
             return true;

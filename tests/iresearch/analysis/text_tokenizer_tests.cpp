@@ -1071,7 +1071,7 @@ TEST(sentence_tokenizer_test, native_fills_match_pull) {
         }
       };
       tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-      ASSERT_TRUE(stream->Fill(tests::ToStringT(value), irs::doc_limits::min(),
+      ASSERT_TRUE(stream->Fill(tests::ToStringT(value), irs::doc_limits::kMin,
                                sink.writer, {sink.layout}));
       sink.writer.Finish();
       ASSERT_EQ(1, flushes);

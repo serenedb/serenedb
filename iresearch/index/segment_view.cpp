@@ -34,11 +34,10 @@ namespace {
 
 class SegmentAllDocs : public lead::Node {
  public:
-  explicit SegmentAllDocs(doc_id_t docs) noexcept
-    : _max_doc{doc_limits::min() + docs - 1} {}
+  explicit SegmentAllDocs(doc_id_t docs) noexcept : _max_doc{docs - 1} {}
 
   doc_id_t Next() noexcept final {
-    _doc = _doc < _max_doc ? _doc + 1 : doc_limits::eof();
+    _doc = _doc < _max_doc ? _doc + 1 : doc_limits::kEOF;
     return _doc;
   }
 
@@ -46,13 +45,13 @@ class SegmentAllDocs : public lead::Node {
     if (target <= _doc) [[unlikely]] {
       return _doc;
     }
-    _doc = target <= _max_doc ? target : doc_limits::eof();
+    _doc = target <= _max_doc ? target : doc_limits::kEOF;
     return _doc;
   }
 
  private:
   const doc_id_t _max_doc;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace
@@ -72,7 +71,7 @@ lead::Node::ptr SegmentView::DocsIterator() const {
     return memory::make_managed<SegmentAllDocs>(Docs());
   }
   SDB_ASSERT(!_deleted->Empty());
-  const auto live_end = static_cast<doc_id_t>(doc_limits::min() + Docs());
+  const auto live_end = static_cast<doc_id_t>(Docs());
   return ResolveDocsMask(
     _deleted, [&]<DocsMaskType Mask>(Mask docs_mask) -> lead::Node::ptr {
       return memory::make_managed<lead::Impl<detail::LiveDocs<Mask>>>(

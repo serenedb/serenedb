@@ -302,15 +302,15 @@ void UnpackHorizontalDelta(const byte_type* IRS_RESTRICT in, uint32_t len,
     }
     if constexpr (B > kMaxPackGroupBits) {
       const uint32_t from = groups * kGroup;
-      UnpackRest<B, 0>(in, from, len, out);
-      prev = carry[0];
+      UnpackRest<B, 0>(in, from, len, reinterpret_cast<uint32_t*>(out));
+      prev = static_cast<doc_id_t>(carry[0]);
       for (uint32_t i = from; i != len; ++i) {
         prev += out[i] + 1;
         out[i] = prev;
       }
     }
   } else {
-    UnpackHorizontal<B, 0>(in, len, out);
+    UnpackHorizontal<B, 0>(in, len, reinterpret_cast<uint32_t*>(out));
     ScanDocs(out, len, prev);
   }
 }

@@ -363,7 +363,7 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
       continue;
     }
     if (auto plan = irs::count::MakeRoot(*query)) {
-      hits += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      hits += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
   }
   return hits;

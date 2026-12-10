@@ -66,6 +66,7 @@ struct EmptySeekTermIterator : SeekTermIterator {
   bool seek(bytes_view /*value*/) noexcept final { return false; }
 
   const PostingMeta& cookie() const noexcept final { return kNoPosting; }
+  PostingPositions positions() const noexcept final { return {}; }
 };
 
 EmptySeekTermIterator gEmptySeekIterator;

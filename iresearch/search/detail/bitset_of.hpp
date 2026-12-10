@@ -323,7 +323,7 @@ uint64_t FoldReadClause(std::span<const Term> terms, doc_id_t docs_count,
 
 inline bool FoldIsFaster(uint64_t per_window, size_t terms, uint64_t docs,
                          doc_id_t docs_count) noexcept {
-  const uint64_t windows = docs_count / kWindowDocs + 1;
+  const uint64_t windows = static_cast<uint32_t>(docs_count) / kWindowDocs + 1;
   return terms * docs >= per_window * windows;
 }
 
@@ -336,7 +336,7 @@ inline bool FoldIsSmaller(size_t terms, const duckdb::InputFile* doc,
   const uint64_t leaf = Resolve(doc, []<typename Input> -> uint64_t {
     return kWindowLeafBytes<PostingFill<Input>>;
   });
-  return terms * leaf >= (uint64_t{docs_count} + doc_limits::min()) / 8;
+  return terms * leaf >= static_cast<uint64_t>(docs_count) / 8;
 }
 
 inline bool TakeFold(bool faster, size_t terms, const duckdb::InputFile* doc,
@@ -410,15 +410,38 @@ inline uint64_t WalkConjunctionCost(
   return candidates * terms;
 }
 
+template<typename DocsOf>
+bool FoldBeatsWindow(size_t terms, DocsOf&& docs_of,
+                     doc_id_t docs_count) noexcept {
+  if (terms < 3) {
+    return false;
+  }
+  const uint64_t docs = static_cast<uint32_t>(docs_count);
+  const uint64_t pair = docs_of(0) * docs_of(1) / std::max<uint64_t>(docs, 1);
+  return pair * kWindowDocs >= docs;
+}
+
+inline bool TakeTermsFold(const BitsetBuckets& buckets,
+                          const duckdb::InputFile* doc,
+                          doc_id_t docs_count) noexcept {
+  SDB_ASSERT(!buckets.NeedsSet());
+  const std::span clauses{buckets.must};
+  const auto docs_of = [&](size_t i) -> uint64_t {
+    return CookieOf(clauses[i].front()).docs_count;
+  };
+  return TakeFold(FoldBeatsWindow(clauses.size(), docs_of, docs_count),
+                  clauses.size() + buckets.must_not.size(), doc, docs_count);
+}
+
 inline bool TakeConjunctionFold(const BitsetBuckets& buckets,
                                 const duckdb::InputFile* doc,
                                 doc_id_t docs_count,
                                 uint64_t candidates) noexcept {
-  if (!buckets.NeedsSet()) {
-    return false;
-  }
   const std::span clauses{buckets.must};
   SDB_ASSERT(clauses.size() > 1);
+  if (!buckets.NeedsSet()) {
+    return TakeTermsFold(buckets, doc, docs_count);
+  }
   const auto cost =
     FoldConjunctionCost(clauses, 0, buckets.Seed(docs_count), docs_count);
   size_t terms = 0;

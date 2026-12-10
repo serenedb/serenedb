@@ -45,7 +45,7 @@ RowPositionDeduplicator::RowPositionDeduplicator(
   for (uint32_t segment = 0; segment != _segments; ++segment) {
     _first_page[segment + 1] =
       _first_page[segment] +
-      static_cast<uint32_t>(view[segment].Docs() >> kPageShift) + 1;
+      ((static_cast<uint32_t>(view[segment].Docs()) + kPageLow) >> kPageShift);
   }
   _pages = std::make_unique<std::atomic<Bitset*>[]>(_first_page[_segments]);
 }

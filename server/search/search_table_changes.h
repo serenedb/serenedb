@@ -98,8 +98,7 @@ void PatchSegmentRows(std::optional<SegmentPatchBuilder>& patches,
            connector::RowPositionIndex(order[i].first) == index;
          ++i) {
       sel.set_index(rows.size(), order[i].second);
-      rows.push_back(connector::RowPositionDoc(order[i].first) -
-                     irs::doc_limits::min());
+      rows.push_back(connector::RowPositionDoc(order[i].first));
     }
     patches->Add(reader[index].Id(), rows, [&](size_t c) {
       return duckdb::Vector{chunk.data[columns[c].input], sel, rows.size()};

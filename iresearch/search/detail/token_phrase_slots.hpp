@@ -93,7 +93,8 @@ class PhraseRows {
 
   size_t Gather(std::span<const doc_id_t> hits) {
     auto n = hits.size();
-    while (n != 0 && hits[n - 1] - doc_limits::min() >= _column->RowCount()) {
+    while (n != 0 &&
+           static_cast<uint64_t>(hits[n - 1]) >= _column->RowCount()) {
       --n;
     }
     if (n == 0) {
@@ -147,7 +148,7 @@ class TokenPhraseSlots {
       return *it;
     }
     _batch = 1;
-    return Fill(_end ? doc_limits::eof() : _approx.Seek(target));
+    return Fill(_end ? doc_limits::kEOF : _approx.Seek(target));
   }
 
   doc_id_t Next(doc_id_t) {
@@ -155,7 +156,7 @@ class TokenPhraseSlots {
       return _hits[_pos];
     }
     _batch = std::min(_batch * 2, kMaxBatch);
-    return Fill(_end ? doc_limits::eof() : _approx.Next());
+    return Fill(_end ? doc_limits::kEOF : _approx.Next());
   }
 
   doc_id_t Probe(doc_id_t target) { return _approx.Probe(target); }

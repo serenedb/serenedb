@@ -379,7 +379,8 @@ irs::SegmentLimits Store::Limits() const noexcept {
   irs::SegmentLimits limits;
   if (const auto docs = _segment_docs_max.load(std::memory_order_relaxed);
       docs != 0) {
-    limits.docs = std::min<irs::doc_id_t>(docs, irs::doc_limits::kMaxDocs);
+    limits.docs = static_cast<irs::doc_id_t>(
+      std::min<uint32_t>(docs, irs::doc_limits::kMaxDocs));
   }
   if (!IsSearchTable()) {
     SDB_IF_FAILURE("segment_1000_docs_max") { limits.docs = 1000; }
@@ -689,8 +690,9 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
         types.push_back(column->Type());
       }
     }
-    rows.chunks = (uint64_t{entry->Docs()} + STANDARD_VECTOR_SIZE - 1) /
-                  STANDARD_VECTOR_SIZE;
+    rows.chunks =
+      (static_cast<uint64_t>(entry->Docs()) + STANDARD_VECTOR_SIZE - 1) /
+      STANDARD_VECTOR_SIZE;
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
       irs::ReadContext ctx{entry->segment->Reader()};
@@ -1067,7 +1069,9 @@ irs::WrittenSegment Store::ReplayPiece(
       rows += chunk.rows->size();
     }
   }
-  const auto docs = piece.session.Writer() ? piece.session.Writer()->Docs() : 0;
+  const auto docs = piece.session.Writer()
+                      ? static_cast<uint64_t>(piece.session.Writer()->Docs())
+                      : 0;
   SDB_ENSURE(docs == rows, "table ", _id, ": ", rows,
              " rows of its WAL indexed into ", docs, " documents");
   return piece.session.Seal();

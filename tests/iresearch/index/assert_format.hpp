@@ -185,7 +185,7 @@ class IndexSegment : irs::util::Noncopyable {
   IndexSegment(const IndexSegment& rhs) noexcept = delete;
   IndexSegment& operator=(const IndexSegment& rhs) noexcept = delete;
 
-  irs::doc_id_t doc() const noexcept { return _count + irs::doc_limits::min(); }
+  irs::doc_id_t doc() const noexcept { return _count; }
 
   void insert_indexed(const Ifield& field);
   void insert_stored(const Ifield& field);

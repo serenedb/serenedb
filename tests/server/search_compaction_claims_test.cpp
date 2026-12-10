@@ -105,7 +105,7 @@ TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {
     ASSERT_EQ(1, before.size());
     files = ::tests::FilesOf(before[0], before[0].Base().Files().kinds).size();
     irs::DocRemovalBuilder removal;
-    removal.Add(0, irs::doc_limits::min());
+    removal.Add(0, irs::doc_limits::kMin);
     _dir.Remove(*std::move(removal).Finish(before));
   }
   EXPECT_EQ(0, _dir.RemoveReleased());

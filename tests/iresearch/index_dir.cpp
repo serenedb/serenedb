@@ -75,8 +75,7 @@ irs::WrittenSegment MakeSegment(
   };
   if (live != docs) {
     irs::DocumentMaskBuilder deleted;
-    deleted.AddRange(irs::doc_limits::min(),
-                     irs::doc_limits::min() + (docs - live));
+    deleted.AddRange(irs::doc_limits::kMin, (docs - live));
     written.deleted =
       std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
   }
@@ -147,7 +146,7 @@ void Reader::Remove(const irs::DocRemoval& removal) {
     if (it->deleted) {
       deleted.Merge(*it->deleted);
     }
-    if (deleted.Count() >= it->segment->Docs()) {
+    if (deleted.Count() >= static_cast<size_t>(it->segment->Docs())) {
       _segments.erase(it);
       continue;
     }

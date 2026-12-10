@@ -34,8 +34,7 @@ inline constexpr uint64_t kRowPositionDocMask =
   (uint64_t{1} << kRowPositionDocBits) - 1;
 
 inline uint64_t MakeRowPosition(uint32_t index, irs::doc_id_t doc) noexcept {
-  return uint64_t{index} << kRowPositionDocBits |
-         (doc - irs::doc_limits::min());
+  return uint64_t{index} << kRowPositionDocBits | static_cast<uint32_t>(doc);
 }
 
 inline uint32_t RowPositionIndex(uint64_t position) noexcept {
@@ -43,8 +42,7 @@ inline uint32_t RowPositionIndex(uint64_t position) noexcept {
 }
 
 inline irs::doc_id_t RowPositionDoc(uint64_t position) noexcept {
-  return static_cast<irs::doc_id_t>(position & kRowPositionDocMask) +
-         irs::doc_limits::min();
+  return static_cast<irs::doc_id_t>(position & kRowPositionDocMask);
 }
 
 inline void FillRowPositions(uint32_t index,

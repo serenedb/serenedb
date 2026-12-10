@@ -170,6 +170,56 @@ id
 
 
 query
+SELECT count(*) AS n FROM docs_idx WHERE body @@ ts_like('br%');
+----
+n
+3
+
+
+# A remote scan plans each unit on its own: the second unit's plan starts past
+# the rows of a two-row term and of a run of rows that the first unit holds.
+statement ok
+CREATE TABLE spans (id INT PRIMARY KEY, body TEXT)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+  TABLESPACE ts_s3_${__DATABASE__};
+
+
+statement ok
+CREATE INDEX spans_idx ON spans USING inverted(body ts_s3_english);
+
+
+statement ok
+INSERT INTO spans SELECT i, CASE
+    WHEN i IN (100, 3000) THEN 'zorblax'
+    WHEN i BETWEEN 2040 AND 2060 THEN 'quuxen'
+    ELSE 'filler' END
+  FROM range(0, 4096) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) spans;
+
+
+query
+SELECT id, BM25(spans_idx.tableoid) > 0 AS scored
+FROM spans_idx WHERE body @@ 'zorblax' ORDER BY id;
+----
+id	scored
+100	t
+3000	t
+
+
+query
+SELECT count(*) AS n, min(id) AS lo, max(id) AS hi FROM (
+  SELECT id FROM spans_idx WHERE body @@ 'quuxen'
+  ORDER BY BM25(spans_idx.tableoid) DESC LIMIT 30
+) t;
+----
+n	lo	hi
+21	2040	2060
+
+
+query
 SELECT id FROM docs_idx WHERE body @@ ts_phrase('lazy dog') ORDER BY id;
 ----
 id
@@ -244,6 +294,10 @@ DROP TABLE docs;
 
 statement ok
 DROP TABLE notes;
+
+
+statement ok
+DROP TABLE spans;
 
 
 statement ok

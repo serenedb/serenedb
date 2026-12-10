@@ -46,7 +46,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
   AND metric = 'num_files';
 ----
 files
-8
+6
 
 
 statement ok

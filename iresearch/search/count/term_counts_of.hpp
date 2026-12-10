@@ -40,11 +40,14 @@ class TermCountsOf : public TermCounts {
 
   uint64_t Count(const PostingMeta& term, doc_id_t min, doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
+    if (max <= term.first || term.last < min) {
+      return 0;
+    }
     detail::CountAgainst sink{_set, min, max};
-    if (term.docs_count == 1) {
-      sink.Doc(doc_limits::min() + term.doc_delta);
+    if (IsInline(term)) {
+      detail::ReadInline(term, sink);
     } else {
-      _reader.Read(term, _bounds, FeaturesHaveFreq(_layout), sink);
+      _reader.Read(term, FeaturesHaveFreq(_layout), sink);
     }
     return sink.Total();
   }
@@ -52,9 +55,11 @@ class TermCountsOf : public TermCounts {
   bool Any(uint32_t ordinal, const PostingMeta& term, doc_id_t min,
            doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
-    if (term.docs_count == 1) {
-      const auto doc = doc_limits::min() + term.doc_delta;
-      return doc >= min && doc < max && _set.Contains(doc);
+    if (max <= term.first || term.last < min) {
+      return false;
+    }
+    if (IsInline(term)) {
+      return AnyInline(term, min, max);
     }
     if (ordinal == kNoOrdinal) {
       detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
@@ -73,11 +78,11 @@ class TermCountsOf : public TermCounts {
 
   bool Any(const PostingMeta& term) final {
     SDB_ASSERT(term.docs_count != 0);
-    if (term.docs_count == 1) {
-      return _set.Contains(doc_limits::min() + term.doc_delta);
+    if (IsInline(term)) {
+      return AnyInline(term, doc_limits::kMin, doc_limits::kEOF);
     }
     detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
-    auto doc = doc_limits::min();
+    auto doc = term.first;
     for (;;) {
       doc = posting.Probe(doc);
       if (doc_limits::eof(doc)) {
@@ -95,6 +100,19 @@ class TermCountsOf : public TermCounts {
   }
 
  private:
+  bool AnyInline(const PostingMeta& term, doc_id_t min, doc_id_t max) {
+    const auto span = InlineSpan::Of(term);
+    if (span.pair) {
+      const auto has = [&](doc_id_t doc) {
+        return min <= doc && doc < max && _set.Contains(doc);
+      };
+      return has(span.first) || has(span.last);
+    }
+    const auto lo = std::max(min, span.first);
+    const auto hi = std::min(max, span.last + 1);
+    return lo < hi && _set.Probe(lo) < hi;
+  }
+
   IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t min,
                              doc_id_t max) {
     auto doc = min;

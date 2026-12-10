@@ -40,7 +40,6 @@ namespace irs {
 namespace {
 
 constexpr char kZeros[8]{};
-constexpr size_t kLockedCopyMax = size_t{4} << 10;
 
 class WriteBytes {
  public:
@@ -204,8 +203,6 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
         return offset;
       }
       base = _base;
-      const auto from = (start - _base) / kChunkSize;
-      const auto to = (end - 1 - _base) / kChunkSize;
       if (Idle() && end - _base >= kChunkSize) {
         SDB_ASSERT(Settled());
         if (!_chunks.empty()) {
@@ -221,19 +218,9 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
         }
         _writing = true;
         direct = true;
-      } else if (from == to && end - start <= kLockedCopyMax) {
-        while (_chunks.size() <= from) {
-          _chunks.emplace_back(_pool.emplace());
-        }
-        byte_type* const chunk = _chunks[from].data->bytes.data();
-        WriteBytes{offset - start, parts}.CopyTo(
-          chunk + (start - _base - from * kChunkSize), end - start);
-        _end = end;
-        _queued += end - start;
-        if (!_writing) {
-          TakeReady(batch);
-        }
       } else {
+        const auto from = (start - _base) / kChunkSize;
+        const auto to = (end - 1 - _base) / kChunkSize;
         while (_chunks.size() <= to) {
           _chunks.emplace_back(_pool.emplace());
         }

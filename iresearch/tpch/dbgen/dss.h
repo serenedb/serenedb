@@ -32,6 +32,7 @@
 #include "iresearch/tpch/dbgen/config.h"
 #include "iresearch/tpch/dbgen/shared.h"
 
+#include <memory>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -175,11 +176,50 @@ void dump_seeds_ds(int t, seed_t *seeds);
 #define TEXT_POOL_SIZE  (300 * 1024 * 1024) /* size of the pseudo-text pool */
 #define RNG_PER_SENT    27  /* max number of RNG calls per sentence */
 
-void init_text_pool PROTO((long bSize, DBGenContext *ctx));
-void free_text_pool PROTO(());
+struct DBGenTextPool;
 
-void dbg_text PROTO((char *t, int min, int max, seed_t *seed));
-int dbg_text_source PROTO((int min, int max, seed_t *seed, const char **source));
+struct DBGenTextPoolDeleter {
+	void operator()(DBGenTextPool *pool) const;
+};
+
+struct DBGenDistributions {
+	DBGenDistributions() = default;
+	DBGenDistributions(const DBGenDistributions &) = delete;
+	DBGenDistributions &operator=(const DBGenDistributions &) = delete;
+	~DBGenDistributions();
+
+	distribution nations {};
+	distribution regions {};
+	distribution o_priority_set {};
+	distribution l_instruct_set {};
+	distribution l_smode_set {};
+	distribution l_category_set {};
+	distribution l_rflag_set {};
+	distribution c_mseg_set {};
+	distribution colors {};
+	distribution p_types_set {};
+	distribution p_cntr_set {};
+
+	/* distributions that control text generation */
+	distribution articles {};
+	distribution nouns {};
+	distribution adjectives {};
+	distribution adverbs {};
+	distribution prepositions {};
+	distribution verbs {};
+	distribution terminators {};
+	distribution auxillaries {};
+	distribution np {};
+	distribution vp {};
+	distribution grammar {};
+
+	std::unique_ptr<DBGenTextPool, DBGenTextPoolDeleter> text_pool;
+};
+
+void init_text_pool PROTO((long bSize, DBGenContext *ctx));
+
+void dbg_text PROTO((char *t, int min, int max, seed_t *seed, DBGenContext *ctx));
+int dbg_text_source PROTO((int min, int max, seed_t *seed, const char **source, DBGenContext *ctx));
 
 #ifdef DECLARER
 #define EXTERN
@@ -187,47 +227,10 @@ int dbg_text_source PROTO((int min, int max, seed_t *seed, const char **source))
 #define EXTERN extern
 #endif /* DECLARER */
 
-EXTERN distribution nations;
-EXTERN distribution nations2;
-EXTERN distribution regions;
-EXTERN distribution o_priority_set;
-EXTERN distribution l_instruct_set;
-EXTERN distribution l_smode_set;
-EXTERN distribution l_category_set;
-EXTERN distribution l_rflag_set;
-EXTERN distribution c_mseg_set;
-EXTERN distribution colors;
-EXTERN distribution p_types_set;
-EXTERN distribution p_cntr_set;
-
-/* distributions that control text generation */
-EXTERN distribution articles;
-EXTERN distribution nouns;
-EXTERN distribution adjectives;
-EXTERN distribution adverbs;
-EXTERN distribution prepositions;
-EXTERN distribution verbs;
-EXTERN distribution terminators;
-EXTERN distribution auxillaries;
-EXTERN distribution np;
-EXTERN distribution vp;
-EXTERN distribution grammar;
-
 EXTERN int refresh;
 EXTERN int resume;
 EXTERN long verbose;
-EXTERN long force;
-EXTERN long updates;
-EXTERN long table;
 EXTERN int set_seeds;
-EXTERN char *d_path;
-
-/* added for segmented updates */
-EXTERN int insert_segments;
-EXTERN int delete_segments;
-EXTERN int insert_orders_segment;
-EXTERN int insert_lineitem_segment;
-EXTERN int delete_segment;
 
 /*****************************************************************
  ** table level defines use the following naming convention: t_ccc_xxx
@@ -559,6 +562,7 @@ struct DBGenContext {
 
 	long scale_factor = 1;
 	long *permute = NULL;
+	DBGenDistributions *dists = NULL;
 };
 
 #endif /* DSS_H */

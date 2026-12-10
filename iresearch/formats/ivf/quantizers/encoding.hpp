@@ -57,4 +57,14 @@ struct TqParams {
   bool l2 = false;
 };
 
+struct PqParams {
+  uint32_t d = 0;
+  uint32_t m = 0;
+  uint32_t dsub = 0;
+  uint32_t ksub = 0;
+  uint32_t code_size = 0;
+  uint32_t record_size = 0;
+  bool l2 = false;
+};
+
 }  // namespace irs

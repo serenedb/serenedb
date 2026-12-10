@@ -71,6 +71,12 @@ struct TqEncoding {
   std::span<const float> centroid;
 };
 
+struct PqEncoding {
+  PqParams params;
+  std::span<const float> codebook;
+  std::span<const float> centroid;
+};
+
 class QuantizerWriter {
  public:
   static constexpr size_t kTrainStreaming = std::numeric_limits<size_t>::max();
@@ -123,6 +129,8 @@ class QuantizerWriter {
   virtual const OsqEncoding* Osq() const noexcept { return nullptr; }
 
   virtual const TqEncoding* Tq() const noexcept { return nullptr; }
+
+  virtual const PqEncoding* Pq() const noexcept { return nullptr; }
 
   virtual void WriteRecords(duckdb::WriteStream& /*out*/,
                             std::span<const byte_type> /*records*/) {

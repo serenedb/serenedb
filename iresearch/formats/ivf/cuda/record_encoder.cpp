@@ -22,6 +22,7 @@
 
 #include "iresearch/formats/ivf/cuda/encoder.hpp"
 #include "iresearch/formats/ivf/cuda/kernels/osq.hpp"
+#include "iresearch/formats/ivf/cuda/kernels/pq.hpp"
 #include "iresearch/formats/ivf/cuda/kernels/tq.hpp"
 
 namespace irs::cuda {
@@ -131,6 +132,27 @@ class TqEncoder final : public RecordEncoder {
   faiss::gpu::GpuMemoryReservation _lo;
 };
 
+class PqEncoder final : public RecordEncoder {
+ public:
+  PqEncoder(Context& context, const PqEncoding& pq)
+    : RecordEncoder{context, pq.params.d, pq.params.record_size},
+      _pq{pq},
+      _codebook{context.Upload(pq.codebook, "uploading the PQ codebooks")} {
+    context.Synchronize("uploading the PQ codebooks");
+  }
+
+  void StartCluster() final { UploadCentroid(_pq.centroid); }
+
+ private:
+  void Launch(const float* rows, uint32_t count) final {
+    EncodePq(_pq.params, static_cast<const float*>(_codebook.get()), Centroid(),
+             rows, count, Records(), Stream());
+  }
+
+  const PqEncoding& _pq;
+  faiss::gpu::GpuMemoryReservation _codebook;
+};
+
 }  // namespace
 
 std::unique_ptr<Encoder> MakeOsqEncoder(Context& context,
@@ -140,6 +162,10 @@ std::unique_ptr<Encoder> MakeOsqEncoder(Context& context,
 
 std::unique_ptr<Encoder> MakeTqEncoder(Context& context, const TqEncoding& tq) {
   return std::make_unique<TqEncoder>(context, tq);
+}
+
+std::unique_ptr<Encoder> MakePqEncoder(Context& context, const PqEncoding& pq) {
+  return std::make_unique<PqEncoder>(context, pq);
 }
 
 }  // namespace irs::cuda

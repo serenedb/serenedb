@@ -288,6 +288,21 @@ class ivf_cuda_tq_test : public ::testing::TestWithParam<
   }
 };
 
+struct PqShape {
+  uint32_t d;
+  uint32_t pq_m;
+};
+
+class ivf_cuda_pq_test
+  : public ::testing::TestWithParam<std::tuple<PqShape, VectorMetric>> {
+ protected:
+  void SetUp() final {
+    if (!CudaIvfBuildBackend::Available()) {
+      GTEST_SKIP() << "no CUDA device";
+    }
+  }
+};
+
 }  // namespace
 
 TEST_P(ivf_cuda_metric_test, assigns_like_the_cpu) {
@@ -438,15 +453,14 @@ TEST_P(ivf_cuda_quantizer_test, cached_vectors_encode_like_the_cpu) {
 
 INSTANTIATE_TEST_SUITE_P(
   quantizers, ivf_cuda_quantizer_test,
-  ::testing::Values(
-    AnnInfo::Quantizer{.kind = VectorQuantization::SQ8},
-    AnnInfo::Quantizer{.kind = VectorQuantization::PQ, .pq_m = 16},
-    AnnInfo::Quantizer{.kind = VectorQuantization::RaBitQ,
-                       .nb_bits = kRaBitQMinBits},
-    AnnInfo::Quantizer{.kind = VectorQuantization::TQ, .nb_bits = kTQMaxBits},
-    AnnInfo::Quantizer{.kind = VectorQuantization::BQ,
-                       .nb_bits = kBQDefaultBits,
-                       .query_bits = kBQDefaultQueryBits}));
+  ::testing::Values(AnnInfo::Quantizer{.kind = VectorQuantization::SQ8},
+                    AnnInfo::Quantizer{.kind = VectorQuantization::RaBitQ,
+                                       .nb_bits = kRaBitQMinBits},
+                    AnnInfo::Quantizer{.kind = VectorQuantization::TQ,
+                                       .nb_bits = kTQMaxBits},
+                    AnnInfo::Quantizer{.kind = VectorQuantization::BQ,
+                                       .nb_bits = kBQDefaultBits,
+                                       .query_bits = kBQDefaultQueryBits}));
 
 TEST_P(ivf_cuda_osq_test, encodes_like_the_cpu) {
   constexpr uint32_t d = 67;
@@ -545,6 +559,65 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(TqBits{1, false}, TqBits{1, true}, TqBits{2, false},
                       TqBits{3, false}, TqBits{4, false}),
     ::testing::Values(VectorMetric::InnerProduct, VectorMetric::L2Sqr)));
+
+TEST_P(ivf_cuda_pq_test, encodes_like_the_cpu) {
+  const auto [shape, metric] = GetParam();
+  const uint32_t d = shape.d;
+  const auto rows = MakeRows(d, kClusterRows, 17);
+  const AnnInfo::Quantizer quant{.kind = VectorQuantization::PQ,
+                                 .pq_m = shape.pq_m};
+  const auto trained = [&] {
+    auto writer = MakeQuantizerWriter(quant, d, metric);
+    writer->Train(rows.data(), kClusterRows);
+    return writer;
+  };
+  auto cpu_writer = trained();
+  auto cuda_writer = trained();
+  const auto* pq = cuda_writer->Pq();
+  ASSERT_NE(pq, nullptr);
+  CudaIvfBuildBackend cuda{d};
+  auto cache = Cache(cuda, rows, d);
+  ASSERT_NE(cache, nullptr);
+  const auto [want, got] =
+    EncodeClusters(*cpu_writer, *cuda_writer, *cache, rows, d, 18);
+  constexpr size_t kLanes = quantizers::kFastScanBbs;
+  const size_t nsq = quantizers::FastScanNsq(pq->params.m);
+  const size_t codes = kLanes * nsq / 2;
+  const size_t group = codes + (pq->params.l2 ? kLanes * sizeof(float) : 0);
+  ASSERT_EQ(got.size(), (kClusterRows + kLanes - 1) / kLanes * group);
+  ASSERT_EQ(got.size(), want.size());
+  size_t differ = 0;
+  for (size_t r = 0; r < kClusterRows; ++r) {
+    const uint8_t* w = want.data() + r / kLanes * group;
+    const uint8_t* g = got.data() + r / kLanes * group;
+    const size_t lane = r % kLanes;
+    bool same = true;
+    for (size_t sq = 0; sq < pq->params.m; ++sq) {
+      same &= faiss::pq4_get_packed_element(g, kLanes, nsq, lane, sq) ==
+              faiss::pq4_get_packed_element(w, kLanes, nsq, lane, sq);
+    }
+    if (!same) {
+      ++differ;
+      continue;
+    }
+    if (pq->params.l2) {
+      float want_norm = 0.f;
+      float got_norm = 0.f;
+      std::memcpy(&want_norm, w + codes + lane * sizeof(float), sizeof(float));
+      std::memcpy(&got_norm, g + codes + lane * sizeof(float), sizeof(float));
+      EXPECT_NEAR(got_norm, want_norm, 1e-5f * (1.f + std::fabs(want_norm)))
+        << "row " << r;
+    }
+  }
+  EXPECT_LE(differ, kClusterRows / 1000);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  shapes, ivf_cuda_pq_test,
+  ::testing::Combine(::testing::Values(PqShape{64, 32}, PqShape{64, 16},
+                                       PqShape{64, 4}, PqShape{66, 33}),
+                     ::testing::Values(VectorMetric::InnerProduct,
+                                       VectorMetric::L2Sqr)));
 
 // Clusters cut Panorama batches anywhere: the chunks end on a batch boundary,
 // straddle one, exceed a gather batch and leave a padded tail.

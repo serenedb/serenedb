@@ -97,6 +97,7 @@ if(SDB_IVF_BUILD_CUDA)
             ivf/cuda/kernels/gather.cu
             ivf/cuda/kernels/osq.cu
             ivf/cuda/kernels/panorama.cu
+            ivf/cuda/kernels/pq.cu
             ivf/cuda/kernels/tq.cu
             ivf/cuda/panorama_encoder.cpp
             ivf/cuda/record_encoder.cpp

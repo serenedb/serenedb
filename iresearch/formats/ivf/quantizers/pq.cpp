@@ -167,11 +167,51 @@ class ProductQuantizerWriter final : public QuantizerWriter {
     }
     _errors = SubspaceErrors(_pq, vecs, n);
     _trained = true;
+    _encoding = {
+      .params =
+        {
+          .d = _d,
+          .m = static_cast<uint32_t>(_pq.M),
+          .dsub = static_cast<uint32_t>(_pq.dsub),
+          .ksub = static_cast<uint32_t>(_pq.ksub),
+          .code_size = static_cast<uint32_t>(_pq.code_size),
+          .record_size = static_cast<uint32_t>(
+            _pq.code_size + (M == VectorMetric::L2Sqr ? sizeof(float) : 0)),
+          .l2 = M == VectorMetric::L2Sqr,
+        },
+      .codebook = _pq.centroids,
+      .centroid = _centroid,
+    };
   }
 
   void SetClusterCentroid(const float* centroid) final {
     CodePending();
     _centroid.assign(centroid, centroid + _d);
+    _encoding.centroid = _centroid;
+  }
+
+  const PqEncoding* Pq() const noexcept final {
+    return _trained ? &_encoding : nullptr;
+  }
+
+  void WriteRecords(duckdb::WriteStream& out,
+                    std::span<const byte_type> records) final {
+    SDB_ASSERT(Pq());
+    SDB_ASSERT(_coded == _lane);
+    const size_t record_size = _encoding.params.record_size;
+    SDB_ASSERT(records.size() % record_size == 0);
+    for (size_t at = 0; at < records.size(); at += record_size) {
+      const byte_type* record = records.data() + at;
+      std::copy_n(record, _pq.code_size,
+                  _codes_tile.data() + _lane * _pq.code_size);
+      if constexpr (M == VectorMetric::L2Sqr) {
+        std::memcpy(&_norms[_lane], record + _pq.code_size, sizeof(float));
+      }
+      _coded = ++_lane;
+      if (_lane == kFastScanBbs) {
+        WriteGroup(out, kFastScanBbs);
+      }
+    }
   }
 
   PayloadBlockSetting BlockSetting() const noexcept final {
@@ -276,6 +316,7 @@ class ProductQuantizerWriter final : public QuantizerWriter {
                                     std::vector<float>> _dec;
   std::vector<uint8_t> _packed;
   std::vector<float> _errors;
+  PqEncoding _encoding;
 };
 
 template<VectorMetric M>

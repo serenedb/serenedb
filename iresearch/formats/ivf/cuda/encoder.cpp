@@ -85,6 +85,9 @@ std::unique_ptr<Encoder> MakeEncoder(Context& context,
   if (const auto* tq = qw.Tq(); tq && tq->params.rd <= kTqMaxRotatedDim) {
     return MakeTqEncoder(context, *tq);
   }
+  if (const auto* pq = qw.Pq()) {
+    return MakePqEncoder(context, *pq);
+  }
   if (const auto* layout = qw.PackedLayout()) {
     return MakePanoramaEncoder(context, d, *layout, qw.Rotation());
   }

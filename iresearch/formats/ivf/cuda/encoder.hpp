@@ -56,4 +56,6 @@ std::unique_ptr<Encoder> MakeOsqEncoder(Context& context,
 
 std::unique_ptr<Encoder> MakeTqEncoder(Context& context, const TqEncoding& tq);
 
+std::unique_ptr<Encoder> MakePqEncoder(Context& context, const PqEncoding& pq);
+
 }  // namespace irs::cuda

@@ -20,8 +20,8 @@
 
 #include "catalog/secret_store.h"
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/secret/secret_manager.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

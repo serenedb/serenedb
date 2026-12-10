@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query rowsort
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_decimal_integer');
+----
+1.2300	67890	purchase
+1234.5432	111213	delete
+42.5630	12345	click
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_decimal_integer') WHERE partition_col = 42.5630;
+----
+12345

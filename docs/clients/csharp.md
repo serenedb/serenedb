@@ -1,6 +1,7 @@
 ---
 title: "C# with Npgsql"
 sidebar_label: "C#"
+description: "Connect to SereneDB from C# and .NET with Npgsql. Add the package with dotnet, insert rows with parameters and read results with async calls."
 sidebar_position: 5
 split: page
 ---

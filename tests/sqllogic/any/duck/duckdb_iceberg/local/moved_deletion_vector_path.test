@@ -1,0 +1,15 @@
+show-column-names false
+
+control substitution on
+
+# description: allow_moved_paths relocates the Puffin deletion-vector file (v3)
+
+query
+SELECT count(*) FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/moved_deletion_vector_path', allow_moved_paths=true);
+----
+99
+
+query
+SELECT count(*) FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/moved_deletion_vector_path', allow_moved_paths=true) WHERE col = 0;
+----
+0

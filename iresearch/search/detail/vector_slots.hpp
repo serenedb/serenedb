@@ -23,7 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <memory>
 #include <span>

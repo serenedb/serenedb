@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
 #include <functional>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <limits>
 #include <span>
 #include <vector>

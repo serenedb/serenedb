@@ -1,0 +1,123 @@
+show-column-names false
+
+# description: Instr test
+
+statement ok
+CREATE TABLE strings(s VARCHAR, off INTEGER, length INTEGER);
+
+statement ok
+INSERT INTO strings VALUES ('hello', 1, 2), ('world', 2, 3), ('b', 1, 1), (NULL, 2, 2)
+
+# Test first letter
+query rowsort
+SELECT instr(s,'h') FROM strings
+----
+0
+0
+1
+NULL
+
+# position is an alias for instr
+query rowsort
+SELECT position('h' in s) FROM strings
+----
+0
+0
+1
+NULL
+
+# Test second letter
+query rowsort
+SELECT instr(s,'e') FROM strings
+----
+0
+0
+2
+NULL
+
+# Test last letter
+query rowsort
+SELECT instr(s,'d') FROM strings
+----
+0
+0
+5
+NULL
+
+# Test multiple letters
+query rowsort
+SELECT instr(s,'he') FROM strings
+----
+0
+0
+1
+NULL
+
+query rowsort
+SELECT position('he' in s) FROM strings
+----
+0
+0
+1
+NULL
+
+# Test multiple letters in the middle
+query rowsort
+SELECT instr(s,'ello') FROM strings
+----
+0
+0
+2
+NULL
+
+# Test multiple letters at the end
+query rowsort
+SELECT instr(s,'lo') FROM strings
+----
+0
+0
+4
+NULL
+
+# Test no match
+query rowsort
+SELECT instr(s,'he-man') FROM strings
+----
+0
+0
+0
+NULL
+
+# Test matching needle in multiple rows
+query rowsort
+SELECT instr(s,'o'),s FROM strings
+----
+0	b
+2	world
+5	hello
+NULL	NULL
+
+# Test NULL constant in different places
+query rowsort
+SELECT instr(NULL,'o') FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT instr(s,NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT instr(NULL,NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL

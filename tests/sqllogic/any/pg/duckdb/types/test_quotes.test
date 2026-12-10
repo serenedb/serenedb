@@ -1,0 +1,42 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+# description: TypeExpression::ToString() must correctly handle quoting of type
+
+statement ok
+CREATE VIEW v_small  AS SELECT CAST(1 AS SMALLINT);
+
+statement ok
+CREATE VIEW v_int    AS SELECT CAST(1 AS INTEGER);
+
+# ---------------------------------------------------------------------------
+# 4. user-defined types named after keywords must keep their quotes.
+#    "coalesce" is a COL_NAME keyword; "select" is a RESERVED keyword.
+# ---------------------------------------------------------------------------
+
+statement ok
+CREATE TYPE "coalesce" AS ENUM('a', 'b', 'c');
+
+statement ok
+CREATE TYPE "select" AS ENUM('x', 'y', 'z');
+
+statement ok
+CREATE TABLE t_kw_udt (
+    a VARCHAR DEFAULT CAST('a' AS "coalesce"),
+    b VARCHAR DEFAULT CAST('x' AS "select")
+);
+
+query
+SELECT column_name, column_default, data_type
+FROM information_schema.columns
+WHERE table_name = 't_kw_udt'
+ORDER BY column_name;
+----
+column_name	column_default	data_type
+a	'a'::"coalesce"	character varying
+b	'x'::"select"	character varying
+
+# The column_default must round-trip: re-executing it should not cause a parse error.
+statement ok
+CREATE TABLE t_kw_udt2 (
+    a VARCHAR DEFAULT CAST('a' AS "coalesce"),
+    b VARCHAR DEFAULT CAST('x' AS "select")
+);

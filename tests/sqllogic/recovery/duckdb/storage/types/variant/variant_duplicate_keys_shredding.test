@@ -1,0 +1,33 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test shredding VARIANT values converted from JSON objects with duplicate keys
+
+statement ok
+CREATE TABLE variants AS
+SELECT '{"a":1,"a":2}'::JSON::VARIANT AS v;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM variants;
+----
+SHREDDED_VECTOR
+
+query
+SELECT (v).a, variant_keys(v), v::JSON FROM variants;
+----
+2	{a}	{"a":2}

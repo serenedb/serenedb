@@ -1,5 +1,6 @@
 ---
 title: Search over Iceberg
+description: "Keep a full-text and vector search index over an Iceberg table that any engine writes to, and refresh it with REINDEX after inserts, updates and deletes."
 sidebar_position: 33
 split: page
 ---

@@ -1,0 +1,54 @@
+# description: Test view creation with alias
+
+# create a table
+statement ok
+CREATE TABLE t1(i INTEGER)
+
+statement ok
+INSERT INTO t1 VALUES (41), (42), (43)
+
+# this should fail because there are more aliases for the view than columns in the query
+statement error
+CREATE VIEW v1 (j, "j2") AS SELECT * FROM t1
+
+statement ok
+CREATE VIEW v1 (j, "j2") AS SELECT i,i+1 FROM t1
+
+query rowsort
+SELECT j, j2 FROM v1
+----
+j	j2
+41	42
+42	43
+43	44
+
+statement ok
+DROP VIEW v1
+
+statement ok
+CREATE VIEW v1 (j, "j2") AS SELECT i,i+1, i+2 FROM t1
+
+query rowsort
+SELECT j, j2 FROM v1
+----
+j	j2
+41	42
+42	43
+43	44
+
+statement ok
+DROP VIEW v1
+
+statement ok
+CREATE VIEW v1 (j, "j2") AS SELECT i,i+1, i+2 as x FROM t1
+
+query rowsort
+SELECT j, j2, x FROM v1
+----
+j	j2	x
+41	42	43
+42	43	44
+43	44	45
+
+statement ok
+DROP VIEW v1

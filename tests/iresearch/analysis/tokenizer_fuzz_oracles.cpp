@@ -20,11 +20,13 @@
 
 #include "tokenizer_fuzz_oracles.hpp"
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <cctype>
-#include <duckdb.hpp>
 #include <format>
 #include <iresearch/analysis/text/case/case.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <unordered_map>
 
@@ -63,14 +65,29 @@ struct SqlOracle::Impl {
     prepared;
 };
 
-SqlOracle& SqlOracle::Shared() {
-  static thread_local SqlOracle oracle;
-  return oracle;
-}
-
 SqlOracle::SqlOracle() : _impl{std::make_unique<Impl>()} {}
 
 SqlOracle::~SqlOracle() = default;
+
+namespace {
+
+thread_local std::unique_ptr<SqlOracle> gSharedOracle;
+
+struct SharedOracleRelease final : ::testing::Environment {
+  void TearDown() final { gSharedOracle.reset(); }
+};
+
+[[maybe_unused]] auto* const kSharedOracleRelease =
+  ::testing::AddGlobalTestEnvironment(new SharedOracleRelease);
+
+}  // namespace
+
+SqlOracle& SqlOracle::Shared() {
+  if (!gSharedOracle) {
+    gSharedOracle = std::make_unique<SqlOracle>();
+  }
+  return *gSharedOracle;
+}
 
 std::optional<std::string> SqlOracle::Prepare(const std::string& expression) {
   std::string error;

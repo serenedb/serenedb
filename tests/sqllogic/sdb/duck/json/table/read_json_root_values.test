@@ -1,0 +1,78 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: every kind of JSON value at the root of a document, read from inside the reader's buffers and at their end
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (
+	SELECT line FROM (VALUES (1, '1'), (2, '-2.5'), (3, '"text"'), (4, 'true'), (5, 'false'), (6, 'null'), (7, 'NaN'),
+	                         (8, '-Infinity'), (9, '[1, 2,]'), (10, '{"a": 1}'), (11, '18446744073709551616'), (12, '7'))
+	    t(i, line)
+	ORDER BY i
+) TO '${__TEST_DIR__}/root_values.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT json FROM read_json('${__TEST_DIR__}/root_values.ndjson', format := 'newline_delimited', records := false, columns := {json: 'JSON'});
+----
+"text"
+-2.5
+-Infinity
+1
+18446744073709551616
+7
+NULL
+NaN
+[1,2]
+f
+t
+{"a":1}
+
+query rowsort
+SELECT json FROM read_ndjson_objects('${__TEST_DIR__}/root_values.ndjson');
+----
+"text"
+-2.5
+-Infinity
+1
+18446744073709551616
+7
+NaN
+[1, 2,]
+f
+null
+t
+{"a": 1}
+
+statement ok
+COPY (SELECT '[1, "a", null, [2], {"b": 3}, NaN, true]' AS line) TO '${__TEST_DIR__}/root_array.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT json FROM read_json('${__TEST_DIR__}/root_array.json', format := 'array', records := false, columns := {json: 'JSON'});
+----
+"a"
+1
+NULL
+NaN
+{2}
+t
+{"b":3}
+
+statement ok
+COPY (SELECT i AS a, repeat('x', i % 50) AS s FROM range(10000) t(i)) TO '${__TEST_DIR__}/many.ndjson' (FORMAT json);
+
+query
+SELECT count(*), sum(a), sum(length(s)) FROM read_ndjson('${__TEST_DIR__}/many.ndjson', maximum_object_size := 100);
+----
+10000	49995000	245000
+
+query
+SELECT count(*), sum(a), sum(length(s)) FROM read_ndjson('${__TEST_DIR__}/many.ndjson');
+----
+10000	49995000	245000

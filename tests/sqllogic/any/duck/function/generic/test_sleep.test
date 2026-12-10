@@ -1,0 +1,211 @@
+show-column-names false
+
+control substitution on
+
+# description: Test sleep_ms function
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Test basic sleep function - should return NULL
+query
+SELECT sleep_ms(1)
+----
+NULL
+
+# Test sleep with 0 milliseconds
+query
+SELECT sleep_ms(0)
+----
+NULL
+
+# Test sleep with NULL input
+query
+SELECT sleep_ms(NULL)
+----
+NULL
+
+# Test sleep in a query with timing
+query
+SELECT 1, sleep_ms(1), 2
+----
+1	NULL	2
+
+# Test sleep with different values
+query
+SELECT sleep_ms(1)
+----
+NULL
+
+# Test sleep in WHERE clause (should still execute)
+query
+SELECT 42 WHERE sleep_ms(1) IS NULL
+----
+42
+
+# Test sleep with multiple rows
+query rowsort
+SELECT sleep_ms(1) FROM range(3)
+----
+NULL
+NULL
+NULL
+
+# Test sleep with expression
+query
+SELECT sleep_ms(1 + 1)
+----
+NULL
+
+# Test sleep with negative value (should still work, but sleep for 0 or handle gracefully)
+query
+SELECT sleep_ms(-10)
+----
+NULL
+
+# Test sleep_ms over a table
+statement ok
+CREATE TABLE test_sleep_table AS SELECT * FROM range(5) tbl(id);
+
+query
+SELECT id, sleep_ms(1) FROM test_sleep_table ORDER BY id
+----
+0	NULL
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+
+# Test sleep_ms with aggregation over a table
+query
+SELECT id, sleep_ms(1) FROM test_sleep_table WHERE id < 3 ORDER BY id
+----
+0	NULL
+1	NULL
+2	NULL
+
+statement ok
+DROP TABLE test_sleep_table
+
+# Test nested sleep_ms calls - the inner sleep should execute
+# Test basic nested sleep_ms - should return NULL
+query
+SELECT sleep_ms(sleep_ms(1))
+----
+NULL
+
+# Test nested sleep_ms with timing validation - inner sleep should execute
+# For nested sleep_ms(50) inside sleep_ms, we expect to see at least 0.05s (50ms) in the timing
+statement ok
+PRAGMA enable_profiling = 'json'
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/sleep_nested_profiling.json'
+
+statement ok
+SELECT sleep_ms(sleep_ms(50)) FROM range(1)
+
+statement ok
+PRAGMA disable_profiling
+
+# Extract timing from JSON profiling output and validate it's >= 0.05s
+statement ok
+CREATE OR REPLACE TABLE sleep_nested_profiling AS SELECT * FROM read_json('${__TEST_DIR__}/sleep_nested_profiling.json')
+
+query
+SELECT query.cpu_time >= 0.05 FROM sleep_nested_profiling WHERE contains(query.sql, 'sleep_ms') LIMIT 1
+----
+t
+
+statement ok
+DROP TABLE sleep_nested_profiling
+
+# Test nested sleep_ms with NULL input - outer sleep should receive NULL and return NULL
+query
+SELECT sleep_ms(sleep_ms(NULL))
+----
+NULL
+
+# Test nested sleep_ms with 0 milliseconds
+query
+SELECT sleep_ms(sleep_ms(0))
+----
+NULL
+
+# Test nested sleep_ms in WHERE clause (should still execute)
+query
+SELECT 42 WHERE sleep_ms(sleep_ms(1)) IS NULL
+----
+42
+
+# Test nested sleep_ms with expression
+query
+SELECT sleep_ms(sleep_ms(1 + 1))
+----
+NULL
+
+# Test nested sleep_ms with multiple rows
+query rowsort
+SELECT sleep_ms(sleep_ms(1)) FROM range(3)
+----
+NULL
+NULL
+NULL
+
+# Test pg_sleep function (Postgres compatibility - takes seconds, converts to milliseconds)
+# Test basic pg_sleep function - should return NULL
+query
+SELECT pg_sleep(0.001)
+----
+NULL
+
+# Test pg_sleep with 0 seconds
+query
+SELECT pg_sleep(0)
+----
+NULL
+
+# Test pg_sleep with NULL input
+query
+SELECT pg_sleep(NULL)
+----
+NULL
+
+# Test pg_sleep with fractional seconds
+query
+SELECT pg_sleep(0.001)
+----
+NULL
+
+# Test pg_sleep in a query with other columns
+query
+SELECT 1, pg_sleep(0.001), 2
+----
+1	NULL	2
+
+# Test pg_sleep in WHERE clause (should still execute)
+query
+SELECT 42 WHERE pg_sleep(0.001) IS NULL
+----
+42
+
+# Test pg_sleep with multiple rows
+query rowsort
+SELECT pg_sleep(0.001) FROM range(3)
+----
+NULL
+NULL
+NULL
+
+# Test pg_sleep with expression
+query
+SELECT pg_sleep(0.001 + 0.001)
+----
+NULL
+
+# Test pg_sleep with negative value (should still work, but sleep for 0 or handle gracefully)
+query
+SELECT pg_sleep(-0.1)
+----
+NULL

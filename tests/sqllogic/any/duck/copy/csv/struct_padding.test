@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: Verify that whitespace padding in struct VARCHAR fields are properly removed
+
+query
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/struct_padding.csv', columns={'col': 'STRUCT(val VARCHAR)'}) ORDER BY 1;
+----
+("")
+("")
+("")
+("")
+("")
+("")
+("")
+(x)
+(x)
+(x)
+(x)
+(y)
+(y)
+(y)
+(y)

@@ -44,7 +44,7 @@
 #include <yaclib/coro/on.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
 
-#include "duckdb/common/fault_points.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "pg/copy_batch_builder.h"
 #include "pg/copy_in_batches.h"
 #include "pg/copy_in_stream.h"

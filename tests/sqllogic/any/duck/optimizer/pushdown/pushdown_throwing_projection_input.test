@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: A filter over a projection input or a group that can throw is not evaluated on rows a join below removes
+
+statement ok
+CREATE TABLE big (id BIGINT);
+
+statement ok
+INSERT INTO big VALUES (3), (9223372036854775807);
+
+statement ok
+CREATE TABLE keep_big (id BIGINT);
+
+statement ok
+INSERT INTO keep_big VALUES (3);
+
+# The overflow still raises on a row the join keeps
+statement ok
+INSERT INTO keep_big VALUES (9223372036854775807);
+
+statement error Overflow in multiplication
+SELECT count(*) FROM (SELECT b.id * b.id AS square FROM big b JOIN keep_big k ON b.id = k.id) q WHERE square = 9;
+
+statement ok
+DELETE FROM keep_big WHERE id <> 3;
+
+# A split filters before the projection computes its other outputs
+query
+SELECT sum(v) FROM (SELECT i * 2 AS k, CASE WHEN i = 0 THEN error('filtered projection') ELSE i END AS v FROM range(10) t(i)) q
+WHERE k = 2;
+----
+1
+
+# Keep runtime join filters from removing the invalid row before the cast
+statement ok
+SET disabled_optimizers = 'join_filter_pushdown';
+
+statement ok
+CREATE TABLE cast_source (id INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO cast_source VALUES (1, '20'), (2, 'oops');
+
+statement ok
+CREATE TABLE keep_ids (id INTEGER);
+
+statement ok
+INSERT INTO keep_ids VALUES (1);
+
+# A barrier can inline the cast but keeps it above the join
+query
+SELECT l.id, l.age
+FROM (SELECT s.id, s.s::INTEGER AS age FROM cast_source s JOIN keep_ids k ON s.id = k.id) l
+WHERE __internal_barrier(l.age <= 25) ORDER BY 1, 2;
+----
+1	20

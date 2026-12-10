@@ -45,19 +45,11 @@ As an approximation, aggregation-heavy workloads require 1-2 GB memory per threa
 
 #### Larger-than-Memory Workloads
 
-SereneDB can process larger-than-memory workloads by spilling to disk.
-This is possible thanks to _out-of-core_ support for grouping, joining, sorting and windowing operators.
-Note that larger-than-memory workloads can be processed both in persistent mode and in in-memory mode as SereneDB still spills to disk in both modes.
+SereneDB can process larger-than-memory workloads by spilling to disk. This is possible thanks to _out-of-core_ support for grouping, joining, sorting and windowing operators. The server and `serenedb shell`, whose database is in memory, both spill to disk.
 
 ### Local Disk
 
-**Disk type.**
-SereneDB's disk-based mode is designed to work best with SSD and NVMe disks. While HDDs are supported, they will result in low performance, especially for write operations.
-
-**Disk-based vs. in-memory storage.**
-Counter-intuitively, using a disk-based SereneDB instance can be faster than an in-memory instance.
-This is because the default settings prescribe compression for disk-based storage but they do turn compression off for in-memory storage.
-Read more in the [“How to Tune Workloads” page](./how_to_tune_workloads.md#persistent-vs-in-memory-tables).
+**Disk type.** SereneDB is designed to work best with SSD and NVMe disks. While HDDs are supported, they will result in low performance, especially for write operations.
 
 **File systems.**
 On Linux, [SereneDB performs best with the XFS file system](https://www.phoronix.com/review/linux-70-filesystems/4) but it also performs well with other file systems such as ext4.

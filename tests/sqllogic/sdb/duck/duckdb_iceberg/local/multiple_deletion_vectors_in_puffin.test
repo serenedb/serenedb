@@ -1,0 +1,19 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Read multiple deletion-vector blobs stored in a single Puffin file
+
+query
+SELECT id, source
+FROM iceberg_scan(
+    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/multi_blob_deletion_vectors/warehouse/default/multi_blob_deletion_vectors'
+)
+ORDER BY id;
+----
+1	first
+3	first
+5	second

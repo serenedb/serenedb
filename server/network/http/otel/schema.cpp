@@ -24,9 +24,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <memory>
@@ -151,14 +151,15 @@ std::string InsertSql(std::string_view schema, std::string_view table,
 absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
   std::string name;
   duckdb::idx_t oid = 0;
-  const auto read = [&](const catalog::DatabaseCatalogEntry& entry) {
+  const auto read = [&](const duckdb::DatabaseEntry& entry) {
     name = entry.name.GetIdentifierName();
     oid = entry.oid;
   };
-  if (!catalog::ReadDatabase(database, read)) {
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(database, read)) {
     // CREATE DATABASE has to run somewhere: the default database always
     // exists and every role may connect to it.
-    if (!catalog::ReadDatabase(irs::StaticStrings::kDefaultDatabase, read)) {
+    if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
+          irs::StaticStrings::kDefaultDatabase, read)) {
       return absl::NotFoundError("default database not found");
     }
     Creator bootstrap{name, oid};
@@ -168,7 +169,7 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
       return absl::InternalError(absl::StrCat(
         "cannot create database '", database, "': ", status.message()));
     }
-    if (!catalog::ReadDatabase(database, read)) {
+    if (!catalog::ReadEntry<duckdb::DatabaseEntry>(database, read)) {
       return absl::InternalError(absl::StrCat(
         "database '", database, "' not visible after CREATE DATABASE"));
     }
@@ -197,11 +198,11 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
 absl::Status CheckSchema(std::string_view database, std::string_view schema) {
   std::string name;
   duckdb::idx_t oid = 0;
-  if (!catalog::ReadDatabase(database,
-                             [&](const catalog::DatabaseCatalogEntry& entry) {
-                               name = entry.name.GetIdentifierName();
-                               oid = entry.oid;
-                             })) {
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
+        database, [&](const duckdb::DatabaseEntry& entry) {
+          name = entry.name.GetIdentifierName();
+          oid = entry.oid;
+        })) {
     return absl::NotFoundError(
       absl::StrCat("database '", database, "' does not exist"));
   }

@@ -86,7 +86,7 @@ class ByRegexp final : public FilterWithField<ByRegexpOptions> {
  public:
   ByRegexp() noexcept { SetScorer(&DefaultConstScore()); }
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   TermPredicate::ptr CompileTermPredicate() const final;

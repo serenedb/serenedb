@@ -23,9 +23,12 @@
 
 #pragma once
 
+#include <array>
 #include <bit>
 #include <cfloat>  // for FLT_EVAL_METHOD
 #include <cmath>
+#include <cstdint>
+#include <type_traits>
 
 #ifndef __cplusplus
 #error C++ is required
@@ -65,13 +68,6 @@
 #define MSVC_ONLY(...) __VA_ARGS__
 #else
 #define MSVC_ONLY(...)
-#endif
-
-// Windows uses wchar_t for unicode handling
-#ifdef _WIN32
-#define IR_NATIVE_STRING(s) L##s
-#else
-#define IR_NATIVE_STRING(s) s
 #endif
 
 #ifndef IRS_FUNC_NAME

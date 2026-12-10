@@ -32,23 +32,21 @@
 
 #include <algorithm>
 #include <array>
-#include <ctime>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/object_cache.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_meta.hpp>
-#include <iresearch/index/index_reader_options.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_list.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -56,17 +54,16 @@
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/store/directory.hpp>
-#include <iresearch/store/directory_attributes.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
-#include <markdown_utils.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -76,6 +73,7 @@
 
 #include "connector/functions/markdown_render.h"
 #include "docs/docs_index_data.h"
+#include "search/store_version.h"
 
 namespace sdb::docs {
 namespace {
@@ -202,112 +200,44 @@ bool OfKind(const Object& object, std::string_view kind) {
   return kind.empty() || absl::EqualsIgnoreCase(object.kind, kind);
 }
 
-class SpanDirectory final : public irs::Directory {
- public:
-  SpanDirectory(std::span<const IndexFile> files,
-                const irs::ResourceManagementOptions& resource_manager) noexcept
-    : Directory{resource_manager}, _files{files} {}
-
-  irs::IndexInput::ptr open(std::string_view name, irs::IOAdvice) const final {
-    const auto* file = Find(name);
-    if (!file) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
-                      ERR_MSG("could not open file \"", name,
-                              "\" of the documentation index: no such file"));
-    }
-    return std::make_unique<irs::BytesViewInput>(
-      irs::bytes_view{file->bytes.data(), file->bytes.size()});
+void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
+               std::span<const IndexFile> files,
+               search::StoreVersion& version) {
+  const auto root = absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "docs");
+  for (const auto& file : files) {
+    fs.AddFile(absl::StrCat(root, "/", file.name), file.bytes.data(),
+               file.bytes.size());
   }
-
-  bool exists(bool& result, std::string_view name) const noexcept final {
-    result = absl::c_any_of(
-      _files, [&](const IndexFile& file) { return file.name == name; });
-    return true;
+  const auto segments = absl::c_find_if(
+    files, [](const IndexFile& file) { return file.name == kSegmentsFile; });
+  if (segments == files.end()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("the documentation index carries no ", kSegmentsFile));
   }
-
-  bool length(uint64_t& result, std::string_view name) const noexcept final {
-    const auto* file = Find(name);
-    if (!file) {
-      return false;
-    }
-    result = file->bytes.size();
-    return true;
+  const auto directory = std::make_shared<const irs::SegmentDirectory>(
+    db, fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
+  for (auto& segment : irs::OpenSegmentList(
+         directory, {reinterpret_cast<const char*>(segments->bytes.data()),
+                     segments->bytes.size()})) {
+    version.entries.push_back(std::make_shared<const search::StoreEntry>(
+      search::StoreEntry{.segment = std::move(segment)}));
   }
-
-  bool visit(const visitor_f& visitor) const final {
-    return absl::c_all_of(
-      _files, [&](const IndexFile& file) { return visitor(file.name); });
-  }
-
-  irs::DirectoryAttributes& attributes() noexcept final { return _attributes; }
-
-  irs::IndexOutput::ptr create(std::string_view name) final {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("could not create file \"", name,
-                            "\": the documentation index is read-only"));
-  }
-
-  irs::IndexInput::ptr Finish(irs::IndexOutput::ptr,
-                              irs::IOAdvice) const final {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("the documentation index is read-only"));
-  }
-
-  bool mtime(std::time_t&, std::string_view) const noexcept final {
-    return false;
-  }
-
-  bool remove(std::string_view) noexcept final { return false; }
-
-  bool rename(std::string_view, std::string_view) noexcept final {
-    return false;
-  }
-
- private:
-  const IndexFile* Find(std::string_view name) const noexcept {
-    const auto it = absl::c_find_if(
-      _files, [&](const IndexFile& file) { return file.name == name; });
-    return it == _files.end() ? nullptr : &*it;
-  }
-
-  std::span<const IndexFile> _files;
-  irs::DirectoryAttributes _attributes;
-};
+  version.SealView();
+}
 
 class EmbeddedIndex {
  public:
-  EmbeddedIndex(duckdb::DatabaseInstance& db, std::span<const IndexFile> files)
-    : _dir{files, kResourceManager}, _reader{Open(_dir, files, Options(db))} {}
+  EmbeddedIndex(duckdb::DatabaseInstance& db,
+                std::span<const IndexFile> files) {
+    LoadIndex(db, _fs, files, _version);
+  }
 
-  const irs::DirectoryReader& Reader() const noexcept { return _reader; }
+  const search::StoreVersion& Version() const noexcept { return _version; }
 
  private:
-  static inline const irs::ResourceManagementOptions kResourceManager;
-
-  static irs::IndexReaderOptions Options(duckdb::DatabaseInstance& db) {
-    irs::IndexReaderOptions options;
-    options.db = &db;
-    return options;
-  }
-
-  static irs::DirectoryReader Open(const irs::Directory& dir,
-                                   std::span<const IndexFile> files,
-                                   const irs::IndexReaderOptions& options) {
-    const auto file = absl::c_find_if(
-      files, [](const IndexFile& file) { return file.name == kSegmentsFile; });
-    if (file == files.end()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("the documentation index carries no ", kSegmentsFile));
-    }
-    return irs::OpenSegmentList(
-      dir,
-      {reinterpret_cast<const char*>(file->bytes.data()), file->bytes.size()},
-      options);
-  }
-
-  SpanDirectory _dir;
-  irs::DirectoryReader _reader;
+  duckdb::MemoryFileSystem _fs;
+  search::StoreVersion _version;
 };
 
 class DocsIndex final : public duckdb::ObjectCacheEntry {
@@ -322,10 +252,10 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
   std::string GetObjectType() final { return ObjectType(); }
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return {}; }
 
-  const irs::DirectoryReader& Reader() const noexcept { return _docs.Reader(); }
+  const search::StoreVersion& Docs() const noexcept { return _docs.Version(); }
   const Layout& Fields() const noexcept { return _layout; }
-  const irs::DirectoryReader& ObjectReader() const noexcept {
-    return _objects.Reader();
+  const search::StoreVersion& Objects() const noexcept {
+    return _objects.Version();
   }
   const ObjectLayout& ObjectFields() const noexcept { return _object_layout; }
 
@@ -337,7 +267,10 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
 };
 
 irs::analysis::Tokenizer::ptr DocsTokenizer() {
-  return irs::analysis::TextTokenizer::Make({});
+  return irs::analysis::TextTokenizer::Make(
+    {},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
 }
 
 duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
@@ -385,17 +318,7 @@ irs::Filter::ptr PathPrefix(const Layout& layout, std::string_view prefix) {
 
 using BlobReader = irs::ColumnReader::BlobPointReader;
 
-const irs::ColReader& ColumnStore(const irs::SubReader& segment) {
-  const auto* store = segment.GetColReader();
-  if (!store) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("the documentation index has a segment with no columns"));
-  }
-  return *store;
-}
-
-const irs::ColumnReader& StoredColumn(const irs::SubReader& segment,
+const irs::ColumnReader& StoredColumn(const irs::SegmentView& segment,
                                       irs::field_id id) {
   const auto* column = segment.Column(id);
   if (!column) {
@@ -408,7 +331,7 @@ const irs::ColumnReader& StoredColumn(const irs::SubReader& segment,
 
 class BlobScanner {
  public:
-  BlobScanner(const irs::ColReader& store, const irs::ColumnReader& column)
+  BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
   irs::bytes_view FetchDoc(irs::doc_id_t doc) {
@@ -440,14 +363,15 @@ class BlobScanner {
 template<typename Reader>
 class EntryFetcher {
  public:
-  EntryFetcher(const irs::SubReader& segment, const Layout& layout,
+  EntryFetcher(const irs::SegmentView& segment, const Layout& layout,
                Content content)
-    : _path{ColumnStore(segment), StoredColumn(segment, layout.path.stored)},
-      _title{ColumnStore(segment), StoredColumn(segment, layout.title.stored)},
-      _breadcrumb{ColumnStore(segment),
+    : _path{segment.Base().Reader(), StoredColumn(segment, layout.path.stored)},
+      _title{segment.Base().Reader(),
+             StoredColumn(segment, layout.title.stored)},
+      _breadcrumb{segment.Base().Reader(),
                   StoredColumn(segment, layout.breadcrumb.stored)} {
     if (content == Content::Include) {
-      _content.emplace(ColumnStore(segment),
+      _content.emplace(segment.Base().Reader(),
                        StoredColumn(segment, layout.content.stored));
     }
   }
@@ -485,7 +409,7 @@ using EntryScanner = EntryFetcher<BlobScanner>;
 
 class ObjectFetcher {
  public:
-  ObjectFetcher(const irs::SubReader& segment, const ObjectLayout& layout)
+  ObjectFetcher(const irs::SegmentView& segment, const ObjectLayout& layout)
     : _columns(Open(segment, layout,
                     std::make_index_sequence<kObjectColumns.size()>{})) {}
 
@@ -508,9 +432,9 @@ class ObjectFetcher {
   using Columns = std::array<BlobScanner, kObjectColumns.size()>;
 
   template<size_t... I>
-  static Columns Open(const irs::SubReader& segment, const ObjectLayout& layout,
-                      std::index_sequence<I...>) {
-    return {BlobScanner{ColumnStore(segment),
+  static Columns Open(const irs::SegmentView& segment,
+                      const ObjectLayout& layout, std::index_sequence<I...>) {
+    return {BlobScanner{segment.Base().Reader(),
                         StoredColumn(segment, layout.stored[I])}...};
   }
 
@@ -518,9 +442,9 @@ class ObjectFetcher {
 };
 
 template<typename MakeFetcher, typename Fn>
-void ForEachMatchIn(const irs::DirectoryReader& reader,
+void ForEachMatchIn(const search::StoreVersion& reader,
                     const irs::Filter& filter, MakeFetcher&& make, Fn&& fn) {
-  for (const auto& segment : reader) {
+  for (const auto& segment : reader.Segments()) {
     auto query = filter.PrepareSegment(segment, {});
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       continue;
@@ -529,7 +453,7 @@ void ForEachMatchIn(const irs::DirectoryReader& reader,
     if (!node) {
       continue;
     }
-    const auto docs_count = static_cast<irs::doc_id_t>(segment.docs_count());
+    const auto docs_count = segment.Docs();
     std::optional<irs::detail::LazyBitset> live;
     if (auto* folded = node->Folded()) {
       live.emplace(std::move(*folded), irs::MakeGenericDocsMask(segment));
@@ -549,8 +473,8 @@ template<typename Fn>
 void ForEachMatch(const DocsIndex& index, const irs::Filter& filter,
                   Content content, Fn&& fn) {
   ForEachMatchIn(
-    index.Reader(), filter,
-    [&](const irs::SubReader& segment) {
+    index.Docs(), filter,
+    [&](const irs::SegmentView& segment) {
       return EntryScanner{segment, index.Fields(), content};
     },
     std::forward<Fn>(fn));
@@ -560,8 +484,8 @@ std::vector<Object> MatchingObjects(const DocsIndex& index,
                                     const irs::Filter& filter) {
   std::vector<Object> objects;
   ForEachMatchIn(
-    index.ObjectReader(), filter,
-    [&](const irs::SubReader& segment) {
+    index.Objects(), filter,
+    [&](const irs::SegmentView& segment) {
       return ObjectFetcher{segment, index.ObjectFields()};
     },
     [&](ObjectFetcher& fetcher, irs::doc_id_t doc) {
@@ -802,9 +726,10 @@ irs::Filter::ptr Compile(std::string_view query, const DocsIndex& index,
 
 std::vector<Entry> RunScored(const DocsIndex& index, const irs::Filter& filter,
                              size_t limit, Content content) {
-  const auto& reader = index.Reader();
+  const auto& version = index.Docs();
+  const auto reader = version.Segments();
   const auto scorer = irs::BM25::Make({});
-  const size_t capacity = std::max<size_t>(reader.live_docs_count(), 1);
+  const size_t capacity = std::max<size_t>(version.LiveDocs(), 1);
   std::vector<irs::ScoreDoc> hits(capacity);
   const auto matched = irs::ExecuteTopK(reader, filter, *scorer, capacity,
                                         /*score_prune=*/true, std::span{hits});

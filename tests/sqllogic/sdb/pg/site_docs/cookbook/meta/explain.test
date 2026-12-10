@@ -33,19 +33,10 @@ INSERT INTO tbl VALUES
 # DOCS_TEST_BODY
 
 query
-EXPLAIN SELECT * FROM tbl;
+EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Table: tbl                     │
-│ Projections: id, name, col1,   │
-│              col2,             │
-│              Some Column Name, │
-│              i, a, b, c,       │
-│              number, number1,  │
-│              number2           │
-│ ~3 rows                        │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
 
 # DOCS_TEST: example_002
 
@@ -64,29 +55,17 @@ INSERT INTO exams VALUES (10, 'Physics', 1), (20, 'Chemistry', 2), (30, 'Literat
 # DOCS_TEST_BODY
 
 query
-EXPLAIN
+EXPLAIN (FORMAT compact)
     SELECT name
     FROM students
     JOIN exams USING (sid)
     WHERE name LIKE 'Ma%';
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────╮
-│ Projections: name     │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ HASH_JOIN ───────────╮
-│ Join Type: INNER      │
-│ Conditions: sid = sid │
-│ ~1 row                │
-╰───────────┬───────────╯
-            ├─────────────────────────────╮
-╭─ IRESEARCH_SCAN ──────╮  ╭─ IRESEARCH_SCAN ────────────╮
-│ Table: exams          │  │ Table: students             │
-│ Projections: sid      │  │ Projections: sid, name      │
-│ ~3 rows               │  │ Column Filter: name >= 'Ma' │
-╰───────────────────────╯  │ ~1 row                      │
-                           ╰─────────────────────────────╯
+PROJECTION (est=1) Projections: name
+  HASH_JOIN (est=1) Join Type: INNER; Conditions: sid = sid
+    IRESEARCH_SCAN (est=3) Table: exams; Projections: sid
+    IRESEARCH_SCAN (est=1) Table: students; Projections: sid, name; Column Filter: (name >= 'Ma')
 
 # DOCS_TEST: example_003
 
@@ -100,19 +79,10 @@ PRAGMA explain_output = 'physical_only';
 # DOCS_TEST_BODY
 
 query
-EXPLAIN SELECT * FROM tbl;
+EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Table: tbl                     │
-│ Projections: id, name, col1,   │
-│              col2,             │
-│              Some Column Name, │
-│              i, a, b, c,       │
-│              number, number1,  │
-│              number2           │
-│ ~3 rows                        │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
 
 # DOCS_TEST: example_004
 
@@ -126,22 +96,11 @@ PRAGMA explain_output = 'optimized_only';
 # DOCS_TEST_BODY
 
 query
-EXPLAIN SELECT * FROM tbl;
+EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────╮
-│ Expressions: id, name, col1,   │
-│              col2,             │
-│              Some Column Name, │
-│              i, a, b, c,       │
-│              number, number1,  │
-│              number2           │
-│ ~3 rows                        │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Table: tbl                     │
-│ ~3 rows                        │
-╰────────────────────────────────╯
+PROJECTION (est=3) Expressions: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+  IRESEARCH_SCAN (est=3) Table: tbl
 
 # DOCS_TEST: example_005
 
@@ -155,46 +114,17 @@ PRAGMA explain_output = 'all';
 # DOCS_TEST_BODY
 
 query
-EXPLAIN SELECT * FROM tbl;
+EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 ----
 QUERY PLAN
 logical_plan
-╭─ PROJECTION ───────────────────╮
-│ Expressions: id, name, col1,   │
-│              col2,             │
-│              Some Column Name, │
-│              i, a, b, c,       │
-│              number, number1,  │
-│              number2           │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Table: tbl                     │
-╰────────────────────────────────╯
+PROJECTION Expressions: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+  IRESEARCH_SCAN Table: tbl
 logical_opt
-╭─ PROJECTION ───────────────────╮
-│ Expressions: id, name, col1,   │
-│              col2,             │
-│              Some Column Name, │
-│              i, a, b, c,       │
-│              number, number1,  │
-│              number2           │
-│ ~3 rows                        │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Table: tbl                     │
-│ ~3 rows                        │
-╰────────────────────────────────╯
+PROJECTION (est=3) Expressions: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+  IRESEARCH_SCAN (est=3) Table: tbl
 physical_plan
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Table: tbl                     │
-│ Projections: id, name, col1,   │
-│              col2,             │
-│              Some Column Name, │
-│              i, a, b, c,       │
-│              number, number1,  │
-│              number2           │
-│ ~3 rows                        │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
 
 # DOCS_TEST: example_006
 

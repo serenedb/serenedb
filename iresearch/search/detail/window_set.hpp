@@ -69,14 +69,14 @@ auto ScoreOf(const Scoring& scoring, score_t absorbed) noexcept {
   }
 }
 
-template<typename Result, typename Scoring, typename Make>
-Result ResolveCountLeaves(const IndexInput& doc, const Scoring& scoring,
+template<typename Result, typename P = NoPins, typename Scoring, typename Make>
+Result ResolveCountLeaves(const duckdb::InputFile* doc, const Scoring& scoring,
                           Make&& make) {
   if constexpr (kScores<Scoring>) {
-    return ResolveCountScored<Result>(doc, scoring.uniformity >= Terms::Scored,
-                                      scoring.merge, make);
+    return ResolveCountScored<Result, P>(
+      doc, scoring.uniformity >= Terms::Scored, scoring.merge, make);
   } else {
-    return ResolveInput(doc, [&]<typename Input> -> Result {
+    return Resolve<P>(doc, [&]<typename Input> -> Result {
       return make
         .template operator()<PostingCount<Input>, PostingCount<Input>>();
     });
@@ -104,21 +104,17 @@ size_t ScoredCount(std::span<const Term> terms, const Scorer* scorer) noexcept {
 inline bool ScoresPerDocTerm(const PostingClause& posting) noexcept {
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
-  return posting.state.cookie.docs_count != 1 &&
-         posting.stats.stats != nullptr && DocOf(own) != nullptr &&
+  return posting.state.cookie.docs_count != 1 && posting.stats.stats &&
          FreqOf(own) && ScoresPerDoc(posting.stats.scorer);
 }
 
 template<typename Term, typename PlanChild>
 bool CollectDense(std::span<const Term> terms,
                   std::span<const QueryBuilder::ptr> filters,
-                  const TermReader* field, const IndexInput*& doc,
+                  const TermReader* field, const duckdb::InputFile*& doc,
                   std::vector<FillNode::ptr>& rest, PlanChild&& plan) {
   if (!terms.empty()) {
     doc = DocOf(FieldOf(terms.front(), field));
-    if (doc == nullptr) {
-      return false;
-    }
   }
   rest.reserve(filters.size());
   for (const auto& child : filters) {
@@ -136,7 +132,7 @@ bool CollectDense(std::span<const Term> terms,
 
 template<typename Plain, typename Term>
 void PreparePlain(Plain& leaf, const Term& term, const TermReader* field,
-                  const IndexInput& doc) {
+                  const duckdb::InputFile* doc) {
   const auto& own = FieldOf(term, field);
   const auto& meta = CookieOf(term);
   leaf.Prepare(meta, doc, LayoutOf(own), meta.docs_count != 1 && BoundsOf(own),
@@ -145,7 +141,7 @@ void PreparePlain(Plain& leaf, const Term& term, const TermReader* field,
 
 template<typename Leaf, typename Term>
 void PrepareScored(Leaf& leaf, const Term& term, const TermReader* field,
-                   const IndexInput& doc, const TermScoring& scoring) {
+                   const duckdb::InputFile* doc, const TermScoring& scoring) {
   const auto clause = ClauseOf(term, field, scoring.scorer, scoring.boost);
   SDB_ASSERT(clause.state.reader != nullptr);
   const auto& meta = clause.state.cookie;
@@ -158,10 +154,10 @@ void PrepareScored(Leaf& leaf, const Term& term, const TermReader* field,
 template<typename Result, typename Leaf, typename Plain, typename Term,
          typename Scoring, typename Make>
 Result BuildWindowTerms(std::span<const Term> terms, const TermReader* field,
-                        const IndexInput* input, const Scoring& scoring,
+                        const duckdb::InputFile* input, const Scoring& scoring,
                         Make&& make) {
   SDB_ASSERT(!terms.empty());
-  const auto& doc = *input;
+  const auto* doc = input;
   const auto plain = [&](Plain& leaf, size_t i) {
     PreparePlain(leaf, terms[i], field, doc);
   };
@@ -203,14 +199,15 @@ Result BuildWindowTerms(std::span<const Term> terms, const TermReader* field,
 template<typename Result, typename Leaf, typename Plain, typename Term,
          typename Scoring, typename Make>
 Result BuildWindowMix(std::span<const Term> terms, const TermReader* field,
-                      const IndexInput* input, std::vector<FillNode::ptr>& rest,
-                      const Scoring& scoring, Make&& make) {
+                      const duckdb::InputFile* input,
+                      std::vector<FillNode::ptr>& rest, const Scoring& scoring,
+                      Make&& make) {
   SDB_ASSERT(!terms.empty());
   if (rest.empty()) {
     return BuildWindowTerms<Result, Leaf, Plain>(terms, field, input, scoring,
                                                  make);
   }
-  const auto& doc = *input;
+  const auto* doc = input;
   const auto count = terms.size();
   return make.template operator()<fill::SetLeaves<fill::Erased>>(
     count + rest.size(), [&](fill::Erased& leaf, size_t i) {
@@ -236,22 +233,21 @@ Result BuildWindowMix(std::span<const Term> terms, const TermReader* field,
     });
 }
 
-inline fill::Node::ptr ScoredTermOf(const PostingClause& term,
-                                    const ScoreRecipe& recipe,
-                                    ScoreMergeType merge) {
+template<typename P = NoPins>
+fill::Node::ptr ScoredTermOf(const PostingClause& term,
+                             const ScoreRecipe& recipe, ScoreMergeType merge) {
   SDB_ASSERT(term.state.reader != nullptr);
   const auto& own = *term.state.reader;
-  SDB_ASSERT(DocOf(own) != nullptr);
-  const auto& doc = *DocOf(own);
+  const auto* const doc = DocOf(own);
   const auto& meta = term.state.cookie;
   const auto bounds = meta.docs_count != 1 && BoundsOf(own);
   if (term.stats.stats == nullptr) {
-    return ResolveInput(doc, [&]<typename Input> -> fill::Node::ptr {
+    return Resolve<P>(doc, [&]<typename Input> -> fill::Node::ptr {
       return memory::make_managed<fill::Impl<PlainFillScored<Input>>>(
         meta, doc, LayoutOf(own), bounds, meta.docs_count != 1 && FreqOf(own));
     });
   }
-  return ResolveFillScored<fill::Node::ptr>(
+  return ResolveFillScored<fill::Node::ptr, P>(
     doc, FreqOf(own) && ScoresPerDoc(term.stats.scorer), merge,
     [&]<typename Leaf, typename Plain> -> fill::Node::ptr {
       return memory::make_managed<fill::Impl<Leaf>>(
@@ -260,10 +256,12 @@ inline fill::Node::ptr ScoredTermOf(const PostingClause& term,
     });
 }
 
-template<typename Result, typename Term, typename Scoring, typename Make>
+template<typename Result, typename P = NoPins, typename Term, typename Scoring,
+         typename Make>
 Result BuildWindowSet(std::span<const Term> terms, const TermReader* field,
-                      const IndexInput* doc, std::vector<FillNode::ptr>& rest,
-                      const Scoring& scoring, Make&& make) {
+                      const duckdb::InputFile* doc,
+                      std::vector<FillNode::ptr>& rest, const Scoring& scoring,
+                      Make&& make) {
   SDB_ASSERT(!terms.empty() || !rest.empty());
   if (terms.empty()) {
     return make.template operator()<fill::SetLeaves<fill::Erased>>(
@@ -272,15 +270,15 @@ Result BuildWindowSet(std::span<const Term> terms, const TermReader* field,
       });
   }
   if constexpr (!kScores<Scoring>) {
-    return ResolveInput(*doc, [&]<typename Input> -> Result {
+    return Resolve<P>(doc, [&]<typename Input> -> Result {
       using Leaf = PostingFill<Input>;
       return BuildWindowMix<Result, Leaf, Leaf>(terms, field, doc, rest,
                                                 scoring, make);
     });
   } else {
     if (scoring.uniformity != Terms::Mixed) {
-      return ResolveFillScored<Result>(
-        *doc, scoring.uniformity >= Terms::Scored, scoring.merge,
+      return ResolveFillScored<Result, P>(
+        doc, scoring.uniformity >= Terms::Scored, scoring.merge,
         [&]<typename Leaf, typename Plain> -> Result {
           return BuildWindowMix<Result, Leaf, Plain>(terms, field, doc, rest,
                                                      scoring, make);
@@ -289,9 +287,9 @@ Result BuildWindowSet(std::span<const Term> terms, const TermReader* field,
     std::vector<FillNode::ptr> leaves;
     leaves.reserve(terms.size() + rest.size());
     for (size_t i = 0; i != terms.size(); ++i) {
-      auto node =
-        ScoredTermOf(ClauseOf(terms[i], field, scoring.scorer, scoring.boost),
-                     scoring.recipe, scoring.merge);
+      auto node = ScoredTermOf<P>(
+        ClauseOf(terms[i], field, scoring.scorer, scoring.boost),
+        scoring.recipe, scoring.merge);
       if (!node) {
         return {};
       }

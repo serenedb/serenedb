@@ -30,15 +30,57 @@
 #include "iresearch/index/docs_mask/chunks.hpp"
 #include "iresearch/index/docs_mask/kernels.hpp"
 #include "iresearch/index/document_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-template<typename Make>
+struct DocsMaskOf {
+  const DocumentMask* mask = nullptr;
+  bool single = true;
+};
+
+struct DocsMaskAxis : EnumAxis<MaskKind> {
+  static MaskKind Of(const DocsMaskOf& of) noexcept {
+    if (of.mask == nullptr || of.mask->Empty()) {
+      return MaskKind::Runs;
+    }
+    return of.single ? of.mask->Kind() : docs_mask::Plural(of.mask->Kind());
+  }
+
+  template<typename F>
+  IRS_FORCE_INLINE static decltype(auto) Dispatch(MaskKind kind, F&& f) {
+    switch (kind) {
+      case MaskKind::Bitsets:
+        return f.template operator()<MaskKind::Bitsets>();
+      case MaskKind::Arrays:
+        return f.template operator()<MaskKind::Arrays>();
+      case MaskKind::Runs:
+        return f.template operator()<MaskKind::Runs>();
+      case MaskKind::Bitset:
+        return f.template operator()<MaskKind::Bitset>();
+      case MaskKind::Array:
+        return f.template operator()<MaskKind::Array>();
+      case MaskKind::Run:
+        return f.template operator()<MaskKind::Run>();
+      case MaskKind::Mixed:
+        break;
+    }
+    return f.template operator()<MaskKind::Mixed>();
+  }
+};
+
+template<>
+struct AxisFor<DocsMaskOf> {
+  using Type = DocsMaskAxis;
+};
+
+template<typename P = NoPins, typename Make>
 decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                bool single = true);
 
@@ -49,7 +91,7 @@ template<MaskKind K>
 class DocsMask final : public docs_mask::Chunked<DocsMask<K>, K> {
   using Base = docs_mask::Chunked<DocsMask<K>, K>;
 
-  template<typename Make>
+  template<typename P, typename Make>
   friend decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                         bool single);
   friend DocsMask<MaskKind::Mixed> MakeGenericDocsMask(
@@ -116,7 +158,7 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
   using Base = docs_mask::Chunked<DocsMask<K>, K>;
   using Base::_layout;
 
-  template<typename Make>
+  template<typename P, typename Make>
   friend decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                         bool single);
   friend DocsMask<MaskKind::Mixed> MakeGenericDocsMask(
@@ -195,8 +237,7 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
       return doc < begin ? begin : doc_limits::eof();
     }
     const auto low = offset & docs_mask::kChunkLow;
-    const auto rest =
-      _layout.At(chunk).Words()[low / 64] & (~uint64_t{0} << (low % 64));
+    const auto rest = _layout.At(chunk).Words()[low / 64] & HeadMask(low);
     const auto found =
       uint64_t{doc} - low % 64 + static_cast<uint64_t>(std::countr_zero(rest));
     return static_cast<doc_id_t>(std::min<uint64_t>(found, doc_limits::eof()));
@@ -262,46 +303,31 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
 
 using GenericDocsMask = DocsMask<MaskKind::Mixed>;
 
-template<typename Make>
+template<typename P, typename Make>
 decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                bool single) {
-  if (mask == nullptr || mask->Empty()) {
-    return make(DocsMask<MaskKind::Runs>{nullptr});
-  }
-  switch (single ? mask->Kind() : docs_mask::Plural(mask->Kind())) {
-    case MaskKind::Bitsets:
-      return make(DocsMask<MaskKind::Bitsets>{mask});
-    case MaskKind::Arrays:
-      return make(DocsMask<MaskKind::Arrays>{mask});
-    case MaskKind::Runs:
-      return make(DocsMask<MaskKind::Runs>{mask});
-    case MaskKind::Bitset:
-      return make(DocsMask<MaskKind::Bitset>{mask});
-    case MaskKind::Array:
-      return make(DocsMask<MaskKind::Array>{mask});
-    case MaskKind::Run:
-      return make(DocsMask<MaskKind::Run>{mask});
-    case MaskKind::Mixed:
-      break;
-  }
-  return make(DocsMask<MaskKind::Mixed>{mask});
+  const auto* live = mask == nullptr || mask->Empty() ? nullptr : mask;
+  return ResolveKey<DocsMaskAxis, P>(
+    DocsMaskOf{mask, single},
+    [&]<MaskKind K> -> decltype(auto) { return make(DocsMask<K>{live}); });
 }
 
-template<typename Make>
-decltype(auto) ResolveDocsMask(const SubReader& segment, Make&& make) {
-  return ResolveDocsMask(segment.docs_mask(), std::forward<Make>(make));
+template<typename P = NoPins, typename Make>
+decltype(auto) ResolveDocsMask(const SegmentView& segment, Make&& make) {
+  return ResolveDocsMask<P>(segment.Deleted(), std::forward<Make>(make));
 }
 
 inline GenericDocsMask MakeGenericDocsMask(const DocumentMask* mask) noexcept {
   return GenericDocsMask{mask};
 }
 
-inline GenericDocsMask MakeGenericDocsMask(const SubReader& segment) noexcept {
-  return MakeGenericDocsMask(segment.docs_mask());
+inline GenericDocsMask MakeGenericDocsMask(
+  const SegmentView& segment) noexcept {
+  return MakeGenericDocsMask(segment.Deleted());
 }
 
-inline doc_id_t LiveEnd(const SubReader& segment) noexcept {
-  return static_cast<doc_id_t>(doc_limits::min() + segment.docs_count());
+inline doc_id_t LiveEnd(const SegmentView& segment) noexcept {
+  return static_cast<doc_id_t>(doc_limits::min() + segment.Docs());
 }
 
 }  // namespace irs

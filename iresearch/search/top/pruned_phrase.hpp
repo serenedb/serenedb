@@ -24,8 +24,8 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
@@ -35,6 +35,7 @@
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
@@ -54,7 +55,7 @@ class PrunedPhrase : public Root {
 
  public:
   template<typename... Args>
-  PrunedPhrase(Table table, const SubReader& segment, const TermReader& field,
+  PrunedPhrase(Table table, const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, bool stored, Args&&... slots)
     : _slots{std::forward<Args>(slots)...},
       _bound{segment, field, args, stored},
@@ -107,23 +108,55 @@ class PrunedPhrase : public Root {
   }
 
   doc_id_t SkipBlocks(doc_id_t doc, score_t threshold) {
-    const auto* const index = _bound.Index(_slots);
-    if (!index) {
+    if constexpr (!Slots::kBounds) {
       _block_last = doc_limits::eof();
       return doc;
+    } else {
+      const auto* const index = _bound.Index(_slots);
+      if (!index) {
+        _block_last = doc_limits::eof();
+        return doc;
+      }
+      const auto first = _slots.BoundLeaf()->LeafBlock();
+      const auto b = FirstCompetitive(
+        *index, first, threshold,
+        [&](uint32_t r) { return RunScore(*index, r); },
+        [&](uint32_t k) { return _bound.Score(_slots, index->Bound(k)); });
+      if (b == first) {
+        _block_last = index->Last(b);
+        return doc;
+      }
+      if (b == index->Size()) {
+        return doc_limits::eof();
+      }
+      if (b >= _hint_at &&
+          (_hint_at != 0 || !_slots.BoundLeaf()->InMemory(b))) {
+        HintCompetitive(*index, b, threshold);
+      }
+      return _slots.Seek(index->Last(b - 1) + 1);
     }
-    const auto first = _slots.BoundLeaf()->LeafBlock();
-    const auto b = FirstCompetitive(
-      *index, first, threshold, [&](uint32_t r) { return RunScore(*index, r); },
-      [&](uint32_t k) { return _bound.Score(_slots, index->Bound(k)); });
-    if (b == first) {
-      _block_last = index->Last(b);
-      return doc;
+  }
+
+  IRS_NO_INLINE void HintCompetitive(const BlockIndex& index, uint32_t b,
+                                     score_t threshold) {
+    static_assert(Slots::kBounds);
+    uint32_t blocks[detail::kMostSpans];
+    const auto count = CompetitiveBlocks(
+      index, b, threshold, [&](uint32_t r) { return RunScore(index, r); },
+      [&](uint32_t c) { return _bound.Score(_slots, index.Bound(c)); }, blocks);
+    detail::DocSpan spans[detail::kMostSpans];
+    for (uint32_t i = 0; i != count; ++i) {
+      spans[i] = {.first = index.First(blocks[i]),
+                  .last = index.Last(blocks[i])};
     }
-    if (b == index->Size()) {
-      return doc_limits::eof();
+    if (!_slots.HintSpans({spans, count})) {
+      _hint_at = 0;
+      return;
     }
-    return _slots.Seek(index->Last(b - 1) + 1);
+    for (uint32_t i = 0; i != count; ++i) {
+      _fetcher.Hint(spans[i].first, spans[i].last);
+    }
+    _hint_at = count == detail::kMostSpans ? blocks[count / 2] : index.Size();
   }
 
   doc_id_t MatchFirst(doc_id_t doc, doc_id_t end,
@@ -147,8 +180,9 @@ class PrunedPhrase : public Root {
   doc_id_t BoundFirst(doc_id_t doc, doc_id_t end,
                       LoserScoreCollector& collector, Batch& batch) {
     FlushBatch(collector, batch);
-    doc = _slots.Gating() ? Bound<true>(doc, end, collector)
-                          : Bound<false>(doc, end, collector);
+    doc = Resolve(_slots.Gating(), [&]<bool Gating> IRS_FORCE_INLINE {
+      return Bound<Gating>(doc, end, collector);
+    });
     if (_seen >= kWindow) {
       if (_passed * kPassShare > _seen) {
         _interval = std::min(2 * _interval, kMaxInterval);
@@ -260,6 +294,7 @@ class PrunedPhrase : public Root {
   ColumnArgsFetcher& _fetcher;
   doc_id_t _block_last = doc_limits::invalid();
   uint32_t _run = std::numeric_limits<uint32_t>::max();
+  uint32_t _hint_at = 0;
   score_t _run_score = 0;
   uint32_t _seen = 0;
   uint32_t _passed = 0;

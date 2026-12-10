@@ -1,5 +1,6 @@
 ---
 title: "collate_tokens"
+description: "Turn each value into a locale-aware collation key, so an indexed column sorts and compares by the rules of a language such as Swedish or German."
 split: headings
 ---
 
@@ -23,7 +24,7 @@ Use this template when you need locale-correct sorting or equality over an index
 
 `LOCALE` has no usable default. Omitting it, or passing an empty string, leaves the locale unset and `CREATE` fails with `collate_tokens: invalid locale`. A value that is not a valid locale fails with `Invalid locale "<value>" for option "locale"` and names the reason in the error detail — see [locales](./split_text_icu.md#locales) for what is accepted. The locale picks one of the collations of the [`COLLATE` clause](../../../expressions/collations/index.md): its language, script and region are shortened step by step until they name locale data — `de_DE.UTF-8` collates like `de`, `zh_Hant_TW` and `zh_TW` like `zh_tw` (stroke order), `sr_BA` like `sr_ba` — and a language without a tailoring of its own collates with the root rules. Alternative collation types and collation settings are not available: a locale with a `collation`, `colStrength` or other `col…` keyword (`de@collation=phonebook`) and the locales whose tailoring has no collation here (`sr_Latn`, `bs_Cyrl`, `ff_Adlm`, `kk_Arab`, `en_US_POSIX`) fail with `collate_tokens: there is no collation for locale "<name>"`.
 
-`LOCALE` is the only option this template takes. There is no strength, case or accent setting, and any other option — `CASE`, `ACCENT`, `MIN_GRAM` — fails with `collate_tokens(): unknown option "<name>"`. Because the tokens are `BLOB`s, a `collate_tokens` stage can only be the last one of a [`pipeline`](../../../statements/create_text_search_dictionary/pipeline/index.md). The [feature flags](../../../statements/create_text_search_dictionary/index.md#feature-flags) are dictionary-level options, and all four — `FREQUENCY`, `POSITION`, `NORM` and `OFFSET` — are accepted here, as long as their dependencies hold: `OFFSET` requires `POSITION`, and `POSITION` and `NORM` require `FREQUENCY`.
+`LOCALE` is the only option this template takes. There is no strength, case or accent setting, and any other option — `CASE`, `ACCENT`, `MIN_GRAM` — fails with `collate_tokens(): unknown option "<name>"`. The tokens are `BLOB`s, so a later stage of a [`pipeline`](../../../statements/create_text_search_dictionary/pipeline/index.md) reads them as bytes. The [feature flags](../../../statements/create_text_search_dictionary/index.md#feature-flags) are dictionary-level options, and all four — `FREQUENCY`, `POSITION`, `NORM` and `OFFSET` — are accepted here, as long as their dependencies hold: `OFFSET` requires `POSITION`, and `POSITION` and `NORM` require `FREQUENCY`.
 
 ## Tokenization
 
@@ -34,7 +35,7 @@ Use this template when you need locale-correct sorting or equality over an index
 | `apple` | `en_US.UTF-8` | sort key (sorts before `banana`) |
 | `banana` | `en_US.UTF-8` | sort key (sorts after `apple`) |
 
-The locale's tailoring is honored: keys built under `sv` order `å` after `z`, keys built under `en` before it, so a key is only meaningful next to keys built with the same locale. Keys order the same way as the collation of the `COLLATE` clause with the same name, and as the ICU collator of the locale did; their bytes are not the bytes ICU produced, so an index built with an earlier version has to be rebuilt. Because the collator is left at the locale's default settings, strings that differ only in case or only in accents produce different keys.
+The locale's tailoring is honored: keys built under `sv` order `å` after `z`, keys built under `en` before it, so a key is only meaningful next to keys built with the same locale. Keys order the same way as the collation of the `COLLATE` clause with the same name; their bytes are not the sort keys ICU produces. Because the collator is left at the locale's default settings, strings that differ only in case or only in accents produce different keys.
 
 Offsets always cover the whole value: start `0`, end the value's length in bytes. Positions are implicit, so the single token of a scalar value sits at the first position. An empty value still yields one token — the locale's key for the empty string — while a `NULL` value yields none. Malformed UTF-8 is not rejected: illegal bytes are collated as `U+FFFD`. A long value gets its key like any other, however many bytes the key takes.
 

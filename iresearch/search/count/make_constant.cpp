@@ -18,7 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/index_reader.hpp"
+#include <vector>
+
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/constant.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/plan.hpp"
@@ -30,6 +32,7 @@
 #include "iresearch/search/lead/make.hpp"
 #include "iresearch/search/lead/plan.hpp"
 #include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 
 namespace irs::count {
 
@@ -51,7 +54,6 @@ template<typename InputType>
 class TermRange : public detail::PostingBatch<InputType, false> {
   using Base = detail::PostingBatch<InputType, false>;
 
-  using Base::_in;
   using Base::_last;
   using Base::_left_in_list;
   using Base::_walk;
@@ -61,11 +63,11 @@ class TermRange : public detail::PostingBatch<InputType, false> {
   using Base::SkipFreqs;
 
  public:
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool bounds, bool freq) {
     _docs_count = meta.docs_count;
     this->SetFreqLen(freq);
-    this->OpenInput(meta, doc_in, bounds);
+    this->OpenInput(meta, *doc_in, bounds, true);
     this->ArmWalk(meta, layout, bounds);
   }
 
@@ -79,7 +81,7 @@ class TermRange : public detail::PostingBatch<InputType, false> {
       }
       return _docs_count - Below(_cached, doc);
     }
-    const auto left = _walk.Seek(doc, *_in);
+    const auto left = _walk.Seek(doc, In());
     if (left == 0) {
       return 0;
     }
@@ -95,11 +97,9 @@ class TermRange : public detail::PostingBatch<InputType, false> {
 
  private:
   uint32_t Below(uint32_t len, doc_id_t doc) const noexcept {
-    uint32_t n = 0;
-    while (n != len && _block[n] < doc) {
-      ++n;
-    }
-    return n;
+    const auto* const block = _block.data();
+    return static_cast<uint32_t>(
+      LeafLowerBound<kBlock>(block, block + len, doc) - block);
   }
 
   DocsBuf _block;
@@ -109,17 +109,11 @@ class TermRange : public detail::PostingBatch<InputType, false> {
 
 class TermCount : public Root {
  public:
-  TermCount(const detail::PostingClause& posting, const Context& ctx) noexcept
-    : _posting{posting}, _ctx{ctx} {}
+  TermCount(const detail::PostingClause& posting, bool partial) noexcept
+    : _posting{posting}, _partial{partial} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    if (_ctx.table != nullptr) {
-      if (!_exact) {
-        _exact = MakeTermWalk(_posting, _ctx);
-      }
-      return _exact->Run(min, max);
-    }
-    if (!_ctx.partial) {
+    if (!_partial) {
       return Count(min, max);
     }
     if (_pending_end == min) {
@@ -181,9 +175,9 @@ class TermCount : public Root {
   RankSource& Source() {
     if (!_ranks) {
       const auto& own = *_posting.state.reader;
-      const auto& doc = *detail::DocOf(own);
-      _ranks = detail::ResolveInput(
-        doc, [&]<typename Input> -> std::unique_ptr<RankSource> {
+      const auto* const doc = detail::DocOf(own);
+      _ranks = Resolve(
+        detail::DocOf(own), [&]<typename Input> -> std::unique_ptr<RankSource> {
           auto out = std::make_unique<RankSourceOf<Input>>();
           out->impl.Prepare(_posting.state.cookie, doc, detail::LayoutOf(own),
                             detail::BoundsOf(own), detail::FreqOf(own));
@@ -194,13 +188,12 @@ class TermCount : public Root {
   }
 
   detail::PostingClause _posting;
-  Context _ctx;
-  Root::ptr _exact;
   std::unique_ptr<RankSource> _ranks;
   doc_id_t _rank_doc = doc_limits::invalid();
   uint64_t _rank = 0;
   doc_id_t _pending_begin = doc_limits::invalid();
   doc_id_t _pending_end = doc_limits::invalid();
+  bool _partial;
 };
 
 class AllCount : public Root {
@@ -219,18 +212,27 @@ class AllCount : public Root {
 
 class Sum : public Root {
  public:
-  Sum(Root::ptr lhs, Root::ptr rhs) noexcept
-    : _lhs{std::move(lhs)}, _rhs{std::move(rhs)} {}
+  explicit Sum(std::vector<Root::ptr> parts) noexcept
+    : _parts{std::move(parts)} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    return _lhs->Run(min, max) + _rhs->Run(min, max);
+    uint64_t count = 0;
+    for (auto& part : _parts) {
+      count += part->Run(min, max);
+    }
+    return count;
   }
 
-  uint64_t Finish() final { return _lhs->Finish() + _rhs->Finish(); }
+  uint64_t Finish() final {
+    uint64_t count = 0;
+    for (auto& part : _parts) {
+      count += part->Finish();
+    }
+    return count;
+  }
 
  private:
-  Root::ptr _lhs;
-  Root::ptr _rhs;
+  std::vector<Root::ptr> _parts;
 };
 
 }  // namespace
@@ -239,30 +241,36 @@ Root::ptr MakeAllCount(doc_id_t count) {
   return memory::make_managed<AllCount>(count);
 }
 
-Root::ptr MakeTermCount(const detail::PostingClause& posting,
-                        const Context& ctx) {
-  return memory::make_managed<TermCount>(posting, ctx);
+Root::ptr MakeTermCount(const detail::PostingClause& posting, bool partial) {
+  return memory::make_managed<TermCount>(posting, partial);
+}
+
+Root::ptr MakeSum(std::vector<Root::ptr> parts) {
+  return memory::make_managed<Sum>(std::move(parts));
 }
 
 Root::ptr MakeSum(Root::ptr lhs, Root::ptr rhs) {
-  return memory::make_managed<Sum>(std::move(lhs), std::move(rhs));
+  std::vector<Root::ptr> parts;
+  parts.reserve(2);
+  parts.push_back(std::move(lhs));
+  parts.push_back(std::move(rhs));
+  return MakeSum(std::move(parts));
 }
 
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
-                              const SubReader&, const Context& ctx,
+                              const SegmentView&, const Context& ctx,
                               ScoreMergeType) {
   if (ctx.table == nullptr) {
-    return memory::make_managed<TermCount>(posting, ctx);
+    return MakeTermCount(posting, ctx.partial);
   }
   return MakeTermWalk(posting, ctx);
 }
 
-Root::ptr Family::MakeAll(const SubReader& segment, const Context& ctx,
+Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t) {
-  if (ctx.table == nullptr &&
-      segment.live_docs_count() == segment.docs_count()) {
+  if (!ctx.table && segment.LiveDocs() == segment.Docs()) {
     return memory::make_managed<AllCount>(
-      static_cast<doc_id_t>(segment.docs_count()));
+      static_cast<doc_id_t>(segment.Docs()));
   }
   return MakeShape<Walk, lead::AllDocs>(ctx, segment);
 }

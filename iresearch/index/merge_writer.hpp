@@ -23,34 +23,21 @@
 
 #pragma once
 
+#include <functional>
+#include <memory>
+#include <span>
 #include <vector>
-#include <yaclib/async/future.hpp>
 
-#include "iresearch/formats/ann_build_env.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/index/segment_reader_impl.hpp"
-#include "iresearch/index/segment_writer_options.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/index/segment.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment_writer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/string.hpp"
-
-namespace duckdb {
-
-class DatabaseInstance;
-}
 
 namespace irs {
 
-struct TrackingDirectory;
-
 struct DocRemap {
-  explicit DocRemap(IResourceManager& rm) noexcept : id_map{{rm}} {}
-
   doc_id_t base_id = doc_limits::invalid();
-  ManagedVector<doc_id_t> id_map;
+  std::vector<doc_id_t> id_map;
 
   bool IsMasked(doc_id_t src) const noexcept {
     SDB_ASSERT(id_map.empty() || src < id_map.size());
@@ -71,44 +58,26 @@ class MergeWriter : public util::Noncopyable {
   using FlushProgress = std::function<bool()>;
 
   struct ReaderCtx {
-    ReaderCtx(const SubReader* reader, IResourceManager& rm) noexcept;
-    ReaderCtx(const SubReader& reader, IResourceManager& rm) noexcept
-      : ReaderCtx{&reader, rm} {}
+    explicit ReaderCtx(const SegmentView& reader) noexcept : reader{&reader} {}
 
-    const SubReader* reader;
+    const SegmentView* reader;
     DocRemap remap;
   };
 
-  explicit MergeWriter(Directory& dir,
-                       const SegmentWriterOptions& options) noexcept
-    : _dir{dir},
-      _readers{{options.resource_manager}},
-      _scorer{options.scorer},
-      _db{[db = options.db] -> duckdb::DatabaseInstance& {
-        SDB_ASSERT(db);
-        return *db;
-      }()},
-      _field_options{options.field_options},
-      _hnsw_bases{options.hnsw_bases} {}
-  MergeWriter(MergeWriter&&) = default;
-  MergeWriter& operator=(MergeWriter&&) = delete;
+  MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
+              const SegmentWriterOptions& options);
 
-  template<typename Iterator>
-  void Reset(Iterator begin, Iterator end) {
-    _readers.reserve(_readers.size() + std::distance(begin, end));
-    while (begin != end) {
-      _readers.emplace_back(*begin++, _readers.get_allocator().Manager());
-    }
+  void Reset(std::span<const SegmentView> sources);
+
+  WrittenSegment Flush(uint64_t id, const FlushProgress& progress = {},
+                       const Workers* workers = nullptr);
+
+  WrittenSegment FlushPiece(uint64_t id);
+
+  doc_id_t Base(size_t i) const noexcept {
+    SDB_ASSERT(i < _readers.size());
+    return _readers[i].remap.base_id;
   }
-
-  // Flush all added readers into a single segment.
-  auto Flush(SegmentMeta& segment, const FlushProgress& progress = {},
-             const AnnBuildEnv* env = nullptr) -> yaclib::Future<bool>;
-
-  std::shared_ptr<const SegmentReaderImpl> FlushPiece(SegmentMeta& segment,
-                                                      uint64_t id);
-
-  SegmentInputs TakeInputs() noexcept { return std::move(_inputs); }
 
   const ReaderCtx& operator[](size_t i) const noexcept {
     SDB_ASSERT(i < _readers.size());
@@ -116,16 +85,10 @@ class MergeWriter : public util::Noncopyable {
   }
 
  private:
-  Directory& _dir;
-  ManagedVector<ReaderCtx> _readers;
+  std::shared_ptr<const SegmentDirectory> _directory;
+  std::vector<ReaderCtx> _readers;
   ScorerPtr _scorer;
-  duckdb::DatabaseInstance& _db;
-  // Non-owning; the caller pins it for the whole merge.
-  const IndexFieldOptions* _field_options = nullptr;
-  HnswBases* _hnsw_bases = nullptr;
-  SegmentInputs _inputs;
+  const IndexFieldOptions* _field_options;
 };
-
-static_assert(std::is_nothrow_move_constructible_v<MergeWriter>);
 
 }  // namespace irs

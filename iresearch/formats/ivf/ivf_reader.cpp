@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <limits>
 #include <span>
 #include <utility>
@@ -34,8 +34,8 @@
 #include "iresearch/search/detail/vector_filter_util.hpp"
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -60,8 +60,8 @@ uint32_t IvfSearchBeam(uint32_t nprobe, uint32_t min_fanout,
 
 VectorDistanceFn ResolveScoringDistance(VectorMetric metric) {
   VectorDistanceFn fn = nullptr;
-  ResolveEnum<VectorMetric>(
-    metric, [&]<VectorMetric Metric>() { fn = &ComputeDistance<Metric>; });
+  Resolve(metric,
+          [&]<VectorMetric Metric>() { fn = &ComputeDistance<Metric>; });
   return fn;
 }
 
@@ -107,19 +107,18 @@ const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
     duckdb::ArrayVector::GetChildMutable(out));
 }
 
-QueryBuilder::ptr IvfIndex::PrepareKnn(const SubReader& segment,
-                                       const PrepareContext& ctx,
-                                       const VectorFilterOptions& opts,
-                                       uint32_t effort,
-                                       AnnQueryCache* /*cache*/) const {
+QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
+                                const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const VectorFilterOptions& opts,
+                                uint32_t effort) {
   VectorState state{ctx.memory};
   QueryBuilder::ptr inner;
   const auto nprobe =
-    effort != 0
-      ? effort
-      : IvfAutoNprobe(segment.docs_count(), opts.posting_size, opts.top_k,
-                      _tree.Levels() == 1 ? _tree.RootSize() : 0);
-  if (!PrepareVectorState(_tree, segment, ctx, opts, nprobe, state, inner,
+    effort != 0 ? effort
+                : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
+                                tree.Levels() == 1 ? tree.Root().size : 0);
+  if (!PrepareVectorState(tree, segment, ctx, opts, nprobe, state, inner,
                           CodebookUse::Search,
                           IvfSearchBeam(nprobe, opts.min_search_fanout,
                                         opts.max_search_fanout))) {
@@ -130,20 +129,21 @@ QueryBuilder::ptr IvfIndex::PrepareKnn(const SubReader& segment,
 
   auto query = memory::make_tracked<KnnVectorQuery>(
     ctx.memory, segment, std::move(state), std::span<const float>{opts.query},
-    opts.metric, ctx.boost, std::move(inner));
+    opts.metric, ctx.boost,
+    PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
+                segment, ctx));
   query->SetStats(ctx.Record());
   return query;
 }
 
-QueryBuilder::ptr IvfIndex::PrepareRange(const SubReader& segment,
-                                         const PrepareContext& ctx,
-                                         const VectorFilterOptions& opts,
-                                         float radius, bool inclusive,
-                                         uint32_t /*effort*/,
-                                         AnnQueryCache* /*cache*/) const {
+QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
+                                  const SegmentView& segment,
+                                  const PrepareContext& ctx,
+                                  const VectorFilterOptions& opts, float radius,
+                                  bool inclusive) {
   VectorState state{ctx.memory};
   QueryBuilder::ptr inner;
-  if (!PrepareVectorState(_tree, segment, ctx, opts,
+  if (!PrepareVectorState(tree, segment, ctx, opts,
                           std::numeric_limits<uint32_t>::max(), state, inner,
                           CodebookUse::Range)) {
     return QueryBuilder::Empty();
@@ -151,7 +151,9 @@ QueryBuilder::ptr IvfIndex::PrepareRange(const SubReader& segment,
 
   auto query = memory::make_tracked<RangeVectorQuery>(
     ctx.memory, segment, std::move(state), std::span<const float>{opts.query},
-    opts.metric, radius, inclusive, ctx.boost, std::move(inner));
+    opts.metric, radius, inclusive, ctx.boost,
+    PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
+                segment, ctx));
   query->SetStats(ctx.Record());
   return query;
 }

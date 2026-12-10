@@ -23,6 +23,8 @@
 #include <cstring>
 #include <string_view>
 
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -242,11 +244,8 @@ class PathHierarchyTokenizerImpl final
     public PathHierarchyTokenizer {
  public:
   explicit PathHierarchyTokenizerImpl(Options&& options) noexcept
-    : PathHierarchyTokenizer(std::move(options)) {}
-
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true, .stable = NoReplacement};
-  }
+    : TypedTokenizer<PathHierarchyTokenizerImpl>{ResolveTraits(options)},
+      PathHierarchyTokenizer(std::move(options)) {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
@@ -256,7 +255,7 @@ template<bool Reverse, bool SingleChar, bool NoReplacement>
 template<TokenLayout Layout>
 bool PathHierarchyTokenizerImpl<Reverse, SingleChar, NoReplacement>::DoFill(
   duckdb::string_t raw, TokenSink& sink) {
-  const std::string_view value{raw.GetData(), raw.GetSize()};
+  const auto value = raw.AsView();
   if (value.empty()) {
     return true;
   }
@@ -324,42 +323,31 @@ struct Type<
 
 }  // namespace irs
 namespace irs::analysis {
-namespace {
 
-template<bool Reverse>
-Tokenizer::ptr MakePathHierarchy(PathHierarchyTokenizer::Options&& opts,
-                                 bool single_char, bool no_replacement) {
-  const auto pick = [&]<bool SingleChar>() -> Tokenizer::ptr {
-    if (no_replacement) {
-      return std::make_unique<
-        PathHierarchyTokenizerImpl<Reverse, SingleChar, true>>(std::move(opts));
-    }
-    return std::make_unique<
-      PathHierarchyTokenizerImpl<Reverse, SingleChar, false>>(std::move(opts));
-  };
-  return single_char ? pick.template operator()<true>()
-                     : pick.template operator()<false>();
-}
-
-}  // namespace
-
-Tokenizer::ptr PathHierarchyTokenizer::Make(Options opts) {
-  if (opts.delimiter.empty()) {
+Tokenizer::ptr PathHierarchyTokenizer::Make(const Options& bound,
+                                            const MakeContext& /*ctx*/) {
+  if (bound.delimiter.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("expand_path: empty delimiter"));
   }
 
+  const bool no_replacement = KeepsDelimiter(bound);
+  auto opts = bound;
   if (opts.replacement.empty()) {
     opts.replacement = opts.delimiter;
   }
 
   const bool single_char = (opts.delimiter.size() == 1);
-  const bool no_replacement = (opts.delimiter == opts.replacement);
 
-  return opts.reverse ? MakePathHierarchy<true>(std::move(opts), single_char,
-                                                no_replacement)
-                      : MakePathHierarchy<false>(std::move(opts), single_char,
-                                                 no_replacement);
+  return Resolve(opts.reverse, [&]<bool Reverse> {
+    return Resolve(single_char, [&]<bool SingleChar> {
+      return Resolve(no_replacement, [&]<bool NoReplacement> -> Tokenizer::ptr {
+        return std::make_unique<
+          PathHierarchyTokenizerImpl<Reverse, SingleChar, NoReplacement>>(
+          std::move(opts));
+      });
+    });
+  });
 }
 
 }  // namespace irs::analysis

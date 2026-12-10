@@ -1,5 +1,7 @@
 ---
-title: JSON Type
+title: "JSON Type: validation rules and casts to SQL types"
+sidebar_label: JSON Type
+description: "Store JSON in a JSON column in SereneDB: which values it accepts, why whitespace and key order matter, and how to cast JSON to STRUCT and other types."
 sidebar_position: 5
 split: page
 ---
@@ -19,6 +21,16 @@ For example, you can't parse invalid JSON:
 
 Instead, what you probably want here is `SELECT '"quoted"'::JSON`.
 
+The error names the byte of the input where parsing stopped, counted from 0, and the reason:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/example_010" />
+
+Besides standard JSON, the `JSON` type accepts `NaN`, `Infinity` and `-Infinity` as numbers and a trailing comma after the last element of an array or the last member of an object, as the [JSON readers](../../data_import_and_export/json/loading_json.md#parsing-rules) do by default:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/example_011" />
+
+A value of any nesting depth is accepted. A byte order mark at the start of a value is an error: `byte order mark (BOM) is not supported`.
+
 Since the data is stored physically as a `VARCHAR`, whitespace is significant:
 
 <SqlLogicTest id="data_import_and_export/json/json_type/example_003" />
@@ -34,6 +46,8 @@ The order of keys in objects is significant:
 Duplicate keys are allowed in JSON objects:
 
 <SqlLogicTest id="data_import_and_export/json/json_type/example_006" />
+
+`->`, `->>`, `#>`, `#>>`, `json_extract_path` and `json_extract_path_text` take the first of duplicate keys.
 
 We allow any of SereneDB's types to be cast to JSON, and JSON to be cast back to any of SereneDB's types, for example, to cast `JSON` to SereneDB's `STRUCT` type, run:
 

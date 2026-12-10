@@ -86,14 +86,13 @@ void RawTfIndexTest::BuildFixture() {
   tests::Document doc3;
   doc3.insert(make_body("dog rabbit fox"), true, false);
 
-  irs::IndexWriterOptions opts;
+  tests::IndexOptions opts;
 
   auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(tests::Insert(*writer, doc1.indexed.begin(), doc1.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc2.indexed.begin(), doc2.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc3.indexed.begin(), doc3.indexed.end()));
-  writer->RefreshCommit();
+  ASSERT_TRUE(tests::Insert(writer, doc1.indexed.begin(), doc1.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc2.indexed.begin(), doc2.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc3.indexed.begin(), doc3.indexed.end()));
+  dir().Commit(writer);
 }
 
 TEST_P(RawTfIndexTest, scores_match_freq) {
@@ -137,7 +136,7 @@ TEST_P(RawTfIndexTest, scores_match_freq) {
   ASSERT_FLOAT_EQ(1.f, values[2]);
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(raw_tf_test, RawTfIndexTest,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

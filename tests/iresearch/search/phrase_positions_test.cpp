@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -26,19 +27,24 @@
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/directory_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/string.hpp>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "filter_test_case_base.hpp"
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "phrase_families.hpp"
 #include "phrase_slop_run.hpp"
@@ -106,7 +112,7 @@ class Doc {
 class WhitespaceTokenizer final
   : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  WhitespaceTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_dense_words";
@@ -125,9 +131,8 @@ class WhitespaceTokenizer final
 class ExplicitTokenizer final
   : public irs::analysis::TypedTokenizer<ExplicitTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
-  }
+  ExplicitTokenizer() noexcept
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_explicit_words";
@@ -203,7 +208,7 @@ struct ScaleScore : public irs::ScorerBase<ScaleScore, tests::sort::StatsT> {
 
 template<typename ScorerT>
 std::vector<irs::score_t> Scores(const irs::Filter& filter,
-                                 const irs::IndexReader& reader) {
+                                 std::span<const irs::SegmentView> reader) {
   ScorerT scorer;
   MaxMemoryCounter counter;
   tests::PreparedFilter prepared{filter, reader, &scorer, counter};
@@ -255,26 +260,23 @@ Outcome Run(const irs::ByPhraseOptions& phrase, const Doc& doc, bool dense) {
   WhitespaceTokenizer whitespace;
   ExplicitTokenizer explicit_positions;
   const auto value = dense ? doc.Text() : doc.Explicit();
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    EXPECT_NE(nullptr, writer);
+    auto writer = dir.Session(tests::IndexOptions{});
     Field field{.value = value};
     field.tokenizer = &explicit_positions;
     if (dense) {
       field.tokenizer = &whitespace;
     }
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     {
       auto inserted = ctx.Insert();
       EXPECT_TRUE(tests::InsertField(inserted, field));
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
-  const auto reader =
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  const auto reader = dir.Read();
 
   irs::ByPhrase filter;
   *filter.mutable_field_id() = kField;
@@ -390,19 +392,16 @@ std::vector<ReferenceSlot> Adjacent(std::string_view text) {
 class PhraseIndex : public tests::FamilyIndex {
  public:
   explicit PhraseIndex(std::span<const std::string> values) {
-    auto writer = tests::IndexWriter::Make(_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    EXPECT_NE(nullptr, writer);
+    auto writer = _dir.Session(tests::IndexOptions{});
     WhitespaceTokenizer whitespace;
     Field field{.tokenizer = &whitespace};
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     for (const auto& value : values) {
       field.value = value;
       auto doc = ctx.Insert();
       EXPECT_TRUE(tests::InsertField(doc, field));
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    _dir.Commit(writer);
     Open();
   }
 };
@@ -611,6 +610,48 @@ TEST(PhrasePositionsTest, interval_phrase_scale_agrees_with_reference) {
       EXPECT_FLOAT_EQ(expected.scale, out.scale);
     }
   }
+}
+
+TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
+  if (!TestEnv::ArmFaultPoint("Segment::CompactOutOfMemory")) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
+  constexpr uint32_t kPairs = 1 << 20;
+  std::string text;
+  for (uint32_t i = 0; i != kPairs; ++i) {
+    text += "quick fox ";
+    for (uint32_t gap = 0; gap != i % 7; ++gap) {
+      text += "x ";
+    }
+  }
+  WhitespaceTokenizer whitespace;
+  const tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                            TestEnv::MemoryRoot()};
+  {
+    auto writer = dir.Session(tests::IndexOptions{});
+    Field field{.tokenizer = &whitespace, .value = text};
+    auto& ctx = writer;
+    {
+      auto inserted = ctx.Insert();
+      ASSERT_TRUE(tests::InsertField(inserted, field));
+    }
+    dir.Commit(writer);
+  }
+  TestEnv::ClearFaultPoints();
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto handles = reader[0].Field(kField)->Handles();
+  ASSERT_EQ(nullptr, handles.doc);
+  ASSERT_FALSE(handles.pos->IsMapped());
+  ASSERT_LT(4 * duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE,
+            handles.pos->GetSize());
+
+  irs::ByPhrase filter;
+  *filter.mutable_field_id() = kField;
+  *filter.mutable_options() = Phrase("quick fox");
+  EXPECT_EQ(std::vector<irs::score_t>{kPairs},
+            Scores<tests::sort::FrequencyScore>(filter, reader));
 }
 
 TEST(PhrasePositionsTest, stacked_document_tokens) {

@@ -20,18 +20,19 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
+#include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -39,7 +40,8 @@
 
 #include "connector/column_id.h"
 #include "connector/row_position.h"
-#include "search/table.h"
+#include "search/store_commit.h"
+#include "search/store_version.h"
 
 namespace duckdb {
 
@@ -64,18 +66,29 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
   }
 }
 
-struct UnitRows {
+struct SegmentRows {
   std::vector<std::pair<uint64_t, duckdb::sel_t>> order;
   std::vector<uint64_t> rows;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
 };
 
-inline void ForEachUnitRows(
-  const irs::DirectoryReader& reader, UnitRows& scratch,
-  absl::FunctionRef<void(uint64_t unit, std::span<const uint64_t> rows,
-                         const duckdb::SelectionVector& sel)>
-    visit) {
-  const auto& order = scratch.order;
+void PatchSegmentRows(std::optional<SegmentPatchBuilder>& patches,
+                      const auto& columns,
+                      std::span<const irs::SegmentView> reader,
+                      SegmentRows& scratch, duckdb::DataChunk& chunk) {
+  if (columns.empty()) {
+    return;
+  }
+  auto& order = scratch.order;
+  absl::c_sort(order);
+  if (!patches) {
+    std::vector<SegmentPatchBuilder::Column> fields;
+    fields.reserve(columns.size());
+    for (const auto& column : columns) {
+      fields.push_back({.field = column.field, .type = column.type});
+    }
+    patches.emplace(std::move(fields));
+  }
   auto& rows = scratch.rows;
   auto& sel = scratch.sel;
   for (size_t i = 0; i < order.size();) {
@@ -88,9 +101,22 @@ inline void ForEachUnitRows(
       rows.push_back(connector::RowPositionDoc(order[i].first) -
                      irs::doc_limits::min());
     }
-    visit(
-      irs::utils::downCast<irs::SegmentReader>(reader[index]).GetImpl()->Id(),
-      rows, sel);
+    patches->Add(reader[index].Id(), rows, [&](size_t c) {
+      return duckdb::Vector{chunk.data[columns[c].input], sel, rows.size()};
+    });
+  }
+}
+
+inline void AppendRows(std::unique_ptr<duckdb::ColumnDataCollection>& into,
+                       std::unique_ptr<duckdb::ColumnDataCollection> rows) {
+  if (!into) {
+    into = std::move(rows);
+  } else if (rows->Count() < STANDARD_VECTOR_SIZE) {
+    for (auto& chunk : rows->Chunks()) {
+      into->Append(chunk);
+    }
+  } else {
+    into->Combine(*rows);
   }
 }
 
@@ -106,7 +132,7 @@ struct LocalTableChangesEntry {
   duckdb::Catalog* catalog = nullptr;
 
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
-  std::vector<UnitPatch> patches;
+  std::vector<SegmentPatch> patches;
   bool truncate = false;
 
   void AppendInsertRows(std::unique_ptr<duckdb::ColumnDataCollection> rows,
@@ -117,14 +143,8 @@ struct LocalTableChangesEntry {
     if (collection == nullptr) {
       column_ids.assign(cols.begin(), cols.end());
       catalog = &cat;
-      collection = std::move(rows);
-    } else if (rows->Count() < STANDARD_VECTOR_SIZE) {
-      for (auto& chunk : rows->Chunks()) {
-        collection->Append(chunk);
-      }
-    } else {
-      collection->Combine(*rows);
     }
+    AppendRows(collection, std::move(rows));
   }
 
   void AppendTruncate(std::shared_ptr<const irs::DocRemoval> visible) {

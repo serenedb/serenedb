@@ -20,9 +20,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 
 #include "connector/column_id.h"
 #include "connector/index_source_factory.h"
@@ -44,8 +44,8 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   InitScanState(*state, &context, bind, input);
   state->scan = &bind;
   state->view = bind.Read(context);
-  state->reader = state->view.reader;
-  state->total_segments = state->reader->size();
+  state->reader = state->view.version->Segments();
+  state->total_segments = state->reader.size();
   state->workers = duckdb::TaskScheduler::QueryThreads(context);
   ClassifyColumnstoreProjections(*state, bind);
   BuildFetchedCopy(*state);
@@ -90,6 +90,9 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
     l.hits[r] = {
       .doc = RowPositionDoc(static_cast<uint64_t>(address)),
       .segment_idx = RowPositionIndex(static_cast<uint64_t>(address))};
+  }
+  if (g.remote) {
+    PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
   }
   l.fetched.Reset();
   duckdb::idx_t appended = 0;

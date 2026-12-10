@@ -31,7 +31,6 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/enc_buf.hpp"
 #include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -44,7 +43,6 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   using Base::_doc;
   using Base::_docs;
   using Base::_freqs;
-  using Base::_hint;
   using Base::_last;
   using Base::_left_in_leaf;
   using Base::_left_in_list;
@@ -54,22 +52,24 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   using Base::ReadLeafDelta;
 
  public:
+  using Base::InMemory;
   using PosTraits = IteratorTraitsImpl<true, true, Offs>;
-  using Position = PositionImpl<PosTraits>;
+  using Position = PositionImpl<PosTraits, InputType>;
 
   static constexpr bool kOffsets = Offs;
+  static constexpr bool kBounds = Bounds;
 
   PostingPos() = default;
 
-  explicit PostingPos(const PostingMeta& meta, const IndexInput& doc_in,
-                      IndexFeatures layout, const IndexInput& pos_in,
-                      const IndexInput* pay_in) {
+  explicit PostingPos(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                      IndexFeatures layout, const duckdb::InputFile& pos_in,
+                      const duckdb::InputFile* pay_in) {
     Prepare(meta, doc_in, layout, pos_in, pay_in);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               IndexFeatures layout, const IndexInput& pos_in,
-               const IndexInput* pay_in) {
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, const duckdb::InputFile& pos_in,
+               const duckdb::InputFile* pay_in) {
     SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, layout));
     SDB_ASSERT(!Offs || IsSubsetOf(IndexFeatures::Offs, layout));
     _docs_count = meta.docs_count;
@@ -80,14 +80,15 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   }
 
   void PreparePositions(Position& pos, const PostingMeta& meta,
-                        const IndexInput& pos_in, const IndexInput* pay_in) {
+                        const duckdb::InputFile& pos_in,
+                        const duckdb::InputFile* pay_in) {
     const DocState state{
       .pos_in = &pos_in,
       .pay_in = pay_in,
       .term_state = &meta,
       .enc_buf = Enc(),
     };
-    pos.template Prepare<InputType>(state);
+    pos.Prepare(state);
   }
 
   doc_id_t Value() const noexcept { return _doc; }
@@ -97,6 +98,17 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   uint32_t Estimate() const noexcept { return _docs_count; }
 
   bool Covers(doc_id_t target) const noexcept { return target <= _last; }
+
+  bool HintSpans(std::span<const DocSpan> spans) {
+    BlockRun runs[kMostSpans];
+    const auto count = this->RunsToHint(spans, runs);
+    if (count == 0) {
+      return false;
+    }
+    this->HintRuns({runs, count});
+    HintPositions({runs, count});
+    return true;
+  }
 
   std::span<const doc_id_t> Upcoming() const noexcept {
     return {std::cend(_docs) - _left_in_leaf, _left_in_leaf};
@@ -217,6 +229,19 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   }
 
  private:
+  IRS_NO_INLINE void HintPositions(std::span<const BlockRun> runs) {
+    const auto n = _walk.Index().Size();
+    duckdb::FileRange ranges[kMostSpans];
+    for (size_t i = 0; i != runs.size(); ++i) {
+      const auto start = _walk.PosStart(runs[i].first);
+      const auto end =
+        runs[i].last + 1 < n ? _walk.PosStart(runs[i].last + 1) : start;
+      ranges[i] = {.offset = start,
+                   .size = end - start + duckdb::PageResidency::PAGE_SIZE};
+    }
+    _pos.File().Hint(std::span{ranges, runs.size()});
+  }
+
   IRS_NO_INLINE bool SeekToLeaf(doc_id_t target) {
     if (target <= _walk.UpperBound()) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {

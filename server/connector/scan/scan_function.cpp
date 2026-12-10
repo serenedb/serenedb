@@ -25,21 +25,21 @@
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/time_point.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/operator/helper/physical_limit.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/main/profiler/profiling_node.hpp>
-#include <duckdb/main/query_profiler.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/bound_result_modifier.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/time_point.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/operator/helper/physical_limit.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/main/profiler/profiling_node.hpp>
+#include <iresearch/main/query_profiler.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/bound_result_modifier.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/search/filters/nested_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -54,6 +54,24 @@
 
 namespace sdb::connector {
 namespace {
+
+void PrefetchTerms(const irs::Filter& filter,
+                   std::span<const irs::SegmentView> reader) {
+  const auto count = reader.size();
+  if (count == 0) {
+    return;
+  }
+  bool fetching = filter.Prefetch(reader[0]);
+  if (count > 1) {
+    fetching = filter.Prefetch(reader[count - 1]) || fetching;
+  }
+  if (!fetching) {
+    return;
+  }
+  for (size_t i = 1; i + 1 < count; ++i) {
+    filter.Prefetch(reader[i]);
+  }
+}
 
 bool HasNested(const irs::Filter& filter) {
   if (filter.type() == irs::Type<irs::ByNestedFilter>::id()) {
@@ -70,6 +88,20 @@ bool HasNested(const irs::Filter& filter) {
 }
 
 constexpr std::string_view kIndexProfileMetric = "operator.index_profile";
+
+void OpenSegmentFiles(const ScanGlobalState& g, bool terms) {
+  const auto* version = g.view.version;
+  if (!version || version->Segments().data() != g.reader.data()) {
+    return;
+  }
+  version->Open();
+  if (!g.col_filters.empty()) {
+    version->LoadColumnStats();
+  }
+  if (terms) {
+    version->LoadTermStats();
+  }
+}
 
 void ClassifySegments(ScanGlobalState& g) {
   const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
@@ -90,8 +122,8 @@ void ClassifySegments(ScanGlobalState& g) {
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {
-    ClassifySegmentColFilters((*g.reader)[si], g, g.col_filters, init_states,
-                              cls, false);
+    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls,
+                              false);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);
@@ -139,7 +171,7 @@ void EvaluateTopK(duckdb::ClientContext& context, const ScanBindData& ss,
     }
     return;
   }
-  const uint64_t live = g.reader->live_docs_count();
+  const uint64_t live = g.view.version->LiveDocs();
   if ((limit && *limit == 0) || offset >= live) {
     g.empty_answer = true;
     g.top_k = 1;
@@ -212,7 +244,7 @@ const VectorScorerOptions& PrepareVectorScorer(
     if (vs.kind == irs::AnnKind::Hnsw) {
       const auto k = static_cast<double>(*state.top_k);
       vs.min_ef = ClampCandidates(SegmentBeamShare(k, state.total_segments), k,
-                                  state.reader->live_docs_count());
+                                  state.view.version->LiveDocs());
     }
     vs.top_k = static_cast<uint32_t>(*state.top_k);
   } else if (vs.radius == std::numeric_limits<float>::max()) {
@@ -250,13 +282,21 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       ERR_MSG("ts_offsets() requires an inverted index scan in the same "
               "sub-query"));
   }
+  if (state->ScanExplain() && !ss.score.text && !ss.score.vector) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("ts_explain() requires a scorer function on the same index in "
+              "the query"),
+      ERR_HINT("Add a scorer such as BM25(", ss.RelationName(),
+               ".tableoid) to the select list or ORDER BY."));
+  }
   state->scan = &ss;
   const auto snapshot_start = profiled ? duckdb::TimePoint::Now() : 0;
   AcquireScanSnapshot(*state, context, ss);
   const auto snapshot_ticks = profiled ? ElapsedTicks(snapshot_start) : 0;
   if (input.sample_options) {
     state->sampling = duckdb::ScanSamplingInfo::FromOptions(
-      *input.sample_options, state->reader->live_docs_count());
+      *input.sample_options, state->view.version->LiveDocs());
     state->sample_seed = input.sample_options->seed;
   }
   if (ss.score.text && ss.relation.kind == ScanEntryKind::SearchTable &&
@@ -274,7 +314,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   }
   if (state->top_k) {
     state->top_k = std::min<uint64_t>(
-      {*state->top_k, std::max<uint64_t>(state->reader->live_docs_count(), 1),
+      {*state->top_k, std::max<uint64_t>(state->view.version->LiveDocs(), 1),
        std::numeric_limits<uint32_t>::max()});
   }
 
@@ -308,9 +348,10 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       });
     state->splittable =
       !seeks_one_term && (ss.search.filter || !state->col_filters.empty() ||
-                          absl::c_any_of(*state->reader, [](const auto& seg) {
-                            return seg.live_docs_count() != seg.docs_count();
+                          absl::c_any_of(state->reader, [](const auto& seg) {
+                            return seg.HasDeletes();
                           }));
+    OpenSegmentFiles(*state, true);
     BuildTsDictFields(*state);
     ClassifySegments(*state);
     BuildClaimPlan(*state, context);
@@ -353,6 +394,10 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   if (profiled) {
     StartProfile(*state, bind_data, snapshot_ticks);
   }
+  OpenSegmentFiles(*state, state->filter != &MatchAllFilter());
+  if (state->remote) {
+    PrefetchTerms(*state->filter, state->reader);
+  }
   state->queries.resize(state->total_segments);
 
   ClassifySegments(*state);
@@ -360,6 +405,9 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->splittable = !(where && HasNested(*where)) && !ss.score.vector;
 
   if (state->shape == ScanShape::Count) {
+    if (state->remote) {
+      state->head_prefetch_min = 2;
+    }
     BuildClaimPlan(*state, context);
     return state;
   }
@@ -376,6 +424,9 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     }
     state->stats_stage =
       state->scorer_obj && state->total_segments != 0 && !ss.score.vector;
+  }
+  if (state->remote && state->stats_stage) {
+    state->head_prefetch_min = 1;
   }
 
   if (state->shape == ScanShape::TopK) {
@@ -544,14 +595,7 @@ void IResearchScanGetMetrics(duckdb::TableFunctionGetMetricsInput& input) {
 double IResearchScanProgress(duckdb::ClientContext&,
                              const duckdb::FunctionData*,
                              const duckdb::GlobalTableFunctionState* gstate_p) {
-  const auto& g = gstate_p->Cast<ScanGlobalState>();
-  if (g.live_segments == 0) {
-    return -1;
-  }
-  const auto done = std::min<uint64_t>(
-    g.done_segments.load(std::memory_order_relaxed), g.live_segments);
-  return 100.0 * static_cast<double>(done) /
-         static_cast<double>(g.live_segments);
+  return gstate_p->Cast<ScanGlobalState>().units.Progress();
 }
 
 void IResearchSetScanOrder(

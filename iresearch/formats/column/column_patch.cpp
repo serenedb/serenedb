@@ -22,15 +22,51 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/main/config.hpp>
 
+#include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
+
+template<typename Visit>
+void ColumnPatch::ForEach(uint64_t first, uint64_t last,
+                          const Visit& visit) const {
+  const auto first_group = first >> (kChunkShift + kGroupShift);
+  auto it = absl::c_lower_bound(
+    _groups, first_group,
+    [](const auto& entry, uint64_t group) { return entry.first < group; });
+  for (; it != _groups.end(); ++it) {
+    const uint64_t group_row = it->first << (kChunkShift + kGroupShift);
+    if (group_row >= last) {
+      return;
+    }
+    for (size_t c = 0; c < kGroupChunks; ++c) {
+      const auto* chunk = it->second->chunks[c].get();
+      const uint64_t chunk_row = group_row + (uint64_t{c} << kChunkShift);
+      if (!chunk || chunk_row + kChunkRows <= first) {
+        continue;
+      }
+      if (chunk_row >= last) {
+        return;
+      }
+      const auto& offsets = chunk->offsets;
+      for (size_t i = 0; i < offsets.size(); ++i) {
+        const uint64_t row = chunk_row + offsets[i];
+        if (row >= last) {
+          return;
+        }
+        if (row >= first) {
+          visit(row, *chunk, i);
+        }
+      }
+    }
+  }
+}
+
 namespace {
 
 constexpr uint32_t kGroupRowShift =
@@ -105,13 +141,22 @@ std::shared_ptr<ColumnPatch::Chunk> MergeChunk(const duckdb::LogicalType& type,
   }
   flush();
   SDB_ASSERT(chunk->values.size() == count);
-  if (old) {
+  if (old && count != rows.size()) {
     chunk->stats = old->stats.Copy();
   }
   const duckdb::Vector added{values, values_at, values_at + rows.size()};
   chunk->stats.Merge(ChunkStatistics(type, added, rows.size()));
   chunk->bytes = ChunkBytes(*chunk);
   return chunk;
+}
+
+bool OnlyIn(const ColumnPatch::Group& group, uint64_t slots) noexcept {
+  for (size_t c = 0; c != ColumnPatch::kGroupChunks; ++c) {
+    if (group.chunks[c] && ((slots >> c) & 1) == 0) {
+      return false;
+    }
+  }
+  return true;
 }
 
 template<typename Visit>
@@ -168,15 +213,19 @@ void Own(duckdb::Vector& vector, duckdb::idx_t count) {
 std::vector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
                                            const ColumnPatch& patch) {
   const auto metas = base.DataBlocks();
+  const bool covered = patch.Count() == base.RowCount();
   std::vector<ColumnBlockMeta> blocks;
   blocks.reserve(metas.size());
   for (size_t b = 0; b < metas.size(); ++b) {
     auto& block = blocks.emplace_back(ColumnBlockMeta{
-      .statistics = metas[b].statistics.Copy(),
+      .statistics = covered ? duckdb::BaseStatistics::CreateEmpty(base.Type())
+                            : metas[b].statistics.Copy(),
       .tuple_count = metas[b].tuple_count,
       .file_offset = metas[b].file_offset,
       .byte_size = metas[b].byte_size,
       .codec = metas[b].codec,
+      .shared_offset = metas[b].shared_offset,
+      .shared_size = metas[b].shared_size,
     });
     const auto first = base.DataBlockFirstRow(b);
     patch.MergeStats(first, first + metas[b].tuple_count, block.statistics);
@@ -184,10 +233,9 @@ std::vector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
   return blocks;
 }
 
-std::vector<ColumnBlockMeta> NullBlocks(duckdb::DatabaseInstance& db,
-                                        const duckdb::LogicalType& type,
+std::vector<ColumnBlockMeta> NullBlocks(const duckdb::LogicalType& type,
                                         uint64_t rows) {
-  const auto codec = duckdb::DBConfig::GetConfig(db).TryGetCompressionFunction(
+  const auto* codec = codecs::GetCodec(
     duckdb::CompressionType::COMPRESSION_UNCOMPRESSED, type.InternalType());
   SDB_ASSERT(codec);
   auto stats = duckdb::BaseStatistics::CreateEmpty(type);
@@ -196,7 +244,7 @@ std::vector<ColumnBlockMeta> NullBlocks(duckdb::DatabaseInstance& db,
   blocks.push_back(ColumnBlockMeta{
     .statistics = std::move(stats),
     .tuple_count = rows,
-    .codec = codec.get(),
+    .codec = codec,
   });
   return blocks;
 }
@@ -232,8 +280,6 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
     next->_groups = base->_groups;
     next->_count = base->_count;
     next->_bytes = base->_bytes;
-    next->_max_tick = base->_max_tick;
-    next->_stats = base->_stats.Copy();
   }
   for (size_t i = 0; i < rows.size();) {
     SDB_ASSERT(i == 0 || rows[i] > rows[i - 1]);
@@ -243,26 +289,34 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
       [](const auto& entry, uint64_t id) { return entry.first < id; });
     const bool existing = it != next->_groups.end() && it->first == group_id;
     auto group = std::make_shared<Group>(type);
-    if (existing) {
-      group->chunks = it->second->chunks;
-      group->stats = it->second->stats.Copy();
+    const Group* old_group = existing ? it->second.get() : nullptr;
+    if (old_group) {
+      group->chunks = old_group->chunks;
     }
+    uint64_t touched = 0;
+    bool overwritten = true;
     while (i < rows.size() && rows[i] >> kGroupRowShift == group_id) {
       const uint64_t chunk_id = rows[i] >> kChunkShift;
       size_t end = i + 1;
       while (end < rows.size() && rows[end] >> kChunkShift == chunk_id) {
         ++end;
       }
-      auto& slot = group->chunks[chunk_id & (kGroupChunks - 1)];
+      const auto at = chunk_id & (kGroupChunks - 1);
+      auto& slot = group->chunks[at];
       const auto* old = slot.get();
       auto merged = MergeChunk(type, old, chunk_id << kChunkShift,
                                rows.subspan(i, end - i), values, i);
+      touched |= uint64_t{1} << at;
+      overwritten = overwritten && merged->offsets.size() == end - i;
       next->_count =
         next->_count - (old ? old->offsets.size() : 0) + merged->offsets.size();
       next->_bytes = next->_bytes - (old ? old->bytes : 0) + merged->bytes;
       group->stats.Merge(merged->stats);
       slot = std::move(merged);
       i = end;
+    }
+    if (old_group && !(overwritten && OnlyIn(*old_group, touched))) {
+      group->stats.Merge(old_group->stats);
     }
     next->_stats.Merge(group->stats);
     if (existing) {
@@ -271,22 +325,21 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
       next->_groups.emplace(it, group_id, std::move(group));
     }
   }
+  if (base && next->_count != rows.size()) {
+    next->_stats.Merge(base->_stats);
+  }
   return next;
 }
 
 std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
                                                       const ColumnPatch& added,
-                                                      uint64_t tick,
-                                                      ParallelFor parallel) {
+                                                      Parallel parallel) {
   auto next = std::make_shared<ColumnPatch>(added._type);
   if (base) {
     next->_groups = base->_groups;
     next->_count = base->_count;
     next->_bytes = base->_bytes;
-    next->_max_tick = base->_max_tick;
-    next->_stats = base->_stats.Copy();
   }
-  next->_max_tick = std::max({next->_max_tick, added._max_tick, tick});
   struct Touched {
     size_t at = 0;
     bool existing = false;
@@ -321,11 +374,12 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     }
     auto group = std::make_shared<Group>(added._type);
     group->chunks = old->chunks;
-    group->stats = old->stats.Copy();
+    bool overwritten = true;
     std::vector<uint64_t> rows;
     for (size_t c = 0; c != kGroupChunks; ++c) {
       const auto& chunk = from->chunks[c];
       if (!chunk) {
+        overwritten = overwritten && !old->chunks[c];
         continue;
       }
       auto& slot = group->chunks[c];
@@ -341,12 +395,17 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
         merged =
           MergeChunk(added._type, prev, chunk_row, rows, chunk->values, 0);
       }
+      overwritten =
+        overwritten && merged->offsets.size() == chunk->offsets.size();
       entry.count += static_cast<int64_t>(merged->offsets.size()) -
                      static_cast<int64_t>(prev ? prev->offsets.size() : 0);
       entry.bytes += static_cast<int64_t>(merged->bytes) -
                      static_cast<int64_t>(prev ? prev->bytes : 0);
       group->stats.Merge(merged->stats);
       slot = std::move(merged);
+    }
+    if (!overwritten) {
+      group->stats.Merge(old->stats);
     }
     entry.group = std::move(group);
   });
@@ -370,6 +429,9 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
     groups.push_back(std::move(next->_groups[kept]));
   }
   next->_groups = std::move(groups);
+  if (base && next->_count != added._count) {
+    next->_stats.Merge(base->_stats);
+  }
   return next;
 }
 
@@ -575,7 +637,11 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
 NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                                    const duckdb::LogicalType& type,
                                    uint64_t rows)
-  : ColumnReader{id, type, NullBlocks(db, type, rows), nullptr, {}} {
+  : NullColumnReader{id, type, NullBlocks(type, rows)} {}
+
+NullColumnReader::NullColumnReader(field_id id, const duckdb::LogicalType& type,
+                                   std::vector<ColumnBlockMeta> blocks)
+  : ColumnReader{id, type, blocks, nullptr, {}}, _blocks{std::move(blocks)} {
   _in_memory = true;
 }
 
@@ -609,10 +675,7 @@ duckdb::idx_t NullColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   s.st.offset_in_column = anchor + span;
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
-  duckdb::idx_t approved = sel_count;
-  duckdb::ColumnSegment::FilterSelection(sel, scratch, filter_state, span,
-                                         approved);
-  return approved;
+  return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
 }
 
 bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,
@@ -630,37 +693,43 @@ PatchedColumnReader::PatchedColumnReader(
 
 PatchedColumnReader::PatchedColumnReader(
   const ColumnReader& base, std::shared_ptr<const ColumnPatch> patch)
-  : ColumnReader{base.Id(),
-                 base.Type(),
-                 PatchedBlocks(base, *patch),
-                 nullptr,
-                 {}},
-    _base{base},
+  : PatchedColumnReader{base, PatchedBlocks(base, *patch), std::move(patch)} {}
+
+PatchedColumnReader::PatchedColumnReader(
+  const ColumnReader& base, std::vector<ColumnBlockMeta> blocks,
+  std::shared_ptr<const ColumnPatch> patch)
+  : ColumnReader{base.Id(), base.Type(), blocks, nullptr, {}},
+    _blocks{std::move(blocks)},
     _patch{std::move(patch)} {
+  _patch_base = &base;
   _validity_view = base.Validity();
   _row_count = base.RowCount();
-  auto stats = base.MergedStatistics().Copy();
-  stats.Merge(_patch->Stats(), duckdb::StatsMergeType::EXPAND_BOUNDS);
-  _stats = stats.ToUnique();
-  _distinct = SharedDistinct(base);
+  if (_patch->Count() == _row_count) {
+    _stats = _patch->Stats().ToUnique();
+  } else {
+    auto stats = base.MergedStatistics().Copy();
+    stats.Merge(_patch->Stats(), duckdb::StatsMergeType::EXPAND_BOUNDS);
+    _stats = stats.ToUnique();
+  }
+  _distinct = base.Distinct();
   _array_size = base.ArraySize();
+  _cache_id = base.CacheId();
   _in_memory = base.InMemory();
-  _patched = true;
 }
 
 duckdb::idx_t PatchedColumnReader::Scan(ScanState& s, duckdb::Vector& result,
                                         duckdb::idx_t count) const {
-  const auto first = _base.GatherCursor(s);
+  const auto first = _patch_base->GatherCursor(s);
   if (result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
       _patch->Overlaps(first, first + count)) {
-    ResetOutput(_base, s);
-    const auto n = _base.ScanCount(s, result, count, 0);
+    ResetOutput(*_patch_base, s);
+    const auto n = _patch_base->ScanCount(s, result, count, 0);
     if (n != 0) {
       ApplyRange(*_patch, first, n, result, 0);
     }
     return n;
   }
-  const auto n = _base.Scan(s, result, count);
+  const auto n = _patch_base->Scan(s, result, count);
   if (n != 0 && _patch->Overlaps(first, first + n)) {
     Own(result, n);
     ApplyRange(*_patch, first, n, result, 0);
@@ -671,8 +740,8 @@ duckdb::idx_t PatchedColumnReader::Scan(ScanState& s, duckdb::Vector& result,
 duckdb::idx_t PatchedColumnReader::ScanCount(
   ScanState& s, duckdb::Vector& result, duckdb::idx_t count,
   duckdb::idx_t result_offset) const {
-  const auto first = _base.GatherCursor(s);
-  const auto n = _base.ScanCount(s, result, count, result_offset);
+  const auto first = _patch_base->GatherCursor(s);
+  const auto n = _patch_base->ScanCount(s, result, count, result_offset);
   if (n != 0 && _patch->Overlaps(first, first + n)) {
     ApplyRange(*_patch, first, n, result, result_offset);
   }
@@ -707,7 +776,7 @@ void PatchedColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
                                         const duckdb::SelectionVector& sel,
                                         duckdb::idx_t hits, duckdb::Vector& out,
                                         duckdb::idx_t at) const {
-  _base.GatherScatter(s, anchor, sel, hits, out, at);
+  _patch_base->GatherScatter(s, anchor, sel, hits, out, at);
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
     ApplySelected(anchor, sel, hits, out, at);
@@ -718,7 +787,7 @@ void PatchedColumnReader::GatherDense(ScanState& s, uint64_t anchor,
                                       const duckdb::SelectionVector& sel,
                                       duckdb::idx_t hits, duckdb::idx_t span,
                                       duckdb::Vector& out) const {
-  _base.GatherDense(s, anchor, sel, hits, span, out);
+  _patch_base->GatherDense(s, anchor, sel, hits, span, out);
   if (hits != 0 && _patch->Overlaps(anchor + sel.get_index(0),
                                     anchor + sel.get_index(hits - 1) + 1)) {
     Own(out, hits);
@@ -732,22 +801,19 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
   const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
   NullCheckKind null_check, duckdb::Vector& scratch) const {
   if (!_patch->Overlaps(anchor, anchor + span)) {
-    return _base.GatherFilter(s, anchor, span, sel, sel_count, filter,
-                              filter_state, null_check, scratch);
+    return _patch_base->GatherFilter(s, anchor, span, sel, sel_count, filter,
+                                     filter_state, null_check, scratch);
   }
-  const auto cur = _base.GatherCursor(s);
+  const auto cur = _patch_base->GatherCursor(s);
   SDB_ASSERT(anchor >= cur, "GatherFilter requires ascending rows");
-  _base.Skip(s, anchor - cur);
+  _patch_base->Skip(s, anchor - cur);
   scratch.Reference(duckdb::Vector{Type(), span});
-  _base.ScanCount(s, scratch, span, 0);
+  _patch_base->ScanCount(s, scratch, span, 0);
   if (scratch.size() < span) {
     duckdb::FlatVector::SetSize(scratch, span);
   }
   ApplyRange(*_patch, anchor, span, scratch, 0);
-  duckdb::idx_t approved = sel_count;
-  duckdb::ColumnSegment::FilterSelection(sel, scratch, filter_state, span,
-                                         approved);
-  return approved;
+  return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
 }
 
 bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,
@@ -764,7 +830,7 @@ bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,
       return duckdb::FlatVector::Validity(chunk->values).RowIsValid(index);
     }
   }
-  return _base.FetchPoint(reader, row, out, out_offset);
+  return _patch_base->FetchPoint(reader, row, out, out_offset);
 }
 
 bool PatchedColumnReader::ValidPoint(PointReader& reader, uint64_t row,
@@ -779,7 +845,7 @@ bool PatchedColumnReader::ValidPoint(PointReader& reader, uint64_t row,
           static_cast<size_t>(std::distance(chunk->offsets.begin(), it)));
     }
   }
-  return _base.ValidPoint(reader, row, scratch);
+  return _patch_base->ValidPoint(reader, row, scratch);
 }
 
 }  // namespace irs

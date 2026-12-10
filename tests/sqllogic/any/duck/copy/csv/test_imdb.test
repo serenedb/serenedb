@@ -1,0 +1,18 @@
+show-column-names false
+
+control substitution on
+
+hash-threshold 1
+
+# description: Test imdb escapes
+
+statement ok
+CREATE TABLE movie_info (id integer NOT NULL PRIMARY KEY, movie_id integer NOT NULL, info_type_id integer NOT NULL, info text NOT NULL, note text);
+
+statement count 201
+COPY movie_info FROM '${TEST_RESOURCES}/duckdb/data/csv/real/imdb_movie_info_escaped.csv' DELIMITER ',' ESCAPE '\';
+
+query
+SELECT * FROM movie_info;
+----
+1005 values hashing to 8903b50129194dd459083100a8492310

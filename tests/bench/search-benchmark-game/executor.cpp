@@ -27,12 +27,14 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <duckdb/common/allocator.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment_list.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -44,7 +46,7 @@
 #include <iresearch/search/hits/root.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <stdexcept>
 #include <tuple>
@@ -52,6 +54,7 @@
 
 #include "index_builder.h"
 #include "server/utils/wyhash.h"
+#include "test_resources.hpp"
 
 namespace bench {
 namespace {
@@ -83,15 +86,21 @@ bool StripSuffix(std::string_view& name, std::string_view suffix) {
 
 }  // namespace
 
-irs::DirectoryReader OpenIndex(const irs::Directory& dir,
-                               const irs::IndexReaderOptions& options) {
-  const auto in = dir.open(kSegmentListFile, irs::IOAdvice::SEQUENTIAL);
-  if (!in) {
-    throw std::runtime_error{"the index has no segment list"};
+tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                        std::string_view root) {
+  const auto text = irs::ReadWhole<std::string>(
+    duckdb::QueryContext{}, fs, fs.JoinPath(root, kSegmentListFile));
+  std::vector<irs::WrittenSegment> segments;
+  for (auto& segment :
+       irs::OpenSegmentList(std::make_shared<const irs::SegmentDirectory>(
+                              db, fs, std::string{root}, nullptr,
+                              std::make_shared<irs::HnswBases>(), false),
+                            text)) {
+    segments.push_back({.segment = std::move(segment)});
   }
-  std::string text(in->Length(), '\0');
-  in->ReadData(0, reinterpret_cast<irs::byte_type*>(text.data()), text.size());
-  return irs::OpenSegmentList(dir, text, options);
+  tests::Reader reader;
+  reader.Add(segments);
+  return reader;
 }
 
 Command ParseCommand(std::string_view name) {
@@ -142,16 +151,16 @@ Command ParseCommand(std::string_view name) {
 Executor::Executor(std::string_view path)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
-      irs::analysis::TextTokenizer::Options{})},
-    _dir{std::in_place, path},
-    _reader{
-      OpenIndex(*_dir, {.scorer = _scorer_ptr,
-                        .db = &::irs::DuckDBEngine::Instance().instance()})} {}
+      irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
+    _reader{OpenIndex(::irs::DuckDBEngine::Instance().instance(),
+                      duckdb::FileSystem::GetFileSystem(
+                        ::irs::DuckDBEngine::Instance().instance()),
+                      path)} {}
 
-Executor::Executor(irs::DirectoryReader reader)
+Executor::Executor(tests::Reader reader)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
-      irs::analysis::TextTokenizer::Options{})},
+      irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
     _reader{std::move(reader)} {}
 
 size_t Executor::ExecuteTopK(size_t k, std::string_view query) {
@@ -232,7 +241,7 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
       throw std::runtime_error{"no docs plan for this query"};
     }
     const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.docs_count());
+      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
     for (auto min = irs::doc_limits::min(); min < end; min += kEmitWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kEmitWindow, end);
       const auto n = plan->Run(min, max, _emit_docs.data());
@@ -284,7 +293,7 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
       throw std::runtime_error{"no scored plan for this query"};
     }
     const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.docs_count());
+      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
     for (auto min = irs::doc_limits::min(); min < end; min += kEmitWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kEmitWindow, end);
       const auto n =

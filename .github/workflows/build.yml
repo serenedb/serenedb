@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       CONFIG:
-        description: "perf, dev, asan, tsan or msan (scripts/ci/config.sh)"
+        description: "perf, dev, asan, tsan, msan or bench (scripts/ci/config.sh)"
         type: string
         required: true
       LOCATION:
@@ -12,6 +12,16 @@ on:
         type: string
         required: false
         default: "linux-amd64"
+      BASE:
+        description: "First build the merge base of this commit-ish and the checkout, with the checkout's build scripts and image, so the checkout's build reuses its compiler cache; last-nightly = the commit the previous nightly benchmarked"
+        type: string
+        required: false
+        default: ""
+      PUBLISH:
+        description: "Put the bundle into the store, for the jobs that fetch it"
+        type: boolean
+        required: false
+        default: false
       TESTS:
         description: "Test the build: this job runs a single shard itself, more go to test jobs"
         type: boolean
@@ -46,6 +56,12 @@ on:
       digest:
         description: "Input digest of the build"
         value: ${{ jobs.build.outputs.digest }}
+      base:
+        description: "The merge base built first when BASE is given"
+        value: ${{ jobs.build.outputs.base }}
+      base_digest:
+        description: "Input digest of the merge base's build; empty when the merge base is the checkout itself"
+        value: ${{ jobs.build.outputs.base_digest }}
       remote:
         description: "true when test jobs run the tests, on the bundle this job published"
         value: ${{ jobs.build.outputs.remote }}
@@ -65,24 +81,28 @@ env:
 
 jobs:
   build:
-    name: build ${{ inputs.CONFIG }} (${{ inputs.LOCATION }})
+    name: build ${{ inputs.CONFIG }}${{ inputs.BASE && ' and its base' || '' }} (${{ inputs.LOCATION }})
     runs-on:
       - ${{ inputs.LOCATION }}
       - build
     timeout-minutes: 660
     outputs:
       digest: ${{ steps.build.outputs.digest }}
+      base: ${{ steps.base.outputs.base }}
+      base_digest: ${{ steps.base.outputs.base_digest }}
       remote: ${{ steps.plan.outputs.remote }}
       shards: ${{ steps.plan.outputs.shards }}
       runs: ${{ steps.plan.outputs.runs }}
     steps:
-      - name: Reap containers left on this runner
+      - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
           filter="label=serenedb.owner=ci-${RUNNER_NAME}"
           docker ps -a --filter "$filter" --format '{{.Names}}' | xargs -r docker rm -fv || true
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
+          [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git config --global --add safe.directory '*'
 
       - name: Checkout
@@ -95,7 +115,6 @@ jobs:
 
       - name: Clean the checkout
         run: |
-          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
           git fetch -q --no-tags --depth=1000 origin main "$(git rev-parse HEAD)"
@@ -107,11 +126,38 @@ jobs:
           DOCKER_PASSWORD: ${{ secrets.DOCKER_HUB_TOKEN }}
         run: ./build_images.sh arch
 
+      - name: Build the merge base
+        id: base
+        if: inputs.BASE != ''
+        env:
+          BASE: ${{ inputs.BASE }}
+        run: |
+          set -f
+          ./scripts/ci/build_base.sh "$BASE" "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
+
+      - name: Publish the merge base's bundle
+        if: inputs.PUBLISH && steps.base.outputs.base_digest != ''
+        env:
+          DIGEST: ${{ steps.base.outputs.base_digest }}
+        run: |
+          source scripts/ci/config.sh
+          sdb_config "${{ inputs.CONFIG }}"
+          python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
+
       - name: Build
         id: build
         run: |
           set -f
           ./scripts/ci/build_bundle.sh "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
+
+      - name: Publish the bundle
+        if: inputs.PUBLISH
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          source scripts/ci/config.sh
+          sdb_config "${{ inputs.CONFIG }}"
+          python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
 
       - name: Plan the tests, and publish the bundle when test jobs run them
         id: plan
@@ -188,6 +234,7 @@ jobs:
             out/test-*/results.jsonl
             out/test-*/summary.txt
             out/test-*/meta.json
+            out/test-*/pg-regress/
             out/coverage-*/summary.txt
             out/coverage-*/coverage.json
           if-no-files-found: ignore

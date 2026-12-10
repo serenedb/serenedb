@@ -20,16 +20,16 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iterator>
 #include <ranges>
@@ -427,14 +427,15 @@ duckdb::TableFilterPushdown SystemPushdown(const SystemTable& table,
 }
 
 void SystemScan::Compile(duckdb::column_t column,
-                         const duckdb::TableFilter& filter) {
+                         const duckdb::TableFilter& filter,
+                         duckdb::optional_idx caller) {
   const auto& expr =
     *duckdb::ExpressionFilter::GetExpressionFilter(filter, "SystemScan").expr;
   SystemFilter compiled;
   const auto claim = Claim(_table, column, expr, compiled);
   if (claim.visibility) {
     SDB_ASSERT(!_session);
-    _session.emplace(MakeSession(&_context));
+    _session.emplace(MakeSession(&_context, caller));
   }
   const bool optional =
     duckdb::ExpressionFilter::IsRootOptionalExpression(expr);

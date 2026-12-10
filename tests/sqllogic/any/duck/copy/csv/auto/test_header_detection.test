@@ -1,0 +1,178 @@
+show-column-names false
+
+control substitution on
+
+# description: Test csv header detection
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# CSV file with two lines, none header
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/no_header.csv');
+
+query
+SELECT column0, column1, column2 FROM test ORDER BY column0;
+----
+123	TEST1	2000-12-12
+345	TEST1	2000-12-13
+
+statement ok
+DROP TABLE test;
+
+# CSV file with two lines, one header
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/single_header.csv');
+
+query
+SELECT number, text, date FROM test ORDER BY number;
+----
+345	TEST2	2000-12-13
+
+statement ok
+DROP TABLE test;
+
+# CSV file with three lines, one header, one skip row
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/skip_row.csv');
+
+query
+SELECT number, text, date FROM test ORDER BY number;
+----
+345	TEST3	2000-12-13
+
+statement ok
+DROP TABLE test;
+
+# CSV file with three lines, one header, two skip rows
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/multiple_skip_row.csv');
+
+query
+SELECT number, text, date FROM test ORDER BY number;
+----
+345	TEST4	2000-12-13
+
+statement ok
+DROP TABLE test;
+
+# CSV file with two lines both only strings
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/varchar_multi_line.csv', header = 0);
+
+query
+SELECT * FROM test ORDER BY column0;
+----
+Alice	StreetA	TEST5
+Bob	StreetB	TEST5
+
+statement ok
+DROP TABLE test;
+
+# CSV file with one line, two columns, only strings
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/varchar_single_line.csv', header = 0);
+
+query
+SELECT column0, column1 FROM test ORDER BY column0;
+----
+Alice	StreetA
+
+statement ok
+DROP TABLE test;
+
+# CSV file with one line, two columns - one numeric, one string
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/mixed_single_line.csv');
+
+query
+SELECT column0, column1 FROM test ORDER BY column0;
+----
+1	StreetA
+
+statement ok
+DROP TABLE test;
+
+# CSV file with one line, one string column
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/single_value.csv');
+
+query
+SELECT * FROM test;
+----
+
+statement ok
+DROP TABLE test;
+
+# CSV file with one line, one numeric column
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/single_numeric.csv');
+
+query
+SELECT * FROM test;
+----
+1
+
+statement ok
+DROP TABLE test;
+
+# CSV with UTF-8 BOM marker that could mess up the header line parsing
+statement ok
+CREATE TABLE test AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/auto/utf8bom.csv');
+
+query rowsort
+SELECT * FROM test;
+----
+1	Mark
+2	Hannes
+
+query rowsort
+SELECT id FROM test;
+----
+1
+2
+
+statement ok
+DROP TABLE test;
+
+statement ok
+CREATE TABLE my_varchars(a VARCHAR, b VARCHAR, c VARCHAR);
+
+statement ok
+INSERT INTO my_varchars VALUES ('Hello', 'Beautiful', 'World');
+
+statement ok
+COPY my_varchars TO '${__TEST_DIR__}/varchar_header.csv' (HEADER 1);
+
+statement ok
+COPY my_varchars TO '${__TEST_DIR__}/varchar_no_header.csv' (HEADER 0);
+
+statement ok
+COPY my_varchars FROM '${__TEST_DIR__}/varchar_header.csv' ;
+
+statement ok
+COPY my_varchars FROM '${__TEST_DIR__}/varchar_no_header.csv' (HEADER 0);
+
+query rowsort
+FROM my_varchars ;
+----
+Hello	Beautiful	World
+Hello	Beautiful	World
+Hello	Beautiful	World
+
+statement ok
+COPY my_varchars TO '${__TEST_DIR__}/big_varchar.csv';
+
+statement ok
+COPY my_varchars FROM '${__TEST_DIR__}/big_varchar.csv';
+
+query rowsort
+FROM my_varchars;
+----
+Hello	Beautiful	World
+Hello	Beautiful	World
+Hello	Beautiful	World
+Hello	Beautiful	World
+Hello	Beautiful	World
+Hello	Beautiful	World

@@ -22,7 +22,8 @@
 
 #include <absl/flags/flag.h>
 
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <yaclib/async/contract.hpp>
 
@@ -49,14 +50,18 @@ Runtime::Runtime(std::uint32_t io_threads)
                   irs::DuckDBEngine::Instance().instance()),
                 duckdb::SchedulerClass::BACKGROUND} {
   _io.Start();
-  gInstance = this;
+  if (gInstance == nullptr) {
+    gInstance = this;
+  }
 }
 
 Runtime::~Runtime() {
   RequestStop();
   _io.Stop();
   _background.Drain();
-  gInstance = nullptr;
+  if (gInstance == this) {
+    gInstance = nullptr;
+  }
 }
 
 yaclib::Future<> Runtime::Delay(std::chrono::steady_clock::duration duration) {

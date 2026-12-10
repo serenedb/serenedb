@@ -26,29 +26,30 @@
 #include <absl/strings/str_join.h>
 
 #include <array>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/main/database_manager.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
+#include "catalog/cluster.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/oids.h"
+#include "pg/catalog/utils/acl.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
@@ -75,14 +76,6 @@ struct ObjectAddress {
 
 ObjectIdentity Missing(std::string type) {
   return ObjectIdentity{.type = std::move(type)};
-}
-
-duckdb::optional_ptr<duckdb::CatalogEntry> ObjectEntry(const Session& session,
-                                                       uint64_t oid) {
-  if (!session.database || oid == kInvalidOid) {
-    return nullptr;
-  }
-  return session.database->LookupOid(*session.transaction, oid);
 }
 
 std::string_view RelationKind(const RelationAccess& relation) {
@@ -204,12 +197,12 @@ ObjectIdentity IdentifyFunction(const Session& session, uint64_t oid) {
     kind = builtin->kind;
     schema = FindSystemObject(kSystemNamespaces, builtin->nsp)->name;
   } else {
-    const auto* macro = FindMacro(session, oid);
-    if (!macro) {
+    const auto found = FindMacro(session, oid);
+    if (!found.entry) {
       return Missing("routine");
     }
-    kind = macro->macros.front()->is_procedure ? 'p' : 'f';
-    schema = NameOf(*session.transaction, *macro).schema;
+    kind = found.macro->is_procedure ? 'p' : 'f';
+    schema = NameOf(*session.transaction, *found.entry).schema;
   }
   std::string_view type = "function";
   if (kind == 'a') {
@@ -236,13 +229,11 @@ ObjectIdentity IdentifyType(const Session& session, uint64_t oid) {
   if (const auto object = TypeObject(session, oid)) {
     identity.schema = std::string{object->schema};
     identity.name = std::string{object->name};
-  } else if (const auto element = ArrayElementOid(session, oid);
-             element != kInvalidOid) {
-    if (const auto entry = EntryByOid(session, element)) {
-      identity.schema =
-        std::string{NameOf(*session.transaction, *entry).schema};
-      identity.name = ArrayTypeName(*session.transaction, *entry);
-    }
+  } else if (const auto element = ArrayElementEntry(session, oid)) {
+    identity.schema = std::string{
+      NameOf(*session.transaction, Relation{element, nullptr, nullptr, nullptr})
+        .schema};
+    identity.name = ArrayTypeName(*session.transaction, *element);
   }
   return identity;
 }
@@ -260,7 +251,7 @@ ObjectIdentity IdentifySchema(const Session& session, uint64_t oid) {
 }
 
 ObjectIdentity IdentifyRole(const Session& session, uint64_t oid) {
-  const auto roles = auth::RolesOf(session.context);
+  const auto roles = catalog::RolesOf(session.context);
   const std::string name{roles->NameOf(oid)};
   if (name.empty()) {
     return Missing("role");
@@ -318,7 +309,11 @@ ObjectIdentity IdentifyDefault(const Session& session, uint64_t oid) {
 }
 
 ObjectIdentity IdentifyRule(const Session& session, uint64_t oid) {
-  const auto relation = RelationByOid(session, oid);
+  const auto view_oid = RuleRelation(session, oid);
+  if (view_oid == kInvalidOid) {
+    return Missing("rule");
+  }
+  const auto relation = RelationByOid(session, view_oid);
   if (!relation || RelationKind(*relation) != "view") {
     return Missing("rule");
   }
@@ -326,7 +321,7 @@ ObjectIdentity IdentifyRule(const Session& session, uint64_t oid) {
   return ObjectIdentity{
     .type = "rule",
     .description = absl::StrCat("rule _RETURN on view ",
-                                RegOut(session, RegKind::Class, oid)),
+                                RegOut(session, RegKind::Class, view_oid)),
     .identity = absl::StrCat(QuoteIdentifier("_RETURN"), " on ",
                              QualifiedOutName(schema, name))};
 }
@@ -378,10 +373,69 @@ ObjectIdentity IdentifyNamed(std::string_view type, const auto& objects,
 }
 
 ObjectIdentity IdentifyDatabase(const Session& session, uint64_t oid) {
-  const auto database = FindDatabaseById(*session.context, oid);
-  return database
+  auto database = FindDatabaseById(*session.context, oid);
+  return database && Shown(session, *database)
            ? IdentifyNamed("database", database->name.GetIdentifierName())
            : Missing("database");
+}
+
+ObjectIdentity IdentifyTablespace(const Session& session, uint64_t oid) {
+  auto& cluster = catalog::ClusterOf(*session.context);
+  const auto tablespace = cluster.FindIn<catalog::TablespaceCatalogEntry>(
+    cluster.GetCatalogTransaction(*session.context), oid);
+  return tablespace
+           ? IdentifyNamed("tablespace", tablespace->name.GetIdentifierName())
+           : Missing("tablespace");
+}
+
+std::string_view DefaultAclTargets(duckdb::CatalogType type) {
+  using enum duckdb::CatalogType;
+  switch (type) {
+    case SEQUENCE_ENTRY:
+      return "sequences";
+    case MACRO_ENTRY:
+      return "functions";
+    case TYPE_ENTRY:
+      return "types";
+    case SCHEMA_ENTRY:
+      return "schemas";
+    default:
+      return "tables";
+  }
+}
+
+ObjectIdentity IdentifyDefaultAcl(const Session& session, uint64_t oid) {
+  auto& context = *session.context;
+  auto& cluster = catalog::ClusterOf(context);
+  const auto database =
+    cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
+      .Get(cluster.GetCatalogTransaction(context),
+           duckdb::DatabaseManager::GetDefaultDatabase(context));
+  auto identity = Missing("default acl");
+  if (!database) {
+    return identity;
+  }
+  VisitDefaultAcls(
+    context, *database,
+    [&](const duckdb::DefaultAcl& row,
+        duckdb::optional_ptr<duckdb::CatalogEntry> schema) {
+      if (row.oid != oid || (schema && !Shown(session, *schema))) {
+        return;
+      }
+      const std::string_view schema_name =
+        schema ? std::string_view{schema->name.GetIdentifierName()}
+               : std::string_view{};
+      auto target = absl::StrCat(
+        "for role ",
+        QuoteIdentifier(catalog::RolesOf(&context)->NameOf(row.role)));
+      if (schema) {
+        absl::StrAppend(&target, " in schema ", QuoteIdentifier(schema_name));
+      }
+      absl::StrAppend(&target, " on ", DefaultAclTargets(row.objtype));
+      identity.description = DescribeDefaultAcl(context, row, schema_name);
+      identity.identity = std::move(target);
+    });
+  return identity;
 }
 
 std::optional<ObjectIdentity> IdentifyObject(const Session& session,
@@ -427,44 +481,17 @@ std::optional<ObjectIdentity> IdentifyObject(const Session& session,
   if (classid == kPgLanguageTable) {
     return IdentifyNamed("language", kSystemLanguages, objid);
   }
+  if (classid == kPgForeignDataWrapperTable) {
+    return IdentifyNamed("foreign-data wrapper", kForeignDataWrappers, objid);
+  }
   if (classid == kPgAmTable) {
     return IdentifyNamed("access method", kSystemAccessMethods, objid);
   }
   if (classid == kPgTablespaceTable) {
-    return IdentifyNamed("tablespace", kSystemTablespaces, objid);
+    return IdentifyTablespace(session, objid);
   }
-  return std::nullopt;
-}
-
-std::optional<std::span<const duckdb::AclItem>> ObjectAcl(
-  const Session& session, const ObjectAddress& address) {
-  using enum duckdb::CatalogType;
-  const auto [classid, objid, objsubid] = address;
-  if (!absl::c_linear_search(kAclClasses, classid)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("unrecognized class ID: ", classid));
-  }
-  if (classid == kPgClassTable) {
-    const auto relation = RelationByOid(session, objid);
-    if (!relation || relation->key ||
-        (relation->entry && (relation->entry->type == INDEX_ENTRY ||
-                             relation->entry->type == TYPE_ENTRY))) {
-      return std::nullopt;
-    }
-    if (objsubid == 0) {
-      return relation->permissions->acl;
-    }
-    if (const auto* column = TableColumn(*relation, objsubid)) {
-      return column->Acl();
-    }
-    return std::nullopt;
-  }
-  if (classid == kPgProcTable || classid == kPgTypeTable ||
-      classid == kPgNamespaceTable) {
-    if (const auto entry = ObjectEntry(session, objid);
-        entry && CatalogClassOid(entry->type) == classid) {
-      return entry->permissions.acl;
-    }
+  if (classid == kPgDefaultAclTable) {
+    return IdentifyDefaultAcl(session, objid);
   }
   return std::nullopt;
 }
@@ -539,24 +566,6 @@ void PgIdentifyObjectFunction(duckdb::DataChunk& args,
   });
 }
 
-void PgGetAclFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
-                      duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  const auto roles = auth::RolesOf(&state.GetContext());
-  auto writer =
-    duckdb::FlatVector::Writer<duckdb::VectorListType<duckdb::string_t>>(
-      result, args.size());
-  std::string text;
-  ForEachObject(args, [&](const std::optional<ObjectAddress>& object) {
-    const auto acl = object ? ObjectAcl(session, *object) : std::nullopt;
-    if (!acl || acl->empty()) {
-      writer.WriteNull();
-      return;
-    }
-    WriteAclTexts(writer, *acl, *roles, text);
-  });
-}
-
 }  // namespace
 
 std::string DescribeObject(duckdb::ClientContext& context,
@@ -588,6 +597,9 @@ std::string DescribeObject(duckdb::ClientContext& context,
       break;
     case FOREIGN_SERVER_ENTRY:
       return absl::StrCat("server ", entry.name.GetIdentifierName());
+    case FOREIGN_DATA_WRAPPER_ENTRY:
+      classid = kPgForeignDataWrapperTable;
+      break;
     default:
       return absl::StrCat(
         absl::AsciiStrToLower(duckdb::CatalogTypeToString(entry.type)), " ",
@@ -614,6 +626,15 @@ std::string DescribeObject(duckdb::ClientContext& context,
   return described;
 }
 
+std::string DescribeObject(duckdb::ClientContext& context, uint64_t classid,
+                           uint64_t objid, int32_t objsubid) {
+  auto identity =
+    IdentifyObject(MakeSession(&context),
+                   {.classid = classid, .objid = objid, .objsubid = objsubid});
+  return identity && identity->description ? std::move(*identity->description)
+                                           : std::string{};
+}
+
 void RegisterObjectAddressFunctions(duckdb::ExtensionLoader& loader) {
   using enum duckdb::FunctionStability;
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
@@ -632,11 +653,6 @@ void RegisterObjectAddressFunctions(duckdb::ExtensionLoader& loader) {
   identify_object.GetSignature().SetRecordResult();
   RegisterScalar(loader, pg_catalog, "pg_identify_object",
                  CONSISTENT_WITHIN_QUERY, InitSession, {identify_object});
-  RegisterScalar(loader, pg_catalog, "pg_get_acl", CONSISTENT_WITHIN_QUERY,
-                 InitSession,
-                 {duckdb::ScalarFunction{{oid, oid, int4},
-                                         duckdb::LogicalType::LIST(ACLITEM()),
-                                         PgGetAclFunction}});
 }
 
 }  // namespace sdb::pg

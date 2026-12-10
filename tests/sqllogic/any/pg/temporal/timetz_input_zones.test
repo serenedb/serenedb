@@ -1,0 +1,92 @@
+control substitution on
+
+statement ok
+SET TimeZone = 'UTC'
+
+
+query
+SELECT '10:30 UTC'::timetz AS utc, '10:30 PDT'::timetz AS pdt, '10:30 MSK'::timetz AS msk, '10:30 Etc/GMT+5'::timetz AS etc, '10:30:00pdt'::timetz AS glued, '10:30 pm PDT'::timetz AS pm
+----
+utc	pdt	msk	etc	glued	pm
+10:30:00+00	10:30:00-07	10:30:00+03	10:30:00-05	10:30:00-07	22:30:00-07
+
+
+query
+SELECT '2024-07-01 10:30 Europe/Berlin'::timetz AS summer, '2024-01-01 10:30 Europe/Berlin'::timetz AS winter, '2024-07-01 10:30 PDT'::timetz AS pdt, '2024-01-01 10:30 PDT'::timetz AS pdt_in_winter, '2024-07-01 10:30 MSK'::timetz AS msk
+----
+summer	winter	pdt	pdt_in_winter	msk
+10:30:00+02	10:30:00+01	10:30:00-07	10:30:00-07	10:30:00+03
+
+
+query
+SELECT '2024-03-31 02:30 Europe/Berlin'::timetz AS gap, '2024-10-27 02:30 Europe/Berlin'::timetz AS overlap
+----
+gap	overlap
+02:30:00+01	02:30:00+01
+
+
+statement error (invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:30 Europe/Berlin'::timetz
+
+
+statement error (invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:30 PN'::timetz
+
+
+statement error (invalid input syntax for type time with time zone|time field value out of range)
+SELECT '2024-07-01 10:30 PN'::timetz
+
+
+query
+SELECT pg_input_is_valid('10:30 PDT', 'timetz') AS abbreviation, pg_input_is_valid('10:30 Europe/Berlin', 'timetz') AS zone_without_date, pg_input_is_valid('2024-07-01 10:30 Europe/Berlin', 'timetz') AS zone_with_date
+----
+abbreviation	zone_without_date	zone_with_date
+t	f	t
+
+
+statement ok
+SET TimeZone = 'Europe/Berlin'
+
+
+query
+SELECT '2024-07-01 10:30 UTC'::timetz AS dated_utc, '10:30 UTC'::timetz AS utc, '2024-01-15 10:30'::timetz AS winter, '2024-07-15 10:30'::timetz AS summer
+----
+dated_utc	utc	winter	summer
+10:30:00+00	10:30:00+00	10:30:00+01	10:30:00+02
+
+
+statement ok
+CREATE TABLE timetz_zones_text(a TEXT, b TEXT, c TEXT)
+
+
+statement count 3
+INSERT INTO timetz_zones_text VALUES ('10:30 PDT', '2024-07-01 10:30 PDT', '10:30 PDT'), ('2024-07-01 10:30 Europe/Berlin', '2024-07-01 10:30 MSK', '10:30:00 CEST'), ('10:30 UTC', '2024-07-01 10:30 UTC', '10:30UTC')
+
+
+statement count 3
+COPY timetz_zones_text TO '${__TEST_DIR__}/timetz_input_zones.txt' (FORMAT text)
+
+
+statement ok
+CREATE TABLE timetz_zones(a TIMETZ, b TIMESTAMPTZ, c TIME)
+
+
+statement count 3
+COPY timetz_zones FROM '${__TEST_DIR__}/timetz_input_zones.txt' (FORMAT text)
+
+
+query
+SELECT a::text AS a, b::text AS b, c::text AS c FROM timetz_zones ORDER BY b
+----
+a	b	c
+10:30:00+02	2024-07-01 09:30:00+02	10:30:00
+10:30:00+00	2024-07-01 12:30:00+02	10:30:00
+10:30:00-07	2024-07-01 19:30:00+02	10:30:00
+
+
+statement ok
+DROP TABLE timetz_zones
+
+
+statement ok
+DROP TABLE timetz_zones_text

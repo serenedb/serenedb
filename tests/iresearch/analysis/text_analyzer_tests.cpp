@@ -25,13 +25,14 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
 #include <limits>
 #include <map>
 #include <memory>
 #include <string>
-#include <text_locale.hpp>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "gtest/gtest.h"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
@@ -61,9 +62,9 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
   const bool locale_case =
     lang == "tr" || lang == "az" || lang == "lt" || lang == "el";
   PipelineTokenizer::Options pipeline;
-  const auto add = [&](TokenizerConfig cfg) {
+  const auto add = [&](TokenizerOptions cfg) {
     pipeline.children.push_back(
-      std::make_unique<TokenizerConfig>(std::move(cfg)));
+      std::make_unique<TokenizerOptions>(std::move(cfg)));
   };
   add({TextTokenizer::Options{.convert = locale_case ? irs::Case::None
                                                      : opts.case_convert}});
@@ -89,7 +90,7 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
       .stream_bytes_type = NGramTokenizer::InputType::UTF8,
       .ngram_mode = NGramTokenizer::NGramMode::Prefix}});
   }
-  return CreateTokenizer(TokenizerConfig{std::move(pipeline)}, tests::Cache());
+  return tests::MakeBound(TokenizerOptions{std::move(pipeline)});
 }
 
 std::string StopwordsDir() { return TestEnv::resource("en").string(); }
@@ -254,6 +255,20 @@ TEST_F(TextAnalyzerParserTestSuite, test_text_analyzer) {
 
 TEST_F(TextAnalyzerParserTestSuite, test_fail_load_stopwords) {
   ASSERT_ANY_THROW(MakeText({.stopwords_path = "invalid stopwords path"}));
+}
+
+TEST_F(TextAnalyzerParserTestSuite, test_fail_load_stopwords_it_cannot_read) {
+  const auto root = TestEnv::test_results_dir() / "stopwords_it_cannot_read";
+  std::filesystem::remove_all(root);
+  for (const auto* name : {"readable", "looping"}) {
+    std::filesystem::create_directories(root / name);
+    std::filesystem::copy_file(StopwordsFile(), root / name / "stopwords.txt");
+  }
+  std::filesystem::create_symlink("loop", root / "looping" / "loop");
+  ASSERT_NE(nullptr,
+            MakeText({.stopwords_path = (root / "readable").string()}));
+  ASSERT_ANY_THROW(MakeText({.stopwords_path = (root / "looping").string()}));
+  std::filesystem::remove_all(root);
 }
 
 TEST_F(TextAnalyzerParserTestSuite, test_load_stopwords) {

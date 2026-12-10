@@ -1,5 +1,6 @@
 ---
 title: DBeaver
+description: "Connect DBeaver Community to SereneDB through the PostgreSQL driver. Enter the connection details, then browse schemas and run SQL in the editor."
 sidebar_position: 11
 split: page
 ---

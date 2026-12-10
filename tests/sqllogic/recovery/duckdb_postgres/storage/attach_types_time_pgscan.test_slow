@@ -1,0 +1,73 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying time/timetz
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement ok
+CREATE OR REPLACE TABLE times(t TIME);
+
+statement ok
+INSERT INTO times VALUES (TIME '00:00:00');
+
+statement ok
+INSERT INTO times VALUES (NULL);
+
+statement ok
+INSERT INTO times VALUES (TIME '23:59:59');
+
+query rowsort
+SELECT * FROM times
+----
+00:00:00
+23:59:59
+NULL
+
+statement ok
+CREATE OR REPLACE TABLE timestz(t TIMETZ);
+
+statement ok
+INSERT INTO timestz VALUES (TIMETZ '00:00:00+00');
+
+statement ok
+INSERT INTO timestz VALUES (NULL);
+
+statement ok
+INSERT INTO timestz VALUES (TIMETZ '23:59:59+00');
+
+statement ok
+INSERT INTO timestz VALUES (TIMETZ '23:59:59+06');
+
+query rowsort
+SELECT * FROM timestz
+----
+00:00:00+00
+23:59:59+00
+23:59:59+06
+NULL
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol 

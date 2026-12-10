@@ -20,25 +20,31 @@
 
 #include "network/http/test/handlers.h"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <yaclib/async/make.hpp>
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
+#include "connector/duckdb_copy_filesystem.h"
 #include "network/http/common.h"
+#include "network/http/copy_response.h"
 #include "network/http/handler.h"
+#include "pg/connection_context.h"
 
 namespace sdb::network::http::test {
 namespace {
@@ -49,7 +55,6 @@ size_t ParseUInt(std::string_view text) {
   return value;
 }
 
-// POST /_test/echo -> request body verbatim, reflecting the content-type.
 class EchoHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext&, const HttpRequest& request,
@@ -64,14 +69,14 @@ class EchoHandler final : public HttpHandler {
       HttpStatus::Ok,
       content_type.empty() ? "application/octet-stream" : content_type, length);
     for (const auto buffer : request.body) {
-      writer.Write({static_cast<const char*>(buffer.data()), buffer.size()});
+      writer.Write(
+        {reinterpret_cast<const char*>(buffer.data()), buffer.size()});
     }
     writer.Finish();
     return yaclib::MakeTask();
   }
 };
 
-// GET /_test/ping -> tiny fixed body (transport-latency baseline).
 class PingHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
@@ -81,8 +86,6 @@ class PingHandler final : public HttpHandler {
   }
 };
 
-// GET /_test/bytes?n=N -> N deterministic bytes, streamed in bounded pieces
-// with real backpressure so arbitrarily large N never materializes.
 class BytesHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext&, const HttpRequest& request,
@@ -108,8 +111,6 @@ class BytesHandler final : public HttpHandler {
   }
 };
 
-// POST /_test/fuzz -> tolerates arbitrary/malformed input (never throws);
-// returns the received byte count. Oversized bodies are 413'd by the codec.
 class FuzzHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext&, const HttpRequest& request,
@@ -123,11 +124,13 @@ class FuzzHandler final : public HttpHandler {
   }
 };
 
-class SessionUserHandler final : public HttpHandler {
+class ScalarQueryHandler final : public HttpHandler {
  public:
+  explicit ScalarQueryHandler(std::string_view query) : _query{query} {}
+
   yaclib::Task<> Handle(RequestContext& context, const HttpRequest&,
                         http::HttpResponseWriter& writer) override {
-    auto result = co_await context.RunQuery("SELECT current_user", false);
+    auto result = co_await context.RunQuery(_query, false);
     if (result->HasError()) {
       writer.Error(HttpStatus::InternalError, "query_failed");
     } else {
@@ -136,9 +139,46 @@ class SessionUserHandler final : public HttpHandler {
     }
     co_return {};
   }
+
+ private:
+  std::string_view _query;
 };
 
-// GET /_test/status?code=NNN -> respond with that status (clamped 100..599).
+class CopyHandler final : public HttpHandler {
+ public:
+  yaclib::Task<> Handle(RequestContext& context, const HttpRequest& request,
+                        http::HttpResponseWriter& writer) override {
+    http::CopyResponse output{writer, "application/octet-stream", {}, 0};
+    auto& sql = context.Connection();
+    auto& connection = ConnectionContext::Get(*sql.context);
+    connection.SetSideChannel<connector::CopyOutput>(&output);
+    absl::Cleanup detach = [&] {
+      connection.SetSideChannel<connector::CopyOutput>(nullptr);
+    };
+    duckdb::unique_ptr<duckdb::QueryResult> result;
+    try {
+      for (auto& statement : sql.ExtractStatements(FlattenBody(request.body))) {
+        result = co_await context.RunStatement(std::move(statement));
+        if (result->HasError()) {
+          break;
+        }
+      }
+    } catch (const std::exception& e) {
+      result = duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{e});
+    }
+    if (!result) {
+      result = duckdb::make_uniq<duckdb::QueryResult>(
+        duckdb::ErrorData{"the request holds no SQL statement"});
+    }
+    if (!result->HasError()) {
+      output.Finish();
+    } else if (!writer.HeadWritten()) {
+      writer.Text(HttpStatus::BadRequest, result->GetError());
+    }
+    co_return {};
+  }
+};
+
 class StatusHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext&, const HttpRequest& request,
@@ -169,7 +209,12 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
     case Endpoint::Status:
       return std::make_unique<StatusHandler>();
     case Endpoint::SessionUser:
-      return std::make_unique<SessionUserHandler>();
+      return std::make_unique<ScalarQueryHandler>("SELECT current_user");
+    case Endpoint::IsSuperuser:
+      return std::make_unique<ScalarQueryHandler>(
+        "SELECT current_setting('is_superuser')");
+    case Endpoint::Copy:
+      return std::make_unique<CopyHandler>();
   }
   SDB_UNREACHABLE();
 }

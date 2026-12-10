@@ -24,26 +24,23 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/function/pragma_function.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/keyword_helper.hpp>
-#include <duckdb/planner/binder.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/function/pragma_function.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/keyword_helper.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
@@ -67,6 +64,7 @@ enum class Scope : uint8_t {
 enum class Action : uint8_t {
   Compact,
   Flush,
+  Pack,
 };
 
 struct Verb {
@@ -86,6 +84,7 @@ std::optional<Verb> ParseOption(std::string_view option) {
     {"flush_table", {Action::Flush, Scope::Table}},
     {"flush_index", {Action::Flush, Scope::Index}},
     {"flush_all", {Action::Flush, Scope::All}},
+    {"pack_table", {Action::Pack, Scope::Table}},
   };
   for (const auto& [name, verb] : kVerbs) {
     if (option == name) {
@@ -153,6 +152,18 @@ struct ResolvedName {
   std::string object;
 };
 
+duckdb::optional_ptr<duckdb::CatalogEntry> FindEntry(
+  duckdb::ClientContext& context, duckdb::CatalogType type,
+  const ResolvedName& target) {
+  return duckdb::CatalogEntryRetriever{context}.GetEntry(
+    duckdb::AclMode::NoRights,
+    duckdb::EntryLookupInfo{
+      type, duckdb::QualifiedName{duckdb::Identifier{target.database},
+                                  duckdb::Identifier{target.schema},
+                                  duckdb::Identifier{target.object}}},
+    duckdb::OnEntryNotFound::RETURN_NULL);
+}
+
 ResolvedName ResolveName(duckdb::ClientContext& context,
                          const VacuumBindData& bind, Scope scope) {
   ResolvedName out;
@@ -182,6 +193,15 @@ ResolvedName ResolveName(duckdb::ClientContext& context,
       out.database = catalog.GetIdentifierName();
       out.schema = schema.GetIdentifierName();
       out.object = bind.name;
+      if (out.database.empty()) {
+        if (const auto entry = FindEntry(context,
+                                         scope == Scope::Table
+                                           ? duckdb::CatalogType::TABLE_ENTRY
+                                           : duckdb::CatalogType::INDEX_ENTRY,
+                                         out)) {
+          out.database = entry->ParentCatalog().GetName().GetIdentifierName();
+        }
+      }
     } break;
     case Scope::All:
       break;
@@ -198,23 +218,12 @@ duckdb::Catalog& LookupDatabase(duckdb::ClientContext& context,
                                 std::string_view name) {
   auto found =
     duckdb::Catalog::GetCatalogEntry(context, duckdb::Identifier{name});
-  if (!found) {
+  if (!found ||
+      !duckdb::CatalogEntryRetriever(context).Shows(found->GetAttached())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
                     ERR_MSG("database \"", name, "\" does not exist"));
   }
   return *found;
-}
-
-duckdb::optional_ptr<duckdb::CatalogEntry> FindEntry(
-  duckdb::ClientContext& context, duckdb::CatalogType type,
-  const ResolvedName& target) {
-  return duckdb::Catalog::GetEntry(
-    context,
-    duckdb::EntryLookupInfo{
-      type, duckdb::QualifiedName{duckdb::Identifier{target.database},
-                                  duckdb::Identifier{target.schema},
-                                  duckdb::Identifier{target.object}}},
-    duckdb::OnEntryNotFound::RETURN_NULL);
 }
 
 void CompactInvertedStorage(search::Store& inverted,
@@ -229,30 +238,26 @@ void CompactInvertedStorage(search::Store& inverted,
     pg::ProgressMetrics::Add(progress.step, 1);
     return !context.InterruptPending();
   };
-  const search::ManualCompactionSlot slot;
-  const irs::AnnBuildEnv* env_ptr = slot.AnnEnv();
+  const search::ManualCompactionSlot slot{search::GetSearchEngine()};
 
   for (size_t pass = 0; pass < 8; ++pass) {
     bool empty_compaction = false;
     bool contended = false;
     const irs::CompactionPolicy policy =
-      [&contended](irs::Compaction& candidates, const irs::IndexReader& reader,
+      [&contended](irs::Compaction& candidates,
+                   std::span<const irs::SegmentView> reader,
                    const irs::CompactingSegments& busy) {
         for (size_t i = 0; i < reader.size() && !contended; ++i) {
-          contended = busy.contains(reader[i].Meta().name);
+          contended = busy.contains(reader[i].Base().Id());
         }
         kPolicy(candidates, reader, busy);
       };
     // The merge encodes against the index definition the step captured, which
     // the step holds for the whole call.
-    absl::Status res;
-    do {
-      res = irs::GetBlocking(
-              inverted.CompactUnsafeAsync(
-                search::GetSearchEngine().Maintenance().Enter(context), policy,
-                tick, empty_compaction, &field_options, env_ptr))
-              .res;
-    } while (absl::IsUnavailable(res));
+    const auto res = inverted
+                       .CompactUnsafe(policy, tick, empty_compaction,
+                                      &field_options, slot.BuildWorkers())
+                       .res;
     context.InterruptCheck();
     if (!res.ok()) {
       THROW_SQL_ERROR(
@@ -267,6 +272,7 @@ void CompactInvertedStorage(search::Store& inverted,
       break;
     }
   }
+  inverted.AwaitStorage();
 }
 
 struct InvertedStep {
@@ -281,23 +287,28 @@ struct InvertedStep {
 
 // Every base table of `database`, or of one schema of it when `schema` is set.
 std::vector<duckdb::reference<duckdb::TableCatalogEntry>>
-CollectMaintainTargets(duckdb::ClientContext& context,
-                       duckdb::Catalog& database, std::string_view schema) {
+CollectMaintainTargets(
+  duckdb::ClientContext& context, duckdb::Catalog& database,
+  duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
   std::vector<duckdb::reference<duckdb::TableCatalogEntry>> out;
+  const duckdb::CatalogEntryRetriever retriever{context};
+  const auto collect = [&](duckdb::SchemaCatalogEntry& tables) {
+    const auto view = retriever.View(tables);
+    tables.Scan(context, duckdb::CatalogType::TABLE_ENTRY,
+                [&](duckdb::CatalogEntry& entry) {
+                  if (entry.type != duckdb::CatalogType::TABLE_ENTRY ||
+                      entry.internal || !retriever.Shows(entry, view)) {
+                    return;
+                  }
+                  out.emplace_back(entry.Cast<duckdb::TableCatalogEntry>());
+                });
+  };
+  if (schema) {
+    collect(*schema);
+    return out;
+  }
   for (auto& schema_ref : database.GetSchemas(context)) {
-    schema_ref.get().Scan(
-      context, duckdb::CatalogType::TABLE_ENTRY,
-      [&](duckdb::CatalogEntry& entry) {
-        // Tables and views share one set, so the scan hands
-        // back both.
-        if (entry.type != duckdb::CatalogType::TABLE_ENTRY || entry.internal) {
-          return;
-        }
-        auto& table = entry.Cast<duckdb::TableCatalogEntry>();
-        if (schema.empty() || table.ParentSchemaName() == schema) {
-          out.emplace_back(table);
-        }
-      });
+    collect(schema_ref.get());
   }
   return out;
 }
@@ -325,11 +336,11 @@ void CollectInvertedSteps(duckdb::ClientContext& context,
   }
 }
 
-bool MayMaintain(ConnectionContext& conn_ctx, const duckdb::Permissions& perm,
-                 std::string_view name, std::string_view verb) {
-  if (auth::ClosureFor(&conn_ctx, conn_ctx.GetRoleId())
-        ->Can(duckdb::CatalogType::TABLE_ENTRY, perm,
-              duckdb::AclMode::Maintain)) {
+bool MayMaintain(ConnectionContext& conn_ctx,
+                 const duckdb::CatalogEntry& relation, std::string_view name,
+                 std::string_view verb) {
+  if (duckdb::Check<duckdb::AclMode::Maintain>(conn_ctx, duckdb::Role(conn_ctx),
+                                               relation)) {
     return true;
   }
   conn_ctx.AddNotice(SQL_ERROR_DATA(
@@ -341,7 +352,8 @@ bool MayMaintain(ConnectionContext& conn_ctx, const duckdb::Permissions& perm,
 void ForEachTable(duckdb::ClientContext& context, Scope scope,
                   const ResolvedName& target,
                   absl::FunctionRef<void(duckdb::TableCatalogEntry&)> visit) {
-  auto walk = [&](duckdb::Catalog& database, std::string_view schema) {
+  auto walk = [&](duckdb::Catalog& database,
+                  duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
     for (duckdb::TableCatalogEntry& table :
          CollectMaintainTargets(context, database, schema)) {
       visit(table);
@@ -360,13 +372,19 @@ void ForEachTable(duckdb::ClientContext& context, Scope scope,
     } break;
     case Scope::Schema: {
       auto& database = LookupDatabase(context, target.database);
-      if (!database.GetSchema(context, duckdb::Identifier{target.schema},
-                              duckdb::OnEntryNotFound::RETURN_NULL)) {
+      const auto schema = duckdb::CatalogEntryRetriever{context}.GetSchema(
+        duckdb::AclMode::NoRights,
+        duckdb::EntryLookupInfo{
+          duckdb::CatalogType::SCHEMA_ENTRY,
+          duckdb::QualifiedName{database.GetName(), duckdb::Identifier{},
+                                duckdb::Identifier{target.schema}}},
+        duckdb::OnEntryNotFound::RETURN_NULL);
+      if (!schema) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
           ERR_MSG("schema \"", target.schema, "\" does not exist"));
       }
-      walk(database, target.schema);
+      walk(database, schema);
     } break;
     case Scope::Database:
       walk(LookupDatabase(context, target.database), {});
@@ -389,7 +407,9 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
                     pg::ProgressMetrics& progress) {
   std::vector<InvertedStep> steps;
 
-  const std::string_view verb = action == Action::Flush ? "flush" : "compact";
+  const std::string_view verb = action == Action::Flush     ? "flush"
+                                : action == Action::Compact ? "compact"
+                                                            : "pack";
   if (scope == Scope::Index) {
     auto entry = FindEntry(context, duckdb::CatalogType::INDEX_ENTRY, target);
     duckdb::optional_ptr<duckdb::IndexCatalogEntry> index;
@@ -398,17 +418,17 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
       index = &entry->Cast<duckdb::IndexCatalogEntry>();
       inverted = dynamic_cast<const catalog::InvertedIndexEntry*>(index.get());
     }
-    if (!inverted || (!inverted->Storage() && !inverted->SearchStore())) {
+    const auto relation =
+      inverted
+        ? index->GetRelation(index->catalog.GetCatalogTransaction(context))
+        : nullptr;
+    if (!relation || (!inverted->Storage() && !inverted->SearchStore())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("relation \"", target.object, "\" does not exist"));
     }
-    // An index has no owner of its own; maintenance rides on its
-    // relation (a table, or a view for view-backed indexes).
-    auto relation =
-      index->GetRelation(index->catalog.GetCatalogTransaction(context));
-    if (relation && !MayMaintain(conn_ctx, relation->permissions,
-                                 relation->name.GetIdentifierName(), verb)) {
+    if (!MayMaintain(conn_ctx, *relation, index->name.GetIdentifierName(),
+                     verb)) {
       return;
     }
     if (inverted->Storage()) {
@@ -420,8 +440,14 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     }
   } else {
     ForEachTable(context, scope, target, [&](duckdb::TableCatalogEntry& table) {
-      if (MayMaintain(conn_ctx, table.permissions,
-                      table.name.GetIdentifierName(), verb)) {
+      if (action == Action::Pack && !table.catalog.InMemory()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+          ERR_MSG("\"", table.name.GetIdentifierName(),
+                  "\" is not an in-memory table"),
+          ERR_DETAIL("VACUUM (PACK_TABLE) applies to temporary tables."));
+      }
+      if (MayMaintain(conn_ctx, table, table.name.GetIdentifierName(), verb)) {
         CollectInvertedSteps(context, table, steps);
       }
     });
@@ -435,7 +461,11 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     if (action == Action::Flush) {
       if (step.search_data) {
         step.search_data->Settle();
+        step.search_data->AwaitStorage();
       }
+    } else if (action == Action::Pack) {
+      step.search_data->Pack();
+      step.search_data->AwaitStorage();
     } else if (step.storage) {
       CompactInvertedStorage(*step.storage, *step.field_options, context,
                              progress);

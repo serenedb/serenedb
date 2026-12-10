@@ -20,9 +20,7 @@
 
 #pragma once
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
+#include <roaring/bitset_util.h>
 
 #include <algorithm>
 #include <bit>
@@ -33,8 +31,8 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/posting_leaf.hpp"
 #include "iresearch/search/detail/window.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -48,6 +46,9 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   using Base::_docs;
   using Base::_last;
   using Base::_left_in_list;
+  using Base::_walk;
+  using Base::HintRuns;
+  using Base::InMemory;
   using Base::kBits;
   using Base::kBlock;
   using Base::ReadLeafFill;
@@ -56,14 +57,14 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
  public:
   PostingFill() = default;
 
-  PostingFill(const PostingMeta& meta, const IndexInput& doc_in,
+  PostingFill(const PostingMeta& meta, const duckdb::InputFile* doc_in,
               IndexFeatures layout, bool has_score_bounds, bool has_freq,
               bool batches = true)
     : _batches{batches} {
     Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     this->SetFreqLen(has_freq);
     if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
@@ -79,11 +80,10 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       [&](size_t offset)
         IRS_FORCE_INLINE { SetBit(mask[offset / kBits], offset % kBits); },
       [&](uint32_t lo, uint32_t hi)
-        IRS_FORCE_INLINE { SetBitRange(mask, lo, hi); },
+        IRS_FORCE_INLINE { roaring::internal::bitset_set_range(mask, lo, hi); },
       [&] {
         if (Inside(min, max)) {
-          OrBitsetAt(mask, _cursor.base + 1 - min, _bitset, _words,
-                     _bitset[_words - 1]);
+          OrBlock(mask, _cursor.base + 1 - min, _bitset, _words);
           return;
         }
         Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
@@ -97,12 +97,12 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       min, max,
       [&](size_t offset)
         IRS_FORCE_INLINE { UnsetBit(mask[offset / kBits], offset % kBits); },
-      [&](uint32_t lo, uint32_t hi)
-        IRS_FORCE_INLINE { ClearBitRange(mask, lo, hi); },
+      [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
+        roaring::internal::bitset_reset_range(mask, lo, hi);
+      },
       [&] {
         if (Inside(min, max)) {
-          AndNotBitsetAt(mask, _cursor.base + 1 - min, _bitset, _words,
-                         _bitset[_words - 1]);
+          ClearBlock(mask, _cursor.base + 1 - min, _bitset, _words);
           return;
         }
         Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
@@ -128,7 +128,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   }
 
   IRS_FORCE_INLINE doc_id_t Seek(doc_id_t target) {
-    if (!Reach(target)) [[unlikely]] {
+    if (!Reach(target, target)) [[unlikely]] {
       return doc_limits::eof();
     }
     if (block_io::IsDocs(_kind)) [[likely]] {
@@ -143,7 +143,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
 
   IRS_FORCE_INLINE bool FillCostAbove(uint64_t cost, doc_id_t min,
                                       doc_id_t max) {
-    if (!Reach(min)) {
+    if (!Reach(min, min)) {
       return false;
     }
     if (block_io::IsDocs(_kind)) {
@@ -167,12 +167,29 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   }
 
  private:
-  IRS_FORCE_INLINE bool Reach(doc_id_t target) {
+  IRS_FORCE_INLINE bool Reach(doc_id_t target, doc_id_t end) {
     if (target <= _last) [[likely]] {
       return true;
     }
-    return SeekToLeaf(target,
-                      [this](doc_id_t prev) IRS_FORCE_INLINE { Load(prev); });
+    return SeekToLeaf(target, [this, end](doc_id_t prev) IRS_FORCE_INLINE {
+      if (prev != _last) [[unlikely]] {
+        HintUntil(end);
+      }
+      Load(prev);
+    });
+  }
+
+  IRS_NO_INLINE void HintUntil(doc_id_t end) {
+    SDB_ASSERT(_left_in_list != 0 && _walk.Armed() && !_walk.Pending());
+    const auto& index = _walk.Index();
+    const auto n = index.Size();
+    const auto first = _walk.NextBlock(_left_in_list);
+    if (InMemory(first)) {
+      return;
+    }
+    const BlockRun run{.first = first,
+                       .last = std::min(index.Find(first, end), n - 1)};
+    HintRuns({&run, 1});
   }
 
   IRS_FORCE_INLINE void Load(doc_id_t prev) {
@@ -200,21 +217,15 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     SDB_ASSERT(at < kBlock);
     SDB_ASSERT(_docs[kBlock - 1] >= target);
 #ifdef __AVX2__
-    const auto key = _mm256_set1_epi32(static_cast<int32_t>(target));
     for (;; at += 8) {
-      const auto docs =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(_docs.data() + at));
-      const auto below = static_cast<uint32_t>(
-        _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(key, docs))));
-      if (below != 0xFF) {
-        return at + static_cast<uint32_t>(std::countr_one(below));
+      if (const auto found = NotBelowLanes(_docs.data() + at, target);
+          found != 0) {
+        return at + static_cast<uint32_t>(std::countr_zero(found));
       }
     }
 #else
-    while (_docs[at] < target) {
-      ++at;
-    }
-    return at;
+    return static_cast<uint32_t>(ScanNotBelow(_docs.data() + at, target) -
+                                 _docs.data());
 #endif
   }
 
@@ -227,12 +238,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   doc_id_t NextBit(doc_id_t target) const noexcept {
     const auto base = _cursor.base;
     const uint32_t bit = target > base ? target - base - 1 : 0;
-    auto w = bit / kBits;
-    auto word = uint64_t{_bitset[w]} & (~uint64_t{0} << (bit % kBits));
-    while (word == 0) {
-      word = _bitset[++w];
-    }
-    return base + 1 + w * kBits + static_cast<uint32_t>(std::countr_zero(word));
+    return base + 1 + static_cast<doc_id_t>(NextSetBit(_bitset, bit, _words));
   }
 
   template<typename Mark, typename OnRun, typename OnBits>
@@ -249,7 +255,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   template<typename Mark, typename OnRun, typename OnBits>
   IRS_FORCE_INLINE doc_id_t WalkLeaves(doc_id_t min, doc_id_t max, Mark& mark,
                                        OnRun& on_run, OnBits& on_bits) {
-    if (!Reach(min)) {
+    if (!Reach(min, max)) {
       return doc_limits::eof();
     }
     for (;;) {
@@ -268,7 +274,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       } else if (_kind == Kind::Bitset) {
         on_bits();
         if (_last >= max) {
-          return NextBit(max);
+          return max;
         }
       } else {
         const doc_id_t lo = std::max<doc_id_t>(min, base + 1);
@@ -296,7 +302,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
         write(offset);
       },
       [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
-        SetBitRange(mask, lo, hi);
+        roaring::internal::bitset_set_range(mask, lo, hi);
         for (auto offset = lo; offset != hi; ++offset) {
           write(offset);
         }
@@ -304,10 +310,9 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       [&] {
         Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
           mask[w] |= bits;
-          for (; bits != 0; bits = PopBit(bits)) {
-            write(size_t{w} * kBits +
-                  static_cast<size_t>(std::countr_zero(bits)));
-          }
+          ForEachSetBit(bits, [&](uint32_t bit) IRS_FORCE_INLINE {
+            write(size_t{w} * kBits + bit);
+          });
         });
       });
   }
@@ -389,7 +394,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       if (in[i] > _last && landed != landings) {
         this->LandOn(blocks[landed++],
                      [this](doc_id_t prev) IRS_FORCE_INLINE { Load(prev); });
-      } else if (!Reach(in[i])) [[unlikely]] {
+      } else if (!Reach(in[i], in[i])) [[unlikely]] {
         if constexpr (!Keep) {
           for (; i != n; ++i) {
             out[kept++] = in[i];

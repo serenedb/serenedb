@@ -22,9 +22,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -301,6 +301,7 @@ bool ProjectionIsVirtual(const ScanBindData& bind,
   }
   const auto catalog_col_id = bind.columns.ids[col_id];
   return catalog_col_id == kInvertedIndexScoreId ||
+         catalog_col_id == kInvertedIndexExplainId ||
          catalog_col_id == kInvertedIndexOffsetsId ||
          catalog_col_id == kInvertedIndexTermId ||
          catalog_col_id == kInvertedIndexTermRawId ||
@@ -418,6 +419,11 @@ duckdb::ExplainNode TableFilterNode(std::span<const DeferredCheck> checks,
 }
 
 }  // namespace
+
+duckdb::LogicalType ScanBindData::FieldType(ColumnId col_id,
+                                            irs::DictRef dict) const {
+  return MakeFieldTypeResolver(*this)(col_id, dict);
+}
 
 void ScanBindData::AppendSummary(
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) const {
@@ -673,7 +679,7 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
     checks.duals.push_back(check_of(cf));
   }
   checks.duals_on_rows = !checks.duals.empty() && !g.vector_scorer &&
-                         absl::c_any_of(*g.reader, RowsOnlySegment);
+                         absl::c_any_of(g.reader, RowsOnlySegment);
   if (!g.pushed_filters) {
     return checks;
   }

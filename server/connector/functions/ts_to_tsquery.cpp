@@ -20,10 +20,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -250,7 +250,8 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
     out = {
       .id = info->field_id,
       .dict = TextOf(*info),
-      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get()};
+      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get(),
+      .bytes = TermsAreBytes(*info)};
     _held.push_back(std::move(*info));
     return true;
   }
@@ -272,7 +273,8 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
                    const duckdb::BoundFunctionExpression& func) {
   static constexpr std::string_view kSyntaxHint =
     "Example: to_tsquery('foo AND bar*'). Lucene syntax: "
-    "AND/OR/NOT, +/-, prefix/wildcard/regex, ranges, ^N, ~N. A field prefix "
+    "AND/OR/NOT, +/-, prefix/wildcard/regex, ranges, ^N, ~N, prefix*~N. A "
+    "field prefix "
     "(name:term) needs a whole-index operand: tableoid @@ to_tsquery(...).";
   SDB_ASSERT(func.GetChildren().size() == 1);
   std::string text;
@@ -285,6 +287,8 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
   if (column_info.index_fields) {
     provider.emplace(*column_info.index_fields);
     parser_ctx.fields = &*provider;
+  } else {
+    parser_ctx.default_bytes = TermsAreBytes(column_info);
   }
   parser_ctx.fuzzy_max_terms =
     column_info.levenshtein_max_terms.value_or(ctx.levenshtein_max_terms);

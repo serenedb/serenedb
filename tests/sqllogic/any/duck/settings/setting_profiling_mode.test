@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Test profiling mode setting
+
+statement ok
+SET profiling_mode='standard';
+
+statement ok
+SET profiling_mode='detailed';
+
+statement ok
+SET profiling_mode='all';
+
+statement error
+SET profiling_mode='unknown';
+----
+<REGEX>:.*Unrecognized profiling mode.*

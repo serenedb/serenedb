@@ -1,5 +1,6 @@
 ---
 title: Search
+description: "SQL recipes for full-text, vector and hybrid search with SereneDB inverted indexes. Each recipe solves one task, such as autocomplete or faceted search."
 sidebar_position: 2
 split: page
 ---
@@ -22,12 +23,15 @@ Examples demonstrating SereneDB's full-text search capabilities using inverted i
 | [Fuzzy Search](./fuzzy-search.md) | Typo-tolerant matching with Levenshtein distance and n-gram similarity |
 | [Spell Correction](./spell-correction.md) | "Did you mean" corrections from the indexed vocabulary via fuzzy matching |
 | [Autocomplete](./autocomplete.md) | Prefix type-ahead suggestions ranked by popularity |
-| [BM25/TFIDF Ranking](./ranking.md) | Relevance scoring and result ordering |
+| [One Search Box](./one-search-box.md) | Search every column of a table through one indexed field |
+| [BM25 vs TF-IDF](./ranking.md) | How the two scorers rank results, and which one to use |
 | [Relevance Tuning](./boosting.md) | Boost fields and blend business signals into the score |
 | [Recency and Decay](./recency-and-decay.md) | Blend relevance with freshness decay and popularity saturation |
 | [Pinned Results](./pinned-results.md) | Promote chosen results to the top of an organic ranking |
 | [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md) | Combine results from multiple ranked queries into one |
 | [Semantic and Hybrid Search](./hybrid-search.md) | Rank by vector meaning and fuse it with keyword search |
+| [Vector Search over Parquet](./vector-search-parquet.md) | Nearest-neighbor and hybrid search over embeddings in Parquet files |
+| [RAG Evaluation](./rag-evaluation.md) | Score retrieval against labelled queries with recall@k, MRR and nDCG |
 | [Finding Similar Documents](./similar-documents.md) | Find near matches by vector distance or MinHash signatures |
 | [Faceted Search](./faceted-search.md) | Count how many results sit behind each category or brand from the index |
 | [Tag Cloud](./tag-cloud.md) | Rank a text column's vocabulary by how often each term is written |
@@ -44,6 +48,7 @@ Examples demonstrating SereneDB's full-text search capabilities using inverted i
 | [Computed Values](./computed-values.md) | Index expressions and generated columns, then query them |
 | [Indexing Views](./indexing-views.md) | Build the index on a view to search projections, joins and files |
 | [Indexing External Data](./indexing-external-data.md) | Full-text search over Parquet/CSV files on S3 or local disk |
+| [Search over Iceberg](./iceberg-insert-to-searchable.md) | Keep a search index over an Iceberg table that any engine writes to |
 
 These are task-oriented recipes. For the authoritative reference see [Inverted Index](../../sql/indexes/inverted/index.md), [Full-Text Search](../../sql/indexes/inverted/full-text-search.md) and [Full-Text Search Functions](../../sql/functions/search/full-text.md).
 

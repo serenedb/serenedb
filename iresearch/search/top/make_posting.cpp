@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/plan.hpp"
@@ -31,7 +31,7 @@
 namespace irs::top {
 
 Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
-                              const SubReader& segment, const Context& ctx,
+                              const SegmentView& segment, const Context& ctx,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(posting.state.reader != nullptr);
@@ -52,12 +52,12 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
                               std::forward<decltype(rest)>(rest)...);
       });
   }
-  return irs::detail::ResolveInput(*doc, [&]<typename Input> -> Root::ptr {
+  return Resolve(doc, [&]<typename Input> -> Root::ptr {
     return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
       auto root =
         memory::make_managed<Posting<Input, utils::Empty, decltype(table)>>(
           table, std::piecewise_construct, std::forward_as_tuple());
-      root->Prepare(meta, *doc, segment, own, args, irs::detail::LayoutOf(own),
+      root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                     irs::detail::BoundsOf(own));
       return root;
     });

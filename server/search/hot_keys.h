@@ -21,23 +21,18 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/container/flat_hash_map.h>
 #include <absl/functional/function_ref.h>
 #include <absl/hash/hash.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/common/types/string_heap.hpp>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_heap.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <string_view>
 
 namespace sdb::search {
-
-inline std::string_view KeyView(const duckdb::string_t& key) noexcept {
-  return {key.GetData(), key.GetSize()};
-}
 
 struct HashedKey {
   mutable duckdb::string_t key;
@@ -46,7 +41,7 @@ struct HashedKey {
 
 inline HashedKey MakeHashedKey(std::string_view key) {
   return {
-    .key = {key.data(), static_cast<uint32_t>(key.size())},
+    .key = duckdb::string_t{key},
     .hash = absl::HashOf(key),
   };
 }
@@ -77,11 +72,12 @@ class HotKeys {
     irs::containers::FlatHashMap<HashedKey, irs::doc_id_t, HashedKeyHash,
                                  HashedKeyEq>
       newest;
-    absl::flat_hash_map<irs::doc_id_t, irs::doc_id_t> previous;
+    irs::containers::FlatHashMap<irs::doc_id_t, irs::doc_id_t> previous;
   };
 
   mutable absl::Mutex _mutex;
-  absl::flat_hash_map<irs::field_id, Field> _fields ABSL_GUARDED_BY(_mutex);
+  irs::containers::FlatHashMap<irs::field_id, Field> _fields
+    ABSL_GUARDED_BY(_mutex);
   duckdb::StringHeap _keys ABSL_GUARDED_BY(_mutex);
 };
 

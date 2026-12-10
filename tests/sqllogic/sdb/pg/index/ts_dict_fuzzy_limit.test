@@ -23,36 +23,16 @@ statement ok
 INSERT INTO fl_words VALUES (2, 'bats'), (3, 'cuts'), (4, 'mats'), (5, 'dogs');
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s
 FROM fl_words_idx WHERE w @@ ts_levenshtein('cats', 1)
 ORDER BY s DESC LIMIT 1;
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 1                           │
-│ Order By: s DESC, t ASC          │
-│ ~0 rows                          │
-╰─────────────────┬────────────────╯
-╭─ HASH_GROUP_BY ─┴────────────────╮
-│ Groups: #0                       │
-│ Aggregates: max(#1)              │
-│ ~0 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Index: fl_words_idx              │
-│ Lookup: search                   │
-│ Index Filter:                    │
-│ ╭─ Levenshtein ────╮             │
-│ │ Field: w(string) │             │
-│ │ Target: cats     │             │
-│ │ Max Terms: 1     │             │
-│ ╰──────────────────╯             │
-│ TsDict: w                        │
-│ Projections:                     │
-│ sdb_inverted_index_term$w,       │
-│ sdb_inverted_index_term_score$w  │
-│ ~1 row                           │
-╰──────────────────────────────────╯
+TOP_N (est=0) Top: 1; Order By: s DESC, t ASC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+    IRESEARCH_SCAN (est=1) Index: fl_words_idx; Lookup: search; TsDict: w; Projections: sdb_inverted_index_term$w, sdb_inverted_index_term_score$w
+      Index Filter:
+        Levenshtein {Field: w(string); Target: cats; Max Terms: 1}
 
 query
 SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s,
@@ -84,45 +64,18 @@ bats	0.75	1
 cuts	0.75	2
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s,
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s,
        unnest(ts_dict_count(w)) AS c
 FROM fl_words_idx WHERE w @@ ts_levenshtein('cats', 1)
 ORDER BY s DESC, c DESC LIMIT 1;
 ----
 QUERY PLAN
-╭─ TOP_N ───────────────────────────────────────────╮
-│ Top: 1                                            │
-│ Order By: s DESC, c DESC                          │
-│ ~0 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ────────────┴─────────────────────────╮
-│ Projections:                                      │
-│ sdb_inverted_index_term$w,                        │
-│ sdb_inverted_index_term_score$w,                  │
-│ CAST(sdb_inverted_index_term_count$w AS INTEGER)  │
-│ ~0 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ HASH_GROUP_BY ─────────┴─────────────────────────╮
-│ Groups: #0                                        │
-│ Aggregates: max(#1), sum(#2)                      │
-│ ~0 rows                                           │
-╰─────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴─────────────────────────╮
-│ Index: fl_words_idx                               │
-│ Lookup: search                                    │
-│ Index Filter:                                     │
-│ ╭─ Levenshtein ──────────╮                        │
-│ │ Field: w(string)       │                        │
-│ │ Target: cats           │                        │
-│ │ Max Terms: 1 with ties │                        │
-│ ╰────────────────────────╯                        │
-│ TsDict: w                                         │
-│ Projections:                                      │
-│ sdb_inverted_index_term$w,                        │
-│ sdb_inverted_index_term_score$w,                  │
-│ sdb_inverted_index_term_count$w                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+TOP_N (est=0) Top: 1; Order By: s DESC, c DESC
+  PROJECTION (est=0) Projections: t, s, CAST(sdb_inverted_index_term_count$w AS INTEGER)
+    HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1), sum(#2)
+      IRESEARCH_SCAN (est=1) Index: fl_words_idx; Lookup: search; TsDict: w; Projections: sdb_inverted_index_term$w, sdb_inverted_index_term_score$w, sdb_inverted_index_term_count$w
+        Index Filter:
+          Levenshtein {Field: w(string); Target: cats; Max Terms: 1 with ties}
 
 query
 SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s,
@@ -134,41 +87,17 @@ t	s	c
 cuts	0.75	2
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s
 FROM fl_words_idx WHERE w @@ ts_levenshtein('cats', 1) AND length(w) > 0
 ORDER BY s DESC LIMIT 1;
 ----
 QUERY PLAN
-╭─ TOP_N ─────────────────────────────────────╮
-│ Top: 1                                      │
-│ Order By: s DESC                            │
-│ ~0 rows                                     │
-╰──────────────────────┬──────────────────────╯
-╭─ HASH_GROUP_BY ──────┴──────────────────────╮
-│ Groups: #0                                  │
-│ Aggregates: max(#1)                         │
-│ ~0 rows                                     │
-╰──────────────────────┬──────────────────────╯
-╭─ FILTER ─────────────┴──────────────────────╮
-│ Expression:                                 │
-│ octet_length(sdb_inverted_index_term$w) > 0 │
-│ ~1 row                                      │
-╰──────────────────────┬──────────────────────╯
-╭─ IRESEARCH_SCAN ─────┴──────────────────────╮
-│ Index: fl_words_idx                         │
-│ Lookup: search                              │
-│ Index Filter:                               │
-│ ╭─ Levenshtein ────╮                        │
-│ │ Field: w(string) │                        │
-│ │ Target: cats     │                        │
-│ │ Max Terms: 0     │                        │
-│ ╰──────────────────╯                        │
-│ TsDict: w                                   │
-│ Projections:                                │
-│ sdb_inverted_index_term$w,                  │
-│ sdb_inverted_index_term_score$w             │
-│ ~1 row                                      │
-╰─────────────────────────────────────────────╯
+TOP_N (est=0) Top: 1; Order By: s DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: max(#1)
+    FILTER (est=1) Expression: (octet_length(sdb_inverted_index_term$w) > 0)
+      IRESEARCH_SCAN (est=1) Index: fl_words_idx; Lookup: search; TsDict: w; Projections: sdb_inverted_index_term$w, sdb_inverted_index_term_score$w
+        Index Filter:
+          Levenshtein {Field: w(string); Target: cats; Max Terms: 0}
 
 query
 SELECT unnest(ts_dict_agg(w)) AS t, unnest(ts_dict_score(w)) AS s,

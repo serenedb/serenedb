@@ -20,41 +20,58 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/formats/format_utils.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
 namespace irs::tests {
 
-std::unique_ptr<ColWriter> MakeCsWriter(Directory& dir,
+std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name) {
-  return std::make_unique<ColWriter>(
-    dir, segment_name, ::irs::DuckDBEngine::Instance().instance());
+  return std::make_unique<ColWriter>(::irs::DuckDBEngine::Instance().instance(),
+                                     dir.Tracker(segment_name));
 }
 
-std::unique_ptr<ColReader> MakeCsReader(const Directory& dir,
-                                        std::string_view segment_name) {
-  // Reader ctor throws on a missing file; tests that pattern an
-  // "absent column = empty index" probe afterwards via Has*(). Return
-  // nullptr on a missing .col file so callers see "no exception, empty
-  // result".
-  bool exists = false;
-  std::string filename;
-  filename.reserve(segment_name.size() + 4);
-  filename.append(segment_name);
-  filename.append(".col");
-  if (!dir.exists(exists, filename) || !exists) {
+std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
+                                            std::string_view segment_name) {
+  if (!dir.Has(FileName(segment_name, irs::kSegFile))) {
     return nullptr;
   }
-  return std::make_unique<ColReader>(dir, segment_name,
-                                     ::irs::DuckDBEngine::Instance().instance(),
-                                     IOAdvice::SEQUENTIAL);
+  auto meta = dir.ReadMeta(segment_name);
+  return std::make_unique<SegmentReader>(
+    dir.Db(),
+    format_utils::OpenInput(dir.Fs(), dir.Root(),
+                            FileName(segment_name, kColFile),
+                            dir.Written(segment_name).Size(kColFile),
+                            duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta));
+}
+
+SegmentReader OpenColReader(const ::tests::IndexDir& dir,
+                            std::string_view segment_name) {
+  auto meta = dir.Has(FileName(segment_name, irs::kSegFile))
+                ? dir.ReadMeta(segment_name)
+                : SegmentMeta{};
+  return SegmentReader{dir.Db(),
+                       format_utils::OpenInput(
+                         dir.Fs(), dir.Root(), FileName(segment_name, kColFile),
+                         dir.Written(segment_name).Size(kColFile),
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       std::move(meta)};
+}
+
+uint64_t ColCacheId(SegmentReader& reader, const ColumnReader& col) {
+  ReadContext ctx{reader};
+  const auto segment = col.OpenSegment(col.Locate(0, BlockWindow{}).block, ctx);
+  return segment->cache_slot.cache_id;
 }
 
 ColumnWriter& OpenBlobColumn(ColWriter& w, field_id id) {
@@ -89,48 +106,37 @@ void AppendNullBlob(ColumnWriter& cw, doc_id_t doc) {
   cw.Append(row, v, /*count=*/1);
 }
 
-bool VisitBlobColumn(const ColReader& cs_reader, const ColumnReader& column,
+bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
                      const std::function<bool(doc_id_t, bytes_view)>& visitor) {
   duckdb::Vector batch{duckdb::LogicalType::BLOB, STANDARD_VECTOR_SIZE};
-  BlockWindow window{};
   ReadContext ctx{cs_reader};
+  auto state = column.InitScan(ctx);
   for (uint64_t row_pos = 0; row_pos < column.RowCount();) {
-    window = column.Locate(row_pos, window);
-    auto seg = column.OpenSegment(window.block, ctx);
-    const auto rg_count = static_cast<duckdb::idx_t>(window.end - window.begin);
-    duckdb::ColumnScanState state{nullptr};
-    seg->InitializeScan(state);
-    duckdb::idx_t scanned = 0;
-    while (scanned < rg_count) {
-      const auto take =
-        std::min<duckdb::idx_t>(rg_count - scanned, STANDARD_VECTOR_SIZE);
-      seg->Scan(state, take, batch, 0,
-                duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-      state.offset_in_column += take;
-      const auto* slots = duckdb::FlatVector::GetData<duckdb::string_t>(batch);
-      const auto& validity = duckdb::FlatVector::Validity(batch);
-      for (duckdb::idx_t k = 0; k < take; ++k) {
-        const auto doc =
-          static_cast<doc_id_t>(window.begin + scanned + k + doc_limits::min());
-        if (!validity.RowIsValid(k)) {
-          continue;
-        }
-        const auto& s = slots[k];
-        const bytes_view payload{
-          reinterpret_cast<const byte_type*>(s.GetData()),
-          static_cast<size_t>(s.GetSize())};
-        if (!visitor(doc, payload)) {
-          return false;
-        }
+    const auto take = std::min<duckdb::idx_t>(column.RowCount() - row_pos,
+                                              STANDARD_VECTOR_SIZE);
+    duckdb::FlatVector::ValidityMutable(batch).Reset(STANDARD_VECTOR_SIZE);
+    column.ScanCount(state, batch, take, 0);
+    const auto* slots = duckdb::FlatVector::GetData<duckdb::string_t>(batch);
+    const auto& validity = duckdb::FlatVector::Validity(batch);
+    for (duckdb::idx_t k = 0; k < take; ++k) {
+      if (!validity.RowIsValid(k)) {
+        continue;
       }
-      scanned += take;
+      const auto doc = static_cast<doc_id_t>(row_pos + k + doc_limits::min());
+      const auto& s = slots[k];
+      const bytes_view payload{reinterpret_cast<const byte_type*>(s.GetData()),
+                               static_cast<size_t>(s.GetSize())};
+      if (!visitor(doc, payload)) {
+        return false;
+      }
     }
-    row_pos = window.end;
+    row_pos += take;
   }
   return true;
 }
 
-void AssertBlobColumn(const ColReader& cs_reader, const ColumnReader& column,
+void AssertBlobColumn(const SegmentReader& cs_reader,
+                      const ColumnReader& column,
                       std::span<const ExpectedBlobRow> expected) {
   size_t i = 0;
   VisitBlobColumn(cs_reader, column, [&](doc_id_t doc, bytes_view payload) {

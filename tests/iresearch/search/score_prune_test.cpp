@@ -21,7 +21,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_reader_options.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -77,16 +76,16 @@ struct ScoredDoc : Doc {
 
 class ScorePruneTestCase : public tests::IndexTestBase {
  public:
-  static irs::IndexWriterOptions GetWriterOptions(irs::ScorerPtr scorer,
-                                                  bool write_norms);
+  static tests::IndexOptions GetWriterOptions(irs::ScorerPtr scorer,
+                                              bool write_norms);
 
-  std::vector<Doc> Collect(const irs::DirectoryReader& index,
+  std::vector<Doc> Collect(const tests::Reader& index,
                            const irs::Filter& filter, irs::ScorerPtr scorer,
                            bool score_prune, bool can_prune, size_t limit);
 
-  void AssertResults(const irs::DirectoryReader& index,
-                     const irs::Filter& filter, irs::ScorerPtr scorer,
-                     bool score_prune, bool can_prune, size_t limit);
+  void AssertResults(const tests::Reader& index, const irs::Filter& filter,
+                     irs::ScorerPtr scorer, bool score_prune, bool can_prune,
+                     size_t limit);
 
   void GenerateSegment(irs::ScorerPtr scorer, bool write_norms,
                        bool append_data = false);
@@ -134,7 +133,7 @@ class ScorePruneTestCase : public tests::IndexTestBase {
   void AssertWithNewSegmentsDense(irs::Scorer* scorer);
 };
 
-std::vector<Doc> ScorePruneTestCase::Collect(const irs::DirectoryReader& index,
+std::vector<Doc> ScorePruneTestCase::Collect(const tests::Reader& index,
                                              const irs::Filter& filter,
                                              irs::ScorerPtr scorer,
                                              bool score_prune, bool can_prune,
@@ -195,7 +194,7 @@ std::vector<Doc> ScorePruneTestCase::Collect(const irs::DirectoryReader& index,
   return {std::begin(sorted), std::end(sorted)};
 }
 
-void ScorePruneTestCase::AssertResults(const irs::DirectoryReader& index,
+void ScorePruneTestCase::AssertResults(const tests::Reader& index,
                                        const irs::Filter& filter,
                                        irs::ScorerPtr scorer, bool score_prune,
                                        bool can_prune, size_t limit) {
@@ -209,15 +208,15 @@ void ScorePruneTestCase::CompactAll(irs::ScorerPtr scorer, bool write_norms) {
   const irs::index_utils::CompactionCount compact_all;
   auto writer =
     open_writer(tests::kOmAppend, GetWriterOptions(scorer, write_norms));
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-  ASSERT_TRUE(writer->RefreshCommit());
-  ASSERT_EQ(1, writer->GetSnapshot().size());
+  dir().Merge(irs::index_utils::MakePolicy(compact_all));
+  dir().Commit(writer);
+  ASSERT_EQ(1, dir().Read().size());
 }
 
-irs::IndexWriterOptions ScorePruneTestCase::GetWriterOptions(
-  irs::ScorerPtr scorer, bool write_norms) {
-  irs::IndexWriterOptions writer_options;
-  writer_options.reader_options.scorer = scorer;
+tests::IndexOptions ScorePruneTestCase::GetWriterOptions(irs::ScorerPtr scorer,
+                                                         bool write_norms) {
+  tests::IndexOptions writer_options;
+  writer_options.scorer = scorer;
   (void)write_norms;
 
   return writer_options;
@@ -279,13 +278,10 @@ void ScorePruneTestCase::AssertTermFilter(const irs::Scorer& scorer,
   irs::ByTerm filter;
   *filter.mutable_field_id() = kFieldId;
 
-  auto reader = tests::OpenReader(
-    dir(),
-    irs::IndexReaderOptions{.scorer = &scorer,
-                            .db = &::irs::DuckDBEngine::Instance().instance()});
+  auto reader = dir().Read();
 
   for (const auto& segment : reader) {
-    const auto* field = segment.field(kFieldId);
+    const auto* field = segment.Field(kFieldId);
     ASSERT_NE(nullptr, field);
 
     const auto can_prune = CanPrune(scorer, *field);
@@ -305,13 +301,10 @@ void ScorePruneTestCase::AssertConjunctionFilter(const irs::Scorer& scorer,
                                                  bool score_prune) {
   static const irs::field_id kFieldId = tests::FieldIdFor("name");
 
-  auto reader = tests::OpenReader(
-    dir(),
-    irs::IndexReaderOptions{.scorer = &scorer,
-                            .db = &::irs::DuckDBEngine::Instance().instance()});
+  auto reader = dir().Read();
 
   for (const auto& segment : reader) {
-    const auto* field = segment.field(kFieldId);
+    const auto* field = segment.Field(kFieldId);
     ASSERT_NE(nullptr, field);
 
     const auto can_prune = CanPrune(scorer, *field);
@@ -338,13 +331,10 @@ void ScorePruneTestCase::AssertDisjunctionFilter(const irs::Scorer& scorer,
                                                  bool score_prune) {
   static const irs::field_id kFieldId = tests::FieldIdFor("name");
 
-  auto reader = tests::OpenReader(
-    dir(),
-    irs::IndexReaderOptions{.scorer = &scorer,
-                            .db = &::irs::DuckDBEngine::Instance().instance()});
+  auto reader = dir().Read();
 
   for (const auto& segment : reader) {
-    const auto* field = segment.field(kFieldId);
+    const auto* field = segment.Field(kFieldId);
     ASSERT_NE(nullptr, field);
 
     const auto can_prune = CanPrune(scorer, *field);
@@ -510,7 +500,7 @@ TEST_P(ScorePruneTestCase, TermFilterBM04) {
   AssertWithNewSegmentsDense(scorer);
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 static const auto kTestValues =
   ::testing::Combine(::testing::ValuesIn(kTestDirs));

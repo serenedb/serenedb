@@ -1,5 +1,6 @@
 ---
 title: VACUUM
+description: "Use VACUUM options to flush recent writes, or compact tables and their inverted indexes to reclaim space. Plain VACUUM is accepted for PostgreSQL compatibility."
 split: headings
 ---
 
@@ -13,7 +14,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 ## Standard `VACUUM` and `ANALYZE`
 
-On a SereneDB table, `VACUUM` and `ANALYZE` without the options below do no work — they are accepted purely for PostgreSQL compatibility. On a table of an attached DuckDB database file, `VACUUM table` and `ANALYZE table` recompute the table's statistics.
+On a SereneDB table, `VACUUM` and `ANALYZE` without the options below do no work — they are accepted purely for PostgreSQL compatibility.
 
 The bare form:
 
@@ -32,6 +33,8 @@ Targeting a specific table, optionally with a column list, is also accepted and 
 `VACUUM FULL` is not supported:
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_005" />
+
+`VACUUM` and `ANALYZE` of a table need the `MAINTAIN` privilege on it or ownership of it. For a table the role may not maintain, they emit the warning `permission denied to vacuum "<table>", skipping it` (or `analyze`) and change nothing.
 
 ## Table and Index Maintenance
 
@@ -53,6 +56,19 @@ Tables and inverted indexes on views also compact in the background by default (
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_011" />
 
+### Packing in-memory tables — `PACK_TABLE`
+
+A [temporary table](../create_table/index.md#temporary-tables) and its inverted indexes are kept in memory. Each segment the table writes out of its newest rows or merges is packed, each of its files into one allocation, so that queries read it as fast as a segment on a local disk. A segment written when the memory limit left no room to pack it is kept as it was written: queries on it are slower, and under memory pressure its memory is written to the temporary directory. `VACUUM (PACK_TABLE) table` packs every such segment of the table:
+
+<SqlLogicTest id="sql/statements/vacuum/index/example_012" />
+
+The option takes a table name and applies only to temporary tables:
+
+```text
+ERROR:  "articles" is not an in-memory table
+DETAIL:  VACUUM (PACK_TABLE) applies to temporary tables.
+```
+
 ### Scopes
 
 Each option applies at the scope named by its suffix and takes the matching object name as its argument:
@@ -67,7 +83,7 @@ Each option applies at the scope named by its suffix and takes the matching obje
 
 Object names may be qualified, for example `VACUUM (FLUSH_TABLE) mydb.public.articles`. The `*_ALL` scopes take no argument and cover every database of the server but not attached databases.
 
-The statistics of a table and its indexes follow its segments as they are written and compacted, so there is no option to recompute them. To recompute the statistics of a table in an attached DuckDB database file, run [`ANALYZE`](../analyze.md) on it.
+The statistics of a table and its indexes follow its segments as they are written and compacted, so there is no option to recompute them.
 
 A table you lack the `MAINTAIN` privilege on is skipped with a warning such as `permission denied to compact "articles", skipping it`; an index is maintained under the privileges of its table or view. A read-only database, such as one attached with `READ_ONLY`, refuses the options that name an object.
 
@@ -77,13 +93,9 @@ A statement accepts at most one maintenance option, and a maintenance option can
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_010" />
 
-The `vacuum_rebuild_indexes` setting, which governs index rebuilds in attached DuckDB database files, is fixed at startup and cannot be changed while the server is running:
-
-<SqlLogicTest id="sql/statements/vacuum/index/example_006" />
-
 ## Reclaiming Space
 
-`VACUUM` without options does not reclaim space. `COMPACT_*` rewrites a table's segments without the rows deleted from it. In an attached DuckDB database file, use the `CHECKPOINT` statement, or create a fresh copy with the [`COPY FROM DATABASE` statement](../copy/index.md#copy-from-database--to).
+`VACUUM` without options does not reclaim space. `COMPACT_*` rewrites a table's segments without the rows deleted from it.
 
 ## Syntax
 

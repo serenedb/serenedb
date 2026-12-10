@@ -25,6 +25,7 @@
 #include <roaring/containers/containers.h>
 
 #include <algorithm>
+#include <cstring>
 #include <new>
 #include <roaring/roaring.hh>
 #include <utility>
@@ -293,11 +294,11 @@ bool operator==(const DocumentMask& lhs, const DocumentMask& rhs) {
          roaring::api::roaring_bitmap_equals(&lhs._set, &rhs._set);
 }
 
-DocumentMask DocumentMask::ReadFrozen(IndexInput& in, uint64_t size) {
+DocumentMask DocumentMask::ReadFrozen(duckdb::ReadStream& in, uint64_t size) {
   std::shared_ptr<byte_type> frozen{
     static_cast<byte_type*>(::operator new(size, kFrozenAlignment)),
     FrozenFree{}};
-  in.ReadData(0, frozen.get(), size);
+  in.ReadData(frozen.get(), size);
   return DocumentMask{std::move(frozen), size};
 }
 
@@ -330,7 +331,7 @@ DocumentMask::DocumentMask(std::shared_ptr<const byte_type> frozen,
 
 DocumentMask DocumentMask::Union(
   const std::shared_ptr<const DocumentMask>& base, const DocumentMask& added,
-  ParallelFor parallel) {
+  Parallel parallel) {
   SDB_ASSERT(base);
   static constexpr size_t kBlock = 16;
   const auto& from = base->_set.high_low_container;
@@ -608,7 +609,7 @@ void DocumentMaskBuilder::Merge(const DocumentMask& published) {
 }
 
 std::vector<DocumentMaskBuilder> DocumentMaskBuilder::Union(
-  std::span<std::vector<DocumentMaskBuilder>> groups, ParallelFor parallel) {
+  std::span<std::vector<DocumentMaskBuilder>> groups, Parallel parallel) {
   struct Entry {
     uint16_t key = 0;
     uint8_t type = 0;

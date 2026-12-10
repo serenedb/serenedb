@@ -23,9 +23,11 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 
-#include <duckdb/common/exception.hpp>
+#include <iresearch/common/exception.hpp>
 #include <string_view>
+#include <system_error>
 
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception.hpp"
@@ -73,17 +75,18 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
     case duckdb::ExceptionType::OUT_OF_MEMORY:
       return ERRCODE_OUT_OF_MEMORY;
     case duckdb::ExceptionType::NOT_IMPLEMENTED:
-    case duckdb::ExceptionType::MISSING_EXTENSION:
-    case duckdb::ExceptionType::AUTOLOAD:
       return ERRCODE_FEATURE_NOT_SUPPORTED;
     case duckdb::ExceptionType::PARAMETER_NOT_RESOLVED:
     case duckdb::ExceptionType::PARAMETER_NOT_ALLOWED:
       return ERRCODE_INDETERMINATE_DATATYPE;
     case duckdb::ExceptionType::CONNECTION:
-    case duckdb::ExceptionType::IO:
     case duckdb::ExceptionType::NETWORK:
     case duckdb::ExceptionType::HTTP:
       return ERRCODE_CONNECTION_EXCEPTION;
+    case duckdb::ExceptionType::IO:
+      return ERRCODE_IO_ERROR;
+    case duckdb::ExceptionType::DATA_CORRUPTION:
+      return ERRCODE_DATA_CORRUPTED;
     case duckdb::ExceptionType::INTERRUPT:
       return ERRCODE_QUERY_CANCELED;
     default:
@@ -92,11 +95,26 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
 }
 
 // Refine the SQLSTATE from the structured extra_info DuckDB attaches to
-// catalog/binder errors: the bare ExceptionType collapses undefined_table /
-// undefined_column / undefined_function / undefined_schema (and the duplicate_*
-// counterparts) into one code each, which PG distinguishes.
+// catalog/binder and I/O errors: the bare ExceptionType collapses
+// undefined_table / undefined_column / undefined_function / undefined_schema
+// (and the duplicate_* counterparts) into one code each, which PG
+// distinguishes, and every file error into io_error.
 int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   const auto& extra = error.ExtraInfo();
+  if (const auto sqlstate = extra.find("sqlstate");
+      sqlstate != extra.end() && sqlstate->second.size() == 5) {
+    const auto& code = sqlstate->second;
+    return MAKE_SQLSTATE(code[0], code[1], code[2], code[3], code[4]);
+  }
+  if (const auto it = extra.find("errno");
+      it != extra.end() && error.Type() == duckdb::ExceptionType::IO) {
+    const auto& text = it->second;
+    int value = 0;
+    if (fast_float::from_chars(text.data(), text.data() + text.size(), value)
+          .ec == std::errc{}) {
+      return ErrcodeForFileAccess(value);
+    }
+  }
   const auto subtype_it = extra.find("error_subtype");
   const std::string_view subtype =
     subtype_it != extra.end() ? subtype_it->second : std::string_view{};
@@ -117,6 +135,24 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   }
   if (subtype == "FEATURE_NOT_SUPPORTED") {
     return ERRCODE_FEATURE_NOT_SUPPORTED;
+  }
+  if (subtype == "CANT_CHANGE_RUNTIME_PARAM") {
+    return ERRCODE_CANT_CHANGE_RUNTIME_PARAM;
+  }
+  if (subtype == "RESERVED_NAME") {
+    return ERRCODE_RESERVED_NAME;
+  }
+  if (subtype == "INVALID_NAME") {
+    return ERRCODE_INVALID_NAME;
+  }
+  if (subtype == "INVALID_GRANT_OPERATION") {
+    return ERRCODE_INVALID_GRANT_OPERATION;
+  }
+  if (subtype == "OBJECT_IN_USE") {
+    return ERRCODE_OBJECT_IN_USE;
+  }
+  if (subtype == "AMBIGUOUS_FUNCTION") {
+    return ERRCODE_AMBIGUOUS_FUNCTION;
   }
   if (subtype == "STATEMENT_TOO_COMPLEX") {
     return ERRCODE_STATEMENT_TOO_COMPLEX;
@@ -148,7 +184,9 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
     if (kind.find("Function") != std::string_view::npos) {
       return dup ? ERRCODE_DUPLICATE_FUNCTION : ERRCODE_UNDEFINED_FUNCTION;
     }
-    if (kind == "Type" || kind == "Constraint") {
+    if (kind == "Type" || kind == "Constraint" || kind == "Role" ||
+        kind == "Foreign Data Wrapper" || kind == "Foreign Server" ||
+        kind == "Subscription" || kind == "Tokenizer" || kind == "Tablespace") {
       return dup ? ERRCODE_DUPLICATE_OBJECT : ERRCODE_UNDEFINED_OBJECT;
     }
     if (kind == "prepared statement") {
@@ -282,6 +320,10 @@ SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
   }
   if (auto it = error.ExtraInfo().find("hint"); it != error.ExtraInfo().end()) {
     data.errhint = it->second;
+  }
+  if (auto it = error.ExtraInfo().find("context");
+      it != error.ExtraInfo().end()) {
+    data.context = it->second;
   }
   return data;
 }

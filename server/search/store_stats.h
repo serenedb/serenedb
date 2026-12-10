@@ -28,11 +28,11 @@
 
 #include "search/maintenance.h"
 
-namespace irs {
+namespace sdb::search {
 
-class DirectoryReader;
+class StoreVersion;
 
-}  // namespace irs
+}  // namespace sdb::search
 namespace sdb::search {
 
 struct StoreStats {
@@ -49,7 +49,7 @@ struct StoreStats {
   uint64_t avgConsolidationTimeMs = 0;
   // NOLINTEND
 
-  static StoreStats FromReader(const irs::DirectoryReader& reader);
+  static StoreStats FromVersion(const StoreVersion& version);
 };
 
 class MovingAverageMs {
@@ -106,37 +106,6 @@ class MaintenanceCounters {
   std::atomic<uint64_t> _failed_consolidations{0};
   MovingAverageMs _cleanup_time_ms;
   MovingAverageMs _consolidation_time_ms;
-};
-
-class MaintainedStore {
- public:
-  auto& GetTasksSettings() noexcept { return _tasks_settings; }
-
-  void NudgeCompaction() noexcept {
-    _compaction_gen.fetch_add(1, std::memory_order_release);
-  }
-  uint64_t CompactionGeneration() const noexcept {
-    return _compaction_gen.load(std::memory_order_acquire);
-  }
-
- protected:
-  template<typename Options>
-  void SetTasksSettings(const Options& options) {
-    absl::MutexLock lock{&_settings_mutex};
-    _tasks_settings.compaction_interval_msec = options.compaction_interval_ms;
-    _tasks_settings.compaction_max_segments = options.compaction_max_segments;
-    _tasks_settings.compaction_max_segments_bytes =
-      options.compaction_max_segments_bytes;
-    _tasks_settings.compaction_floor_segment_bytes =
-      options.compaction_floor_segment_bytes;
-  }
-
-  absl::Mutex _settings_mutex;
-  TasksSettings _tasks_settings;
-  MaintenanceCounters _maintenance;
-
- private:
-  std::atomic<uint64_t> _compaction_gen{0};
 };
 
 }  // namespace sdb::search

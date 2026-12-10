@@ -23,7 +23,7 @@
 #include "ngram_similarity_filter.hpp"
 
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/queries/ngram_similarity_query.hpp"
@@ -40,14 +40,14 @@ size_t MinMatchCount(size_t terms_count, float threshold) noexcept {
 }
 
 QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx, irs::field_id field_name,
-  DictRef dict, const std::vector<irs::bstring>& ngrams, float threshold,
-  score_t boost) {
+  const SegmentView& segment, const PrepareContext& ctx,
+  irs::field_id field_name, DictRef dict,
+  const std::vector<irs::bstring>& ngrams, float threshold, score_t boost) {
   SDB_ASSERT(irs::field_limits::valid(field_name));
   SDB_ASSERT(!ngrams.empty());
   const auto terms_count = ngrams.size();
   const auto min_match_count = MinMatchCount(terms_count, threshold);
-  const TermReader* field = segment.field(field_name, dict);
+  const TermReader* field = segment.Field(field_name, dict);
 
   if (terms_count == 1) {
     return ByTerm::PrepareSegment(segment, ctx, field, ngrams.front());
@@ -114,6 +114,16 @@ PrepareCollector::ptr ByNGramSimilarity::MakeCollectorImpl(
     return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
   }
   return std::make_unique<SlotsCollector>(scorer, terms_count, stats, threads);
+}
+
+void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,
+                                     explain::StatsIndex& out) const {
+  if (collector == nullptr) {
+    return;
+  }
+  const auto& ngrams = options().ngrams;
+  collector->Describe(
+    field_id(), [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
 }
 
 }  // namespace irs

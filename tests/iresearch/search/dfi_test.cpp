@@ -121,14 +121,13 @@ void DFIIndexTest::BuildFixture() {
   tests::Document doc3;
   doc3.insert(make_body(std::string{"dog rabbit fox"}), true, false);
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(tests::Insert(*writer, doc1.indexed.begin(), doc1.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc2.indexed.begin(), doc2.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc3.indexed.begin(), doc3.indexed.end()));
-  writer->RefreshCommit();
+  ASSERT_TRUE(tests::Insert(writer, doc1.indexed.begin(), doc1.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc2.indexed.begin(), doc2.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc3.indexed.begin(), doc3.indexed.end()));
+  dir().Commit(writer);
 }
 
 TEST_P(DFIIndexTest, scores_nonnegative_and_only_fire_above_expected) {
@@ -136,7 +135,7 @@ TEST_P(DFIIndexTest, scores_nonnegative_and_only_fire_above_expected) {
 
   auto impl = std::make_unique<irs::DFI>(irs::DFIMeasure::Standardized);
 
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
   irs::ByTerm filter;
@@ -174,7 +173,7 @@ TEST_P(DFIIndexTest, scores_nonnegative_and_only_fire_above_expected) {
   ASSERT_TRUE(any_positive);
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(dfi_test, DFIIndexTest,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

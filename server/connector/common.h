@@ -22,17 +22,14 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <span>
 #include <string_view>
 
 #include "catalog/entry/search_table.h"
-namespace sdb::connector {
 
-inline std::string_view AsView(const duckdb::string_t& s) noexcept {
-  return {s.GetData(), s.GetSize()};
-}
+namespace sdb::connector {
 
 // Measured empirically: below 4 MiB per worker, a worker's own insert state (a
 // search segment, a DuckDB batch) costs more than parallel parsing saves.

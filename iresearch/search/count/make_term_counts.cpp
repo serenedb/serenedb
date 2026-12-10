@@ -20,7 +20,7 @@
 
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/term_counts.hpp"
 #include "iresearch/search/count/term_counts_of.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
@@ -31,17 +31,15 @@ namespace irs::count {
 
 TermCounts::ptr MakeTermCounts(detail::LazyBitset& set, const TermReader& field,
                                size_t terms) {
-  SDB_ASSERT(detail::DocOf(field) != nullptr);
   if (terms < 2) {
     return {};
   }
-  return detail::ResolveInput(
-    *detail::DocOf(field), [&]<typename Input> -> TermCounts::ptr {
-      using Shape = TermCountsOf<Input>;
-      return memory::make_managed<TermCounts, Shape>(set, *detail::DocOf(field),
-                                                     detail::LayoutOf(field),
-                                                     detail::BoundsOf(field));
-    });
+  return Resolve(detail::DocOf(field), [&]<typename Input> -> TermCounts::ptr {
+    using Shape = TermCountsOf<Input>;
+    return memory::make_managed<TermCounts, Shape>(set, detail::DocOf(field),
+                                                   detail::LayoutOf(field),
+                                                   detail::BoundsOf(field));
+  });
 }
 
 }  // namespace irs::count

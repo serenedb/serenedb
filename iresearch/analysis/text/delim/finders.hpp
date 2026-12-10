@@ -27,15 +27,19 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstring>
 #include <optional>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -43,8 +47,8 @@ namespace irs::analysis::delim {
 
 inline constexpr size_t kLongNeedleThreshold = 8;
 
-inline classify::ByteSet FirstBytes(const std::vector<bstring>& delimiters) {
-  classify::ByteSet set;
+inline ByteSet FirstBytes(const std::vector<bstring>& delimiters) {
+  ByteSet set;
   for (const auto& d : delimiters) {
     SDB_ASSERT(!d.empty());
     set.Add(d.front());
@@ -75,7 +79,7 @@ struct OneCharFinder {
 struct ManyCharsFinder {
   static constexpr size_t kMaxBlockDelims = 8;
 
-  explicit ManyCharsFinder(const classify::ByteSet& set) : bytes{set} {
+  explicit ManyCharsFinder(const ByteSet& set) : bytes{set} {
     for (int b = 0; b < 256; ++b) {
       if (!set.Contains(static_cast<byte_type>(b))) {
         continue;
@@ -109,7 +113,7 @@ struct ManyCharsFinder {
       [&](size_t pos) IRS_FORCE_INLINE { on_delim(pos, size_t{1}); });
   }
 
-  classify::ByteSet bytes;
+  ByteSet bytes;
   re2::ByteSetFinder nibbles;
   bool nibbled = false;
   std::array<byte_type, kMaxBlockDelims> delims{};
@@ -119,7 +123,7 @@ struct ManyCharsFinder {
 struct ByteRangesFinder {
   static constexpr size_t kMaxBlockRanges = 8;
 
-  explicit ByteRangesFinder(const classify::ByteSet& set)
+  explicit ByteRangesFinder(const ByteSet& set)
     : bytes{set}, nibbled{nibbles.Build(set.words.data())} {
     int prev = -2;
     for (int b = 0; b < 256; ++b) {
@@ -161,7 +165,7 @@ struct ByteRangesFinder {
       [&](size_t pos) IRS_FORCE_INLINE { on_delim(pos, size_t{1}); });
   }
 
-  classify::ByteSet bytes;
+  ByteSet bytes;
   re2::ByteSetFinder nibbles;
   bool nibbled;
   std::array<classify::ByteRange, kMaxBlockRanges> ranges{};
@@ -468,12 +472,18 @@ struct FingerprintedStringFinder {
   mutable std::optional<re2::MultiLiteralFinder> finder{};
 };
 
-using Finder =
-  std::variant<std::monostate, NoDelimFinder, OneCharFinder, ManyCharsFinder,
-               ByteRangesFinder, OneStringFinder, OneLongStringFinder,
-               MultiStringFinder, FingerprintedStringFinder>;
+using DelimitersFinder =
+  std::variant<NoDelimFinder, OneCharFinder, ManyCharsFinder, OneStringFinder,
+               OneLongStringFinder, MultiStringFinder,
+               FingerprintedStringFinder>;
 
-inline Finder FinderFor(bstring&& delimiter) {
+using PatternFinder =
+  std::variant<std::monostate, OneCharFinder, ManyCharsFinder, ByteRangesFinder,
+               OneStringFinder, OneLongStringFinder, MultiStringFinder,
+               FingerprintedStringFinder>;
+
+template<typename Target>
+Target FinderFor(bstring&& delimiter) {
   if (delimiter.size() == 1) {
     return OneCharFinder{delimiter.front()};
   }
@@ -483,7 +493,7 @@ inline Finder FinderFor(bstring&& delimiter) {
   return OneStringFinder{std::move(delimiter)};
 }
 
-inline Finder FinderFor(const classify::ByteSet& set) {
+inline PatternFinder FinderFor(const ByteSet& set) {
   ManyCharsFinder chars{set};
   if (chars.ndelims == 0) {
     return {};
@@ -497,21 +507,23 @@ inline Finder FinderFor(const classify::ByteSet& set) {
   return chars;
 }
 
-inline Finder FinderFor(std::vector<bstring>&& delimiters) {
+template<typename Target, typename Delimiters>
+  requires std::same_as<std::remove_cvref_t<Delimiters>, std::vector<bstring>>
+Target FinderFor(Delimiters&& delimiters) {
+  SDB_ASSERT(!delimiters.empty());
   if (absl::c_all_of(delimiters,
                      [](const auto& delim) { return delim.size() == 1; })) {
-    if (delimiters.empty()) {
-      return NoDelimFinder{};
-    }
     if (delimiters.size() == 1) {
       return OneCharFinder{delimiters[0][0]};
     }
     return ManyCharsFinder{FirstBytes(delimiters)};
   }
   if (delimiters.size() == 1) {
-    return FinderFor(std::move(delimiters[0]));
+    return FinderFor<Target>(
+      bstring{std::forward_like<Delimiters>(delimiters[0])});
   }
-  MultiStringFinder strings{std::move(delimiters)};
+  MultiStringFinder strings{
+    std::vector<bstring>{std::forward<Delimiters>(delimiters)}};
   if (strings.delims.size() <= re2::MultiLiteralFinder::kMaxLiterals &&
       absl::c_all_of(strings.delims,
                      [](const auto& delim) { return delim.size() > 1; })) {

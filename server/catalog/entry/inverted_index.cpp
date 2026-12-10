@@ -21,35 +21,33 @@
 #include "catalog/entry/inverted_index.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
 #include <algorithm>
 #include <array>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/dependency_manager.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/common/types/interval.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_job_info.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_index_info.hpp>
-#include <duckdb/parser/parsed_data/create_job_info.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/parser/qualified_name.hpp>
-#include <duckdb/parser/statement/pragma_statement.hpp>
-#include <duckdb/storage/data_table.hpp>
-#include <duckdb/storage/storage_info.hpp>
-#include <duckdb/storage/table/data_table_info.hpp>
-#include <duckdb/storage/table/row_group_collection.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_job_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_index_info.hpp>
+#include <iresearch/parser/parsed_data/create_job_info.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/parser/statement/pragma_statement.hpp>
+#include <iresearch/storage/storage_info.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -89,8 +87,7 @@ std::optional<persistence::InvertedIndexData> Unpack(
   if (it == options.end() || it->second.IsNull()) {
     return std::nullopt;
   }
-  return persistence::Unpack<persistence::InvertedIndexData>(
-    "inverted index", index, duckdb::StringValue::Get(it->second));
+  return UnpackInvertedIndex(index, duckdb::StringValue::Get(it->second));
 }
 
 std::string TopKScorerOption(
@@ -139,6 +136,23 @@ std::shared_ptr<const InvertedIndexConfig> FromPersisted(
   return config;
 }
 
+void ClaimFieldOids(const InvertedIndexConfig& config,
+                    duckdb::DatabaseManager& oids) {
+  const auto claim = [&](irs::field_id id) {
+    if (irs::field_limits::valid(id) &&
+        id <= connector::kMaxRealColumnIdValue) {
+      oids.ClaimOid(id);
+    }
+  };
+  for (const auto& key : config.keys) {
+    claim(key.field_id);
+  }
+  for (const auto& [id, field] : config.fields) {
+    claim(id);
+    claim(field.synthetic_column);
+  }
+}
+
 constexpr auto kCreateOnlyOptions = std::to_array({
   kRowGroupSizeSetting,
   kStorePkOption,
@@ -185,6 +199,13 @@ void SetJobOwnedBy(duckdb::CatalogTransaction transaction,
 
 }  // namespace
 
+bool IsIncluded(const duckdb::IndexCatalogEntry& index, size_t i) {
+  SDB_ASSERT(i < index.column_opclasses.size() &&
+             i < index.column_opclass_options.size());
+  return index.column_opclasses[i] == kIncludedKind &&
+         index.column_opclass_options[i];
+}
+
 bool IsKnownInvertedIndexOption(std::string_view name) {
   return absl::c_contains(kInvertedIndexSettings, name) ||
          absl::c_contains(kCreateOnlyOptions, name);
@@ -228,6 +249,24 @@ InvertedIndexSettings ResolveSettings(
   };
 }
 
+persistence::InvertedIndexData UnpackInvertedIndex(std::string_view index,
+                                                   std::string_view bytes) {
+  auto data = persistence::Unpack<persistence::InvertedIndexData>(
+    "inverted index", index, bytes);
+  for (const auto& [_, field] : data.fields) {
+    const auto codec = field.column_options.compression;
+    if (!irs::codecs::IsCodec(codec)) [[unlikely]] {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Inverted index \"", index, "\" uses compression ",
+                static_cast<uint32_t>(codec),
+                ", which this release of SereneDB does not have; it was "
+                "written by a newer release"));
+    }
+  }
+  return data;
+}
+
 std::vector<std::string> ParseKeyColumns(
   const duckdb::case_insensitive_map_t<duckdb::Value>& options) {
   auto it = options.find(kKeyColumnsOption);
@@ -251,7 +290,7 @@ std::vector<std::string> ParseKeyColumns(
 
 irs::ColumnOptions InvertedIndexConfig::GetColumnOptions(
   irs::field_id id) const {
-  auto declared = duckdb::CompressionType::COMPRESSION_AUTO;
+  DeclaredCodec declared;
   if (const auto it = declared_compression.find(id);
       it != declared_compression.end()) {
     declared = it->second;
@@ -259,7 +298,8 @@ irs::ColumnOptions InvertedIndexConfig::GetColumnOptions(
   if (const auto* entry = FindEntry(id)) {
     auto options = entry->column_options;
     if (options.compression == duckdb::CompressionType::COMPRESSION_AUTO) {
-      options.compression = declared;
+      options.compression = declared.type;
+      options.compression_level = declared.compression_level;
     }
     return options;
   }
@@ -271,20 +311,16 @@ irs::ColumnOptions InvertedIndexConfig::GetColumnOptions(
       if (!included || !included->IsStored()) {
         continue;
       }
-      distinct = std::max(distinct, included->column_options.distinct);
-      if (declared == duckdb::CompressionType::COMPRESSION_AUTO) {
-        declared = included->column_options.compression;
+      const auto& options = included->column_options;
+      distinct = std::max(distinct, options.distinct);
+      if (options.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
+        declared.type = options.compression;
+        declared.compression_level = options.compression_level;
       }
     }
-    if (declared == duckdb::CompressionType::COMPRESSION_AUTO) {
-      for (const auto ann : AnnFields(id)) {
-        if (const auto compression = FindEntry(ann)->column_options.compression;
-            compression != duckdb::CompressionType::COMPRESSION_AUTO) {
-          declared = compression;
-        }
-      }
-    }
-    return {.compression = declared, .distinct = distinct};
+    return {.compression = declared.type,
+            .distinct = distinct,
+            .compression_level = declared.compression_level};
   }
   // The pk column is written for every row of every segment, so its validity
   // bitmap is always full. So is a sub-field's: it is only written where its
@@ -323,62 +359,64 @@ const irs::AnnInfo* InvertedIndexConfig::FindAnn(
   return nullptr;
 }
 
-IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
-                                 duckdb::Catalog& catalog,
-                                 const InvertedIndexConfig& config)
-  : _context{&context} {
-  auto& serene = catalog.Cast<SereneDBCatalog>();
-  for (const auto& [field_id, field] : config.fields) {
-    Field resolved;
-    if (field.HasTextDictionary()) {
-      const auto dict = serene.FindIn<TokenizerCatalogEntry>(
-        serene.GetCatalogTransaction(context), field.text_dictionary);
-      if (!dict) {
-        continue;
-      }
-      resolved.tokenizer = dict->GetTokenizer();
-      resolved.features = field.features.GetIndexFeatures();
-      if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
-        resolved.tokenizer_column = field.synthetic_column;
-      }
+duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog) {
+  if (catalog.GetAttached().IsTemporary()) {
+    return DefaultSereneDBCatalog(context).get();
+  }
+  return catalog;
+}
+
+IndexTokenizers::IndexTokenizers(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog,
+  std::shared_ptr<const InvertedIndexConfig> config)
+  : _config{std::move(config)}, _context{&context} {
+  if (!catalog.GetAttached().IsTemporary()) {
+    return;
+  }
+  auto dictionaries = DictionaryCatalog(context, catalog);
+  for (const auto& [_, field] : _config->fields) {
+    if (!field.HasTextDictionary()) {
+      continue;
     }
-    for (const auto id : {field_id, field.synthetic_column}) {
-      if (irs::field_limits::valid(id)) {
-        _fields.try_emplace(id, resolved);
-      }
+    const auto dict =
+      dictionaries
+        ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
+            dictionaries->GetCatalogTransaction(context), field.text_dictionary)
+        : nullptr;
+    if (!dict) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                      ERR_MSG("text search dictionary with OID ",
+                              field.text_dictionary, " does not exist"));
     }
   }
 }
 
 ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
-  return Acquire(field_id, *_context);
-}
-
-ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id,
-                                         duckdb::ClientContext& context) const {
-  const auto it = _fields.find(field_id);
-  if (it == _fields.end()) {
-    return {};
-  }
-  const auto& field = it->second;
+  SDB_ASSERT(_config);
+  const auto& field = _config->TokenizerOf(field_id);
   if (!field.tokenizer) {
     return {.analyzer = Tokenizer::TokenizerWrapper{
               std::make_unique<irs::KeywordTokenizer>().release(),
               Tokenizer::Deleter{}}};
   }
-  return {.analyzer = field.tokenizer->Acquire(context),
+  return {.analyzer =
+            irs::analysis::TokenizerPool::Acquire(field.tokenizer, *_context),
           .features = field.features,
           .tokenizer_column = field.tokenizer_column};
 }
 
-IndexTokenizers::Bound IndexTokenizers::AcquireAll(
-  duckdb::ClientContext& context) const {
-  Bound bound;
-  bound.reserve(_fields.size());
-  for (const auto& [field_id, field] : _fields) {
-    bound.emplace(field_id, Acquire(field_id, context));
-  }
-  return bound;
+const InvertedIndexConfig::FieldTokenizer& InvertedIndexConfig::TokenizerOf(
+  irs::field_id field_id) const {
+  const auto it = _tokenizers.find(field_id);
+  SDB_ASSERT(it != _tokenizers.end());
+  return it->second;
+}
+
+duckdb::LogicalTypeId InvertedIndexConfig::ResolveTermType(
+  irs::field_id field_id, duckdb::LogicalTypeId values) const {
+  const auto& field = TokenizerOf(field_id);
+  return field.tokenizer ? field.tokenizer->Config().term_type : values;
 }
 
 InvertedIndexConfig::InvertedIndexConfig(
@@ -396,6 +434,7 @@ InvertedIndexConfig::InvertedIndexConfig(
     const auto* entry = FindEntry(key.field_id);
     SDB_ASSERT(entry);
     if (const auto& ann = entry->column_options.ann_info) {
+      SDB_ASSERT(entry->IsStored());
       auto& ids = anns[ann->column_id];
       if (!absl::c_linear_search(ids, ann->index_id)) {
         ids.push_back(ann->index_id);
@@ -423,6 +462,21 @@ InvertedIndexConfig::InvertedIndexConfig(
   for (const auto& [owner, field] : fields) {
     if (irs::field_limits::valid(field.synthetic_column)) {
       _owners.try_emplace(field.synthetic_column, owner);
+    }
+    FieldTokenizer resolved;
+    if (field.HasTextDictionary()) {
+      SDB_ASSERT(field.tokenizer);
+      resolved.tokenizer =
+        PoolOf(irs::DuckDBEngine::Instance().instance(), *field.tokenizer);
+      resolved.features = field.features.GetIndexFeatures();
+      if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
+        resolved.tokenizer_column = field.synthetic_column;
+      }
+    }
+    for (const auto id : {owner, field.synthetic_column}) {
+      if (irs::field_limits::valid(id)) {
+        _tokenizers.try_emplace(id, resolved);
+      }
     }
   }
 }
@@ -549,7 +603,8 @@ InvertedIndexEntry::InvertedIndexEntry(
   duckdb::CreateIndexInfo& info,
   duckdb::optional_ptr<duckdb::TableCatalogEntry> table)
   : duckdb::IndexCatalogEntry{catalog, schema, info},
-    _relation_name{info.table} {
+    _relation_name{info.table},
+    _tablespace{info.tablespace_oid} {
   const duckdb::IdentifierEquality same_name{catalog.IsCaseSensitive()};
   const auto unqualify = [&](duckdb::ParsedExpression& expression) {
     duckdb::ParsedExpressionIterator::VisitExpressionMutable<
@@ -575,6 +630,9 @@ InvertedIndexEntry::InvertedIndexEntry(
         Unpack(info.GetIndexName().GetIdentifierName(), info.options)) {
     _config = FromPersisted(std::move(*data), options, parsed_expressions);
     options.erase(kPayloadOption);
+    if (_search_table) {
+      ClaimFieldOids(*_config, catalog.GetDatabase().GetDatabaseManager());
+    }
   }
 }
 
@@ -582,6 +640,7 @@ duckdb::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo() const {
   auto info = duckdb::IndexCatalogEntry::GetInfo();
   info->Cast<duckdb::CreateIndexInfo>().options.insert_or_assign(
     kPayloadOption, Pack(ToPersisted()));
+  info->tablespace_oid = _tablespace;
   return info;
 }
 
@@ -757,6 +816,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info_copy = duckdb::IndexCatalogEntry::GetInfo();
   auto& index_info = info_copy->Cast<duckdb::CreateIndexInfo>();
+  index_info.tablespace_oid = _tablespace;
   auto result = duckdb::make_uniq<InvertedIndexEntry>(
     catalog, ParentSchema(context), index_info, nullptr);
   result->_storage = _storage;
@@ -836,10 +896,9 @@ bool InvertedIndexEntry::ScanColumnSegmentInfo(
   const auto key_column =
     keys.empty() ? duckdb::COLUMN_IDENTIFIER_ROW_ID
                  : table.GetColumns().LogicalToPhysical(keys.front()).index;
-  const auto latest = _storage->GetTable().State();
+  const auto latest = _storage->State();
   result = SearchTableEntry::ColumnSegmentRows(
-    context, latest->reader, table, key_column,
-    state.options.include_segment_info);
+    context, *latest, table, key_column, state.options.include_segment_info);
   return true;
 }
 

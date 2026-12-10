@@ -214,7 +214,7 @@ void CollectSegment(const tests::PreparedFilter& prepared, size_t i,
 
 void AssertSameAsSingle(const tests::PreparedFilter& single,
                         const tests::PreparedFilter& other,
-                        const irs::IndexReader& index) {
+                        std::span<const irs::SegmentView> index) {
   ASSERT_EQ(single.size(), other.size());
   ASSERT_EQ(index.size(), single.size());
   ASSERT_EQ(DumpStats(single), DumpStats(other));
@@ -236,7 +236,7 @@ void AssertSameAsSingle(const tests::PreparedFilter& single,
 }
 
 void AssertMergeConsistent(const irs::Filter& filter,
-                           const irs::IndexReader& index,
+                           std::span<const irs::SegmentView> index,
                            const irs::Scorer* scorer) {
   tests::PreparedFilter single{
     filter, index, scorer, irs::IResourceManager::gNoop, nullptr, Mode::Single};
@@ -264,27 +264,27 @@ class MergeConsistencyTestCase : public tests::FilterTestCaseBase {
     {
       tests::JsonDocGenerator gen{resource("AdventureWorks2014.json"),
                                   &tests::GenericJsonFieldFactory};
-      add_segment(*writer, gen);
+      add_segment(writer, gen);
     }
     {
       tests::JsonDocGenerator gen{resource("AdventureWorks2014Edges.json"),
                                   &tests::GenericJsonFieldFactory};
-      add_segment(*writer, gen);
+      add_segment(writer, gen);
     }
     {
       tests::JsonDocGenerator gen{resource("Northwnd.json"),
                                   &tests::GenericJsonFieldFactory};
-      add_segment(*writer, gen);
+      add_segment(writer, gen);
     }
     {
       tests::JsonDocGenerator gen{resource("NorthwndEdges.json"),
                                   &tests::GenericJsonFieldFactory};
-      add_segment(*writer, gen);
+      add_segment(writer, gen);
     }
   }
 
   void CheckAllScorers(const irs::Filter& filter,
-                       const irs::IndexReader& index) {
+                       std::span<const irs::SegmentView> index) {
     {
       SCOPED_TRACE("no scorer");
       ASSERT_NO_FATAL_FAILURE(AssertMergeConsistent(filter, index, nullptr));
@@ -410,10 +410,10 @@ TEST_P(MergeConsistencyTestCase, phrase) {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &AnalyzedFieldFactory);
     add_segment(gen, i == 0 ? tests::kOmCreate : tests::kOmAppend,
-                irs::tests::DefaultWriterOptions());
+                tests::IndexOptions{});
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
   ASSERT_EQ(2, rdr.size());
 
   // fixed phrase -> TermsCollector
@@ -442,7 +442,7 @@ TEST_P(MergeConsistencyTestCase, edit_distance) {
     add_segment(gen, i == 0 ? tests::kOmCreate : tests::kOmAppend);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
   ASSERT_EQ(2, rdr.size());
 
   for (const size_t max_terms : {size_t{1024}, size_t{2}}) {
@@ -457,7 +457,7 @@ TEST_P(MergeConsistencyTestCase, edit_distance) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(merge_consistency_test, MergeConsistencyTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

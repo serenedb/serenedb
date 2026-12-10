@@ -1,0 +1,38 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE case_operand_rows (a int, b int);
+
+
+statement ok
+INSERT INTO case_operand_rows VALUES (1, 1), (2, NULL), (3, 3);
+
+
+statement ok
+CREATE VIEW case_operand_view AS
+SELECT a, CASE ROW(a, b) WHEN ROW(2, NULL::int) THEN 'null' WHEN ROW(3, 3) THEN 'three' ELSE 'other' END AS c
+FROM case_operand_rows;
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_restart
+query
+SELECT a, c FROM case_operand_view ORDER BY a;
+----
+a	c
+1	other
+2	null
+3	three

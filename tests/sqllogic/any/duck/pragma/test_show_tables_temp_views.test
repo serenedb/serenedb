@@ -1,0 +1,54 @@
+mode skip https://github.com/serenedb/serenedb/issues/3084
+show-column-names false
+
+# description: Test SHOW/DESCRIBE tables with views
+
+statement ok
+CREATE TEMPORARY VIEW v1 AS SELECT 42 AS a
+
+query
+SHOW TABLES
+----
+v1
+
+query
+SHOW ALL TABLES
+----
+temp	main	v1	{a}	{INTEGER}	t
+
+statement ok
+CREATE VIEW v2 AS SELECT 42 AS b
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CREATE VIEW s1.v3 AS SELECT 42 AS c
+
+query rowsort
+SHOW TABLES
+----
+v1
+v2
+
+query rowsort
+SHOW ALL TABLES
+----
+memory	main	v2	{b}	{INTEGER}	f
+memory	s1	v3	{c}	{INTEGER}	f
+temp	main	v1	{a}	{INTEGER}	t
+
+statement ok
+SET schema='s1';
+
+query
+FROM v2
+----
+42
+
+query rowsort
+SHOW TABLES
+----
+v1
+v2
+v3

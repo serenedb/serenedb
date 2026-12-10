@@ -28,10 +28,9 @@
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <map>
 #include <memory>
@@ -44,36 +43,45 @@
 
 #include "index/doc_generator.hpp"
 #include "index/index_tests.hpp"
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
 
 namespace {
 
 constexpr uint32_t kSegments = 8;
 
-const irs::DirectoryReader& Segments() {
-  static irs::MemoryDirectory dir;
-  static const irs::DirectoryReader reader = [] {
-    auto writer = tests::IndexWriter::Make(
-      dir, tests::kOmCreate,
-      tests::EnsureWriterDb(tests::CsDefaultWriterOptions()));
+struct IndexOfSegments {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  tests::Reader reader = [this] {
+    auto writer = dir.Session();
     for (uint32_t segment = 0; segment != kSegments; ++segment) {
       tests::StringField field{"name", "doc"};
       field.id = tests::FieldIdFor("name");
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       EXPECT_TRUE(tests::InsertFields(trx.Insert(), &field, &field + 1));
-      EXPECT_TRUE(trx.Commit());
-      EXPECT_TRUE(writer->RefreshCommit());
+      dir.Commit(writer);
     }
-    return writer->GetSnapshot();
+    return dir.Read();
   }();
-  return reader;
-}
+};
 
-uint64_t IdOf(uint32_t index) {
-  uint64_t id = 0;
-  EXPECT_TRUE(irs::ParseSegmentId(Segments()[index].Meta().name, id));
-  return id;
-}
+std::unique_ptr<IndexOfSegments> gSegments;
+
+const tests::Reader& Segments() { return gSegments->reader; }
+
+class SegmentsTest : public testing::Test {
+ protected:
+  static void SetUpTestSuite() {
+    gSegments = std::make_unique<IndexOfSegments>();
+  }
+  static void TearDownTestSuite() { gSegments.reset(); }
+};
+
+class DocRemovalTest : public SegmentsTest {};
+class DocRemovalBuilderTest : public SegmentsTest {};
+
+uint64_t IdOf(uint32_t index) { return Segments()[index].Id(); }
 
 std::vector<uint64_t> IdsOf(std::initializer_list<uint32_t> indexes) {
   std::vector<uint64_t> ids;
@@ -193,7 +201,7 @@ TEST(ParseSegmentIdTest, RejectsOtherNames) {
   }
 }
 
-TEST(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {
+TEST_F(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {
   const std::vector<Row> rows{{5, 9}, {2, 3}, {5, 1}, {2, 3}, {5, 4}};
   const auto removal = Build(rows);
   EXPECT_EQ(IdsOf({2, 5}), SegmentsOf(removal));
@@ -203,12 +211,12 @@ TEST(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {
             DocsOf(&removal->groups[1].docs));
 }
 
-TEST(DocRemovalTest, BuildOfNothingIsEmpty) {
+TEST_F(DocRemovalTest, BuildOfNothingIsEmpty) {
   const auto removal = Build({});
   EXPECT_TRUE(removal->groups.empty());
 }
 
-TEST(DocRemovalTest, BuildOfOneSegmentSortsItsDocs) {
+TEST_F(DocRemovalTest, BuildOfOneSegmentSortsItsDocs) {
   std::vector<Row> rows;
   for (irs::doc_id_t doc = 1000; doc > 0; --doc) {
     rows.push_back({7, doc});
@@ -222,7 +230,7 @@ TEST(DocRemovalTest, BuildOfOneSegmentSortsItsDocs) {
   }
 }
 
-TEST(DocRemovalTest, BuildSeparatesInterleavedSegments) {
+TEST_F(DocRemovalTest, BuildSeparatesInterleavedSegments) {
   std::vector<Row> rows;
   for (irs::doc_id_t doc = 1; doc <= 300; ++doc) {
     rows.push_back({doc % 3 == 0 ? 6u : doc % 3 == 1 ? 2u : 4u, doc});
@@ -239,7 +247,7 @@ TEST(DocRemovalTest, BuildSeparatesInterleavedSegments) {
   }
 }
 
-TEST(DocRemovalTest, BuildMatchesAModelOnRandomRows) {
+TEST_F(DocRemovalTest, BuildMatchesAModelOnRandomRows) {
   std::mt19937_64 rng{7};
   for (int round = 0; round < 50; ++round) {
     std::vector<Row> rows(rng() % 5000);
@@ -261,7 +269,7 @@ TEST(DocRemovalTest, BuildMatchesAModelOnRandomRows) {
   }
 }
 
-TEST(DocRemovalBuilderTest, MergesDocsAndRangesIntoTheirSegments) {
+TEST_F(DocRemovalBuilderTest, MergesDocsAndRangesIntoTheirSegments) {
   irs::DocRemovalBuilder builder;
   EXPECT_TRUE(builder.Empty());
   builder.Add(4, 7);
@@ -276,7 +284,7 @@ TEST(DocRemovalBuilderTest, MergesDocsAndRangesIntoTheirSegments) {
             DocsOf(&removal->groups[1].docs));
 }
 
-TEST(DocRemovalBuilderTest, FinishLeavesItEmpty) {
+TEST_F(DocRemovalBuilderTest, FinishLeavesItEmpty) {
   irs::DocRemovalBuilder builder;
   builder.Add(3, 1);
   const auto first = std::move(builder).Finish(Segments());
@@ -288,7 +296,7 @@ TEST(DocRemovalBuilderTest, FinishLeavesItEmpty) {
   EXPECT_EQ((std::vector<irs::doc_id_t>{2}), DocsOf(&second->groups[0].docs));
 }
 
-TEST(DocRemovalBuilderTest, SegmentsLeftWithoutDocsAreDropped) {
+TEST_F(DocRemovalBuilderTest, SegmentsLeftWithoutDocsAreDropped) {
   irs::DocRemovalBuilder builder;
   builder.AddRange(4, 5, 5);
   builder.Add(6, 3);
@@ -297,7 +305,7 @@ TEST(DocRemovalBuilderTest, SegmentsLeftWithoutDocsAreDropped) {
   EXPECT_EQ((std::vector<irs::doc_id_t>{3}), DocsOf(&removal->groups[0].docs));
 }
 
-TEST(DocRemovalBuilderTest, ARunOfRowsTakesAFewBytes) {
+TEST_F(DocRemovalBuilderTest, ARunOfRowsTakesAFewBytes) {
   irs::DocRemovalBuilder builder;
   for (irs::doc_id_t doc = 1; doc <= 1000000; ++doc) {
     builder.Add(3, doc);
@@ -307,7 +315,7 @@ TEST(DocRemovalBuilderTest, ARunOfRowsTakesAFewBytes) {
   EXPECT_GT(1024, removal->groups[0].docs.FrozenSize());
 }
 
-TEST(DocRemovalBuilderTest, ScatteredDocsStayCompact) {
+TEST_F(DocRemovalBuilderTest, ScatteredDocsStayCompact) {
   irs::DocRemovalBuilder builder;
   for (irs::doc_id_t doc = 1; doc < 1000000; doc += 1000) {
     builder.Add(3, doc);
@@ -317,7 +325,7 @@ TEST(DocRemovalBuilderTest, ScatteredDocsStayCompact) {
   EXPECT_GT(4096, removal->groups[0].docs.FrozenSize());
 }
 
-TEST(DocRemovalBuilderTest, UnionMatchesOneBuilderOnRandomParts) {
+TEST_F(DocRemovalBuilderTest, UnionMatchesOneBuilderOnRandomParts) {
   std::mt19937 rng{42};
   std::uniform_int_distribution<irs::doc_id_t> doc{1, 300000};
   std::uniform_int_distribution<uint32_t> segment{0, 2};

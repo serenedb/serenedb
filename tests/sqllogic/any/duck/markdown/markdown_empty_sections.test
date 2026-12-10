@@ -1,0 +1,50 @@
+mode skip https://github.com/serenedb/serenedb/issues/3080
+show-column-names false
+
+control substitution on
+
+# description: include_empty_sections := false leaves out the sections whose content is empty; by default every section stays
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+query
+SELECT section_id, length(content) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md') ORDER BY start_line;
+----
+frontmatter	18
+head	5
+sub	21
+empty	0
+child	6
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_empty_sections := false) ORDER BY start_line;
+----
+frontmatter
+head
+sub
+empty
+child
+
+query
+SELECT section_id FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_empty_sections := false, content_mode := 'full') ORDER BY start_line;
+----
+frontmatter
+head
+sub
+empty
+child
+
+query
+SELECT section_id, content FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_empty_sections := false, include_content := false) WHERE level > 0 ORDER BY start_line;
+----
+head	(empty)
+sub	(empty)
+empty	(empty)
+child	(empty)
+
+query
+SELECT count(*) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_empty_sections := false) WHERE section_id = 'empty';
+----
+1

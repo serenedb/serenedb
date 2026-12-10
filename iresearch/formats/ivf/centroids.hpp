@@ -25,26 +25,29 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <vector>
 
 #include "iresearch/index/vector_distance.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
 
-class IndexOutput;
 class ColumnReader;
 class ReadContext;
 
-struct IVFHeader {
-  VectorMetric metric;
-  uint32_t d;
-
-  static IVFHeader Deserialize(IndexInput& in);
-  void Serialize(IndexOutput& out) const;
+struct IvfMeta {
+  uint64_t offset = 0;
+  uint64_t size = 0;
+  uint64_t stats = 0;
+  uint32_t d = 0;
+  VectorMetric metric = VectorMetric::L2Sqr;
+  uint32_t level = 0;
 };
 
 struct CentroidsNodeView {
@@ -55,7 +58,7 @@ struct CentroidsNodeView {
 };
 
 struct LayerBuffers {
-  std::vector<std::vector<float>> centroids;
+  std::vector<duckdb::FilePin> centroids;
   std::vector<std::vector<size_t>> child_offsets;
 };
 
@@ -74,18 +77,19 @@ struct CentroidsNode {
     std::span<const float> centroid;
   };
 
-  static std::vector<CentroidsNode> Deserialize(IndexInput& in, size_t level,
-                                                size_t d,
+  static std::vector<CentroidsNode> Deserialize(duckdb::InputFileReader& in,
+                                                size_t level, size_t d,
                                                 std::span<const size_t> starts,
                                                 std::span<const size_t> sizes);
-  void Serialize(IndexOutput& out) const;
+  void Serialize(duckdb::WriteStream& out) const;
 
   static std::vector<CentroidsNodeView> ReadLayer(
-    IndexInput& in, size_t level, size_t d, std::span<const size_t> starts,
-    std::span<const size_t> sizes, LayerBuffers& bufs, size_t& n_total);
+    duckdb::InputFileReader& in, size_t level, size_t d,
+    std::span<const size_t> starts, std::span<const size_t> sizes,
+    LayerBuffers& bufs, size_t& n_total);
 
   template<VectorMetric Metric>
-  static void Search(std::span<const float> query, IndexInput& in,
+  static void Search(std::span<const float> query, duckdb::InputFileReader& in,
                      uint32_t beam, size_t level,
                      std::span<const CentroidsNodeView> nodes,
                      size_t layer_base, size_t layer_total,
@@ -142,44 +146,29 @@ class CentroidsBuilder;
 
 class CentroidsTree {
  public:
-  CentroidsTree(IVFHeader&& head, CentroidsNode&& root,
-                size_t next_level_offset)
-    : _head{std::move(head)},
-      _root{std::move(root)},
-      _next_level_offset{next_level_offset} {}
+  CentroidsTree(const IvfMeta& meta, field_id field,
+                const duckdb::InputFile& file);
 
   CentroidsTree(const CentroidsTree&) = delete;
-  CentroidsTree(CentroidsTree&&) = default;
-
   CentroidsTree& operator=(const CentroidsTree&) = delete;
-  CentroidsTree& operator=(CentroidsTree&&) = default;
 
-  static CentroidsTree Deserialize(IndexInput& in, uint64_t root_byte_size);
+  const CentroidsNode& Root() const;
 
-  void Search(std::span<const float> query, IndexInput& in, uint32_t nprobe,
-              std::vector<uint32_t>& out_ids, std::vector<float>* out_centroids,
-              uint32_t beam = 0) const;
+  void Search(std::span<const float> query, duckdb::InputFileReader& in,
+              uint32_t nprobe, std::vector<uint32_t>& out_ids,
+              std::vector<float>* out_centroids, uint32_t beam = 0) const;
 
-  size_t Dim() const noexcept { return _head.d; }
-  VectorMetric Metric() const noexcept { return _head.metric; }
-  bool Empty() const noexcept { return _head.d == 0; }
-  size_t Levels() const noexcept { return _root.level + 1; }
-  size_t RootSize() const noexcept { return _root.size; }
-
-  void SetQuantStatsOffset(uint64_t offset) noexcept { _stats_offset = offset; }
-  uint64_t QuantStatsOffset() const noexcept { return _stats_offset; }
+  const duckdb::InputFile& File() const noexcept { return _file; }
+  size_t Dim() const noexcept { return _meta.d; }
+  bool Empty() const noexcept { return _meta.d == 0; }
+  size_t Levels() const noexcept { return size_t{_meta.level} + 1; }
+  uint64_t QuantStatsOffset() const noexcept { return _meta.stats; }
 
  private:
-  IVFHeader _head;
-  CentroidsNode _root;
-  size_t _next_level_offset;
-  uint64_t _stats_offset = 0;
-};
-
-struct CentroidsSpan {
-  size_t offset = 0;
-  size_t byte_size = 0;
-  size_t root_byte_size = 0;
+  IvfMeta _meta;
+  field_id _field;
+  const duckdb::InputFile& _file;
+  Lazy<CentroidsNode> _root;
 };
 
 struct AssignedCentroids {
@@ -215,7 +204,7 @@ class CentroidsBuilder {
     std::vector<float> sample, uint32_t d, VectorMetric metric,
     const CentroidsBuildParams& params = {});
 
-  CentroidsSpan Serialize(IndexOutput& out) const;
+  IvfMeta Serialize(duckdb::WriteStream& out) const;
 
   AssignedCentroids AssignCentroids(
     std::span<float> data, size_t d,

@@ -24,16 +24,15 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/types/cast_helpers.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/storage/data_table.hpp>
-#include <duckdb/storage/database_size.hpp>
-#include <duckdb/storage/table/index_entry.hpp>
-#include <duckdb/storage/table_io_manager.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/types/cast_helpers.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/storage/database_size.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -41,13 +40,15 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
+#include "catalog/database_directory.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
+#include "catalog/entry/tablespace.h"
 #include "catalog/log.h"
 #include "catalog/transaction.h"
 #include "connector/common.h"
@@ -65,8 +66,7 @@ int64_t SearchTableBytes(const catalog::SearchTableEntry& table) {
   // Introspection must not open a store as a side effect: report only what
   // is already open.
   const auto& store = *table.Storage();
-  return store.HasTable() ? static_cast<int64_t>(store.GetTable().ByteSize())
-                          : 0;
+  return store.HasVersions() ? static_cast<int64_t>(store.ByteSize()) : 0;
 }
 
 void VisitEntries(duckdb::ClientContext& context, duckdb::Catalog& catalog,
@@ -198,7 +198,7 @@ void RelationForkBytesFunction(duckdb::DataChunk& args,
       writer.WriteNull();
       continue;
     }
-    const auto name = connector::AsView(fork.GetValue());
+    const auto name = fork.GetValue().AsView();
     const auto bytes = RelationBytes(
       session, static_cast<uint64_t>(oid.GetValue()), name == "main", false);
     if (!bytes) {
@@ -216,14 +216,14 @@ void RelationForkBytesFunction(duckdb::DataChunk& args,
 }
 
 std::string KeyText(duckdb::string_t name) {
-  return absl::StrCat("\"", connector::AsView(name), "\"");
+  return absl::StrCat("\"", name.AsView(), "\"");
 }
 
 std::string KeyText(int64_t oid) { return absl::StrCat("with OID ", oid); }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> DatabaseEntry(
   duckdb::ClientContext& context, duckdb::string_t name) {
-  return FindDatabase(context, connector::AsView(name));
+  return FindDatabase(context, name.AsView());
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> DatabaseEntry(
@@ -236,12 +236,19 @@ void DatabaseSizeFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
   auto& context = state.GetContext();
+  const auto& role = duckdb::Role(state);
   duckdb::UnaryExecutor::Execute<Key, int64_t>(
     args.data[0], result, args.size(), [&](Key key) -> int64_t {
       const auto entry = DatabaseEntry(context, key);
       duckdb::optional_ptr<duckdb::Catalog> database =
-        entry ? duckdb::Catalog::GetCatalogEntry(context, entry->name)
-              : nullptr;
+        entry &&
+            (duckdb::Check<duckdb::AclMode::Connect>(context, role, *entry) ||
+             duckdb::Check<duckdb::AclMode::Usage>(
+               context, role,
+               duckdb::PrivilegeTarget::Role(
+                 duckdb::RoleCapability::ReadAllStats)))
+          ? duckdb::Catalog::GetCatalogEntry(context, entry->name)
+          : nullptr;
       if (!database) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
                         ERR_MSG("database ", KeyText(key), " does not exist"));
@@ -253,9 +260,10 @@ void DatabaseSizeFunction(duckdb::DataChunk& args,
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaEntry(
   const Session& session, duckdb::string_t name) {
-  return session.database->GetSchema(
-    *session.transaction, duckdb::Identifier{connector::AsView(name)},
+  auto schema = session.database->GetSchema(
+    duckdb::NoCheck, *session.transaction, duckdb::Identifier{name.AsView()},
     duckdb::OnEntryNotFound::RETURN_NULL);
+  return schema && Shown(session, *schema) ? schema : nullptr;
 }
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaEntry(
@@ -282,55 +290,76 @@ void SchemaSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     });
 }
 
-const SystemObject& TablespaceEntry(int64_t oid) {
-  if (const auto* tablespace =
-        FindSystemObject(kSystemTablespaces, static_cast<duckdb::idx_t>(oid))) {
-    return *tablespace;
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                  ERR_MSG("tablespace with OID ", oid, " does not exist"));
+duckdb::idx_t SessionTablespace(const Session& session) {
+  const auto database =
+    session.database
+      ? FindDatabase(*session.context,
+                     session.database->GetName().GetIdentifierName())
+      : nullptr;
+  return database ? database->Cast<duckdb::DatabaseEntry>().Tablespace()
+                  : kPgDefaultTablespace;
 }
 
-const SystemObject& TablespaceEntry(duckdb::string_t name) {
-  if (const auto* tablespace =
-        FindSystemObject(kSystemTablespaces, connector::AsView(name))) {
-    return *tablespace;
+int64_t TablespaceBytes(const Session& session,
+                        const catalog::TablespaceCatalogEntry& tablespace) {
+  if (tablespace.oid != SessionTablespace(session) &&
+      !duckdb::Check<duckdb::AclMode::Usage>(
+        *session.context, session.role,
+        duckdb::PrivilegeTarget::Role(duckdb::RoleCapability::ReadAllStats))) {
+    duckdb::Check<duckdb::AclMode::Create>(*session.context, session.role,
+                                           tablespace)
+      .Require();
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-    ERR_MSG("tablespace \"", connector::AsView(name), "\" does not exist"));
-}
-
-int64_t TablespaceBytes(duckdb::ClientContext& context,
-                        const SystemObject& tablespace) {
-  if (tablespace.oid != kPgDefaultTablespace) {
-    if (!auth::SessionClosure(context)->Owns(kRootUser)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-        ERR_MSG("permission denied for tablespace ", tablespace.name));
-    }
+  if (tablespace.oid == kPgGlobalTablespace) {
     const auto* log = catalog::Transactions::Get().GetLog();
     return log ? static_cast<int64_t>(log->Size()) : 0;
   }
-  int64_t total = 0;
-  for (const auto& entry : Databases(context)) {
-    if (auto database =
-          duckdb::Catalog::GetCatalogEntry(context, entry.get().name)) {
-      total +=
-        static_cast<int64_t>(DatabaseStorageSize(context, *database, {}).bytes);
-    }
+  if (tablespace.Directory().empty()) {
+    return 0;
   }
-  return total;
+  duckdb::TaskScheduler::BlockingScope blocking;
+  return static_cast<int64_t>(
+    catalog::StorageBytes(catalog::StoreDirOf(tablespace.Directory())));
 }
 
 template<typename Key>
 void TablespaceSizeFunction(duckdb::DataChunk& args,
                             duckdb::ExpressionState& state,
                             duckdb::Vector& result) {
-  auto& context = state.GetContext();
+  const auto& session = SessionOf(state);
+  auto& cluster = catalog::ClusterOf(*session.context);
+  const auto transaction = cluster.GetCatalogTransaction(*session.context);
   duckdb::UnaryExecutor::Execute<Key, int64_t>(
+    args.data[0], result, args.size(), [&](Key key) {
+      if constexpr (std::is_same_v<Key, duckdb::string_t>) {
+        return TablespaceBytes(
+          session,
+          cluster.Tablespace(transaction, duckdb::Identifier{key.AsView()}));
+      } else {
+        return TablespaceBytes(
+          session,
+          cluster.Tablespace(transaction, static_cast<duckdb::idx_t>(key)));
+      }
+    });
+}
+
+void TablespaceLocationFunction(duckdb::DataChunk& args,
+                                duckdb::ExpressionState& state,
+                                duckdb::Vector& result) {
+  const auto& session = SessionOf(state);
+  auto& cluster = catalog::ClusterOf(*session.context);
+  const auto transaction = cluster.GetCatalogTransaction(*session.context);
+  duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     args.data[0], result, args.size(),
-    [&](Key key) { return TablespaceBytes(context, TablespaceEntry(key)); });
+    [&](int64_t oid) -> duckdb::optional<duckdb::string_t> {
+      const auto tablespace = cluster.FindIn<catalog::TablespaceCatalogEntry>(
+        transaction, oid == 0 ? SessionTablespace(session)
+                              : static_cast<duckdb::idx_t>(oid));
+      if (!tablespace) {
+        return duckdb::nullopt;
+      }
+      return duckdb::StringVector::AddString(result, tablespace->Location());
+    });
 }
 
 struct SizeUnit {
@@ -515,7 +544,7 @@ void SizeBytesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
     args.data[0], result, args.size(),
-    [](duckdb::string_t text) { return SizeBytes(connector::AsView(text)); });
+    [](duckdb::string_t text) { return SizeBytes(text.AsView()); });
 }
 
 }  // namespace
@@ -571,8 +600,12 @@ void RegisterDbsizeFunctions(duckdb::ExtensionLoader& loader) {
   duckdb::ScalarFunction tablespace_by_name{
     {text}, int8, TablespaceSizeFunction<duckdb::string_t>};
   tablespace_by_name.SetFallible();
-  RegisterScalar(loader, pg_catalog, "pg_tablespace_size", stability, nullptr,
-                 {tablespace_by_oid, tablespace_by_name});
+  RegisterScalar(loader, pg_catalog, "pg_tablespace_size", stability,
+                 InitSession, {tablespace_by_oid, tablespace_by_name});
+  RegisterScalar(
+    loader, pg_catalog, "pg_tablespace_location",
+    duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY, InitSession,
+    {duckdb::ScalarFunction{{OID()}, text, TablespaceLocationFunction}});
 }
 
 }  // namespace sdb::pg

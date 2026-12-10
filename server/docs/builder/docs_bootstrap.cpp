@@ -23,13 +23,17 @@
 #include <cstdint>
 #include <cstring>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/store/storage.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "docs/builder/docs_loader.h"
-#include "utils/file_utils.h"
 
 namespace sdb::docs {
 namespace {
@@ -57,13 +61,16 @@ bool ParseCorpus(std::string_view data, std::vector<Doc>& docs) {
 }  // namespace
 
 bool BuildDocsIndex(const std::filesystem::path& corpus,
-                    const std::filesystem::path& index) {
+                    const std::filesystem::path& image) {
   std::string data;
   try {
-    data = utils::file_utils::Slurp(corpus.string());
+    data = irs::ReadWhole<std::string>(
+      duckdb::QueryContext{},
+      irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
+      corpus.string());
   } catch (const std::exception& e) {
     SDB_ERROR(STARTUP, "cannot read the docs corpus '", corpus.string(),
-              "': ", e.what());
+              "': ", duckdb::ErrorData{e}.RawMessage());
     return false;
   }
   std::vector<Doc> docs;
@@ -71,7 +78,7 @@ bool BuildDocsIndex(const std::filesystem::path& corpus,
     SDB_ERROR(STARTUP, "the docs corpus '", corpus.string(), "' is truncated");
     return false;
   }
-  return BuildEmbeddedIndex(index, docs);
+  return BuildEmbeddedIndex(image, docs);
 }
 
 }  // namespace sdb::docs

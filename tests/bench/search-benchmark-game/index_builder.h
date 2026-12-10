@@ -20,17 +20,17 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
 #include <array>
 #include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/index/index_meta.hpp>
-#include <iresearch/store/directory_attributes.hpp>
 #include <iresearch/utils/type_limits.hpp>
+#include <memory>
 #include <span>
+#include <string>
 
 #include "executor.h"
+#include "index_dir.hpp"
 #include "line_source.h"
+#include "test_resources.hpp"
 
 namespace bench {
 
@@ -61,8 +61,7 @@ class Batch {
 
 struct IBatchHandler {
   virtual ~IBatchHandler() = default;
-  virtual void operator()(const Batch& batch,
-                          irs::IndexWriter::Transaction& ctx) = 0;
+  virtual void operator()(const Batch& batch, irs::SegmentSession& ctx) = 0;
 };
 
 using BatchHandlerFactory = std::unique_ptr<IBatchHandler> (*)();
@@ -84,24 +83,17 @@ class IndexBuilder {
 
   void IndexFrom(LineSource& source, BatchHandlerFactory factory);
 
-  irs::DirectoryReader GetReader();
-  void Remove(const irs::DocRemoval& removal);
+  tests::Reader GetReader() const { return _dir.Read(); }
+  void Remove(const irs::DocRemoval& removal) { _dir.Remove(removal); }
 
  private:
-  void Add(std::span<const irs::IndexWriter::FlushedSegment> flushed);
-  void Repin() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Compact(const irs::CompactionPolicy& policy);
   void WriteSegmentList();
 
   IndexBuilderOptions _opts;
   irs::Scorer::ptr _scorer;
-  irs::Scorer* _scorer_ptr{_scorer.get()};
-  irs::MMapDirectory _dir;
-  irs::IndexReaderOptions _reader_options;
-  irs::IndexWriter::ptr _writer;
-  absl::Mutex _mutex;
-  std::vector<irs::SegmentMeta> _segments ABSL_GUARDED_BY(_mutex);
-  irs::FileRefs _pins ABSL_GUARDED_BY(_mutex);
+  tests::IndexDir _dir;
+  tests::IndexOptions _options;
 };
 
 inline constexpr auto kTextIndexFeatures =
@@ -114,7 +106,7 @@ struct TextField {
   irs::field_id id{irs::field_limits::invalid()};
   std::string_view text;
   irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+    irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -126,7 +118,7 @@ struct TextField {
     return kTextIndexFeatures;
   }
 
-  bool Write(irs::DataOutput& out) const;
+  bool Write(duckdb::WriteStream& out) const;
 };
 
 struct Document {

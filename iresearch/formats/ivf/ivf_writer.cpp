@@ -24,25 +24,24 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <pcg_random.hpp>
 #include <span>
 #include <utility>
-#include <yaclib/async/make.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/index_features.hpp"
-#include "iresearch/store/data_output.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -178,6 +177,9 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
                      });
     flush();
     SDB_ASSERT(doc_cluster.size() == valid_rows.size());
+  }
+  if (valid_rows.empty()) {
+    return result;
   }
 
   if (sample_train && train_seen != 0) {
@@ -320,7 +322,7 @@ TermOnlyIterator::ptr IvfTermReader::iterator() const {
   return memory::to_managed<TermOnlyIterator>(*_it);
 }
 
-void IvfTermReader::WriteTermPayload(IndexOutput& out,
+void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
                                      std::span<const doc_id_t> docs) {
   SDB_ASSERT(_qw && _vectors && _vectors->Child() && _ctx);
   const size_t cluster = _term_idx++;
@@ -353,15 +355,12 @@ void IvfTermReader::WriteTermPayload(IndexOutput& out,
   }
 }
 
-void IvfTermReader::Finish(IndexOutput& out) {
+void IvfTermReader::Finish(duckdb::WriteStream& out) {
   SDB_ASSERT(_qw);
   _qw->Finish(out);
 }
 
-yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
-                                  const AnnBuildEnv* /*env*/) {
-  SDB_ASSERT(_idx != nullptr,
-             "IvfWriter::Compute: SetIdxWriter must be called first");
+void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   const auto d = static_cast<uint32_t>(col.ArraySize());
   auto qw = MakeQuantizerWriter(
     _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
@@ -369,33 +368,25 @@ yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   IvfBuilder builder{_info};
   auto built = builder.Compute(col, ctx, qw.get());
   if (built.empty) {
-    co_return {};
+    return;
   }
   _result = Result{.qw = std::move(qw), .data = std::move(built)};
   _built = true;
-  co_return {};
 }
 
-void IvfWriter::Flush() {
+void IvfWriter::Flush(IndexWriter& index) {
   if (!_built) {
     return;
   }
-  auto& out = _idx->BlocksOut();
-  const auto tree_span = _result.data.centroids.Serialize(out);
-  const uint64_t stats_offset = out.Position();
+  auto& out = index.BlocksOut();
+  auto meta = _result.data.centroids.Serialize(out);
+  meta.stats = out.Position();
   _result.qw->Serialize(out);
-  const uint64_t stats_byte_size = out.Position() - stats_offset;
-  _idx->AddIvf(_info.index_id, IvfCentroidMeta{
-                                 .tree_offset = tree_span.offset,
-                                 .tree_byte_size = tree_span.byte_size,
-                                 .stats_offset = stats_offset,
-                                 .stats_byte_size = stats_byte_size,
-                                 .root_byte_size = tree_span.root_byte_size,
-                               });
+  index.AddIvf(_info.index_id, meta);
 }
 
-const BasicTermReader* IvfWriter::ClusterReader(ReadContext& ctx,
-                                                const ColReader& col_reader) {
+const BasicTermReader* IvfWriter::ClusterReader(
+  ReadContext& ctx, const SegmentReader& col_reader) {
   if (!_built) {
     return nullptr;
   }

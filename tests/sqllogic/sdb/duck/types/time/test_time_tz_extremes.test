@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Extremum functions order TIMETZ like comparisons and ORDER BY
+
+statement ok
+CREATE TABLE tz (id INTEGER, t TIMETZ);
+
+statement ok
+INSERT INTO tz VALUES (1, '10:00:00+05'), (2, '08:00:00+00'), (3, NULL);
+
+query
+SELECT id FROM tz ORDER BY t NULLS LAST
+----
+1
+2
+3
+
+query
+SELECT min(t), max(t) FROM tz
+----
+10:00:00+05	08:00:00+00
+
+query
+SELECT greatest('10:00:00+05'::TIMETZ, '08:00:00+00'::TIMETZ)
+----
+08:00:00+00
+
+query
+SELECT least('10:00:00+05'::TIMETZ, '08:00:00+00'::TIMETZ, NULL)
+----
+10:00:00+05
+
+query
+SELECT max(t, 1) FROM tz
+----
+{08:00:00+00}
+
+query
+SELECT arg_min(id, t), arg_max(id, t) FROM tz
+----
+1	2
+
+query
+SELECT arg_max(id, t, 1) FROM tz
+----
+{2}
+
+query
+SELECT '09:00:00+00'::TIMETZ > ANY (SELECT t FROM tz WHERE id = 1)
+----
+t
+
+query
+SELECT '09:00:00+00'::TIMETZ > ALL (SELECT t FROM tz WHERE t IS NOT NULL)
+----
+t

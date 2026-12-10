@@ -1,0 +1,105 @@
+show-column-names false
+
+control substitution on
+
+# description: Test round-trip: docs/*.md -> blocks -> markdown -> sections comparison
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# Setup: Load original docs and create block representations
+# =============================================================================
+
+# Load original docs (normalize paths for cross-platform compatibility)
+statement ok
+CREATE TEMPORARY TABLE original_docs AS
+SELECT
+    replace(filename, '\', '/') as filename,
+    content as md_content
+FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/*.md', filename := true);
+
+# Verify we have docs to test (at least 1)
+query
+SELECT count(*) >= 1 FROM original_docs;
+----
+t
+
+# Create blocks from original docs (excluding filename from block struct)
+statement ok
+CREATE TEMPORARY TABLE doc_blocks AS
+SELECT
+    replace(filename, '\', '/') as filename,
+    list({
+        kind: b.kind,
+        element_type: b.element_type,
+        content: b.content,
+        level: b.level,
+        encoding: b.encoding,
+        attributes: b.attributes,
+        element_order: b.element_order
+    } ORDER BY b.element_order) as blocks
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/*.md', filename := true) b
+GROUP BY replace(filename, '\', '/');
+
+# Verify blocks were created for all docs (same count as original_docs)
+query
+SELECT (SELECT count(*) FROM doc_blocks) = (SELECT count(*) FROM original_docs);
+----
+t
+
+# Each doc should have at least 5 blocks
+query
+SELECT bool_and(length(blocks) >= 5) FROM doc_blocks;
+----
+t
+
+# =============================================================================
+# Test: Compare sections - structure should be preserved
+# =============================================================================
+
+# Create section comparison tables
+statement ok
+CREATE TEMPORARY TABLE original_sections AS
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md' as filename, section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md', section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md', section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md', section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md');
+
+# Should have a reasonable number of sections (at least 10 total)
+query
+SELECT count(*) >= 10 FROM original_sections;
+----
+t
+
+# =============================================================================
+# Test: Verify heading levels are preserved through round-trip
+# =============================================================================
+
+# Get heading levels from original blocks (only the files we're testing)
+statement ok
+CREATE TEMPORARY TABLE original_headings AS
+SELECT
+    replace(filename, '\', '/') as filename,
+    content,
+    attributes['heading_level'] as heading_level
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/*.md', filename := true)
+WHERE element_type = 'heading'
+  AND replace(filename, '\', '/') IN (
+      '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md',
+      '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md',
+      '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md',
+      '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md'
+  );

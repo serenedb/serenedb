@@ -22,9 +22,12 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <filesystem>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -32,14 +35,9 @@
 #include <string>
 #include <string_view>
 
-#include "backup/backup_label.h"
-#include "backup/backup_session.h"
 #include "backup/pg_control.h"
-#include "catalog/boot.h"
 #include "catalog/cluster.h"
 #include "catalog/database_directory.h"
-#include "catalog/log.h"
-#include "utils/file_utils.h"
 
 namespace sdb::backup {
 namespace {
@@ -47,135 +45,120 @@ namespace {
 constexpr std::string_view kRetiredLabelFile = "backup_label.old";
 constexpr std::string_view kSubscriptionHoldFile = "subscriptions.hold";
 
-std::filesystem::path SubscriptionHoldPath() {
-  return catalog::ClusterOf().Layout().EngineDir() / kSubscriptionHoldFile;
+const std::string& ServerDir() {
+  return catalog::ClusterOf().Layout().directory;
 }
 
-[[noreturn]] void Fail(std::string_view what, const std::filesystem::path& path,
+[[noreturn]] void Fail(std::string_view what, std::string_view path,
                        std::string_view why) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                  ERR_MSG(what, " \"", path.string(), "\": ", why));
+                  ERR_MSG(what, " \"", path, "\": ", why));
 }
 
-bool Exists(const std::filesystem::path& path) {
-  std::error_code ec;
-  const bool exists = std::filesystem::exists(path, ec);
-  if (ec) {
-    utils::file_utils::ThrowFileError("check", path.string(), ec);
-  }
-  return exists;
-}
-
-void RequireDirectory(const std::filesystem::path& path) {
-  std::error_code ec;
-  if (!std::filesystem::is_directory(path, ec)) {
-    if (ec && ec != std::errc::no_such_file_or_directory) {
-      utils::file_utils::ThrowFileError("check", path.string(), ec);
-    }
+void RequireDirectory(duckdb::FileSystem& fs, const std::string& path) {
+  if (!fs.DirectoryExists(path)) {
     Fail("the backup names a missing directory", path, "it does not exist");
   }
 }
 
-void Remove(const std::filesystem::path& path) {
-  std::error_code ec;
-  std::filesystem::remove(path, ec);
-  if (ec) {
-    utils::file_utils::ThrowFileError("remove", path.string(), ec);
-  }
-}
-
-void RemoveLogCopy(const std::filesystem::path& dir) {
-  if (!catalog::Log::Remove(dir)) {
-    utils::file_utils::ThrowFileError("remove", dir.string(), EIO);
-  }
-}
-
-void Restore(const catalog::DataDirectory& layout,
-             const std::filesystem::path& label_path) {
-  const std::filesystem::path data_dir{layout.directory};
-  const auto engine_dir = layout.EngineDir();
-  auto label = ParseBackupLabel(utils::file_utils::Slurp(label_path.string()));
-  if (!label.ok()) {
-    Fail("cannot use", label_path, label.status().message());
-  }
-  const auto control = ReadPgControl(data_dir);
-  if (!control) {
-    Fail("the copy has no control file", data_dir / kPgControlFile,
-         "copy the whole data directory");
-  }
-  if (control->system_identifier != label->system_identifier) {
-    Fail("the backup belongs to another cluster:", label_path,
-         absl::StrCat("its system identifier is ", label->system_identifier,
-                      ", the copy's is ", control->system_identifier));
-  }
-  const auto& cut = label->cut;
-  for (const auto& store : cut.stores) {
-    RequireDirectory(layout.StorageDir(store.oid));
-  }
-
-  const auto log = layout.LogDir();
-  const auto link = data_dir / cut.log_link;
-  std::error_code ec;
-  if (Exists(link)) {
-    catalog::Log::Cut(link, cut.log_size);
-    std::filesystem::create_directories(log, ec);
-    if (ec) {
-      utils::file_utils::ThrowFileError("create", log.string(), ec);
-    }
-    catalog::Log::Move(link, log);
-    RemoveLogCopy(link);
-  }
-  catalog::Log::Cut(log, cut.log_size);
-  SDB_IF_FAILURE("crash_in_restore_after_log") { SDB_IMMEDIATE_ABORT(); }
-
-  Remove(data_dir / "recovery.signal");
-  Remove(data_dir / "standby.signal");
-  RemoveLogCopy(engine_dir / kBackupDir);
-  SDB_IF_FAILURE("crash_in_restore_after_cleanup") { SDB_IMMEDIATE_ABORT(); }
-  utils::file_utils::Spit((engine_dir / kSubscriptionHoldFile).string(), "",
-                          true);
-  WritePgControl(data_dir, {.system_identifier = control->system_identifier,
-                            .checkpoint = label->start_lsn});
-  SDB_IF_FAILURE("crash_in_restore_after_control") { SDB_IMMEDIATE_ABORT(); }
-
-  for (const auto& store : cut.stores) {
-    utils::file_utils::SyncDirectory(layout.StorageDir(store.oid));
-  }
-  utils::file_utils::SyncDirectory(engine_dir);
-  SDB_IF_FAILURE("crash_in_restore_before_retire") { SDB_IMMEDIATE_ABORT(); }
-  std::filesystem::rename(label_path, data_dir / kRetiredLabelFile, ec);
-  if (ec) {
-    utils::file_utils::ThrowFileError("retire", label_path.string(), ec);
-  }
-  utils::file_utils::SyncDirectory(data_dir);
-  SDB_INFO(STARTUP, "restored the backup described by '", label_path.string(),
-           "'");
-}
-
-}  // namespace
-
-void PrepareDataDirectory(const catalog::DataDirectory& layout) {
-  const std::filesystem::path data_dir{layout.directory};
-  const auto label_path = data_dir / kBackupLabelFile;
+template<typename Prepare>
+auto Fatally(const catalog::ServerDirectory& layout, Prepare&& prepare) {
   try {
-    if (Exists(label_path)) {
-      Restore(layout, label_path);
-    } else {
-      RemoveLogCopy(layout.EngineDir() / kBackupDir);
-    }
-    PositionSource::Instance().Open(data_dir);
+    return prepare();
   } catch (const std::exception& e) {
-    SDB_FATAL(STARTUP, "cannot prepare data directory '", data_dir.string(),
+    SDB_FATAL(STARTUP, "cannot prepare server directory '", layout.directory,
               "': ", duckdb::ErrorData{e}.RawMessage());
   }
 }
 
-bool SubscriptionsHeld() { return Exists(SubscriptionHoldPath()); }
+}  // namespace
+
+std::optional<BackupCopy> FindBackupCopy(
+  duckdb::FileSystem& fs, const catalog::ServerDirectory& layout) {
+  auto label_path = fs.JoinPath(layout.directory, kBackupLabelFile);
+  if (!fs.FileExists(label_path)) {
+    return std::nullopt;
+  }
+  auto label = ParseBackupLabel(
+    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, label_path));
+  if (!label.ok()) {
+    Fail("cannot use", label_path, label.status().message());
+  }
+  auto pin = fs.JoinPath(layout.BackupsDir(), label->cut.snapshot);
+  const auto head = catalog::Log::ReadHead(fs, pin);
+  if (!head) {
+    Fail("the copy has no snapshot of the backup", pin,
+         "copy the whole server directory");
+  }
+  const auto& identity = head->identity;
+  if (identity.server_id != label->server_id) {
+    Fail("the backup belongs to another server:", label_path,
+         absl::StrCat("it names the server ", label->server_id.Hex(),
+                      ", its snapshot the server ", identity.server_id.Hex()));
+  }
+  return BackupCopy{
+    .label_path = std::move(label_path),
+    .label = *std::move(label),
+    .pin = std::move(pin),
+    .identity = identity,
+  };
+}
+
+std::optional<BackupCopy> FindRestore(const catalog::ServerDirectory& layout) {
+  return Fatally(layout, [&] {
+    auto& fs = catalog::StorageFileSystem();
+    auto copy = FindBackupCopy(fs, layout);
+    if (copy && !layout.Remote()) {
+      RequireDirectory(fs, layout.StoreDir());
+    }
+    return copy;
+  });
+}
+
+void Restore(const catalog::ServerDirectory& layout, const BackupCopy& copy) {
+  Fatally(layout, [&] {
+    auto& fs = catalog::StorageFileSystem();
+    const auto& directory = layout.directory;
+    const bool remote = layout.Remote();
+    catalog::Log::Copy(fs, copy.pin, layout.SnapshotPath());
+    catalog::Log::Discard(fs, layout.wal, layout.SnapshotPath());
+    SDB_IF_FAILURE("crash_in_restore_after_log") { SDB_IMMEDIATE_ABORT(); }
+
+    if (!remote) {
+      fs.TryRemoveFile(fs.JoinPath(directory, "recovery.signal"));
+      fs.TryRemoveFile(fs.JoinPath(directory, "standby.signal"));
+    }
+    SDB_IF_FAILURE("crash_in_restore_after_cleanup") { SDB_IMMEDIATE_ABORT(); }
+    irs::WriteWhole(fs, fs.JoinPath(directory, kSubscriptionHoldFile), {},
+                    true);
+    if (!remote) {
+      WritePgControl(directory,
+                     {.system_identifier = copy.label.server_id.High(),
+                      .checkpoint = copy.label.start_lsn});
+    }
+    SDB_IF_FAILURE("crash_in_restore_after_control") { SDB_IMMEDIATE_ABORT(); }
+
+    fs.SyncDirectory(layout.StoreDir());
+    SDB_IF_FAILURE("crash_in_restore_before_retire") { SDB_IMMEDIATE_ABORT(); }
+    fs.MoveFile(copy.label_path, fs.JoinPath(directory, kRetiredLabelFile));
+    fs.SyncDirectory(directory);
+    fs.RemoveFile(copy.pin);
+    fs.SyncDirectory(layout.BackupsDir());
+    SDB_INFO(STARTUP, "restored the backup described by '", copy.label_path,
+             "'");
+  });
+}
+
+bool SubscriptionsHeld() {
+  auto& fs = catalog::StorageFileSystem();
+  return fs.FileExists(fs.JoinPath(ServerDir(), kSubscriptionHoldFile));
+}
 
 void ReleaseSubscriptionHold() {
-  const auto path = SubscriptionHoldPath();
-  Remove(path);
-  utils::file_utils::SyncDirectory(path.parent_path());
+  auto& fs = catalog::StorageFileSystem();
+  const auto& dir = ServerDir();
+  fs.TryRemoveFile(fs.JoinPath(dir, kSubscriptionHoldFile));
+  fs.SyncDirectory(dir);
 }
 
 }  // namespace sdb::backup

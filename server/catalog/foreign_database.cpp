@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -36,6 +36,7 @@
 #include <utility>
 
 #include "backup/pg_control.h"
+#include "backup/restore.h"
 #include "catalog/boot.h"
 #include "catalog/database_directory.h"
 #include "catalog/log.h"
@@ -56,7 +57,7 @@ std::string DatabaseName(const duckdb::AttachOptions& options) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
         ERR_MSG("invalid option \"", key, "\""),
-        ERR_HINT("A SereneDB data directory takes the options path and ",
+        ERR_HINT("A SereneDB server directory takes the options path and ",
                  kDatabaseOption, "."));
     }
     name = value.ToString();
@@ -70,7 +71,7 @@ void OpenForeignStore(search::Store& store, const duckdb::CatalogEntry& entry) {
   }
   if (store.Absent()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
-                    ERR_MSG("the directory \"", store.Path().string(), "\" of ",
+                    ERR_MSG("the directory \"", store.Path(), "\" of ",
                             entry.name.GetIdentifierName(), " (oid ", entry.oid,
                             ") is missing"));
   }
@@ -83,20 +84,27 @@ duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
   const duckdb::AttachInfo& info, duckdb::AttachOptions& options) {
   const auto name = DatabaseName(options);
   std::error_code ec;
-  const auto root = std::filesystem::canonical(info.path, ec);
+  const auto root = std::filesystem::canonical(info.path, ec).string();
   if (ec) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
-                    ERR_MSG("could not open data directory \"", info.path,
+                    ERR_MSG("could not open server directory \"", info.path,
                             "\": ", ec.message()));
   }
-  const DataDirectory layout{root.string()};
-  auto lock = FileLock::Take((root / backup::kPgVersionFile).string(),
+  auto& fs = duckdb::FileSystem::GetFileSystem(context);
+  const ServerDirectory layout{.directory = root,
+                               .wal = ServerDirectory::DefaultWal(root)};
+  auto lock = FileLock::Take(fs.JoinPath(root, backup::kPgVersionFile),
                              FileLock::Mode::Shared);
-  if (!std::filesystem::is_directory(layout.LogDir(), ec) ||
-      absl::IsNotFound(lock.status())) {
+  auto snapshot = layout.SnapshotPath();
+  auto wal = layout.wal;
+  if (auto copy = backup::FindBackupCopy(fs, layout)) {
+    snapshot = std::move(copy->pin);
+    wal.clear();
+  }
+  if (!fs.FileExists(snapshot) || absl::IsNotFound(lock.status())) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_FILE),
-      ERR_MSG("\"", info.path, "\" is not a SereneDB data directory"));
+      ERR_MSG("\"", info.path, "\" is not a SereneDB server directory"));
   }
   if (!lock.ok()) {
     THROW_SQL_ERROR(
@@ -105,15 +113,16 @@ duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
       ERR_MSG("could not attach \"", info.path,
               "\": ", lock.status().message()));
   }
-  auto& fs = duckdb::FileSystem::GetFileSystem(context);
   ForeignLog foreign{
-    .dir = layout.LogDir(),
+    .dir = std::move(wal),
+    .snapshot = std::move(snapshot),
     .lock = std::move(*lock),
   };
   LoggedDatabases databases;
-  Log::Read(fs, foreign.dir, [&](std::span<uint8_t> payload) {
-    ReadDatabases(context, CatalogPart(payload), databases);
-  });
+  Log::Read(fs, foreign.dir, foreign.snapshot,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
+              ReadDatabases(context, CatalogPart(payload), databases);
+            });
   const auto it = absl::c_find_if(databases, [&](const auto& database) {
     return database.second.GetIdentifierName() == name;
   });
@@ -135,15 +144,16 @@ void ReplayForeignDatabase(duckdb::ClientContext& context,
     return id == foreign.database ? &catalog : nullptr;
   };
   Log::Read(duckdb::FileSystem::GetFileSystem(context), foreign.dir,
-            [&](std::span<uint8_t> payload) {
-              ReplayRecord(context, target, payload);
+            foreign.snapshot,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+              ReplayRecord(context, target, payload, version);
             });
   const auto transaction = catalog.GetCatalogTransaction(context);
   const auto recover = [&](search::Store& store,
                            const duckdb::CatalogEntry& entry) {
     OpenForeignStore(store, entry);
     duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(context)};
-    store.ScheduleRecovery(context, executor, /*orphans=*/false);
+    store.ScheduleRecovery(context, executor);
     executor.WorkOnTasks();
     store.FinishReplay();
   };

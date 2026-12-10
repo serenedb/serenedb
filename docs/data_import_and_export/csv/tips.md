@@ -1,5 +1,7 @@
 ---
-title: Tips
+title: CSV Import Tips
+sidebar_label: Tips
+description: "Fix common CSV import problems in SereneDB: set the header and column names, override the types of some columns, and load files with different columns."
 split: headings
 ---
 

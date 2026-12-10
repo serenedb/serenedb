@@ -18,14 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <benchmark/benchmark.h>
 
+#include <array>
 #include <filesystem>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/directory_reader.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/term_acceptor.hpp>
 #include <iresearch/search/detail/term_iterator.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
@@ -33,13 +36,15 @@
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/store/mmap_directory.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/levenshtein_acceptor.hpp>
+#include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
 #include <iresearch/utils/regexp_utils.hpp>
 #include <iresearch/utils/string.hpp>
 #include <map>
 #include <memory>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,7 +52,7 @@
 #include <vector>
 
 #include "absl/strings/str_format.h"
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 
 namespace {
@@ -65,7 +70,7 @@ struct KeywordField {
     return irs::IndexFeatures::Freq;
   }
 
-  bool Write(irs::DataOutput&) const { return true; }
+  bool Write(duckdb::WriteStream&) const { return true; }
 
   irs::field_id id{irs::field_limits::invalid()};
   std::string_view value;
@@ -80,61 +85,95 @@ std::string TermAt(size_t i) {
   return absl::StrFormat("%c%05x", 'a' + static_cast<char>(i % 26), i);
 }
 
+enum class Shape : uint8_t {
+  Hex,
+  Random,
+  Url,
+};
+
+std::string RandomAlnum(std::mt19937_64& rng) {
+  constexpr std::string_view kAlnum = "0123456789abcdefghijklmnopqrstuvwxyz";
+  std::string term(6 + rng() % 5, '\0');
+  for (auto& c : term) {
+    c = kAlnum[rng() % kAlnum.size()];
+  }
+  return term;
+}
+
+std::vector<std::string> TermsOf(Shape shape, size_t num_terms) {
+  std::vector<std::string> terms;
+  terms.reserve(num_terms);
+  std::mt19937_64 rng{42};
+  for (size_t i = 0; i < num_terms; ++i) {
+    switch (shape) {
+      case Shape::Hex:
+        terms.push_back(TermAt(i));
+        break;
+      case Shape::Random:
+        terms.push_back(RandomAlnum(rng));
+        break;
+      case Shape::Url:
+        terms.push_back(absl::StrFormat("https://www.site%d.com/%s",
+                                        rng() % 2000, RandomAlnum(rng)));
+        break;
+    }
+  }
+  return terms;
+}
+
 struct CachedIndex {
   std::filesystem::path path;
-  std::unique_ptr<irs::MMapDirectory> dir;
-  irs::DirectoryReader reader;
+  tests::Reader reader;
   std::vector<std::string> terms;
 };
 
-const CachedIndex& IndexOf(size_t num_terms) {
-  static std::map<size_t, CachedIndex> gCache;
-  auto [it, added] = gCache.try_emplace(num_terms);
+std::array<std::map<size_t, CachedIndex>, 3>& Indexes() {
+  static std::array<std::map<size_t, CachedIndex>, 3> indexes;
+  return indexes;
+}
+
+const CachedIndex& IndexOf(size_t num_terms, Shape shape = Shape::Hex) {
+  auto [it, added] =
+    Indexes()[static_cast<size_t>(shape)].try_emplace(num_terms);
   auto& cached = it->second;
   if (!added) {
     return cached;
   }
 
   cached.path = std::filesystem::temp_directory_path() /
-                absl::StrFormat("serenedb-bench-term-enum-%d", num_terms);
+                absl::StrFormat("serenedb-bench-term-enum-%d-%d", num_terms,
+                                static_cast<int>(shape));
   std::filesystem::remove_all(cached.path);
   std::filesystem::create_directories(cached.path);
-  cached.dir = std::make_unique<irs::MMapDirectory>(cached.path);
-
-  cached.terms.reserve(num_terms);
-  for (size_t i = 0; i < num_terms; ++i) {
-    cached.terms.push_back(TermAt(i));
-  }
-
   auto* db = &irs::DuckDBEngine::Instance().instance();
-  irs::IndexWriterOptions writer_opts;
-  writer_opts.db = db;
-  writer_opts.reader_options.db = db;
-  writer_opts.column_options = [](irs::field_id) -> irs::ColumnOptions {
-    return {};
-  };
-  auto writer = tests::IndexWriter::Make(*cached.dir, tests::kOmCreate,
-                                         std::move(writer_opts));
+  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
+  const auto root = cached.path.string();
+  tests::IndexDir dir{*db, fs, root};
+
+  cached.terms = TermsOf(shape, num_terms);
+
+  tests::IndexOptions writer_opts;
+  writer_opts.fields =
+    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions { return {}; });
+  auto writer = dir.Session(std::move(writer_opts));
 
   KeywordField field{.id = kKwFieldId};
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (const auto& term : cached.terms) {
       field.value = term;
       auto doc = trx.Insert();
       tests::InsertField(doc, field);
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
-  cached.reader =
-    tests::OpenReader(*cached.dir, irs::IndexReaderOptions{.db = db});
+  cached.reader = dir.Read();
   return cached;
 }
 
 const irs::TermReader& FieldOf(const CachedIndex& index) {
-  const auto* field = index.reader[0].field(kKwFieldId);
+  const auto* field = index.reader[0].Field(kKwFieldId);
   SDB_ASSERT(field);
   return *field;
 }
@@ -461,6 +500,32 @@ void RegexpSourceBuild(benchmark::State& state) {
     benchmark::DoNotOptimize(source->ok());
   }
   state.SetItemsProcessed(state.iterations());
+}
+
+void FuzzyWalk(benchmark::State& state) {
+  const auto& index = IndexOf(static_cast<size_t>(state.range(1)),
+                              static_cast<Shape>(state.range(0)));
+  const auto& field = FieldOf(index);
+  auto targets = SampleTerms(index, 100);
+  if (state.range(2) != 0) {
+    for (auto& target : targets) {
+      target[target.size() / 2] = 'X';
+      target[target.size() / 2 + 1] = 'Y';
+    }
+  }
+  const auto description = irs::MakeParametricDescription(1, true);
+  std::vector<std::unique_ptr<irs::BasicLevenshteinAcceptor<false>>> compiled;
+  compiled.reserve(targets.size());
+  for (const auto& target : targets) {
+    compiled.push_back(std::make_unique<irs::BasicLevenshteinAcceptor<false>>(
+      description, irs::bytes_view{}, AsBytes(target)));
+  }
+  size_t i = 0;
+  size_t produced = 0;
+  for (auto _ : state) {
+    produced += DrainAcceptor(field, *compiled[i++ % compiled.size()]);
+  }
+  ReportTerms(state, produced);
 }
 
 void RegexpAcceptorWalk(benchmark::State& state) {
@@ -893,6 +958,12 @@ BENCHMARK(RegexpAcceptorBuildScaling)
   ->Unit(benchmark::kMicrosecond);
 BENCHMARK(RegexpSourceBuild)->Unit(benchmark::kMicrosecond);
 BENCHMARK(RegexpAcceptorWalk)->Apply(ApplySizes);
+BENCHMARK(FuzzyWalk)
+  ->ArgsProduct({{static_cast<int64_t>(Shape::Random),
+                  static_cast<int64_t>(Shape::Url)},
+                 {500'000, 2'000'000},
+                 {0, 1}})
+  ->Unit(benchmark::kMicrosecond);
 
 BENCHMARK(FusedSourceBuild)->Unit(benchmark::kMicrosecond);
 BENCHMARK(FusedSourceWalk)->Apply(ApplySizes);
@@ -931,7 +1002,13 @@ BENCHMARK(OrRegexpsOverlapFusedWalk)->Apply(ApplySizes);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
+  absl::Cleanup shutdown = [] {
+    for (auto& indexes : Indexes()) {
+      indexes.clear();
+    }
+    sdb::bench::StopEngine();
+  };
 
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
@@ -939,8 +1016,6 @@ static int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
-
-  irs::DuckDBEngine::Instance().Shutdown();
   return 0;
 }
 

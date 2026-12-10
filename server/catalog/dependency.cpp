@@ -22,50 +22,50 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/flat_hash_set.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/standard_entry.hpp>
-#include <duckdb/function/scalar_macro_function.hpp>
-#include <duckdb/function/table_macro_function.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/expression/cast_expression.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/expression/star_expression.hpp>
-#include <duckdb/parser/expression/subquery_expression.hpp>
-#include <duckdb/parser/expression/type_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_index_info.hpp>
-#include <duckdb/parser/parsed_data/create_macro_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/parser/query_node.hpp>
-#include <duckdb/parser/query_node/delete_query_node.hpp>
-#include <duckdb/parser/query_node/insert_query_node.hpp>
-#include <duckdb/parser/query_node/recursive_cte_node.hpp>
-#include <duckdb/parser/query_node/select_node.hpp>
-#include <duckdb/parser/query_node/set_operation_node.hpp>
-#include <duckdb/parser/query_node/update_query_node.hpp>
-#include <duckdb/parser/statement/insert_statement.hpp>
-#include <duckdb/parser/statement/update_statement.hpp>
-#include <duckdb/parser/tableref/basetableref.hpp>
-#include <duckdb/parser/tableref/expressionlistref.hpp>
-#include <duckdb/parser/tableref/joinref.hpp>
-#include <duckdb/parser/tableref/subqueryref.hpp>
-#include <duckdb/planner/binder.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/standard_entry.hpp>
+#include <iresearch/function/scalar_macro_function.hpp>
+#include <iresearch/function/table_macro_function.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/expression/cast_expression.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/expression/subquery_expression.hpp>
+#include <iresearch/parser/expression/type_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_index_info.hpp>
+#include <iresearch/parser/parsed_data/create_macro_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/parser/query_node.hpp>
+#include <iresearch/parser/query_node/delete_query_node.hpp>
+#include <iresearch/parser/query_node/insert_query_node.hpp>
+#include <iresearch/parser/query_node/recursive_cte_node.hpp>
+#include <iresearch/parser/query_node/select_node.hpp>
+#include <iresearch/parser/query_node/set_operation_node.hpp>
+#include <iresearch/parser/query_node/update_query_node.hpp>
+#include <iresearch/parser/statement/insert_statement.hpp>
+#include <iresearch/parser/statement/update_statement.hpp>
+#include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/expressionlistref.hpp>
+#include <iresearch/parser/tableref/joinref.hpp>
+#include <iresearch/parser/tableref/subqueryref.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -223,7 +223,7 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
     auto& context = transaction.GetContext();
     if (auto database = duckdb::DatabaseManager::Get(context).GetDatabase(
           context, subject.name)) {
-      absl::flat_hash_set<duckdb::idx_t> seen;
+      irs::containers::FlatHashSet<duckdb::idx_t> seen;
       database->GetCatalog().Cast<BaseCatalog>().Oids().ForEachForeignDependent(
         transaction, [&](duckdb::CatalogEntry& member) {
           if (!seen.insert(member.oid).second) {
@@ -271,7 +271,7 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
         member.type == duckdb::CatalogType::TRIGGER_ENTRY &&
         catalog.Oids().SetOwner(member.oid) == subject.oid;
       const auto& dependencies =
-        member.Cast<duckdb::StandardEntry>().dependencies.Set();
+        member.Cast<duckdb::InCatalogEntry>().dependencies.Set();
       for (const auto& dependency : dependencies) {
         if (dependency.oid != subject.oid) {
           continue;
@@ -339,7 +339,7 @@ class Closure {
   }
 
   duckdb::CatalogTransaction _transaction;
-  absl::flat_hash_set<duckdb::idx_t> _seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> _seen;
 };
 
 enum class Kind : uint8_t {
@@ -358,6 +358,8 @@ std::optional<Kind> KindOf(duckdb::CatalogType type) {
       return Kind::Sequence;
     case duckdb::CatalogType::MACRO_ENTRY:
     case duckdb::CatalogType::TABLE_MACRO_ENTRY:
+    case duckdb::CatalogType::SCALAR_FUNCTION_ENTRY:
+    case duckdb::CatalogType::TABLE_FUNCTION_ENTRY:
       return Kind::Function;
     case duckdb::CatalogType::TYPE_ENTRY:
       return Kind::Type;
@@ -429,7 +431,8 @@ class Rewriter {
       _equals{subject.ParentCatalog().IsCaseSensitive()},
       _new_schema{new_schema},
       _new_name{new_name},
-      _qualify{qualify} {}
+      _qualify{qualify ||
+               Resolve(transaction, dependent, subject.type, new_name)} {}
 
   bool changed = false;
 
@@ -875,12 +878,31 @@ class ColumnRewriter {
     }
   }
 
-  bool Ours(const duckdb::ColumnRefExpression& reference) {
-    const auto& names = reference.ColumnNames();
+  bool Qualifies(const duckdb::Identifier& name) const {
+    const auto named = [&](const duckdb::Identifier& q) {
+      return _equals(q, name);
+    };
+    return absl::c_any_of(_scopes, [&](const Scope* scope) {
+      return absl::c_any_of(scope->qualifiers, named) ||
+             absl::c_any_of(scope->others, named);
+    });
+  }
+
+  size_t ColumnAt(const duckdb::vector<duckdb::Identifier>& names) const {
+    if (names.size() > 1 && Qualifies(names[0])) {
+      return 1;
+    }
+    if (names.size() > 2 && Qualifies(names[1])) {
+      return 2;
+    }
+    return 0;
+  }
+
+  bool Ours(const duckdb::vector<duckdb::Identifier>& names, size_t at) {
     for (auto i = _scopes.size(); i-- > 0;) {
       const auto& scope = *_scopes[i];
-      if (names.size() > 1) {
-        const auto& qualifier = names[names.size() - 2];
+      if (at > 0) {
+        const auto& qualifier = names[at - 1];
         const auto named = [&](const duckdb::Identifier& q) {
           return _equals(q, qualifier);
         };
@@ -921,12 +943,13 @@ class ColumnRewriter {
     }
     auto& reference = expr.Cast<duckdb::ColumnRefExpression>();
     auto& names = reference.ColumnNamesMutable();
-    if (!_equals(names.back(), _old_column) || !Ours(reference)) {
+    const auto at = ColumnAt(names);
+    if (!_equals(names[at], _old_column) || !Ours(names, at)) {
       return false;
     }
-    names.back() = _new_column;
+    names[at] = _new_column;
     changed = true;
-    return true;
+    return at + 1 == names.size();
   }
 
   duckdb::CatalogTransaction _transaction;
@@ -948,6 +971,12 @@ SearchTableEntry& TriggerTable(duckdb::CatalogTransaction transaction,
   return table->Cast<SearchTableEntry>();
 }
 
+bool Shown(duckdb::CatalogTransaction transaction,
+           duckdb::CatalogEntry& entry) {
+  auto& context = transaction.GetContext();
+  return duckdb::CatalogEntryRetriever(context).Shows(entry);
+}
+
 void ReplaceTrigger(duckdb::CatalogTransaction transaction,
                     duckdb::CatalogEntry& trigger,
                     duckdb::CreateTriggerInfo& info) {
@@ -957,13 +986,15 @@ void ReplaceTrigger(duckdb::CatalogTransaction transaction,
 [[noreturn]] void RefuseColumnRename(duckdb::CatalogTransaction transaction,
                                      const duckdb::CatalogEntry& table,
                                      const duckdb::Identifier& old_column,
-                                     const duckdb::CatalogEntry& dependent) {
+                                     duckdb::CatalogEntry& dependent) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
     ERR_MSG("cannot rename column ", old_column.GetIdentifierName(),
             " of table ", table.name.GetIdentifierName(),
             " because other objects depend on it"),
-    ERR_DETAIL(pg::DescribeObject(transaction.GetContext(), dependent),
+    ERR_DETAIL(Shown(transaction, dependent)
+                 ? pg::DescribeObject(transaction.GetContext(), dependent)
+                 : std::string{"another object"},
                " refers to the column where its rename cannot be followed"));
 }
 
@@ -974,14 +1005,18 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
   auto& dependent = *edge.dependent;
   if (dependent.type == duckdb::CatalogType::INDEX_ENTRY &&
       edge.part == Part::Whole) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-                    ERR_MSG("cannot rename ",
-                            absl::AsciiStrToLower(
-                              duckdb::CatalogTypeToString(edge.subject->type)),
-                            " \"", edge.subject->name.GetIdentifierName(),
-                            "\" because other objects depend on it"),
-                    ERR_DETAIL("index \"", dependent.name.GetIdentifierName(),
-                               "\" depends on it by name"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+      ERR_MSG(
+        "cannot rename ",
+        absl::AsciiStrToLower(duckdb::CatalogTypeToString(edge.subject->type)),
+        " \"", edge.subject->name.GetIdentifierName(),
+        "\" because other objects depend on it"),
+      ERR_DETAIL(
+        Shown(transaction, dependent)
+          ? absl::StrCat("index \"", dependent.name.GetIdentifierName(), "\"")
+          : std::string{"another index"},
+        " depends on it by name"));
   }
   Rewriter rewriter{transaction, dependent, *edge.subject, kind,
                     new_schema,  new_name,  qualify};
@@ -1069,6 +1104,14 @@ std::string DependsLine(const duckdb::CatalogEntry& dependent,
   return line;
 }
 
+std::string OthersDependLine(size_t count,
+                             const duckdb::CatalogEntry& subject) {
+  return OthersDependOn(
+    count, absl::StrCat(
+             absl::AsciiStrToLower(duckdb::CatalogTypeToString(subject.type)),
+             " ", duckdb::SQLQuotedIdentifier::ToString(subject.name), "."));
+}
+
 [[noreturn]] void ThrowDependents(const duckdb::CatalogEntry& subject,
                                   std::span<const std::string> lines) {
   THROW_SQL_ERROR(
@@ -1116,17 +1159,26 @@ bool Unfollowable(const Edge& edge, bool rewrites) {
   }
 }
 
-void RefuseUnfollowable(const duckdb::CatalogEntry& subject,
+void RefuseUnfollowable(duckdb::CatalogTransaction transaction,
+                        const duckdb::CatalogEntry& subject,
                         std::span<const Edge> edges,
                         std::span<const duckdb::idx_t> moving, bool rewrites) {
   std::vector<std::string> lines;
-  absl::flat_hash_set<duckdb::idx_t> seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
+  size_t hidden = 0;
   for (const auto& edge : edges) {
     if (Unfollowable(edge, rewrites) &&
         !absl::c_linear_search(moving, edge.dependent->oid) &&
         seen.insert(edge.dependent->oid).second) {
-      lines.push_back(DependsLine(*edge.dependent, subject));
+      if (Shown(transaction, *edge.dependent)) {
+        lines.push_back(DependsLine(*edge.dependent, subject));
+      } else {
+        ++hidden;
+      }
     }
+  }
+  if (hidden) {
+    lines.push_back(OthersDependLine(hidden, subject));
   }
   if (!lines.empty()) {
     ThrowDependents(subject, lines);
@@ -1172,13 +1224,24 @@ void DropClosure(duckdb::CatalogTransaction transaction,
     return;
   }
   auto& context = transaction.GetContext();
+  irs::containers::FlatHashSet<duckdb::idx_t> hidden;
+  for (const auto& edge : closure.edges) {
+    if (!Shown(transaction, *edge.dependent)) {
+      hidden.insert(edge.dependent->oid);
+    }
+  }
   if (!cascade && !closure.edges.empty()) {
     std::vector<std::string> lines;
     lines.reserve(closure.edges.size());
     for (const auto& edge : closure.edges) {
-      lines.push_back(absl::StrCat(DescribeDependent(context, edge),
-                                   " depends on ",
-                                   pg::DescribeObject(context, *edge.subject)));
+      if (!hidden.contains(edge.dependent->oid)) {
+        lines.push_back(
+          absl::StrCat(DescribeDependent(context, edge), " depends on ",
+                       pg::DescribeObject(context, *edge.subject)));
+      }
+    }
+    if (!hidden.empty()) {
+      lines.push_back(OthersDependOn(hidden.size(), subject));
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
@@ -1189,8 +1252,14 @@ void DropClosure(duckdb::CatalogTransaction transaction,
   std::vector<std::string> items;
   items.reserve(closure.edges.size());
   for (const auto& edge : closure.edges) {
+    if (!hidden.contains(edge.dependent->oid)) {
+      items.push_back(
+        absl::StrCat("drop cascades to ", DescribeDependent(context, edge)));
+    }
+  }
+  if (!hidden.empty()) {
     items.push_back(
-      absl::StrCat("drop cascades to ", DescribeDependent(context, edge)));
+      absl::StrCat("drop cascades to ", OtherObjects(hidden.size())));
   }
   if (!items.empty()) {
     auto& session = ConnectionContext::Get(context);
@@ -1215,10 +1284,8 @@ void DropClosure(duckdb::CatalogTransaction transaction,
   }
   for (auto* dependent : closure.drops) {
     if (dependent->type == duckdb::CatalogType::SCHEMA_ENTRY) {
-      entry.ParentCatalog()
-        .Cast<BaseCatalog>()
-        .SchemaSet(transaction, dependent->Cast<Schema>())
-        .Drop(transaction, dependent->name);
+      entry.ParentCatalog().Cast<BaseCatalog>().DropSchemaEntry(
+        transaction, dependent->Cast<Schema>());
       continue;
     }
     if (dependent->type == duckdb::CatalogType::TRIGGER_ENTRY) {
@@ -1236,11 +1303,35 @@ void DropClosure(duckdb::CatalogTransaction transaction,
   }
 }
 
+void CollectNestedDependents(duckdb::CatalogTransaction transaction,
+                             duckdb::CatalogEntry& schema,
+                             NamingDependents& dependents) {
+  schema.Cast<Schema>().ScanMembers(
+    transaction, [&](duckdb::CatalogEntry& member) {
+      if (member.type == duckdb::CatalogType::SCHEMA_ENTRY) {
+        CollectNestedDependents(transaction, member, dependents);
+      } else if (!member.internal) {
+        CollectNamingDependents(transaction, member, dependents);
+      }
+    });
+}
+
 }  // namespace
+
+std::string OtherObjects(size_t count) {
+  return count == 1 ? std::string{"1 other object"}
+                    : absl::StrCat(count, " other objects");
+}
+
+std::string OthersDependOn(size_t count, std::string_view subject) {
+  return absl::StrCat(OtherObjects(count),
+                      count == 1 ? " depends on " : " depend on ", subject);
+}
 
 void ScanSubjects(duckdb::CatalogTransaction transaction,
                   duckdb::CatalogEntry& dependent, EdgeVisitor visit) {
-  if (dependent.type == duckdb::CatalogType::SCHEMA_ENTRY) {
+  if (dependent.type == duckdb::CatalogType::SCHEMA_ENTRY ||
+      dependent.ParentSchemaOid() == 0) {
     return;
   }
   auto& catalog = dependent.ParentCatalog().Cast<BaseCatalog>();
@@ -1268,7 +1359,7 @@ void ScanSubjects(duckdb::CatalogTransaction transaction,
 
 void ScanDependents(duckdb::CatalogTransaction transaction,
                     duckdb::CatalogEntry& subject, EdgeVisitor visit) {
-  absl::flat_hash_set<duckdb::idx_t> seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : DirectDependents(transaction, subject)) {
     if (!seen.insert(edge.dependent->oid).second) {
       continue;
@@ -1282,8 +1373,12 @@ void ScanDependents(duckdb::CatalogTransaction transaction,
 }
 
 void DropDependents(duckdb::CatalogTransaction transaction,
-                    duckdb::CatalogEntry& entry, bool cascade) {
-  const Closure closure{transaction, entry};
+                    duckdb::CatalogEntry& entry, bool cascade,
+                    std::span<const duckdb::idx_t> together) {
+  Closure closure{transaction, entry};
+  std::erase_if(closure.edges, [&](const Edge& edge) {
+    return absl::c_linear_search(together, edge.dependent->oid);
+  });
   DropClosure(transaction, entry, closure, cascade,
               pg::DescribeObject(transaction.GetContext(), entry));
 }
@@ -1376,16 +1471,66 @@ void RefuseDependents(
   duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& entry,
   absl::FunctionRef<bool(const duckdb::CatalogEntry&)> refuses) {
   std::vector<std::string> lines;
+  size_t hidden = 0;
   ScanDependents(transaction, entry,
                  [&](duckdb::CatalogEntry& dependent,
                      const duckdb::DependencyDependentFlags&) {
-                   if (refuses(dependent)) {
+                   if (!refuses(dependent)) {
+                     return;
+                   }
+                   if (Shown(transaction, dependent)) {
                      lines.push_back(DependsLine(dependent, entry));
+                   } else {
+                     ++hidden;
                    }
                  });
+  if (hidden) {
+    lines.push_back(OthersDependLine(hidden, entry));
+  }
   if (!lines.empty()) {
     ThrowDependents(entry, lines);
   }
+}
+
+void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
+                            const duckdb::catalog_entry_vector_t& entries) {
+  auto& context = transaction.GetContext();
+  const auto listed = [&](const duckdb::CatalogEntry& entry) {
+    return absl::c_any_of(entries, [&](const auto& candidate) {
+      return candidate.get().oid == entry.oid;
+    });
+  };
+  std::vector<std::string> lines;
+  irs::containers::FlatHashSet<duckdb::idx_t> hidden;
+  for (auto& entry : entries) {
+    const Closure closure{transaction, entry};
+    for (const auto& edge : closure.edges) {
+      if (listed(*edge.dependent)) {
+        continue;
+      }
+      if (!Shown(transaction, *edge.dependent)) {
+        hidden.insert(edge.dependent->oid);
+        continue;
+      }
+      auto line = absl::StrCat(DescribeDependent(context, edge), " depends on ",
+                               pg::DescribeObject(context, *edge.subject));
+      if (!absl::c_linear_search(lines, line)) {
+        lines.push_back(std::move(line));
+      }
+    }
+  }
+  if (!hidden.empty()) {
+    lines.push_back(OthersDependOn(hidden.size(), "them"));
+  }
+  if (lines.empty()) {
+    return;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+    ERR_MSG(
+      "cannot drop desired object(s) because other objects depend on them"),
+    ERR_DETAIL(absl::StrJoin(lines, "\n")),
+    ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
 }
 
 void FollowRename(duckdb::CatalogTransaction transaction,
@@ -1394,7 +1539,7 @@ void FollowRename(duckdb::CatalogTransaction transaction,
                   std::vector<PendingDefault>& defaults) {
   const bool rewrites = KindOf(entry.type).has_value();
   const auto edges = DirectDependents(transaction, entry);
-  RefuseUnfollowable(entry, edges, {}, rewrites);
+  RefuseUnfollowable(transaction, entry, edges, {}, rewrites);
   if (rewrites) {
     Follow(transaction, entry, entry.ParentSchema(transaction).name, new_name,
            defaults);
@@ -1408,7 +1553,7 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       std::vector<PendingDefault>& defaults) {
   const auto kind = KindOf(entry.type);
   const auto edges = DirectDependents(transaction, entry);
-  RefuseUnfollowable(entry, edges, moving, kind.has_value());
+  RefuseUnfollowable(transaction, entry, edges, moving, kind.has_value());
   if (!kind) {
     return;
   }
@@ -1482,7 +1627,7 @@ void FollowReferences(duckdb::CatalogTransaction transaction,
       parent.Alter(transaction, replace);
     }
   };
-  absl::flat_hash_set<duckdb::idx_t> seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : DirectDependents(transaction, table)) {
     if (edge.part == Part::Constraint &&
         edge.dependent->type == duckdb::CatalogType::TABLE_ENTRY &&
@@ -1577,7 +1722,7 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
                         duckdb::CatalogEntry& table,
                         const duckdb::Identifier& old_column,
                         const duckdb::Identifier& new_column) {
-  absl::flat_hash_set<duckdb::idx_t> seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : DirectDependents(transaction, table)) {
     auto& dependent = *edge.dependent;
     if (!seen.insert(dependent.oid).second) {
@@ -1596,11 +1741,10 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
         duckdb::ParsedExpressionIterator::VisitExpressionMutable<
           duckdb::ColumnRefExpression>(
           expression, [&](duckdb::ColumnRefExpression& reference) {
-            auto& names = reference.ColumnNamesMutable();
-            if (equals(names.back(), old_column) &&
-                (names.size() == 1 ||
-                 equals(names[names.size() - 2], table.name))) {
-              names.back() = new_column;
+            auto& column =
+              reference.ColumnNamesMutable()[ColumnPart(table, reference)];
+            if (equals(column, old_column)) {
+              column = new_column;
               renamed = true;
             }
           });
@@ -1691,10 +1835,11 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
                        bool cascade) {
   std::vector<duckdb::CatalogEntry*> readers;
   std::vector<std::string> lines;
+  irs::containers::FlatHashSet<duckdb::idx_t> hidden;
   auto& context = transaction.GetContext();
   for (const auto column : columns) {
     const auto& name = table.GetColumns().GetColumn(column).Name();
-    absl::flat_hash_set<duckdb::idx_t> seen;
+    irs::containers::FlatHashSet<duckdb::idx_t> seen;
     for (const auto& edge : DirectDependents(transaction, table)) {
       auto& dependent = *edge.dependent;
       if (!seen.insert(dependent.oid).second) {
@@ -1719,32 +1864,40 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
       if (!reads.changed && !reads.expands_all && !reads.uncertain) {
         continue;
       }
+      if (!absl::c_linear_search(readers, &dependent)) {
+        readers.push_back(&dependent);
+      }
+      if (!Shown(transaction, dependent)) {
+        hidden.insert(dependent.oid);
+        continue;
+      }
       lines.push_back(absl::StrCat(
         pg::DescribeObject(context, dependent), " depends on ",
         pg::DescribeObject(context, table,
                            static_cast<int32_t>(column.index + 1))));
-      if (!absl::c_linear_search(readers, &dependent)) {
-        readers.push_back(&dependent);
-      }
     }
   }
   if (readers.empty()) {
     return;
   }
+  const auto subject = pg::DescribeObject(
+    context, table, static_cast<int32_t>(columns[0].index + 1));
   if (!cascade) {
+    if (!hidden.empty()) {
+      lines.push_back(OthersDependOn(hidden.size(), subject));
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-      ERR_MSG("cannot drop ",
-              pg::DescribeObject(context, table,
-                                 static_cast<int32_t>(columns[0].index + 1)),
-              " because other objects depend on it"),
+      ERR_MSG("cannot drop ", subject, " because other objects depend on it"),
       ERR_DETAIL(absl::StrJoin(lines, "\n")),
       ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
   }
   for (auto* reader : readers) {
-    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-      ERR_MSG("drop cascades to ", pg::DescribeObject(context, *reader))));
+    if (!hidden.contains(reader->oid)) {
+      ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+        ERR_MSG("drop cascades to ", pg::DescribeObject(context, *reader))));
+    }
     if (reader->type == duckdb::CatalogType::TRIGGER_ENTRY) {
       TriggerTable(transaction, *reader)
         .DropTrigger(transaction, reader->name, false);
@@ -1752,6 +1905,11 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
     }
     DropDependents(transaction, *reader, true);
     reader->ParentSchema(transaction).Cast<Schema>().Drop(transaction, *reader);
+  }
+  if (!hidden.empty()) {
+    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+      ERR_MSG("drop cascades to ", OtherObjects(hidden.size()))));
   }
 }
 
@@ -1787,18 +1945,80 @@ void FollowColumnOids(duckdb::CatalogTransaction transaction,
   }
 }
 
+size_t ColumnPart(const duckdb::CatalogEntry& relation,
+                  const duckdb::ColumnRefExpression& reference) {
+  const auto& names = reference.ColumnNames();
+  const duckdb::IdentifierEquality same;
+  const auto has_column = [&](const duckdb::Identifier& name) {
+    if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
+      return relation.Cast<duckdb::TableCatalogEntry>().ColumnExists(name);
+    }
+    if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
+      const auto columns =
+        relation.Cast<duckdb::ViewCatalogEntry>().GetColumnInfo();
+      return !columns || absl::c_any_of(columns->names,
+                                        [&](const duckdb::Identifier& column) {
+                                          return same(column, name);
+                                        });
+    }
+    return false;
+  };
+  if (names.size() > 2 && same(names[0], relation.ParentSchemaName()) &&
+      same(names[1], relation.name) && has_column(names[2])) {
+    return 2;
+  }
+  if (names.size() > 1 && same(names[0], relation.name) &&
+      has_column(names[1])) {
+    return 1;
+  }
+  return 0;
+}
+
+bool IsNested(duckdb::CatalogTransaction transaction,
+              const duckdb::CatalogEntry& schema) {
+  return !schema.Cast<duckdb::SchemaCatalogEntry>()
+            .GetParentSchemaPath(transaction)
+            .empty();
+}
+
+void CollectNamingDependents(duckdb::CatalogTransaction transaction,
+                             duckdb::CatalogEntry& subject,
+                             NamingDependents& dependents) {
+  for (const auto& edge : DirectDependents(transaction, subject)) {
+    if ((edge.part != Part::Owned ||
+         edge.dependent->type == duckdb::CatalogType::TRIGGER_ENTRY) &&
+        dependents.seen.insert(edge.dependent->oid).second) {
+      dependents.lines.push_back(DependsLine(*edge.dependent, subject));
+    }
+  }
+}
+
+void RefuseDependents(const duckdb::CatalogEntry& subject,
+                      const NamingDependents& dependents) {
+  if (!dependents.lines.empty()) {
+    ThrowDependents(subject, dependents.lines);
+  }
+}
+
 void FollowSchemaRename(duckdb::CatalogTransaction transaction,
                         duckdb::CatalogEntry& schema,
                         const duckdb::Identifier& new_name,
                         std::vector<PendingDefault>& defaults) {
+  const bool nested = IsNested(transaction, schema);
+  NamingDependents dependents;
   std::vector<duckdb::CatalogEntry*> members;
   schema.Cast<Schema>().ScanMembers(
     transaction, [&](duckdb::CatalogEntry& member) {
-      if (!member.internal &&
-          member.type != duckdb::CatalogType::SCHEMA_ENTRY) {
+      if (member.type == duckdb::CatalogType::SCHEMA_ENTRY) {
+        CollectNestedDependents(transaction, member, dependents);
+      } else if (!member.internal) {
+        if (nested) {
+          CollectNamingDependents(transaction, member, dependents);
+        }
         members.push_back(&member);
       }
     });
+  RefuseDependents(schema, dependents);
   for (auto* member : members) {
     Follow(transaction, *member, new_name, member->name, defaults);
   }

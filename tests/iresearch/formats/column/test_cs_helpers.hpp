@@ -23,19 +23,17 @@
 // ColumnReader / ColumnOutput interfaces are gone from production; ported
 // tests use BLOB-typed cs columns through this thin layer.
 
+#include <absl/algorithm/container.h>
+
 #include <atomic>
-#include <duckdb/common/types/vector.hpp>
 #include <functional>
-#include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/index_reader.hpp>
-#include <iresearch/index/index_reader_options.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/store/data_output.hpp>
-#include <iresearch/store/directory.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -43,51 +41,31 @@
 #include <string>
 #include <string_view>
 
+#include "index_dir.hpp"
+#include "utils/write_helpers.hpp"
+
 namespace irs::tests {
 
-// Production code reserves norm ids on the catalog side and the writer
-// asserts `norm_column_id` returned a valid id; iresearch gtests have
-// no catalog, so this builds a fresh monotonic allocator per call.
-inline NormColumnIdProvider MakeNormColumnIdProvider() {
-  return [next = std::make_shared<std::atomic<field_id>>(0)](
-           field_id /*id*/) -> field_id {
-    return next->fetch_add(1, std::memory_order_relaxed);
-  };
-}
-
-// Default IndexWriterOptions / IndexReaderOptions wired to the process-wide
-// DuckDB DatabaseInstance held by irs::DuckDBEngine. tests_main brings
-// the engine up before RUN_ALL_TESTS and tears it down afterwards. Legacy
-// tests that just called `IndexWriter::Make(dir, mode)` would skip
-// opening a cs writer because `opts.db == nullptr`. Tests ported off legacy
-// STORE -> column(name) need a cs writer to keep the same write / read-back
-// behaviour; using these defaults plumbs the engine instance in without
-// every call site re-typing it.
-inline IndexWriterOptions DefaultWriterOptions() {
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
-  IndexWriterOptions opts;
-  opts.db = db;
-  opts.reader_options.db = db;
-  opts.norm_column_id = MakeNormColumnIdProvider();
-  return opts;
-}
-inline IndexReaderOptions DefaultReaderOptions() {
-  IndexReaderOptions opts;
-  opts.db = &::irs::DuckDBEngine::Instance().instance();
-  return opts;
-}
-
 // Convenience: construct a new-cs Writer over `dir`/`segment_name`, wired
-// to the process-wide DuckDBEngine instance. Matches the production
-// constructor.
-std::unique_ptr<ColWriter> MakeCsWriter(Directory& dir,
+// to the process-wide DuckDBEngine instance.
+std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name);
 
-// Convenience: construct a new-cs Reader. Returns nullptr if the `.col`
-// file does not exist (test still needs to react -- the production
-// SegmentReader does the same check via `Has*` on the result).
-std::unique_ptr<ColReader> MakeCsReader(const Directory& dir,
-                                        std::string_view segment_name);
+// Convenience: construct a new-cs Reader. Returns nullptr if the `.seg`
+// file does not exist.
+std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
+                                            std::string_view segment_name);
+
+SegmentReader OpenColReader(const ::tests::IndexDir& dir,
+                            std::string_view segment_name);
+uint64_t ColCacheId(SegmentReader& reader, const ColumnReader& col);
+
+inline bool NullsInData(const ColumnReader& column) {
+  return absl::c_any_of(column.DataBlocks(), [](const ColumnBlockMeta& m) {
+    return m.codec->decompression.validity ==
+           codecs::CompressionValidity::NoValidityRequired;
+  });
+}
 
 // Open a BLOB column on the given writer; convenience wrapper around
 // Writer::OpenColumn(id, BLOB, ...). Most legacy tests stored bytes per
@@ -103,26 +81,26 @@ void AppendBlob(ColumnWriter& cw, doc_id_t doc, bytes_view payload);
 // Append a null entry at `doc`. Same caveat as AppendBlob.
 void AppendNullBlob(ColumnWriter& cw, doc_id_t doc);
 
-// DataOutput that appends bytes to an `irs::bstring`. Used by tests to
+// duckdb::WriteStream that appends bytes to an `irs::bstring`. Used by tests to
 // capture a field's serialised STORE bytes for forwarding to a cs blob
-// column. Replaces the legacy IndexOutput-into-stored-column shape.
-class BstringDataOutput final : public DataOutput {
+// column.
+class BstringDataOutput final : public duckdb::WriteStream {
  public:
   explicit BstringDataOutput(bstring& buf) noexcept : _buf{&buf} {}
 
-  void WriteByte(byte_type b) final { _buf->push_back(b); }
-  void WriteData(const byte_type* b, uint64_t len) final {
-    _buf->append(b, len);
+ private:
+  void Overflow(const byte_type* data, duckdb::idx_t size) final {
+    _buf->append(data, size);
+    write_offset += size;
   }
 
- private:
   bstring* _buf;
 };
 
 // Serialise `field.Write(out)` bytes and append them as a single BLOB row
 // to the cs column under `cs[id]`. Opens the column on first use, reuses
 // it on subsequent calls. The field type only needs a
-// `bool Write(irs::DataOutput&) const` method.
+// `bool Write(duckdb::WriteStream&) const` method.
 template<typename Field>
 void StoreFieldAt(ColWriter& cs, field_id id, doc_id_t doc,
                   const Field& field) {
@@ -135,7 +113,7 @@ void StoreFieldAt(ColWriter& cs, field_id id, doc_id_t doc,
 
 // Visit a cs BLOB column doc-by-doc, calling visitor(doc_id, payload) for
 // each row that is not null. Returns false if the visitor short-circuits.
-bool VisitBlobColumn(const ColReader& cs_reader, const ColumnReader& column,
+bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
                      const std::function<bool(doc_id_t, bytes_view)>& visitor);
 
 struct ExpectedBlobRow {
@@ -147,17 +125,18 @@ struct ExpectedBlobRow {
 // reports the same total `RowCount`. Rows in `expected` correspond to the
 // non-null doc_ids the test wrote. Use `BlobPointReader` for per-doc lookups
 // when the test only cares about specific rows.
-void AssertBlobColumn(const ColReader& cs_reader, const ColumnReader& column,
+void AssertBlobColumn(const SegmentReader& cs_reader,
+                      const ColumnReader& column,
                       std::span<const ExpectedBlobRow> expected);
 
 // Thin wrapper used by ported scoring / filter tests. Constructs a
-// `ColumnReader::BlobPointReader` from a `SubReader` +
+// `ColumnReader::BlobPointReader` from a `SegmentView` +
 // `ColumnReader` pair (the segment supplies the cs `Reader`). Exposes the
 // legacy `Get(doc) -> bytes_view` shape callers were using.
 class BlobPointReader {
  public:
-  BlobPointReader(const SubReader& segment, const ColumnReader& column)
-    : _impl(*segment.GetColReader(), column) {}
+  BlobPointReader(const SegmentView& segment, const ColumnReader& column)
+    : _impl(segment.Base().Reader(), column) {}
 
   BlobPointReader(const BlobPointReader&) = delete;
   BlobPointReader& operator=(const BlobPointReader&) = delete;
@@ -169,7 +148,7 @@ class BlobPointReader {
   ColumnReader::BlobPointReader _impl;
 };
 
-// Convenience: read a length-prefixed string (irs::WriteStr layout) from
+// Convenience: read a length-prefixed string (WriteStr layout) from
 // `column` at `doc` via a BlobPointReader. Accepts both the wrapper above
 // and the underlying `ColumnReader::BlobPointReader`.
 template<typename StringType>

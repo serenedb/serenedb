@@ -71,8 +71,9 @@ class LiveTermCount : public Root,
   using Base::SkipFreqs;
 
  public:
-  LiveTermCount(Mask mask, const PostingMeta& meta, const IndexInput& doc,
-                IndexFeatures layout, bool bounds, bool freq)
+  LiveTermCount(Mask mask, const PostingMeta& meta,
+                const duckdb::InputFile* doc, IndexFeatures layout, bool bounds,
+                bool freq)
     : _mask{std::move(mask)}, _docs_count{meta.docs_count} {
     if (_docs_count == 1) {
       _block[0] = doc_limits::min() + meta.doc_delta;
@@ -80,7 +81,7 @@ class LiveTermCount : public Root,
       return;
     }
     this->SetFreqLen(freq);
-    this->OpenList(meta, doc, layout, bounds);
+    this->OpenList(meta, doc, layout, bounds, true);
   }
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
@@ -186,10 +187,9 @@ class LiveTermCount : public Root,
   }
 
   uint32_t Find(doc_id_t doc, uint32_t from, uint32_t to) const noexcept {
+    const auto* const block = _block.data();
     return static_cast<uint32_t>(
-      BranchlessPartitionPoint(_block.data() + from, to - from,
-                               [doc](doc_id_t d) noexcept { return d < doc; }) -
-      _block.data());
+      LeafLowerBound<kBlock>(block + from, block + to, doc) - block);
   }
 
   uint32_t CountAlive(uint32_t from, uint32_t to) {

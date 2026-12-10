@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/file_formats/parquet_export
 - /docs/guides/import/parquet_export
 - /docs/preview/guides/file_formats/parquet_export
 - /docs/stable/guides/file_formats/parquet_export
-title: Parquet Export
+title: "Parquet Export: write tables and query results"
+sidebar_label: Parquet Export
+description: "Write a SereneDB table or query result to a Parquet file with COPY and FORMAT parquet, and find the options for compression and row group size."
 split: page
 ---
 

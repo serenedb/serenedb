@@ -23,11 +23,11 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
-#include <duckdb/common/enums/set_scope.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/setting_info.hpp>
-#include <duckdb/parser/parsed_data/transaction_info.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/common/enums/set_scope.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/setting_info.hpp>
+#include <iresearch/parser/parsed_data/transaction_info.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -50,6 +50,16 @@ enum class ByteaOutput : uint8_t {
   Escape,
 };
 
+enum class PasswordEncryption : uint8_t {
+  Md5,
+  ScramSha256,
+};
+
+enum class Rendering : uint8_t {
+  Postgres,
+  Duckdb,
+};
+
 using IsolationLevel = duckdb::TransactionIsolationLevel;
 
 uint32_t GetIntSetting(duckdb::ClientContext& context, std::string_view name);
@@ -64,10 +74,24 @@ bool GetBoolSetting(duckdb::ClientContext& context, std::string_view name);
 uint32_t GetEnumSetting(duckdb::ClientContext& context, std::string_view name,
                         std::span<const std::string_view> options);
 
+template<typename E>
+E GetEnumSetting(duckdb::ClientContext& context, std::string_view name) {
+  return magic_enum::enum_value<E>(
+    GetEnumSetting(context, name, magic_enum::enum_names<E>()));
+}
+
+struct CreateroleSelfGrant {
+  bool inherit = false;
+  bool set = false;
+};
+
+CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context);
+
 duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name);
 
 struct VariableDescription {
+  duckdb::SettingAccess access;
   duckdb::LogicalTypeId type;
   std::string_view description;
   duckdb::Value (*default_value)() = nullptr;  // called at registration time
@@ -75,7 +99,6 @@ struct VariableDescription {
   duckdb::reset_option_callback_t reset_callback = nullptr;
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   bool rebind = false;
-  bool no_reset_all = false;
 };
 
 std::string_view GetOriginalName(std::string_view name);
@@ -83,12 +106,7 @@ std::string_view GetOriginalName(std::string_view name);
 int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                             double unitless_ms);
 
-bool IsUnchangeableSetting(std::string_view name);
-
 bool IsNonTransactionalSetting(std::string_view name);
-
-void RequireSuperuserToSetGlobal(duckdb::ClientContext& ctx,
-                                 std::string_view name);
 
 namespace connector {
 
@@ -139,6 +157,19 @@ customize::enum_name<sdb::ByteaOutput>(sdb::ByteaOutput value) noexcept {
       return "hex";
     case sdb::ByteaOutput::Escape:
       return "escape";
+  }
+  return default_tag;
+}
+
+template<>
+[[maybe_unused]] constexpr customize::customize_t
+customize::enum_name<sdb::PasswordEncryption>(
+  sdb::PasswordEncryption value) noexcept {
+  switch (value) {
+    case sdb::PasswordEncryption::Md5:
+      return "md5";
+    case sdb::PasswordEncryption::ScramSha256:
+      return "scram-sha-256";
   }
   return default_tag;
 }

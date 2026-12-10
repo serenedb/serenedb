@@ -21,11 +21,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/index/norm.hpp>
-#include <iresearch/store/directory_attributes.hpp>
 #include <unordered_set>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "formats_test_case_base.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "tests_shared.hpp"
 
@@ -36,8 +36,8 @@ inline constexpr irs::field_id kSameId = tests::FieldIdFor("same");
 
 using tests::FormatTestCase;
 
-bool InsertWithName(tests::IndexWriter& writer, const tests::Document& doc) {
-  auto ctx = writer.GetBatch();
+bool InsertWithName(irs::SegmentSession& writer, const tests::Document& doc) {
+  auto& ctx = writer;
   {
     auto d = ctx.Insert();
     if (!tests::InsertFields(d, doc.indexed.begin(), doc.indexed.end())) {
@@ -46,12 +46,11 @@ bool InsertWithName(tests::IndexWriter& writer, const tests::Document& doc) {
     const auto* name =
       dynamic_cast<const tests::StringField*>(doc.indexed.get_by_id(kNameId));
     if (name != nullptr) {
-      if (auto* cs = d.GetColWriter(); cs != nullptr) {
+      if (auto* cs = d.Columns(); cs != nullptr) {
         irs::tests::StoreFieldAt(*cs, kNameId, d.DocId(), *name);
       }
     }
   }
-  ctx.Commit();
   return true;
 }
 
@@ -65,36 +64,31 @@ TEST_P(Format13TestCase, open_10_with_13) {
 
   // write segment with format10
   {
-    auto writer = tests::IndexWriter::Make(dir(), tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   // check index
-  auto index = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto index = dir().Read();
   ASSERT_EQ(1, index.size());
-  ASSERT_EQ(1, index.docs_count());
-  ASSERT_EQ(1, index.live_docs_count());
+  ASSERT_EQ(1, index.Docs());
+  ASSERT_EQ(1, index.LiveDocs());
 
   // check segment 0
   {
     auto& segment = index[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(1, segment.docs_count());
-    ASSERT_EQ(1, segment.live_docs_count());
+    ASSERT_EQ(1, segment.Docs());
+    ASSERT_EQ(1, segment.LiveDocs());
 
     std::unordered_set<std::string_view> expected_name = {"A"};
     const auto* column = segment.Column(kNameId);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{segment, *column};
     ASSERT_EQ(expected_name.size(),
-              segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameId);
+              segment.Docs());  // total count of documents
+    auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
     auto term_itr = terms->iterator();
     ASSERT_TRUE(term_itr->next());
@@ -120,48 +114,39 @@ TEST_P(Format13TestCase, formats_13) {
 
   // write segment with format10
   {
-    auto writer = tests::IndexWriter::Make(dir(), tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   // write segment with format13
   {
-    auto writer = tests::IndexWriter::Make(dir(), tests::kOmAppend,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
+    auto writer = open_writer(tests::kOmAppend, tests::IndexOptions{});
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   // check index
-  auto index = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto index = dir().Read();
   ASSERT_EQ(2, index.size());
-  ASSERT_EQ(2, index.docs_count());
-  ASSERT_EQ(2, index.live_docs_count());
+  ASSERT_EQ(2, index.Docs());
+  ASSERT_EQ(2, index.LiveDocs());
 
   // check segment 0
   {
     auto& segment = index[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(1, segment.docs_count());
-    ASSERT_EQ(1, segment.live_docs_count());
+    ASSERT_EQ(1, segment.Docs());
+    ASSERT_EQ(1, segment.LiveDocs());
 
     std::unordered_set<std::string_view> expected_name = {"A"};
     const auto* column = segment.Column(kNameId);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{segment, *column};
     ASSERT_EQ(expected_name.size(),
-              segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameId);
+              segment.Docs());  // total count of documents
+    auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
     auto term_itr = terms->iterator();
     ASSERT_TRUE(term_itr->next());
@@ -180,17 +165,16 @@ TEST_P(Format13TestCase, formats_13) {
   // check segment 1
   {
     auto& segment = index[1];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(1, segment.docs_count());
-    ASSERT_EQ(1, segment.live_docs_count());
+    ASSERT_EQ(1, segment.Docs());
+    ASSERT_EQ(1, segment.LiveDocs());
 
     std::unordered_set<std::string_view> expected_name = {"B"};
     const auto* column = segment.Column(kNameId);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{segment, *column};
     ASSERT_EQ(expected_name.size(),
-              segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameId);
+              segment.Docs());  // total count of documents
+    auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
     auto term_itr = terms->iterator();
     ASSERT_TRUE(term_itr->next());
@@ -207,7 +191,7 @@ TEST_P(Format13TestCase, formats_13) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 static const auto kTestValues =
   ::testing::Combine(::testing::ValuesIn(kTestDirs));
 

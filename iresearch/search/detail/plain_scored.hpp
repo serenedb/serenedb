@@ -45,12 +45,12 @@ class PlainFillScored {
 
   PlainFillScored() = default;
 
-  PlainFillScored(const PostingMeta& meta, const IndexInput& doc_in,
+  PlainFillScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                   IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     _leaf.Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
@@ -75,14 +75,14 @@ class ConstFillScored {
 
   ConstFillScored() = default;
 
-  ConstFillScored(const PostingMeta& meta, const IndexInput& doc_in,
-                  bool has_score_bounds, const SubReader& segment,
+  ConstFillScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                  bool has_score_bounds, const SegmentView& segment,
                   const TermReader& field, const ScoreArgs& args) {
     Prepare(meta, doc_in, has_score_bounds, segment, field, args);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               bool has_score_bounds, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
     _value = ConstantTermOf(segment, field, args);
     _leaf.Prepare(meta, doc_in, field.meta().index_features, has_score_bounds,
@@ -109,7 +109,7 @@ class PlainCountScored {
 
   PlainCountScored() = default;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     _leaf.Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
@@ -121,16 +121,13 @@ class PlainCountScored {
     Clear(own.data(), words);
     const auto next = _leaf.FillOr(min, max, own.data());
     for (size_t w = 0; w != words; ++w) {
-      auto word = own[w];
+      const auto word = own[w];
       if (word == 0) {
         continue;
       }
       mask[w] |= word;
       auto* const base = counts + w * kWindowBits;
-      do {
-        ++base[static_cast<uint32_t>(std::countr_zero(word))];
-        word = PopBit(word);
-      } while (word != 0);
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE { ++base[bit]; });
     }
     return next;
   }
@@ -150,8 +147,8 @@ class ConstCountScored {
 
   ConstCountScored() = default;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               bool has_score_bounds, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
     _value = ConstantTermOf(segment, field, args);
     _leaf.Prepare(meta, doc_in, field.meta().index_features, has_score_bounds,
@@ -165,19 +162,17 @@ class ConstCountScored {
     Clear(own.data(), words);
     const auto next = _leaf.FillOr(min, max, own.data());
     for (size_t w = 0; w != words; ++w) {
-      auto word = own[w];
+      const auto word = own[w];
       if (word == 0) {
         continue;
       }
       mask[w] |= word;
       auto* const tally = counts + w * kWindowBits;
       auto* const scores = window + w * kWindowBits;
-      do {
-        const auto slot = static_cast<uint32_t>(std::countr_zero(word));
+      ForEachSetBit(word, [&](uint32_t slot) IRS_FORCE_INLINE {
         ++tally[slot];
         irs::Merge<MergeType>(scores[slot], _value);
-        word = PopBit(word);
-      } while (word != 0);
+      });
     }
     return next;
   }
@@ -194,12 +189,12 @@ class PlainProbeScored {
 
   PlainProbeScored() = default;
 
-  PlainProbeScored(const PostingMeta& meta, const IndexInput& doc_in,
+  PlainProbeScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                    IndexFeatures layout, bool bounds) {
     Prepare(meta, doc_in, layout, bounds);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool bounds) {
     _docs_count = meta.docs_count;
     _leaf.Prepare(meta, doc_in, layout, bounds);

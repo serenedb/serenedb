@@ -91,7 +91,7 @@ class WordsField : public tests::FieldBase {
   std::string_view Value() const final { return _value; }
 
  private:
-  bool Write(irs::DataOutput&) const final { return false; }
+  bool Write(duckdb::WriteStream&) const final { return false; }
 
   std::string _value;
   mutable irs::analysis::DelimitedTokenizer _stream{" "};
@@ -195,7 +195,6 @@ class ScoreConstantTest : public tests::FilterTestCaseBase {
  protected:
   void BuildIndex() {
     auto writer = open_writer(tests::kOmCreate);
-    ASSERT_NE(nullptr, writer);
     for (const auto& words : {std::vector<std::string>{"fox", "fox", "dog"},
                               std::vector<std::string>{"fox", "cat"},
                               std::vector<std::string>{"dog", "cat", "bird"},
@@ -205,9 +204,9 @@ class ScoreConstantTest : public tests::FilterTestCaseBase {
         doc.insert(std::make_shared<WordsField>(id, words), true, false);
       }
       ASSERT_TRUE(
-        tests::Insert(*writer, doc.indexed.begin(), doc.indexed.end()));
+        tests::Insert(writer, doc.indexed.begin(), doc.indexed.end()));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 };
 
@@ -229,7 +228,7 @@ TEST_P(ScoreConstantTest, folds_only_what_reads_nothing_per_document) {
         irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
 
       tests::PreparedFilter prepared{filter, index, scorer.get()};
-      const auto* reader = segment.field(id);
+      const auto* reader = segment.Field(id);
       ASSERT_NE(nullptr, reader);
       ASSERT_NE(nullptr, irs::detail::DocOf(*reader));
 
@@ -322,7 +321,7 @@ TEST_P(ScoreConstantTest, every_root_answers_every_combination) {
         size_t seen = 0;
         constexpr auto kWindow = irs::doc_limits::kMinCapacity;
         const auto end = irs::doc_limits::min() +
-                         static_cast<irs::doc_id_t>((index)[0].docs_count());
+                         static_cast<irs::doc_id_t>((index)[0].Docs());
         for (auto min = irs::doc_limits::min(); min < end; min += kWindow) {
           const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
           const auto n = plan->Run(min, max, docs.data(), scores.data());
@@ -353,7 +352,6 @@ TEST_P(ScoreConstantTest, constant_over_freq_field_steps_over_full_blocks) {
   constexpr size_t kDocs = 400;
   {
     auto writer = open_writer(tests::kOmCreate);
-    ASSERT_NE(nullptr, writer);
     for (size_t i = 0; i != kDocs; ++i) {
       std::vector<std::string> words{"common", "common"};
       if (i % 3 == 0) {
@@ -362,9 +360,9 @@ TEST_P(ScoreConstantTest, constant_over_freq_field_steps_over_full_blocks) {
       tests::Document doc;
       doc.insert(std::make_shared<WordsField>(kFreqNorm, words), true, false);
       ASSERT_TRUE(
-        tests::Insert(*writer, doc.indexed.begin(), doc.indexed.end()));
+        tests::Insert(writer, doc.indexed.begin(), doc.indexed.end()));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
   auto index = open_reader();
   ASSERT_EQ(1, index.size());
@@ -411,7 +409,7 @@ TEST_P(ScoreConstantTest, bm25_degrades_to_freq_one_norm_one) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
 
   tests::PreparedFilter prepared{filter, index, scorer.get()};
-  const auto* reader = segment.field(kNone);
+  const auto* reader = segment.Field(kNone);
   ASSERT_NE(nullptr, reader);
   ASSERT_NE(nullptr, irs::detail::DocOf(*reader));
 
@@ -455,7 +453,7 @@ TEST_P(ScoreConstantTest, bm25_degrades_to_freq_one_norm_one) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(score_constant_test, ScoreConstantTest,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

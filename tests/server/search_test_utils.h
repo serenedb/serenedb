@@ -20,22 +20,26 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -43,7 +47,8 @@
 #include "connector/column_id.h"
 #include "connector/search_sink_writer.hpp"
 #include "engine_context.h"
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
+#include "search/store_version.h"
 
 namespace sdb::test {
 
@@ -55,14 +60,16 @@ inline duckdb::DatabaseInstance& EngineDb() {
 
 inline catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
   static auto gTokenizer = std::make_shared<catalog::Tokenizer>(
-    search::Features{},
-    irs::analysis::TokenizerConfig{.config = irs::KeywordTokenizer::Options{}});
-  return {.analyzer = gTokenizer->Acquire(EngineContext()),
+    search::Features{}, irs::analysis::TokenizerOptions{
+                          .config = irs::KeywordTokenizer::Options{}});
+  return {.analyzer = irs::analysis::TokenizerPool::Acquire(
+            gTokenizer->Bind(EngineContext(), duckdb::LogicalType::VARCHAR),
+            EngineContext()),
           .features = irs::IndexFeatures::None};
 }
 
 inline void WriteValues(
-  irs::IndexWriter::Transaction& trx, std::span<const int64_t> values,
+  irs::SegmentSession& trx, std::span<const int64_t> values,
   const duckdb::Vector* pk = nullptr,
   catalog::PkColumnKind pk_kind = catalog::PkColumnKind::None) {
   connector::DuckDBSearchSinkInsertWriter sink{
@@ -78,20 +85,38 @@ inline void WriteValues(
   sink.Finish();
 }
 
-inline uint64_t IdOf(const irs::SubReader& segment) {
-  uint64_t id = 0;
-  EXPECT_TRUE(irs::ParseSegmentId(segment.Meta().name, id));
-  return id;
+inline std::shared_ptr<const search::StoreVersion> VersionOf(
+  std::span<const irs::WrittenSegment> segments,
+  const search::StoreVersion* prev = nullptr) {
+  auto version = std::make_shared<search::StoreVersion>();
+  for (const auto& [segment, deleted] : segments) {
+    version->entries.push_back(std::make_shared<const search::StoreEntry>(
+      search::StoreEntry{.segment = segment, .deleted = deleted}));
+  }
+  version->Seal(prev);
+  return version;
 }
 
-inline uint32_t IndexOf(const irs::DirectoryReader& snapshot, uint64_t id) {
+inline std::shared_ptr<const search::StoreVersion> VersionOf(
+  const ::tests::Reader& reader) {
+  return VersionOf(reader.Written());
+}
+
+inline uint32_t IndexOf(std::span<const irs::SegmentView> snapshot,
+                        uint64_t id) {
   for (uint32_t index = 0; index != snapshot.size(); ++index) {
-    if (IdOf(snapshot[index]) == id) {
+    if (snapshot[index].Id() == id) {
       return index;
     }
   }
   ADD_FAILURE() << "no segment " << id;
   return 0;
+}
+
+inline std::string MemoryRoot(std::string_view name) {
+  static constinit std::atomic<uint64_t> gNext{0};
+  return absl::StrCat("memory://", name, "/",
+                      gNext.fetch_add(1, std::memory_order_relaxed));
 }
 
 inline std::vector<std::pair<uint64_t, irs::doc_id_t>> RemovedDocs(
@@ -109,23 +134,28 @@ inline std::vector<std::pair<uint64_t, irs::doc_id_t>> RemovedDocs(
   return docs;
 }
 
-inline const irs::DirectoryReader& OneRowSegments() {
-  static irs::MemoryDirectory dir;
-  static const irs::DirectoryReader reader = [] {
-    irs::IndexWriterOptions options;
-    options.db = &EngineDb();
-    options.reader_options.db = &EngineDb();
-    auto writer =
-      ::tests::IndexWriter::Make(dir, ::tests::kOmCreate, std::move(options));
+struct OneRowIndex {
+  ::tests::IndexDir dir{EngineDb(), MemoryRoot("one_row_segments")};
+  ::tests::Reader reader = [this] {
     for (int64_t value = 0; value != 8; ++value) {
-      auto trx = writer->GetBatch();
-      WriteValues(trx.Native(), std::array{value});
-      EXPECT_TRUE(trx.Commit());
-      writer->RefreshCommit();
+      auto session = dir.Session();
+      WriteValues(session, std::array{value});
+      dir.Commit(session);
     }
-    return writer->GetSnapshot();
+    return dir.Read();
   }();
-  return reader;
-}
+};
+
+inline std::unique_ptr<OneRowIndex> gOneRowIndex;
+
+inline const ::tests::Reader& OneRowSegments() { return gOneRowIndex->reader; }
+
+class OneRowSegmentsTest : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() {
+    gOneRowIndex = std::make_unique<OneRowIndex>();
+  }
+  static void TearDownTestSuite() { gOneRowIndex.reset(); }
+};
 
 }  // namespace sdb::test

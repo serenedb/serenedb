@@ -20,9 +20,11 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <cstdint>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -32,20 +34,19 @@
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 
 namespace irs {
 
 class ReadContext;
-class ColReader;
+class SegmentReader;
 
 inline constexpr size_t kCentroidTermWidth = 4;
 
 inline void EncodeCentroidTerm(uint32_t id, byte_type* out) noexcept {
-  auto* p = out;
-  irs::WriteBE<uint32_t>(id, p);
+  absl::big_endian::Store32(out, id);
 }
 
 using VectorDistanceFn = float (*)(const byte_type*, const byte_type*, size_t);
@@ -81,38 +82,16 @@ class IvfVectorReader {
   size_t _cap = 0;
 };
 
-class IvfIndex final : public AnnIndex {
- public:
-  explicit IvfIndex(CentroidsTree&& tree) noexcept : _tree{std::move(tree)} {}
+QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
+                                const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const VectorFilterOptions& opts,
+                                uint32_t effort);
 
-  CentroidsTree& Tree() noexcept { return _tree; }
-  const CentroidsTree& Tree() const noexcept { return _tree; }
-
-  AnnKind Kind() const noexcept final { return AnnKind::Ivf; }
-
-  uint32_t Dim() const noexcept final {
-    return static_cast<uint32_t>(_tree.Dim());
-  }
-
-  bool Empty() const noexcept final { return _tree.Empty(); }
-
-  bool SupportsFilter() const noexcept final { return true; }
-
-  bool SupportsRange() const noexcept final { return true; }
-
-  QueryBuilder::ptr PrepareKnn(const SubReader& segment,
-                               const PrepareContext& ctx,
-                               const VectorFilterOptions& opts, uint32_t effort,
-                               AnnQueryCache* cache) const final;
-
-  QueryBuilder::ptr PrepareRange(const SubReader& segment,
-                                 const PrepareContext& ctx,
-                                 const VectorFilterOptions& opts, float radius,
-                                 bool inclusive, uint32_t effort,
-                                 AnnQueryCache* cache) const final;
-
- private:
-  CentroidsTree _tree;
-};
+QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
+                                  const SegmentView& segment,
+                                  const PrepareContext& ctx,
+                                  const VectorFilterOptions& opts, float radius,
+                                  bool inclusive);
 
 }  // namespace irs

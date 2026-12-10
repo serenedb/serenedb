@@ -23,25 +23,24 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/index/index_meta.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <vector>
 
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
 
 namespace {
 
-[[maybe_unused]] void PrintCompaction(const irs::IndexReader& reader,
+[[maybe_unused]] void PrintCompaction(std::span<const irs::SegmentView> reader,
                                       const irs::CompactionPolicy& policy) {
   struct LessT {
-    bool operator()(const irs::SubReader* lhs,
-                    const irs::SubReader* rhs) const {
-      auto& lhs_meta = lhs->Meta();
-      auto& rhs_meta = rhs->Meta();
-      return lhs_meta.byte_size == rhs_meta.byte_size
-               ? lhs_meta.name < rhs_meta.name
-               : lhs_meta.byte_size < rhs_meta.byte_size;
+    bool operator()(const irs::SegmentView* lhs,
+                    const irs::SegmentView* rhs) const {
+      return lhs->Base().Bytes() == rhs->Base().Bytes()
+               ? lhs->Id() < rhs->Id()
+               : lhs->Base().Bytes() < rhs->Base().Bytes();
     }
   };
   irs::Compaction candidates;
@@ -56,25 +55,24 @@ namespace {
       break;
     }
 
-    std::set<const irs::SubReader*, LessT> sorted_candidates(
+    std::set<const irs::SegmentView*, LessT> sorted_candidates(
       candidates.begin(), candidates.end(), LessT());
 
     std::cerr << "Compaction " << i++ << ": ";
     for (auto* segment : sorted_candidates) {
-      auto& meta = segment->Meta();
-      std::cerr << meta.byte_size << " ("
-                << double(meta.live_docs_count) / meta.docs_count << "), ";
+      std::cerr << segment->Base().Bytes() << " ("
+                << double(segment->LiveDocs()) / segment->Docs() << "), ";
     }
     std::cerr << "\n";
 
     // register candidates for compaction
     for (const auto* candidate : candidates) {
-      compacting_segments.emplace(candidate->Meta().name);
+      compacting_segments.emplace(candidate->Id());
     }
   }
 }
 
-void AssertCandidates(const irs::IndexReader& reader,
+void AssertCandidates(std::span<const irs::SegmentView> reader,
                       const std::vector<size_t>& expected_candidates,
                       const irs::Compaction& actual_candidates) {
   ASSERT_EQ(expected_candidates.size(), actual_candidates.size());
@@ -87,79 +85,17 @@ void AssertCandidates(const irs::IndexReader& reader,
   }
 }
 
-class SubReaderMock final : public irs::SubReader {
+using Segments = std::vector<irs::WrittenSegment>;
+
+class IndexReaderMock final : public tests::Reader {
  public:
-  explicit SubReaderMock(const irs::SegmentInfo meta) : _meta{meta} {}
-
-  uint64_t CountMappedMemory() const final { return 0; }
-
-  const irs::SegmentInfo& Meta() const final { return _meta; }
-
-  const SubReaderMock& operator*() const noexcept { return *this; }
-
-  // Live & deleted docs
-
-  const irs::DocumentMask* docs_mask() const final { return nullptr; }
-
-  // Returns an iterator over live documents in current segment.
-  irs::lead::Node::ptr docs_iterator() const final {
-    EXPECT_FALSE(true);
-    return nullptr;
-  }
-
-  // Inverted index
-
-  std::span<const irs::field_id> field_ids() const final {
-    EXPECT_FALSE(true);
-    return {};
-  }
-
-  // Returns corresponding term_reader by the specified field id.
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    EXPECT_FALSE(true);
-    return {};
-  }
-
-  irs::NormReader::ptr norms(irs::field_id) const final {
-    EXPECT_FALSE(true);
-    return nullptr;
-  }
-
- private:
-  irs::SegmentInfo _meta;
+  explicit IndexReaderMock(const ::Segments& segments) { Add(segments); }
 };
 
-using Segments = std::vector<irs::SegmentInfo>;
-
-class IndexReaderMock final : public irs::IndexReader {
- public:
-  explicit IndexReaderMock(const Segments& segments)
-    : _readers{segments.begin(), segments.end()} {
-    for (const auto& segment : segments) {
-      _docs += segment.docs_count;
-      _live += segment.live_docs_count;
-    }
-  }
-
-  uint64_t CountMappedMemory() const final { return 0; }
-  uint64_t live_docs_count() const final { return _live; }
-  uint64_t docs_count() const final { return _docs; }
-  const irs::SubReader& operator[](size_t i) const final { return _readers[i]; }
-  size_t size() const final { return _readers.size(); }
-
- private:
-  std::vector<SubReaderMock> _readers;
-  uint64_t _docs = 0;
-  uint64_t _live = 0;
-};
-
-void AddSegment(Segments& meta, std::string_view name, irs::doc_id_t docs_count,
+void AddSegment(Segments& meta, std::string_view, irs::doc_id_t docs_count,
                 irs::doc_id_t live_docs_count, size_t size) {
-  auto& segment = meta.emplace_back();
-  segment.name = name;
-  segment.docs_count = docs_count;
-  segment.live_docs_count = live_docs_count;
-  segment.byte_size = size;
+  meta.push_back(
+    tests::MakeSegment(meta.size() + 1, docs_count, live_docs_count, size));
 }
 
 }  // namespace
@@ -187,7 +123,7 @@ TEST(CompactionTierTest, MaxCompactSize) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments_bytes, candidates.size());
     }
@@ -198,7 +134,7 @@ TEST(CompactionTierTest, MaxCompactSize) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments_bytes, candidates.size());
     }
@@ -209,7 +145,7 @@ TEST(CompactionTierTest, MaxCompactSize) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(reader.size() - 2 * options.max_segments_bytes,
                 candidates.size());
@@ -271,7 +207,7 @@ TEST(CompactionTierTest, EmptyCompactingSegment) {
   options.min_segments = 1;
   options.max_segments_bytes = std::numeric_limits<size_t>::max();
 
-  irs::CompactingSegments compacting_segments{reader[0].Meta().name};
+  irs::CompactingSegments compacting_segments{reader[0].Id()};
   auto policy = irs::index_utils::MakePolicy(options);
   irs::Compaction candidates;
   policy(candidates, reader, compacting_segments);
@@ -289,7 +225,7 @@ TEST(CompactionTierTest, EmptySegment) {
   options.min_segments = 1;
   options.max_segments_bytes = std::numeric_limits<size_t>::max();
 
-  irs::CompactingSegments compacting_segments{reader[0].Meta().name};
+  irs::CompactingSegments compacting_segments{reader[0].Id()};
   auto policy = irs::index_utils::MakePolicy(options);
   irs::Compaction candidates;
   policy(candidates, reader, compacting_segments);
@@ -320,7 +256,7 @@ TEST(CompactionTierTest, MaxCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -331,7 +267,7 @@ TEST(CompactionTierTest, MaxCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -342,7 +278,7 @@ TEST(CompactionTierTest, MaxCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(reader.size() - 2 * options.max_segments, candidates.size());
     }
@@ -372,7 +308,7 @@ TEST(CompactionTierTest, MaxCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(reader.size(), candidates.size());
     }
@@ -421,7 +357,7 @@ TEST(CompactionTierTest, MaxCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -432,7 +368,7 @@ TEST(CompactionTierTest, MaxCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -471,7 +407,7 @@ TEST(CompactionTierTest, MinCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -482,7 +418,7 @@ TEST(CompactionTierTest, MinCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -512,7 +448,7 @@ TEST(CompactionTierTest, MinCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -523,7 +459,7 @@ TEST(CompactionTierTest, MinCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -534,7 +470,7 @@ TEST(CompactionTierTest, MinCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(reader.size() - 2 * options.max_segments, candidates.size());
     }
@@ -564,7 +500,7 @@ TEST(CompactionTierTest, MinCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -575,7 +511,7 @@ TEST(CompactionTierTest, MinCompactionCount) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(options.max_segments, candidates.size());
     }
@@ -638,7 +574,7 @@ TEST(CompactionTierTest, CompactFloor) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(5, candidates.size());
 
@@ -654,7 +590,7 @@ TEST(CompactionTierTest, CompactFloor) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(reader.size() - 5, candidates.size());
     }
@@ -684,7 +620,7 @@ TEST(CompactionTierTest, CompactFloor) {
       policy(candidates, reader, compacting_segments);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
       ASSERT_EQ(reader.size(), candidates.size());
     }
@@ -728,7 +664,7 @@ TEST(CompactionTierTest, PreferSegmentsWithRemovals) {
     AssertCandidates(reader, expected_tier, candidates);
     // register candidates for compaction
     for (const auto* candidate : candidates) {
-      compacting_segments.emplace(candidate->Meta().name);
+      compacting_segments.emplace(candidate->Id());
     }
   }
 
@@ -780,7 +716,7 @@ TEST(CompactionTierTest, Singleton) {
       AssertCandidates(reader, {0}, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -849,7 +785,7 @@ TEST(CompactionTierTest, LargestShareKeepsBigSegmentsOutOfSmallMerges) {
                                           compacting_segments);
     sizes.clear();
     for (const auto* candidate : candidates) {
-      sizes.push_back(candidate->Meta().byte_size);
+      sizes.push_back(candidate->Base().Bytes());
     }
     absl::c_sort(sizes);
     return sizes;
@@ -862,6 +798,38 @@ TEST(CompactionTierTest, LargestShareKeepsBigSegmentsOutOfSmallMerges) {
   EXPECT_EQ((Sizes{500, 500}), merged({500, 500}));
   EXPECT_EQ((Sizes{300, 400, 500}), merged({300, 400, 500}));
   EXPECT_EQ((Sizes{1, 2, 3}), merged({1, 2, 3, 700}));
+}
+
+TEST(CompactionTierTest, LargeSegmentsAreNotRewrittenToRemoveOne) {
+  irs::index_utils::CompactionTier options;
+  options.floor_segment_bytes = 10;
+  options.max_segments = 10;
+  options.min_segments = 1;
+  options.max_segments_bytes = 5000;
+  const auto merged = [&](std::vector<size_t> sizes) {
+    Segments meta;
+    for (size_t i = 0; i != sizes.size(); ++i) {
+      AddSegment(meta, std::to_string(i), 100, 100, sizes[i]);
+    }
+    IndexReaderMock reader{meta};
+    irs::CompactingSegments compacting_segments;
+    irs::Compaction candidates;
+    irs::index_utils::MakePolicy(options)(candidates, reader,
+                                          compacting_segments);
+    sizes.clear();
+    for (const auto* candidate : candidates) {
+      sizes.push_back(candidate->Base().Bytes());
+    }
+    absl::c_sort(sizes);
+    return sizes;
+  };
+  using Sizes = std::vector<size_t>;
+  EXPECT_EQ((Sizes{}), merged({2400, 2400}));
+  EXPECT_EQ((Sizes{}), merged({2400, 2400, 2400}));
+  EXPECT_EQ((Sizes{1200, 1300}), merged({1200, 1300}));
+  EXPECT_EQ((Sizes{1600, 1600, 1600}), merged({1600, 1600, 1600}));
+  EXPECT_EQ((Sizes(10, 340)), merged(Sizes(10, 340)));
+  EXPECT_EQ((Sizes{100, 100}), merged({100, 100, 2400, 2400}));
 }
 
 TEST(CompactionTierTest, Defaults) {
@@ -889,7 +857,7 @@ TEST(CompactionTierTest, Defaults) {
       AssertCandidates(reader, {0, 1, 2, 3, 4}, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -927,7 +895,7 @@ TEST(CompactionTierTest, Defaults) {
       AssertCandidates(reader, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -1011,7 +979,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -1064,7 +1032,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -1102,7 +1070,7 @@ TEST(CompactionTierTest, SkewedSegments) {
     IndexReaderMock reader{meta};
 
     const std::vector<std::vector<size_t>> expected_tiers{
-      {0, 1}, {2, 3}, {4, 5}, {6, 7}, {8, 9}};
+      {0, 1}, {2, 3}, {4, 5}, {6, 7}};
 
     for (auto& expected_tier : expected_tiers) {
       irs::Compaction candidates;
@@ -1113,7 +1081,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -1164,7 +1132,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -1222,7 +1190,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -1263,7 +1231,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
     ASSERT_EQ(reader.size(), compacting_segments.size());
@@ -1334,7 +1302,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -1378,7 +1346,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
 
@@ -1435,7 +1403,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
     ASSERT_EQ(reader.size(), compacting_segments.size());
@@ -1475,7 +1443,8 @@ TEST(CompactionTierTest, SkewedSegments) {
         AddSegment(meta, std::to_string(i), 100, 100, *begin);
       }
 
-      meta[10].live_docs_count = 1;
+      meta[10] = tests::MakeSegment(meta[10].segment->Id(), 100, 1,
+                                    meta[10].segment->Bytes());
     }
     IndexReaderMock reader{meta};
 
@@ -1495,7 +1464,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
     ASSERT_EQ(reader.size(), compacting_segments.size());
@@ -1534,7 +1503,8 @@ TEST(CompactionTierTest, SkewedSegments) {
         AddSegment(meta, std::to_string(i), 100, 100, *begin);
       }
 
-      meta[10].live_docs_count = 1;
+      meta[10] = tests::MakeSegment(meta[10].segment->Id(), 100, 1,
+                                    meta[10].segment->Bytes());
     }
     IndexReaderMock reader{meta};
 
@@ -1554,7 +1524,7 @@ TEST(CompactionTierTest, SkewedSegments) {
       AssertCandidates(reader, expected_tier, candidates);
       // register candidates for compaction
       for (const auto* candidate : candidates) {
-        compacting_segments.emplace(candidate->Meta().name);
+        compacting_segments.emplace(candidate->Id());
       }
     }
     ASSERT_EQ(reader.size(), compacting_segments.size());

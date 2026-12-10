@@ -1,0 +1,346 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test table creation with all (non-internal) compression algorithms, all types and all storage versions results in errors when it should
+
+# Test with various storage versions (these version numbers actually refer to
+# "serialization versions" (see storage_info.cpp), even though they are also
+# called "storage versions" in the code.
+statement ok
+CREATE DATABASE v1;
+
+statement ok
+CREATE DATABASE v2;
+
+statement ok
+CREATE DATABASE v3;
+
+statement ok
+CREATE DATABASE v4;
+
+statement ok
+CREATE DATABASE v5;
+
+statement ok
+CREATE DATABASE v6;
+
+statement ok
+CREATE DATABASE v7;
+
+foreach version v1 v2 v3 v4 v5 v6 v7
+
+statement ok
+USE ${version}
+
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double bool interval varchar
+
+###############################
+# RLE compression
+# Available on all versions
+###############################
+
+skipif type=interval
+skipif type=varchar
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION RLE
+);
+
+onlyif type=varchar
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION RLE
+);
+----
+<slt:ignore>Can't compress column "x" with type 'VARCHAR' (physical: VARCHAR) using compression type 'RLE'<slt:ignore>
+
+
+onlyif type=interval
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION RLE
+);
+----
+<slt:ignore>Can't compress column "x" with type 'INTERVAL' (physical: INTERVAL) using compression type 'RLE'<slt:ignore>
+
+
+###############################
+# Dictionary compression
+# Availabe up to v4, for varchar
+###############################
+
+skipif version=v5
+skipif version=v6
+skipif version=v7
+onlyif type=varchar
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Dictionary
+);
+
+skipif version=v5
+skipif version=v6
+skipif version=v7
+skipif type=varchar
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Dictionary
+);
+----
+<REGEX>:.*Can't compress column "x" with type '.*' \(physical: .*\) using compression type 'Dictionary'\n
+
+
+skipif version=v1
+skipif version=v2
+skipif version=v3
+skipif version=v4
+statement error Can't compress using user-provided compression type 'Dictionary', that type is deprecated and only has decompress support
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Dictionary
+);
+
+###############################
+# PFOR compression
+# Not implemented yet
+###############################
+
+statement error Can't compress using user-provided compression type 'PFOR', that type is not available yet
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION PFOR
+);
+
+###############################
+# Bitpacking compression
+# Available on all versions, mostly integer types
+###############################
+
+skipif type=float
+skipif type=double
+skipif type=interval
+skipif type=varchar
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Bitpacking
+);
+
+# Not tested: float, double, interval
+onlyif type=varchar
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Bitpacking
+);
+----
+<slt:ignore>Can't compress column "x" with type 'VARCHAR' (physical: VARCHAR) using compression type 'BitPacking'<slt:ignore>
+
+
+###############################
+# FSST compression
+# Availabe up to v4, for varchar
+###############################
+
+skipif version=v5
+skipif version=v6
+skipif version=v7
+onlyif type=varchar
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION FSST
+);
+
+skipif version=v5
+skipif version=v6
+skipif version=v7
+skipif type=varchar
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION FSST
+);
+----
+<REGEX>:.*Can't compress column "x" with type '.*' \(physical: .*\) using compression type 'FSST'\n
+
+
+skipif version=v1
+skipif version=v2
+skipif version=v3
+skipif version=v4
+statement error Can't compress using user-provided compression type 'FSST', that type is deprecated and only has decompress support
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION FSST
+);
+
+###############################
+# Chimp compression
+# Deprecated for all versions
+###############################
+
+statement error Can't compress using user-provided compression type 'Chimp', that type is deprecated and only has decompress support
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Chimp
+);
+
+###############################
+# Patas compression
+# Deprecated for all versions
+###############################
+
+statement error Can't compress using user-provided compression type 'Patas', that type is deprecated and only has decompress support
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Patas
+);
+
+###############################
+# ALP compression
+# Available on all versions, float and double only
+###############################
+
+onlyif type=float
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Alp
+);
+
+onlyif type=double
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Alp
+);
+
+skipif type=float
+skipif type=double
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Alp
+);
+----
+<REGEX>:.*Can't compress column "x" with type '.*' \(physical: .*\) using compression type 'ALP'\n
+
+
+###############################
+# ALPRD compression
+# Available on all versions, float and double only
+###############################
+
+onlyif type=float
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Alprd
+);
+
+onlyif type=double
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Alprd
+);
+
+skipif type=float
+skipif type=double
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Alprd
+);
+----
+<REGEX>:.*Can't compress column "x" with type '.*' \(physical: .*\) using compression type 'ALPRD'\n
+
+
+###############################
+# Zstd compression
+# Available from version v4, for varchar
+###############################
+
+skipif version=v4
+skipif version=v5
+skipif version=v6
+skipif version=v7
+statement error Can't compress using user-provided compression type 'ZSTD', that type is not available yet
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Zstd
+);
+
+skipif version=v1
+skipif version=v2
+skipif version=v3
+onlyif type=varchar
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Zstd
+);
+
+###############################
+# Roaring compression
+# Available from version v4, for bool and bit
+###############################
+
+skipif version=v4
+skipif version=v5
+skipif version=v6
+skipif version=v7
+statement error Can't compress using user-provided compression type 'Roaring', that type is not available yet
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Roaring
+);
+
+# Not tested: bit
+skipif version=v1
+skipif version=v2
+skipif version=v3
+onlyif type=bool
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Roaring
+);
+
+skipif version=v1
+skipif version=v2
+skipif version=v3
+skipif type=bool
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION Roaring
+);
+----
+<REGEX>:.*Can't compress column "x" with type '.*' \(physical: .*\) using compression type 'Roaring'\n
+
+
+###############################
+# DictFSST compression
+# Available from version v5, for varchar
+###############################
+
+skipif version=v5
+skipif version=v6
+skipif version=v7
+statement error Can't compress using user-provided compression type 'DICT_FSST', that type is not available yet
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION DICT_FSST
+);
+
+skipif version=v1
+skipif version=v2
+skipif version=v3
+skipif version=v4
+onlyif type=varchar
+statement ok
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION DICT_FSST
+);
+
+# Not tested: all other types
+skipif version=v1
+skipif version=v2
+skipif version=v3
+skipif version=v4
+onlyif type=integer
+statement error
+CREATE OR REPLACE TABLE t(
+	x ${type} USING COMPRESSION DICT_FSST
+);
+----
+<slt:ignore>Can't compress column "x" with type 'INTEGER' (physical: INT32) using compression type 'DICT_FSST'<slt:ignore>
+
+
+endloop
+
+endloop

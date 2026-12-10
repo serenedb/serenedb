@@ -41,9 +41,8 @@ namespace {
 
 constexpr std::string_view kStartLocation = "START WAL LOCATION: ";
 constexpr std::string_view kFormatKey = "SERENEDB BACKUP FORMAT: ";
-constexpr std::string_view kSystemKey = "SERENEDB SYSTEM IDENTIFIER: ";
-constexpr std::string_view kLogKey = "SERENEDB LOG: ";
-constexpr std::string_view kStoreKey = "SERENEDB STORE: ";
+constexpr std::string_view kServerKey = "SERENEDB SERVER: ";
+constexpr std::string_view kSnapshotKey = "SERENEDB SNAPSHOT: ";
 constexpr std::string_view kChecksumKey = "SERENEDB CHECKSUM: ";
 constexpr std::string_view kSereneDBPrefix = "SERENEDB ";
 
@@ -78,7 +77,7 @@ std::string WalFileName(uint64_t lsn) {
 }
 
 std::string BuildBackupLabel(std::string_view label, uint64_t start_lsn,
-                             uint64_t system_identifier, absl::Time start_time,
+                             const UniqueId& server_id, absl::Time start_time,
                              const Cut& cut) {
   const auto one_line = absl::StrReplaceAll(label, {{"\n", " "}, {"\r", " "}});
   const auto lsn = pg::FormatLsn(start_lsn);
@@ -88,11 +87,8 @@ std::string BuildBackupLabel(std::string_view label, uint64_t start_lsn,
     "BACKUP FROM: primary\n", "START TIME: ",
     absl::FormatTime("%Y-%m-%d %H:%M:%S UTC", start_time, absl::UTCTimeZone()),
     "\n", "LABEL: ", one_line, "\n", "START TIMELINE: ", kTimeline, "\n",
-    kFormatKey, kBackupLabelFormat, "\n", kSystemKey, system_identifier, "\n",
-    kLogKey, cut.log_link.string(), " ", cut.log_size, "\n");
-  for (const auto& store : cut.stores) {
-    absl::StrAppend(&out, kStoreKey, store.oid, "\n");
-  }
+    kFormatKey, kBackupLabelFormat, "\n", kServerKey, server_id.Hex(), "\n",
+    kSnapshotKey, cut.snapshot, "\n");
   absl::StrAppend(&out, kChecksumKey, Checksum(out), "\n");
   return out;
 }
@@ -112,8 +108,8 @@ absl::StatusOr<BackupLabel> ParseBackupLabel(std::string_view text) {
   BackupLabel label;
   bool has_start = false;
   bool has_format = false;
-  bool has_system = false;
-  bool has_log = false;
+  bool has_server = false;
+  bool has_snapshot = false;
   for (auto line :
        absl::StrSplit(text.substr(0, checksum_at), '\n', absl::SkipEmpty())) {
     std::string_view value;
@@ -137,31 +133,28 @@ absl::StatusOr<BackupLabel> ParseBackupLabel(std::string_view text) {
           absl::StrCat("unsupported backup_label format ", format));
       }
       has_format = true;
-    } else if (absl::ConsumePrefix(&value, kSystemKey)) {
-      if (!ParseFields(value, label.system_identifier)) {
+    } else if (absl::ConsumePrefix(&value, kServerKey)) {
+      const auto server_id =
+        UniqueId::FromHex(absl::StripAsciiWhitespace(value));
+      if (!server_id || !*server_id) {
         return Malformed(line);
       }
-      has_system = true;
-    } else if (absl::ConsumePrefix(&value, kLogKey)) {
-      const auto space = value.rfind(' ');
-      if (space == std::string_view::npos || space == 0 ||
-          !absl::SimpleAtoi(value.substr(space + 1), &label.cut.log_size)) {
+      label.server_id = *server_id;
+      has_server = true;
+    } else if (absl::ConsumePrefix(&value, kSnapshotKey)) {
+      label.cut.snapshot = absl::StripAsciiWhitespace(value);
+      if (label.cut.snapshot.empty() || label.cut.snapshot == "." ||
+          label.cut.snapshot == ".." ||
+          label.cut.snapshot.find('/') != std::string::npos) {
         return Malformed(line);
       }
-      label.cut.log_link = std::string{value.substr(0, space)};
-      has_log = true;
-    } else if (absl::ConsumePrefix(&value, kStoreKey)) {
-      StoreCut store;
-      if (!ParseFields(value, store.oid)) {
-        return Malformed(line);
-      }
-      label.cut.stores.push_back(store);
+      has_snapshot = true;
     } else {
       return absl::InvalidArgumentError(
         absl::StrCat("unknown backup_label line: \"", line, "\""));
     }
   }
-  if (!has_start || !has_format || !has_system || !has_log) {
+  if (!has_start || !has_format || !has_server || !has_snapshot) {
     return absl::InvalidArgumentError(
       "backup_label is missing a required line");
   }

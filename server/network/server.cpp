@@ -26,11 +26,11 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>

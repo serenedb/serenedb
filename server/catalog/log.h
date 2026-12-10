@@ -30,9 +30,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb_versions/storage_version.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <iresearch/utils/group_commit.hpp>
 #include <memory>
 #include <optional>

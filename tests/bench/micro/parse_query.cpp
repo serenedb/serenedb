@@ -52,13 +52,15 @@
 
 #include <benchmark/benchmark.h>
 
-#include <duckdb.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/query_node/select_node.hpp>
-#include <duckdb/parser/statement/select_statement.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/query_node/select_node.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+
+#include "test_resources.hpp"
 
 namespace {
 
@@ -66,7 +68,7 @@ constinit std::unique_ptr<duckdb::DuckDB> gDb;
 
 duckdb::DuckDB& Db() {
   if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(nullptr);
+    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
   }
   return *gDb;
 }

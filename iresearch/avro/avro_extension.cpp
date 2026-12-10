@@ -1,0 +1,22 @@
+#include "iresearch/duckdb.hpp"
+
+#include "iresearch/avro/avro_copy.hpp"
+#include "iresearch/avro/avro_metadata.hpp"
+#include "iresearch/main/config.hpp"
+#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/avro/read_avro.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
+
+namespace duckdb {
+
+void RegisterAvroExtension(ExtensionLoader &loader) {
+	loader.RegisterFunction(ReadAvro::GetFunctionSet());
+	TableFunctionSet single_file_set("read_single_avro_file");
+	single_file_set.AddFunction(ReadAvro::GetSingleFileFunction());
+	loader.RegisterFunction(std::move(single_file_set));
+	loader.RegisterFunction(AvroMetadata::GetFunction());
+	loader.RegisterFunction(AvroCopyFunction::Create());
+	DBConfig::GetConfig(loader.GetDatabaseInstance()).replacement_scans.emplace_back(ReadAvro::Replacement);
+}
+
+} // namespace duckdb

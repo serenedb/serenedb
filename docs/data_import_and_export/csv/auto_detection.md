@@ -1,5 +1,6 @@
 ---
 title: Auto Detection
+description: "Learn how read_csv detects a CSV file's delimiter, column types and header. Check what it found with sniff_csv, and override any option it gets wrong."
 split: headings
 ---
 

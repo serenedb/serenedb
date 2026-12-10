@@ -1,5 +1,7 @@
 ---
-title: JSON Type
+title: "JSON Type: validation rules and casts to SQL types"
+sidebar_label: JSON Type
+description: "Store JSON in a JSON column in SereneDB: which values it accepts, why whitespace and key order matter, and how to cast JSON to STRUCT and other types."
 sidebar_position: 5
 split: page
 ---

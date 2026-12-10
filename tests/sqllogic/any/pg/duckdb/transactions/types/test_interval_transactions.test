@@ -1,0 +1,93 @@
+# description: Test transaction ops with intervals
+
+# create table
+connection con1
+statement ok
+CREATE TABLE interval (t INTERVAL);
+
+connection con1
+statement ok
+INSERT INTO interval VALUES (INTERVAL '20' DAY), (INTERVAL '1' YEAR), (INTERVAL '1' MONTH);
+
+# update
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+UPDATE interval SET t=INTERVAL '1' MONTH WHERE t=INTERVAL '20' DAY;
+
+# now we only have two distinct values in con
+connection con1
+query
+SELECT * FROM interval ORDER BY 1
+----
+t
+1 mon
+1 mon
+1 year
+
+connection con1
+query
+SELECT COUNT(DISTINCT t) FROM interval
+----
+count
+2
+
+# in con2 we still have 3
+connection con2
+query
+SELECT * FROM interval ORDER BY 1
+----
+t
+20 days
+1 mon
+1 year
+
+connection con2
+query
+SELECT COUNT(DISTINCT t) FROM interval
+----
+count
+3
+
+# rollback
+connection con1
+statement ok
+ROLLBACK
+
+# after the rollback we are back to 3
+connection con1
+query
+SELECT COUNT(DISTINCT t) FROM interval
+----
+count
+3
+
+# now commit it
+connection con1
+statement ok
+UPDATE interval SET t=INTERVAL '1' MONTH WHERE t=INTERVAL '20' DAY;
+
+connection con1
+query
+SELECT t, COUNT(*) FROM interval GROUP BY t ORDER BY 2 DESC
+----
+t	count
+1 mon	2
+1 year	1
+
+connection con1
+query
+SELECT COUNT(DISTINCT t) FROM interval
+----
+count
+2
+
+connection con2
+query
+SELECT COUNT(DISTINCT t) FROM interval
+----
+count
+2

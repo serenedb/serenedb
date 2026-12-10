@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: Issue 2496: Incorrect Struct Sorting Order on Ties
+
+statement ok
+CREATE TABLE list_str AS
+SELECT * FROM (VALUES
+	({'x': 'duck', 'y': ''}),
+	({'x': 'duck', 'y': 'goose'})
+) tbl(i)
+
+query
+SELECT lhs.i, rhs.i
+FROM list_str lhs, list_str rhs
+ORDER BY lhs.i, rhs.i
+----
+(duck,"")	(duck,"")
+(duck,"")	(duck,goose)
+(duck,goose)	(duck,"")
+(duck,goose)	(duck,goose)
+
+statement ok
+CREATE TABLE test AS
+SELECT * FROM (VALUES
+	(['duck', '']),
+	(['duck', 'goose'])
+) tbl(i)
+
+query
+SELECT lhs.i, rhs.i
+FROM test lhs, test rhs
+ORDER BY lhs.i, rhs.i
+----
+{duck,""}	{duck,""}
+{duck,""}	{duck,goose}
+{duck,goose}	{duck,""}
+{duck,goose}	{duck,goose}

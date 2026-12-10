@@ -1,5 +1,6 @@
 ---
 title: "filter_tokens"
+description: "Drop tokens by length or with a SQL lambda, such as one-character tokens, long hashes or URLs, as a stage of a text search dictionary pipeline."
 split: headings
 ---
 

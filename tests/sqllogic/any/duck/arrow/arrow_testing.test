@@ -1,0 +1,99 @@
+mode skip https://github.com/serenedb/serenedb/issues/3061
+show-column-names false
+
+control substitution on
+
+# description: the arrow extension
+
+# Require statement will ensure this test is run with this extension loaded
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+SET VARIABLE test_files = '${TEST_RESOURCES}/duckdb/data/arrow/arrow-testing/arrow-ipc-stream/integration/';
+
+# We can do more sophisticated things here (read the arrow_file or .json.gz
+# versions of the files, etc.)
+statement ok
+CREATE MACRO check_arrow_testing_file(test_file) AS TABLE
+    FROM read_arrow(getvariable('test_files') || test_file || '.stream');
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_primitive')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_datetime')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_dictionary')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_dictionary_unsigned')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_decimal')
+
+# The children of this struct have no names, so they are named like unnamed columns
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM check_arrow_testing_file('1.0.0-littleendian/generated_duplicate_fieldnames'));
+----
+ints	TINYINT
+ints_1	INTEGER
+struct	STRUCT(v0 INTEGER, v1 VARCHAR)
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_map_non_canonical')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_map')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_nested_large_offsets')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_nested')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_null_trivial')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_primitive_large_offsets')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_primitive_no_batches')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_primitive_zerolength')
+
+statement ok
+FROM check_arrow_testing_file('1.0.0-littleendian/generated_recursive_nested')
+
+statement ok
+FROM check_arrow_testing_file('2.0.0-compression/generated_uncompressible_zstd')
+
+statement ok
+FROM check_arrow_testing_file('2.0.0-compression/generated_zstd')
+
+statement ok
+FROM check_arrow_testing_file('2.0.0-compression/generated_uncompressible_lz4')
+
+statement ok
+FROM check_arrow_testing_file('2.0.0-compression/generated_lz4')
+
+# Following tests are failing but are unrelated to the extension:
+# Could not convert interval to microsecond?
+# statement ok
+# SELECT * FROM check_arrow_testing_file('1.0.0-littleendian/generated_interval')
+
+# Dense unions not supported?
+# statement ok
+# SELECT * FROM check_arrow_testing_file('1.0.0-littleendian/generated_union')
+
+# Fails because of missing extension registration
+# statement ok
+# SELECT * FROM check_arrow_testing_file('1.0.0-littleendian/generated_custom_metadata')
+
+# Decimal256 apparently not supported
+# statement ok
+# SELECT * FROM check_arrow_testing_file('1.0.0-littleendian/generated_decimal256')

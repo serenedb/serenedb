@@ -1,0 +1,38 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: Parquet filter of IN with 1 argument can be converted to =
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE tbl2 as SELECT i as id1, [i-3, i+1, i+2] as somelist FROM generate_series(1, 10_000) s(i);
+
+statement ok
+pragma explain_output='OPTIMIZED_ONLY';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT id1, element
+FROM (
+      SELECT id1, UNNEST(somelist) AS element
+      FROM tbl2
+    ) tmp
+WHERE id1=10;
+----
+logical_opt	<REGEX>:.*UNNEST.*SEQ_SCAN.*Column Filter.*
+
+query
+EXPLAIN WITH tmp AS (
+      SELECT id1, generate_subscripts(somelist, 1) AS index, UNNEST(somelist) AS element
+      FROM tbl2
+)
+SELECT id1, index, element
+FROM tmp
+WHERE id1=10;
+----
+logical_opt	<REGEX>:.*UNNEST.*SEQ_SCAN.*Column Filter.*

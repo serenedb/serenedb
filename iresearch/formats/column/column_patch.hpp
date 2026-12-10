@@ -22,10 +22,10 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <memory>
 #include <span>
 #include <utility>

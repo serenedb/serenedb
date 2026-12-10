@@ -1,5 +1,7 @@
 ---
-title: Literal Types
+title: "Literal Types: NULL, numeric and string literals"
+sidebar_label: Literal Types
+description: "Write NULL, numeric and string literals in SQL. Use hex or binary integers, underscores between digits, and escape or dollar-quoted strings."
 split: headings
 ---
 

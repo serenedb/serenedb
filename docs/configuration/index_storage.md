@@ -1,5 +1,6 @@
 ---
 title: Index Storage
+description: "Place table and index files on local disk, S3 or Azure Blob Storage with tablespaces. Configure object store credentials and the file cache."
 split: headings
 ---
 

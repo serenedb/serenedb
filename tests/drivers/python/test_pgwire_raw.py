@@ -10,6 +10,7 @@ binary result format.
 
 from __future__ import annotations
 
+import itertools
 import json
 import select
 import socket
@@ -2240,6 +2241,380 @@ def test_paged_portal_stops_at_chunk_boundary(conn):
         assert first_field(m) == b"2048", first_field(m)
     finally:
         conn.run("drop sequence if exists smoke_page_seq")
+
+
+RECORD_LISTS = (
+    "SELECT i, "
+    "[{{'title': 'Senior Software Engineer ' || i, "
+    "'company': 'Company number ' || i, 'city': 'Berlin district ' || i}}] "
+    "AS positions, "
+    "[{{'start_year': 2000 + i % 20, 'school': 'Technical University ' || i}}] "
+    "AS educations, "
+    "[{{'level': i % 5, 'since': DATE '2015-01-01' + i::INTEGER, "
+    "'name': 'language ' || i}}] AS languages "
+    "FROM range({rows}) t(i)"
+)
+
+OTHER_RECORD_LISTS = (
+    "SELECT [{'a': 'other record text ' || i, 'b': i, 'c': [i, i + 1]}], "
+    "[{'d': i::DOUBLE, 'e': 'more record text ' || i}] FROM range(20000) t(i)"
+)
+
+
+def _record_lists_text(i):
+    since = (datetime(2015, 1, 1) + timedelta(days=i)).date().isoformat()
+    return [
+        str(i).encode(),
+        b'{"(\\"Senior Software Engineer %d\\",\\"Company number %d\\",'
+        b'\\"Berlin district %d\\")"}' % (i, i, i),
+        b'{"(%d,\\"Technical University %d\\")"}' % (2000 + i % 20, i),
+        b'{"(%d,%s,\\"language %d\\")"}' % (i % 5, since.encode(), i),
+    ]
+
+
+def _record_lists_binary(i):
+    since = (datetime(2015, 1, 1) - datetime(2000, 1, 1)).days + i
+    return [
+        struct.pack("!q", i),
+        [[(25, b"Senior Software Engineer %d" % i),
+          (25, b"Company number %d" % i),
+          (25, b"Berlin district %d" % i)]],
+        [[(20, struct.pack("!q", 2000 + i % 20)),
+          (25, b"Technical University %d" % i)]],
+        [[(20, struct.pack("!q", i % 5)), (1082, struct.pack("!i", since)),
+          (25, b"language %d" % i)]],
+    ]
+
+
+def _binary_records(value):
+    ndim, _, _ = struct.unpack("!iiI", value[:12])
+    assert ndim == 1, ndim
+    count, _ = struct.unpack("!ii", value[12:20])
+    off, out = 20, []
+    for _ in range(count):
+        (size,) = struct.unpack("!i", value[off:off + 4])
+        record = value[off + 4:off + 4 + size]
+        off += 4 + size
+        (fields,) = struct.unpack("!i", record[:4])
+        at, items = 4, []
+        for _ in range(fields):
+            oid, length = struct.unpack("!Ii", record[at:at + 8])
+            items.append((oid, record[at + 8:at + 8 + length]))
+            at += 8 + length
+        out.append(items)
+    return out
+
+
+@pytest.mark.parametrize("result_format", [0, 1])
+def test_paged_record_lists_keep_their_fields(conn, result_format):
+    rows = 7000
+    other = WireConn()
+    try:
+        conn.parse("", RECORD_LISTS.format(rows=rows))
+        conn.bind("", "", result_format=result_format)
+        got = []
+        for page in (1000, 777, 2049, 1, 3000, 1500, 999, 2048, 4096):
+            conn.execute("", max_rows=page)
+            conn.send("H")
+            while True:
+                t, p = conn.read_msg()
+                if t == "D":
+                    got.append(_data_row(p))
+                if t in ("s", "C", "E"):
+                    break
+            assert t != "E", errors([(t, p)])
+            if t == "C":
+                break
+            assert not errors(other.run(OTHER_RECORD_LISTS))
+        conn.sync()
+        assert statuses(conn.drain_to_ready()) == ["I"]
+    finally:
+        other.close()
+    assert len(got) == rows
+    for row in got:
+        i = struct.unpack("!q", row[0])[0] if result_format else int(row[0])
+        if result_format:
+            decoded = [row[0]] + [_binary_records(v) for v in row[1:]]
+            assert decoded == _record_lists_binary(i), i
+        else:
+            assert row == _record_lists_text(i), i
+
+
+RECORD_SHAPES = (
+    "SELECT i, "
+    "[{{'a': 'text field number one ' || i, 'b': 'text field number two ' || i, "
+    "'c': 'text field number three ' || i}}] AS texts, "
+    "[{{'x': 1000 + i, 'y': 2000 + i, 'z': 3000 + i}}] AS numbers, "
+    "[{{'since': DATE '2015-01-01' + (i % 900)::INTEGER, "
+    "'name': 'a language with a long name ' || i}}] AS mixed, "
+    "{{'inner': {{'p': 'nested text value ' || i, 'q': i}}, 'tag': 'tag ' || i}} "
+    "AS nested, "
+    "MAP {{'k' || (i % 3): {{'v': i * 2, 'w': 'map value text ' || i}}}} AS map, "
+    "[[{{'deep': 'deep text value ' || i}}]] AS deep, "
+    "array_value({{'a': 'array text value ' || i, 'b': i}}, "
+    "{{'a': 'second array text ' || i, 'b': -i}}) AS pair "
+    "FROM range({rows}) t(i) WHERE i % 7 <> 3"
+)
+
+
+def _read_all(conn, query, result_format):
+    conn.parse("", query)
+    conn.bind("", "", result_format=result_format)
+    conn.execute("")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    return {_data_row(p)[0]: p for p in rows(msgs)}
+
+
+def _page_through(conn, query, result_format, pages, between=None):
+    conn.parse("", query)
+    conn.bind("", "", result_format=result_format)
+    got = []
+    for page in pages:
+        conn.execute("", max_rows=page)
+        conn.send("H")
+        while True:
+            t, p = conn.read_msg()
+            if t == "D":
+                got.append(p)
+            if t in ("s", "C", "E"):
+                break
+        assert t != "E", errors([(t, p)])
+        if t == "C":
+            break
+        if between:
+            between()
+    conn.sync()
+    assert statuses(conn.drain_to_ready()) == ["I"]
+    return got
+
+
+@pytest.mark.parametrize("result_format", [0, 1])
+def test_paged_records_of_every_shape_match_an_unpaged_read(conn, result_format):
+    query = RECORD_SHAPES.format(rows=6000)
+    other = WireConn()
+    try:
+        expected = _read_all(other, query, result_format)
+        pages = [1000, 777, 2049, 1, 3000, 1500, 999, 2048, 4096, 6000]
+        got = _page_through(conn, query, result_format, pages,
+                            lambda: other.run_ok(OTHER_RECORD_LISTS))
+    finally:
+        other.close()
+    assert len(got) == len(expected)
+    for payload in got:
+        key = _data_row(payload)[0]
+        assert payload == expected[key], key
+
+
+def _soak(conn, query, others, seconds=15):
+    references = {fmt: _read_all(conn, query, fmt) for fmt in (0, 1)}
+    stop = threading.Event()
+    failures = []
+
+    def check(fmt, payloads):
+        for payload in payloads:
+            key = _data_row(payload)[0]
+            if payload != references[fmt].get(key):
+                failures.append((fmt, key))
+                return False
+        return True
+
+    def session(work):
+        try:
+            c = WireConn()
+            try:
+                rounds = 0
+                while not stop.is_set() and work(c, rounds):
+                    rounds += 1
+            finally:
+                c.close()
+        except Exception as e:
+            failures.append(repr(e))
+
+    def pager(seed):
+        sizes = [1, 7, 100, 999, 1500, 2047, 2049, 3000]
+
+        def work(c, rounds):
+            fmt = (seed + rounds) % 2
+            pages = [sizes[(seed * 7 + rounds * 3 + k) % len(sizes)]
+                     for k in range(64)] + [0]
+            return check(fmt, _page_through(c, query, fmt, pages))
+
+        return work
+
+    def reader(seed):
+        def work(c, rounds):
+            fmt = (seed + rounds) % 2
+            got = _read_all(c, query, fmt)
+            if len(got) != len(references[fmt]):
+                failures.append((fmt, len(got)))
+                return False
+            return check(fmt, got.values())
+
+        return work
+
+    def other(c, rounds):
+        c.run_ok(others[rounds % len(others)])
+        return True
+
+    works = [pager(s) for s in range(3)] + [reader(s) for s in range(2)]
+    works += [other] * 3
+    threads = [threading.Thread(target=session, args=(w,)) for w in works]
+    for t in threads:
+        t.start()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not failures:
+        time.sleep(0.2)
+    stop.set()
+    for t in threads:
+        t.join(timeout=120)
+    assert not failures, failures[:5]
+    assert first_field(conn.run_ok("SELECT 1")) == b"1"
+
+
+def test_paged_records_stay_intact_while_other_sessions_run(conn):
+    _soak(conn, RECORD_SHAPES.format(rows=20000),
+          [OTHER_RECORD_LISTS, RECORD_SHAPES.format(rows=3000)])
+
+
+def test_record_results_from_a_table_stay_intact_while_other_sessions_run(conn):
+    conn.run_ok("DROP TABLE IF EXISTS paged_record_shapes")
+    conn.run_ok("CREATE TABLE paged_record_shapes AS "
+                + RECORD_SHAPES.format(rows=60000))
+    try:
+        _soak(conn, "SELECT * FROM paged_record_shapes WHERE i % 5 <> 2", [
+            "SELECT texts, numbers FROM paged_record_shapes WHERE i % 11 = 4",
+            "SELECT nested, map, pair FROM paged_record_shapes WHERE i % 13 <> 1",
+            OTHER_RECORD_LISTS,
+        ])
+    finally:
+        conn.run_ok("DROP TABLE IF EXISTS paged_record_shapes")
+
+
+@pytest.mark.parametrize("rendering", ["duckdb", "postgres"])
+def test_paged_records_match_an_unpaged_read_in_each_rendering(conn, rendering):
+    query = RECORD_SHAPES.format(rows=6000)
+    other = WireConn()
+    try:
+        for c in (conn, other):
+            c.run_ok(f"SET sdb_rendering = '{rendering}'")
+        expected = _read_all(other, query, 0)
+        pages = [1000, 777, 2049, 1, 3000, 1500, 999, 2048, 4096, 6000]
+        got = _page_through(conn, query, 0, pages,
+                            lambda: other.run_ok(OTHER_RECORD_LISTS))
+    finally:
+        other.close()
+    assert len(got) == len(expected)
+    for payload in got:
+        key = _data_row(payload)[0]
+        assert payload == expected[key], key
+
+
+def _copy_rows(data, binary):
+    if not binary:
+        return sorted(data.split(b"\n"))
+    assert data.startswith(PGCOPY_SIGNATURE), data[:16]
+    (extension,) = struct.unpack("!I", data[15:19])
+    off = 19 + extension
+    tuples = []
+    while True:
+        (fields,) = struct.unpack("!h", data[off:off + 2])
+        if fields == -1:
+            return sorted(tuples)
+        start = off
+        off += 2
+        for _ in range(fields):
+            (size,) = struct.unpack("!i", data[off:off + 4])
+            off += 4 + max(size, 0)
+        tuples.append(data[start:off])
+
+
+def _copy_out(c, sql, binary):
+    c.send("Q", _cstr(sql))
+    msgs = c.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    return _copy_rows(b"".join(p for t, p in msgs if t == "d"), binary)
+
+
+@pytest.mark.parametrize("options", ["", "(FORMAT binary)", "(FORMAT csv)",
+                                     "(RENDERING duckdb)"])
+def test_copy_of_records_stays_intact_while_other_sessions_run(conn, options):
+    sql = f"COPY ({RECORD_SHAPES.format(rows=6000)}) TO STDOUT {options}"
+    binary = "binary" in options
+    expected = _copy_out(conn, sql, binary)
+    assert len(expected) > 5000
+    stop = threading.Event()
+    failures = []
+
+    def copier():
+        try:
+            c = WireConn()
+            try:
+                while not stop.is_set():
+                    if _copy_out(c, sql, binary) != expected:
+                        failures.append(options)
+                        return
+            finally:
+                c.close()
+        except Exception as e:
+            failures.append(repr(e))
+
+    def other_sessions():
+        try:
+            c = WireConn()
+            try:
+                while not stop.is_set():
+                    c.run_ok(OTHER_RECORD_LISTS)
+            finally:
+                c.close()
+        except Exception as e:
+            failures.append(repr(e))
+
+    threads = [threading.Thread(target=copier) for _ in range(3)]
+    threads += [threading.Thread(target=other_sessions) for _ in range(2)]
+    for t in threads:
+        t.start()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not failures:
+        time.sleep(0.2)
+    stop.set()
+    for t in threads:
+        t.join(timeout=120)
+    assert not failures, failures[:5]
+
+
+RECORD_PARAMETERS = [
+    ("STRUCT(a INTEGER, b INTEGER)", b"(1,2)",
+     [(23, struct.pack("!i", 1)), (23, struct.pack("!i", 2))]),
+    ("STRUCT(s VARCHAR, t VARCHAR)", b"(x,y)", [(25, b"x"), (25, b"y")]),
+    ("STRUCT(d DATE, n BIGINT)", b"(2024-01-02,7)",
+     [(1082, struct.pack("!i", 8767)), (20, struct.pack("!q", 7))]),
+]
+
+
+def _binary_record_parameter(fields):
+    body = struct.pack("!i", len(fields))
+    for oid, data in fields:
+        body += struct.pack("!Ii", oid, len(data)) + data
+    return body
+
+
+@pytest.mark.parametrize("fmt", [0, 1])
+def test_record_parameters_of_several_types_in_one_bind(conn, fmt):
+    for order in itertools.permutations(RECORD_PARAMETERS):
+        sql = "SELECT " + ", ".join(
+            f"${i + 1}::{decl} AS p{i}" for i, (decl, _, _) in enumerate(order))
+        params = [text if fmt == 0 else _binary_record_parameter(fields)
+                  for _, text, fields in order]
+        conn.parse("", sql)
+        conn.bind("", "", params, formats=[fmt])
+        conn.execute("")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert not errors(m), (sql, errors(m))
+        rows = [_data_row(p) for t, p in m if t == "D"]
+        assert rows == [[text for _, text, _ in order]], (sql, rows)
 
 
 # --- portal lifetime: independent of the statement, scoped to the txn --------

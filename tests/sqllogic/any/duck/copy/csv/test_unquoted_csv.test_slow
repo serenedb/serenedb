@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Tests rejects tables on max line size parameter
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/click_mini.tsv.gz')
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/click_mini.tsv.gz', quote = '')

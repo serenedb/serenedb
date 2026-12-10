@@ -21,8 +21,8 @@
 #include "pg/types/float.h"
 
 #include <cstdlib>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/formats/value_text.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/formats/value_text.hpp>
 
 #include "query/config.h"
 

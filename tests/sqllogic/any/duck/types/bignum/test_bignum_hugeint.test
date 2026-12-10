@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: Test bignum double
+
+statement ok
+create table t as select (10 * power(10,i))::hugeint as i from range (0,38) t(i)
+
+query
+select distinct i::varchar == i::bignum::varchar FROM t;
+----
+t
+
+query
+select distinct (-i)::varchar == (-i)::bignum::varchar FROM t;
+----
+t
+
+query
+select distinct i::uhugeint::varchar == i::uhugeint::bignum::varchar FROM t;
+----
+t

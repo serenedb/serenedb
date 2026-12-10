@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: Test less than join
+
+statement ok
+create table a AS SELECT i FROM range(1, 2001, 1) t1(i)
+
+query
+select count(*) from a, (SELECT 2000 AS j) b where i < j
+----
+1999
+
+query
+select count(*) from a, (SELECT 2000 AS j) b where i <= j
+----
+2000
+
+query
+select count(*) from a, (SELECT 1 AS j) b where i > j
+----
+1999
+
+query
+select count(*) from a, (SELECT 1 AS j) b where i >= j
+----
+2000

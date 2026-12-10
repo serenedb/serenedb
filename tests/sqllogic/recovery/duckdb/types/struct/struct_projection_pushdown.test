@@ -1,0 +1,171 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test struct projection pushdown
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Always shred
+foreach type struct variant
+
+onlyif type=struct
+statement ok
+CREATE OR REPLACE TABLE test_structs(id INT, s STRUCT(a integer, b bool));
+
+onlyif type=variant
+statement ok
+CREATE OR REPLACE TABLE test_structs(id INT, s VARIANT);
+
+statement ok
+INSERT INTO test_structs VALUES
+	(
+		1,
+		{
+			'a': 42,
+			'b': true
+		}
+	),
+	(
+		2,
+		NULL
+	),
+	(
+		3,
+		{
+			'a': 84,
+			'b': NULL
+		}
+	),
+	(
+		4,
+		{
+			'a': NULL,
+			'b': false
+		}
+	);
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY test_structs TO '${__TEST_DIR__}/test_structs.parquet'
+
+foreach source test_structs read_parquet('${__TEST_DIR__}/test_structs.parquet')
+
+query rowsort
+SELECT s.b FROM ${source}
+----
+NULL
+NULL
+f
+t
+
+# Add a cast on top of the struct extract
+query rowsort
+SELECT s.b::INTEGER FROM ${source}
+----
+0
+1
+NULL
+NULL
+
+query rowsort
+SELECT s['b'] FROM ${source}
+----
+NULL
+NULL
+f
+t
+
+query rowsort
+SELECT s['b'], s FROM ${source}
+----
+NULL	NULL
+NULL	(84,)
+f	(,f)
+t	(42,t)
+
+# Add a cast
+query rowsort
+SELECT s['b']::INTEGER, s FROM ${source}
+----
+0	(,f)
+1	(42,t)
+NULL	NULL
+NULL	(84,)
+
+query rowsort
+SELECT s.b, s.a FROM ${source}
+----
+NULL	84
+NULL	NULL
+f	NULL
+t	42
+
+# Add a cast
+query rowsort
+SELECT s.b::INTEGER, s.a::BIGINT FROM ${source}
+----
+0	NULL
+1	42
+NULL	84
+NULL	NULL
+
+query
+SELECT s FROM ${source} WHERE s.b
+----
+{'a': 42, 'b': true}
+
+onlyif type=struct
+query
+SELECT a FROM (SELECT UNNEST(s) FROM ${source}) WHERE b
+----
+42
+
+onlyif type=variant
+statement error
+SELECT a FROM (SELECT UNNEST(s) FROM ${source}) WHERE b
+----
+<slt:ignore>UNNEST() can only be applied to lists, structs and NULL, not VARIANT<slt:ignore>
+
+
+onlyif type=struct
+query
+SELECT a::BIGINT FROM (SELECT UNNEST(s) FROM ${source}) WHERE b::INTEGER
+----
+42
+
+query
+SELECT id FROM ${source} WHERE s.b
+----
+1
+
+endloop
+
+statement ok
+UPDATE test_structs SET s={'a': 84, 'b': false} WHERE id=2
+
+query
+SELECT s['b'], s.a FROM test_structs WHERE id=2
+----
+false	84
+
+endloop

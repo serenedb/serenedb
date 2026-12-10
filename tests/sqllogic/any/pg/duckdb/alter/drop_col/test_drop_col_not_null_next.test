@@ -1,0 +1,31 @@
+# description: Test ALTER TABLE DROP COLUMN: DROP COLUMN with NOT NULL constraint on subsequent column
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER, k INTEGER NOT NULL)
+
+statement ok
+INSERT INTO test VALUES (1, 1, 11), (2, 2, 12)
+
+query rowsort
+SELECT * FROM test
+----
+i	j	k
+1	1	11
+2	2	12
+
+statement ok
+ALTER TABLE test DROP COLUMN j
+
+statement error
+INSERT INTO test VALUES (3, NULL)
+
+statement ok
+INSERT INTO test VALUES (3, 13)
+
+query rowsort
+SELECT * FROM test
+----
+i	k
+1	11
+2	12
+3	13

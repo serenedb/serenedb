@@ -1,6 +1,7 @@
 ---
 title: Reading and Writing PostgreSQL Tables
 sidebar_label: PostgreSQL
+description: "Attach a PostgreSQL database to SereneDB and read and write its tables in SQL alongside local data. To read one table without attaching, use postgres_scan."
 split: page
 ---
 

@@ -1,0 +1,146 @@
+show-column-names false
+
+# description: Test ILIKE statement
+
+# scalar like
+query
+SELECT 'aaa' ILIKE 'bbb'
+----
+f
+
+query
+SELECT 'aaa' ILIKE 'aAa'
+----
+t
+
+query
+SELECT 'aaa' ILIKE '%'
+----
+t
+
+query
+SELECT 'aaa' ILIKE '%A'
+----
+t
+
+query
+SELECT 'aaa' ILIKE '%b'
+----
+f
+
+query
+SELECT 'aaa' ILIKE 'A%'
+----
+t
+
+query
+SELECT 'aaa' ILIKE 'b%'
+----
+f
+
+query
+SELECT 'aaa' ILIKE 'A_a'
+----
+t
+
+query
+SELECT 'aaa' ILIKE 'a_'
+----
+f
+
+query
+SELECT 'aaa' ILIKE '__%'
+----
+t
+
+query
+SELECT 'aaa' ILIKE '____%'
+----
+f
+
+query
+SELECT 'ababac' ILIKE '%abac'
+----
+t
+
+query
+SELECT 'ababac' ILIKE '%%%aBac'
+----
+t
+
+query
+SELECT 'ababac' ILIKE 'abab%%%%%'
+----
+t
+
+query
+SELECT 'ababac' ILIKE '%%%a%%%b%%a%b%%%%%a%c%%'
+----
+t
+
+query
+SELECT 'ababac' ILIKE '%%%a%%%b%%a%b%%%%%a%d%%'
+----
+f
+
+query
+SELECT 'ababac' NOT ILIKE '%Abac'
+----
+f
+
+# like with table
+statement ok
+CREATE TABLE strings(s STRING, pat STRING);
+
+statement ok
+INSERT INTO strings VALUES ('abab', 'Ab%'), ('aaa', 'A_a'), ('aaa', '%b%')
+
+query
+SELECT s FROM strings WHERE s LIKE 'ab%'
+----
+abab
+
+query rowsort
+SELECT s FROM strings WHERE 'aba' ILIKE pat
+----
+aaa
+aaa
+abab
+
+query
+SELECT s FROM strings WHERE 'aba' NOT ILIKE pat
+----
+
+query rowsort
+SELECT s FROM strings WHERE s ILIKE pat
+----
+aaa
+abab
+
+query
+SELECT s FROM strings WHERE s NOT ILIKE pat
+----
+aaa
+
+# unicode
+query
+SELECT 'MÜHLEISEN' ILIKE 'mühleisen'
+----
+t
+
+statement ok
+CREATE TABLE unicode_strings(s STRING, pat STRING);
+
+statement ok
+INSERT INTO unicode_strings VALUES ('öäb', 'Ö%B'), ('aaÄ', 'A_ä'), ('aaa', '%b%')
+
+query rowsort
+SELECT s FROM unicode_strings WHERE s ILIKE pat
+----
+aaÄ
+öäb
+
+query
+SELECT s FROM unicode_strings WHERE s NOT ILIKE pat
+----
+aaa

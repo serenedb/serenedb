@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test iceberg deletes
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test AS SELECT range id FROM range(100);
+
+statement ok
+Insert into my_datalake.default_${__DATABASE__}.test SELECT range id FROM range(100, 200);
+
+statement ok
+Insert into my_datalake.default_${__DATABASE__}.test SELECT range id FROM range(200, 300);
+
+# 3 data files
+query
+select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test');
+----
+3
+
+statement ok
+update my_datalake.default_${__DATABASE__}.test set id = -1 where id % 20 = 0;
+
+# 3 more delete files, and 1 more data file with new data
+query
+select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test');
+----
+7

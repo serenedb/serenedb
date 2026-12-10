@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Test replacement scan aliases
+
+# implicit alias is equal to the file name
+
+statement ok
+select * from '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv';
+
+statement ok
+select * from '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv', '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat_2.csv';
+
+# explicit alias
+statement ok
+select mytbl.column0 from '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv'mytbl;
+
+statement ok
+select mytbl.mycol from '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv' mytbl(mycol);
+
+statement ok
+select blob.ids from '${TEST_RESOURCES}/duckdb/data/parquet-testing/blob.parquet'
+
+statement ok
+select example_n.id from '${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson'

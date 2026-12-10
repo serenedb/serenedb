@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <span>
 #include <tuple>
 #include <utility>

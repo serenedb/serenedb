@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE lists AS SELECT [i] l FROM range(10000000) tbl(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT MIN(l[1]), MAX(l[1]), COUNT(*) FROM lists;
+----
+0	9999999	10000000
+
+statement ok
+DROP TABLE lists;
+
+loop i 0 10
+
+statement ok
+CREATE TABLE lists${i} AS SELECT [i] l FROM range(10000000) tbl(i);
+
+query
+SELECT MIN(l[1]), MAX(l[1]), COUNT(*) FROM lists${i};
+----
+0	9999999	10000000
+
+statement ok
+CHECKPOINT;
+
+statement ok
+DROP TABLE lists${i};
+
+statement ok
+CHECKPOINT;
+
+endloop

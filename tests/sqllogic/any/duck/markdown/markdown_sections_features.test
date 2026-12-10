@@ -1,0 +1,353 @@
+mode skip https://github.com/serenedb/serenedb/issues/3080
+show-column-names false
+
+control substitution on
+
+# description: Test section extraction features including backticks, section_path, frontmatter, and metadata
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# Test: Headings with backticks (inline code) - Issue #7
+# =============================================================================
+
+# Test that backticks in headings are properly extracted
+query
+SELECT section.section_id, section.title, section.level
+FROM (SELECT UNNEST(md_extract_sections(E'# API Reference\n## Functions\n### `read_data(path)`\nReads data from path.\n### `write_data(path, data)`\nWrites data to path.')) as section)
+ORDER BY section.start_line;
+----
+api-reference	API Reference	1
+functions	Functions	2
+read_datapath	read_data(path)	3
+write_datapath-data	write_data(path, data)	3
+
+# Test complex backtick headings with parameters
+query
+SELECT section.section_id, section.title
+FROM (SELECT UNNEST(md_extract_sections(E'# Docs\n## `parse_ast(source_code, language, [options...])`\nParses AST.')) as section)
+WHERE section.level = 2;
+----
+parse_astsource_code-language-options...	parse_ast(source_code, language, [options...])
+
+# Test mixed formatting in headings (bold, italic, code)
+query
+SELECT section.section_id, section.title
+FROM (SELECT UNNEST(md_extract_sections(E'# Main\n## **Bold** and `code` heading\n## _Italic_ heading')) as section)
+WHERE section.level = 2
+ORDER BY section.start_line;
+----
+bold-and-code-heading	Bold and code heading
+italic-heading	Italic heading
+
+# =============================================================================
+# Test: section_path column for hierarchical navigation (using test file)
+# =============================================================================
+
+# Test section_path builds correct hierarchy from file
+query
+SELECT section_id, section_path, title
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/sections_test.md', extract_metadata := false)
+WHERE level <= 3
+ORDER BY start_line
+LIMIT 7;
+----
+api-reference	api-reference	API Reference
+functions	api-reference/functions	Functions
+read_datapath	api-reference/functions/read_datapath	read_data(path)
+write_datapath-data	api-reference/functions/write_datapath-data	write_data(path, data)
+classes	api-reference/classes	Classes
+datamanager	api-reference/classes/datamanager	DataManager
+bold-and-code-heading	api-reference/bold-and-code-heading	Bold and code heading
+
+# Test section_path with scalar function
+query
+SELECT section.section_id, section.section_path
+FROM (SELECT UNNEST(md_extract_sections(E'# L1\n## L2\n### L3\n#### L4')) as section)
+ORDER BY section.start_line;
+----
+l1	l1
+l2	l1/l2
+l3	l1/l2/l3
+l4	l1/l2/l3/l4
+
+# Test section_path resets when going back up levels
+query
+SELECT section.section_id, section.section_path
+FROM (SELECT UNNEST(md_extract_sections(E'# Doc\n## Part 1\n### Ch 1\n## Part 2\n### Ch 2')) as section)
+ORDER BY section.start_line;
+----
+doc	doc
+part-1	doc/part-1
+ch-1	doc/part-1/ch-1
+part-2	doc/part-2
+ch-2	doc/part-2/ch-2
+
+# =============================================================================
+# Test: Frontmatter handling in sections
+# =============================================================================
+
+# Test frontmatter is not parsed as heading (Issue #5)
+query
+SELECT section.section_id, section.title, section.level
+FROM (SELECT UNNEST(md_extract_sections(E'---\ntitle: My Doc\nauthor: Test\n---\n\n# Real Heading\nContent here.')) as section)
+ORDER BY section.start_line;
+----
+real-heading	Real Heading	1
+
+# Test frontmatter section from file with extract_metadata=true
+query
+SELECT section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/metadata.md', extract_metadata := true)
+ORDER BY start_line;
+----
+frontmatter	frontmatter	0
+test-document	Test Document	1
+
+# Test frontmatter section contains raw YAML content
+query
+SELECT content LIKE '%title: Test Document%' AND content LIKE '%author: John Doe%' as has_yaml
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/metadata.md', extract_metadata := true)
+WHERE section_id = 'frontmatter';
+----
+t
+
+# =============================================================================
+# Test: Metadata extraction as MAP
+# =============================================================================
+
+# Test md_extract_metadata returns MAP type
+query
+SELECT typeof(md_extract_metadata(E'---\ntitle: Test\n---\nContent'::markdown));
+----
+MAP(VARCHAR, VARCHAR)
+
+# Test extracting specific metadata fields
+query
+SELECT md_extract_metadata(E'---\ntitle: My Title\nauthor: John Doe\ndate: 2024-01-15\n---\nContent'::markdown)['title'] as title,
+       md_extract_metadata(E'---\ntitle: My Title\nauthor: John Doe\ndate: 2024-01-15\n---\nContent'::markdown)['author'] as author;
+----
+My Title	John Doe
+
+# Test custom/arbitrary metadata fields are included
+query
+SELECT md_extract_metadata(E'---\ntitle: Test\ncustom_field: custom_value\nanother: value2\n---\nContent'::markdown)['custom_field'];
+----
+custom_value
+
+# Test empty metadata returns empty map
+query
+SELECT cardinality(md_extract_metadata(E'# No frontmatter\nJust content'::markdown));
+----
+0
+
+# Test read_markdown metadata column is MAP type
+query
+SELECT typeof(metadata) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/metadata.md', extract_metadata := true);
+----
+MAP(VARCHAR, VARCHAR)
+
+# Test metadata map access from file
+query
+SELECT metadata['title'] FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/metadata.md', extract_metadata := true);
+----
+Test Document
+
+query
+SELECT column_name FROM (DESCRIBE SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/metadata.md', extract_metadata := false));
+----
+content
+
+query
+SELECT content LIKE '%title: Test Document%' FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/metadata.md', extract_metadata := false);
+----
+t
+
+# =============================================================================
+# Test: Edge cases for section_path hierarchy
+# =============================================================================
+
+# Test deep nesting (6 levels)
+query
+SELECT section.section_id, section.section_path
+FROM (SELECT UNNEST(md_extract_sections(E'# L1\n## L2\n### L3\n#### L4\n##### L5\n###### L6')) as section)
+ORDER BY section.start_line;
+----
+l1	l1
+l2	l1/l2
+l3	l1/l2/l3
+l4	l1/l2/l3/l4
+l5	l1/l2/l3/l4/l5
+l6	l1/l2/l3/l4/l5/l6
+
+# Test skipping levels (h1 -> h3 directly)
+query
+SELECT section.section_id, section.section_path
+FROM (SELECT UNNEST(md_extract_sections(E'# Top\n### Skipped to L3\n## Back to L2')) as section)
+ORDER BY section.start_line;
+----
+top	top
+skipped-to-l3	top/skipped-to-l3
+back-to-l2	top/back-to-l2
+
+# Test multiple top-level headings
+query
+SELECT section.section_id, section.section_path
+FROM (SELECT UNNEST(md_extract_sections(E'# First\n## Child1\n# Second\n## Child2')) as section)
+ORDER BY section.start_line;
+----
+first	first
+child1	first/child1
+second	second
+child2	second/child2
+
+# Test duplicate heading IDs get numbered suffixes
+query
+SELECT section.section_id, section.section_path
+FROM (SELECT UNNEST(md_extract_sections(E'# Intro\n## Overview\n# Intro\n## Overview')) as section)
+ORDER BY section.start_line;
+----
+intro	intro
+overview	intro/overview
+intro-1	intro-1
+overview-1	intro-1/overview-1
+
+# =============================================================================
+# Test: More backtick/inline code edge cases
+# =============================================================================
+
+# Test multiple backtick segments in one heading
+query
+SELECT section.section_id, section.title
+FROM (SELECT UNNEST(md_extract_sections(E'# API\n## `foo()` and `bar()` functions')) as section)
+WHERE section.level = 2;
+----
+foo-and-bar-functions	foo() and bar() functions
+
+# Test code with special characters
+query
+SELECT section.section_id, section.title
+FROM (SELECT UNNEST(md_extract_sections(E'# API\n## `array[0]->field`')) as section)
+WHERE section.level = 2;
+----
+array0-field	array[0]->field
+
+# Test nested formatting (bold inside code won't work, but code inside bold)
+query
+SELECT section.section_id, section.title
+FROM (SELECT UNNEST(md_extract_sections(E'# Doc\n## **Important**: `config.yaml`')) as section)
+WHERE section.level = 2;
+----
+important-config.yaml	Important: config.yaml
+
+# Test heading with only backticks
+query
+SELECT section.section_id, section.title
+FROM (SELECT UNNEST(md_extract_sections(E'# API\n## `main()`')) as section)
+WHERE section.level = 2;
+----
+main	main()
+
+# =============================================================================
+# Test: Frontmatter edge cases
+# =============================================================================
+
+# Test frontmatter with special characters in values
+query
+SELECT md_extract_metadata(E'---\ntitle: Hello: World\nurl: https://example.com\n---\nContent'::markdown)['url'];
+----
+https://example.com
+
+# Test frontmatter with quoted values
+query
+SELECT md_extract_metadata(E'---\ntitle: "Quoted Value"\n---\nContent'::markdown)['title'];
+----
+Quoted Value
+
+# Test document with horizontal rules in body (--- not at start is NOT frontmatter)
+# This verifies that --- in document body doesn't break section extraction
+query
+SELECT count(*)
+FROM (SELECT UNNEST(md_extract_sections(E'# Doc\nSome text\n\n---\n\n# Section Two\nMore text')) as section);
+----
+2
+
+# Test empty document produces no sections
+query
+SELECT count(*)
+FROM (SELECT UNNEST(md_extract_sections(E'')) as section);
+----
+0
+
+# Test document with only frontmatter (no headings)
+query
+SELECT count(*)
+FROM (SELECT UNNEST(md_extract_sections(E'---\ntitle: Test\n---\nJust content, no headings.')) as section);
+----
+0
+
+# =============================================================================
+# Test: Metadata extraction edge cases
+# =============================================================================
+
+# Test metadata with colons in value
+query
+SELECT md_extract_metadata(E'---\nmessage: Error: file not found\n---\nContent'::markdown)['message'];
+----
+Error: file not found
+
+# Test multiple metadata fields
+query
+SELECT cardinality(md_extract_metadata(E'---\na: 1\nb: 2\nc: 3\nd: 4\ne: 5\n---\nContent'::markdown));
+----
+5
+
+# Test metadata keys are preserved as-is
+query
+SELECT md_extract_metadata(E'---\nCamelCase: value\n---\nContent'::markdown)['CamelCase'];
+----
+value
+
+# =============================================================================
+# Test: Scalar function md_extract_sections completeness
+# =============================================================================
+
+# Test all fields are present in scalar function output
+query
+SELECT section.section_id, section.section_path, section.level, section.title,
+       section.parent_id, typeof(section.content), section.start_line, section.end_line
+FROM (SELECT UNNEST(md_extract_sections(E'# Parent\n## Child\nContent here')) as section)
+ORDER BY section.start_line;
+----
+parent	parent	1	Parent	NULL	md	1	1
+child	parent/child	2	Child	parent	md	2	3
+
+# Test content is captured correctly
+query
+SELECT section.content LIKE '%Content here%'
+FROM (SELECT UNNEST(md_extract_sections(E'# Parent\n## Child\nContent here')) as section)
+WHERE section.section_id = 'child';
+----
+t
+
+# =============================================================================
+# Test: Section content extraction
+# =============================================================================
+
+# Test section content includes text but not subsection headings
+query
+SELECT length(section.content) > 0
+FROM (SELECT UNNEST(md_extract_sections(E'# Main\nIntro text\n## Sub\nSub content')) as section)
+WHERE section.section_id = 'main';
+----
+t
+
+# Test last section captures remaining content
+query
+SELECT section.content LIKE '%Final content%'
+FROM (SELECT UNNEST(md_extract_sections(E'# First\n## Last\nFinal content here.')) as section)
+WHERE section.section_id = 'last';
+----
+t

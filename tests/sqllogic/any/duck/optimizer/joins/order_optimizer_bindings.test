@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: In the join order optimizer queries need to have the correct bindings
+
+foreach threshold 0 30
+
+statement ok
+PRAGMA approximate_join_order_threshold = ${threshold};
+
+query
+SELECT * FROM summary((select 5)) tbl1(i) JOIN summary((select 5)) tbl2(i) ON tbl1.i=tbl2.i;
+----
+[5]	5	[5]	5
+
+endloop

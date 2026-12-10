@@ -1,5 +1,6 @@
 ---
 title: Elasticsearch API
+description: "Enable a subset of the Elasticsearch REST API on SereneDB, so Elasticsearch clients can create indices, bulk-load documents and search with the Query DSL."
 sidebar_position: 14
 split: headings
 ---

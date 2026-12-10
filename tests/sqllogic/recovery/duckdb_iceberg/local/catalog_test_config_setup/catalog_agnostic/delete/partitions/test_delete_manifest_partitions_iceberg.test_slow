@@ -1,0 +1,92 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test that a delete manifest entry has partition information
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+# ---- Identity (VARCHAR) transform with NULLs ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_manifest_partitions;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_manifest_partitions (id INT, category VARCHAR) PARTITIONED BY (category);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_manifest_partitions VALUES
+    (1, 'A'),
+    (2, 'B'),
+    (3, 'C'),
+    (4, 'D'),
+    (5, 'E'),
+    (6, NULL);
+
+query
+SELECT id, category FROM my_datalake.default_${__DATABASE__}.test_delete_manifest_partitions ORDER BY id;
+----
+1	A
+2	B
+3	C
+4	D
+5	E
+6	NULL
+
+query
+SELECT COUNT(*) FROM my_datalake.default_${__DATABASE__}.test_delete_manifest_partitions WHERE category IN ('A', 'D') or category is null;
+----
+3
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_manifest_partitions WHERE category IN ('A', 'D') or category is NULL;
+
+query
+SELECT id, category FROM my_datalake.default_${__DATABASE__}.test_delete_manifest_partitions ORDER BY id;
+----
+2	B
+3	C
+5	E
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable man_list_path = (select manifest_list from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_delete_manifest_partitions') order by timestamp_ms desc limit 1);
+
+statement ok
+set variable manifest_path = (select manifest_path from read_avro(getvariable('man_list_path')) order by sequence_number desc limit 1);
+
+statement ok
+select * from read_avro(getvariable('manifest_path'));
+
+# manifest path should have 2 entries since entries in 2 partitions were deleted
+query
+select count(*) from read_avro(getvariable('manifest_path'));
+----
+3
+
+query
+select partition.identity_category_2 from (select unnest(data_file) from read_avro(getvariable('manifest_path'))) order by all;
+----
+A
+D
+NULL
+
+statement ok
+abort;

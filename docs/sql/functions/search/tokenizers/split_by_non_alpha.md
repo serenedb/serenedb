@@ -1,5 +1,6 @@
 ---
 title: "split_by_non_alpha"
+description: "Tokenize log lines, identifiers and URLs into runs of letters and digits, splitting at every other character. Options set case and word characters."
 split: headings
 ---
 

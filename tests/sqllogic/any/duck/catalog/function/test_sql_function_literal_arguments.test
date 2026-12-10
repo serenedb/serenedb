@@ -1,0 +1,28 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+
+# description: A macro of a DuckDB catalog prices a literal argument with the type it binds to
+
+statement ok
+CREATE MACRO pick(a) AS 'untyped', (a DATE) AS 'date';
+
+query
+SELECT pick('2024-01-31');
+----
+untyped
+
+query
+SELECT pick(DATE '2024-01-31');
+----
+date
+
+statement ok
+CREATE MACRO typed_next_day(d DATE) AS d + 1;
+
+statement error does not support the supplied arguments
+SELECT typed_next_day('2024-12-31');
+
+query
+SELECT typed_next_day(DATE '2024-12-31');
+----
+2025-01-01

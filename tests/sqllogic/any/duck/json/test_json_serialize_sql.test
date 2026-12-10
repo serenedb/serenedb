@@ -1,0 +1,188 @@
+show-column-names false
+
+# Example with simple query
+statement ok
+SELECT json_serialize_sql('SELECT 1 + 2 FROM tbl1');
+
+# Example with skip_null and skip_empty
+statement ok
+SELECT json_serialize_sql('SELECT *, 1 + 2 FROM tbl1', skip_null := true, skip_empty := true);
+
+# Example with subquery
+statement ok
+SELECT json_serialize_sql('SELECT * FROM (SELECT 1 + 2)', skip_null := true, skip_empty := true);
+
+# Example with all parameters
+statement ok
+SELECT json_serialize_sql('SELECT * FROM (SELECT 1 + 2)', skip_default := true, skip_empty := true, skip_null := true, format := true);
+
+# Example with syntax error
+query
+SELECT json_serialize_sql('SELECT AND LAUNCH ROCKETS WHERE 1 = 1');
+----
+<REGEX>:.*syntax error at or near.*
+
+# Test Deserialize
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT 1 + 2 FROM tbl1'));
+----
+SELECT (1 + 2) FROM tbl1
+
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT *, 1 + 2 FROM tbl1'));
+----
+SELECT *, (1 + 2) FROM tbl1
+
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT * FROM (SELECT 1 + 2)'));
+----
+SELECT * FROM (SELECT (1 + 2))
+
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT * FROM t1 JOIN t2 USING("$id")'));
+----
+SELECT * FROM (t1 INNER JOIN t2 USING ("$id"))
+
+# Deserialize large double constants
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT 1e10000'));
+----
+SELECT 1e10000
+
+# Test Execute JSON Serialized SQL
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT 1 + 2'));
+----
+3
+
+statement ok
+CREATE TABLE tbl2 (a INT, b INT, c INT);
+
+statement ok
+INSERT INTO tbl2 VALUES (1, 2, 3), (4, 5, 6), (7, 8, 9);
+
+query rowsort
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM tbl2'));
+----
+1	2	3
+4	5	6
+7	8	9
+
+query rowsort
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT a + b + c FROM tbl2'));
+----
+15
+24
+6
+
+query rowsort
+PRAGMA json_execute_serialized_sql(
+	'{"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"FUNCTION","type":"FUNCTION","alias":"","function_name":"+","schema":"","children":[{"class":"FUNCTION","type":"FUNCTION","alias":"","function_name":"+","schema":"","children":[{"class":"COLUMN_REF","type":"COLUMN_REF","alias":"","column_names":["a"]},{"class":"COLUMN_REF","type":"COLUMN_REF","alias":"","column_names":["b"]}],"filter":null,"order_bys":{"type":"ORDER_MODIFIER","orders":[]},"distinct":false,"is_operator":true,"export_state":false,"catalog":""},{"class":"COLUMN_REF","type":"COLUMN_REF","alias":"","column_names":["c"]}],"filter":null,"order_bys":{"type":"ORDER_MODIFIER","orders":[]},"distinct":false,"is_operator":true,"export_state":false,"catalog":""}],"from_table":{"type":"BASE_TABLE","alias":"","sample":null,"schema_name":"","table_name":"tbl2","column_name_alias":[],"catalog_name":""},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null}}]}'
+)
+----
+15
+24
+6
+
+# Test execute json serialized sql with multiple nested type tags
+query
+select json_serialize_sql($$select '10'::blob$$);
+----
+<!REGEX>:.*query_location:.*11
+
+# skip_null/skip_empty should still preserve required serialization properties
+query rowsort
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM tbl2', skip_null := true, skip_empty := true));
+----
+1	2	3
+4	5	6
+7	8	9
+
+# Test execute json serialized sql with multiple nested type tags
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('WITH a(i) as (SELECT 1) SELECT a1.i as i1, a2.i as i2 FROM a as a1, a as a2'));
+----
+1	1
+
+# Missing select nodes should throw an error
+statement error Error parsing json: no select node found in json
+SELECT json_deserialize_sql('{ "statements": [ {"expression_class": "BOUND_COMPARISON"}]}');
+
+statement error Error parsing json: no select node found in json
+SELECT * FROM json_execute_serialized_sql('{ "statements": [ {"expression_class": "BOUND_COMPARISON"}]}');
+
+# Deserialization reports missing properties and container/type mismatches
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":{}}]}');
+----
+<slt:ignore>Expected but did not find property 'type' in json object: '{}'<slt:ignore>
+
+
+onlyif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":42}}]}');
+----
+Parser Error: property 'type' expected type 'string', but got type: 'uint'
+
+
+# DUCKDB_ERROR: Parser Error: property 'type' expected type 'string', but got type: 'uint'
+skipif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":42}}]}');
+
+
+onlyif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":42}]}');
+----
+Parser Error: property 'node' expected type 'object', but got type: 'uint'
+
+
+# DUCKDB_ERROR: Parser Error: property 'node' expected type 'object', but got type: 'uint'
+skipif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":42}]}');
+
+
+statement error property 'modifiers' expected type 'array', but got type: 'object'
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","modifiers":{}}}]}');
+
+onlyif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","modifiers":[42]}}]}');
+----
+Parser Error: Sequence expect child of type 'object', but got type: uint
+
+
+# DUCKDB_ERROR: Parser Error: Sequence expect child of type 'object', but got type: uint
+skipif duckdb
+statement error
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","modifiers":[42]}}]}');
+
+
+# json_deserialize_sql can throw and should not be pushed down before the JSON shape guard
+statement ok
+CREATE TEMP TABLE json_deserialize_filter_pushdown(j JSON);
+
+statement ok
+INSERT INTO json_deserialize_filter_pushdown VALUES
+	('{"error":false,"statements":[]}'::JSON),
+	(json_serialize_sql('SELECT 1'));
+
+query
+SELECT count(*)
+FROM json_deserialize_filter_pushdown
+WHERE json_exists(j, '$.statements[0]')
+  AND json_deserialize_sql(j) IS NOT NULL;
+----
+1
+
+# Invalid set operation nodes should throw a regular error instead of crashing
+statement error SetOperationNode children cannot be NULL
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SET_OPERATION_NODE","cte_map":{},"setop_type":"UNION","children":[null,null],"setop_all":false}}]}');
+
+# Test execute json serialized sql with multiple select nodes
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT 1;SELECT 2'));
+----
+SELECT 1; SELECT 2

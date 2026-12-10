@@ -30,17 +30,17 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <duckdb/common/box_renderer.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector_operations/variadic_executor.hpp>
-#include <duckdb/formats/byte_escaper.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/parser/simplified_token.hpp>
+#include <iresearch/common/box_renderer.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/simplified_token.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <markdown_utils.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

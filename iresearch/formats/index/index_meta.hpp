@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/serialization_traits.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <string_view>
 
 #include "iresearch/formats/ivf/centroids.hpp"

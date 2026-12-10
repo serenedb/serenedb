@@ -1,5 +1,7 @@
 ---
-title: Writing JSON
+title: "Writing JSON: export to a JSON file with COPY"
+sidebar_label: Writing JSON
+description: "Write rows from SereneDB to a JSON file with COPY: each row of a table or query result becomes one JSON object on its own line of the file."
 sidebar_position: 3
 split: page
 ---

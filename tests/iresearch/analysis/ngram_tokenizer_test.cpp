@@ -23,9 +23,9 @@
 
 #include <iresearch/analysis/ngram_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <sstream>
-#include <text_locale.hpp>
 
 #include "test_resources.hpp"
 #include "tests_shared.hpp"

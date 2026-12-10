@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Test binding unreferenced CTE parameters
+
+statement ok
+CREATE TABLE "user" (name string);
+
+statement ok
+PREPARE ps2965 AS
+WITH temp_first AS (
+    SELECT * FROM "user"
+    WHERE "name" = ?
+), temp_second AS (
+    SELECT * FROM "user"
+    WHERE "name" = ?
+)
+SELECT * FROM temp_second;
+
+statement ok
+EXECUTE ps2965('val1', 'val2')
+
+statement ok
+DEALLOCATE ps2965

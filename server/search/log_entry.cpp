@@ -25,17 +25,17 @@
 
 #include <array>
 #include <deque>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/storage/storage_info.hpp>
-#include <duckdb_versions/storage_version.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/storage_versions.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/storage/storage_info.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>

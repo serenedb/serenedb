@@ -1,11 +1,11 @@
 ---
-layout: docu
 redirect_from:
     - /docs/guides/meta/describe
     - /docs/preview/guides/meta/describe
     - /docs/stable/guides/meta/describe
-title: Describing Tables and Queries
+title: "Describing Tables and Queries: DESCRIBE and SHOW TABLE"
 sidebar_label: Describe
+description: "Get the column names and types of a table or query result with DESCRIBE and SHOW TABLE. Store the output in a table or describe remote files over HTTP(S) or S3."
 split: page
 ---
 

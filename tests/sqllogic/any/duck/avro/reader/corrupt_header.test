@@ -1,0 +1,153 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro rejects a file whose header ends early, holds a number or a length it cannot read, or lacks a schema
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT 'Obj'::BLOB) TO '${__TEST_DIR__}/header_three_bytes.avro' (FORMAT BLOB)
+
+onlyif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_three_bytes.avro')
+----
+Invalid Input Error: Cannot read 4 bytes from memory buffer
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Cannot read 4 bytes from memory buffer\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_three_bytes.avro')
+
+
+statement ok
+COPY (SELECT from_hex('4F626A018080808080808080808000')::BLOB) TO '${__TEST_DIR__}/header_long_number.avro' (FORMAT BLOB)
+
+onlyif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_long_number.avro')
+----
+Invalid Input Error: Cannot read file header: Cannot read map block count: Varint too long
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map block count: Varint too long\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_long_number.avro')
+
+
+statement ok
+COPY (SELECT from_hex('4F626A01FFFFFFFFFFFFFFFFFF01')::BLOB) TO '${__TEST_DIR__}/header_min_count.avro' (FORMAT BLOB)
+
+onlyif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_min_count.avro')
+----
+<REGEX>:Invalid Input Error: Cannot read file header: Cannot read map block size: .*
+
+
+# DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: Varint too long\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_min_count.avro')
+
+
+statement ok
+COPY (SELECT from_hex('4F626A010201')::BLOB) TO '${__TEST_DIR__}/header_negative_length.avro' (FORMAT BLOB)
+
+onlyif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_negative_length.avro')
+----
+Invalid Input Error: Cannot read file header: Cannot read map key: Cannot allocate buffer for string value
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map key: Cannot allocate buffer for string value\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_negative_length.avro')
+
+
+statement ok
+COPY (SELECT from_hex('4F626A0102146176726F2E636F646563086E756C6C005D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB) TO '${__TEST_DIR__}/header_no_schema.avro' (FORMAT BLOB)
+
+onlyif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_no_schema.avro')
+----
+<slt:ignore>Invalid Input Error: File header doesn't contain a schema
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Invalid Input Error: File header doesn't contain a schema\n\n<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_no_schema.avro')
+
+
+statement ok
+COPY (SELECT from_hex('4F626A0180')::BLOB) TO '${__TEST_DIR__}/header_cut_in_count.avro' (FORMAT BLOB)
+
+onlyif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_count.avro')
+----
+<slt:ignore>header: Cannot read map block count: File header<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>header: Cannot read map block count: File header<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_count.avro')
+
+
+statement ok
+COPY (SELECT from_hex('4F626A0101')::BLOB) TO '${__TEST_DIR__}/header_cut_in_byte_size.avro' (FORMAT BLOB)
+
+onlyif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_byte_size.avro')
+----
+<slt:ignore>header: Cannot read map block size: Cannot read file header: Cannot read map block count: File header<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>header: Cannot read map block size: Cannot read file header: Cannot read map block count: File header<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_byte_size.avro')
+
+
+statement ok
+COPY (SELECT from_hex('4F626A010280')::BLOB) TO '${__TEST_DIR__}/header_cut_in_key.avro' (FORMAT BLOB)
+
+onlyif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_key.avro')
+----
+<slt:ignore>header: Cannot read map key: Cannot read string length: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: File header<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>header: Cannot read map key: Cannot read string length: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: File header<slt:ignore>
+skipif duckdb
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_key.avro')
+
+
+statement ok
+COPY (SELECT from_hex('4F626A0102166176726F2E736368656D610C226C6F6E6722005D4E1AC0')::BLOB) TO '${__TEST_DIR__}/header_cut_in_sync.avro' (FORMAT BLOB)
+
+statement error
+FROM read_avro('${__TEST_DIR__}/header_cut_in_sync.avro')
+----
+<slt:ignore>

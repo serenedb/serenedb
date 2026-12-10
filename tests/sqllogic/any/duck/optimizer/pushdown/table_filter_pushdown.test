@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Test Table Filter Push Down
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE integers(i integer, j integer, k integer)
+
+statement ok
+INSERT INTO integers VALUES (5, 5, 5), (10, 10, 10)
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# complex filters are also pushed down
+query rowsort
+SELECT k FROM integers where j::VARCHAR SIMILAR TO '[0-9]*'
+----
+10
+5
+
+# pushdown string
+statement ok
+CREATE TABLE tablinho(i varchar)
+
+statement ok
+INSERT INTO tablinho VALUES ('a'), ('bla'), ('c')

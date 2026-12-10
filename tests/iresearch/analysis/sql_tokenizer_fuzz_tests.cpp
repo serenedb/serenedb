@@ -21,10 +21,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
 #include <format>
 #include <iresearch/analysis/sql_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <map>
 #include <random>

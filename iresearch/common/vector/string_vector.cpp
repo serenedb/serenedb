@@ -236,10 +236,6 @@ void StringVector::AddAuxiliaryData(Vector &vector, unique_ptr<AuxiliaryDataHold
 	vector.AddAuxiliaryData(std::move(data));
 }
 
-void StringVector::AddHandle(Vector &vector, BufferHandle handle) {
-	AddAuxiliaryData(vector, make_uniq<PinnedBufferHolder>(std::move(handle)));
-}
-
 void StringVector::AddHeapReference(Vector &vector, const Vector &other) {
 	vector.AddHeapReference(other);
 }

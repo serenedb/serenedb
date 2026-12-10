@@ -48,7 +48,6 @@ enum class StatementType : uint8_t {
 	VACUUM_STATEMENT,       // VACUUM statement type
 	CALL_STATEMENT,         // CALL statement type
 	SET_STATEMENT,          // SET statement type
-	RELATION_STATEMENT,
 	LOGICAL_PLAN_STATEMENT,
 	ATTACH_STATEMENT,
 	DETACH_STATEMENT,
@@ -69,8 +68,6 @@ enum class StatementReturnType : uint8_t {
 	CHANGED_ROWS, // the statement returns a single row containing the number of changed rows (e.g. an insert stmt)
 	NOTHING       // the statement returns nothing
 };
-
-std::string_view StatementReturnTypeToString(StatementReturnType type);
 
 class Catalog;
 class CatalogEntry;

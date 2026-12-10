@@ -91,8 +91,6 @@ public:
 
 	shared_ptr<ArrowTypeExtensionData> GetTypeExtension() const;
 
-	LogicalTypeId GetLogicalTypeId() const;
-
 	LogicalType GetLogicalType() const;
 
 	bool HasType() const;

@@ -37,10 +37,7 @@ public:
 	void UpdateSample(const Vector &new_data, idx_t count, Vector &hashes);
 	void Update(const Vector &new_data, idx_t count, Vector &hashes);
 
-	string ToString() const;
 	idx_t GetCount() const;
-
-	static bool TypeIsSupported(const LogicalType &type);
 
 	void Serialize(Serializer &serializer) const;
 	static unique_ptr<DistinctStatistics> Deserialize(Deserializer &deserializer);

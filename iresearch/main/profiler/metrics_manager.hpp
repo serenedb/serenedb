@@ -29,9 +29,6 @@ public:
 	DUCKDB_API static MetricsManager &Get(ClientContext &context);
 	DUCKDB_API static MetricsManager &Get(DatabaseInstance &db);
 
-	//! Returns the total number of known metrics (static + optimizer-generated + registered).
-	DUCKDB_API idx_t GetMetricCount() const;
-
 	//! Returns a snapshot of all known metrics.
 	DUCKDB_API vector<MetricInfo> GetAllMetrics() const;
 

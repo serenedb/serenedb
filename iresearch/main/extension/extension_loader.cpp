@@ -47,11 +47,6 @@ void ExtensionLoader::UseDedicatedSchemaForExtension(const Identifier &extension
 	AddSchemaToSearchPath(extension_schema_name);
 }
 
-void ExtensionLoader::UseDedicatedSchemaForExtension() {
-	auto registered_ext_name = GetRegisteredExtensionName();
-	UseDedicatedSchemaForExtension(registered_ext_name);
-}
-
 void ExtensionLoader::CreateSchema(const Identifier &name) const {
 	auto &system_catalog = Catalog::GetSystemCatalog(db);
 	auto data = CatalogTransaction::GetSystemTransaction(db);
@@ -101,10 +96,6 @@ void ExtensionLoader::AddSchemaToSearchPath(const Identifier &schema_name) const
 
 	// TODO: remove extension schema from search path if loading extension failed
 	ExtensionCallbackManager::Get(db).AddExtensionSchema(loader_info.extension_schema);
-}
-
-void ExtensionLoader::RefreshSearchPath(ClientContext &context) {
-	ClientData::Get(context).catalog_search_path->RefreshSetPaths();
 }
 
 void ExtensionLoader::RegisterFunction(ScalarFunction function) {
@@ -161,21 +152,6 @@ void ExtensionLoader::RegisterFunction(CreateAggregateFunctionInfo function) {
 	auto &system_catalog = Catalog::GetSystemCatalog(db);
 	auto data = CatalogTransaction::GetSystemTransaction(db);
 	system_catalog.CreateFunction(data, function);
-}
-
-void ExtensionLoader::RegisterFunction(WindowFunction function) {
-	WindowFunctionSet set {function.name};
-	set.AddFunction(std::move(function));
-	RegisterFunction(std::move(set));
-}
-
-void ExtensionLoader::RegisterFunction(WindowFunctionSet function) {
-	CreateWindowFunctionInfo info(std::move(function));
-	info.SetQualifiedName(QualifiedName(info.GetQualifiedName().Catalog(),
-	                                    TargetSchema(db, loader_info.extension_schema),
-	                                    info.GetQualifiedName().Name()));
-	info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-	RegisterFunction(std::move(info));
 }
 
 void ExtensionLoader::RegisterFunction(CreateWindowFunctionInfo function) {
@@ -290,17 +266,6 @@ void ExtensionLoader::RegisterCollation(CreateCollationInfo &info) {
 	system_catalog.CreateFunction(data, finfo);
 }
 
-void ExtensionLoader::RegisterCoordinateSystem(CreateCoordinateSystemInfo &info) {
-	if (info.GetQualifiedName().Schema() == DEFAULT_SCHEMA) {
-		info.SetQualifiedName(QualifiedName(info.GetQualifiedName().Catalog(),
-		                                    TargetSchema(db, loader_info.extension_schema),
-		                                    info.GetQualifiedName().Name()));
-	}
-	auto &system_catalog = Catalog::GetSystemCatalog(db);
-	auto data = CatalogTransaction::GetSystemTransaction(db);
-	system_catalog.CreateCoordinateSystem(data, info);
-}
-
 void ExtensionLoader::AddFunctionOverload(ScalarFunction function) {
 	auto &scalar_function = GetFunction(function.name);
 	scalar_function.functions.AddFunction(scalar_function.FinalizeFunction(std::move(function)));
@@ -314,14 +279,6 @@ void ExtensionLoader::AddFunctionOverload(ScalarFunctionSet functions) { // NOLI
 	}
 	for (auto &function : functions.functions) {
 		scalar_function.functions.AddFunction(std::move(function));
-	}
-}
-
-void ExtensionLoader::AddFunctionOverload(TableFunctionSet functions) { // NOLINT
-	auto &table_function = GetTableFunction(functions.name);
-	functions.ApplyToFunctions([&](TableFunction &function) { table_function.FinalizeFunction(function); });
-	for (auto &function : functions.functions) {
-		table_function.functions.AddFunction(std::move(function));
 	}
 }
 
@@ -378,12 +335,6 @@ AggregateFunctionCatalogEntry &ExtensionLoader::GetAggregateFunction(const Ident
 void ExtensionLoader::RegisterType(string type_name, LogicalType type, bind_logical_type_function_t bind_modifiers) {
 	D_ASSERT(!type_name.empty());
 	CreateTypeInfo info(std::move(type_name), std::move(type), bind_modifiers);
-	RegisterType(info);
-}
-
-void ExtensionLoader::RegisterType(string type_name, LogicalType type, TypeConstructorSet constructors) {
-	D_ASSERT(!type_name.empty());
-	CreateTypeInfo info(std::move(type_name), std::move(type), std::move(constructors));
 	RegisterType(info);
 }
 

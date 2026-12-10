@@ -13,14 +13,6 @@ JoinRelationSet::JoinRelationSet(unsafe_unique_array<RelationIndex> relations, i
     : relations(std::move(relations)), count(count) {
 }
 
-// LCOV_EXCL_START
-string JoinRelationSet::ToString() const {
-	string result = "[";
-	result += StringUtil::Join(relations, count, ", ",
-	                           [](const RelationIndex &relation) { return to_string(relation.index); });
-	result += "]";
-	return result;
-}
 // LCOV_EXCL_STOP
 
 bool JoinRelationSet::Empty() const {
@@ -177,24 +169,5 @@ JoinRelationSet &JoinRelationSetManager::Union(JoinRelationSet &left, JoinRelati
 // 	}
 // 	return GetJoinRelation(std::move(relations), count);
 // }
-
-static string JoinRelationTreeNodeToString(const JoinRelationTreeNode *node) {
-	string result = "";
-	if (node->relation) {
-		result += node->relation.get()->ToString() + "\n";
-	}
-	for (auto &child : node->children) {
-		result += JoinRelationTreeNodeToString(child.second.get());
-	}
-	return result;
-}
-
-string JoinRelationSetManager::ToString() const {
-	return JoinRelationTreeNodeToString(&root);
-}
-
-void JoinRelationSetManager::Print() {
-	Printer::Print(ToString());
-}
 
 } // namespace duckdb

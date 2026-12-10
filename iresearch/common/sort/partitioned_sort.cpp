@@ -1,5 +1,7 @@
 #include "iresearch/common/sorting/partitioned_sort.hpp"
 #include "iresearch/common/types/value_map.hpp"
+#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/common/sorting/sorted_run.hpp"
 
 namespace duckdb {
 

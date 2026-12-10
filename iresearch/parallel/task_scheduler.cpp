@@ -899,64 +899,6 @@ void TaskScheduler::ExecuteSpare(atomic<bool> *marker) {
 	WorkerLoop(marker, true);
 }
 
-idx_t TaskScheduler::ExecuteTasks(atomic<bool> *marker, idx_t max_tasks) {
-#ifndef DUCKDB_NO_THREADS
-	idx_t completed_tasks = 0;
-	// loop until the marker is set to false
-	while (*marker && completed_tasks < max_tasks) {
-		shared_ptr<Task> task;
-		shared_ptr<SchedulerAccount> account;
-		if (queue.HasListed()) {
-			const annotated_lock_guard<annotated_mutex> guard(queue.lock);
-			account = queue.Select();
-		}
-		if (!account) {
-			return completed_tasks;
-		}
-		if (!queue.Dequeue(*account, task)) {
-			if (queue.Leave(*account)) {
-				Wake(1, account.get());
-			}
-			return completed_tasks;
-		}
-		auto execute_result = task->Execute(TaskExecutionMode::PROCESS_ALL);
-		if (queue.Leave(*account)) {
-			Wake(1, account.get());
-		}
-
-		switch (execute_result) {
-		case TaskExecutionResult::TASK_FINISHED:
-		case TaskExecutionResult::TASK_ERROR:
-			task.reset();
-			completed_tasks++;
-			break;
-		case TaskExecutionResult::TASK_NOT_FINISHED:
-			throw InternalException("Task should not return TASK_NOT_FINISHED in PROCESS_ALL mode");
-		case TaskExecutionResult::TASK_BLOCKED:
-			task->Deschedule();
-			task.reset();
-			break;
-		}
-	}
-	return completed_tasks;
-#else
-	throw NotImplementedException("DuckDB was compiled without threads! Background thread loop is not allowed.");
-#endif
-}
-
-void TaskScheduler::ExecuteTasks(idx_t max_tasks) {
-#ifndef DUCKDB_NO_THREADS
-	atomic<bool> marker(true);
-	try {
-		ExecuteTasks(&marker, max_tasks);
-	} catch (...) {
-		return;
-	}
-#else
-	throw NotImplementedException("DuckDB was compiled without threads! Background thread loop is not allowed.");
-#endif
-}
-
 idx_t TaskScheduler::NumberOfThreads() {
 	return pool->NumberOfThreads();
 }
@@ -982,10 +924,6 @@ idx_t TaskScheduler::QueryAsyncThreads(ClientContext &context) {
 
 TaskSchedulerType TaskScheduler::QueryAsyncPool(ClientContext &context) {
 	return QueryAsyncThreads(context) == 0 ? TaskSchedulerType::REGULAR : TaskSchedulerType::ASYNC;
-}
-
-idx_t TaskScheduler::GetNumberOfTasks() const {
-	return queue.GetTasksInQueue();
 }
 
 idx_t TaskScheduler::GetTaskCountForProducer(ProducerToken &token) const {
@@ -1020,14 +958,6 @@ void TaskScheduler::SetAsyncThreads(idx_t n) {
 	}
 #endif
 	async_threads.store(n, std::memory_order_relaxed);
-}
-
-void TaskScheduler::Signal(idx_t n) {
-#ifndef DUCKDB_NO_THREADS
-	if (n != 0) {
-		Wake(n, nullptr);
-	}
-#endif
 }
 
 void TaskScheduler::YieldThread() {

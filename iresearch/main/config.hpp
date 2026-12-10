@@ -67,7 +67,6 @@ class DatabaseInstance;
 class SecretStorage;
 class TransactionManager;
 
-struct DatabaseCacheEntry;
 struct DBConfig;
 struct SettingLookupResult;
 
@@ -160,8 +159,6 @@ struct DBConfigOptions {
 	static bool debug_print_bindings; // NOLINT: debug setting
 	//! The global verification mode
 	static DebugVerificationMode global_verification_mode; // NOLINT: debug setting
-
-	bool operator==(const DBConfigOptions &other) const;
 };
 
 struct DBConfig {
@@ -169,8 +166,6 @@ struct DBConfig {
 
 public:
 	DUCKDB_API DBConfig();
-	explicit DUCKDB_API DBConfig(bool read_only);
-	DUCKDB_API DBConfig(const identifier_map_t<Value> &config_dict, bool read_only);
 	DUCKDB_API ~DBConfig();
 
 	//! Replacement table scans are automatically attempted when a table name cannot be found in the schema
@@ -197,8 +192,6 @@ public:
 	shared_ptr<BufferManager> buffer_manager;
 	//! Encryption Util for OpenSSL and MbedTLS
 	shared_ptr<EncryptionUtil> encryption_util;
-	//! Reference to the database cache entry (if any)
-	shared_ptr<DatabaseCacheEntry> db_cache_entry;
 	create_internal_catalog_t create_internal_catalog;
 	create_client_context_t create_client_context = nullptr;
 	create_secret_storage_t create_secret_storage = nullptr;
@@ -212,7 +205,6 @@ public:
 public:
 	DUCKDB_API static DBConfig &GetConfig(ClientContext &context);
 	DUCKDB_API static DBConfig &GetConfig(DatabaseInstance &db);
-	DUCKDB_API static DBConfig &Get(AttachedDatabase &db);
 	DUCKDB_API static const DBConfig &GetConfig(const ClientContext &context);
 	DUCKDB_API static const DBConfig &GetConfig(const DatabaseInstance &db);
 	DUCKDB_API static vector<ConfigurationOption> GetOptions();
@@ -233,7 +225,6 @@ public:
 	                                   SetScope default_scope = SetScope::SESSION, bool no_reset_all = false,
 	                                   bool rebind = false, bool refuses_null = false,
 	                                   SettingAccess access = {SettingContext::SUPERUSER, true, false});
-	DUCKDB_API bool HasExtensionOption(const Identifier &name) const;
 	DUCKDB_API identifier_map_t<ExtensionOption> GetExtensionSettings() const;
 	DUCKDB_API bool TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const;
 	//! Fetch an option by index. Returns a pointer to the option, or nullptr if out of range
@@ -247,7 +238,6 @@ public:
 	DUCKDB_API void SetOption(const Identifier &name, Value value);
 	DUCKDB_API void SetOption(idx_t setting_index, Value value);
 	DUCKDB_API void SetOptionByName(const Identifier &name, const Value &value);
-	DUCKDB_API void SetOptionsByName(const identifier_map_t<Value> &values);
 	DUCKDB_API void ResetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option);
 	DUCKDB_API void ResetOption(const ExtensionOption &extension_option);
 	DUCKDB_API void ResetGenericOption(idx_t setting_index);
@@ -275,9 +265,6 @@ public:
 	DUCKDB_API bool HasArrowExtension(const LogicalType &type) const;
 	DUCKDB_API bool HasArrowExtension(ArrowExtensionMetadata info) const;
 	DUCKDB_API void RegisterArrowExtension(const ArrowTypeExtension &extension) const;
-
-	bool operator==(const DBConfig &other);
-	bool operator!=(const DBConfig &other);
 
 	DUCKDB_API CastFunctionSet &GetCastFunctions();
 	DUCKDB_API const CastFunctionSet &GetCastFunctions() const;

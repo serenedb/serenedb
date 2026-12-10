@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/alter_sequence_info.hpp"
+#include "iresearch/common/to_string.hpp"
 
 namespace duckdb {
 

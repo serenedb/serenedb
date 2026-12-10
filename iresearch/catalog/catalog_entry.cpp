@@ -121,14 +121,6 @@ CatalogEntry &CatalogEntry::Child() {
 	return *child;
 }
 
-CatalogEntry &CatalogEntry::Parent() {
-	return *parent.load();
-}
-
-const CatalogEntry &CatalogEntry::Parent() const {
-	return *parent.load();
-}
-
 Catalog &CatalogEntry::ParentCatalog() {
 	throw InternalException("CatalogEntry::ParentCatalog called on catalog entry without catalog");
 }
@@ -173,14 +165,6 @@ unique_ptr<CreateInfo> CatalogEntry::GetSerializedInfo() const {
 	info->oid = oid;
 	info->schema_oid = ParentSchemaOid();
 	return info;
-}
-
-void CatalogEntry::Serialize(Serializer &serializer) const {
-	GetSerializedInfo()->Serialize(serializer);
-}
-
-unique_ptr<CreateInfo> CatalogEntry::Deserialize(Deserializer &deserializer) {
-	return CreateInfo::Deserialize(deserializer);
 }
 
 void CatalogEntry::Verify(Catalog &catalog_p) {

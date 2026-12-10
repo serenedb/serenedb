@@ -83,7 +83,6 @@ public:
 	void AddPipelineOperator(Pipeline &pipeline, PhysicalOperator &op);
 	shared_ptr<Pipeline> CreateChildPipeline(Executor &executor, Pipeline &pipeline, PhysicalOperator &op);
 
-	optional_ptr<PhysicalOperator> GetPipelineSource(Pipeline &pipeline);
 	optional_ptr<PhysicalOperator> GetPipelineSink(Pipeline &pipeline);
 	vector<reference<PhysicalOperator>> GetPipelineOperators(Pipeline &pipeline);
 	void AddExternalInputCandidate(Pipeline &pipeline, PhysicalOperator &materialized_source,
@@ -160,7 +159,6 @@ public:
 
 	string ToString() const;
 	void Print() const;
-	void PrintDependencies() const;
 
 	//! Returns query progress
 	bool GetProgress(ProgressData &progress_data);

@@ -577,8 +577,6 @@ struct PipelineBroadcastExchange::BufferState {
 PipelineBroadcastExchange::ConsumerState::ConsumerState() = default;
 PipelineBroadcastExchange::ConsumerState::~ConsumerState() = default;
 PipelineBroadcastExchange::ConsumerState::ConsumerState(ConsumerState &&other) noexcept = default;
-PipelineBroadcastExchange::ConsumerState &
-PipelineBroadcastExchange::ConsumerState::operator=(ConsumerState &&other) noexcept = default;
 
 PipelineBroadcastExchange::~PipelineBroadcastExchange() = default;
 
@@ -690,15 +688,6 @@ void PipelineBroadcastExchange::SelectDirectConsumer(Pipeline &pipeline, idx_t c
 	consumer.mode = PipelineBroadcastExchangeConsumerMode::DIRECT;
 	DeactivateConsumerLocked(consumer, buffer->BasePosition());
 	direct_pipelines.push_back(pipeline);
-}
-
-bool PipelineBroadcastExchange::TryRegisterDirectConsumer(Pipeline &pipeline, idx_t consumer_idx) {
-	if (!CanRegisterDirectConsumer(pipeline)) {
-		return false;
-	}
-	pipeline.SetExternalInput(GetProducerPipelines());
-	SelectDirectConsumer(pipeline, consumer_idx);
-	return true;
 }
 
 vector<reference<Pipeline>> PipelineBroadcastExchange::GetProducerPipelines() const {

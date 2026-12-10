@@ -2,7 +2,6 @@
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/fsst_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/sequence_vector.hpp"
@@ -386,12 +385,6 @@ Value VectorBuffer::GetValue(const LogicalType &type, idx_t index) const {
 
 void VectorBuffer::ReserveInternal(idx_t new_size) {
 	throw InternalException("VectorBuffer::ReserveInternal not supported for this vector type");
-}
-
-PinnedBufferHolder::PinnedBufferHolder(BufferHandle handle) : handle(std::move(handle)) {
-}
-
-PinnedBufferHolder::~PinnedBufferHolder() {
 }
 
 } // namespace duckdb

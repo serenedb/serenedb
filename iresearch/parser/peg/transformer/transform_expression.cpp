@@ -2138,15 +2138,6 @@ static unique_ptr<ParsedExpression> TransformStringLiteralExpression(PEGTransfor
 	return result;
 }
 
-// LiteralExpression <- StringLiteral / NumberLiteral / 'NULL' / 'TRUE' / 'FALSE'
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformLiteralExpression(PEGTransformer &transformer,
-                                                                               ParseResult &choice_result) {
-	if (choice_result.type == ParseResultType::STRING) {
-		return TransformStringLiteralExpression(transformer, choice_result.Cast<StringLiteralParseResult>());
-	}
-	return transformer.Transform<unique_ptr<ParsedExpression>>(choice_result);
-}
-
 void PEGTransformerFactory::InitializeLiteralExpressionTrampoline(PEGTransformer &transformer,
                                                                   GeneratedTransformProcess &process) {
 	process.ReserveChildSlots(0);

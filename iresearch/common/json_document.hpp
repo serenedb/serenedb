@@ -365,12 +365,10 @@ public:
 	JSONTreeParser(const JSONTreeParser &) = delete;
 	JSONTreeParser &operator=(const JSONTreeParser &) = delete;
 	JSONTreeParser(JSONTreeParser &&other) noexcept;
-	JSONTreeParser &operator=(JSONTreeParser &&other) noexcept;
 
 	static constexpr idx_t PADDING = 64;
 
 	const JSONNode *Parse(const char *data, idx_t len, JSONParseError &error);
-	const JSONNode *Parse(const char *data, idx_t len);
 	const JSONNode *ParseBorrowed(const char *data, idx_t len, JSONParseError &error);
 	template <class VALUE>
 	const JSONNode *ParseValue(VALUE &value, const char *input, const char *input_end);
@@ -667,7 +665,6 @@ public:
 	JSONBuildValue *Raw(std::string_view value);
 	JSONBuildValue *Object();
 	JSONBuildValue *Array();
-	JSONBuildValue *Copy(const JSONNode &node);
 	JSONBuildValue *Copy(const JSONBuildValue &value);
 	std::string_view Key(std::string_view key);
 	static void Add(JSONBuildValue &object, std::string_view key, JSONBuildValue *value, bool verbatim = false);
@@ -693,14 +690,12 @@ public:
 	bool IsArray() const;
 	bool IsObject() const;
 	bool IsInteger() const;
-	bool IsNumber() const;
 
 	string GetString() const;
 	bool GetBoolean() const;
 	uint64_t GetUnsignedInteger() const;
 	int64_t GetSignedInteger() const;
 	double GetDouble() const;
-	double GetNumber() const;
 
 	JSONValue GetMember(std::string_view key) const;
 	void IterateArray(const std::function<void(JSONValue)> &callback) const;
@@ -723,7 +718,6 @@ public:
 	JSONDocument(const JSONDocument &) = delete;
 	JSONDocument &operator=(const JSONDocument &) = delete;
 	JSONDocument(JSONDocument &&other) noexcept;
-	JSONDocument &operator=(JSONDocument &&other) noexcept;
 
 	static unique_ptr<JSONDocument> Parse(const char *data, idx_t len, JSONReadFlags flags = JSONReadFlags::NONE);
 	static unique_ptr<JSONDocument> TryParse(const char *data, idx_t len, JSONParseError &error,
@@ -743,7 +737,6 @@ class JSONMutableValue {
 public:
 	JSONMutableValue();
 
-	bool IsValid() const;
 	void Add(std::string_view key, JSONMutableValue value);
 	void AddString(std::string_view key, std::string_view value);
 	void Append(JSONMutableValue value);
@@ -764,7 +757,6 @@ public:
 	JSONWriter(const JSONWriter &) = delete;
 	JSONWriter &operator=(const JSONWriter &) = delete;
 	JSONWriter(JSONWriter &&other) noexcept;
-	JSONWriter &operator=(JSONWriter &&other) noexcept;
 
 	JSONMutableValue CreateObject();
 	JSONMutableValue CreateArray();
@@ -774,7 +766,6 @@ public:
 	JSONMutableValue CreateUnsignedInteger(uint64_t value);
 	JSONMutableValue CreateSignedInteger(int64_t value);
 	JSONMutableValue CreateDouble(double value);
-	JSONMutableValue CreateCopy(const JSONValue &value);
 
 	void SetRoot(JSONMutableValue value);
 	string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;

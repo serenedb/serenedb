@@ -145,13 +145,6 @@ void SecretManager::RegisterSecretFunction(CreateSecretFunction function, OnCrea
 	RegisterSecretFunctionInternal(std::move(function), on_conflict);
 }
 
-unique_ptr<SecretEntry> SecretManager::RegisterSecret(CatalogTransaction transaction,
-                                                      unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
-                                                      SecretPersistType persist_type, const string &storage) {
-	InitializeSecrets(transaction);
-	return RegisterSecretInternal(transaction, std::move(secret), on_conflict, persist_type, Identifier(storage));
-}
-
 unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction transaction,
                                                               unique_ptr<const BaseSecret> secret,
                                                               OnCreateConflict on_conflict,
@@ -464,10 +457,6 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 	} else {
 		matches[0].get().DropSecretByName(Identifier(name), on_entry_not_found, &transaction);
 	}
-}
-
-SecretType SecretManager::LookupType(const string &type) {
-	return LookupTypeInternal(Identifier(type));
 }
 
 void SecretManager::RegisterSecretTypeInternal(SecretType &type) {

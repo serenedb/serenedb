@@ -20,18 +20,10 @@ public:
 	enum EncryptionVersion : uint8_t { V0_0 = 0, V0_1 = 1, NONE = 127 };
 
 	static string CipherToString(CipherType cipher_p);
-	static CipherType StringToCipher(const string &encryption_cipher_p);
-	static string KDFToString(KeyDerivationFunction kdf_p);
-	static KeyDerivationFunction StringToKDF(const string &key_derivation_function_p);
-	static EncryptionVersion StringToVersion(const string &encryption_version_p);
 };
 
 struct EncryptionTag {
 	EncryptionTag();
-	data_ptr_t data();
-	idx_t size() const;
-	bool IsAllZeros() const;
-	void SetSize(idx_t size);
 
 private:
 	unique_ptr<data_t[]> tag;
@@ -40,8 +32,6 @@ private:
 
 struct EncryptionCanary {
 	EncryptionCanary();
-	data_ptr_t data();
-	idx_t size() const;
 
 private:
 	unique_ptr<data_t[]> canary;
@@ -53,9 +43,6 @@ struct EncryptionNonce {
 	data_ptr_t data();
 	idx_t size() const;
 	idx_t total_size() const;
-	idx_t size_deprecated() const;
-
-	void SetSize(idx_t length);
 
 private:
 	unique_ptr<data_t[]> nonce;

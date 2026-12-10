@@ -35,10 +35,6 @@ optional_ptr<const RelationStats> RelationStatsExtractor::Extract(LogicalOperato
 	return inserted.first->second;
 }
 
-idx_t RelationStatsExtractor::ExtractedOperatorCount() const {
-	return extracted_operator_count;
-}
-
 optional<RelationStats> RelationStatsExtractor::ExtractInternal(LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		return ExtractCTERef(op.Cast<LogicalCTERef>());

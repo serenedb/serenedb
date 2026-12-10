@@ -39,18 +39,6 @@ void BuiltinFunctions::AddCollation(string name, ScalarFunction function, bool c
 	catalog.CreateCollation(transaction, info);
 }
 
-void BuiltinFunctions::AddFunction(AggregateFunctionSet set) {
-	CreateAggregateFunctionInfo info(std::move(set));
-	AsBuiltin(catalog, info);
-	catalog.CreateFunction(transaction, info);
-}
-
-void BuiltinFunctions::AddFunction(AggregateFunction function) {
-	CreateAggregateFunctionInfo info(std::move(function));
-	AsBuiltin(catalog, info);
-	catalog.CreateFunction(transaction, info);
-}
-
 void BuiltinFunctions::AddFunction(PragmaFunction function) {
 	CreatePragmaFunctionInfo info(std::move(function));
 	AsBuiltin(catalog, info);
@@ -63,24 +51,7 @@ void BuiltinFunctions::AddFunction(const string &name, PragmaFunctionSet functio
 	catalog.CreatePragmaFunction(transaction, info);
 }
 
-void BuiltinFunctions::AddFunction(ScalarFunction function) {
-	AddFunction(CreateScalarFunctionInfo(std::move(function)));
-}
-
 void BuiltinFunctions::AddFunction(CreateScalarFunctionInfo info) {
-	AsBuiltin(catalog, info);
-	catalog.CreateFunction(transaction, info);
-}
-
-void BuiltinFunctions::AddFunction(const vector<string> &names, ScalarFunction function) { // NOLINT: false positive
-	for (auto &name : names) {
-		function.name = Identifier(name);
-		AddFunction(function);
-	}
-}
-
-void BuiltinFunctions::AddFunction(ScalarFunctionSet set) {
-	CreateScalarFunctionInfo info(std::move(set));
 	AsBuiltin(catalog, info);
 	catalog.CreateFunction(transaction, info);
 }

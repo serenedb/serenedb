@@ -121,13 +121,6 @@ public:
 	//! - Useful for optimizing many appends made to the same tuple data collection
 	static void InitializeChunkState(TupleDataChunkState &chunk_state, const vector<LogicalType> &types,
 	                                 vector<column_t> column_ids = {});
-	//! Append a DataChunk directly to this TupleDataCollection - calls InitializeAppend and Append internally
-	void Append(DataChunk &new_chunk, const SelectionVector &append_sel = *FlatVector::IncrementalSelectionVector(),
-	            idx_t append_count = DConstants::INVALID_INDEX);
-	//! Append a DataChunk directly to this TupleDataCollection - calls InitializeAppend and Append internally
-	void Append(DataChunk &new_chunk, vector<column_t> column_ids,
-	            const SelectionVector &append_sel = *FlatVector::IncrementalSelectionVector(),
-	            const idx_t append_count = DConstants::INVALID_INDEX);
 	//! Append a DataChunk to this TupleDataCollection using the specified Append state
 	void Append(TupleDataAppendState &append_state, DataChunk &new_chunk,
 	            const SelectionVector &append_sel = *FlatVector::IncrementalSelectionVector(),
@@ -144,8 +137,6 @@ public:
 
 	//! Creates a UnifiedVectorFormat in the given Chunk state for the given DataChunk
 	static void ToUnifiedFormat(TupleDataChunkState &chunk_state, DataChunk &new_chunk);
-	//! Gets the UnifiedVectorFormat from the Chunk state as an array
-	static void GetVectorData(const TupleDataChunkState &chunk_state, UnifiedVectorFormat result[]);
 	//! Resets the cached cache vectors (used for ARRAY/LIST casts)
 	static void ResetCachedCastVectors(TupleDataChunkState &chunk_state, const vector<column_t> &column_ids);
 	//! Computes heap sizes for the columns selected in chunk_state
@@ -178,8 +169,6 @@ public:
 
 	//! Appends the other TupleDataCollection to this, destroying the other data collection
 	void Combine(TupleDataCollection &other);
-	//! Appends the other TupleDataCollection to this, destroying the other data collection
-	void Combine(unique_ptr<TupleDataCollection> other);
 	//! Resets the TupleDataCollection, clearing all data
 	void Reset();
 
@@ -208,14 +197,9 @@ public:
 	bool Scan(TupleDataScanState &state, DataChunk &result);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataParallelScanState &gstate, TupleDataLocalScanState &lstate, DataChunk &result);
-	//! Whether the last scan has been completed on this TupleDataCollection
-	bool ScanComplete(const TupleDataScanState &state) const;
 	//! Seeks to the specified chunk index, returning the total row count before it
 	idx_t Seek(TupleDataScanState &state, const idx_t target_chunk);
 
-	//! Gathers a DataChunk from the TupleDataCollection, given the specific row locations (requires full pin)
-	void Gather(Vector &row_locations, const SelectionVector &scan_sel, const idx_t scan_count, DataChunk &result,
-	            const SelectionVector &target_sel, vector<unique_ptr<Vector>> &cached_cast_vectors) const;
 	//! Gathers a DataChunk (only the columns given by column_ids) from the TupleDataCollection,
 	//! given the specific row locations (requires full pin)
 	void Gather(Vector &row_locations, const SelectionVector &scan_sel, const idx_t scan_count,
@@ -225,11 +209,6 @@ public:
 	//! given the specific row locations (requires full pin)
 	void Gather(Vector &row_locations, const SelectionVector &sel, const idx_t scan_count, const column_t column_id,
 	            Vector &result, const SelectionVector &target_sel, optional_ptr<Vector> cached_cast_vector) const;
-
-	//! Converts this TupleDataCollection to a string representation
-	string ToString();
-	//! Prints the string representation of this TupleDataCollection
-	void Print();
 
 	//! Verify that all blocks are pinned
 	void VerifyEverythingPinned() const;

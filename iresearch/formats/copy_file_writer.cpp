@@ -177,27 +177,6 @@ void CopyFileWriter::WriteRows(vector<unique_ptr<AsyncWritePayload>> rows) {
 	Drain(guard);
 }
 
-void CopyFileWriter::WriteRows(const_data_ptr_t data, idx_t size) {
-	unique_lock<mutex> guard(lock);
-	Separate();
-	if (pieced || writing || error) {
-		EnqueueBytes(data, size);
-		Drain(guard);
-		return;
-	}
-	written += size;
-	Write(guard, data, size);
-}
-
-void CopyFileWriter::WriteRows(const_data_ptr_t data, idx_t size, unique_ptr<PieceCompressor> &rows_compressor) {
-	if (!pieced) {
-		WriteRows(data, size);
-		return;
-	}
-	const std::span<const data_t> rows(data, size);
-	WriteRows(Compress({&rows, 1}, rows_compressor));
-}
-
 idx_t CopyFileWriter::FileSize() {
 	if (!stream_compressed) {
 		return written.load(std::memory_order_relaxed);

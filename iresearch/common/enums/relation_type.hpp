@@ -47,6 +47,4 @@ enum class RelationType : uint8_t {
 	EXTENSION_RELATION = 255
 };
 
-string RelationTypeToString(RelationType type);
-
 } // namespace duckdb

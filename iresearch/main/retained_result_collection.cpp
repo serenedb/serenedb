@@ -90,11 +90,6 @@ ColumnDataCollection &ChunkRetainedCollection::Get() {
 	return *collection;
 }
 
-unique_ptr<ColumnDataCollection> ChunkRetainedCollection::Take() {
-	D_ASSERT(collection);
-	return std::move(collection);
-}
-
 unique_ptr<DataChunk> ChunkRetainedCollection::FetchRaw() {
 	D_ASSERT(collection);
 	if (scan_exhausted) {

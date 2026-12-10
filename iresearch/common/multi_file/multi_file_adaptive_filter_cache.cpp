@@ -26,13 +26,6 @@ void MultiFileAdaptiveFilterCache::Announce(shared_ptr<Logger> logger) {
 	filter->SetLogger(std::move(logger), file_path, source, identities);
 }
 
-void MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(const TableFilterSet &filters,
-                                                            const vector<MultiFileGlobalIndex> &filter_global_indices,
-                                                            shared_ptr<Logger> logger, const string &file_path_p) {
-	Prepare(filters, filter_global_indices, file_path_p);
-	Announce(std::move(logger));
-}
-
 AdaptiveFilter &MultiFileAdaptiveFilterCache::Prepare(const BaseFileReader &reader) {
 	Prepare(*reader.filters, reader.filter_global_indices, reader.GetFileName());
 	return *filter;

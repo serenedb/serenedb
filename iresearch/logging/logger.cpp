@@ -18,14 +18,6 @@ Logger &Logger::Get(const DatabaseInstance &db) {
 	return db.GetLogManager().GlobalLogger();
 }
 
-Logger &Logger::Get(const ThreadContext &thread_context) {
-	return *thread_context.logger;
-}
-
-Logger &Logger::Get(const ExecutionContext &execution_context) {
-	return *execution_context.thread.logger;
-}
-
 Logger &Logger::Get(const ClientContext &client_context) {
 	return client_context.GetLogger();
 }
@@ -80,29 +72,6 @@ void ThreadSafeLogger::WriteLogInternal(std::string_view log_type, LogLevel log_
 void ThreadSafeLogger::Flush() {
 	manager.Flush();
 	// NOP
-}
-
-ThreadLocalLogger::ThreadLocalLogger(LogConfig &config_p, LoggingContext &context_p, LogManager &manager)
-    : ThreadLocalLogger(config_p, manager.RegisterLoggingContext(context_p), manager) {
-}
-
-ThreadLocalLogger::ThreadLocalLogger(LogConfig &config_p, RegisteredLoggingContext context_p, LogManager &manager)
-    : Logger(manager), config(config_p), context(context_p) {
-	// NopLogger should be used instead
-	D_ASSERT(config_p.enabled);
-	log_enabled = true;
-}
-
-bool ThreadLocalLogger::ShouldLog(std::string_view log_type, LogLevel log_level) {
-	throw NotImplementedException("ThreadLocalLogger::ShouldLog");
-}
-
-void ThreadLocalLogger::WriteLogInternal(std::string_view log_type, LogLevel log_level, std::string_view log_message) {
-	throw NotImplementedException("ThreadLocalLogger::WriteLogInternal");
-}
-
-void ThreadLocalLogger::Flush() {
-	manager.Flush();
 }
 
 MutableLogger::MutableLogger(LogConfig &config_p, LoggingContext &context_p, LogManager &manager)

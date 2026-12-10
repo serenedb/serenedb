@@ -43,7 +43,6 @@ public:
 
 	//! used for debugging.
 	void AddRelationNamesToRelationStats(vector<RelationStats> &stats);
-	void PrintRelationStats();
 
 private:
 	double GetNumerator(JoinRelationSet &set);

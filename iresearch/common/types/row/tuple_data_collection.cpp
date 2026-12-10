@@ -305,19 +305,6 @@ void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state,
 	chunk_state.column_ids = std::move(column_ids);
 }
 
-void TupleDataCollection::Append(DataChunk &new_chunk, const SelectionVector &append_sel, idx_t append_count) {
-	TupleDataAppendState append_state;
-	InitializeAppend(append_state);
-	Append(append_state, new_chunk, append_sel, append_count);
-}
-
-void TupleDataCollection::Append(DataChunk &new_chunk, vector<column_t> column_ids, const SelectionVector &append_sel,
-                                 const idx_t append_count) {
-	TupleDataAppendState append_state;
-	InitializeAppend(append_state, std::move(column_ids));
-	Append(append_state, new_chunk, append_sel, append_count);
-}
-
 void TupleDataCollection::Append(TupleDataAppendState &append_state, DataChunk &new_chunk,
                                  const SelectionVector &append_sel, const idx_t append_count) {
 	Append(append_state.pin_state, append_state.chunk_state, new_chunk, append_sel, append_count);
@@ -401,17 +388,6 @@ void TupleDataCollection::ToUnifiedFormat(TupleDataChunkState &chunk_state, Data
 	D_ASSERT(chunk_state.vector_data.size() >= chunk_state.column_ids.size()); // Needs InitializeAppend
 	for (const auto &col_idx : chunk_state.column_ids) {
 		ToUnifiedFormatInternal(chunk_state.vector_data[col_idx], new_chunk.data[col_idx]);
-	}
-}
-
-void TupleDataCollection::GetVectorData(const TupleDataChunkState &chunk_state, UnifiedVectorFormat result[]) {
-	const auto &vector_data = chunk_state.vector_data;
-	for (idx_t i = 0; i < vector_data.size(); i++) {
-		const auto &source = vector_data[i].unified;
-		auto &target = result[i];
-		target.sel = source.sel;
-		target.data = source.data;
-		target.validity = source.validity;
 	}
 }
 
@@ -544,10 +520,6 @@ void TupleDataCollection::AddSegment(unsafe_arena_ptr<TupleDataSegment> segment)
 	data_size += segment->data_size;
 	segments.emplace_back(std::move(segment));
 	Verify();
-}
-
-void TupleDataCollection::Combine(unique_ptr<TupleDataCollection> other) {
-	Combine(*other);
 }
 
 void TupleDataCollection::Reset() {
@@ -750,13 +722,6 @@ idx_t TupleDataCollection::Seek(TupleDataScanState &state, const idx_t target_ch
 	return total_rows;
 }
 
-bool TupleDataCollection::ScanComplete(const TupleDataScanState &state) const {
-	if (Count() == 0) {
-		return true;
-	}
-	return state.segment_index == segments.size() - 1 && state.chunk_index == segments.back()->ChunkCount();
-}
-
 void TupleDataCollection::FinalizePinState(TupleDataPinState &pin_state, TupleDataSegment &segment) {
 	segment.allocator->ReleaseOrStoreHandles(pin_state, segment);
 }
@@ -805,32 +770,6 @@ void TupleDataCollection::ResetCachedCastVectors(TupleDataChunkState &chunk_stat
 			chunk_state.cached_cast_vectors[i]->ResetFromCache(*chunk_state.cached_cast_vector_cache[i]);
 		}
 	}
-}
-
-// LCOV_EXCL_START
-string TupleDataCollection::ToString() {
-	DataChunk chunk;
-	InitializeChunk(chunk);
-
-	TupleDataScanState scan_state;
-	InitializeScan(scan_state);
-
-	string result = StringUtil::Format("TupleDataCollection - [%llu Chunks, %llu Rows]\n", ChunkCount(), Count());
-	idx_t chunk_idx = 0;
-	idx_t row_count = 0;
-	while (Scan(scan_state, chunk)) {
-		result +=
-		    StringUtil::Format("Chunk %llu - [Rows %llu - %llu]\n", chunk_idx, row_count, row_count + chunk.size()) +
-		    chunk.ToString();
-		chunk_idx++;
-		row_count += chunk.size();
-	}
-
-	return result;
-}
-
-void TupleDataCollection::Print() {
-	Printer::Print(ToString());
 }
 
 void TupleDataCollection::Verify() const {

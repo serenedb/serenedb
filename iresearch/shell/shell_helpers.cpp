@@ -281,8 +281,4 @@ bool ShellState::StringGlob(const char *zGlobPattern, const char *zString) {
 	return patternCompare((uint8_t *)zGlobPattern, (uint8_t *)zString, &globInfo, '[') == SQLITE_MATCH;
 }
 
-bool ShellState::StringLike(const char *zPattern, const char *zStr, unsigned int esc) {
-	return patternCompare((uint8_t *)zPattern, (uint8_t *)zStr, &likeInfoNorm, esc) == SQLITE_MATCH;
-}
-
 } // namespace duckdb_shell

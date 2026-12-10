@@ -187,18 +187,10 @@ Value StringStats::TryGetValidMax(const BaseStatistics &stats) {
 	return Value(std::move(result));
 }
 
-void StringStats::ResetMaxStringLength(BaseStatistics &stats) {
-	GetDataUnsafe(stats).has_max_string_length = false;
-}
-
 void StringStats::SetMaxStringLength(BaseStatistics &stats, uint32_t length) {
 	auto &data = GetDataUnsafe(stats);
 	data.has_max_string_length = true;
 	data.max_string_length = length;
-}
-
-void StringStats::SetContainsUnicode(BaseStatistics &stats) {
-	GetDataUnsafe(stats).has_unicode = true;
 }
 
 static void LegacyConstructValue(const_data_ptr_t data, idx_t size, data_t target[]) {
@@ -540,16 +532,6 @@ void StringStats::FromConstant(BaseStatistics &stats, string_t value) {
 	string_stats.has_total_string_length = false;
 }
 
-void StringStats::MergeInConstant(BaseStatistics &stats, string_t input) {
-	auto constant_stats = CreateEmpty(stats.GetType());
-	FromConstant(constant_stats, input);
-	Merge(stats, constant_stats);
-}
-
-void StringStats::Update(BaseStatistics &stats, const string_t &value) {
-	MergeInConstant(stats, value);
-}
-
 struct StringData {
 	unique_ptr<data_t[]> data;
 	idx_t capacity = 0;
@@ -591,14 +573,6 @@ void StringStats::SetMax(BaseStatistics &stats, const string_t &value, StringSta
 	auto &stats_data = GetDataUnsafe(stats);
 	stats_data.max = AssignString(stats, value, false);
 	stats_data.max_type = type;
-}
-
-void StringStats::SetMin(BaseStatistics &stats, const string_t &value) {
-	SetMin(stats, value, StringStatsType::TRUNCATED_STATS);
-}
-
-void StringStats::SetMax(BaseStatistics &stats, const string_t &value) {
-	SetMax(stats, value, StringStatsType::TRUNCATED_STATS);
 }
 
 void StringStats::Copy(BaseStatistics &stats, const BaseStatistics &other) {

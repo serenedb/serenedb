@@ -135,15 +135,10 @@ public:
 	void ErrorIfTypeExists(CSVErrorType error_type);
 	//! Inserts a finished error info
 	void Insert(idx_t boundary_idx, idx_t rows);
-	idx_t GetLine(const LinesPerBoundary &error_info);
-	void NewMaxLineSize(idx_t scan_line_size);
 	//! Returns true if there are any errors
 	bool AnyErrors();
 	bool HasError(CSVErrorType error_type);
 	CSVError GetFirstError(CSVErrorType error_type);
-	idx_t GetMaxLineLength();
-
-	void DontPrintErrorLine();
 
 	void SetIgnoreErrors(bool ignore_errors);
 	idx_t GetSize();

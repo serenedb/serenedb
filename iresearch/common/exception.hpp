@@ -145,11 +145,6 @@ public:
 
 	DUCKDB_API static bool UncaughtException();
 
-	DUCKDB_API static string GetStackTrace(idx_t max_depth = 120);
-	static string FormatStackTrace(std::string_view message = "") {
-		return absl::StrCat(message, "\n", GetStackTrace());
-	}
-
 	DUCKDB_API static void SetQueryLocation(QueryLocation error_location, unordered_map<string, string> &extra_info);
 };
 
@@ -287,16 +282,6 @@ public:
 	}
 };
 
-class ResourceInUseException : public Exception {
-public:
-	DUCKDB_API explicit ResourceInUseException(std::string_view msg);
-
-	template <typename... ARGS>
-	explicit ResourceInUseException(std::string_view msg, ARGS &&...params)
-	    : ResourceInUseException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-};
-
 class NotImplementedException : public Exception {
 public:
 	DUCKDB_API explicit NotImplementedException(std::string_view msg);
@@ -393,16 +378,6 @@ public:
 	explicit InvalidInputException(const Expression &expr, std::string_view msg, ARGS &&...params)
 	    : InvalidInputException(Exception::InitializeExtraInfo(expr),
 	                            ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-};
-
-class ExecutorException : public Exception {
-public:
-	DUCKDB_API explicit ExecutorException(std::string_view msg);
-
-	template <typename... ARGS>
-	explicit ExecutorException(std::string_view msg, ARGS &&...params)
-	    : ExecutorException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
 };
 

@@ -517,7 +517,6 @@ struct NumberText {
 
 	struct Portable {
 		static constexpr bool NON_NEGATIVE = false;
-		static char *WriteUnsigned(uint64_t value, char *out);
 		static inline char *WriteUnsignedExact(uint64_t value, uint32_t digits, char *out) {
 			char *end = out + digits;
 			char *pos = end;

@@ -24,7 +24,6 @@ public:
 	class Session {
 	public:
 		DUCKDB_API Session(Session &&other) noexcept;
-		DUCKDB_API Session &operator=(Session &&other) noexcept;
 		Session(const Session &) = delete;
 		Session &operator=(const Session &) = delete;
 		DUCKDB_API ~Session();
@@ -67,7 +66,6 @@ private:
 	explicit HTTPTransportManager(const shared_ptr<HTTPUtil> &initial_http_util);
 
 public:
-	DUCKDB_API Session CreateSession(DatabaseInstance &db, const string &path) DUCKDB_EXCLUDES(lock);
 	DUCKDB_API Session CreateSession(ClientContext &context, const string &path) DUCKDB_EXCLUDES(lock);
 	DUCKDB_API Session CreateSession(optional_ptr<FileOpener> opener, optional_ptr<FileOpenerInfo> info)
 	    DUCKDB_EXCLUDES(lock);

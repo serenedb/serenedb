@@ -34,10 +34,6 @@ static unique_ptr<ParsedExpression> UnqualifiedExpression(const ParsedExpression
 	return copy;
 }
 
-Identifier CreateIndexInfo::ExpressionName(idx_t index) const {
-	return Identifier(UnqualifiedExpression(*parsed_expressions[index], table)->ToString());
-}
-
 vector<string> CreateIndexInfo::ExpressionsToList() const {
 	vector<string> list;
 

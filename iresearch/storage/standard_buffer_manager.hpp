@@ -15,6 +15,7 @@
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/common/array.hpp"
 
 #include <absl/base/optimization.h>
 
@@ -177,7 +178,6 @@ protected:
 	static void BufferAllocatorFree(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size);
 	static data_ptr_t BufferAllocatorRealloc(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t old_size,
 	                                         idx_t size);
-
 	//! When the BlockHandle reaches 0 readers, this creates a new FileBuffer for this BlockHandle and
 	//! overwrites the data within with garbage. Any readers that do not hold the pin will notice
 	void VerifyZeroReaders(BlockLock &l, BlockMemory &memory);

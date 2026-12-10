@@ -107,9 +107,6 @@ string LogicalOperator::ColumnBindingsToString(const vector<ColumnBinding> &bind
 	return result + "}";
 }
 
-void LogicalOperator::PrintColumnBindings() {
-	Printer::Print(ColumnBindingsToString(GetColumnBindings()));
-}
 // LCOV_EXCL_STOP
 
 string LogicalOperator::GetName() const {
@@ -316,10 +313,6 @@ idx_t LogicalOperator::EstimateCardinality(ClientContext &context) {
 	has_estimated_cardinality = true;
 	estimated_cardinality = max_cardinality;
 	return estimated_cardinality;
-}
-
-void LogicalOperator::Print() {
-	Printer::Print(ToString());
 }
 
 vector<TableIndex> LogicalOperator::GetTableIndex() const {

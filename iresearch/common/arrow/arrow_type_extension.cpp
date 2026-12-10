@@ -146,10 +146,6 @@ shared_ptr<ArrowTypeExtensionData> ArrowTypeExtension::GetTypeExtension() const 
 	return type_extension;
 }
 
-LogicalTypeId ArrowTypeExtension::GetLogicalTypeId() const {
-	return type_extension->GetDuckDBType().id();
-}
-
 LogicalType ArrowTypeExtension::GetLogicalType() const {
 	return type_extension->GetDuckDBType();
 }

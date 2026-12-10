@@ -96,10 +96,6 @@ LogicalType TypeManager::ParseLogicalType(const string &type_str, ClientContext 
 	return type;
 }
 
-TypeManager &TypeManager::Get(DatabaseInstance &db) {
-	return DBConfig::GetConfig(db).GetTypeManager();
-}
-
 TypeManager &TypeManager::Get(ClientContext &context) {
 	return DBConfig::GetConfig(context).GetTypeManager();
 }

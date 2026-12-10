@@ -366,10 +366,6 @@ void GroupedAggregateHashTable::EnableHLL(bool enable) {
 	enable_hll = enable;
 }
 
-bool GroupedAggregateHashTable::HLLEnabled() const {
-	return enable_hll;
-}
-
 idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
 	D_ASSERT(enable_hll);
 	return LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) * static_cast<double>(hll.Count()));

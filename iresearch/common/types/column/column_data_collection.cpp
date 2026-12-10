@@ -148,10 +148,6 @@ Value ColumnDataRow::GetValue(idx_t column_index) const {
 	return chunk.data[column_index].GetValue(row_index);
 }
 
-idx_t ColumnDataRow::RowIndex() const {
-	return base_index + row_index;
-}
-
 //===--------------------------------------------------------------------===//
 // ColumnDataRowCollection
 //===--------------------------------------------------------------------===//
@@ -185,14 +181,6 @@ ColumnDataRowCollection::ColumnDataRowCollection(const ColumnDataCollection &col
 		}
 		base_row += chunk->size();
 	}
-}
-
-ColumnDataRow &ColumnDataRowCollection::operator[](idx_t i) {
-	return rows[i];
-}
-
-const ColumnDataRow &ColumnDataRowCollection::operator[](idx_t i) const {
-	return rows[i];
 }
 
 Value ColumnDataRowCollection::GetValue(idx_t column, idx_t index) const {
@@ -268,9 +256,6 @@ DataChunk &ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator*() 
 //===--------------------------------------------------------------------===//
 // ColumnDataRowIterator
 //===--------------------------------------------------------------------===//
-ColumnDataRowIterationHelper ColumnDataCollection::Rows() const {
-	return ColumnDataRowIterationHelper(*this);
-}
 
 ColumnDataRowIterationHelper::ColumnDataRowIterationHelper(const ColumnDataCollection &collection_p)
     : collection(collection_p) {
@@ -285,43 +270,6 @@ ColumnDataRowIterationHelper::ColumnDataRowIterator::ColumnDataRowIterator(const
 	collection->InitializeScan(scan_state, properties);
 	collection->InitializeScanChunk(*scan_chunk);
 	collection->Scan(scan_state, *scan_chunk);
-}
-
-void ColumnDataRowIterationHelper::ColumnDataRowIterator::Next() {
-	if (!collection) {
-		return;
-	}
-	current_row.row_index++;
-	if (current_row.row_index >= scan_chunk->size()) {
-		current_row.base_index += scan_chunk->size();
-		current_row.row_index = 0;
-		if (!collection->Scan(scan_state, *scan_chunk)) {
-			// exhausted collection: move iterator to nop state
-			current_row.base_index = 0;
-			collection = nullptr;
-		}
-	}
-}
-
-ColumnDataRowIterationHelper::ColumnDataRowIterator ColumnDataRowIterationHelper::begin() { // NOLINT
-	return ColumnDataRowIterationHelper::ColumnDataRowIterator(collection.Count() == 0 ? nullptr : &collection);
-}
-ColumnDataRowIterationHelper::ColumnDataRowIterator ColumnDataRowIterationHelper::end() { // NOLINT
-	return ColumnDataRowIterationHelper::ColumnDataRowIterator(nullptr);
-}
-
-ColumnDataRowIterationHelper::ColumnDataRowIterator &ColumnDataRowIterationHelper::ColumnDataRowIterator::operator++() {
-	Next();
-	return *this;
-}
-
-bool ColumnDataRowIterationHelper::ColumnDataRowIterator::operator!=(const ColumnDataRowIterator &other) const {
-	return collection != other.collection || current_row.row_index != other.current_row.row_index ||
-	       current_row.base_index != other.current_row.base_index;
-}
-
-const ColumnDataRow &ColumnDataRowIterationHelper::ColumnDataRowIterator::operator*() const {
-	return current_row;
 }
 
 //===--------------------------------------------------------------------===//
@@ -339,26 +287,6 @@ void ColumnDataCollection::InitializeAppend(ColumnDataAppendState &state) {
 		segment.AllocateNewChunk();
 	}
 	segment.InitializeChunkState(segment.chunk_data.size() - 1, state.current_chunk_state);
-}
-
-void ColumnDataCopyValidity(const UnifiedVectorFormat &source_data, validity_t *target, idx_t source_offset,
-                            idx_t target_offset, idx_t copy_count) {
-	ValidityMask validity(target, STANDARD_VECTOR_SIZE);
-	if (target_offset == 0) {
-		// first time appending to this vector
-		// all data here is still uninitialized
-		// initialize the validity mask to set all to valid
-		validity.SetAllValid(STANDARD_VECTOR_SIZE);
-	}
-	// FIXME: we can do something more optimized here using bitshifts & bitwise ors
-	if (source_data.validity.CanHaveNull()) {
-		for (idx_t i = 0; i < copy_count; i++) {
-			auto idx = source_data.sel->get_index(source_offset + i);
-			if (!source_data.validity.RowIsValid(idx)) {
-				validity.SetInvalid(target_offset + i);
-			}
-		}
-	}
 }
 
 template <class T>
@@ -1396,10 +1324,6 @@ string ColumnDataCollection::ToString() const {
 }
 // LCOV_EXCL_STOP
 
-void ColumnDataCollection::Print() const {
-	Printer::Print(ToString());
-}
-
 void ColumnDataCollection::Reset() {
 	count = 0;
 	segments.clear();
@@ -1498,21 +1422,8 @@ bool ColumnDataCollection::ResultEquals(const ColumnDataCollection &left, const 
 	return true;
 }
 
-vector<shared_ptr<StringHeap>> ColumnDataCollection::GetHeapReferences() {
-	vector<shared_ptr<StringHeap>> result(segments.size(), nullptr);
-	for (idx_t segment_idx = 0; segment_idx < segments.size(); segment_idx++) {
-		result[segment_idx] = segments[segment_idx]->heap;
-	}
-	return result;
-}
-
 ColumnDataAllocatorType ColumnDataCollection::GetAllocatorType() const {
 	return allocator->GetType();
-}
-
-BufferManager &ColumnDataCollection::GetBufferManager() const {
-	D_ASSERT(allocator->GetType() == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
-	return allocator->GetBufferManager();
 }
 
 const vector<unique_ptr<ColumnDataCollectionSegment>> &ColumnDataCollection::GetSegments() const {

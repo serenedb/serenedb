@@ -294,10 +294,6 @@ public:
 	//! Lookup a KeyValueSecret value or a setting
 	SettingLookupResult TryGetSecretKeyOrSetting(const Identifier &secret_key, const Identifier &setting_name,
 	                                             Value &result);
-	//! Lookup a KeyValueSecret value or a setting, throws InvalidInputException on not found
-	Value GetSecretKey(const Identifier &secret_key);
-	//! Lookup a KeyValueSecret value or a setting, throws InvalidInputException on not found
-	Value GetSecretKeyOrSetting(const Identifier &secret_key, const Identifier &setting_name);
 
 	//! Templating around TryGetSecretKey
 	template <class TYPE>
@@ -337,9 +333,6 @@ public:
 
 protected:
 	void Initialize(const char **secret_types, idx_t secret_types_len);
-
-	[[noreturn]] void ThrowNotFoundError(const Identifier &secret_key);
-	[[noreturn]] void ThrowNotFoundError(const Identifier &secret_key, const Identifier &setting_name);
 
 	//! Fetching the secret
 	optional_ptr<const KeyValueSecret> secret;

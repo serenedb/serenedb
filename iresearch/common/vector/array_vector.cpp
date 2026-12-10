@@ -25,10 +25,6 @@ Vector &VectorArrayBuffer::GetChild() {
 	return *child;
 }
 
-idx_t VectorArrayBuffer::GetArraySize() const {
-	return array_size;
-}
-
 idx_t VectorArrayBuffer::GetChildSize() const {
 	return capacity * array_size;
 }
@@ -240,10 +236,6 @@ const Vector &ArrayVector::GetChild(const Vector &vector) {
 
 Vector &ArrayVector::GetChildMutable(Vector &vector) {
 	return GetEntryInternal<Vector>(vector);
-}
-
-const Vector &ArrayVector::GetEntry(const Vector &vector) {
-	return GetChild(vector);
 }
 
 Vector &ArrayVector::GetEntry(Vector &vector) {

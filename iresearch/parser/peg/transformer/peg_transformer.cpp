@@ -290,22 +290,6 @@ TransformStep GeneratedTransformProcess::NextStep() {
 	return NextStep();
 }
 
-FinalizeTransformProcess::FinalizeTransformProcess(PEGTransformer &transformer_p, ParseResult &parse_result_p,
-                                                   transform_finalize_function_t finalize_p)
-    : transformer(transformer_p), parse_result(parse_result_p), finalize(std::move(finalize_p)) {
-}
-
-TransformStep FinalizeTransformProcess::Resume(arena_ptr<TransformResultValue> child_result) {
-	D_ASSERT(!completed);
-	D_ASSERT(!child_result);
-	auto result = finalize(transformer, parse_result);
-	if (!result) {
-		throw InternalException("Transformer for rule '%s' returned a nullptr", parse_result.Name());
-	}
-	completed = true;
-	return TransformStep::Complete(std::move(result));
-}
-
 arena_ptr<TransformProcess> CompiledGrammarRule::StartTransform(PEGTransformer &transformer,
                                                                 ParseResult &parse_result) const {
 	if (!transform_process) {
@@ -467,20 +451,6 @@ arena_ptr<TransformResultValue> TransformStack::Execute(TransformInput input) {
 }
 
 #ifdef DEBUG
-string TransformStack::FormatStack() const {
-	stringstream result;
-	for (idx_t i = 0; i < frames.size(); i++) {
-		if (i > 0) {
-			result << "\n";
-		}
-		auto &parse_result = frames[i].parse_result;
-		result << "#" << i << " " << parse_result.Name();
-		if (parse_result.location.IsValid()) {
-			result << " offset=" << parse_result.location.Start();
-		}
-	}
-	return result.str();
-}
 #endif
 
 arena_ptr<TransformResultValue> PEGTransformer::TransformInternal(ParseResult &parse_result) {
@@ -538,14 +508,6 @@ void PEGTransformer::VerifyResultHeight(const ParseResult &parse_result, Transfo
 	}
 }
 #endif
-
-const CompiledGrammarRule &PEGTransformer::GetRule(const string &rule_name) const {
-	auto rule = grammar.GetRule(rule_name);
-	if (!rule) {
-		throw InternalException("No registered data exists for rule '%s'", rule_name);
-	}
-	return *rule;
-}
 
 void PEGTransformer::SetResultLocation(ParseResult &parse_result, TransformResultValue &result) {
 	if (!parse_result.location.IsValid()) {

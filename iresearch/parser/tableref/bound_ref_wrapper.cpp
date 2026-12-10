@@ -22,8 +22,4 @@ void BoundRefWrapper::Serialize(Serializer &serializer) const {
 	throw InternalException("Method not implemented for BoundRefWrapper");
 }
 
-unique_ptr<TableRef> BoundRefWrapper::Deserialize(Deserializer &source) {
-	throw InternalException("Method not implemented for BoundRefWrapper");
-}
-
 } // namespace duckdb

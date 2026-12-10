@@ -83,10 +83,6 @@ bool Exception::InvalidatesDatabase(ExceptionType exception_type) {
 	}
 }
 
-string Exception::GetStackTrace(idx_t max_depth) {
-	return StackTrace::GetStackTrace(max_depth);
-}
-
 string Exception::ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
 #ifdef DEBUG
 	// Verify that we have the required amount of values for the message
@@ -318,9 +314,6 @@ SyntaxException::SyntaxException(const unordered_map<string, string> &extra_info
     : Exception(extra_info, ExceptionType::SYNTAX, msg) {
 }
 
-ExecutorException::ExecutorException(std::string_view msg) : Exception(ExceptionType::EXECUTOR, msg) {
-}
-
 ConstraintException::ConstraintException(std::string_view msg) : Exception(ExceptionType::CONSTRAINT, msg) {
 }
 
@@ -336,9 +329,6 @@ IOException::IOException(const unordered_map<string, string> &extra_info, std::s
 
 DataCorruptionException::DataCorruptionException(std::string_view msg)
     : Exception(ExceptionType::DATA_CORRUPTION, msg) {
-}
-
-ResourceInUseException::ResourceInUseException(std::string_view msg) : Exception(ExceptionType::RESOURCE_IN_USE, msg) {
 }
 
 NotImplementedException::NotImplementedException(const unordered_map<string, string> &extra_info, std::string_view msg)

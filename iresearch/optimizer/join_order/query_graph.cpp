@@ -13,32 +13,6 @@ NeighborInfo::NeighborInfo(optional_ptr<JoinRelationSet> neighbor, optional_ptr<
     : neighbor(neighbor), join_operator(join_operator), generated_cross_product(generated_cross_product) {
 }
 
-// LCOV_EXCL_START
-static string QueryEdgeToString(const QueryEdge *info, vector<RelationIndex> prefix) {
-	string result = "";
-	string source = "[";
-	for (idx_t i = 0; i < prefix.size(); i++) {
-		source += to_string(prefix[i].index) + (i < prefix.size() - 1 ? ", " : "");
-	}
-	source += "]";
-	for (auto &entry : info->neighbors) {
-		result += StringUtil::Format("%s -> %s\n", source.c_str(), entry->neighbor->ToString().c_str());
-	}
-	for (auto &entry : info->children) {
-		vector<RelationIndex> new_prefix = prefix;
-		new_prefix.push_back(entry.first);
-		result += QueryEdgeToString(entry.second.get(), new_prefix);
-	}
-	return result;
-}
-
-string QueryGraphEdges::ToString() const {
-	return QueryEdgeToString(&root, {});
-}
-
-void QueryGraphEdges::Print() {
-	Printer::Print(ToString());
-}
 // LCOV_EXCL_STOP
 
 optional_ptr<QueryEdge> QueryGraphEdges::GetQueryEdge(JoinRelationSet &left) {

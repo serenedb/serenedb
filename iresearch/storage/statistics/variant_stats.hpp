@@ -77,7 +77,6 @@ public:
 	DUCKDB_API static optional_ptr<const BaseStatistics> GetUntypedStats(const BaseStatistics &stats);
 	static optional_ptr<const BaseStatistics> GetUntypedStats(const BaseStatistics &&stats) = delete;
 
-	DUCKDB_API static void SetUnshreddedStats(BaseStatistics &stats, unique_ptr<BaseStatistics> new_stats);
 	DUCKDB_API static void SetUnshreddedStats(BaseStatistics &stats, const BaseStatistics &new_stats);
 	DUCKDB_API static void MarkAsNotShredded(BaseStatistics &stats);
 
@@ -94,7 +93,6 @@ public:
 	DUCKDB_API static const BaseStatistics &GetShreddedStats(const BaseStatistics &stats);
 	DUCKDB_API static BaseStatistics &GetShreddedStats(BaseStatistics &stats);
 
-	DUCKDB_API static void SetShreddedStats(BaseStatistics &stats, unique_ptr<BaseStatistics> new_stats);
 	DUCKDB_API static void SetShreddedStats(BaseStatistics &stats, const BaseStatistics &new_stats);
 
 	DUCKDB_API static bool MergeShredding(const BaseStatistics &stats, const BaseStatistics &other,

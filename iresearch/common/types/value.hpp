@@ -126,20 +126,14 @@ public:
 	DUCKDB_API static Value UUID(const string &value);
 	//! Create a uuid Value from a specified value
 	DUCKDB_API static Value UUID(hugeint_t value);
-	//! Create a hash Value from a specified value
-	DUCKDB_API static Value HASH(hash_t value);
 	//! Create a pointer Value from a specified value
 	DUCKDB_API static Value POINTER(uintptr_t value);
 	//! Create a date Value from a specified date
 	DUCKDB_API static Value DATE(date_t date);
-	//! Create a date Value from a specified date
-	DUCKDB_API static Value DATE(int32_t year, int32_t month, int32_t day);
 	//! Create a time Value from a specified time
 	DUCKDB_API static Value TIME(dtime_t time);
 	DUCKDB_API static Value TIME_NS(dtime_ns_t time);
 	DUCKDB_API static Value TIMETZ(dtime_tz_t time);
-	//! Create a time Value from a specified time
-	DUCKDB_API static Value TIME(int32_t hour, int32_t min, int32_t sec, int32_t micros);
 	//! Create a timestamp Value from a specified date/time combination.
 	DUCKDB_API static Value TIMESTAMP(date_t date, dtime_t time);
 	//! Create a timestamp Value from a specified value.
@@ -154,9 +148,6 @@ public:
 	DUCKDB_API static Value TIMESTAMPTZ(timestamp_tz_t timestamp);
 	//! Create a timestamp_tz_ns Value from a specified value.
 	DUCKDB_API static Value TIMESTAMPTZNS(timestamp_tz_ns_t timestamp);
-	//! Create a timestamp Value from a specified timestamp in separate values
-	DUCKDB_API static Value TIMESTAMP(int32_t year, int32_t month, int32_t day, int32_t hour, int32_t min, int32_t sec,
-	                                  int32_t micros);
 	DUCKDB_API static Value INTERVAL(int32_t months, int32_t days, int64_t micros);
 	DUCKDB_API static Value INTERVAL(interval_t interval);
 
@@ -236,10 +227,6 @@ public:
 	template <class T>
 	T GetValueUnsafe() const;
 
-	//! Pointer to the inline-stored payload bytes. Only valid for constant-size physical types; the
-	//! pointer borrows the Value's storage and is valid until the Value is destroyed.
-	DUCKDB_API const_data_ptr_t GetPointerToData() const;
-
 	//! Return a copy of this value
 	Value Copy() const {
 		return Value(*this);
@@ -292,10 +279,7 @@ public:
 
 	DUCKDB_API bool operator==(const int64_t &rhs) const;
 	DUCKDB_API bool operator!=(const int64_t &rhs) const;
-	DUCKDB_API bool operator<(const int64_t &rhs) const;
 	DUCKDB_API bool operator>(const int64_t &rhs) const;
-	DUCKDB_API bool operator<=(const int64_t &rhs) const;
-	DUCKDB_API bool operator>=(const int64_t &rhs) const;
 
 	static bool FloatIsFinite(float value) {
 		return std::isfinite(value);
@@ -320,7 +304,6 @@ public:
 	//! function, NULL values are equivalent and floating point values that are close are equivalent.
 	DUCKDB_API static bool ValuesAreEqual(CastFunctionSet &set, GetCastFunctionInput &get_input,
 	                                      const Value &result_value, const Value &value);
-	DUCKDB_API static bool ValuesAreEqual(ClientContext &context, const Value &result_value, const Value &value);
 	DUCKDB_API static bool DefaultValuesAreEqual(const Value &result_value, const Value &value);
 	//! Returns true if the values are not distinct from each other, following SQL semantics for NOT DISTINCT FROM.
 	DUCKDB_API static bool NotDistinctFrom(const Value &lvalue, const Value &rvalue);
@@ -329,7 +312,6 @@ public:
 		out << val.ToString();
 		return out;
 	}
-	DUCKDB_API void Print() const;
 
 private:
 	void SerializeInternal(Serializer &serializer, bool serialize_type) const;
@@ -447,37 +429,23 @@ struct StringValue {
 	DUCKDB_API static const string &Get(const Value &value);
 };
 
-struct DateValue {
-	DUCKDB_API static date_t Get(const Value &value);
-};
+struct DateValue {};
 
-struct TimeValue {
-	DUCKDB_API static dtime_t Get(const Value &value);
-};
+struct TimeValue {};
 
 struct TimestampValue {
 	DUCKDB_API static timestamp_t Get(const Value &value);
 };
 
-struct TimestampSValue {
-	DUCKDB_API static timestamp_sec_t Get(const Value &value);
-};
+struct TimestampSValue {};
 
-struct TimestampMSValue {
-	DUCKDB_API static timestamp_ms_t Get(const Value &value);
-};
+struct TimestampMSValue {};
 
-struct TimestampNSValue {
-	DUCKDB_API static timestamp_ns_t Get(const Value &value);
-};
+struct TimestampNSValue {};
 
-struct TimestampTZValue {
-	DUCKDB_API static timestamp_tz_t Get(const Value &value);
-};
+struct TimestampTZValue {};
 
-struct TimestampTZNSValue {
-	DUCKDB_API static timestamp_tz_ns_t Get(const Value &value);
-};
+struct TimestampTZNSValue {};
 
 struct IntervalValue {
 	DUCKDB_API static interval_t Get(const Value &value);
@@ -502,7 +470,6 @@ struct ArrayValue {
 struct UnionValue {
 	DUCKDB_API static const Value &GetValue(const Value &value);
 	DUCKDB_API static uint8_t GetTag(const Value &value);
-	DUCKDB_API static const LogicalType &GetType(const Value &value);
 };
 
 struct TypeValue {
@@ -565,8 +532,6 @@ Value DUCKDB_API Value::CreateValue(timestamp_tz_ns_t value);
 template <>
 Value DUCKDB_API Value::CreateValue(const char *value);
 template <>
-Value DUCKDB_API Value::CreateValue(string value);
-template <>
 Value DUCKDB_API Value::CreateValue(string_t value);
 template <>
 Value DUCKDB_API Value::CreateValue(float value);
@@ -616,8 +581,6 @@ DUCKDB_API dtime_tz_t Value::GetValue() const;
 template <>
 DUCKDB_API timestamp_t Value::GetValue() const;
 template <>
-DUCKDB_API timestamp_sec_t Value::GetValue() const;
-template <>
 DUCKDB_API timestamp_ms_t Value::GetValue() const;
 template <>
 DUCKDB_API timestamp_ns_t Value::GetValue() const;
@@ -627,8 +590,6 @@ template <>
 DUCKDB_API timestamp_tz_ns_t Value::GetValue() const;
 template <>
 DUCKDB_API interval_t Value::GetValue() const;
-template <>
-DUCKDB_API Value Value::GetValue() const;
 // Not a logical type like the specializations above, but a semantic wrapper around the string value. It mirrors the
 // implicit Value(const Identifier &) constructor, so identifiers can round-trip through a Value.
 template <>
@@ -666,12 +627,6 @@ template <>
 DUCKDB_API double Value::GetValueUnsafe() const;
 template <>
 DUCKDB_API date_t Value::GetValueUnsafe() const;
-template <>
-DUCKDB_API dtime_t Value::GetValueUnsafe() const;
-template <>
-DUCKDB_API dtime_ns_t Value::GetValueUnsafe() const;
-template <>
-DUCKDB_API dtime_tz_t Value::GetValueUnsafe() const;
 template <>
 DUCKDB_API timestamp_t Value::GetValueUnsafe() const;
 template <>

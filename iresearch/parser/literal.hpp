@@ -61,7 +61,6 @@ public:
 public:
 	bool IsNumeric() const;
 	bool IsNull() const;
-	bool IsPointer() const;
 	//! Whether this is an INTEGER literal that fits in an int64_t
 	bool TryGetInt64(int64_t &result) const;
 	//! Negates a numeric literal by toggling the leading '-'

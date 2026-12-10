@@ -30,19 +30,10 @@ typedef void (*pragma_function_t)(ClientContext &context, const FunctionParamete
 //! or they can
 class PragmaFunction : public SimpleFunction { // NOLINT: work-around bug in clang-tidy
 public:
-	// Call
-	DUCKDB_API static PragmaFunction PragmaCall(const Identifier &name, pragma_query_t query,
-	                                            vector<LogicalType> arguments,
-	                                            LogicalType varargs = LogicalType::INVALID);
 	DUCKDB_API static PragmaFunction PragmaCall(const Identifier &name, pragma_function_t function,
 	                                            vector<LogicalType> arguments,
 	                                            LogicalType varargs = LogicalType::INVALID);
 	//! Overloads taking a braced list, so that "{}" does not also match FunctionSignature
-	static PragmaFunction PragmaCall(const Identifier &name, pragma_query_t query,
-	                                 std::initializer_list<LogicalType> arguments,
-	                                 LogicalType varargs = LogicalType::INVALID) {
-		return PragmaCall(name, query, vector<LogicalType>(arguments), std::move(varargs));
-	}
 	static PragmaFunction PragmaCall(const Identifier &name, pragma_function_t function,
 	                                 std::initializer_list<LogicalType> arguments,
 	                                 LogicalType varargs = LogicalType::INVALID) {

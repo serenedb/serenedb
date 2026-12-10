@@ -50,10 +50,6 @@ public:
 		return *file_handle;
 	}
 
-	string ReadLine();
-
-	string GetFilePath();
-
 	static unique_ptr<FileHandle> OpenFileHandle(FileSystem &fs, Allocator &allocator, const OpenFileInfo &file,
 	                                             FileCompressionType compression, CachingMode caching_mode);
 	static unique_ptr<CSVFileHandle> OpenFile(ClientContext &context, const OpenFileInfo &file,

@@ -17,11 +17,6 @@ Vector &UnionVector::GetMember(Vector &vector, idx_t member_index) {
 	return entries[member_index + 1]; // skip the "tag" entry
 }
 
-const Vector &UnionVector::GetTags(const Vector &vector) {
-	// the tag vector is always the first struct child.
-	return StructVector::GetEntries(vector)[0];
-}
-
 Vector &UnionVector::GetTags(Vector &vector) {
 	// the tag vector is always the first struct child.
 	return StructVector::GetEntries(vector)[0];
@@ -83,36 +78,6 @@ void UnionVector::SetToMember(Vector &union_vector, union_tag_t tag, Vector &mem
 		}
 	}
 	FlatVector::SetSize(union_vector, count_t(count));
-}
-
-bool UnionVector::TryGetTag(const Vector &vector, idx_t index, union_tag_t &result) {
-	// the tag vector is always the first struct child.
-	auto &tag_vector = StructVector::GetEntries(vector)[0];
-	if (tag_vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-		auto &child = DictionaryVector::Child(tag_vector);
-		auto &dict_sel = DictionaryVector::SelVector(tag_vector);
-		auto mapped_idx = dict_sel.get_index(index);
-		if (FlatVector::IsNull(child, mapped_idx)) {
-			return false;
-		} else {
-			result = FlatVector::GetData<union_tag_t>(child)[mapped_idx];
-			return true;
-		}
-	}
-	if (tag_vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		if (ConstantVector::IsNull(tag_vector)) {
-			return false;
-		} else {
-			result = ConstantVector::GetData<union_tag_t>(tag_vector)[0];
-			return true;
-		}
-	}
-	if (FlatVector::IsNull(tag_vector, index)) {
-		return false;
-	} else {
-		result = FlatVector::GetData<union_tag_t>(tag_vector)[index];
-		return true;
-	}
 }
 
 //! Raw selection vector passed in (not merged with any other selection vectors)

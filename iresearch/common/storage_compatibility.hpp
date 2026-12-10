@@ -23,7 +23,6 @@ public:
 
 public:
 	bool Compare(StorageVersion property_version) const;
-	bool CompareVersionString(const string &property_version) const;
 	StorageVersion GetStorageVersionCompatibility() const;
 
 public:

@@ -30,8 +30,6 @@ DUCKDB_API void ArrowSchemaSetMetadata(ArrowSchema &owned, string metadata);
 DUCKDB_API void ArrowSchemaSetName(ArrowSchema &owned, string name);
 //! Copies a schema into an owned one
 DUCKDB_API void ArrowSchemaCopy(const ArrowSchema &source, ArrowSchema &out);
-//! Moves a schema, leaving the source released
-DUCKDB_API void ArrowSchemaMoveTo(ArrowSchema &source, ArrowSchema &out);
 
 //! The key-value pairs of the C data interface's metadata encoding, in order
 DUCKDB_API ArrowMetadataPairs ArrowMetadataRead(const char *metadata);

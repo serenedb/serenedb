@@ -114,10 +114,6 @@ void MemoryStream::Underflow(QueryContext context, data_ptr_t destination, idx_t
 	read_pos += read_size;
 }
 
-void MemoryStream::Release() {
-	allocator = nullptr;
-}
-
 void MemoryStream::SetPosition(idx_t position_p) {
 	if (position_p > capacity) {
 		GrowCapacity(position_p - GetPosition());

@@ -154,10 +154,6 @@ public:
 	                                                bool &special, bool strict = false, bool canonical = false,
 	                                                optional_ptr<bool> month_range = nullptr, bool bc = false);
 
-	//! Create a string "YYYY-MM-DD" from a specified (year, month, day)
-	//! combination
-	DUCKDB_API static string Format(int32_t year, int32_t month, int32_t day);
-
 	//! Extract the year, month and day from a given date object
 	DUCKDB_API static void Convert(date_t date, int32_t &out_year, int32_t &out_month, int32_t &out_day);
 	//! Create a Date object from a specified (year, month, day) combination
@@ -193,8 +189,6 @@ public:
 
 	//! Extract the epoch from the date (seconds since 1970-01-01)
 	DUCKDB_API static int64_t Epoch(date_t date);
-	//! Extract the epoch from the date (nanoseconds since 1970-01-01)
-	DUCKDB_API static int64_t EpochNanoseconds(date_t date);
 	//! Extract the epoch from the date (microseconds since 1970-01-01)
 	DUCKDB_API static int64_t EpochMicroseconds(date_t date);
 	//! Extract the epoch from the date (milliseconds since 1970-01-01)

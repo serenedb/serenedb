@@ -125,8 +125,6 @@ public:
 		D_ASSERT(idx < capacity);
 		sel_vector[idx] = UnsafeNumericCast<sel_t>(loc);
 	}
-	//! Shift entries left by `offset`, i.e. sel[i] = sel[i + offset] for i in [0, count). No-op if offset == 0.
-	void ShiftLeft(const idx_t offset, const idx_t count);
 	inline void swap(idx_t i, idx_t j) { // NOLINT: allow casing for legacy reasons
 		D_ASSERT(i < capacity && j < capacity);
 		sel_t tmp = sel_vector[i];
@@ -155,9 +153,6 @@ public:
 	buffer_ptr<SelectionData> Slice(const SelectionVector &sel, idx_t count) const;
 	idx_t SliceInPlace(const SelectionVector &sel, idx_t count);
 	idx_t SelectMask(const uint64_t *mask, idx_t count, const SelectionVector *sel = nullptr);
-
-	string ToString(idx_t count = 0) const;
-	void Print(idx_t count = 0) const;
 
 	inline const sel_t &operator[](idx_t index) const {
 		D_ASSERT(index < capacity);

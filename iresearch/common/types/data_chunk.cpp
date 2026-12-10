@@ -431,16 +431,6 @@ void DataChunk::Hash(Vector &result) {
 	}
 }
 
-void DataChunk::Hash(vector<idx_t> &column_ids, Vector &result) {
-	D_ASSERT(result.GetType().id() == LogicalType::HASH);
-	D_ASSERT(!column_ids.empty());
-	auto hash_count = size();
-	VectorOperations::Hash(data[column_ids[0]], result, hash_count);
-	for (idx_t i = 1; i < column_ids.size(); i++) {
-		VectorOperations::CombineHash(result, data[column_ids[i]], hash_count);
-	}
-}
-
 void DataChunk::Verify(ClientContext &context) {
 	Verify(DatabaseInstance::GetDatabase(context));
 }
@@ -540,10 +530,6 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<Database
 		}
 	}
 #endif
-}
-
-void DataChunk::Print() const {
-	Printer::Print(ToString());
 }
 
 } // namespace duckdb

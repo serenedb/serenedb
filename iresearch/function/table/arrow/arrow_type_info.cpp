@@ -33,10 +33,6 @@ const ArrowType &ArrowStructInfo::GetChild(idx_t index) const {
 	return *children[index];
 }
 
-const vector<shared_ptr<ArrowType>> &ArrowStructInfo::GetChildren() const {
-	return children;
-}
-
 //===--------------------------------------------------------------------===//
 // ArrowDateTimeInfo
 //===--------------------------------------------------------------------===//

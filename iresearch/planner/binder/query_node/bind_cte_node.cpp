@@ -66,9 +66,6 @@ BoundStatement Binder::BindNode(QueryNode &node) {
 	case QueryNodeType::SET_OPERATION_NODE:
 		result = current_binder.get().BindNode(node.Cast<SetOperationNode>());
 		break;
-	case QueryNodeType::STATEMENT_NODE:
-		result = current_binder.get().BindNode(node.Cast<StatementNode>());
-		break;
 	case QueryNodeType::UPDATE_QUERY_NODE:
 		result = current_binder.get().BindNode(node.Cast<UpdateQueryNode>());
 		break;

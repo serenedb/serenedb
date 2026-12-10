@@ -163,17 +163,11 @@ struct CSVReaderOptions {
 	//! If this reader is a multifile reader
 	bool multi_file_reader = false;
 
-	bool GetHeader() const;
 	void SetHeader(bool has_header);
-
-	string GetEscape() const;
 
 	idx_t GetSkipRows() const;
 
-	string GetQuote() const;
-	string GetComment() const;
 	void SetDelimiter(const string &delimiter);
-	string GetDelimiter() const;
 
 	//! If we can safely ignore errors (i.e., they are being ignored and not being stored in a rejects table)
 	bool IgnoreErrors() const;
@@ -181,9 +175,6 @@ struct CSVReaderOptions {
 	//! How many skipped rows we tolerate before failing the scan (0 = no limit)
 	idx_t RejectTolerance() const;
 
-	string GetNewline() const;
-
-	bool GetRFC4180() const;
 	void SetRFC4180(bool rfc4180);
 
 	CSVOption<char> GetSingleByteDelimiter() const;
@@ -198,7 +189,6 @@ struct CSVReaderOptions {
 	void SetReadOption(const Identifier &loption, const Value &value, const vector<Identifier> &expected_names);
 	void SetWriteOption(const Identifier &loption, const Value &value);
 	void SetDateFormat(LogicalTypeId type, const string &format, bool read_format);
-	void ToNamedParameters(named_parameter_map_t &out) const;
 	void FromNamedParameters(const named_argument_map_t &in, ClientContext &context, MultiFileOptions &file_options);
 	void ParseOption(ClientContext &context, const Identifier &key, const Value &val);
 	//! Verify options are not conflicting

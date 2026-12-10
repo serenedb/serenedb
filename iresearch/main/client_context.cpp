@@ -34,7 +34,6 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/query_result.hpp"
-#include "iresearch/main/relation.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -46,7 +45,6 @@
 #include "iresearch/parser/statement/execute_statement.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
-#include "iresearch/parser/statement/relation_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
@@ -632,50 +630,6 @@ ClientContext::Prepare(unique_ptr<SQLStatement> statement,
 	}
 }
 
-StatementSignature ClientContext::BindStatement(unique_ptr<SQLStatement> statement) {
-	auto lock = LockContext();
-	auto named_param_map = statement->named_param_map;
-	StatementSignature signature;
-	ErrorData bind_error;
-	RunFunctionInTransactionInternal(
-	    *lock,
-	    [&]() {
-		    try {
-			    Planner planner(*this);
-			    planner.CreatePlan(std::move(statement));
-			    signature.names = planner.names;
-			    signature.types = planner.types;
-			    signature.properties = std::move(planner.properties);
-			    // Parameter types from the bound parameter map (as in PreparedStatementData::TryGetType).
-			    // An un-anchored parameter (e.g. SELECT $1) gets no value_map entry, so its
-			    // type stays UNKNOWN; do not assume every parameter is present.
-			    for (auto &entry : named_param_map) {
-				    LogicalType type(LogicalTypeId::UNKNOWN);
-				    auto it = planner.value_map.find(entry.first);
-				    if (it != planner.value_map.end()) {
-					    type = it->second->return_type.id() != LogicalTypeId::INVALID ? it->second->return_type
-					                                                                  : it->second->GetValue().type();
-				    }
-				    signature.parameters.push_back({entry.first, entry.second, std::move(type)});
-			    }
-		    } catch (const std::exception &ex) {
-			    ErrorData error(ex);
-			    // Binding is read-only: a recoverable bind error changed nothing, so leave
-			    // the caller's transaction intact (rethrow after the wrapper). A database-
-			    // fatal error still propagates so invalidation runs as usual.
-			    if (Exception::InvalidatesDatabase(error.Type())) {
-				    throw;
-			    }
-			    bind_error = std::move(error);
-		    }
-	    },
-	    false);
-	if (bind_error.HasError()) {
-		bind_error.Throw();
-	}
-	return signature;
-}
-
 unique_ptr<PreparedStatement>
 ClientContext::Prepare(std::string_view query,
                        optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints) {
@@ -957,10 +911,6 @@ unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParame
 	return result;
 }
 
-unique_ptr<QueryResult> ClientContext::Query(std::string_view query, shared_ptr<ResultFormat> format) {
-	return Query(query, QueryParameters(std::move(format)));
-}
-
 unique_ptr<QueryResult> ClientContext::Query(unique_ptr<SQLStatement> statement, shared_ptr<ResultFormat> format) {
 	return Query(std::move(statement), QueryParameters(std::move(format)));
 }
@@ -995,27 +945,6 @@ unique_ptr<QueryResult> ClientContext::Submit(unique_ptr<SQLStatement> statement
 	} catch (std::exception &ex) {
 		return make_uniq<QueryResult>(ErrorData(ex));
 	}
-}
-
-unique_ptr<QueryResult> ClientContext::Submit(std::string_view query, shared_ptr<ResultFormat> format) {
-	return Submit(query, QueryParameters(std::move(format)));
-}
-
-unique_ptr<QueryResult> ClientContext::Submit(unique_ptr<SQLStatement> statement, shared_ptr<ResultFormat> format) {
-	return Submit(std::move(statement), QueryParameters(std::move(format)));
-}
-
-unique_ptr<QueryResult> ClientContext::Submit(std::string_view query, identifier_map_t<BoundParameterData> &values,
-                                              QueryParameters parameters) {
-	parameters.statement_args = values;
-	return Submit(query, parameters);
-}
-
-unique_ptr<QueryResult> ClientContext::Submit(unique_ptr<SQLStatement> statement,
-                                              identifier_map_t<BoundParameterData> &values,
-                                              QueryParameters parameters) {
-	parameters.statement_args = values;
-	return Submit(std::move(statement), parameters);
 }
 
 unique_ptr<QueryResult> ClientContext::RunInternalStatement(unique_ptr<SQLStatement> statement,
@@ -1200,42 +1129,6 @@ bool ClientContext::InterruptPending() const {
 	return IsInterrupted() || DeadlinePassed(query_deadline);
 }
 
-void ClientContext::CancelTransaction() {
-	auto lock = LockContext();
-	InitialCleanup(*lock);
-}
-
-void ClientContext::EnableProfiling() {
-	auto lock = LockContext();
-	auto &client_config = ClientConfig::GetConfig(*this);
-	client_config.enable_profiler = true;
-}
-
-void ClientContext::DisableProfiling() {
-	auto lock = LockContext();
-	auto &client_config = ClientConfig::GetConfig(*this);
-	client_config.enable_profiler = false;
-}
-
-void ClientContext::RegisterFunction(CreateFunctionInfo &info) {
-	RunFunctionInTransaction([&]() {
-		auto existing_function = Catalog::GetEntry<ScalarFunctionCatalogEntry>(
-		    *this,
-		    QualifiedName(Identifier::InvalidCatalog(), info.GetQualifiedName().Schema(), info.GetFunctionName()),
-		    OnEntryNotFound::RETURN_NULL);
-		if (existing_function) {
-			auto &new_info = info.Cast<CreateScalarFunctionInfo>();
-			if (new_info.functions.MergeFunctionSet(existing_function->functions)) {
-				// function info was updated from catalog entry, rewrite is needed
-				info.on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
-			}
-		}
-		// create function
-		auto &catalog = Catalog::GetSystemCatalog(*this);
-		catalog.CreateFunction(*this, info);
-	});
-}
-
 void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info) {
 	auto type = info.type;
 	if (type == TransactionType::COMMIT && transaction.HasActiveTransaction() &&
@@ -1402,135 +1295,6 @@ unique_ptr<TableDescription> ClientContext::TableInfo(const Identifier &database
 	return result;
 }
 
-unique_ptr<TableDescription> ClientContext::TableInfo(const Identifier &schema_name, const Identifier &table_name) {
-	return TableInfo(Identifier::InvalidCatalog(), schema_name, table_name);
-}
-
-void ClientContext::Append(unique_ptr<SQLStatement> stmt) {
-	auto result = Query(std::move(stmt), QueryParameters());
-	result->ThrowIfError("Failed to append: ");
-}
-
-void ClientContext::Append(TableDescription &description, ColumnDataCollection &collection) {
-	Identifier table_name("__duckdb_internal_appended_data");
-	vector<Identifier> expected_names;
-	auto query = Appender::ConstructQuery(description, table_name, expected_names);
-	auto table_ref = BaseAppender::GetColumnDataTableRef(collection, table_name, expected_names);
-	auto stmt = BaseAppender::ParseStatement(*this, std::move(table_ref), query, table_name.GetIdentifierName());
-	Append(std::move(stmt));
-}
-
-void ClientContext::InternalTryBindRelation(Relation &relation, vector<ColumnDefinition> &result_columns) {
-	// bind the expressions
-	auto binder = Binder::CreateBinder(*this);
-	auto result = relation.Bind(*binder);
-	D_ASSERT(result.names.size() == result.types.size());
-
-	result_columns.reserve(result_columns.size() + result.names.size());
-	for (idx_t i = 0; i < result.names.size(); i++) {
-		result_columns.emplace_back(result.names[i], result.types[i]);
-	}
-}
-
-void ClientContext::TryBindRelation(Relation &relation, vector<ColumnDefinition> &result_columns) {
-#ifdef DEBUG
-	D_ASSERT(!relation.GetAlias().empty());
-	D_ASSERT(!relation.ToString().empty());
-#endif
-	RunFunctionInTransaction([&]() { InternalTryBindRelation(relation, result_columns); });
-}
-
-unordered_set<string> ClientContext::GetTableNames(std::string_view query, const bool qualified) {
-	auto lock = LockContext();
-
-	// Preprocess before binding so PRAGMA reparse / macro expansion happens up front — GetTableNames
-	// extracts names from the *underlying* query (e.g. `PRAGMA tpch(1)` -> the TPC-H SELECT, whose
-	// tables are what the caller wants). A raw, un-preprocessed PRAGMA would never surface them.
-	auto statements = ParseStatementsInternal(*lock, query);
-	if (statements.size() != 1) {
-		throw InvalidInputException("Expected a single statement");
-	}
-
-	unordered_set<string> result;
-	RunFunctionInTransactionInternal(*lock, [&]() {
-		// bind the expressions
-		auto binder = Binder::CreateBinder(*this);
-		auto mode = qualified ? BindingMode::EXTRACT_QUALIFIED_NAMES : BindingMode::EXTRACT_NAMES;
-		binder->SetBindingMode(mode);
-		binder->Bind(*statements[0]);
-		result = binder->GetTableNames();
-	});
-	return result;
-}
-
-unique_ptr<QueryResult> ClientContext::SubmitInternal(ClientContextLock &lock, const shared_ptr<Relation> &relation,
-                                                      const QueryParameters &query_parameters) {
-	InitialCleanup(lock);
-
-#ifdef DEBUG
-	// run the ToString method of any relation we run, mostly to ensure it doesn't crash
-	relation->ToString();
-	relation->GetAlias();
-#endif
-
-	auto relation_stmt = make_uniq<RelationStatement>(relation);
-	return SubmitInternal(lock, std::move(relation_stmt), query_parameters);
-}
-
-unique_ptr<QueryResult> ClientContext::Submit(const shared_ptr<Relation> &relation,
-                                              const QueryParameters &query_parameters) {
-	auto lock = LockContext();
-	return SubmitInternal(*lock, relation, query_parameters);
-}
-
-unique_ptr<QueryResult> ClientContext::Execute(const shared_ptr<Relation> &relation) {
-	auto lock = LockContext();
-	auto &expected_columns = relation->Columns();
-	InitialCleanup(*lock);
-
-	auto relation_stmt = make_uniq<RelationStatement>(relation);
-	QueryParameters parameters;
-	parameters.result_eagerness = ResultEagerness::FORCED;
-	auto result = SubmitInternal(*lock, std::move(relation_stmt), parameters);
-	if (result->HasError()) {
-		return result;
-	}
-	result = CompleteInternal(*lock, std::move(result));
-	if (result->HasError()) {
-		return result;
-	}
-	// verify that the result types and result names of the query match the expected result types/names
-	if (result->GetTypes().size() == expected_columns.size()) {
-		bool mismatch = false;
-		for (idx_t i = 0; i < result->GetTypes().size(); i++) {
-			if (result->GetTypes()[i] != expected_columns[i].Type() ||
-			    result->ColumnName(i) != expected_columns[i].Name()) {
-				mismatch = true;
-				break;
-			}
-		}
-		if (!mismatch) {
-			// all is as expected: return the result
-			return result;
-		}
-	}
-	// result mismatch
-	string err_str = "Result mismatch in query!\nExpected the following columns: [";
-	for (idx_t i = 0; i < expected_columns.size(); i++) {
-		if (i > 0) {
-			err_str += ", ";
-		}
-		err_str += expected_columns[i].Name() + " " + expected_columns[i].Type().ToString();
-	}
-	err_str += "]\nBut result contained the following: ";
-	for (idx_t i = 0; i < result->GetTypes().size(); i++) {
-		err_str += i == 0 ? "[" : ", ";
-		err_str += result->ColumnName(i) + " " + result->GetTypes()[i].ToString();
-	}
-	err_str += "]";
-	return ErrorResult<QueryResult>(ErrorData(err_str));
-}
-
 SettingLookupResult ClientContext::TryGetCurrentSetting(NoCheckTag, const Identifier &key, Value &result) const {
 	optional_ptr<const ConfigurationOption> option;
 	// try to get the setting index
@@ -1604,14 +1368,6 @@ ClientProperties ClientContext::GetClientProperties() {
 	        arrow_lossless_conversion,
 	        arrow_format_version,
 	        this};
-}
-
-LogicalType ClientContext::ParseLogicalType(const string &type) {
-	auto lock = LockContext();
-	LogicalType logical_type;
-	RunFunctionInTransactionInternal(*lock,
-	                                 [&]() { logical_type = TypeManager::Get(*db).ParseLogicalType(type, *this); });
-	return logical_type;
 }
 
 } // namespace duckdb

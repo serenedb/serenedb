@@ -53,10 +53,6 @@ string Matcher::GetName() const {
 	return name;
 }
 
-void Matcher::Print() const {
-	Printer::Print(ToString());
-}
-
 void MatchState::AddSuggestion(MatcherSuggestion suggestion) {
 	context.suggestions.push_back(std::move(suggestion));
 }

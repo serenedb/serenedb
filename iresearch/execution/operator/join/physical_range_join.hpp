@@ -94,8 +94,6 @@ public:
 		void GetSortedRun(ClientContext &client);
 		//! Materialize an empty sorted run.
 		void MaterializeEmpty(ClientContext &client);
-		//! Print the table to the console
-		void Print();
 
 		//! Create an iteration state
 		unique_ptr<ExternalBlockIteratorState> CreateIteratorState() {

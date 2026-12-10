@@ -116,14 +116,8 @@ public:
 	DUCKDB_API unique_ptr<BaseSecret> DeserializeSecret(Deserializer &deserializer, const string &secret_path = "");
 	//! Register a new SecretType
 	DUCKDB_API void RegisterSecretType(SecretType &type);
-	//! Lookup a SecretType
-	DUCKDB_API SecretType LookupType(const string &type);
 	//! Register a Secret Function i.e. a secret provider for a secret type
 	DUCKDB_API void RegisterSecretFunction(CreateSecretFunction function, OnCreateConflict on_conflict);
-	//! Register a secret by providing a secret manually
-	DUCKDB_API unique_ptr<SecretEntry> RegisterSecret(CatalogTransaction transaction,
-	                                                  unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
-	                                                  SecretPersistType persist_type, const string &storage = "");
 	//! Create a secret from a CreateSecretInfo
 	DUCKDB_API unique_ptr<SecretEntry> CreateSecret(ClientContext &context, const CreateSecretInput &info);
 	//! The Bind for create secret is done by the secret manager

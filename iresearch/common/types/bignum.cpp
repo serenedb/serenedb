@@ -91,10 +91,6 @@ string Bignum::InitializeBignumZero() {
 	return result;
 }
 
-int Bignum::CharToDigit(char c) {
-	return c - '0';
-}
-
 char Bignum::DigitToChar(int digit) {
 	// FIXME: this would be the proper solution:
 	// return UnsafeNumericCast<char>(digit + '0');
@@ -309,22 +305,6 @@ void Bignum::GetByteArray(vector<uint8_t> &byte_array, bool &is_negative, const 
 			byte_array.push_back(static_cast<uint8_t>(blob_ptr[i]));
 		}
 	}
-}
-
-string Bignum::FromByteArray(uint8_t *data, idx_t size, bool is_negative) {
-	string result(BIGNUM_HEADER_SIZE + size, '0');
-	SetHeader(&result[0], size, is_negative);
-	uint8_t *result_data = reinterpret_cast<uint8_t *>(&result[BIGNUM_HEADER_SIZE]);
-	if (is_negative) {
-		for (idx_t i = 0; i < size; i++) {
-			result_data[i] = static_cast<uint8_t>(~data[i]);
-		}
-	} else {
-		for (idx_t i = 0; i < size; i++) {
-			result_data[i] = data[i];
-		}
-	}
-	return result;
 }
 
 // typos:ignore-next-line

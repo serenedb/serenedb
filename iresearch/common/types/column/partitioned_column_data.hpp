@@ -69,9 +69,7 @@ inline fixed_size_map_t<list_entry_t> &PartitionedColumnDataAppendState::GetMap<
 enum class PartitionedColumnDataType : uint8_t {
 	INVALID,
 	//! Radix partitioning on a hash column
-	RADIX,
-	//! Hive-style multi-field partitioning
-	HIVE
+	RADIX
 };
 
 //! Shared allocators for parallel partitioning

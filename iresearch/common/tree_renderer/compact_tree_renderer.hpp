@@ -31,19 +31,12 @@ public:
 	bool RendersLines() override {
 		return true;
 	}
-	string ToString(const LogicalOperator &op);
-	string ToString(const PhysicalOperator &op);
-	string ToString(const ProfilingNode &op);
-	string ToString(const Pipeline &op);
 
 	//! A summary line (total time, bytes read/written) before the tree - also when there is no tree, e.g. a
 	//! count(*) answered from metadata
 	void RenderProfiler(const QueryProfiler &profiler, BaseTreeRenderer &ss) override;
 
-	void Render(const LogicalOperator &op, BaseTreeRenderer &ss);
-	void Render(const PhysicalOperator &op, BaseTreeRenderer &ss);
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;
-	void Render(const Pipeline &op, BaseTreeRenderer &ss);
 
 	void ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) override;
 	bool UsesRawKeyNames() override {

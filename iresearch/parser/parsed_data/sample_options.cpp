@@ -4,11 +4,6 @@
 
 namespace duckdb {
 
-// **DEPRECATED**: Use EnumUtil directly instead.
-string SampleMethodToString(SampleMethod method) {
-	return EnumUtil::ToString(method);
-}
-
 SampleOptions::SampleOptions(int64_t seed_) {
 	repeatable = false;
 	if (seed_ >= 0) {

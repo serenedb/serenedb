@@ -107,9 +107,6 @@ struct ListVector {
 	DUCKDB_API static void Reserve(Vector &vec, idx_t required_capacity);
 	DUCKDB_API static void Append(Vector &target, const Vector &source, idx_t source_size);
 	DUCKDB_API static void Append(Vector &target, const Vector &source, const SelectionVector &sel, idx_t source_size);
-	DUCKDB_API static void PushBack(Vector &target, const Value &insert);
-	//! Returns the child_vector of list starting at offset until offset + count, and its length
-	DUCKDB_API static idx_t GetConsecutiveChildList(const Vector &list, Vector &result, idx_t offset, idx_t count);
 	//! Returns information to only copy a section of a list child vector
 	DUCKDB_API static ConsecutiveChildListInfo GetConsecutiveChildListInfo(const Vector &list, idx_t offset,
 	                                                                       idx_t count);

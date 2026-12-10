@@ -12,6 +12,7 @@
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
+#include "iresearch/function/cast/default_casts.hpp"
 
 #include <charconv>
 #include <cmath>

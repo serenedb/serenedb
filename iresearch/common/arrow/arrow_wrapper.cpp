@@ -26,21 +26,6 @@ ArrowArrayStreamWrapper::~ArrowArrayStreamWrapper() {
 	}
 }
 
-void ArrowArrayStreamWrapper::GetSchema(ArrowSchemaWrapper &schema) {
-	D_ASSERT(arrow_array_stream.get_schema);
-	// LCOV_EXCL_START
-	if (arrow_array_stream.get_schema(&arrow_array_stream, &schema.arrow_schema)) {
-		throw InvalidInputException("arrow_scan: get_schema failed(): %s", string(GetError()));
-	}
-	if (!schema.arrow_schema.release) {
-		throw InvalidInputException("arrow_scan: released schema passed");
-	}
-	if (schema.arrow_schema.n_children < 1) {
-		throw InvalidInputException("arrow_scan: empty schema passed");
-	}
-	// LCOV_EXCL_STOP
-}
-
 shared_ptr<ArrowArrayWrapper> ArrowArrayStreamWrapper::GetNextChunk() {
 	auto current_chunk = make_shared_ptr<ArrowArrayWrapper>();
 	if (arrow_array_stream.get_next(&arrow_array_stream, &current_chunk->arrow_array)) { // LCOV_EXCL_START

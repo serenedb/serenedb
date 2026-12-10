@@ -73,13 +73,6 @@ bool GatheredMetrics::MetricIsTracked(std::string_view key) const {
 	return false;
 }
 
-void GatheredMetrics::SetMetric(std::string_view key, Value new_value) {
-	if (!MetricIsTracked(key)) {
-		return;
-	}
-	metrics[key] = std::move(new_value);
-}
-
 void GatheredMetrics::SetMetric(std::string_view key, idx_t value) {
 	if (!MetricIsTracked(key)) {
 		return;

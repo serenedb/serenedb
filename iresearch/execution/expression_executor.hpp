@@ -56,7 +56,6 @@ public:
 
 	//! Execute the set of expressions with the given input chunk and store the result in the output chunk
 	DUCKDB_API void Execute(DataChunk *input, DataChunk &result);
-	DUCKDB_API void Execute(ClientContext &context, DataChunk &input, DataChunk &result);
 	inline void Execute(DataChunk &input, DataChunk &result) {
 		Execute(&input, result);
 	}

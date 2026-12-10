@@ -34,7 +34,6 @@ public:
 	void ResetMetrics();
 	//! Returns true if this metric is enabled (and should therefore be collected and output).
 	bool MetricIsTracked(std::string_view key) const;
-	void SetMetric(std::string_view key, Value new_value);
 	void SetMetric(std::string_view key, idx_t value);
 	void SetMetric(std::string_view key, double value);
 	void SetMetric(std::string_view key, std::string_view value);

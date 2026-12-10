@@ -226,7 +226,6 @@ public:
 	idx_t CountLines(const char *data, idx_t base, idx_t begin, idx_t end) const;
 	void CountRows(RowCursor &cursor, const char *data, idx_t base, idx_t end, bool last, RowShapes &shapes) const;
 	void FinishCount(RowCursor &cursor, vector<RowCount> &rows) const;
-	static void UsePortableRuns(bool portable);
 
 private:
 	template <bool EXTRACT, bool SHAPE = false>

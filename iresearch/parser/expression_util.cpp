@@ -60,11 +60,6 @@ bool ExpressionUtil::ListEquals(const vector<unique_ptr<Expression>> &a, const v
 	return ExpressionListEquals<Expression>(a, b);
 }
 
-bool ExpressionUtil::SetEquals(const vector<unique_ptr<ParsedExpression>> &a,
-                               const vector<unique_ptr<ParsedExpression>> &b) {
-	return ExpressionSetEquals<ParsedExpression>(a, b);
-}
-
 bool ExpressionUtil::SetEquals(const vector<unique_ptr<Expression>> &a, const vector<unique_ptr<Expression>> &b) {
 	return ExpressionSetEquals<Expression>(a, b);
 }

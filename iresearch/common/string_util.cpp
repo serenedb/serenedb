@@ -45,15 +45,6 @@ static constexpr uint8_t hex_lookup[103] = {
 
 }
 
-string StringUtil::GenerateRandomName(idx_t length) {
-	RandomEngine engine;
-	duckdb::stringstream ss;
-	for (idx_t i = 0; i < length; i++) {
-		ss << "0123456789abcdef"[engine.NextRandomInteger(0, 15)];
-	}
-	return ss.str();
-}
-
 uint8_t StringUtil::GetHexValue(char c) {
 	auto index = static_cast<uint8_t>(c);
 	uint8_t value = index > 102 ? 255 : hex_lookup[index];
@@ -78,10 +69,6 @@ bool StringUtil::Equals(std::string_view s1, const char *s2) {
 		}
 	}
 	return s2[s1.size()] == '\0';
-}
-
-bool StringUtil::Equals(const string_t &s1, const char *s2) {
-	return Equals(std::string_view(s1.GetData(), s1.GetSize()), s2);
 }
 
 bool StringUtil::Contains(std::string_view haystack, std::string_view needle) {
@@ -116,19 +103,6 @@ int64_t StringUtil::ToSigned(std::string_view str) {
 		throw InternalException("Could not parse '%s' as a signed integer", str);
 	}
 	return result;
-}
-
-double StringUtil::ToDouble(std::string_view str) {
-	double result;
-	auto res = duckdb_fast_float::from_chars(str.data(), str.data() + str.size(), result);
-	if (res.ec != std::errc()) {
-		throw InternalException("Could not parse '%s' as a double", str);
-	}
-	return result;
-}
-
-void StringUtil::LTrim(string &str) {
-	absl::StripLeadingAsciiWhitespace(&str);
 }
 
 void StringUtil::RTrim(string &str) {
@@ -246,23 +220,6 @@ bool StringUtil::TryParseQuotedString(std::string_view str, idx_t &pos, string &
 		}
 	}
 	return false;
-}
-
-vector<string> StringUtil::SplitWithQuote(std::string_view str, char delimiter, char quote) {
-	vector<string> entries;
-	idx_t i = 0;
-
-	string_util_internal::SkipSpaces(str, i);
-	while (i < str.size()) {
-		if (!entries.empty()) {
-			string_util_internal::ConsumeLetter(str, i, delimiter);
-		}
-
-		entries.emplace_back(string_util_internal::TakePossiblyQuotedItem(str, i, delimiter, quote));
-		string_util_internal::SkipSpaces(str, i);
-	}
-
-	return entries;
 }
 
 vector<string> StringUtil::SplitWithParentheses(std::string_view str, char delimiter, char par_open, char par_close) {
@@ -529,16 +486,6 @@ idx_t StringUtil::CIFind(const vector<Identifier> &vector, const Identifier &sea
 	return DConstants::INVALID_INDEX;
 }
 
-idx_t StringUtil::CIFind(const vector<string> &vector, std::string_view search_string) {
-	for (idx_t i = 0; i < vector.size(); i++) {
-		const auto &string = vector[i];
-		if (CIEquals(string, search_string)) {
-			return i;
-		}
-	}
-	return DConstants::INVALID_INDEX;
-}
-
 vector<string> StringUtil::Split(std::string_view str, char delimiter) {
 	vector<string> result = absl::StrSplit(str, delimiter);
 	// getline semantics: interior empty fields are kept, but an empty input yields no field at all and a
@@ -692,10 +639,6 @@ idx_t StringUtil::LevenshteinDistance(std::string_view s1_p, std::string_view s2
 
 idx_t StringUtil::SimilarityScore(std::string_view s1, std::string_view s2) {
 	return LevenshteinDistance(s1, s2, 3);
-}
-
-double StringUtil::SimilarityRating(const Identifier &s1, const Identifier &s2) {
-	return SimilarityRating(s1.GetIdentifierName(), s2.GetIdentifierName());
 }
 
 double StringUtil::SimilarityRating(std::string_view s1, std::string_view s2) {
@@ -863,28 +806,6 @@ string StringUtil::GetFileName(std::string_view file_path) {
 	}
 
 	return string(file_path.substr(pos + 1, end - pos));
-}
-
-string StringUtil::GetFileExtension(std::string_view file_name) {
-	auto name = GetFileName(file_name);
-	idx_t pos = name.find_last_of('.');
-	// We dont consider e.g. `.gitignore` to have an extension
-	if (pos == string::npos || pos == 0) {
-		return "";
-	}
-	return name.substr(pos + 1);
-}
-
-string StringUtil::GetFileStem(std::string_view file_name) {
-	auto name = GetFileName(file_name);
-	if (name.size() > 1 && name[0] == '.') {
-		return name;
-	}
-	idx_t pos = name.find_last_of('.');
-	if (pos == string::npos) {
-		return name;
-	}
-	return name.substr(0, pos);
 }
 
 string StringUtil::GetFilePath(std::string_view file_path) {

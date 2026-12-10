@@ -88,7 +88,6 @@ public:
 
 public:
 	Value GetValue(idx_t column_index) const;
-	idx_t RowIndex() const;
 };
 
 } // namespace duckdb

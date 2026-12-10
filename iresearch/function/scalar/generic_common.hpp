@@ -21,13 +21,6 @@ struct ConstantOrNull {
 	static bool IsConstantOrNull(BoundFunctionExpression &expr, const Value &val);
 };
 
-struct ExportAggregateFunctionBindData : public FunctionData {
-	unique_ptr<BoundAggregateExpression> aggregate;
-	explicit ExportAggregateFunctionBindData(unique_ptr<Expression> aggregate_p);
-	unique_ptr<FunctionData> Copy() const override;
-	bool Equals(const FunctionData &other_p) const override;
-};
-
 struct ExportAggregateFunction {
 	static unique_ptr<BoundAggregateExpression> Bind(unique_ptr<BoundAggregateExpression> child_aggregate);
 	static void SetStateExport(BoundAggregateExpression &aggregate, LogicalType state_layout);

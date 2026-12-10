@@ -21,10 +21,8 @@ struct VariantVector {
 	DUCKDB_API static const Vector &GetChildren(const Vector &vec);
 	//! Gets a reference to the 'keys_index' inside the 'children' list of a Variant
 	DUCKDB_API static Vector &GetChildrenKeysIndex(Vector &vec);
-	DUCKDB_API static const Vector &GetChildrenKeysIndex(const Vector &vec);
 	//! Gets a reference to the 'values_index' inside the 'children' list of a Variant
 	DUCKDB_API static Vector &GetChildrenValuesIndex(Vector &vec);
-	DUCKDB_API static const Vector &GetChildrenValuesIndex(const Vector &vec);
 	//! Gets a reference to the 'values' list of a Variant
 	DUCKDB_API static Vector &GetValues(Vector &vec);
 	DUCKDB_API static const Vector &GetValues(const Vector &vec);

@@ -554,29 +554,6 @@ timestamp_t Timestamp::FromEpochNanoSecondsPossiblyInfinite(int64_t ns) {
 	return timestamp_t(ns / Interval::NANOS_PER_MICRO);
 }
 
-timestamp_t Timestamp::FromEpochNanoSeconds(int64_t ns) {
-	D_ASSERT(timestamp_ns_t(ns).IsFinite());
-	return FromEpochNanoSecondsPossiblyInfinite(ns);
-}
-
-timestamp_ns_t Timestamp::TimestampNsFromEpochMillis(int64_t millis) {
-	D_ASSERT(timestamp_ms_t(millis).IsFinite());
-	timestamp_ns_t result;
-	if (!TryMultiplyOperator::Operation(millis, Interval::NANOS_PER_MICRO, result.value)) {
-		throw ConversionException("Could not convert Timestamp(US) to Timestamp(NS)");
-	}
-	return result;
-}
-
-timestamp_ns_t Timestamp::TimestampNsFromEpochMicros(int64_t micros) {
-	D_ASSERT(timestamp_t(micros).IsFinite());
-	timestamp_ns_t result;
-	if (!TryMultiplyOperator::Operation(micros, Interval::NANOS_PER_MSEC, result.value)) {
-		throw ConversionException("Could not convert Timestamp(MS) to Timestamp(NS)");
-	}
-	return result;
-}
-
 int64_t Timestamp::GetEpochSeconds(timestamp_t timestamp) {
 	D_ASSERT(timestamp.IsFinite());
 	return timestamp.value / Interval::MICROS_PER_SEC;
@@ -599,33 +576,9 @@ bool Timestamp::TryGetEpochNanoSeconds(timestamp_t timestamp, int64_t &result) {
 	return true;
 }
 
-int64_t Timestamp::GetEpochNanoSeconds(timestamp_t timestamp) {
-	int64_t result;
-	D_ASSERT(timestamp.IsFinite());
-	if (!TryGetEpochNanoSeconds(timestamp, result)) {
-		throw ConversionException("Could not convert Timestamp(US) to Timestamp(NS)");
-	}
-	return result;
-}
-
 int64_t Timestamp::GetEpochNanoSeconds(timestamp_ns_t timestamp) {
 	D_ASSERT(timestamp.IsFinite());
 	return timestamp.value;
-}
-
-int64_t Timestamp::GetEpochRounded(timestamp_t input, int64_t power_of_ten) {
-	D_ASSERT(input.IsFinite());
-	//	Round away from the epoch.
-	//	Scale first so we don't overflow.
-	const auto scaling = power_of_ten / 2;
-	input.value /= scaling;
-	if (input.value < 0) {
-		--input.value;
-	} else {
-		++input.value;
-	}
-	input.value /= 2;
-	return input.value;
 }
 
 double Timestamp::GetJulianDay(timestamp_t timestamp) {
@@ -646,42 +599,6 @@ TimestampComponents Timestamp::GetComponents(timestamp_t timestamp) {
 	Time::Convert(time, result.hour, result.minute, result.second, result.microsecond);
 	result.nanosecond = 0;
 	return result;
-}
-
-time_t Timestamp::ToTimeT(timestamp_t timestamp) {
-	auto components = Timestamp::GetComponents(timestamp);
-	struct tm tm {};
-	tm.tm_year = components.year - 1900;
-	tm.tm_mon = components.month - 1;
-	tm.tm_mday = components.day;
-	tm.tm_hour = components.hour;
-	tm.tm_min = components.minute;
-	tm.tm_sec = components.second;
-	tm.tm_isdst = 0;
-	return mktime(&tm);
-}
-
-timestamp_t Timestamp::FromTimeT(time_t time) {
-#ifdef DUCKDB_WINDOWS
-	auto tm = localtime(&time);
-#else
-	struct tm tm_storage {};
-	auto tm = localtime_r(&time, &tm_storage);
-#endif
-	if (!tm) {
-		throw InternalException("FromTimeT failed: null pointer returned");
-	}
-
-	int32_t year = tm->tm_year + 1900;
-	int32_t month = tm->tm_mon + 1;
-	int32_t day = tm->tm_mday;
-	int32_t hour = tm->tm_hour;
-	int32_t min = tm->tm_min;
-	int32_t sec = tm->tm_sec;
-
-	auto dt = Date::FromDate(year, month, day);
-	auto t = Time::FromTime(hour, min, sec, 0);
-	return FromDatetime(dt, t);
 }
 
 } // namespace duckdb

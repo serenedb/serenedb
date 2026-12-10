@@ -30,7 +30,6 @@ public:
 
 	//! Enable move constructors
 	TupleDataBlock(TupleDataBlock &&other) noexcept;
-	TupleDataBlock &operator=(TupleDataBlock &&) noexcept;
 
 public:
 	//! Remaining capacity (in bytes)
@@ -71,8 +70,6 @@ public:
 	Allocator &GetAllocator();
 	//! Get the STL allocator
 	ArenaAllocator &GetStlAllocator();
-	//! Get the layout
-	shared_ptr<TupleDataLayout> GetLayoutPtr() const;
 	const TupleDataLayout &GetLayout() const;
 	//! Number of row blocks
 	idx_t RowBlockCount() const;

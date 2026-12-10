@@ -169,10 +169,6 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
 	return table_inputs.size();
 }
 
-bool DistinctAggregateCollectionInfo::AnyDistinct() const {
-	return !indices.empty();
-}
-
 const unsafe_vector<idx_t> &DistinctAggregateCollectionInfo::Indices() const {
 	return this->indices;
 }

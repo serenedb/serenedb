@@ -45,8 +45,6 @@ struct string_t;
  */
 class StringUtil {
 public:
-	static string GenerateRandomName(idx_t length = 16);
-
 	static uint8_t GetHexValue(char c);
 	static bool CharacterIsHex(char c);
 
@@ -149,8 +147,6 @@ public:
 	DUCKDB_API static vector<string> SplitWithParentheses(std::string_view str, char delimiter = ',',
 	                                                      char par_open = '(', char par_close = ')');
 
-	//! Split the input string along a quote. Note that any escaping is NOT supported.
-	DUCKDB_API static vector<string> SplitWithQuote(std::string_view str, char delimiter = ',', char quote = '"');
 	//! Read one quoted token with doubled-quote escaping. On failure, leave pos and result unchanged.
 	DUCKDB_API static bool TryParseQuotedString(std::string_view str, idx_t &pos, string &result, char quote = '"');
 
@@ -192,7 +188,6 @@ public:
 
 	DUCKDB_API static idx_t ToUnsigned(std::string_view str);
 	DUCKDB_API static int64_t ToSigned(std::string_view str);
-	DUCKDB_API static double ToDouble(std::string_view str);
 
 	template <class T>
 	static string ToString(const vector<T> &input, std::string_view separator) {
@@ -278,8 +273,6 @@ public:
 	//! Case insensitive compare
 	DUCKDB_API static bool CILessThan(std::string_view l1, std::string_view l2);
 
-	//! Case insensitive find, returns DConstants::INVALID_INDEX if not found
-	DUCKDB_API static idx_t CIFind(const vector<string> &vec, std::string_view str);
 	DUCKDB_API static idx_t CIFind(const vector<Identifier> &vec, const Identifier &str);
 
 	//! Format a string using printf semantics
@@ -291,8 +284,6 @@ public:
 	//! Split the input string into a vector of strings based on the split string
 	DUCKDB_API static vector<string> Split(std::string_view input, std::string_view split);
 
-	//! Remove the whitespace char in the left end of the string
-	DUCKDB_API static void LTrim(string &str);
 	//! Remove the whitespace char in the right end of the string
 	DUCKDB_API static void RTrim(string &str);
 	//! Remove the all chars from chars_to_trim char in the right end of the string
@@ -314,7 +305,6 @@ public:
 	DUCKDB_API static idx_t SimilarityScore(std::string_view s1, std::string_view s2);
 	//! Returns a normalized similarity rating between 0.0 - 1.0 (higher is more similar)
 	DUCKDB_API static double SimilarityRating(std::string_view s1, std::string_view s2);
-	DUCKDB_API static double SimilarityRating(const Identifier &s1, const Identifier &s2);
 	//! Get the top-n strings (sorted by the given score distance) from a set of scores.
 	//! The scores should be normalized between 0.0 and 1.0, where 1.0 is the highest score
 	//! At least one entry is returned (if there is one).
@@ -367,10 +357,6 @@ public:
 	static bool Equals(const char *s1, const string &s2) {
 		return Equals(s1, s2.c_str());
 	}
-	static bool Equals(const string_t &s1, const char *s2);
-	static bool Equals(const char *s1, const string_t &s2) {
-		return Equals(s2, s1);
-	}
 
 	//! JSON method that parses a { string: value } JSON blob into a flat key -> value map. Nested objects/arrays are
 	//! kept as their (re-serialized) JSON string value.
@@ -391,8 +377,6 @@ public:
 	DUCKDB_API static string ValidateJSON(const char *data, const idx_t &len);
 
 	DUCKDB_API static string GetFileName(std::string_view file_path);
-	DUCKDB_API static string GetFileExtension(std::string_view file_name);
-	DUCKDB_API static string GetFileStem(std::string_view file_name);
 	DUCKDB_API static string GetFilePath(std::string_view file_path);
 
 	struct EnumStringLiteral {

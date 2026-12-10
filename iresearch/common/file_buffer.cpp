@@ -113,10 +113,6 @@ void FileBuffer::ResizeInternal(uint64_t new_size, uint64_t block_header_size) {
 	}
 }
 
-void FileBuffer::Resize(uint64_t new_size, idx_t block_header_size) {
-	ResizeInternal(new_size, block_header_size);
-}
-
 void FileBuffer::Resize(BlockManager &block_manager) {
 	ResizeInternal(block_manager.GetBlockSize(), block_manager.GetBlockHeaderSize());
 }
@@ -124,11 +120,6 @@ void FileBuffer::Resize(BlockManager &block_manager) {
 void FileBuffer::Read(QueryContext context, FileHandle &handle, uint64_t location) {
 	D_ASSERT(type != FileBufferType::TINY_BUFFER);
 	handle.Read(context, internal_buffer, internal_size, location);
-}
-
-void FileBuffer::ReadFromMemory(const_data_ptr_t source, uint64_t location) {
-	D_ASSERT(type != FileBufferType::TINY_BUFFER);
-	memcpy(internal_buffer, source + location, internal_size);
 }
 
 void FileBuffer::Read(QueryContext context, MemoryMappedFile &handle, uint64_t location) {
@@ -147,16 +138,6 @@ void FileBuffer::Read(QueryContext context, MemoryMappedFile &handle, uint64_t l
 void FileBuffer::Write(QueryContext context, FileHandle &handle, const uint64_t location) {
 	D_ASSERT(type != FileBufferType::TINY_BUFFER);
 	handle.Write(context, internal_buffer, internal_size, location);
-}
-
-void FileBuffer::Write(QueryContext context, MemoryMappedFile &handle, uint64_t location) {
-	D_ASSERT(type != FileBufferType::TINY_BUFFER);
-	auto dst = handle.GetDataMutable(location, internal_size);
-	memcpy(dst, internal_buffer, internal_size);
-}
-
-void FileBuffer::Clear() {
-	memset(internal_buffer, 0, internal_size);
 }
 
 void FileBuffer::Initialize(DebugInitialize initialize) {

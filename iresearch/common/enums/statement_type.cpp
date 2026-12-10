@@ -43,8 +43,6 @@ std::string_view StatementTypeToString(StatementType type) {
 		return "PRAGMA";
 	case StatementType::VACUUM_STATEMENT:
 		return "VACUUM";
-	case StatementType::RELATION_STATEMENT:
-		return "RELATION";
 	case StatementType::EXPORT_STATEMENT:
 		return "EXPORT";
 	case StatementType::CALL_STATEMENT:
@@ -76,17 +74,6 @@ std::string_view StatementTypeToString(StatementType type) {
 	return "INVALID";
 }
 
-std::string_view StatementReturnTypeToString(StatementReturnType type) {
-	switch (type) {
-	case StatementReturnType::QUERY_RESULT:
-		return "QUERY_RESULT";
-	case StatementReturnType::CHANGED_ROWS:
-		return "CHANGED_ROWS";
-	case StatementReturnType::NOTHING:
-		return "NOTHING";
-	}
-	return "INVALID";
-}
 // LCOV_EXCL_STOP
 
 void StatementProperties::RegisterDBRead(Catalog &catalog, ClientContext &context) {

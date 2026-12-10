@@ -10,21 +10,6 @@ namespace duckdb {
 WindowExpression::WindowExpression() : ParsedExpression(ExpressionType::INVALID, ExpressionClass::WINDOW) {
 }
 
-vector<unique_ptr<ParsedExpression>> WindowExpression::SerializedChildren(Serializer &serializer) const {
-	vector<unique_ptr<ParsedExpression>> result;
-	idx_t nargs = arguments.size();
-	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0) &&
-	    (qualified_name.Name() == "lead" || qualified_name.Name() == "lag")) {
-		nargs = 1;
-	}
-
-	for (idx_t i = 0; i < nargs; ++i) {
-		result.emplace_back(arguments[i].GetExpression().Copy());
-	}
-
-	return result;
-}
-
 unique_ptr<ParsedExpression> WindowExpression::SerializedOffset(Serializer &serializer) const {
 	if (!serializer.ShouldSerialize(StorageVersion::V2_0_0) && arguments.size() > 1 &&
 	    (qualified_name.Name() == "lead" || qualified_name.Name() == "lag")) {

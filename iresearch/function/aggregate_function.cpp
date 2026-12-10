@@ -88,9 +88,6 @@ bool AggregateFunctionProperties::operator==(const AggregateFunctionProperties &
 	       distinct_dependent == rhs.distinct_dependent && single_value_identity == rhs.single_value_identity &&
 	       is_holistic == rhs.is_holistic;
 }
-bool AggregateFunctionProperties::operator!=(const AggregateFunctionProperties &rhs) const {
-	return !(*this == rhs);
-}
 
 bool AggregateFunctionCallbacks::operator==(const AggregateFunctionCallbacks &rhs) const {
 	return state_size == rhs.state_size && initialize == rhs.initialize && update == rhs.update &&
@@ -103,13 +100,6 @@ bool AggregateFunctionCallbacks::operator==(const AggregateFunctionCallbacks &rh
 	       rewrite_optimizer_type == rhs.rewrite_optimizer_type && rewrite_cost == rhs.rewrite_cost &&
 	       get_state_type == rhs.get_state_type && export_aggregate_state == rhs.export_aggregate_state &&
 	       import_aggregate_state == rhs.import_aggregate_state;
-}
-
-bool AggregateFunctionCallbacks::operator!=(const AggregateFunctionCallbacks &rhs) const {
-	return !(*this == rhs);
-}
-
-AggregateFunctionInfo::~AggregateFunctionInfo() {
 }
 
 unique_ptr<BoundAggregateExpression> AggregateFunction::Bind(ClientContext &context,
@@ -131,7 +121,6 @@ BoundAggregateFunction::BoundAggregateFunction(shared_ptr<const AggregateFunctio
 	return_type = function.GetReturnType();
 	properties = function.GetProperties();
 	callbacks = function.GetCallbacks();
-	function_info = function.GetFunctionInfo();
 
 	// Try to default bind the function, to fill in any missing information in the BoundScalarFunction (e.g. from the
 	// "bind" callback)
@@ -171,7 +160,6 @@ void BoundAggregateFunction::ReplaceImplementation(const AggregateFunction &func
 	this->return_type = function.GetReturnType();
 	this->properties = function.GetProperties();
 	this->callbacks = function.GetCallbacks();
-	this->function_info = function.GetFunctionInfo();
 
 	// Try to default bind the function, to fill in any missing information in the BoundScalarFunction (e.g. from the
 	// "bind" callback)

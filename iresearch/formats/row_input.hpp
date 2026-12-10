@@ -157,7 +157,6 @@ public:
 	idx_t Size() const {
 		return size;
 	}
-	const vector<PieceSpan> &Pieces() const;
 	idx_t PieceIndex(idx_t offset) const;
 
 private:

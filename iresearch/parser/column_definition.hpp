@@ -51,7 +51,6 @@ public:
 
 	//! tags
 	DUCKDB_API const InsertionOrderPreservingMap<string> &Tags() const;
-	void SetTags(InsertionOrderPreservingMap<string> new_tags);
 
 	DUCKDB_API const vector<AclItem> &Acl() const;
 	void SetAcl(vector<AclItem> new_acl);
@@ -99,7 +98,6 @@ public:
 
 	ParsedExpression &GeneratedExpressionMutable();
 	const ParsedExpression &GeneratedExpression() const;
-	void SetGeneratedExpression(unique_ptr<ParsedExpression> expression, TableColumnType type);
 	void ChangeGeneratedExpressionType(const LogicalType &type);
 	void GetListOfDependencies(vector<string> &dependencies) const;
 

@@ -50,19 +50,8 @@ const string &StorageIndex::GetFieldName() const {
 	D_ASSERT(!has_index);
 	return field;
 }
-PhysicalIndex StorageIndex::ToPhysical() const {
-	D_ASSERT(has_index);
-	return PhysicalIndex(index);
-}
 bool StorageIndex::HasType() const {
 	return type.id() != LogicalTypeId::INVALID;
-}
-const LogicalType &StorageIndex::GetScanType() const {
-	D_ASSERT(HasType());
-	if (IsPushdownExtract()) {
-		return child_indexes[0].GetScanType();
-	}
-	return GetType();
 }
 const LogicalType &StorageIndex::GetType() const {
 	return type;
@@ -70,20 +59,11 @@ const LogicalType &StorageIndex::GetType() const {
 bool StorageIndex::HasChildren() const {
 	return !child_indexes.empty();
 }
-idx_t StorageIndex::ChildIndexCount() const {
-	return child_indexes.size();
-}
 const StorageIndex &StorageIndex::GetChildIndex(idx_t idx) const {
-	return child_indexes[idx];
-}
-StorageIndex &StorageIndex::GetChildIndex(idx_t idx) {
 	return child_indexes[idx];
 }
 const vector<StorageIndex> &StorageIndex::GetChildIndexes() const {
 	return child_indexes;
-}
-void StorageIndex::AddChildIndex(StorageIndex new_index) {
-	this->child_indexes.push_back(std::move(new_index));
 }
 void StorageIndex::SetType(const LogicalType &type_information) {
 	type = type_information;
@@ -98,19 +78,6 @@ bool StorageIndex::IsPushdownExtract() const {
 void StorageIndex::SetIndex(idx_t new_index) {
 	D_ASSERT(has_index);
 	index = new_index;
-}
-bool StorageIndex::IsRowIdColumn() const {
-	if (!has_index) {
-		return false;
-	}
-	return index == DConstants::INVALID_INDEX;
-}
-
-bool StorageIndex::IsRowNumberColumn() const {
-	if (!has_index) {
-		return false;
-	}
-	return index == COLUMN_IDENTIFIER_ROW_NUMBER;
 }
 
 } // namespace duckdb

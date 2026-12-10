@@ -138,13 +138,6 @@ LogicalPlanVerificationConstructIdentity::SourceFunction(LogicalPlanVerification
 	return result;
 }
 
-LogicalPlanVerificationConstructIdentity LogicalPlanVerificationConstructIdentity::LogicalTypeValue(LogicalType type) {
-	LogicalPlanVerificationConstructIdentity result;
-	result.type = LogicalPlanVerificationConstructType::LOGICAL_TYPE;
-	result.logical_type = std::move(type);
-	return result;
-}
-
 LogicalPlanVerificationConstructIdentity
 LogicalPlanVerificationConstructIdentity::BindingTypeMismatch(LogicalType expected_type, LogicalType actual_type) {
 	LogicalPlanVerificationConstructIdentity result;

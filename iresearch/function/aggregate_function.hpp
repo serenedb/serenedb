@@ -183,21 +183,6 @@ struct AggregateImportInputData {
 //! The counterpart of export_aggregate_state, for states a static field layout cannot describe (e.g. a hash map).
 typedef void (*aggregate_import_state_t)(AggregateImportInputData &input);
 
-struct AggregateFunctionInfo {
-	DUCKDB_API virtual ~AggregateFunctionInfo();
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-};
-
 enum class AggregateDestructorType {
 	STANDARD,
 	// legacy destructors allow non-trivial destructors in aggregate states
@@ -345,7 +330,6 @@ public:
 	aggregate_import_state_t import_aggregate_state = nullptr;
 
 	bool operator==(const AggregateFunctionCallbacks &rhs) const;
-	bool operator!=(const AggregateFunctionCallbacks &rhs) const;
 };
 
 class AggregateFunctionProperties : public FunctionProperties {
@@ -363,7 +347,6 @@ public:
 	bool is_holistic = false;
 
 	bool operator==(const AggregateFunctionProperties &rhs) const;
-	bool operator!=(const AggregateFunctionProperties &rhs) const;
 };
 
 class BaseAggregateFunction {
@@ -506,29 +489,9 @@ public: // Callbacks
 	void SetImportAggregateStateCallback(aggregate_import_state_t callback) { callbacks.import_aggregate_state = callback; }
 	// clang-format on
 
-public: // Extra function info
-	auto HasExtraFunctionInfo() const -> bool {
-		return function_info != nullptr;
-	}
-	auto GetExtraFunctionInfo() const -> AggregateFunctionInfo & {
-		D_ASSERT(function_info.get());
-		return *function_info;
-	}
-	auto SetExtraFunctionInfo(shared_ptr<AggregateFunctionInfo> info) -> void {
-		function_info = std::move(info);
-	}
-	template <class T, class... ARGS>
-	auto SetExtraFunctionInfo(ARGS &&... args) -> void {
-		function_info = make_shared_ptr<T>(std::forward<ARGS>(args)...);
-	}
-	auto GetFunctionInfo() const -> shared_ptr<AggregateFunctionInfo> {
-		return function_info;
-	}
-
 protected:
 	AggregateFunctionProperties properties;
 	AggregateFunctionCallbacks callbacks;
-	shared_ptr<AggregateFunctionInfo> function_info;
 };
 
 class AggregateFunction : public BaseAggregateFunction, public SimpleFunction { // NOLINT: work-around bug in clang-tidy
@@ -886,26 +849,6 @@ public:
 	//! Only null in a moved-from bound function.
 	const shared_ptr<const AggregateFunction> &GetDefinition() const {
 		return definition;
-	}
-	//! The number of arguments that were received by the standard and positional-only parameters, they come first
-	idx_t GetStandardArgumentCount() const {
-		return BoundSimpleFunction::GetStandardArgumentCount(definition->GetSignature());
-	}
-	//! The number of arguments that were received by "*args", they directly follow the standard parameters
-	idx_t GetVarArgsCount() const {
-		return BoundSimpleFunction::GetVarArgsCount(definition->GetSignature());
-	}
-	//! The number of arguments that were received by the keyword-only parameters, they follow "*args"
-	idx_t GetKeywordOnlyArgumentCount() const {
-		return BoundSimpleFunction::GetKeywordOnlyArgumentCount(definition->GetSignature());
-	}
-	//! The number of arguments that were received by "**kwargs", they are the last arguments
-	idx_t GetKwargsCount() const {
-		return BoundSimpleFunction::GetKwargsCount(definition->GetSignature());
-	}
-	//! The kind of the parameter that received the argument at the given index
-	FunctionParameterKind GetArgumentParameterKind(idx_t argument_index) const {
-		return BoundSimpleFunction::GetArgumentParameterKind(definition->GetSignature(), argument_index);
 	}
 	//! Restore the definition after the bound function has been replaced wholesale, together with the
 	//! qualification it carries - the replacement is a specialized implementation, not a different function

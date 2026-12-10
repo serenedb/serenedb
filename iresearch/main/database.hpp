@@ -32,7 +32,6 @@ class SharedObjectCache;
 struct AttachInfo;
 struct AttachOptions;
 class DatabaseFileSystem;
-struct DatabaseCacheEntry;
 class LogManager;
 class MetricsManager;
 class ExternalFileCache;
@@ -52,7 +51,6 @@ public:
 	BufferPool &GetBufferPool() const;
 	DUCKDB_API SecretManager &GetSecretManager();
 	DUCKDB_API BufferManager &GetBufferManager();
-	DUCKDB_API const BufferManager &GetBufferManager() const;
 	DUCKDB_API DatabaseManager &GetDatabaseManager();
 	DUCKDB_API ExternalResourceTypeRegistry &GetExternalResourceTypeRegistry();
 	DUCKDB_API ExternalResourcesManager &GetExternalResourcesManager();
@@ -70,10 +68,7 @@ public:
 	DUCKDB_API LogManager &GetLogManager() const;
 	DUCKDB_API MetricsManager &GetMetricsManager();
 
-	idx_t NumberOfThreads();
-
 	DUCKDB_API static DatabaseInstance &GetDatabase(ClientContext &context);
-	DUCKDB_API static const DatabaseInstance &GetDatabase(const ClientContext &context);
 
 	DUCKDB_API SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;
 
@@ -91,8 +86,6 @@ public:
 	}
 
 private:
-	//! Initializes the instance and attaches the main database at `path` (in-memory when null).
-	void Initialize(const char *path, DBConfig *config);
 	//! Initializes the instance without attaching a database: the system catalog is the only catalog until one is
 	//! attached (ATTACH, or DatabaseManager::AttachDatabase).
 	void InitializeEmpty(DBConfig *config);
@@ -101,7 +94,6 @@ private:
 	//! Launches the scheduler threads; last, since storage init races on the catalog otherwise.
 	void StartScheduler();
 	void CheckUnrecognizedOptions();
-	void CreateMainDatabase();
 	void RegisterBuiltinExtensions();
 
 	void Configure(DBConfig &config, const char *path);
@@ -136,8 +128,6 @@ private:
 //! database-specific meta information.
 class DuckDB {
 public:
-	DUCKDB_API explicit DuckDB(const char *path = nullptr, DBConfig *config = nullptr);
-	DUCKDB_API explicit DuckDB(const string &path, DBConfig *config = nullptr);
 	DUCKDB_API explicit DuckDB(DatabaseInstance &instance);
 
 	DUCKDB_API ~DuckDB();
@@ -151,9 +141,6 @@ public:
 	shared_ptr<DatabaseInstance> instance;
 
 public:
-	DUCKDB_API FileSystem &GetFileSystem();
-
-	DUCKDB_API idx_t NumberOfThreads();
 	DUCKDB_API static const char *SourceID();
 	DUCKDB_API static const char *LibraryVersion();
 	DUCKDB_API static const char *ReleaseCodename();

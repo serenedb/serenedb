@@ -60,11 +60,6 @@ public:
 		}
 	}
 
-	//! Release ownership of the backing buffer and turn a owning stream into a non-owning one.
-	//! The stream will no longer be responsible for freeing the data.
-	//! The stream will also no longer attempt to automatically resize the buffer when the capacity is reached.
-	void Release();
-
 	//! Get a pointer to the underlying backing buffer
 	data_ptr_t GetData() const {
 		return data;

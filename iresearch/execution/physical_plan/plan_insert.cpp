@@ -7,6 +7,7 @@
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/catalog/catalog.hpp"
 
 namespace duckdb {
 

@@ -36,7 +36,6 @@ enum class VectorBufferType : uint8_t {
 	LIST_BUFFER,       // VectorType::FLAT/CONSTANT - List            - Holds list_entry_t array and list child vector
 	ARRAY_BUFFER,      // VectorType::FLAT/CONSTANT - Array           - Holds array child vector
 	DICTIONARY_BUFFER, // VectorType::DICTIONARY    - Any             - Holds SelectionVector and dict child vector
-	FSST_BUFFER,       // VectorType::FSST          - String          - Holds string_t array, StringHeap and FSST table
 	SHREDDED_BUFFER,   // VectorType::SHREDDED      - Variant         - Holds shredded variant
 	SEQUENCE_BUFFER    // VectorType::SEQUENCE      - Any             - Holds linear numeric sequence (start, increment)
 };
@@ -56,15 +55,6 @@ struct AuxiliaryDataHolder {
 
 struct AuxiliaryDataSet {
 	vector<unique_ptr<AuxiliaryDataHolder>> data;
-};
-
-class PinnedBufferHolder : public AuxiliaryDataHolder {
-public:
-	explicit PinnedBufferHolder(BufferHandle handle);
-	~PinnedBufferHolder() override;
-
-private:
-	BufferHandle handle;
 };
 
 class AuxiliaryDataSetHolder : public AuxiliaryDataHolder {

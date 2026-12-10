@@ -116,16 +116,6 @@ void ErrorData::Merge(const ErrorData &other) {
 	final_message += "\n\n" + other.Message();
 }
 
-bool ErrorData::operator==(const ErrorData &other) const {
-	if (initialized != other.initialized) {
-		return false;
-	}
-	if (type != other.type) {
-		return false;
-	}
-	return raw_message == other.raw_message;
-}
-
 void ErrorData::ConvertErrorToJSON() {
 	if (!raw_message.empty() && raw_message[0] == '{') {
 		// empty or already JSON

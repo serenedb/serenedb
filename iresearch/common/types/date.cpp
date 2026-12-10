@@ -433,10 +433,6 @@ string Date::ToString(date_t date) {
 	return string(buffer, DateToStringCast::Write(date, buffer));
 }
 
-string Date::Format(int32_t year, int32_t month, int32_t day) {
-	return ToString(Date::FromDate(year, month, day));
-}
-
 bool Date::IsLeapYear(int32_t year) {
 	return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
 }
@@ -488,15 +484,6 @@ date_t Date::EpochToDate(int64_t epoch) {
 
 int64_t Date::Epoch(date_t date) {
 	return ((int64_t)date.days) * Interval::SECS_PER_DAY;
-}
-
-int64_t Date::EpochNanoseconds(date_t date) {
-	int64_t result;
-	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(date.days, Interval::MICROS_PER_DAY * 1000,
-	                                                               result)) {
-		throw ConversionException("Could not convert DATE (%s) to nanoseconds", Date::ToString(date));
-	}
-	return result;
 }
 
 int64_t Date::EpochMicroseconds(date_t date) {

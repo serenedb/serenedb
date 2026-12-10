@@ -30,15 +30,10 @@ public:
 	unique_ptr<FileHandle> handle;
 
 public:
-	//! Returns true if the reader has finished reading the entire file
-	bool Finished();
-
 	idx_t FileSize() {
 		return file_size;
 	}
 
-	//! Resets reading - beginning at position 0
-	void Reset();
 	void Seek(uint64_t location);
 	uint64_t CurrentOffset();
 

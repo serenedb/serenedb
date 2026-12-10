@@ -49,20 +49,10 @@ void BufferedFileReader::Underflow(QueryContext context, data_ptr_t target_buffe
 	}
 }
 
-bool BufferedFileReader::Finished() {
-	return CurrentOffset() == file_size;
-}
-
 void BufferedFileReader::Seek(uint64_t location) {
 	D_ASSERT(location <= file_size);
 	handle->Seek(location);
 	total_read = location;
-	SetReadWindow(data.get(), 0);
-}
-
-void BufferedFileReader::Reset() {
-	handle->Reset();
-	total_read = 0;
 	SetReadWindow(data.get(), 0);
 }
 

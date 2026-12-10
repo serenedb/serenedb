@@ -19,7 +19,6 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/statement/pragma_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
-#include "iresearch/parser/statement/relation_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"

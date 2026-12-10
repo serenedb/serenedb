@@ -226,14 +226,6 @@ bool BaseTableFunction::operator==(const BaseTableFunction &rhs) const {
 	       global_initialization == rhs.global_initialization;
 }
 
-bool TableFunction::operator==(const TableFunction &rhs) const {
-	return name == rhs.name && GetSignature() == rhs.GetSignature() && BaseTableFunction::operator==(rhs);
-}
-
-bool TableFunction::operator!=(const TableFunction &rhs) const {
-	return !(*this == rhs);
-}
-
 bool TableFunctionInput::HandleBlocked(AsyncResult &blocked_result) {
 	D_ASSERT(blocked_result.GetResultType() == AsyncResultType::BLOCKED);
 	switch (results_execution_mode) {

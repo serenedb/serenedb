@@ -717,12 +717,6 @@ void Pipeline::Print() const {
 	Printer::Print(ToString());
 }
 
-void Pipeline::PrintDependencies() const {
-	for (auto &dep : dependencies) {
-		shared_ptr<Pipeline>(dep)->Print();
-	}
-}
-
 vector<reference<PhysicalOperator>> Pipeline::GetOperators() {
 	vector<reference<PhysicalOperator>> result;
 	D_ASSERT(source);
@@ -1020,10 +1014,6 @@ void PipelineBuildState::SetPipelineSink(Pipeline &pipeline, optional_ptr<Physic
 
 void PipelineBuildState::AddPipelineOperator(Pipeline &pipeline, PhysicalOperator &op) {
 	pipeline.operators.push_back(op);
-}
-
-optional_ptr<PhysicalOperator> PipelineBuildState::GetPipelineSource(Pipeline &pipeline) {
-	return pipeline.source;
 }
 
 optional_ptr<PhysicalOperator> PipelineBuildState::GetPipelineSink(Pipeline &pipeline) {

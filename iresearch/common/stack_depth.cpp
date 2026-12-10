@@ -1,6 +1,7 @@
 #include "iresearch/common/stack_depth.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/query_location.hpp"
 
 #include <algorithm>
 #include <pthread.h>

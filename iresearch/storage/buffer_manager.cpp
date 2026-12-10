@@ -18,10 +18,6 @@ BufferManager &BufferManager::GetBufferManager(DatabaseInstance &db) {
 	return db.GetBufferManager();
 }
 
-const BufferManager &BufferManager::GetBufferManager(const DatabaseInstance &db) {
-	return db.GetBufferManager();
-}
-
 BufferManager &BufferManager::GetBufferManager(ClientContext &context) {
 	auto &client_data = ClientData::Get(context);
 	return *client_data.client_buffer_manager;
@@ -30,10 +26,6 @@ BufferManager &BufferManager::GetBufferManager(ClientContext &context) {
 const BufferManager &BufferManager::GetBufferManager(const ClientContext &context) {
 	auto &client_data = ClientData::Get(context);
 	return *client_data.client_buffer_manager;
-}
-
-BufferManager &BufferManager::GetBufferManager(AttachedDatabase &db) {
-	return BufferManager::GetBufferManager(db.GetDatabase());
 }
 
 idx_t BufferManager::GetAllocSize(const idx_t alloc_size) {

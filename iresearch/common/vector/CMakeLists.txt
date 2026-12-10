@@ -5,7 +5,6 @@ add_library_unity(
   constant_vector.cpp
   dictionary_vector.cpp
   flat_vector.cpp
-  fsst_vector.cpp
   immutable_strings.cpp
   list_vector.cpp
   map_vector.cpp

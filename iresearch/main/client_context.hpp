@@ -35,7 +35,6 @@
 namespace duckdb {
 class Logger;
 
-class Appender;
 class AttachedDatabase;
 class Binder;
 class Catalog;
@@ -49,7 +48,6 @@ class PreparedStatement;
 class PreparedStatementData;
 class PreparedStatementEntry;
 class StatementIterator;
-class Relation;
 class BufferedFileWriter;
 class QueryProfiler;
 class ClientContextLock;
@@ -234,7 +232,6 @@ public:
 	DUCKDB_API void ClearInterrupt();
 	//! Suppress all further interrupts for the current query (called after irreversible operations like COMMIT)
 	DUCKDB_API void SuppressInterrupts();
-	DUCKDB_API void CancelTransaction();
 
 	//! Check for interrupt or timeout, throws InterruptException if triggered
 	DUCKDB_API void InterruptCheck() const;
@@ -254,16 +251,9 @@ public:
 	DUCKDB_API static mutex &AwaitMutex();
 	DUCKDB_API static void Notify();
 
-	//! Enable query profiling
-	DUCKDB_API void EnableProfiling();
-	//! Disable query profiling
-	DUCKDB_API void DisableProfiling();
-
 	//! Blocking. Runs the query to completion and returns its handle. The result is retained
 	DUCKDB_API unique_ptr<QueryResult> Query(std::string_view query, QueryParameters query_parameters);
 	DUCKDB_API unique_ptr<QueryResult> Query(unique_ptr<SQLStatement> statement, QueryParameters query_parameters);
-	//! As above, in the given result format
-	DUCKDB_API unique_ptr<QueryResult> Query(std::string_view query, shared_ptr<ResultFormat> format);
 	DUCKDB_API unique_ptr<QueryResult> Query(unique_ptr<SQLStatement> statement, shared_ptr<ResultFormat> format);
 
 	//! Non-blocking. Submits the query and returns its handle. The engine runs it iff threads - external_threads > 0,
@@ -273,16 +263,6 @@ public:
 	//! Non-blocking. As above, for a parsed statement
 	DUCKDB_API unique_ptr<QueryResult> Submit(unique_ptr<SQLStatement> statement,
 	                                          const QueryParameters &query_parameters);
-	//! Non-blocking. As above, in the given result format
-	DUCKDB_API unique_ptr<QueryResult> Submit(std::string_view query, shared_ptr<ResultFormat> format);
-	DUCKDB_API unique_ptr<QueryResult> Submit(unique_ptr<SQLStatement> statement, shared_ptr<ResultFormat> format);
-
-	//! Non-blocking. As above, for bound parameter values
-	DUCKDB_API unique_ptr<QueryResult> Submit(unique_ptr<SQLStatement> statement,
-	                                          identifier_map_t<BoundParameterData> &values,
-	                                          QueryParameters query_parameters);
-	DUCKDB_API unique_ptr<QueryResult> Submit(std::string_view query, identifier_map_t<BoundParameterData> &values,
-	                                          QueryParameters query_parameters);
 
 	//! Blocking. Runs a statement that was generated internally rather than parsed from user SQL. Statement
 	//! verification is skipped, and the client context lock is held for the entire duration of the query.
@@ -299,25 +279,6 @@ public:
 	//! Get the table info of a specific table, or nullptr if it cannot be found.
 	DUCKDB_API unique_ptr<TableDescription> TableInfo(const Identifier &database_name, const Identifier &schema_name,
 	                                                  const Identifier &table_name);
-	//! Get the table info of a specific table, or nullptr if it cannot be found. Uses INVALID_CATALOG.
-	DUCKDB_API unique_ptr<TableDescription> TableInfo(const Identifier &schema_name, const Identifier &table_name);
-	//! Executes a query with the given collection "attached" to the query using a CTE.
-	DUCKDB_API void Append(unique_ptr<SQLStatement> stmt);
-	//! Appends a ColumnDataCollection to the described table.
-	DUCKDB_API void Append(TableDescription &description, ColumnDataCollection &collection);
-
-	//! Try to bind a relation in the current client context; either throws an exception or fills the result_columns
-	//! list with the set of returned columns
-	DUCKDB_API void TryBindRelation(Relation &relation, vector<ColumnDefinition> &result_columns);
-
-	//! Internal function for try bind relation. It does not require a client-context lock.
-	DUCKDB_API void InternalTryBindRelation(Relation &relation, vector<ColumnDefinition> &result_columns);
-
-	//! Non-blocking. Submits a relation and returns its handle
-	DUCKDB_API unique_ptr<QueryResult> Submit(const shared_ptr<Relation> &relation,
-	                                          const QueryParameters &query_parameters);
-	//! Blocking. Runs a relation to completion and returns its handle
-	DUCKDB_API unique_ptr<QueryResult> Execute(const shared_ptr<Relation> &relation);
 
 	//! Prepare a query. Optional `parameter_type_hints` declares
 	//! per-parameter bind types (e.g. PG protocol Parse OIDs) without supplying
@@ -343,15 +304,9 @@ public:
 	DUCKDB_API shared_ptr<PreparedStatementEntry> RegisterPreparedStatement(const Identifier &name,
 	                                                                        unique_ptr<SQLStatement> statement);
 	DUCKDB_API static bool IsPreparedStatementHandle(const Identifier &name);
-	//! Bind a statement and return its signature, without building a PreparedStatement, optimizing, or
-	//! executing. Read-only: binding touches no in-flight query state, so a live result survives. Throws on error.
-	DUCKDB_API StatementSignature BindStatement(unique_ptr<SQLStatement> statement);
 
 	//! Gets current percentage of the query's progress, returns 0 in case the progress bar is disabled.
 	DUCKDB_API QueryProgress GetQueryProgress();
-
-	//! Register function in the temporary schema
-	DUCKDB_API void RegisterFunction(CreateFunctionInfo &info);
 
 	//! Iterate a query's statements as a StatementIterator (iterator-style API). The caller drives
 	//! Peek() + GetStatement() to walk through ready-to-execute statements one by one
@@ -420,20 +375,10 @@ public:
 
 	connection_t GetConnectionId() const;
 
-	//! Fetch the set of tables names of the query.
-	//! Returns the fully qualified, escaped table names, if qualified is set to true,
-	//! else returns the not qualified, not escaped table names.
-	DUCKDB_API unordered_set<string> GetTableNames(std::string_view query, const bool qualified = false);
-
 	DUCKDB_API ClientProperties GetClientProperties();
-
-	//! Returns true if execution of the current query is finished
-	DUCKDB_API bool ExecutionIsFinished();
 
 	//! Process an error for display to the user
 	DUCKDB_API void ProcessError(ErrorData &error, std::string_view query) const;
-
-	DUCKDB_API LogicalType ParseLogicalType(const string &type);
 
 private:
 	friend class Parser;
@@ -500,16 +445,11 @@ private:
 	//! Run one partial task slice of the open result on the calling thread
 	QueryResultState ExecuteTaskInternal(ClientContextLock &lock, BaseQueryResult &result,
 	                                     std::function<void()> on_reschedule_arg = {});
-	//! Report the execution state of the open result without running any task
-	QueryResultState PollInternal(ClientContextLock &lock, BaseQueryResult &result);
 	//! Record the error on the result, end the query and report EXECUTION_ERROR
 	QueryResultState FailQueryInternal(ClientContextLock &lock, BaseQueryResult &result, ErrorData error);
 	void UpdateProgressInternal(QueryResultState state);
 	//! Stops GetQueryProgress from reading the active statement's progress bar, before the bar or its executor goes
 	void StopReadingProgressInternal();
-
-	unique_ptr<QueryResult> SubmitInternal(ClientContextLock &, const shared_ptr<Relation> &relation,
-	                                       const QueryParameters &query_parameters);
 
 	template <class T>
 	unique_ptr<T> ErrorResult(ErrorData error, std::string_view query = {});

@@ -38,7 +38,6 @@ public:
 	TypeExpression &TargetTypeMutable() {
 		return *cast_type;
 	}
-	void SetTargetType(unique_ptr<TypeExpression> target);
 
 	const ParsedExpression &Child() const {
 		return *child;

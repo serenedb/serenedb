@@ -1,6 +1,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
+#include "iresearch/catalog/catalog.hpp"
 
 namespace duckdb {
 

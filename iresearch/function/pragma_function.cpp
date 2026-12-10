@@ -22,11 +22,6 @@ PragmaFunction::PragmaFunction(Identifier name, PragmaType pragma_type, pragma_q
       query(query), function(function) {
 }
 
-PragmaFunction PragmaFunction::PragmaCall(const Identifier &name, pragma_query_t query, vector<LogicalType> arguments,
-                                          LogicalType varargs) {
-	return PragmaFunction(name, PragmaType::PRAGMA_CALL, query, nullptr, std::move(arguments), std::move(varargs));
-}
-
 PragmaFunction PragmaFunction::PragmaCall(const Identifier &name, pragma_function_t function,
                                           vector<LogicalType> arguments, LogicalType varargs) {
 	return PragmaFunction(name, PragmaType::PRAGMA_CALL, nullptr, function, std::move(arguments), std::move(varargs));

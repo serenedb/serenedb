@@ -427,29 +427,9 @@ public:
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent);
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty);
 
-	//! Convert to vectorized format
-	DUCKDB_API static void ToVectorizedFormat(const Vector &source, Vector &target, idx_t count, GeometryType geom_type,
-	                                          VertexType vert_type);
-	DUCKDB_API static void ToVectorizedFormat(const Vector &source, Vector &target, idx_t count,
-	                                          GeometryStorageType type);
-	//! Convert from vectorized format
-	DUCKDB_API static void FromVectorizedFormat(const Vector &source, Vector &target, idx_t count,
-	                                            GeometryType geom_type, VertexType vert_type, idx_t result_offset);
-	DUCKDB_API static void FromVectorizedFormat(const Vector &source, Vector &target, idx_t count,
-	                                            GeometryStorageType type, idx_t result_offset);
-
-	//! Get the vectorized logical type for a given geometry and vertex type
-	DUCKDB_API static LogicalType GetVectorizedType(GeometryStorageType type);
-	DUCKDB_API static LogicalType GetVectorizedType(GeometryType geom_type, VertexType vert_type);
-
-	DUCKDB_API static pair<GeometryType, VertexType> GetSpecializedType(GeometryStorageType type);
-
 	DUCKDB_API static void FromSpatialGeometry(const string_t &source, string_t &target, Vector &vector);
-	DUCKDB_API static void FromSpatialGeometry(const Vector &source, Vector &target, idx_t count, idx_t result_offset);
 	DUCKDB_API static void FromSpatialGeometry(const string_t &source, string &target);
 
-	DUCKDB_API static void ToSpatialGeometry(const string_t &source, string_t &target, Vector &vector);
-	DUCKDB_API static void ToSpatialGeometry(const Vector &source, Vector &target, idx_t count);
 	DUCKDB_API static void ToSpatialGeometry(const string_t &source, string &target);
 };
 

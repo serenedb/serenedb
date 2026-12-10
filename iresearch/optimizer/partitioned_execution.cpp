@@ -434,20 +434,6 @@ PartitionedExecutionComputeRanges(LogicalOperator &op, vector<PartitionedExecuti
 
 enum class PartitionedExecutionStatsType : uint8_t { MIN, MAX };
 
-ExpressionType PartitionedExecutionGetExpressionType(PartitionedExecutionStatsType stats_type,
-                                                     const bool is_last_column) {
-	// We always have to be inclusive for either the min or the max, we choose to be inclusive for the max
-	// Furthermore, we have to be inclusive for any column that's not the last column
-	switch (stats_type) {
-	case PartitionedExecutionStatsType::MIN:
-		return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
-	case PartitionedExecutionStatsType::MAX:
-		return is_last_column ? ExpressionType::COMPARE_LESSTHAN : ExpressionType::COMPARE_LESSTHANOREQUALTO;
-	default:
-		throw NotImplementedException("PartitionedExecutionGetExpressionType for PartitionedExecutionStatsType");
-	}
-}
-
 void PartitionedExecutionSplitPipeline(Optimizer &optimizer, unique_ptr<LogicalOperator> &root,
                                        unique_ptr<LogicalOperator> &op,
                                        const vector<PartitionedExecutionColumn> &columns, const idx_t &range_col_idx,

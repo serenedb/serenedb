@@ -81,8 +81,6 @@ public:
 		CheckUse(*entry, use);
 		return entry->template Cast<T>();
 	}
-	LogicalType GetType(AclMode use, const QualifiedName &name,
-	                    OnEntryNotFound on_entry_not_found = OnEntryNotFound::RETURN_NULL);
 	optional_ptr<SchemaCatalogEntry> GetSchema(AclMode use, const EntryLookupInfo &schema_lookup,
 	                                           OnEntryNotFound on_entry_not_found = OnEntryNotFound::THROW_EXCEPTION);
 	optional_ptr<SchemaCatalogEntry> GetSchema(AclMode use, const Identifier &catalog,

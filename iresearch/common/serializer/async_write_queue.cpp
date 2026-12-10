@@ -155,11 +155,6 @@ void AsyncWriteQueue::Submit(AsyncWriteRequest request) {
 	ScheduleTasksInternal();
 }
 
-idx_t AsyncWriteQueue::PendingBytes() {
-	lock_guard<mutex> guard(lock);
-	return pending_bytes + in_flight_bytes;
-}
-
 idx_t AsyncWriteQueue::TaskByteBudget() const {
 	return task_byte_budget;
 }
@@ -533,18 +528,6 @@ bool ManagedAsyncWriteQueue::HasError() {
 	return write_queue->HasError();
 }
 
-void ManagedAsyncWriteQueue::RegisterWrite(unique_ptr<AsyncWritePayload> payload, idx_t offset,
-                                           ScheduleMode schedule_mode) {
-	if (!payload || payload->Size() == 0) {
-		return;
-	}
-	RegisterWrite(AsyncWriteRequest(std::move(payload), offset), schedule_mode);
-}
-
-void ManagedAsyncWriteQueue::RegisterWrite(AsyncWriteRequest request, ScheduleMode schedule_mode) {
-	RegisterWriteInternal(std::move(request), 0, schedule_mode);
-}
-
 ManagedAsyncWriteQueue::AccountedWriteAdoption
 ManagedAsyncWriteQueue::TryAdoptAccountedWrite(AsyncWriteRequest &request, ErrorData &error) {
 	try {
@@ -597,36 +580,6 @@ void ManagedAsyncWriteQueue::DiscardExternalPendingBytes(idx_t bytes) noexcept {
 	D_ASSERT(external_pending_bytes >= bytes);
 	if (external_pending_bytes >= bytes) {
 		external_pending_bytes -= bytes;
-	}
-}
-
-void ManagedAsyncWriteQueue::RegisterWriteInternal(AsyncWriteRequest request, idx_t accounted_external_bytes,
-                                                   ScheduleMode schedule_mode) {
-	if (!request.payload || request.Size() == 0) {
-		return;
-	}
-	RethrowTaskError();
-
-	auto request_size = request.Size();
-	if (!write_queue->IsAsync()) {
-		VerifyOpen();
-		write_queue->Submit(std::move(request));
-		return;
-	}
-
-	{
-		lock_guard<mutex> guard(lock);
-		VerifyOpen();
-		if (accounted_external_bytes > 0) {
-			D_ASSERT(external_pending_bytes >= accounted_external_bytes);
-			external_pending_bytes -= accounted_external_bytes;
-		}
-		pending_writes.emplace_back(std::move(request), request_size);
-		pending_bytes += request_size;
-	}
-	UpdateMemoryState();
-	if (schedule_mode == ScheduleMode::ALLOW) {
-		SchedulePendingWrites();
 	}
 }
 

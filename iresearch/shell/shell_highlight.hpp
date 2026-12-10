@@ -113,8 +113,6 @@ struct ShellHighlight {
 	bool SetColor(const char *element_type, const char *color, const char *intensity);
 	void SetColor(HighlightElementType element_type, PrintColor print_color, PrintIntensity intensity,
 	              bool user_configured = true);
-	//! Whether or not a color is part of the extended color set (not available on all platforms)
-	static bool IsExtendedColor(PrintColor color);
 	static optional_ptr<const HighlightColorInfo> GetColorInfo(PrintColor color);
 	static bool TryGetPrintColor(const char *name, PrintColor &result, string &error_msg);
 	//! Gets the terminal code for a given print color (POSIX only)

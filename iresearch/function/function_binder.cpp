@@ -904,22 +904,6 @@ FunctionBinder::GetArgumentsFromExpressions(const vector<unique_ptr<Expression>>
 	return {std::move(regular_arg_types), std::move(keyword_arg_types)};
 }
 
-optional_idx FunctionBinder::BindFunction(const Identifier &name, const ScalarFunctionSet &functions,
-                                          const vector<unique_ptr<Expression>> &regular_args,
-                                          const vector<pair<Identifier, unique_ptr<Expression>>> &keyword_args,
-                                          ErrorData &error) {
-	auto [args, kwargs] = GetArgumentsFromExpressions(regular_args, keyword_args);
-	return BindFunctionFromArguments(name, functions, args, kwargs, error);
-}
-
-optional_idx FunctionBinder::BindFunction(const Identifier &name, const AggregateFunctionSet &functions,
-                                          const vector<unique_ptr<Expression>> &regular_args,
-                                          const vector<pair<Identifier, unique_ptr<Expression>>> &keyword_args,
-                                          ErrorData &error) {
-	auto [args, kwargs] = GetArgumentsFromExpressions(regular_args, keyword_args);
-	return BindFunctionFromArguments(name, functions, args, kwargs, error);
-}
-
 optional_idx FunctionBinder::BindFunction(const Identifier &name, const TableFunctionSet &functions,
                                           const vector<unique_ptr<Expression>> &regular_args,
                                           const vector<pair<Identifier, unique_ptr<Expression>>> &keyword_args,
@@ -1738,14 +1722,6 @@ unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunction &
 	return BindScalarFunction(make_shared_ptr<ScalarFunction>(function), std::move(children), {}, is_operator, binder);
 }
 
-unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunction &function,
-                                                          vector<unique_ptr<Expression>> children,
-                                                          vector<pair<Identifier, unique_ptr<Expression>>> keyword_args,
-                                                          bool is_operator, optional_ptr<Binder> binder) {
-	return BindScalarFunction(make_shared_ptr<ScalarFunction>(function), std::move(children), std::move(keyword_args),
-	                          is_operator, binder);
-}
-
 unique_ptr<Expression> FunctionBinder::BindScalarFunction(shared_ptr<const ScalarFunction> function,
                                                           vector<unique_ptr<Expression>> children,
                                                           vector<pair<Identifier, unique_ptr<Expression>>> keyword_args,
@@ -1826,14 +1802,6 @@ unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(const
                                                                            AggregateType aggr_type) {
 	return BindAggregateFunction(make_shared_ptr<AggregateFunction>(function), std::move(children), {},
 	                             std::move(filter), aggr_type);
-}
-
-unique_ptr<BoundAggregateExpression>
-FunctionBinder::BindAggregateFunction(const AggregateFunction &function, vector<unique_ptr<Expression>> children,
-                                      vector<pair<Identifier, unique_ptr<Expression>>> keyword_args,
-                                      unique_ptr<Expression> filter, AggregateType aggr_type) {
-	return BindAggregateFunction(make_shared_ptr<AggregateFunction>(function), std::move(children),
-	                             std::move(keyword_args), std::move(filter), aggr_type);
 }
 
 unique_ptr<BoundAggregateExpression>
@@ -1922,23 +1890,6 @@ FunctionBinder::BindWindowFunction(shared_ptr<const WindowFunction> function, ve
 	result->GetChildrenMutable() = std::move(children);
 
 	return result;
-}
-
-unique_ptr<BoundWindowExpression>
-FunctionBinder::BindWindowFunction(const WindowFunction &function, vector<unique_ptr<Expression>> children,
-                                   vector<pair<Identifier, unique_ptr<Expression>>> keyword_args,
-                                   vector<LogicalType> &order_types, vector<LogicalType> &arg_order_types) {
-	return BindWindowFunction(make_shared_ptr<WindowFunction>(function), std::move(children), std::move(keyword_args),
-	                          order_types, arg_order_types);
-}
-
-unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(shared_ptr<const WindowFunction> function,
-                                                                     vector<unique_ptr<Expression>> children,
-                                                                     vector<LogicalType> &order_types,
-                                                                     vector<LogicalType> &arg_order_types) {
-	vector<pair<Identifier, unique_ptr<Expression>>> empty_keyword_args;
-	return BindWindowFunction(std::move(function), std::move(children), std::move(empty_keyword_args), order_types,
-	                          arg_order_types);
 }
 
 unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(const WindowFunction &function,

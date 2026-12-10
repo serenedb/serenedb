@@ -406,9 +406,6 @@ private:
 private:
 	WindowExpression();
 
-	//	Backwards-compatible serialization interface
-	//	Remove LEAD/LAG offset/default
-	vector<unique_ptr<ParsedExpression>> SerializedChildren(Serializer &serializer) const;
 	unique_ptr<ParsedExpression> SerializedOffset(Serializer &serializer) const;
 	unique_ptr<ParsedExpression> SerializedDefault(Serializer &serializer) const;
 };

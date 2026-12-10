@@ -44,13 +44,6 @@ buffer_ptr<VectorBuffer> SequenceBuffer::FlattenSliceInternal(const LogicalType 
 	return result;
 }
 
-void SequenceVector::GetSequence(const Vector &vector, int64_t &start, int64_t &increment) {
-	D_ASSERT(vector.GetVectorType() == VectorType::SEQUENCE_VECTOR);
-	auto &data = vector.Buffer().Cast<SequenceBuffer>();
-	start = data.start;
-	increment = data.increment;
-}
-
 bool SequenceBuffer::TrySerialize(Serializer &serializer, const LogicalType &type,
                                   bool compressed_serialization) const {
 	if (!compressed_serialization) {

@@ -139,10 +139,6 @@ public:
 	idx_t PartitionCount() const;
 	//! Get the count and size of the largest partition
 	void GetSizesAndCounts(vector<idx_t> &partition_sizes, vector<idx_t> &partition_counts) const;
-	//! Converts this PartitionedTupleData to a string representation
-	string ToString();
-	//! Prints the string representation of this PartitionedTupleData
-	void Print();
 
 protected:
 	//===--------------------------------------------------------------------===//

@@ -81,11 +81,6 @@ LogicalDependency::LogicalDependency(optional_ptr<Catalog> catalog_p, CatalogEnt
 	}
 }
 
-bool LogicalDependency::Refers(const CatalogEntry &target) const {
-	D_ASSERT(oid && target.oid);
-	return oid == target.oid;
-}
-
 void LogicalDependencyList::AddDependency(CatalogEntry &entry) {
 	AddDependency(entry, DependencyDependentFlags().SetBlocking());
 }

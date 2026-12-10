@@ -108,7 +108,6 @@ public:
 	int64_t CurrentValue(SequenceSession &session);
 	int64_t NextValue(SequenceSession &session);
 	void NextValues(SequenceSession &session, idx_t count, SequenceRuns &runs);
-	int64_t NextValues(idx_t count);
 	int64_t SetValue(SequenceSession &session, int64_t value, bool is_called);
 	int64_t SetValue(int64_t value, bool is_called);
 	void ReplayValue(uint64_t usage_count, int64_t counter, optional<int64_t> last_value);

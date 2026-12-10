@@ -12,6 +12,7 @@
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
 

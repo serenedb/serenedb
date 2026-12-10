@@ -15,46 +15,7 @@
 
 namespace duckdb {
 
-string GRAPHVIZTreeRenderer::ToString(const LogicalOperator &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string GRAPHVIZTreeRenderer::ToString(const PhysicalOperator &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string GRAPHVIZTreeRenderer::ToString(const ProfilingNode &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string GRAPHVIZTreeRenderer::ToString(const Pipeline &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-void GRAPHVIZTreeRenderer::Render(const LogicalOperator &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
-void GRAPHVIZTreeRenderer::Render(const PhysicalOperator &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
 void GRAPHVIZTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
-void GRAPHVIZTreeRenderer::Render(const Pipeline &op, BaseTreeRenderer &ss) {
 	auto tree = RenderTree::CreateRenderTree(op);
 	ToStream(*tree, ss);
 }

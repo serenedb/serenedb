@@ -379,13 +379,11 @@ public:
 	static ShellState *&GetReference();
 
 	void Initialize();
-	void Destroy();
 	void PushOutputMode();
 	void PopOutputMode();
 	void OutputCSV(const char *z, int bSep);
 	string EscapeCString(const string &z);
 	string GetSchemaLine(const string &str, const string &tail);
-	string GetSchemaLineN(const string &str, idx_t n, const string &tail);
 	bool SetOutputMode(const string &mode, const char *tbl_name);
 	bool ImportData(const vector<string> &args);
 	bool SetOutputFile(const vector<string> &args, OutputCommand output_command);
@@ -408,9 +406,7 @@ public:
 	static void StaticPrint(PrintOutput output, const char *str, idx_t len);
 	void Print(PrintOutput output, const char *str, idx_t len);
 	void Print(PrintOutput output, const char *str);
-	void Print(PrintOutput output, duckdb::string_t str);
 	void Print(PrintOutput output, const string &str);
-	void Print(const char *str, idx_t len);
 	void Print(duckdb::string_t str);
 	void Print(const char *str);
 	void Print(const string &str);
@@ -518,7 +514,6 @@ public:
 	bool StringToBool(const string &zArg);
 	static void GenerateRandomBytes(int N, void *pBuf);
 	static bool StringGlob(const char *zGlobPattern, const char *zString);
-	static bool StringLike(const char *zPattern, const char *zStr, unsigned int esc);
 	static void Sleep(idx_t ms);
 	void PrintUsage();
 	void DetectDarkLightMode();

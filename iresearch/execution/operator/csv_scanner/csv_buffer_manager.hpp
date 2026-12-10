@@ -64,8 +64,6 @@ public:
 
 	//! Returns the buffer size set for this CSV buffer manager
 	idx_t GetBufferSize() const;
-	//! Returns the number of buffers in the cached_buffers cache
-	idx_t BufferCount() const;
 
 	string GetFilePath() const;
 

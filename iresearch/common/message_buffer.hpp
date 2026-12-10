@@ -406,8 +406,6 @@ public:
 		return {reinterpret_cast<const char *>(mark.chunk->WritableData()) + mark.end, _written - mark.written};
 	}
 
-	void AppendSince(const Mark &mark, std::string &out) const;
-
 	void Truncate(const Mark &mark) {
 		_buffer->Rewind(mark.chunk, mark.end);
 		_written = mark.written;

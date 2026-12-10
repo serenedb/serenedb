@@ -198,13 +198,6 @@ optional_ptr<RenderTreeNode> RenderTree::GetNode(idx_t x, idx_t y) {
 	return nodes[GetPosition(x, y)].get();
 }
 
-bool RenderTree::HasNode(idx_t x, idx_t y) {
-	if (x >= width || y >= height) {
-		return false;
-	}
-	return nodes[GetPosition(x, y)].get() != nullptr;
-}
-
 idx_t RenderTree::GetPosition(idx_t x, idx_t y) {
 	return y * width + x;
 }

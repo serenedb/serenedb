@@ -70,17 +70,6 @@ struct Settings {
 		return default_value;
 	}
 
-	template <class OP, class SOURCE>
-	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, double>::value, double>::type
-	Get(const SOURCE &source) {
-		Value result;
-		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
-			return DoubleValue::Get(result);
-		}
-		static const double default_value = StringUtil::ToDouble(OP::DefaultValue);
-		return default_value;
-	}
-
 	template <class SOURCE>
 	static void Set(SOURCE &source, idx_t setting_index, SetScope scope, Value target_value) {
 		SetSettingInternal(source, setting_index, scope, std::move(target_value));
@@ -124,7 +113,6 @@ private:
 	static bool TryGetSettingInternal(const DBConfig &config, idx_t setting_index, Value &result);
 	static bool TryGetSettingInternal(const ClientContext &context, idx_t setting_index, Value &result);
 
-	static void SetSettingInternal(DatabaseInstance &db, idx_t setting_index, SetScope scope, Value target_value);
 	static void SetSettingInternal(DBConfig &config, idx_t setting_index, SetScope scope, Value target_value);
 	static void SetSettingInternal(ClientContext &context, idx_t setting_index, SetScope scope, Value target_value);
 };

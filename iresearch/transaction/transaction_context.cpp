@@ -55,10 +55,6 @@ void TransactionContext::SetInvalidationPolicy(TransactionInvalidationPolicy new
 	invalidation_policy = new_invalidation_policy;
 }
 
-void TransactionContext::SetAutocheckpointError(ErrorData error) {
-	autocheckpoint_error = std::move(error);
-}
-
 void TransactionContext::Commit() {
 	if (!current_transaction) {
 		throw TransactionException("failed to commit: no transaction active");

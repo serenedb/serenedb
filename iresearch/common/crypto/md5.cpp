@@ -244,14 +244,4 @@ void MD5Context::FinishHex(char *out_digest) {
 	duckdb_mbedtls::MbedTlsWrapper::ToBase16(reinterpret_cast<char *>(digest), out_digest, MD5_HASH_LENGTH_BINARY);
 }
 
-string MD5Context::FinishHex() {
-	char digest[MD5_HASH_LENGTH_TEXT];
-	FinishHex(digest);
-	return string(digest, MD5_HASH_LENGTH_TEXT);
-}
-
-void MD5Context::Add(const char *data) {
-	MD5Update(const_data_ptr_cast(data), strlen(data));
-}
-
 } // namespace duckdb

@@ -60,8 +60,6 @@ public:
 	idx_t size() const { // NOLINT
 		return buffer ? buffer->Size() : 0;
 	}
-	//! Checks if a vector has enough space for the given count - throws an internal error otherwise
-	DUCKDB_API void CheckCapacity(idx_t capacity) const;
 
 	//! Create a new vector that references the other vector
 	DUCKDB_API static Vector Ref(const Vector &other);
@@ -75,9 +73,6 @@ public:
 	//! Note that this takes the data of the other vector as-is and places it in this vector
 	//! Without changing the type of this vector
 	DUCKDB_API void Reinterpret(const Vector &other);
-
-	//! Causes this vector to reference the data held by the other vector, changes the type if required.
-	DUCKDB_API void ReferenceAndSetType(const Vector &other);
 
 	//! Resets a vector from a vector cache.
 	//! This turns the vector back into an empty FlatVector with STANDARD_VECTOR_SIZE entries.
@@ -104,13 +99,7 @@ public:
 	DUCKDB_API void Initialize(VectorDataInitialization data_initialize = VectorDataInitialization::UNINITIALIZED,
 	                           idx_t capacity = STANDARD_VECTOR_SIZE);
 
-	//! Converts this Vector to a printable string representation
-	[[deprecated("ToString no longer requires a count - use ToString() instead")]] DUCKDB_API string
-	ToString(idx_t count) const;
-	[[deprecated("Print no longer requires a count - use Print() instead")]] DUCKDB_API void Print(idx_t count) const;
-
 	DUCKDB_API string ToString() const;
-	DUCKDB_API void Print() const;
 
 	[[deprecated("Flatten no longer requires a count - use Flatten() instead")]] DUCKDB_API void
 	Flatten(idx_t count) const;
@@ -167,8 +156,6 @@ public:
 
 	//! Reserve space for at least "to_reserve" elements
 	DUCKDB_API void Reserve(idx_t to_reserve);
-	[[deprecated("Resize has been replaced by Reserve - use Reserve(to_reserve) instead")]] DUCKDB_API void
-	Resize(idx_t current_size, idx_t to_reserve);
 
 	DUCKDB_API void Serialize(Serializer &serializer, bool compressed_serialization = true);
 	DUCKDB_API static void SerializeParts(Serializer &serializer, const LogicalType &type,
@@ -178,9 +165,6 @@ public:
 	//! Returns the uncompressed size of the data stored within this vector
 	idx_t GetDataSize() const;
 	idx_t GetDataSize(idx_t count) const;
-	[[deprecated("This method is an alias for GetDataSize() for legacy reasons - use either that or "
-	             "GetAllocationSize() instead")]] idx_t
-	GetAllocationSize(idx_t cardinality) const;
 	//! Returns the data allocated by the vector buffers
 	idx_t GetAllocationSize() const;
 

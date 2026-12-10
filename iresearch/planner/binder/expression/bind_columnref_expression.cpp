@@ -28,11 +28,6 @@ unique_ptr<ParsedExpression> ExpressionBinder::CreateStructExtract(unique_ptr<Pa
 	return qualifier.CreateStructExtract(std::move(base), field_name);
 }
 
-unique_ptr<ParsedExpression> ExpressionBinder::CreateStructPack(ColumnRefExpression &col_ref) {
-	ColumnQualifier qualifier(binder);
-	return qualifier.CreateStructPack(col_ref);
-}
-
 void ExpressionBinder::QualifyColumnNames(Binder &binder, unique_ptr<ParsedExpression> &expr,
                                           optional_ptr<ColumnAliasBinder> alias_binder) {
 	ColumnQualifier qualifier(binder, nullptr, alias_binder);
@@ -51,13 +46,6 @@ bool ExpressionBinder::MatchesGroup(ParsedExpression &expr) {
 
 bool ExpressionBinder::ClaimsAlias(ColumnRefExpression &colref) {
 	return false;
-}
-
-void ExpressionBinder::QualifyColumnNames(ExpressionBinder &expression_binder, unique_ptr<ParsedExpression> &expr) {
-	ColumnQualifier qualifier(expression_binder.binder, expression_binder.lambda_bindings);
-	qualifier.report_errors = false;
-	vector<identifier_set_t> lambda_params;
-	qualifier.QualifyColumnNames(expr, lambda_params);
 }
 
 BindResult ExpressionBinder::BindExpression(LambdaRefExpression &lambda_ref, idx_t depth) {

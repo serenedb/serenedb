@@ -114,9 +114,6 @@ public:
 	DetachedBucket FinishDestruction(BucketHandle bucket);
 
 	idx_t ReservedClients() const;
-	idx_t IdleClients() const;
-	idx_t BucketCount() const;
-	idx_t AdmissionWaiters() const;
 	bool IsEmpty() const;
 
 private:

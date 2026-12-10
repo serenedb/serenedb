@@ -16,14 +16,6 @@
 #include "iresearch/main/client_context.hpp"
 namespace duckdb {
 
-void ArrowConverter::ToArrowArray(
-    DataChunk &input, ArrowArray *out_array, ClientProperties options,
-    const unordered_map<idx_t, const shared_ptr<ArrowTypeExtensionData>> &extension_type_cast) {
-	ArrowAppender appender(input.GetTypes(), input.size(), std::move(options), extension_type_cast);
-	appender.Append(input, 0, input.size(), input.size());
-	*out_array = appender.Finalize();
-}
-
 unsafe_unique_array<char> AddName(const string &name) {
 	auto name_ptr = make_unsafe_uniq_array<char>(name.size() + 1);
 	for (size_t i = 0; i < name.size(); i++) {

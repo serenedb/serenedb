@@ -59,7 +59,6 @@ inline bool CompressionTypeIsDeprecated(CompressionType type) {
 	return type == CompressionType::COMPRESSION_PATAS || type == CompressionType::COMPRESSION_CHIMP;
 }
 
-vector<string> ListCompressionTypes(void);
 string CompressionTypeToString(CompressionType type);
 
 } // namespace duckdb

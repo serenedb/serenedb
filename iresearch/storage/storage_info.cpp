@@ -37,68 +37,6 @@ bool IsReadableStorageVersion(const StorageVersion version) {
 	return true;
 }
 
-const StorageVersionInfo *GetStorageVersionInfo() {
-	return storage_version_info;
-}
-
-string GetStorageVersionNameInternal(const StorageVersion storage_version) {
-	if (storage_version < StorageVersion::V1_2_0) {
-		return "v0.10.2";
-	}
-
-	StorageVersion min_version = StorageVersion::INVALID;
-	for (idx_t i = 0; storage_version_info[i].version_name; i++) {
-		if (strcmp(storage_version_info[i].version_name, "latest") == 0 ||
-		    strcmp(storage_version_info[i].version_name, "sdb_latest") == 0) {
-			continue;
-		}
-		if (storage_version_info[i].storage_version != storage_version) {
-			continue;
-		}
-		if (min_version == StorageVersion::INVALID) {
-			min_version = storage_version_info[i].storage_version;
-		}
-	}
-	if (min_version == StorageVersion::INVALID) {
-		D_ASSERT(0);
-		return "";
-	}
-
-	return StorageVersionInfo::GetStorageVersionString(storage_version);
-}
-
-string GetStorageVersionName(const StorageVersion storage_version, const bool add_suffix) {
-	if (storage_version < StorageVersion::V1_2_0) {
-		// special handling for lower storage versions
-		return "v1.0.0+";
-	}
-
-	auto name = GetStorageVersionNameInternal(storage_version);
-	if (name.empty()) {
-		return "--UNKNOWN--";
-	}
-
-	if (add_suffix) {
-		name += "+";
-	}
-
-	return name;
-}
-
-idx_t GetSerializationVersionDeprecated(const char *version_string) {
-	for (idx_t i = 0; serialization_version_info[i].version_name; i++) {
-		if (!strcmp(serialization_version_info[i].version_name, version_string)) {
-			return SerializationVersionInfo::GetSerializationVersionValue(
-			    serialization_version_info[i].storage_version);
-		}
-	}
-	if (GetStorageVersion(version_string) != StorageVersion::INVALID) {
-		return SerializationVersionInfo::GetSerializationVersionValue(SerializationVersionDeprecated::V0_10_2);
-	}
-	// Unknown/future version
-	return SerializationVersionInfo::Invalid();
-}
-
 StorageVersion GetStorageVersionValue(const char *version_string) {
 	for (idx_t i = 0; storage_version_info[i].version_name; i++) {
 		if (!strcmp(storage_version_info[i].version_name, version_string)) {
@@ -137,28 +75,6 @@ vector<string> GetStorageCandidates() {
 	return candidates;
 }
 
-string GetDuckDBVersions(const StorageVersion version_number) {
-	vector<string> versions;
-	for (idx_t i = 0; storage_version_info[i].version_name; i++) {
-		if (version_number == storage_version_info[i].storage_version) {
-			versions.push_back(string(storage_version_info[i].version_name));
-		}
-	}
-	if (versions.empty()) {
-		return string();
-	}
-	string result;
-	for (idx_t i = 0; i < versions.size(); i++) {
-		string sep = "";
-		if (i) {
-			sep = i + 1 == versions.size() ? " or " : ", ";
-		}
-		result += sep;
-		result += versions[i];
-	}
-	return result;
-}
-
 void Storage::VerifyBlockAllocSize(const idx_t block_alloc_size) {
 	if (!IsPowerOfTwo(block_alloc_size)) {
 		throw InvalidInputException("the block size must be a power of two, got %llu", block_alloc_size);
@@ -178,23 +94,6 @@ void Storage::VerifyBlockAllocSize(const idx_t block_alloc_size) {
 		throw InvalidInputException(
 		    "the block size must not be greater than the maximum 32-bit signed integer value of %llu, got %llu",
 		    max_value, block_alloc_size);
-	}
-}
-
-void Storage::VerifyBlockHeaderSize(const idx_t block_header_size) {
-	if ((block_header_size & 7) != 0) {
-		// Alignment to 8 bytes is necessary for computing the checksum
-		throw InvalidInputException("the block size must a multiple of 8, got %llu", block_header_size);
-	}
-	if (block_header_size < DEFAULT_BLOCK_HEADER_SIZE) {
-		throw InvalidInputException(
-		    "the block header size must be greater or equal than the default block header of %llu, got %llu",
-		    DEFAULT_BLOCK_HEADER_SIZE, block_header_size);
-	}
-	if (block_header_size > MAX_BLOCK_HEADER_SIZE) {
-		throw InvalidInputException(
-		    "the block header size must be lesser or equal than the maximum block size of %llu, got %llu",
-		    MAX_BLOCK_ALLOC_SIZE, block_header_size);
 	}
 }
 

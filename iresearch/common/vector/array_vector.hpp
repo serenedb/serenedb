@@ -31,7 +31,6 @@ public:
 		return validity;
 	}
 	Vector &GetChild();
-	idx_t GetArraySize() const;
 	idx_t GetChildSize() const;
 	void SetVectorType(VectorType vector_type) override;
 
@@ -64,8 +63,6 @@ private:
 };
 
 struct ArrayVector {
-	//! Gets a reference to the underlying child-vector of an array
-	[[deprecated("Use ArrayVector::GetChild instead")]] DUCKDB_API static const Vector &GetEntry(const Vector &vector);
 	//! Gets a reference to the underlying child-vector of an array
 	[[deprecated("Use ArrayVector::GetChild or ArrayVector::GetChildMutable instead")]] DUCKDB_API static Vector &
 	GetEntry(Vector &vector);

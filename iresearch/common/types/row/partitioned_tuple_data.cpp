@@ -451,19 +451,6 @@ void PartitionedTupleData::Verify() const {
 #endif
 }
 
-// LCOV_EXCL_START
-string PartitionedTupleData::ToString() {
-	string result =
-	    StringUtil::Format("PartitionedTupleData - [%llu Partitions, %llu Rows]\n", partitions.size(), Count());
-	for (idx_t partition_idx = 0; partition_idx < partitions.size(); partition_idx++) {
-		result += StringUtil::Format("Partition %llu: ", partition_idx) + partitions[partition_idx]->ToString();
-	}
-	return result;
-}
-
-void PartitionedTupleData::Print() {
-	Printer::Print(ToString());
-}
 // LCOV_EXCL_STOP
 
 } // namespace duckdb

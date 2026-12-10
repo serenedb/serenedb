@@ -29,6 +29,7 @@
 #include <absl/algorithm/container.h>
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/common/extension_type_info.hpp"
 
 namespace duckdb {
 
@@ -48,13 +49,6 @@ static void VerifyCompressionType(ClientContext &context, BoundCreateTableInfo &
 	for (auto &col : base.columns.Logical()) {
 		catalog.VerifyColumnCompression(context, base, col, col.GetType());
 	}
-}
-
-vector<unique_ptr<BoundConstraint>> Binder::BindConstraints(ClientContext &context,
-                                                            const vector<unique_ptr<Constraint>> &constraints,
-                                                            const Identifier &table_name, const ColumnList &columns) {
-	auto binder = Binder::CreateBinder(context);
-	return binder->BindConstraints(constraints, table_name, columns);
 }
 
 vector<unique_ptr<BoundConstraint>> Binder::BindConstraints(const TableCatalogEntry &table) {

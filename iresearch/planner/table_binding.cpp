@@ -12,6 +12,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_lambdaref_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 
 #include <algorithm>
 
@@ -169,14 +170,6 @@ optional_ptr<StandardEntry> Binding::GetStandardEntry() {
 	return nullptr;
 }
 
-BindingAlias Binding::GetAlias(const Identifier &explicit_alias, const StandardEntry &entry) {
-	if (!explicit_alias.empty()) {
-		return BindingAlias(explicit_alias);
-	}
-	// no explicit alias provided - generate from entry
-	return BindingAlias(entry);
-}
-
 BindingAlias Binding::GetAlias(const Identifier &explicit_alias, optional_ptr<StandardEntry> entry) {
 	if (!explicit_alias.empty()) {
 		return BindingAlias(explicit_alias);
@@ -279,26 +272,6 @@ unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(ClientContext &
 	ReplaceAliases(*expression, table_entry.GetColumns(), alias_map);
 	BakeTableName(*expression, alias);
 	return (expression);
-}
-
-const vector<ColumnIndex> &TableBinding::GetBoundColumnIds() const {
-#ifdef D_ASSERT_IS_ENABLED
-	if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-		unordered_set<idx_t> column_ids;
-		for (auto &col_id : bound_column_ids) {
-			idx_t id = col_id.IsRowIdColumn() ? DConstants::INVALID_INDEX : col_id.GetPrimaryIndex();
-			auto result = column_ids.insert(id);
-			// assert that all entries in the bound_column_ids are unique
-			D_ASSERT(result.second);
-			auto it = std::find_if(name_map.begin(), name_map.end(),
-			                       [&](const std::pair<const Identifier, idx_t> &it) { return it.second == id; });
-			// assert that every id appears in the name_map
-			D_ASSERT(it != name_map.end());
-			// the order that they appear in is not guaranteed to be sequential
-		}
-	}
-#endif
-	return bound_column_ids;
 }
 
 idx_t TableBinding::FindBoundColumn(column_t column_index) {

@@ -81,12 +81,6 @@ bool StorageCompatibility::Compare(StorageVersion property_version) const {
 	return property_version <= storage_version;
 }
 
-bool StorageCompatibility::CompareVersionString(const string &property_version) const {
-	auto property_version_val = GetSerializationVersionDeprecated(property_version.c_str());
-	auto deprecated_serialization_version = GetSerializationVersionDeprecated(duckdb_version.c_str());
-	return property_version_val <= deprecated_serialization_version;
-}
-
 StorageVersion StorageCompatibility::GetStorageVersionCompatibility() const {
 	return storage_version;
 }

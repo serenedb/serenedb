@@ -466,25 +466,6 @@ unique_ptr<TableRef> PEGTransformerFactory::TransformTableUnpivotClause(PEGTrans
 	return table_unpivot_clause_body;
 }
 
-void PEGTransformerFactory::GetValueFromExpression(unique_ptr<ParsedExpression> &expr, vector<Value> &result) {
-	if (expr->GetExpressionClass() == ExpressionClass::CONSTANT) {
-		auto &const_expr = expr->Cast<ConstantExpression>();
-		result.push_back(const_expr.GetLiteral().ToValue());
-	} else if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-		auto &col_ref_expr = expr->Cast<ColumnRefExpression>();
-		for (auto &col : col_ref_expr.ColumnNames()) {
-			result.push_back(Value(col));
-		}
-	} else if (expr->GetExpressionClass() == ExpressionClass::FUNCTION) {
-		auto &func_expr = expr->Cast<FunctionExpression>();
-		if (func_expr.FunctionName() == "row") {
-			for (auto &col : func_expr.GetArgumentsMutable()) {
-				GetValueFromExpression(col.GetExpressionMutable(), result);
-			}
-		}
-	}
-}
-
 bool PEGTransformerFactory::TransformPivotInList(unique_ptr<ParsedExpression> &expr, PivotColumnEntry &entry) {
 	auto initial_size = entry.values.size();
 	switch (expr->GetExpressionType()) {

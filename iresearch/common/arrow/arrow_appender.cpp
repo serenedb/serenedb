@@ -48,14 +48,6 @@ idx_t ArrowAppender::RowCount() const {
 	return row_count;
 }
 
-idx_t ArrowAppender::ByteSize() const {
-	idx_t bytes = 0;
-	for (auto &data : root_data) {
-		bytes += data->ByteSize();
-	}
-	return bytes;
-}
-
 vector<idx_t> ArrowAppender::AuxSizes() const {
 	vector<idx_t> sizes;
 	sizes.reserve(root_data.size());

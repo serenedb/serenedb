@@ -128,10 +128,6 @@ public:
 		return physical_plan->Make<T>(std::forward<ARGS>(args)...);
 	}
 
-	//! Get a reference to the ArenaAllocator of the underlying physical plan.
-	//! Creates a new (empty) physical plan if none exists yet.
-	ArenaAllocator &ArenaRef();
-
 public:
 	//! Plans the copy without expanding op.file_path
 	PhysicalOperator &CreatePlan(LogicalCopyToFile &op, PhysicalOperator &plan);

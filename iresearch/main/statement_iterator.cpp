@@ -102,10 +102,6 @@ unique_ptr<SQLStatement> StatementIterator::GetStatement() {
 	return GetStatementInternal(nullptr, false);
 }
 
-unique_ptr<SQLStatement> StatementIterator::GetStatementWithLock(ClientContextLock &lock) {
-	return GetStatementInternal(&lock, false);
-}
-
 unique_ptr<SQLStatement> StatementIterator::GetStatementForExecution() {
 	return GetStatementInternal(nullptr, true);
 }

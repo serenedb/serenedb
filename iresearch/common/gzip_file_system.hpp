@@ -30,8 +30,6 @@ public:
 		return IsFileCompressed(fpath, FileCompressionType::GZIP);
 	}
 
-	static bool CheckIsZip(const char *length, idx_t size);
-
 	//! Consumes a byte stream as a gzip string, returning the decompressed string
 	static string UncompressGZIPString(const string &in);
 	static string UncompressGZIPString(const char *length, idx_t size);

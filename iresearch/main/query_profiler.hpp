@@ -66,8 +66,6 @@ struct QueryProfileResult {
 	QueryProfileResult &AddList(std::string_view k);
 	//! Append an anonymous OBJECT item to this LIST node; returns the new item
 	QueryProfileResult &AppendObject();
-	//! Append an anonymous LIST item to this node; returns the new item
-	QueryProfileResult &AppendList();
 	//! Returns true if this node is a nested type (OBJECT or LIST)
 	bool IsNested() const {
 		return kind == QueryProfileResultKind::OBJECT || kind == QueryProfileResultKind::LIST;
@@ -115,8 +113,6 @@ public:
 	//! Add parser time measured before the per-statement profiler was started.
 	void AddParserTime(const Profiler &parser_timer);
 
-	//! Set an arbitrary metric value (profiling-only; no-op when profiling is disabled).
-	DUCKDB_API void SetMetric(std::string_view key, Value new_value);
 	//! Returns true if the given metric is currently being tracked.
 	//! Always returns false when profiling is disabled.
 	DUCKDB_API bool MetricIsTracked(std::string_view key) const;
@@ -140,19 +136,13 @@ public:
 
 	DUCKDB_API void Initialize(const PhysicalOperator &root);
 
-	DUCKDB_API string QueryTreeToString() const;
-	DUCKDB_API void QueryTreeToStream(std::ostream &str) const;
 	//! Render the framed query tree (total time + operator tree) into the given sink. Folding/expansion of the tree is
 	//! controlled by the renderer (configured via the profiling renderer settings), not here.
 	DUCKDB_API void RenderQueryTree(BaseTreeRenderer &ss) const;
-	DUCKDB_API void Print();
 
 	//! Render the profiler output as a string, formatted based on the given ProfilerPrintFormat (or the configured
 	//! default profiler format when ProfilerPrintFormat::Default is passed).
 	DUCKDB_API string ToString(const ProfilerPrintFormat &format = ProfilerPrintFormat::Default()) const;
-	//! Render the profiler output for the given profiler format name (e.g. "json", "query_tree"), handling the
-	//! profiling-disabled and no-output cases.
-	DUCKDB_API string ToString(const string &profiler_format_name) const;
 	//! Render the profiling node tree using the given renderer into the sink (renders nothing when there is no tree).
 	//! Called by TreeRenderer::RenderProfiler for the formats that render the node tree directly.
 	DUCKDB_API void RenderProfilingNodeTree(TreeRenderer &renderer, BaseTreeRenderer &ss) const;
@@ -167,14 +157,11 @@ public:
 		return JSONSanitize(std::string_view(text));
 	}
 	static string DrawPadded(std::string_view str, idx_t width);
-	DUCKDB_API void ToLog() const;
 	DUCKDB_API string ToJSON() const;
 	DUCKDB_API void WriteToFile(const char *path, string &info) const;
 	DUCKDB_API idx_t GetBytesRead() const;
 	DUCKDB_API idx_t GetBytesWritten() const;
 
-	//! Return the result tree (generating it if it does not yet exist)
-	QueryProfileResult &GetResult();
 	//! Returns true if the last query produced a profiling tree (i.e. profiling was enabled and the query succeeded)
 	bool HasRoot() const;
 

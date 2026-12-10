@@ -122,15 +122,6 @@ void ExpressionExecutor::Execute(DataChunk *input, DataChunk &result) {
 	result.Verify(GetContextPtr());
 }
 
-void ExpressionExecutor::Execute(ClientContext &context_p, DataChunk &input, DataChunk &result) {
-	D_ASSERT(!context && !parent);
-	context = &context_p;
-	absl::Cleanup reset = [this]() noexcept {
-		context = nullptr;
-	};
-	Execute(&input, result);
-}
-
 void ExpressionExecutor::ExecuteExpression(DataChunk &input, Vector &result) {
 	SetChunk(&input);
 	ExecuteExpression(result);

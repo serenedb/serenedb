@@ -30,8 +30,6 @@ struct bignum_t {
 	bignum_t(bignum_t &&other) = default;
 	bignum_t &operator=(const bignum_t &rhs) = default;
 	bignum_t &operator=(bignum_t &&rhs) = default;
-
-	void Print() const;
 };
 
 enum AbsoluteNumberComparison : uint8_t {
@@ -47,7 +45,6 @@ struct BignumIntermediate {
 	BignumIntermediate() : is_negative(false), size(0), data(nullptr) {};
 	explicit BignumIntermediate(const bignum_t &value);
 	BignumIntermediate(uint8_t *value, idx_t size);
-	void Print() const;
 	//! Information on the header
 	bool is_negative;
 	uint32_t size;

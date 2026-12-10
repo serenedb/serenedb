@@ -73,18 +73,7 @@ private:
 		ColumnDataScanState scan_state;
 		shared_ptr<DataChunk> scan_chunk;
 		ColumnDataRow current_row;
-
-	public:
-		void Next();
-
-		DUCKDB_API ColumnDataRowIterator &operator++();
-		DUCKDB_API bool operator!=(const ColumnDataRowIterator &other) const;
-		DUCKDB_API const ColumnDataRow &operator*() const;
 	};
-
-public:
-	DUCKDB_API ColumnDataRowIterator begin(); // NOLINT: match stl API
-	DUCKDB_API ColumnDataRowIterator end();   // NOLINT: match stl API
 };
 
 } // namespace duckdb

@@ -125,13 +125,6 @@ void Bit::ToString(bitstring_t bits, char *output) {
 	}
 }
 
-string Bit::ToString(bitstring_t str) {
-	auto len = BitLength(str);
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(len);
-	ToString(str, buffer.get());
-	return string(buffer.get(), len);
-}
-
 bool Bit::TryGetBitStringSize(string_t str, idx_t &str_len, string *error_message) {
 	auto len = str.GetSize();
 	auto data = const_data_ptr_cast(str.GetData());

@@ -24,7 +24,6 @@ public:
 	void Add(const_data_ptr_t data, idx_t len) {
 		MD5Update(data, len);
 	}
-	void Add(const char *data);
 	void Add(string_t string) {
 		MD5Update(const_data_ptr_cast(string.GetData()), string.GetSize());
 	}
@@ -36,8 +35,6 @@ public:
 	void Finish(data_ptr_t out_digest);
 	//! Write the 32-character digest (in hexadecimal format) to the specified location
 	void FinishHex(char *out_digest);
-	//! Returns the 32-character digest (in hexadecimal format) as a string
-	string FinishHex();
 
 private:
 	void MD5Update(const_data_ptr_t data, idx_t len);

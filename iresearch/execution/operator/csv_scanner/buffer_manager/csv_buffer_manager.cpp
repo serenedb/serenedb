@@ -86,10 +86,6 @@ idx_t CSVBufferManager::ReadBuffered(char *data, idx_t count, idx_t offset, bool
 	return read;
 }
 
-idx_t CSVBufferManager::BufferCount() const {
-	return cached_buffers.size();
-}
-
 string CSVBufferManager::GetFilePath() const {
 	return file.path;
 }

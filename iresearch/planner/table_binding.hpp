@@ -71,7 +71,6 @@ public:
 	void SetNullExtended();
 	bool IsNullExtended() const;
 
-	static BindingAlias GetAlias(const Identifier &explicit_alias, const StandardEntry &entry);
 	static BindingAlias GetAlias(const Identifier &explicit_alias, optional_ptr<StandardEntry> entry);
 
 public:
@@ -154,8 +153,6 @@ public:
 	BindResult Bind(ColumnRefExpression &colref, idx_t depth) override;
 	optional_ptr<StandardEntry> GetStandardEntry() override;
 	ErrorData ColumnNotFoundError(const Identifier &column_name) const override;
-	// These are columns that are present in the name_map, appearing in the order that they're bound
-	const vector<ColumnIndex> &GetBoundColumnIds() const;
 
 protected:
 	ColumnBinding GetColumnBinding(column_t column_index);

@@ -726,10 +726,6 @@ public:
 	DUCKDB_API
 	TableFunction(FunctionSignature signature, table_function_t function, table_function_bind_t bind = nullptr,
 	              table_function_init_global_t init_global = nullptr, table_function_init_local_t init_local = nullptr);
-
-public:
-	DUCKDB_API bool operator==(const TableFunction &rhs) const;
-	DUCKDB_API bool operator!=(const TableFunction &rhs) const;
 };
 
 //! A table function as a bound call refers to it: its behaviour, plus the argument types the call was bound with.
@@ -749,26 +745,6 @@ public:
 	//! The signature this call was bound against
 	const FunctionSignature &GetSignature() const {
 		return definition->GetSignature();
-	}
-	//! The number of arguments that were received by the standard and positional-only parameters, they come first
-	idx_t GetStandardArgumentCount() const {
-		return BoundSimpleFunction::GetStandardArgumentCount(definition->GetSignature());
-	}
-	//! The number of arguments that were received by "*args", they directly follow the standard parameters
-	idx_t GetVarArgsCount() const {
-		return BoundSimpleFunction::GetVarArgsCount(definition->GetSignature());
-	}
-	//! The number of arguments that were received by the keyword-only parameters, they follow "*args"
-	idx_t GetKeywordOnlyArgumentCount() const {
-		return BoundSimpleFunction::GetKeywordOnlyArgumentCount(definition->GetSignature());
-	}
-	//! The number of arguments that were received by "**kwargs", they are the last arguments
-	idx_t GetKwargsCount() const {
-		return BoundSimpleFunction::GetKwargsCount(definition->GetSignature());
-	}
-	//! The kind of the parameter that received the argument at the given index
-	FunctionParameterKind GetArgumentParameterKind(idx_t argument_index) const {
-		return BoundSimpleFunction::GetArgumentParameterKind(definition->GetSignature(), argument_index);
 	}
 	//! Records the arguments of the call this was bound to, laid out as [standard | *args | keyword-only | **kwargs].
 	//! Plan serialization writes them, so that deserialization selects the same overload the call did

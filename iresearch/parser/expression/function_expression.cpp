@@ -250,12 +250,4 @@ unique_ptr<ParsedExpression> FunctionExpression::Deserialize(Deserializer &deser
 	return std::move(result);
 }
 
-hash_t FunctionArgument::Hash() const {
-	hash_t result = duckdb::Hash<const char *>(name.c_str());
-	if (expression) {
-		result = CombineHash(result, expression->Hash());
-	}
-	return result;
-}
-
 } // namespace duckdb

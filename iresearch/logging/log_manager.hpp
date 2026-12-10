@@ -23,7 +23,6 @@ class LogType;
 // - Holds the log storage
 class LogManager {
 	friend class ThreadSafeLogger;
-	friend class ThreadLocalLogger;
 	friend class MutableLogger;
 
 public:
@@ -78,8 +77,6 @@ protected:
 	// This is to be called by the Loggers only, it does not verify log_level and log_type
 	void WriteLogEntry(timestamp_t, std::string_view log_type, LogLevel log_level, std::string_view log_message,
 	                   const RegisteredLoggingContext &context);
-	// This allows efficiently pushing a cached set of log entries into the log manager
-	void FlushCachedLogEntries(DataChunk &chunk, const RegisteredLoggingContext &context);
 
 	void SetLogStorageInternal(DatabaseInstance &db, const string &storage_name);
 

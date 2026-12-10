@@ -34,11 +34,6 @@ public:
 		return parameter_data;
 	}
 
-	//! Invalidate a bound parameter expression - forcing a rebind on any subsequent filters
-	DUCKDB_API static void Invalidate(Expression &expr);
-	//! Invalidate all parameters within an expression
-	DUCKDB_API static void InvalidateRecursive(Expression &expr);
-
 	bool IsScalar() const override;
 	bool HasParameter() const override;
 	bool IsFoldable() const override;

@@ -10,6 +10,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_create_table.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/catalog/catalog.hpp"
 
 namespace duckdb {
 

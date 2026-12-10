@@ -152,10 +152,6 @@ ProjectionIndex LogicalGet::AddColumnId(column_t column_id) {
 	return result;
 }
 
-void LogicalGet::ClearColumnIds() {
-	column_ids.clear();
-}
-
 const vector<ColumnIndex> &LogicalGet::GetColumnIds() const {
 	return column_ids;
 }

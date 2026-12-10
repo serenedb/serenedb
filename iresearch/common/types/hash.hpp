@@ -80,8 +80,6 @@ DUCKDB_API hash_t Hash(double val);
 template <>
 DUCKDB_API hash_t Hash(const char *val);
 template <>
-DUCKDB_API hash_t Hash(char *val);
-template <>
 DUCKDB_API hash_t Hash(string_t val);
 template <>
 DUCKDB_API hash_t Hash(interval_t val);

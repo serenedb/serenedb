@@ -252,22 +252,6 @@ private:
 	bool completed = false;
 };
 
-using transform_finalize_function_t =
-    std::function<arena_ptr<TransformResultValue>(PEGTransformer &transformer, ParseResult &parse_result)>;
-
-class FinalizeTransformProcess final : public TransformProcess {
-public:
-	FinalizeTransformProcess(PEGTransformer &transformer, ParseResult &parse_result,
-	                         transform_finalize_function_t finalize);
-	TransformStep Resume(arena_ptr<TransformResultValue> child_result) override;
-
-private:
-	PEGTransformer &transformer;
-	ParseResult &parse_result;
-	transform_finalize_function_t finalize;
-	bool completed = false;
-};
-
 struct TransformStackFrame {
 	explicit TransformStackFrame(TransformInput input);
 
@@ -298,7 +282,6 @@ public:
 	}
 
 #ifdef DEBUG
-	string FormatStack() const;
 #endif
 
 private:
@@ -333,8 +316,6 @@ class PEGTransformer {
 public:
 	PEGTransformer(ArenaAllocator &allocator, TokenIterator &token_iterator, ParserOptions &options_p,
 	               const CompiledGrammar &grammar_p);
-
-	const CompiledGrammarRule &GetRule(const string &rule_name) const;
 
 public:
 	template <typename T>
@@ -476,7 +457,6 @@ private:
 	idx_t statement_height = 0;
 
 	friend class GeneratedTransformProcess;
-	friend class FinalizeTransformProcess;
 	friend class TransformStack;
 };
 
@@ -573,7 +553,6 @@ public:
 	static void ConvertToRecursiveView(unique_ptr<CreateViewInfo> &info, unique_ptr<QueryNode> &node);
 	static void VerifyColumnRefs(const ParsedExpression &expr);
 	static void RemoveOrderQualificationRecursive(unique_ptr<ParsedExpression> &root_expr);
-	static void GetValueFromExpression(unique_ptr<ParsedExpression> &expr, vector<Value> &result);
 	static bool TransformPivotInList(unique_ptr<ParsedExpression> &expr, PivotColumnEntry &entry);
 	static void AddPivotEntry(PEGTransformer &transformer, string enum_name, unique_ptr<SelectNode> base,
 	                          unique_ptr<ParsedExpression> column, unique_ptr<QueryNode> subquery, bool has_parameters);

@@ -14,7 +14,6 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/query_result.hpp"
-#include "iresearch/main/relation.hpp"
 #include "iresearch/optimizer/join_order/join_order_optimizer.hpp"
 #include "iresearch/optimizer/rule.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
@@ -138,7 +137,6 @@ template class unique_ptr<Binder>;
 template class unique_ptr<PrivateAllocatorData>;
 template class unique_ptr<BaseStatistics>;
 
-template class shared_ptr<Relation>;
 template class shared_ptr<Event>;
 template class shared_ptr<Pipeline>;
 template class shared_ptr<MetaPipeline>;

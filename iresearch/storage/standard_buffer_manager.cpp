@@ -970,10 +970,6 @@ Allocator &BufferAllocator::Get(DatabaseInstance &db) {
 	return StandardBufferManager::GetBufferManager(db).GetBufferAllocator();
 }
 
-Allocator &BufferAllocator::Get(AttachedDatabase &db) {
-	return BufferAllocator::Get(db.GetDatabase());
-}
-
 Allocator &StandardBufferManager::GetBufferAllocator() {
 	return buffer_allocator;
 }

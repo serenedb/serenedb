@@ -39,19 +39,6 @@ public:
 	unique_ptr<TypeMatcher> type;
 };
 
-//! The ExpressionEqualityMatcher matches on equality with another (given) expression
-class ExpressionEqualityMatcher : public ExpressionMatcher {
-public:
-	explicit ExpressionEqualityMatcher(const Expression &expr)
-	    : ExpressionMatcher(ExpressionClass::INVALID), expression(expr) {
-	}
-
-	bool Match(Expression &expr, vector<reference<Expression>> &bindings) override;
-
-private:
-	const Expression &expression;
-};
-
 class ConstantExpressionMatcher : public ExpressionMatcher {
 public:
 	ConstantExpressionMatcher() : ExpressionMatcher(ExpressionClass::BOUND_CONSTANT) {

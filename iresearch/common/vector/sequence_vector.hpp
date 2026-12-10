@@ -35,8 +35,6 @@ protected:
 	                                              idx_t count) const override;
 };
 
-struct SequenceVector {
-	static void GetSequence(const Vector &vector, int64_t &start, int64_t &increment);
-};
+struct SequenceVector {};
 
 } // namespace duckdb

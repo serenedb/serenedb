@@ -35,12 +35,9 @@ public:
 	//! Add a generated column from a column definition
 	void AddGeneratedColumn(const ColumnDefinition &column, const ColumnList &list);
 
-	bool IsDependencyOf(LogicalIndex dependent, LogicalIndex dependency) const;
 	bool HasDependencies(LogicalIndex index) const;
-	const logical_index_set_t &GetDependencies(LogicalIndex index) const;
 
 	bool HasDependents(LogicalIndex index) const;
-	const logical_index_set_t &GetDependents(LogicalIndex index) const;
 
 private:
 	//! A map of column dependency to generated column(s)

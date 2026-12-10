@@ -1320,17 +1320,6 @@ TupleDataScatterFunction TupleDataCollection::GetSortKeyScatterFunction(const Lo
 //-------------------------------------------------------------------------------
 // Gather
 //-------------------------------------------------------------------------------
-void TupleDataCollection::Gather(Vector &row_locations, const SelectionVector &scan_sel, const idx_t scan_count,
-                                 DataChunk &result, const SelectionVector &target_sel,
-                                 vector<unique_ptr<Vector>> &cached_cast_vectors) const {
-	D_ASSERT(result.ColumnCount() == layout.ColumnCount());
-	vector<column_t> column_ids;
-	column_ids.reserve(layout.ColumnCount());
-	for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
-		column_ids.emplace_back(col_idx);
-	}
-	Gather(row_locations, scan_sel, scan_count, column_ids, result, target_sel, cached_cast_vectors);
-}
 
 void TupleDataCollection::Gather(Vector &row_locations, const SelectionVector &scan_sel, const idx_t scan_count,
                                  const vector<column_t> &column_ids, DataChunk &result,

@@ -13,6 +13,7 @@
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/main/valid_checker.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
+#include "iresearch/catalog/catalog.hpp"
 
 namespace duckdb {
 
@@ -246,10 +247,6 @@ Catalog &AttachedDatabase::ParentCatalog() {
 
 const Catalog &AttachedDatabase::ParentCatalog() const {
 	return *parent_catalog;
-}
-
-bool AttachedDatabase::IsInitialDatabase() const {
-	return is_initial_database;
 }
 
 void AttachedDatabase::SetInitialDatabase() {

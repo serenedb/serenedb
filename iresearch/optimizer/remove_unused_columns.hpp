@@ -116,8 +116,6 @@ protected:
 	                          reference<ColumnIndex> &path_ref, vector<ReferencedExtractComponent> &expressions);
 	bool HandleExtractRecursive(unique_ptr<Expression> &expr, optional_ptr<BoundColumnRefExpression> &colref,
 	                            reference<ColumnIndex> &path_ref, vector<ReferencedExtractComponent> &expressions);
-	void SetMode(BaseColumnPrunerMode mode);
-	BaseColumnPrunerMode GetMode() const;
 
 private:
 	void MergeChildColumns(vector<ColumnIndex> &current_child_columns, ColumnIndex &new_child_column);

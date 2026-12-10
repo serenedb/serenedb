@@ -428,19 +428,6 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 	return result;
 }
 
-BoundStatement Binder::BindTableFunction(TableFunction &function, vector<Value> parameters) {
-	named_argument_map_t named_parameters;
-	vector<LogicalType> input_table_types;
-	vector<Identifier> input_table_names;
-
-	TableFunctionRef ref;
-	ref.alias = function.name;
-	D_ASSERT(!ref.alias.empty());
-	BoundTableFunction bound_function(function);
-	return BindTableFunctionInternal(bound_function, ref, std::move(parameters), std::move(named_parameters),
-	                                 std::move(input_table_types), std::move(input_table_names), nullptr);
-}
-
 static vector<LogicalType> ReturnTypesOf(const BoundStatement &query, const vector<LogicalType> &return_types) {
 	auto targets = query.types;
 	if (return_types.size() <= targets.size()) {

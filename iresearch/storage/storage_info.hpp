@@ -62,7 +62,6 @@ struct Storage {
 
 	//! Ensures that a user-provided block allocation size matches all requirements.
 	static void VerifyBlockAllocSize(const idx_t block_alloc_size);
-	static void VerifyBlockHeaderSize(const idx_t block_header_size);
 };
 
 struct StorageVersionInfo {
@@ -131,10 +130,6 @@ bool IsReadableStorageVersion(StorageVersion version);
 //! The lower and upper bounds of the database storage format
 inline constexpr auto DUCKDB_VERSION_LOWER = StorageVersion::V0_9_0;
 inline constexpr auto DUCKDB_VERSION_UPPER = StorageVersion::DUCKDB_LATEST;
-string GetDuckDBVersions(const StorageVersion version_number);
-string GetStorageVersionNameInternal(const StorageVersion storage_version);
-string GetStorageVersionName(const StorageVersion storage_version, const bool add_suffix);
-idx_t GetSerializationVersionDeprecated(const char *version_string);
 StorageVersion GetStorageVersion(const char *version_string);
 vector<string> GetStorageCandidates();
 

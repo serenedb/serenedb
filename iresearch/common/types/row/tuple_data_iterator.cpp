@@ -93,12 +93,4 @@ data_ptr_t *TupleDataChunkIterator::GetRowLocations() {
 	return FlatVector::GetDataMutable<data_ptr_t>(state.chunk_state.row_locations);
 }
 
-data_ptr_t *TupleDataChunkIterator::GetHeapLocations() {
-	return FlatVector::GetDataMutable<data_ptr_t>(state.chunk_state.heap_locations);
-}
-
-idx_t *TupleDataChunkIterator::GetHeapSizes() {
-	return FlatVector::GetDataMutable<idx_t>(state.chunk_state.heap_sizes);
-}
-
 } // namespace duckdb

@@ -173,8 +173,6 @@ struct QualifiedColumnName {
 	Identifier table;
 	Identifier column;
 
-	static QualifiedColumnName Parse(string &input);
-
 	string ToString() const;
 	string ToDisplayString() const;
 

@@ -8,6 +8,8 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/original/std/sstream.hpp"
+#include "iresearch/catalog/catalog_entry_retriever.hpp"
+#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 
 namespace duckdb {
 
@@ -31,11 +33,6 @@ SchemaCatalogEntry::~SchemaCatalogEntry() {
 
 CatalogTransaction SchemaCatalogEntry::GetCatalogTransaction(ClientContext &context) {
 	return CatalogTransaction(catalog, context);
-}
-
-optional_ptr<CatalogEntry> SchemaCatalogEntry::CreateIndex(ClientContext &context, CreateIndexInfo &info,
-                                                           TableCatalogEntry &table) {
-	return CreateIndex(GetCatalogTransaction(context), info, table);
 }
 
 optional_ptr<CatalogEntry> SchemaCatalogEntry::CreateIndex(CatalogTransaction transaction, CreateIndexInfo &info,

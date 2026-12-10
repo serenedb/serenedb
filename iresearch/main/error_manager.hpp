@@ -59,12 +59,7 @@ public:
 
 	DUCKDB_API static TransactionException InvalidatedTransaction(ClientContext &context);
 
-	//! Adds a custom error for a specific error type
-	void AddCustomError(ErrorType type, string new_error);
-
 	DUCKDB_API static ErrorManager &Get(ClientContext &context);
-
-	DUCKDB_API static ErrorManager &Get(DatabaseInstance &context);
 
 private:
 	map<ErrorType, string> custom_errors;

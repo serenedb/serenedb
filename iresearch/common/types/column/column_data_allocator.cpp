@@ -231,11 +231,6 @@ void ColumnDataAllocator::ResetPreserveLastBlock() {
 	}
 }
 
-void ColumnDataAllocator::Initialize(ColumnDataAllocator &other) {
-	D_ASSERT(other.HasBlocks());
-	blocks.push_back(other.blocks.back());
-}
-
 data_ptr_t ColumnDataAllocator::GetDataPointer(ChunkManagementState &state, uint32_t block_id, uint32_t offset) {
 	if (type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
 		// in-memory allocator: construct pointer from block_id and offset

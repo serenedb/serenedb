@@ -107,21 +107,6 @@ HTTPTransportManager::Session::Session(Session &&other) noexcept
 	other.session_id = DConstants::INVALID_INDEX;
 }
 
-HTTPTransportManager::Session &HTTPTransportManager::Session::operator=(Session &&other) noexcept {
-	if (this == &other) {
-		return *this;
-	}
-	Reset();
-	manager = other.manager;
-	state = other.state;
-	session_id = other.session_id;
-	params = std::move(other.params);
-	other.manager = nullptr;
-	other.state = nullptr;
-	other.session_id = DConstants::INVALID_INDEX;
-	return *this;
-}
-
 HTTPTransportManager::Session::~Session() {
 	Reset();
 }
@@ -348,12 +333,6 @@ void HTTPTransportManager::ValidateDatabase(DatabaseInstance &db) const {
 	if (&db.config.GetHTTPTransportManager() != this) {
 		throw InvalidInputException("HTTP transport session belongs to a different database");
 	}
-}
-
-HTTPTransportManager::Session HTTPTransportManager::CreateSession(DatabaseInstance &db, const string &path) {
-	ValidateDatabase(db);
-	auto reservation = ReserveSession();
-	return FinishSession(reservation, reservation.state->http_util->InitializeParameters(db, path));
 }
 
 HTTPTransportManager::Session HTTPTransportManager::CreateSession(ClientContext &context, const string &path) {

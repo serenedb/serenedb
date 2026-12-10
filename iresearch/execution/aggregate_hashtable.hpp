@@ -169,8 +169,6 @@ public:
 	void SkipLookups();
 	//! Enable/disable HLL
 	void EnableHLL(bool enable);
-	//! Whether HLL is enabled
-	bool HLLEnabled() const;
 	//! Get HLL count
 	idx_t GetHLLUpperBound() const;
 

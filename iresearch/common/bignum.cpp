@@ -4,38 +4,6 @@
 #include "iresearch/common/to_string.hpp"
 
 namespace duckdb {
-void PrintBits(const char value) {
-	string result;
-	for (int i = 7; i >= 0; --i) {
-		result += to_string((value >> i) & 1);
-	}
-	Printer::RawPrint(OutputStream::STREAM_STDOUT, result);
-}
-
-void bignum_t::Print() const {
-	auto ptr = data.GetData();
-	auto length = data.GetSize();
-	string result;
-	for (idx_t i = 0; i < length; ++i) {
-		for (int j = 7; j >= 0; --j) {
-			result += to_string((ptr[i] >> j) & 1);
-		}
-		result += "  ";
-	}
-	Printer::Print(OutputStream::STREAM_STDOUT, result);
-}
-
-void BignumIntermediate::Print() const {
-	string result;
-	for (idx_t i = 0; i < size; ++i) {
-		for (int j = 7; j >= 0; --j) {
-			result += to_string((data[i] >> j) & 1);
-		}
-		result += "  ";
-	}
-	Printer::Print(OutputStream::STREAM_STDOUT, result);
-}
-
 BignumIntermediate::BignumIntermediate(const bignum_t &value) {
 	is_negative = (value.data.GetData()[0] & 0x80) == 0;
 	data = reinterpret_cast<data_ptr_t>(value.data.GetDataWriteable() + Bignum::BIGNUM_HEADER_SIZE);

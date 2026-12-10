@@ -119,7 +119,6 @@ public:
 	DUCKDB_API void Verify();
 
 	DUCKDB_API string ToString() const;
-	DUCKDB_API void Print() const;
 
 	DUCKDB_API void Reset();
 	DUCKDB_API void ResetForReuse();
@@ -135,10 +134,6 @@ public:
 	//! Constructs a class that can be iterated over to fetch individual chunks
 	//! Only the column indexes specified in the column_ids list are scanned
 	DUCKDB_API ColumnDataChunkIterationHelper Chunks(vector<column_t> column_ids) const;
-
-	//! Constructs a class that can be iterated over to fetch individual rows
-	//! Note that row iteration is slow, and the `.Chunks()` method should be used instead
-	DUCKDB_API ColumnDataRowIterationHelper Rows() const;
 
 	//! Returns a materialized set of all of the rows in the column data collection
 	//! Note that usage of this is slow - avoid using this unless the amount of rows is small, or if you do not care
@@ -170,12 +165,8 @@ public:
 	//! Initialize the column data collection
 	void Initialize(vector<LogicalType> types);
 
-	//! Get references to the string heaps in this ColumnDataCollection
-	vector<shared_ptr<StringHeap>> GetHeapReferences();
 	//! Get the allocator type of this ColumnDataCollection
 	ColumnDataAllocatorType GetAllocatorType() const;
-	//! Get the buffer manager of the allocator
-	BufferManager &GetBufferManager() const;
 
 	//! Get a vector of the segments in this ColumnDataCollection
 	const vector<unique_ptr<ColumnDataCollectionSegment>> &GetSegments() const;
@@ -224,9 +215,6 @@ public:
 	idx_t size() const { // NOLINT: match stl API
 		return rows.size();
 	}
-
-	DUCKDB_API ColumnDataRow &operator[](idx_t i);
-	DUCKDB_API const ColumnDataRow &operator[](idx_t i) const;
 
 	vector<ColumnDataRow>::iterator begin() { // NOLINT: match stl API
 		return rows.begin();

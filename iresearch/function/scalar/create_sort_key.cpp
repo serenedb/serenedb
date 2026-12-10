@@ -1073,52 +1073,6 @@ static void CreateSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 //===--------------------------------------------------------------------===//
 namespace {
 
-unique_ptr<FunctionData> DecodeSortKeyBind(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
-	auto &arguments = input.GetArguments();
-	auto &function = input.GetBoundFunction();
-
-	if ((arguments.size() - 1) % 2 != 0) {
-		throw BinderException(
-		    "Arguments to decode_sort_key must be [sort_key, col1, sort_specifier1, col2, sort_specifier2, ...]");
-	}
-	bool all_constant = true;
-	idx_t constant_size = 0;
-	child_list_t<LogicalType> children;
-	auto result = make_uniq<SortKeyBindData>();
-	for (idx_t i = 1; i < arguments.size(); i += 2) {
-		// Parse column definition
-		Value col = input.GetConstant(i);
-		const auto col_list = Parser(context).ParseColumnList(col.ToString());
-		if (col_list.LogicalColumnCount() != 1) {
-			throw BinderException("decode_sort_key col must contain exactly one column");
-		}
-		const auto &col_def = col_list.GetColumn(PhysicalIndex(0));
-		const auto &col_name = col_def.GetName();
-		auto col_type = col_def.GetType();
-		if (col_type.IsUnbound()) {
-			// Resolve the parsed type against the catalog.
-			col_type = TransformStringToLogicalType(col_type.ToString(), context);
-		}
-
-		// Keep track of this to validate the arguments
-		AccumulateSortKeyWidth(col_type, all_constant, constant_size);
-
-		// Add name/type to create a struct
-		children.emplace_back(col_name, col_type);
-
-		// Parse sort specifier
-		auto sort_specifier = input.GetNonNullConstant(i + 1);
-		const auto sort_specifier_str = sort_specifier.ToString();
-		result->modifiers.push_back(OrderModifiers::Parse(sort_specifier_str));
-	}
-
-	VerifyDecodeSortKeyType(arguments[0]->GetReturnType(), all_constant, constant_size);
-	function.SetReturnType(LogicalType::STRUCT(std::move(children)));
-
-	return std::move(result);
-}
-
 struct DecodeSortKeyVectorData {
 	DecodeSortKeyVectorData(const LogicalType &type, OrderModifiers modifiers)
 	    : null_byte(SortKeyVectorData::NullByte(modifiers.null_type)),
@@ -1548,15 +1502,6 @@ unique_ptr<Expression> DecodeSortKeyFun::Bind(unique_ptr<Expression> sort_key, c
 	vector<unique_ptr<Expression>> children;
 	children.push_back(std::move(sort_key));
 	return make_uniq<BoundFunctionExpression>(std::move(function), std::move(children), std::move(bind_data));
-}
-
-ScalarFunction DecodeSortKeyFun::GetFunction() {
-	ScalarFunction sort_key_function(
-	    "decode_sort_key",
-	    {{"sort_key", LogicalType::ANY}, {"col", LogicalType::VARCHAR}, {"sort_specifier", LogicalType::VARCHAR}},
-	    LogicalType::STRUCT({{"any", LogicalType::ANY}}), DecodeSortKeyFunction, DecodeSortKeyBind);
-	sort_key_function.GetSignature().AddArgs("args", LogicalType::VARCHAR);
-	return sort_key_function;
 }
 
 } // namespace duckdb

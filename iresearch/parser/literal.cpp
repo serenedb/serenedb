@@ -188,10 +188,6 @@ bool Literal::IsNull() const {
 	return kind == LiteralKind::NULL_LITERAL;
 }
 
-bool Literal::IsPointer() const {
-	return kind == LiteralKind::POINTER;
-}
-
 bool Literal::TryGetInt64(int64_t &result) const {
 	if (kind != LiteralKind::INTEGER) {
 		return false;

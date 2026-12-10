@@ -25,6 +25,7 @@
 #ifdef DUCKDB_DEBUG_ALLOCATION
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/common/pair.hpp"
+#include "iresearch/common/stacktrace.hpp"
 #include "iresearch/common/unordered_map.hpp"
 
 #include <execinfo.h>
@@ -295,7 +296,7 @@ void AllocatorDebugInfo::AllocateData(data_ptr_t pointer, idx_t size) {
 	LocalAllocationCount().fetch_add(NumericCast<int64_t>(size), std::memory_order_relaxed);
 #ifdef DUCKDB_DEBUG_ALLOCATION
 	lock_guard<mutex> l(pointer_lock);
-	pointers[pointer] = make_pair(size, Exception::GetStackTrace());
+	pointers[pointer] = make_pair(size, StackTrace::GetStackTrace());
 #endif
 }
 

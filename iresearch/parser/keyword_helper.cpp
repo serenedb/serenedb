@@ -34,10 +34,6 @@ bool KeywordHelper::RequiresQuotes(std::string_view text, bool allow_caps) {
 	return IsKeyword(text);
 }
 
-string KeywordHelper::EscapeQuotes(const string &text, char quote) {
-	return StringUtil::Replace(text, string(1, quote), string(2, quote));
-}
-
 string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quote) {
 	string result;
 	result.reserve(text.size() + 2);
@@ -86,10 +82,6 @@ string SQLIdentifier::ToString(const Identifier &identifier) {
 	return ToString(identifier.GetIdentifierName());
 }
 
-string SQLIdentifier::ToString(const char *identifier) {
-	return ToString(string(identifier));
-}
-
 SQLQuotedIdentifier::SQLQuotedIdentifier(const Identifier &id) : raw_string(id.GetIdentifierName()) {
 }
 
@@ -99,10 +91,6 @@ string SQLQuotedIdentifier::ToString(const string &identifier) {
 
 string SQLQuotedIdentifier::ToString(const Identifier &identifier) {
 	return ToString(identifier.GetIdentifierName());
-}
-
-string SQLQuotedIdentifier::ToString(const char *identifier) {
-	return ToString(string(identifier));
 }
 
 string SQLString::ToString(std::string_view literal) {

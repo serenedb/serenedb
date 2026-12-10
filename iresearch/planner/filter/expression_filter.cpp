@@ -912,11 +912,6 @@ FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(optional_ptr<C
 	return CheckExpressionStatistics(context_p, expr, array_ptr<const BaseStatistics>(stats));
 }
 
-FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(const Expression &expr,
-                                                                  array_ptr<const BaseStatistics> input_stats) {
-	return CheckExpressionStatistics(nullptr, expr, input_stats);
-}
-
 FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(optional_ptr<ClientContext> context_p,
                                                                   const Expression &expr,
                                                                   array_ptr<const BaseStatistics> input_stats) {
@@ -1019,14 +1014,6 @@ static shared_ptr<DynamicFilterData> TryGetOptionalDynamicFilterData(const Expre
 	return optional_child ? TryGetRootDynamicFilterData(*optional_child) : nullptr;
 }
 
-shared_ptr<DynamicFilterData> ExpressionFilter::GetRootOptionalDynamicFilterData(const TableFilter &filter) {
-	auto &expr_filter = GetExpressionFilter(filter, "ExpressionFilter::GetRootOptionalDynamicFilterData");
-	if (expr_filter.expr->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-		return nullptr;
-	}
-	return TryGetOptionalDynamicFilterData(*expr_filter.expr);
-}
-
 shared_ptr<DynamicFilterData> ExpressionFilter::GetOptionalDynamicFilterData(const TableFilter &filter) {
 	auto &expr_filter = GetExpressionFilter(filter, "ExpressionFilter::GetOptionalDynamicFilterData");
 	return TryGetOptionalDynamicFilterData(*expr_filter.expr);
@@ -1104,10 +1091,6 @@ string ExpressionFilter::ExpressionToFriendlyString(const Expression &expression
 
 string ExpressionFilter::ToString(const string &column_name) const {
 	return ExpressionToFriendlyString(*expr, column_name);
-}
-
-string ExpressionFilter::DebugToString() const {
-	return ExpressionToFriendlyString(*expr, "c1");
 }
 
 void ExpressionFilter::ReplaceExpressionRecursive(unique_ptr<Expression> &expr, const Expression &column,

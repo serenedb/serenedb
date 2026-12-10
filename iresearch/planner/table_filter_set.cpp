@@ -102,41 +102,6 @@ void TableFilterSet::ClearFilters() {
 	multi_column_filters.clear();
 }
 
-bool TableFilterSet::Equals(TableFilterSet &other) {
-	if (filters.size() != other.filters.size() || multi_column_filters.size() != other.multi_column_filters.size()) {
-		return false;
-	}
-	for (auto &entry : filters) {
-		auto other_entry = other.filters.find(entry.first);
-		if (other_entry == other.filters.end()) {
-			return false;
-		}
-		if (!entry.second->Cast<ExpressionFilter>().Equals(other_entry->second->Cast<ExpressionFilter>())) {
-			return false;
-		}
-	}
-	for (idx_t filter_idx = 0; filter_idx < multi_column_filters.size(); ++filter_idx) {
-		const auto &filter =
-		    ExpressionFilter::GetExpressionFilter(*multi_column_filters[filter_idx], "TableFilterSet::Equals");
-		const auto &other_filter =
-		    ExpressionFilter::GetExpressionFilter(*other.multi_column_filters[filter_idx], "TableFilterSet::Equals");
-		if (!filter.Equals(other_filter)) {
-			return false;
-		}
-	}
-	return true;
-}
-
-bool TableFilterSet::Equals(TableFilterSet *left, TableFilterSet *right) {
-	if (left == right) {
-		return true;
-	}
-	if (!left || !right) {
-		return false;
-	}
-	return left->Equals(*right);
-}
-
 unique_ptr<TableFilterSet> TableFilterSet::Copy() const {
 	auto copy = make_uniq<TableFilterSet>();
 	for (auto &it : filters) {

@@ -68,16 +68,6 @@ public:
 	unique_ptr<ParsedExpression> ExpandGeneratedColumn(TableBinding &table_binding, const Identifier &column_name);
 
 	unique_ptr<ParsedExpression>
-	CreateColumnReference(const Identifier &table_name, const Identifier &column_name,
-	                      ColumnBindType bind_type = ColumnBindType::EXPAND_GENERATED_COLUMNS);
-	unique_ptr<ParsedExpression>
-	CreateColumnReference(const Identifier &schema_name, const Identifier &table_name, const Identifier &column_name,
-	                      ColumnBindType bind_type = ColumnBindType::EXPAND_GENERATED_COLUMNS);
-	unique_ptr<ParsedExpression>
-	CreateColumnReference(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &table_name,
-	                      const Identifier &column_name,
-	                      ColumnBindType bind_type = ColumnBindType::EXPAND_GENERATED_COLUMNS);
-	unique_ptr<ParsedExpression>
 	CreateColumnReference(const BindingAlias &table_alias, const Identifier &column_name,
 	                      ColumnBindType bind_type = ColumnBindType::EXPAND_GENERATED_COLUMNS);
 
@@ -97,9 +87,6 @@ public:
 	TableBinding &AddBaseTable(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
 	                           const vector<LogicalType> &types, vector<ColumnIndex> &bound_column_ids,
 	                           TableCatalogEntry &entry, bool add_row_id = true);
-	void AddBaseTable(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
-	                  const vector<LogicalType> &types, vector<ColumnIndex> &bound_column_ids,
-	                  const Identifier &table_name);
 	TableBinding &AddBaseTable(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
 	                           const vector<LogicalType> &types, vector<ColumnIndex> &bound_column_ids,
 	                           TableCatalogEntry &entry, virtual_column_map_t virtual_columns);

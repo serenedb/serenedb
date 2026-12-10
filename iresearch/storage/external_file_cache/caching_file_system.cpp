@@ -256,37 +256,6 @@ bool CachingFileHandle::ReadAhead(const idx_t nr_bytes, const idx_t location) {
 	return true;
 }
 
-FileBufferHandleGroup CachingFileHandle::Read(idx_t &nr_bytes) {
-	// If we can't seek, we can't use the cache for these calls,
-	// because we won't be able to seek over any parts we skipped by reading from the cache
-	if (!CanSeek() || !GetInputFile()) {
-		auto buf = ExternalFileCache::AllocateUncached(db, nr_bytes);
-		auto file_handle = GetFileHandle();
-		// Do positional read if handle can seek, otherwise have to fallback to sequential read.
-		if (file_handle->CanSeek()) {
-			const auto file_size = file_handle->GetFileSize();
-			nr_bytes = position >= file_size ? 0 : MinValue(nr_bytes, file_size - position);
-			file_handle->Read(context, buf.GetDataMutable(), nr_bytes, position);
-		} else {
-			nr_bytes = NumericCast<idx_t>(file_handle->Read(context, buf.GetDataMutable(), nr_bytes));
-		}
-		buf.Narrow(0, nr_bytes);
-		position += nr_bytes;
-		return OnePin(std::move(buf));
-	}
-
-	const idx_t file_size = GetFileSize();
-	if (position >= file_size) {
-		nr_bytes = 0;
-		return {};
-	}
-
-	nr_bytes = MinValue(nr_bytes, file_size - position);
-	auto group = Read(nr_bytes, position);
-	position += nr_bytes;
-	return group;
-}
-
 string CachingFileHandle::GetPath() const {
 	return path.path;
 }

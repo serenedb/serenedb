@@ -528,24 +528,6 @@ void AddFirstOperator(AggregateFunctionSet &set) {
 
 } // namespace
 
-AggregateFunction FirstFunctionGetter::GetFunction(const LogicalType &type) {
-	auto fun = GetFirstFunction<false, false>(type);
-	fun.SetName("first");
-	fun.SetDirectRewriteCallback(RewriteOrderedFirst<false, false>);
-	fun.SetSingleValueIdentity(true);
-	fun.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-	return fun;
-}
-
-AggregateFunction LastFunctionGetter::GetFunction(const LogicalType &type) {
-	auto fun = GetFirstFunction<true, false>(type);
-	fun.SetName("last");
-	fun.SetDirectRewriteCallback(RewriteOrderedFirst<true, false>);
-	fun.SetSingleValueIdentity(true);
-	fun.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-	return fun;
-}
-
 AggregateFunctionSet FirstFun::GetFunctions() {
 	AggregateFunctionSet first("first");
 	AddFirstOperator<false, false>(first);

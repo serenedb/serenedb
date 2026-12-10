@@ -47,7 +47,6 @@ public:
 		}
 		return tokens[index].GetLiteralInfo(table);
 	}
-	DUCKDB_API const MatcherToken &Previous() const;
 	const MatcherToken &GetToken(idx_t index) const {
 		if (index >= token_count) {
 			ThrowIndexOutOfRange(index);

@@ -25,7 +25,6 @@ enum class QueryNodeType : uint8_t {
 	BOUND_SUBQUERY_NODE = 3,
 	RECURSIVE_CTE_NODE = 4,
 	CTE_NODE = 5,
-	STATEMENT_NODE = 6,
 	UPDATE_QUERY_NODE = 7,
 	DELETE_QUERY_NODE = 8,
 	INSERT_QUERY_NODE = 9,
@@ -43,7 +42,6 @@ public:
 
 public:
 	string ToString() const;
-	CommonTableExpressionMap Copy() const;
 
 	void Serialize(Serializer &serializer) const;
 	static CommonTableExpressionMap Deserialize(Deserializer &deserializer);
@@ -73,9 +71,6 @@ public:
 	virtual unique_ptr<QueryNode> Copy() const = 0;
 
 	string ResultModifiersToString() const;
-
-	//! Adds a distinct modifier to the query node
-	void AddDistinct();
 
 	virtual void Serialize(Serializer &serializer) const;
 	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);

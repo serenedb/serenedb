@@ -138,20 +138,6 @@ void PhysicalRangeJoin::GlobalSortedTable::MaterializeEmpty(ClientContext &clien
 	sorted = make_uniq<SortedRun>(client, *sort, false);
 }
 
-void PhysicalRangeJoin::GlobalSortedTable::Print() {
-	D_ASSERT(sorted);
-	auto &collection = *sorted->payload_data;
-	TupleDataScanState scanner;
-	collection.InitializeScan(scanner);
-
-	DataChunk payload;
-	collection.InitializeScanChunk(scanner, payload);
-
-	while (collection.Scan(scanner, payload)) {
-		payload.Print();
-	}
-}
-
 //===--------------------------------------------------------------------===//
 // RangeJoinMaterializeTask
 //===--------------------------------------------------------------------===//

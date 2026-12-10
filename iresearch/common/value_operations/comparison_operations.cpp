@@ -251,16 +251,8 @@ bool ValueOperations::DistinctGreaterThan(const Value &left, const Value &right)
 	return TemplatedBooleanOperation<duckdb::GreaterThan>(left, right);
 }
 
-bool ValueOperations::DistinctGreaterThanEquals(const Value &left, const Value &right) {
-	return !ValueOperations::DistinctGreaterThan(right, left);
-}
-
 bool ValueOperations::DistinctLessThan(const Value &left, const Value &right) {
 	return ValueOperations::DistinctGreaterThan(right, left);
-}
-
-bool ValueOperations::DistinctLessThanEquals(const Value &left, const Value &right) {
-	return !ValueOperations::DistinctGreaterThan(left, right);
 }
 
 } // namespace duckdb

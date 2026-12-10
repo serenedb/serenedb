@@ -658,13 +658,6 @@ Value Value::DOUBLE(double value) {
 	return result;
 }
 
-Value Value::HASH(hash_t value) {
-	Value result(LogicalType::HASH);
-	result.value_.hash = value;
-	result.is_null = false;
-	return result;
-}
-
 Value Value::POINTER(uintptr_t value) {
 	Value result(LogicalType::POINTER);
 	result.value_.pointer = value;
@@ -677,10 +670,6 @@ Value Value::DATE(date_t value) {
 	result.value_.date = value;
 	result.is_null = false;
 	return result;
-}
-
-Value Value::DATE(int32_t year, int32_t month, int32_t day) {
-	return Value::DATE(Date::FromDate(year, month, day));
 }
 
 Value Value::TIME(dtime_t value) {
@@ -702,10 +691,6 @@ Value Value::TIMETZ(dtime_tz_t value) {
 	result.value_.timetz = value;
 	result.is_null = false;
 	return result;
-}
-
-Value Value::TIME(int32_t hour, int32_t min, int32_t sec, int32_t micros) {
-	return Value::TIME(Time::FromTime(hour, min, sec, micros));
 }
 
 Value Value::TIMESTAMP(timestamp_t value) {
@@ -752,15 +737,6 @@ Value Value::TIMESTAMPTZNS(timestamp_tz_ns_t value) {
 
 Value Value::TIMESTAMP(date_t date, dtime_t time) {
 	return Value::TIMESTAMP(Timestamp::FromDatetime(date, time));
-}
-
-Value Value::TIMESTAMP(int32_t year, int32_t month, int32_t day, int32_t hour, int32_t min, int32_t sec,
-                       int32_t micros) {
-	auto date = Date::FromDate(year, month, day);
-	auto time = Time::FromTime(hour, min, sec, micros);
-	auto val = Value::TIMESTAMP(date, time);
-	val.type_ = LogicalType::TIMESTAMP;
-	return val;
 }
 
 Value Value::STRUCT(const LogicalType &type, vector<Value> struct_values) {
@@ -1696,10 +1672,6 @@ interval_t Value::GetValueUnsafe() const {
 //===--------------------------------------------------------------------===//
 // GetPointerToData
 //===--------------------------------------------------------------------===//
-const_data_ptr_t Value::GetPointerToData() const {
-	D_ASSERT(TypeIsConstantSize(type_.InternalType()));
-	return const_data_ptr_cast(&value_);
-}
 
 //===--------------------------------------------------------------------===//
 // Hash
@@ -1960,36 +1932,8 @@ LogicalType TypeValue::GetType(const Value &value) {
 	return LogicalType::Deserialize(deserializer);
 }
 
-date_t DateValue::Get(const Value &value) {
-	return value.GetValueUnsafe<date_t>();
-}
-
-dtime_t TimeValue::Get(const Value &value) {
-	return value.GetValueUnsafe<dtime_t>();
-}
-
 timestamp_t TimestampValue::Get(const Value &value) {
 	return value.GetValueUnsafe<timestamp_t>();
-}
-
-timestamp_sec_t TimestampSValue::Get(const Value &value) {
-	return value.GetValueUnsafe<timestamp_sec_t>();
-}
-
-timestamp_ms_t TimestampMSValue::Get(const Value &value) {
-	return value.GetValueUnsafe<timestamp_ms_t>();
-}
-
-timestamp_ns_t TimestampNSValue::Get(const Value &value) {
-	return value.GetValueUnsafe<timestamp_ns_t>();
-}
-
-timestamp_tz_t TimestampTZValue::Get(const Value &value) {
-	return value.GetValueUnsafe<timestamp_tz_t>();
-}
-
-timestamp_tz_ns_t TimestampTZNSValue::Get(const Value &value) {
-	return value.GetValueUnsafe<timestamp_tz_ns_t>();
 }
 
 interval_t IntervalValue::Get(const Value &value) {
@@ -2047,10 +1991,6 @@ union_tag_t UnionValue::GetTag(const Value &value) {
 	auto tag = children[0].GetValueUnsafe<union_tag_t>();
 	D_ASSERT(tag < children.size() - 1);
 	return tag;
-}
-
-const LogicalType &UnionValue::GetType(const Value &value) {
-	return UnionType::GetMemberType(value.type(), UnionValue::GetTag(value));
 }
 
 Value VariantValue::GetValue(const Value &variant_val) {
@@ -2124,20 +2064,8 @@ bool Value::operator!=(const int64_t &rhs) const {
 	return *this != Value::Numeric(type_, rhs);
 }
 
-bool Value::operator<(const int64_t &rhs) const {
-	return *this < Value::Numeric(type_, rhs);
-}
-
 bool Value::operator>(const int64_t &rhs) const {
 	return *this > Value::Numeric(type_, rhs);
-}
-
-bool Value::operator<=(const int64_t &rhs) const {
-	return *this <= Value::Numeric(type_, rhs);
-}
-
-bool Value::operator>=(const int64_t &rhs) const {
-	return *this >= Value::Numeric(type_, rhs);
 }
 
 optional<Value> Value::TryCastAs(CastFunctionSet &set, GetCastFunctionInput &get_input, const LogicalType &target_type,
@@ -2468,10 +2396,6 @@ Value Value::Deserialize(Deserializer &deserializer) {
 	return new_value;
 }
 
-void Value::Print() const {
-	Printer::Print(ToString());
-}
-
 bool Value::NotDistinctFrom(const Value &lvalue, const Value &rvalue) {
 	return ValueOperations::NotDistinctFrom(lvalue, rvalue);
 }
@@ -2523,10 +2447,6 @@ bool Value::ValuesAreEqual(CastFunctionSet &set, GetCastFunctionInput &get_input
 	}
 }
 
-bool Value::ValuesAreEqual(ClientContext &context, const Value &result_value, const Value &value) {
-	GetCastFunctionInput get_input(context);
-	return Value::ValuesAreEqual(CastFunctionSet::Get(context), get_input, result_value, value);
-}
 bool Value::DefaultValuesAreEqual(const Value &result_value, const Value &value) {
 	CastFunctionSet set;
 	GetCastFunctionInput get_input;

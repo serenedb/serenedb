@@ -21,37 +21,10 @@ SelectionData::SelectionData(idx_t count) {
 
 SelectionData::~SelectionData() = default;
 
-// LCOV_EXCL_START
-string SelectionVector::ToString(idx_t count) const {
-	string result = "Selection Vector (" + to_string(count) + ") [";
-	for (idx_t i = 0; i < count; i++) {
-		if (i != 0) {
-			result += ", ";
-		}
-		result += to_string(get_index(i));
-	}
-	result += "]";
-	return result;
-}
-
 void SelectionVector::Sort(idx_t count) {
 	std::sort(sel_vector, sel_vector + count);
 }
 
-void SelectionVector::ShiftLeft(const idx_t offset, const idx_t count) {
-	D_ASSERT(sel_vector);
-	D_ASSERT(offset + count <= capacity);
-	if (offset == 0) {
-		return;
-	}
-	for (idx_t i = 0; i < count; i++) {
-		sel_vector[i] = sel_vector[i + offset];
-	}
-}
-
-void SelectionVector::Print(idx_t count) const {
-	Printer::Print(ToString(count));
-}
 // LCOV_EXCL_STOP
 
 buffer_ptr<SelectionData> SelectionVector::Slice(const SelectionVector &sel, idx_t count) const {

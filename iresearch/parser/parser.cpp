@@ -586,14 +586,6 @@ vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 	return tokens;
 }
 
-KeywordCategory Parser::ToKeywordCategory(std::string_view text) {
-	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text);
-}
-
-KeywordCategory Parser::IsKeyword(std::string_view text) {
-	return ToKeywordCategory(text);
-}
-
 vector<ParserKeyword> Parser::KeywordList() {
 	auto &keyword_helper = DuckDBKeywordHelper::Instance();
 	return keyword_helper.KeywordList();
@@ -652,22 +644,6 @@ unique_ptr<ParsedExpression> Parser::ParseSingleExpression(std::string_view expr
 	return std::move(expressions[0]);
 }
 
-GroupByNode Parser::ParseGroupByList(std::string_view group_by) {
-	// construct a mock SELECT query with our group_by expressions
-	string mock_query = absl::StrCat("SELECT 42 GROUP BY ", group_by);
-	// parse the query
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	// check the result
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("Expected a single SELECT statement");
-	}
-	auto &select = parser.statements[0]->Cast<SelectStatement>();
-	D_ASSERT(select.node->type == QueryNodeType::SELECT_NODE);
-	auto &select_node = select.node->Cast<SelectNode>();
-	return std::move(select_node.groups);
-}
-
 vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
 	// construct a mock query
 	string mock_query = absl::StrCat("SELECT * FROM tbl ORDER BY ", select_list);
@@ -689,44 +665,6 @@ vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
 	return std::move(order.orders);
 }
 
-void Parser::ParseUpdateList(std::string_view update_list, vector<Identifier> &update_columns,
-                             vector<unique_ptr<ParsedExpression>> &expressions) {
-	// construct a mock query
-	string mock_query = absl::StrCat("UPDATE tbl SET ", update_list);
-	// parse the query
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	// check the statements
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::UPDATE_STATEMENT) {
-		throw ParserException("Expected a single UPDATE statement");
-	}
-	auto &update = parser.statements[0]->Cast<UpdateStatement>();
-	update_columns = update.node->set_info->columns;
-	expressions = std::move(update.node->set_info->expressions);
-}
-
-vector<vector<unique_ptr<ParsedExpression>>> Parser::ParseValuesList(std::string_view value_list) {
-	// construct a mock query
-	string mock_query = absl::StrCat("VALUES ", value_list);
-	// parse the query
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	// check the statements
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("Expected a single SELECT statement");
-	}
-	auto &select = parser.statements[0]->Cast<SelectStatement>();
-	if (select.node->type != QueryNodeType::SELECT_NODE) {
-		throw ParserException("Expected a single SELECT node");
-	}
-	auto &select_node = select.node->Cast<SelectNode>();
-	if (!select_node.from_table || select_node.from_table->type != TableReferenceType::EXPRESSION_LIST) {
-		throw ParserException("Expected a single VALUES statement");
-	}
-	auto &values_list = select_node.from_table->Cast<ExpressionListRef>();
-	return std::move(values_list.values);
-}
-
 ColumnList Parser::ParseColumnList(std::string_view column_list) {
 	string mock_query = absl::StrCat("CREATE TABLE tbl (", column_list, ")");
 	Parser parser(options);
@@ -740,11 +678,6 @@ ColumnList Parser::ParseColumnList(std::string_view column_list) {
 	}
 	auto &info = create.info->Cast<CreateTableInfo>();
 	return std::move(info.columns);
-}
-
-ColumnDefinition Parser::ParseColumnDefinition(std::string_view column_definition) {
-	auto column_list = ParseColumnList(column_definition);
-	return column_list.GetColumn(LogicalIndex(0)).Copy();
 }
 
 } // namespace duckdb

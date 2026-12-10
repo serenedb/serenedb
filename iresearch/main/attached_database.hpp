@@ -133,7 +133,6 @@ public:
 	bool OpenedReadOnly() const {
 		return opened_read_only;
 	}
-	bool IsInitialDatabase() const;
 	void SetInitialDatabase();
 	void SetAccessMode(AccessMode access_mode);
 	void OnDetach(ClientContext &context);

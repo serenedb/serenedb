@@ -132,12 +132,6 @@ string FileSystem::PathSeparator(const string &path) {
 	return "/";
 }
 
-void FileSystem::SetWorkingDirectory(const string &path) {
-	if (chdir(path.c_str()) != 0) {
-		throw IOException("Could not change working directory!");
-	}
-}
-
 optional_idx FileSystem::GetAvailableMemory() {
 	errno = 0;
 
@@ -238,13 +232,6 @@ string FileSystem::PathSeparator(const string &path) {
 		return "/";
 	} else {
 		return "\\";
-	}
-}
-
-void FileSystem::SetWorkingDirectory(const string &path) {
-	auto unicode_path = WindowsUtil::UTF8ToUnicode(path.c_str());
-	if (!SetCurrentDirectoryW(unicode_path.c_str())) {
-		throw IOException("Could not change working directory to \"%s\"", path);
 	}
 }
 
@@ -1007,10 +994,6 @@ int64_t FileHandle::Read(QueryContext context, void *buffer, idx_t nr_bytes) {
 	}
 
 	return bytes_read;
-}
-
-bool FileHandle::Trim(idx_t offset_bytes, idx_t length_bytes) {
-	return file_system.Trim(*this, offset_bytes, length_bytes);
 }
 
 int64_t FileHandle::Write(void *buffer, idx_t nr_bytes) {

@@ -43,7 +43,6 @@ public:
 	explicit LogicalDependency(CatalogEntry &entry);
 	LogicalDependency();
 	LogicalDependency(optional_ptr<Catalog> catalog, CatalogEntryInfo entry, Identifier catalog_str);
-	bool Refers(const CatalogEntry &target) const;
 
 public:
 	void Serialize(Serializer &serializer) const;

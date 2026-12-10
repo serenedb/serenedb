@@ -42,22 +42,15 @@ public:
 	bool HasPrimaryIndex() const;
 	idx_t GetPrimaryIndex() const;
 	const string &GetFieldName() const;
-	PhysicalIndex ToPhysical() const;
 	bool HasType() const;
-	const LogicalType &GetScanType() const;
 	const LogicalType &GetType() const;
 	bool HasChildren() const;
-	idx_t ChildIndexCount() const;
 	const StorageIndex &GetChildIndex(idx_t idx) const;
-	StorageIndex &GetChildIndex(idx_t idx);
 	const vector<StorageIndex> &GetChildIndexes() const;
-	void AddChildIndex(StorageIndex new_index);
 	void SetType(const LogicalType &type_information);
 	void SetPushdownExtract();
 	bool IsPushdownExtract() const;
 	void SetIndex(idx_t new_index);
-	bool IsRowIdColumn() const;
-	bool IsRowNumberColumn() const;
 
 	void Serialize(Serializer &serializer) const;
 	static StorageIndex Deserialize(Deserializer &deserializer);

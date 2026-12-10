@@ -44,14 +44,8 @@ public:
 	void Read(QueryContext context, FileHandle &handle, uint64_t location);
 	//! Read into the FileBuffer from a memory-mapped file at the location.
 	void Read(QueryContext context, MemoryMappedFile &handle, uint64_t location);
-	//! Read into the FileBuffer from an in-memory source; the source must cover location + AllocSize() bytes.
-	void ReadFromMemory(const_data_ptr_t source, uint64_t location);
 	//! Write the FileBuffer to the location.
 	void Write(QueryContext context, FileHandle &handle, const uint64_t location);
-	//! Write the FileBuffer to the location in a memory-mapped file.
-	void Write(QueryContext context, MemoryMappedFile &handle, uint64_t location);
-
-	void Clear();
 
 	FileBufferType GetBufferType() const {
 		return type;
@@ -63,9 +57,6 @@ public:
 		return buffer;
 	}
 
-	// Same rules as the constructor. We add room for a header, in addition to
-	// the requested user bytes. We then sector-align the result.
-	void Resize(uint64_t user_size, idx_t block_header_size);
 	void Resize(BlockManager &block_manager);
 
 	idx_t GetHeaderSize() const {

@@ -27,10 +27,6 @@ bool NumberText::HasIfma() {
 #endif
 }
 
-char *NumberText::Portable::WriteUnsigned(uint64_t value, char *out) {
-	return absl::numbers_internal::FastIntToBuffer(value, out);
-}
-
 char *NumberText::WriteUnsigned(uint64_t value, char *out) {
 #if defined(__x86_64__)
 	if (HAS_IFMA) {

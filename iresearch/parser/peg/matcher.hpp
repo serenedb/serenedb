@@ -423,7 +423,6 @@ public:
 	virtual SuggestionType AddSuggestion(MatchState &state) const;
 	virtual SuggestionType AddSuggestionInternal(MatchState &state) const = 0;
 	virtual string ToString() const = 0;
-	void Print() const;
 
 	MatcherType Type() const {
 		return type;

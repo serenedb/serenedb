@@ -52,10 +52,6 @@ void DistinctStatistics::UpdateInternal(const Vector &new_data, idx_t count, Vec
 	log->Update(new_data, hashes);
 }
 
-string DistinctStatistics::ToString() const {
-	return StringUtil::Format("[Approx Unique: %llu]", GetCount());
-}
-
 idx_t DistinctStatistics::GetCount() const {
 	if (sample_count == 0 || total_count == 0) {
 		return 0;
@@ -71,20 +67,6 @@ idx_t DistinctStatistics::GetCount() const {
 	// Estimate total uniques using Good Turing Estimation
 	idx_t estimate = LossyNumericCast<idx_t>(u + u1 / s * (n - s));
 	return MinValue<idx_t>(estimate, total_count);
-}
-
-bool DistinctStatistics::TypeIsSupported(const LogicalType &type) {
-	switch (type.InternalType()) {
-	case PhysicalType::LIST:
-	case PhysicalType::STRUCT:
-	case PhysicalType::ARRAY:
-		return false; // We don't support nested types
-	case PhysicalType::BIT:
-	case PhysicalType::BOOL:
-		return false; // Doesn't make much sense
-	default:
-		return true;
-	}
 }
 
 } // namespace duckdb

@@ -132,16 +132,8 @@ struct VariantUtils {
 	CollectNestedData(const UnifiedVariantVectorData &variant, VariantLogicalType expected_type,
 	                  const SelectionVector &value_index_sel, idx_t count, optional_idx row, idx_t offset,
 	                  array_ptr<VariantNestedData> child_data, ValidityMask &validity);
-	//! Generic unshredded traversal over a variant using a provided path
-	DUCKDB_API static void TraversePath(const UnifiedVariantVectorData &variant,
-	                                    const vector<VariantPathComponent> &components, idx_t count,
-	                                    array_ptr<VariantNestedData> nested_data, ValidityMask &validity,
-	                                    VariantPathSelection &path_selection);
-	DUCKDB_API static vector<uint32_t> ValueIsNull(const UnifiedVariantVectorData &variant, const SelectionVector &sel,
-	                                               idx_t count, optional_idx row);
 	DUCKDB_API static Value ConvertVariantToValue(const UnifiedVariantVectorData &variant, idx_t row,
 	                                              uint32_t values_idx);
-	DUCKDB_API static bool Verify(const Vector &variant, const SelectionVector &sel_p, idx_t count);
 	DUCKDB_API static void FinalizeVariantKeys(Vector &variant, OrderedOwningStringMap<uint32_t> &dictionary,
 	                                           SelectionVector &sel, idx_t sel_size);
 	DUCKDB_API static void VariantExtract(const Vector &input, const vector<VariantPathComponent> &components,

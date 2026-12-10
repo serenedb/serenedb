@@ -55,7 +55,6 @@ public:
 public:
 	static Executor &Get(ClientContext &context);
 
-	void Initialize(PhysicalOperator &physical_plan);
 	void Initialize(unique_ptr<PhysicalOperator> physical_plan);
 
 	void CancelTasks();
@@ -66,8 +65,6 @@ public:
 	}
 	//! Run one partial task slice on the calling thread and report the resulting state
 	QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
-	//! Report the execution state without running any task
-	QueryResultState Poll();
 	void WaitForTask();
 	void WaitForTask(absl::FunctionRef<bool()> is_done);
 	void SignalTaskRescheduled(lock_guard<mutex> &);
@@ -118,7 +115,6 @@ public:
 	void AddEvent(shared_ptr<Event> event);
 
 	void AddRecursiveCTE(PhysicalOperator &rec_cte);
-	void ReschedulePipelines(const vector<shared_ptr<MetaPipeline>> &pipelines, vector<shared_ptr<Event>> &events);
 
 	//! Whether or not the root of the pipeline is a result collector object
 	bool HasResultCollector();

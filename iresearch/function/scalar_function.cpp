@@ -42,10 +42,6 @@ bool ScalarFunctionCallbacks::operator==(const ScalarFunctionCallbacks &rhs) con
 	       bucket_rewrite == rhs.bucket_rewrite;
 }
 
-bool ScalarFunctionCallbacks::operator!=(const ScalarFunctionCallbacks &rhs) const {
-	return !(*this == rhs);
-}
-
 FunctionLocalState::~FunctionLocalState() {
 }
 
@@ -108,14 +104,6 @@ ScalarFunction::ScalarFunction(std::initializer_list<FunctionParameter> params, 
                                bind_lambda_function_t bind_lambda)
     : ScalarFunction(Identifier(), params, std::move(return_type), std::move(function), bind, statistics,
                      init_local_state, std::move(varargs), side_effects, null_handling, bind_lambda) {
-}
-
-bool ScalarFunction::operator==(const ScalarFunction &rhs) const {
-	return name == rhs.name && signature == rhs.signature && callbacks == rhs.callbacks && properties == rhs.properties;
-}
-
-bool ScalarFunction::operator!=(const ScalarFunction &rhs) const {
-	return !(*this == rhs);
 }
 
 void ScalarFunction::NopFunction(DataChunk &input, ExpressionState &state, Vector &result) {

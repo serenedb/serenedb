@@ -167,10 +167,6 @@ ArenaChunk *ArenaAllocator::GetHead() {
 	return head.get();
 }
 
-ArenaChunk *ArenaAllocator::GetTail() {
-	return tail;
-}
-
 bool ArenaAllocator::IsEmpty() const {
 	return head == nullptr;
 }

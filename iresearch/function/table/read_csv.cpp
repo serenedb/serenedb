@@ -47,10 +47,6 @@ unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo &file, const CSVRe
 ReadCSVData::ReadCSVData() {
 }
 
-void ReadCSVData::FinalizeRead(ClientContext &context) {
-	BaseCSVData::Finalize();
-}
-
 void ReadCSVTableFunction::ReadCSVAddNamedParameters(TableFunction &table_function) {
 	// the reader keeps the default of every option in CSVReaderOptions - an option the call leaves out is not passed
 	table_function.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {

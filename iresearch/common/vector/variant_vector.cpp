@@ -25,17 +25,8 @@ Vector &VariantVector::GetChildrenKeysIndex(Vector &vec) {
 	return StructVector::GetEntries(children)[0];
 }
 
-const Vector &VariantVector::GetChildrenKeysIndex(const Vector &vec) {
-	auto &children = ListVector::GetChild(GetChildren(vec));
-	return StructVector::GetEntries(children)[0];
-}
-
 Vector &VariantVector::GetChildrenValuesIndex(Vector &vec) {
 	auto &children = ListVector::GetChildMutable(GetChildren(vec));
-	return StructVector::GetEntries(children)[1];
-}
-const Vector &VariantVector::GetChildrenValuesIndex(const Vector &vec) {
-	auto &children = ListVector::GetChild(GetChildren(vec));
 	return StructVector::GetEntries(children)[1];
 }
 

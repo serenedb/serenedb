@@ -9,6 +9,7 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/common/enums/date_part_specifier.hpp"
 
 namespace duckdb {
 

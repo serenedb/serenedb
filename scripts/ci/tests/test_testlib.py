@@ -17,7 +17,7 @@ sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "
 import ci  # noqa: E402
 import generated  # noqa: E402
 import services  # noqa: E402
-from testlib import cli, proc, report, scheduler  # noqa: E402
+from testlib import cli, proc, report, scheduler, servers  # noqa: E402
 from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
                                Unit)
 from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
@@ -300,7 +300,8 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
                        ("unnamed.test", "statement error\n  create secret (TYPE s3)\n"),
                        ("drop.test", "statement ok\nDROP TEMPORARY SECRET s\n"),
                        ("set.test", "statement ok\nset global threads = 1\n"),
-                       ("reset.test", "statement ok\nRESET GLOBAL threads\n")):
+                       ("reset.test", "statement ok\nRESET GLOBAL threads\n"),
+                       ("show.test", "query\nSHOW ALL;\n----\n")):
         (base / name).write_text(text)
     monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
     ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
@@ -328,6 +329,23 @@ def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypa
     assert files(["sqllogic", "recovery"]) == ["sdb/local.test"]
     assert files(["internet"]) == ["recovery/a_internet_s3.test_slow", "sdb/remote_internet.test_slow"]
     assert "internet" in cli.DEFAULT_SUITES
+
+
+def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_path):
+    ctx = SimpleNamespace(build=SimpleNamespace(bin=lambda name: Path("/bin") / name,
+                                                sanitizer_env=lambda d: {}, coverage_env=lambda d: {}),
+                          root=tmp_path, out_dir=tmp_path, base_env={})
+    issued = []
+    monkeypatch.setattr(servers.proc, "spawn", lambda *args, **kwargs: SimpleNamespace(poll=lambda: None))
+    monkeypatch.setattr(servers.Server, "_wait_ready", lambda self: True)
+    monkeypatch.setattr(servers.Server, "_reserve_port", lambda self: 1)
+    monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: issued.append(sql) or "")
+    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SHARED_SERVER_SETTINGS)
+    server.start()
+    assert issued == ["SET GLOBAL fsync_mode = 'none'"]
+    monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: None)
+    with pytest.raises(RuntimeError, match="did not take SET GLOBAL fsync_mode"):
+        server.start()
 
 
 def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypatch, tmp_path):

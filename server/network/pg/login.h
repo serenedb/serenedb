@@ -58,6 +58,7 @@ hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
                           hba::HostLookup& host);
 
 struct RoleLogin {
+  uint64_t oid = 0;
   bool can_login = false;
   bool password_expired = false;
 };

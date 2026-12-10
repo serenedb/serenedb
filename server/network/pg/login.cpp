@@ -188,6 +188,7 @@ RoleLogin ReadRoleLogin(std::string_view user) {
   RoleLogin login;
   catalog::ReadEntry<duckdb::RoleEntry>(
     user, [&](const duckdb::RoleEntry& role) {
+      login.oid = role.oid;
       login.can_login = role.CanLogin();
       login.password_expired =
         role.HasValidUntil() &&
@@ -217,6 +218,10 @@ yaclib::Task<LoginResult> Login(const hba::Decision& decision,
     cert = ReadPeerCertificate(peer.ssl);
     if (!cert.verified) {
       co_return LoginResult{.status = LoginStatus::kNoCertificate};
+    }
+    if (rule.clientcert == hba::ClientCert::VerifyFull &&
+        !CertificateMatches(rule, cert, user)) {
+      co_return LoginResult{.status = LoginStatus::kFailed};
     }
   }
   const auto verdict = [](bool ok) {
@@ -297,11 +302,6 @@ yaclib::Task<LoginResult> Login(const hba::Decision& decision,
     case Method::Pam:
     case Method::Bsd:
       SDB_UNREACHABLE();
-  }
-  if (status == LoginStatus::kOk &&
-      rule.clientcert == hba::ClientCert::VerifyFull &&
-      !CertificateMatches(rule, cert, user)) {
-    status = LoginStatus::kFailed;
   }
   if (status != LoginStatus::kOk) {
     co_return LoginResult{.status = status};

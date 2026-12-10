@@ -71,10 +71,12 @@ class HeaderSecrets final : public pg::LoginSecrets {
     co_return std::string{_password};
   }
 
-  yaclib::Task<pg::LoginStatus> Prove(pg::hba::Method method, bool) final {
-    const auto credential = _credentials.LookupCredential(_user);
+  yaclib::Task<pg::LoginStatus> Prove(pg::hba::Method method,
+                                      bool doomed) final {
+    const auto credential = _credentials.LookupCredential(_user).value_or(
+      Credential{.scram = _credentials.MockScram(_user)});
     const bool ok =
-      credential && PasswordMatches(*credential, method, _user, _password);
+      !doomed && PasswordMatches(credential, method, _user, _password);
     co_return ok ? pg::LoginStatus::kOk : pg::LoginStatus::kFailed;
   }
 
@@ -117,7 +119,7 @@ yaclib::Task<AuthResult> HttpAuthenticator::Authenticate(
     co_return refused;
   }
   const auto user = credentials.substr(0, colon);
-  if (user.empty() || !pg::ReadRoleLogin(user).can_login) {
+  if (user.empty()) {
     co_return refused;
   }
   const auto ruleset = pg::hba::GetHbaRuleset();
@@ -126,12 +128,14 @@ yaclib::Task<AuthResult> HttpAuthenticator::Authenticate(
     database.empty() ? irs::StaticStrings::kDefaultDatabase : database, host);
   HeaderSecrets secrets{*_credentials, user, credentials.substr(colon + 1)};
   auto result = co_await pg::Login(decision, peer, user, secrets, services);
-  if (result.status != pg::LoginStatus::kOk) {
+  const auto role = pg::ReadRoleLogin(user);
+  if (result.status != pg::LoginStatus::kOk || !role.can_login) {
     co_return refused;
   }
   co_return AuthResult{
     .context = {.user = std::string{user},
-                .system_user = std::move(result.system_user)},
+                .system_user = std::move(result.system_user),
+                .role = role.oid},
   };
 }
 

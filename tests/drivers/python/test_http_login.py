@@ -43,6 +43,7 @@ ROLES = {
     "drv_login_unlisted": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_samehost": f"LOGIN PASSWORD '{PASSWORD}'",
     "drv_login_reuse": f"LOGIN PASSWORD '{PASSWORD}'",
+    "drv_login_recreated": f"LOGIN PASSWORD '{PASSWORD}'",
 }
 
 RULES = """
@@ -61,6 +62,7 @@ host all drv_login_nologin 127.0.0.1/32 trust
 host all drv_login_ldap 127.0.0.1/32 ldap ldapserver=nope ldapbasedn=dc=x
 host all drv_login_samehost samehost scram-sha-256
 host all drv_login_reuse 127.0.0.1/32 scram-sha-256
+host all drv_login_recreated 127.0.0.1/32 scram-sha-256
 """
 
 
@@ -182,6 +184,27 @@ def test_a_connection_checks_an_authorization_header_once(server):
     finally:
         kept.close()
         fresh.close()
+
+
+def test_a_connection_forgets_a_login_whose_role_was_recreated(server):
+    conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    try:
+        assert _get(conn, "/test/session_user", "drv_login_recreated",
+                    PASSWORD) == (200, "drv_login_recreated")
+        with psycopg.connect(server.dsn(), autocommit=True) as admin:
+            admin.execute(
+                "REVOKE CONNECT ON DATABASE postgres FROM drv_login_recreated")
+            admin.execute("DROP ROLE drv_login_recreated")
+            admin.execute(
+                "CREATE ROLE drv_login_recreated LOGIN PASSWORD 'other'")
+            admin.execute(
+                "GRANT CONNECT ON DATABASE postgres TO drv_login_recreated")
+        assert _get(conn, "/test/session_user", "drv_login_recreated",
+                    PASSWORD) == (401, '{"error":"unauthorized"}')
+        assert _get(conn, "/test/session_user", "drv_login_recreated",
+                    "other") == (200, "drv_login_recreated")
+    finally:
+        conn.close()
 
 
 @pytest.mark.parametrize("authorization", [

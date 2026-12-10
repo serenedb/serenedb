@@ -1066,8 +1066,8 @@ yaclib::Task<LoginStatus> PgWireSession<Kind>::Prove(hba::Method method,
     if (!password) {
       co_return LoginStatus::kAnswered;
     }
-    const bool ok =
-      credential && VerifyCleartext(*credential, UserName(), *password);
+    const bool ok = !doomed && credential &&
+                    VerifyCleartext(*credential, UserName(), *password);
     co_return ok ? LoginStatus::kOk : LoginStatus::kFailed;
   }
   if (method == hba::Method::Md5 && credential && credential->md5) {

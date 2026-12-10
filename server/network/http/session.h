@@ -204,6 +204,11 @@ class HttpSession final
       if (!login.role) {
         THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
       }
+      if (_identity.role && login.role != _identity.role) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+          ERR_MSG("role with OID ", _identity.role, " does not exist"));
+      }
       const auto& role = login.role;
       const auto database_id = login.database;
 
@@ -422,7 +427,8 @@ class HttpSession final
                        text.size()};
     };
     if (!_authorization.empty() &&
-        ConstantTimeEqual(bytes(authorization), bytes(_authorization))) {
+        ConstantTimeEqual(bytes(authorization), bytes(_authorization)) &&
+        pg::ReadRoleLogin(_authorized.user).oid == _authorized.role) {
       co_return http::AuthResult{.context = _authorized};
     }
     auto result = co_await _auth.Authenticate(authorization, _peer, _database,

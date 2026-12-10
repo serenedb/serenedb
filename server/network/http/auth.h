@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <yaclib/coro/task.hpp>
@@ -34,6 +35,7 @@ namespace sdb::network::http {
 struct AuthContext {
   std::string user;
   std::string system_user;
+  uint64_t role = 0;
 
   bool operator==(const AuthContext&) const = default;
 };

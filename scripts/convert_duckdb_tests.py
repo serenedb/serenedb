@@ -2715,7 +2715,51 @@ def finalize_reference(in_text, text, work):
     home = [str(Path.home())] if len(Path.home().parts) > 2 else []
     roots = sorted({*home, str(work.resolve()), real, tempfile.gettempdir()}, key=len, reverse=True)
     text = re.sub("(?:" + "|".join(map(re.escape, roots)) + r")(?:/[^\s'\"]*|\.\.\.)?", "<slt:ignore>", text)
-    return shorten_errors(cut_path_contexts(text))
+    return shorten_errors(cut_path_contexts(cut_machine_paths(text, [resources, *roots])))
+
+
+GENERIC_PATH_PARTS = frozenset(("home", "tmp", "usr", "opt", "var", "src", "data", "test", "tests", "sql", "core",
+                                "resources", "duckdb"))
+PATH_RUN = re.compile(r"[^\s'\"<>]+")
+PATH_PART = re.compile(r"[^/,]+")
+
+
+def machine_stretch(tokens, parts):
+    best = None
+    for i in range(len(tokens)):
+        for j in range(len(parts)):
+            k = 0
+            while i + k < len(tokens) and j + k < len(parts):
+                token, part = tokens[i + k][2], parts[j + k]
+                cut_left = i + k == 0 and part.endswith(token)
+                cut_right = i + k == len(tokens) - 1 and part.startswith(token)
+                if token != part and not cut_left and not cut_right:
+                    break
+                k += 1
+            if k >= 2 and any(p not in GENERIC_PATH_PARTS for p in parts[j:j + k]) and \
+                    (best is None or k > best[1] - best[0]):
+                best = (i, i + k)
+    return best
+
+
+def cut_machine_paths(text, roots):
+    rooted = [[p for p in Path(r).parts if p != "/"] for r in roots]
+
+    def cut(m):
+        run = m.group(0)
+        tokens = [(t.start(), t.end(), t.group(0)) for t in PATH_PART.finditer(run)]
+        spans = [s for s in (machine_stretch(tokens, parts) for parts in rooted) if s]
+        if not spans:
+            return run
+        first, last = max(spans, key=lambda s: s[1] - s[0])
+        start = tokens[first - 1][1] if first else 0
+        end = tokens[last][0] if last < len(tokens) else len(run)
+        return run[:start] + "<slt:ignore>" + run[end:]
+
+    previous = None
+    while previous != text:
+        previous, text = text, PATH_RUN.sub(cut, text)
+    return re.sub(r"(?:<slt:ignore>)+", "<slt:ignore>", text)
 
 
 def cut_path_contexts(text):

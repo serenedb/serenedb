@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 control substitution on
@@ -26,13 +25,13 @@ SELECT parse_path(filename) FROM read_text('${TEST_RESOURCES}/duckdb/test/sql/ta
 query
 SELECT parse_path(filename) FROM read_text(['${TEST_RESOURCES}/duckdb/test/sql/table_function/files/one.txt', '${TEST_RESOURCES}/duckdb/test/sql/table_function/files/two.txt']) ORDER BY ALL;
 ----
-{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,one.txt}
-{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,two.txt}
+{<slt:ignore>test,sql,table_function,files,one.txt}
+{<slt:ignore>test,sql,table_function,files,two.txt}
 
 query
 SELECT parse_path(filename), size, content FROM read_blob('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/four.blob');
 ----
-{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,four.blob}	178	\\x504b03040a0000000000ac693d581474cec70a0000000a00000009001c00666f75722e626c6f6255540900036396b7656596b76575780b000104f5010000041400000046c3b6c3b62042c3a472504b01021e030a0000000000ac693d581474cec70a0000000a000000090018000000000001000000a48100000000666f75722e626c6f6255540500036396b76575780b000104f50100000414000000504b050600000000010001004f0000004d0000000000
+{<slt:ignore>test,sql,table_function,files,four.blob}	178	\\x504b03040a0000000000ac693d581474cec70a0000000a00000009001c00666f75722e626c6f6255540900036396b7656596b76575780b000104f5010000041400000046c3b6c3b62042c3a472504b01021e030a0000000000ac693d581474cec70a0000000a000000090018000000000001000000a48100000000666f75722e626c6f6255540500036396b76575780b000104f50100000414000000504b050600000000010001004f0000004d0000000000
 
 statement error
 SELECT parse_path(filename), size, content FROM read_text('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/four.blob');
@@ -43,9 +42,9 @@ SELECT parse_path(filename), size, content FROM read_text('${TEST_RESOURCES}/duc
 query
 SELECT size, parse_path(filename), content  FROM read_text('${TEST_RESOURCES}/duckdb/test/sql/table_function/files/*.txt') ORDER BY filename, size;
 ----
-12	{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,one.txt}	Hello World!
-2	{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,three.txt}	42
-10	{/,home,mbkkt,interim,move-tests-work,core,resources,duckdb,test,sql,table_function,files,two.txt}	Föö Bär
+12	{<slt:ignore>test,sql,table_function,files,one.txt}	Hello World!
+2	{<slt:ignore>test,sql,table_function,files,three.txt}	42
+10	{<slt:ignore>test,sql,table_function,files,two.txt}	Föö Bär
 
 # Test that the last_modified timestamp is reasonably correct
 query rowsort

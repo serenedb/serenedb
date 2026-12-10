@@ -1029,6 +1029,17 @@ def test_a_reference_keeps_no_path_of_the_machine_that_printed_it(conv, tmp_path
         "This error signals a bug\n")
 
 
+@pytest.mark.parametrize("text, cut", [
+    ("<slt:ignore>home/someone/inter<slt:ignore>", "<slt:ignore>"),
+    ("ne/interim/tmp/data/x.avro\t1000", "<slt:ignore>data/x.avro\t1000"),
+    ("{/,home,someone,interim,tmp,data,x.csv}", "{<slt:ignore>data,x.csv}"),
+    ("read 'someone/interim' twice", "read '<slt:ignore>' twice"),
+    ("home/test\tcore/resources/duckdb\tinterim/x", "home/test\tcore/resources/duckdb\tinterim/x"),
+])
+def test_a_reference_keeps_no_piece_of_the_machine_s_paths_either(conv, text, cut):
+    assert conv.cut_machine_paths(text, ["/home/someone/interim/tmp", "/home/someone"]) == cut
+
+
 def test_server_wide_settings_are_the_global_ones_of_serened_duckdb(conv):
     assert conv.server_wide(conv.SERENED_DUCKDB) == {"all", "default_null_order", "max_memory", "memory_limit",
                                                      "demo_global", "fork_global"}

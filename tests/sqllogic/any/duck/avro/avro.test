@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 
 control substitution on
@@ -79,11 +78,11 @@ Sean	NULL	NULL	<slt:ignore>data/avro/userdata1.avro
 query
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata*.avro', filename=true) SELECT filename[11:], count(*), max(salary) GROUP BY filename ORDER BY filename;
 ----
-t/interim/move-tests-work/core/resources/duckdb/data/avro/userdata1.avro	1000	286592.99
-t/interim/move-tests-work/core/resources/duckdb/data/avro/userdata2.avro	998	286587.01
-t/interim/move-tests-work/core/resources/duckdb/data/avro/userdata3.avro	1000	286735.82
-t/interim/move-tests-work/core/resources/duckdb/data/avro/userdata4.avro	1000	286147.64
-t/interim/move-tests-work/core/resources/duckdb/data/avro/userdata5.avro	1000	286384.03
+<slt:ignore>data/avro/userdata1.avro	1000	286592.99
+<slt:ignore>data/avro/userdata2.avro	998	286587.01
+<slt:ignore>data/avro/userdata3.avro	1000	286735.82
+<slt:ignore>data/avro/userdata4.avro	1000	286147.64
+<slt:ignore>data/avro/userdata5.avro	1000	286384.03
 
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/users.avro'));

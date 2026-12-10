@@ -143,14 +143,7 @@ FROM read_avro('${__TEST_DIR__}/header_cut_in_key.avro')
 statement ok
 COPY (SELECT from_hex('4F626A0102166176726F2E736368656D610C226C6F6E6722005D4E1AC0')::BLOB) TO '${__TEST_DIR__}/header_cut_in_sync.avro' (FORMAT BLOB)
 
-onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_cut_in_sync.avro')
 ----
-<slt:ignore>home/mbkkt/inter<slt:ignore>
-
-
-# DUCKDB_ERROR: <slt:ignore>home/mbkkt/inter<slt:ignore>
-skipif duckdb
-statement error
-FROM read_avro('${__TEST_DIR__}/header_cut_in_sync.avro')
+<slt:ignore>

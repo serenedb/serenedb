@@ -1,5 +1,9 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/parser/expression/case_expression.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/expression/collate_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -34,6 +38,8 @@
 #include "iresearch/storage/table_storage_info.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/parser/tableref/bound_ref_wrapper.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
 
 #include <absl/algorithm/container.h>
@@ -531,6 +537,17 @@ static bool ReadsOnly(const ParsedExpression &expr, TableCatalogEntry &table, co
 	return only;
 }
 
+// An INSERT ... SELECT supplies a value for every targeted column, so naming a generated column there is not
+// allowed: a generated column only accepts DEFAULT (handled by the VALUES binder). Matches PostgreSQL.
+static void CheckSelectSkipsGenerated(TableCatalogEntry &table, const vector<LogicalIndex> &named_column_map) {
+	for (auto &col_idx : named_column_map) {
+		auto &col = table.GetColumn(col_idx);
+		if (col.Generated()) {
+			throw BinderException("Cannot insert into a generated column \"%s\"", col.Name().GetIdentifierName());
+		}
+	}
+}
+
 unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table) {
 	D_ASSERT(node.on_conflict_info);
 
@@ -602,26 +619,44 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 		merge_into->node->using_columns = on_conflict_info.indexed_columns;
 	}
 
-	// expand any default values
+	// the MERGE INTO only uses the column list as aliases of its source, so check it like a plain INSERT
+	vector<LogicalIndex> named_column_map;
 	auto values_list = node.GetValuesList();
+	if (node.column_order == InsertColumnOrder::INSERT_BY_POSITION) {
+		vector<LogicalType> expected_types;
+		physical_index_vector_t<idx_t> column_index_map;
+		BindInsertColumnList(table, node.columns, node.default_values, named_column_map, expected_types,
+		                     column_index_map);
+		if (node.select_statement && !values_list) {
+			CheckSelectSkipsGenerated(table, named_column_map);
+		}
+	}
+	// expand any default values
 	if (values_list) {
-		vector<LogicalIndex> named_column_map;
-		if (node.columns.empty()) {
-			for (auto &col : table.GetColumns().Physical()) {
+		if (named_column_map.empty()) {
+			for (auto &col : columns.Physical()) {
 				named_column_map.push_back(col.Logical());
-			}
-		} else {
-			// Ensure that the columns are valid.
-			for (auto &col_name : node.columns) {
-				auto col_idx = table.GetColumnIndex(col_name);
-				named_column_map.push_back(col_idx);
 			}
 		}
 		ExpandDefaultInValuesList(node, table, values_list, named_column_map);
 	}
 	// set up the data source
 	unique_ptr<TableRef> source;
-	if (node.select_statement) {
+	if (node.select_statement && node.column_order == InsertColumnOrder::INSERT_BY_POSITION && !values_list) {
+		// bind the SELECT once, to check its columns and keep its bind time effects single
+		auto select_binder = Binder::CreateBinder(context, this);
+		SubqueryRef select_ref(std::move(node.select_statement), "excluded");
+		auto bound_select = select_binder->Bind(select_ref);
+		auto expected_columns = node.columns.empty() ? columns.PhysicalColumnCount() : node.columns.size();
+		CheckInsertColumnCountMismatch(expected_columns, bound_select.types.size(), !node.columns.empty(), table.name);
+		// a parsed subquery around it takes the column aliases
+		auto select_stmt = make_uniq<SelectStatement>();
+		auto select_node = make_uniq<SelectNode>();
+		select_node->select_list.push_back(make_uniq<StarExpression>());
+		select_node->from_table = make_uniq<BoundRefWrapper>(std::move(bound_select), std::move(select_binder));
+		select_stmt->node = std::move(select_node);
+		source = make_uniq<SubqueryRef>(std::move(select_stmt), "excluded");
+	} else if (node.select_statement) {
 		source = make_uniq<SubqueryRef>(std::move(node.select_statement), "excluded");
 	} else {
 		source = make_uniq<EmptyTableRef>();
@@ -662,6 +697,32 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 			source->column_name_alias.emplace_back(column.Name());
 		}
 	}
+	// cast the conflict columns to the types of the table, so they are compared as they are inserted
+	auto cast_star = make_uniq<StarExpression>();
+	for (auto &distinct_on_columns : all_distinct_on_columns) {
+		for (auto &col : distinct_on_columns) {
+			auto &type = columns.GetColumn(col).Type();
+			if (!TypeExpression::CanRepresent(type) || type.HasAlias() || type.id() == LogicalTypeId::ENUM) {
+				// a parsed cast resolves these types again, by name or from all their values
+				continue;
+			}
+			unique_ptr<ParsedExpression> key = make_uniq<CastExpression>(type, make_uniq<ColumnRefExpression>(col));
+			if (type.id() == LogicalTypeId::VARCHAR) {
+				// a cast from VARCHAR keeps the collation of its source
+				key = make_uniq<CollateExpression>(StringType::GetCollation(type), std::move(key));
+			}
+			cast_star->ReplaceListMutable()[col] = std::move(key);
+		}
+	}
+	if (!cast_star->ReplaceList().empty()) {
+		auto cast_node = make_uniq<SelectNode>();
+		cast_node->select_list.push_back(std::move(cast_star));
+		cast_node->from_table = std::move(source);
+		auto cast_stmt = make_uniq<SelectStatement>();
+		cast_stmt->node = std::move(cast_node);
+		source = make_uniq<SubqueryRef>(std::move(cast_stmt), "excluded");
+	}
+
 	// push DISTINCT ON(unique_columns)
 	for (auto &distinct_on_columns : all_distinct_on_columns) {
 		auto distinct_stmt = make_uniq<SelectStatement>();
@@ -756,6 +817,17 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		return std::move(*expanded);
 	}
 
+	if (node.column_order == InsertColumnOrder::INSERT_BY_NAME) {
+		if (node.GetValuesList()) {
+			throw BinderException("INSERT BY NAME can only be used when inserting from a SELECT statement");
+		}
+		if (node.default_values) {
+			throw BinderException("INSERT BY NAME cannot be combined with with DEFAULT VALUES");
+		}
+		if (!node.columns.empty()) {
+			throw BinderException("INSERT BY NAME cannot be combined with an explicit column list");
+		}
+	}
 	const auto target = NewRelationChecks();
 
 	auto values_list = node.GetValuesList();
@@ -764,15 +836,6 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	const auto bind_by_name = [&]() {
 		if (select_by_name || node.column_order != InsertColumnOrder::INSERT_BY_NAME) {
 			return;
-		}
-		if (values_list) {
-			throw BinderException("INSERT BY NAME can only be used when inserting from a SELECT statement");
-		}
-		if (node.default_values) {
-			throw BinderException("INSERT BY NAME cannot be combined with with DEFAULT VALUES");
-		}
-		if (!node.columns.empty()) {
-			throw BinderException("INSERT BY NAME cannot be combined with an explicit column list");
 		}
 		D_ASSERT(node.select_statement);
 		select_by_name = Binder::CreateBinder(context, this);
@@ -884,17 +947,9 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		                   .first(MinValue<idx_t>(source_columns, named_column_map.size())));
 	};
 
-	// An INSERT ... SELECT supplies a value for every targeted column, so naming a
-	// generated column there is not allowed -- a generated column only accepts
-	// DEFAULT (handled by the VALUES binder). Matches PostgreSQL. A VALUES insert
-	// is also carried on select_statement, so exclude it via values_list.
+	// A VALUES insert is also carried on select_statement, so exclude it via values_list.
 	if (node.select_statement && !values_list) {
-		for (auto &col_idx : named_column_map) {
-			auto &col = table.GetColumn(col_idx);
-			if (col.Generated()) {
-				throw BinderException("Cannot insert into a generated column \"%s\"", col.Name().GetIdentifierName());
-			}
-		}
+		CheckSelectSkipsGenerated(table, named_column_map);
 	}
 
 	// bind the default values

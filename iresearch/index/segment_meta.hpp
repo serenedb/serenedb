@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <string_view>
 #include <vector>
 

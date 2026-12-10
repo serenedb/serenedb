@@ -95,18 +95,21 @@ def _cancellable_files(ctx):
     return files
 
 
+def cancellation_files(files, skips, engine):
+    return [f for f in files if not skipped(skips, f"sqllogic:{engine}:{f}")]
+
+
 def cancellation_units(ctx, args, skips):
     files = _cancellable_files(ctx)
-    if not files:
-        return []
     seconds = args.fuzz_seconds
     timeout = seconds + max(ctx.timeout_floor, 2 * CANCEL_STOP_SECONDS * ctx.config.slowdown)
     units = []
     for engine in sqllogic.ENGINES:
         uid = f"cancellation:{engine}"
-        if skipped(skips, uid):
+        mine = cancellation_files(files, skips, engine)
+        if not mine or skipped(skips, uid):
             continue
-        units.append(Unit(uid, "cancellation", _cancellation_run(ctx, files, engine, seconds),
+        units.append(Unit(uid, "cancellation", _cancellation_run(ctx, mine, engine, seconds),
                           cpus=CANCEL_FILES, mem_gb=4.0, cost=seconds, timeout=timeout,
                           label=False))
     return units

@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test unnamed struct casts
+
+statement error
+select row(42, 'hello') union all select '{'': 42,'': hello}';
+
+query rowsort
+select row(42, 'hello') union all select '(84, world)';
+----
+(42,hello)
+(84,world)

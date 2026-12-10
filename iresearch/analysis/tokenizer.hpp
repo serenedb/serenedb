@@ -22,13 +22,13 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/common/optional_ptr.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <string_view>
 #include <tuple>

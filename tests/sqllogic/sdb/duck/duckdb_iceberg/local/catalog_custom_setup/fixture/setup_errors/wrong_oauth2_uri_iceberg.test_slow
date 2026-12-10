@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+statement error
+attach '' as my_datalake (
+	TYPE ICEBERG,
+	AUTHORIZATION_TYPE 'oauth2'
+)
+----
+<slt:ignore>AUTHORIZATION_TYPE is 'oauth2', yet no 'secret' was provided, and no client_id+client_secret were provided. Please provide one of the listed options or change the 'authorization_type'.<slt:ignore>
+
+
+statement error
+attach '' as my_datalake (
+	TYPE ICEBERG,
+	AUTHORIZATION_TYPE 'oauth2',
+	CLIENT_ID 'root'
+)
+----
+<slt:ignore>AUTHORIZATION_TYPE is 'oauth2', yet no 'oauth2_server_uri' was provided, and no 'uri' was provided to fall back on. Please provide one or change the 'authorization_type'.<slt:ignore>
+
+
+statement error Missing required parameter 'client_secret' for authorization_type 'oauth2'
+attach '' as my_datalake (
+	TYPE ICEBERG,
+	AUTHORIZATION_TYPE 'oauth2',
+	CLIENT_ID 'root',
+	oauth2_server_uri 'test'
+)
+
+statement error
+attach '' as my_datalake (
+	TYPE ICEBERG,
+	AUTHORIZATION_TYPE 'oauth2',
+	CLIENT_ID 'root',
+	oauth2_server_uri 'test',
+	SECRET 'test'
+)
+----
+<slt:ignore>Both 'secret' and the following oauth2 option(s) were given: client_id, oauth2_server_uri. These are mutually exclusive<slt:ignore>

@@ -20,13 +20,13 @@
 
 #include "network/http/result_texts.h"
 
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/string_copy.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/formats/value_text.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/string_copy.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/formats/value_text.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <optional>
 #include <type_traits>
 

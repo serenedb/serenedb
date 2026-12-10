@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test WAL restart with updates and insertions
+
+# load the DB from disk
+statement ok
+CREATE TABLE test(i INTEGER PRIMARY KEY, j INTEGER);
+
+statement ok
+INSERT INTO test SELECT r, r FROM range(2000) t(r);
+
+statement ok
+CHECKPOINT
+
+statement ok
+INSERT INTO test SELECT r, r FROM range(2000,200000) t(r)
+
+statement ok
+UPDATE test SET j=j+1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO test SELECT r, r FROM range(200000,400000) t(r)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select count(*) FROM test
+----
+400000

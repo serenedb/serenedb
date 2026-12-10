@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: DISTINCT, FILTER and ORDER BY on a macro call apply to the aggregates in its body
+
+statement ok
+CREATE MACRO my_list(x) AS list(x)
+
+statement ok
+CREATE MACRO my_sorted_list(x) AS list(x ORDER BY x DESC)
+
+statement ok
+CREATE MACRO my_bounds(x) AS min(x) || '-' || max(x)
+
+statement ok
+CREATE MACRO my_plus(x) AS x + 1
+
+statement error
+SELECT my_plus(x ORDER BY x) FROM (VALUES (1)) t(x)
+----
+<slt:ignore>is a Macro Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.<slt:ignore>

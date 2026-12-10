@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: read_avro resolves records, enums and fixed referenced by short and full names across namespaces
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/named_types.avro'))
+----
+by_key	MAP(VARCHAR, ENUM('SPADES', 'HEARTS'))
+dotted	STRUCT(v BIGINT)
+dotted2	STRUCT(v BIGINT)
+h1	BLOB
+h2	BLOB
+h3	BLOB
+id	INTEGER
+maybe	UNION(u1 STRUCT(x INTEGER, y INTEGER), u2 STRUCT(word VARCHAR))
+other	STRUCT(p STRUCT(x INTEGER, y INTEGER), q STRUCT(word VARCHAR), r STRUCT(word VARCHAR), suit ENUM('SPADES', 'HEARTS'), suit2 ENUM('SPADES', 'HEARTS'))
+p1	STRUCT(x INTEGER, y INTEGER)
+p2	STRUCT(x INTEGER, y INTEGER)
+p3	STRUCT(x INTEGER, y INTEGER)
+p4	STRUCT(x INTEGER, y INTEGER)
+points	STRUCT(x INTEGER, y INTEGER)[]
+q2	STRUCT(word VARCHAR)
+suit3	ENUM('SPADES', 'HEARTS')
+
+query
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/named_types.avro') ORDER BY id
+----
+0	(1,2)	(3,4)	(5,6)	("(7,8)","(q)","(r)",SPADES,HEARTS)	(9,10)	(q2)	HEARTS	\\xDE\\xAD\\xBE\\xEF	\\x00\\x01\\x02\\x03	abcd	(11)	(12)	{"(13,14)","(15,16)"}	(17,18)	{"(a,SPADES)","(b,HEARTS)"}
+1	(-1,-2)	(-3,-4)	(-5,-6)	("(-7,-8)","(qq)","(rr)",HEARTS,SPADES)	(-9,-10)	(qq2)	SPADES	\\xFF\\xFF\\xFF\\xFF	wxyz	\\x00\\x00\\x00\\x00	(-11)	(-12)	{}	("other point")	()
+2	(0,0)	(0,0)	(0,0)	("(0,0)","("""")","("""")",SPADES,SPADES)	(0,0)	("")	HEARTS	1234	5678	9abc	(0)	(0)	{"(0,0)"}	NULL	{"(c,HEARTS)"}
+
+query
+SELECT id, union_tag(maybe) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/named_types.avro') ORDER BY id
+----
+0	u1
+1	u2
+2	NULL

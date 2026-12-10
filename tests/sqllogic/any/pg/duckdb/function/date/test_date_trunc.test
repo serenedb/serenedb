@@ -1,0 +1,158 @@
+control substitution on
+
+# description: Test date truncate functionality
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE dates(d DATE, s VARCHAR);
+
+statement ok
+CREATE TABLE timestamps(d TIMESTAMP, s VARCHAR);
+
+statement ok
+INSERT INTO dates VALUES
+	('1992-12-02', 'year'),
+	('1993-03-03', 'month'),
+	('1994-05-05', 'day'),
+	('2022-01-01', 'isoyear')
+;
+
+# test date_trunc with different combinations of constant/non-constant columns on both dates and timestamps
+query rowsort
+SELECT date_trunc(NULL::VARCHAR, NULL::TIMESTAMP) FROM dates;
+----
+date_trunc
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT date_trunc(s, NULL::TIMESTAMP) FROM dates;
+----
+date_trunc
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT date_trunc(NULL, d) FROM dates;
+----
+date_trunc
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT date_trunc(NULL::VARCHAR, NULL::TIMESTAMP) FROM timestamps LIMIT 3;
+----
+date_trunc
+
+query rowsort
+SELECT date_trunc(s, NULL::TIMESTAMP) FROM timestamps LIMIT 3;
+----
+date_trunc
+
+query rowsort
+SELECT date_trunc(NULL, d) FROM timestamps LIMIT 3;
+----
+date_trunc
+
+# Issue #4388: Verify DATE results for all timestamp types
+foreach temporal TIMESTAMP TIMESTAMP_MS TIMESTAMP_NS TIMESTAMP_S
+
+foreach datepart day doy dow isodow julian
+
+endloop
+
+endloop
+
+# Timestamps should return timestamp type
+query
+SELECT date_trunc('minute', TIMESTAMP '1992-02-02 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+# Test all truncate operators on timestamps
+query rowsort
+SELECT date_trunc(s, d) FROM timestamps;
+----
+date_trunc
+
+# Redo previous test but with casting to date first
+query rowsort
+SELECT date_trunc(s, CAST(d as DATE)) FROM timestamps;
+----
+date_trunc
+
+# Infinity passes through every fixed-width unit unchanged
+foreach unit day hour minute second millisecond microsecond
+
+query
+SELECT date_trunc('${unit}', '-infinity'::TIMESTAMP), date_trunc('${unit}', 'infinity'::TIMESTAMP);
+----
+date_trunc	date_trunc
+-infinity	infinity
+
+endloop
+
+# Test quarter operator more thoroughly
+query
+SELECT date_trunc('quarter', TIMESTAMP '2020-12-02 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('quarter', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('millennium', TIMESTAMP '1996-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('century', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('decade', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('year', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('day', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('hour', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('milliseconds', TIMESTAMP '2019-01-06 04:03:02.123456') FROM timestamps LIMIT 1;
+----
+date_trunc
+
+query
+SELECT date_trunc('microseconds', TIMESTAMP '2019-01-06 04:03:02.123456');
+----
+date_trunc
+2019-01-06 04:03:02.123456
+
+# Unknown specifier should fail
+statement error
+SELECT date_trunc('duck', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;

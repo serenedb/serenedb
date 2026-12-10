@@ -1,0 +1,101 @@
+mode skip https://github.com/serenedb/serenedb/issues/3043
+# description: Test ANY/ALL queries
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+# ANY is like EXISTS without NULL values
+query
+SELECT 2 > ANY(SELECT * FROM integers)
+----
+?column?
+t
+
+query
+SELECT 1 > ANY(SELECT * FROM integers)
+----
+?column?
+f
+
+query
+SELECT 4 > ALL(SELECT * FROM integers)
+----
+?column?
+t
+
+query
+SELECT 1 > ALL(SELECT * FROM integers)
+----
+?column?
+f
+
+# NULL input always results in NULL output
+query
+SELECT NULL > ANY(SELECT * FROM integers)
+----
+?column?
+NULL
+
+query
+SELECT NULL > ALL(SELECT * FROM integers)
+----
+?column?
+NULL
+
+# now with a NULL value in the input
+statement ok
+INSERT INTO integers VALUES (NULL)
+
+# ANY returns either true or NULL
+query
+SELECT 2 > ANY(SELECT * FROM integers)
+----
+?column?
+t
+
+query
+SELECT 1 > ANY(SELECT * FROM integers)
+----
+?column?
+NULL
+
+# ALL returns either NULL or false
+query
+SELECT 4 > ALL(SELECT * FROM integers)
+----
+?column?
+NULL
+
+query
+SELECT 1 > ALL(SELECT * FROM integers)
+----
+?column?
+f
+
+# NULL input always results in NULL
+query
+SELECT NULL > ANY(SELECT * FROM integers)
+----
+?column?
+NULL
+
+query
+SELECT NULL > ALL(SELECT * FROM integers)
+----
+?column?
+NULL
+
+# unsupported comparisons
+statement error
+SELECT 2 ^ ANY(SELECT * FROM integers)
+----
+db error: ERROR: row comparison operator must yield type boolean, not type double precision
+
+
+statement error
+SELECT 2 ^ ANY([1, 2, 3])
+----
+<slt:ignore>db error: ERROR: sy<slt:ignore>

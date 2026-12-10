@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test legacy null type binding
+
+statement ok
+SET legacy_disable_null_type=true;
+
+statement ok
+CREATE TABLE t AS SELECT NULL c
+
+query
+SELECT TYPEOF(c) FROM t
+----
+INTEGER

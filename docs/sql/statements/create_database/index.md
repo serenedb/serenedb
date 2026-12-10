@@ -83,7 +83,7 @@ A database that has [subscriptions](../create_subscription/index.md) cannot be d
 
 ## See also
 
-- [ATTACH / DETACH](../attach/index.md) — attach an existing database file
+- [ATTACH / DETACH](../attach/index.md) — attach another database
 - [USE](../use/index.md) — switch the active database
 
 ## Syntax

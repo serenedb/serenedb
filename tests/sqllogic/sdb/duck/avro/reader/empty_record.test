@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: read_avro reads a record without fields as a "NULL" column, also inside an array or as a union branch, and decodes the fields after it; arrays of items that take no bytes, fixed of size 0 or records of nulls, keep their counts
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/empty_record.avro'))
+----
+empties	"NULL"[]
+empty	"NULL"
+id	INTEGER
+trailer	VARCHAR
+
+query
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/empty_record.avro') ORDER BY id
+----
+0	NULL	{}	a
+1	NULL	{NULL,NULL,NULL}	b
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/empty_items.avro'))
+----
+blanks	BLOB[]
+id	BIGINT
+maybe	BIGINT
+units	STRUCT(n "NULL")[]
+
+query
+SELECT id, len(blanks), octet_length(blanks[1]), len(units), units[1], maybe FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/empty_items.avro') ORDER BY id
+----
+0	3	0	2	()	NULL
+1	0	NULL	1	()	42

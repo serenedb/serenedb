@@ -12,7 +12,7 @@ def test_temp_directory(shell):
             id INTEGER DEFAULT nextval('id_seq'),
             a INTEGER
         );""")
-        .statement("ATTACH ':memory:' AS s1;")
+        .statement("CREATE DATABASE s1;")
         .statement("CREATE TABLE s1.tbl AS FROM range(2000000);")
         .statement("INSERT INTO my_table (a) SELECT * FROM s1.tbl;")
         .statement("INSERT INTO my_table (a) SELECT * FROM s1.tbl;")

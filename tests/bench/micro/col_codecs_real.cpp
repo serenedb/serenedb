@@ -1328,7 +1328,7 @@ void Register() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   if (std::getenv("SDB_BENCH_NO_DICT_CACHE") || Cold()) {
     CsDb().GetObjectCache().SetMaxMemory(0);
   }
@@ -1343,7 +1343,7 @@ static int Main(int argc, char** argv) {
     std::error_code ec;
     std::filesystem::remove_all(SegRoot(), ec);
   }
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

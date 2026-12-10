@@ -1002,12 +1002,12 @@ BENCHMARK(OrRegexpsOverlapFusedWalk)->Apply(ApplySizes);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     for (auto& indexes : Indexes()) {
       indexes.clear();
     }
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
 
   benchmark::Initialize(&argc, argv);

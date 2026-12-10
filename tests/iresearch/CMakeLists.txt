@@ -23,7 +23,13 @@ target_include_directories(
 )
 target_link_libraries(
     iresearch-test-support
-    PUBLIC iresearch iresearch-test-object-store gtest simdjson simdutf
+    PUBLIC
+        sereneserver
+        iresearch
+        iresearch-test-object-store
+        gtest
+        simdjson
+        simdutf
 )
 
 add_executable(

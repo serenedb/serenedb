@@ -1422,12 +1422,12 @@ void RegisterAll() {
 
 static int Main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   RegisterAll();
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   gCorpora = {};
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

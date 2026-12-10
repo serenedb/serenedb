@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/preview/operations_manual/logging/overview
 - /docs/stable/operations_manual/logging/overview
 - /docs/contribution/logging/overview
 - /docs/configuration/logging/overview
-title: Logging
+title: "Logging: enable_logging, sdb_logs and log levels"
+sidebar_label: Logging
+description: "Turn on SereneDB logging with enable_logging and query the log with sdb_logs. Set the log level, filter by log type and choose where logs are stored."
 split: headings
 ---
 

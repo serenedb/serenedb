@@ -1,5 +1,6 @@
 ---
 title: Privileges
+description: "Grant and revoke privileges on tables, schemas and functions in SereneDB. Restrict access by column, transfer ownership and use predefined roles."
 sidebar_position: 4
 split: headings
 ---

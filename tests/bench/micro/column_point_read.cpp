@@ -451,12 +451,12 @@ POINT_CASES(StrideWarm);
 POINT_CASES(DenseWarm);
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   gSegs = {};
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

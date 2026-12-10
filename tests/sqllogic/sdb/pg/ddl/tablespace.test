@@ -139,34 +139,6 @@ CREATE INDEX docs_idx ON docs USING inverted(body ts_english) TABLESPACE ts_${__
 db error: ERROR: an index on a table is stored with the table and cannot be placed in a tablespace
 
 
-statement ok
-ATTACH ':memory:' AS duck_${__DATABASE__};
-
-
-statement error
-CREATE TABLE duck_${__DATABASE__}.main.plain (id INT) TABLESPACE ts_${__DATABASE__};
-----
-db error: ERROR: TABLESPACE is not supported for tables in a duckdb catalog
-
-
-statement ok
-CREATE TABLE duck_${__DATABASE__}.main.plain (id INT);
-
-
-statement error
-CREATE INDEX plain_id ON duck_${__DATABASE__}.main.plain (id) TABLESPACE ts_${__DATABASE__};
-----
-db error: ERROR: TABLESPACE is not supported for indexes in a duckdb catalog
-
-
-statement ok
-DROP TABLE duck_${__DATABASE__}.main.plain;
-
-
-statement ok
-DETACH duck_${__DATABASE__};
-
-
 statement error
 CREATE TABLE in_global (id INT) TABLESPACE pg_global;
 ----

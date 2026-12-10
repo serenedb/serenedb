@@ -23,17 +23,6 @@ Checkpoint the server's databases:
 <SqlLogicTest id="sql/statements/checkpoint/index/example_003" />
 
 
-## Checkpointing In-Memory DuckDB Databases
-
-An in-memory DuckDB database attached with `ATTACH ':memory:'` supports checkpointing. This has two key benefits:
-
--   Its tables support compression. This is disabled by default – you can turn it on using:
-
-    <SqlLogicTest id="sql/statements/checkpoint/index/example_004" />
-
-
--   Checkpointing triggers vacuuming deleted rows, allowing space to be reclaimed after deletes/truncation.
-
 ## Syntax
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
@@ -44,8 +33,6 @@ The server writes a new snapshot on its own once the WAL written since the last 
 
 The server's databases share one write-ahead log, so a checkpoint of any of them covers all of them. It runs while other transactions write, and `FORCE CHECKPOINT` behaves the same there.
 
-In an attached in-memory DuckDB database, the default `CHECKPOINT` command fails if other write transactions are running on it. `FORCE CHECKPOINT` stops new transactions on it from starting, waits for the running write transactions to finish, and then checkpoints.
-
 Checkpoints run during a [backup](../../../operations/backup.md) too. A `pg_backup_start` issued while a checkpoint is running waits for it to finish, and a checkpoint issued while `pg_backup_start` records its position waits for that.
 
 Also see the related [`PRAGMA` option](../../../configuration/pragmas.md#force-checkpoint) for further behavior modification.
@@ -53,5 +40,3 @@ Also see the related [`PRAGMA` option](../../../configuration/pragmas.md#force-c
 ### Reclaiming Space
 
 In the server's databases, a checkpoint does not drop deleted rows: compaction does, in the background or with [`VACUUM (COMPACT_*)`](../vacuum/index.md).
-
-In an attached in-memory DuckDB database, a checkpoint (automatic or otherwise) partially reclaims the memory held by deleted rows. It does not remove all deleted rows, but merges row groups that have a significant amount of deletes together, which requires ~25% of rows to be deleted in adjacent row groups (see [Checkpointing In-Memory DuckDB Databases](#checkpointing-in-memory-duckdb-databases) above).

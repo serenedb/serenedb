@@ -8,11 +8,11 @@ add_executable(
     backup/pg_control_test.cpp
     backup/restore_test.cpp
     client_context_await_test.cpp
+    database_detach_test.cpp
     database_directory_test.cpp
     drain_gate_test.cpp
     docs_search_test.cpp
     fd_table_test.cpp
-    duckdb_detach_test.cpp
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
     frame_stream_test.cpp
@@ -74,6 +74,7 @@ add_executable(
     connector/pg_progress_registry_test.cpp
     connector/pg_serialize_array_test.cpp
     connector/pg_serialize_chunk_test.cpp
+    connector/pg_serialize_record_test.cpp
     connector/pgoutput_test.cpp
     connector/reindex_removes_test.cpp
     connector/row_position_deduplicator_test.cpp

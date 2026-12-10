@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/import/gcs_import
 - /docs/guides/network_cloud_storage/gcs_import
 - /docs/preview/guides/network_cloud_storage/gcs_import
 - /docs/stable/guides/network_cloud_storage/gcs_import
-title: Google Cloud Storage Import
+title: "Google Cloud Storage Import: query gs:// files"
+sidebar_label: Google Cloud Storage Import
+description: "Read files from Google Cloud Storage in SereneDB: declare HMAC keys in a GCS secret, query gs:// paths with read_parquet, and attach a database file read-only."
 split: page
 ---
 

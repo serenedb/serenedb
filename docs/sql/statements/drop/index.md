@@ -1,5 +1,6 @@
 ---
 title: DROP
+description: "Remove tables, views and other catalog objects with DROP. Use CASCADE to drop dependent objects, and IF EXISTS to skip missing ones."
 split: headings
 ---
 

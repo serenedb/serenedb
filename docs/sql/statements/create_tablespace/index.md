@@ -1,5 +1,6 @@
 ---
 title: CREATE TABLESPACE
+description: "Place tables and whole databases on another disk or in S3 or Azure Blob Storage with CREATE TABLESPACE, and rename or drop a tablespace."
 split: headings
 ---
 
@@ -128,10 +129,10 @@ A temporary table and its indexes are kept in memory: they take no `TABLESPACE` 
 ERROR:  temporary objects cannot be placed in a tablespace
 ```
 
-A table or an index in a database other than a SereneDB database, such as an attached in-memory DuckDB database, takes no `TABLESPACE` clause:
+A table in a database other than a SereneDB database, such as an attached PostgreSQL database, takes no `TABLESPACE` clause:
 
 ```text
-ERROR:  TABLESPACE is not supported for tables in a duckdb catalog
+ERROR:  TABLESPACE is not supported for tables in a postgres catalog
 ```
 
 Create a database in a tablespace:

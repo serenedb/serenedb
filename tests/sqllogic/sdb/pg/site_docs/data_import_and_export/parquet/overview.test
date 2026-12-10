@@ -453,10 +453,10 @@ COPY
 # DOCS_TEST_BODY
 
 statement ok
-DETACH IF EXISTS parquet_overview_export_016;
+DROP DATABASE IF EXISTS parquet_overview_export_016;
 
 statement ok
-ATTACH ':memory:' AS parquet_overview_export_016;
+CREATE DATABASE parquet_overview_export_016;
 
 statement ok
 USE parquet_overview_export_016;
@@ -471,7 +471,7 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH parquet_overview_export_016;
+DROP DATABASE parquet_overview_export_016;
 
 # DOCS_TEST: example_017
 
@@ -829,10 +829,10 @@ COPY
 # DOCS_TEST_BODY
 
 statement ok
-DETACH IF EXISTS parquet_overview_export_035;
+DROP DATABASE IF EXISTS parquet_overview_export_035;
 
 statement ok
-ATTACH ':memory:' AS parquet_overview_export_035;
+CREATE DATABASE parquet_overview_export_035;
 
 statement ok
 USE parquet_overview_export_035;
@@ -847,7 +847,7 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH parquet_overview_export_035;
+DROP DATABASE parquet_overview_export_035;
 
 # DOCS_TEST: pg_types_write
 

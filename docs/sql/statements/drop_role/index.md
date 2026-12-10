@@ -1,5 +1,6 @@
 ---
 title: DROP ROLE
+description: "Remove one or more roles with DROP ROLE or DROP USER, after transferring the objects they own and revoking their grants."
 split: headings
 ---
 

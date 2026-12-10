@@ -1,5 +1,6 @@
 ---
 title: OpenTelemetry
+description: "Send OpenTelemetry logs, traces and metrics to SereneDB over OTLP/HTTP and query them in SQL tables, with BM25 search on log bodies and facets on attributes."
 split: headings
 ---
 

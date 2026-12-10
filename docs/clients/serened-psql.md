@@ -1,5 +1,6 @@
 ---
 title: serenedb psql
+description: "Query a running SereneDB server with serenedb psql, the PostgreSQL-compatible client in the serenedb binary. Run scripts, export CSV and pick an output format."
 sidebar_position: 9
 split: headings
 ---

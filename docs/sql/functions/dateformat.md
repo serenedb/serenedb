@@ -1,5 +1,7 @@
 ---
-title: Date Format Functions
+title: "Date Format Functions: strftime, strptime and to_char"
+sidebar_label: Date Format Functions
+description: "Convert dates and timestamps to strings and parse strings back with strftime, strptime and to_char. Lists every format specifier and template pattern."
 split: headings
 ---
 

@@ -1274,7 +1274,8 @@ def test_docs_a_one_page_subsection_is_listed_as_its_page() -> None:
 def test_docs_a_one_page_section_opens_its_page() -> None:
     r = _docs_shell("setops")
     assert r.returncode == 0, r.stderr
-    assert "path: sql/query_syntax/setops/index.md" in r.stdout
+    assert re.search(r"^path:\s+sql/query_syntax/setops/index\.md#", r.stdout,
+                     re.MULTILINE), r.stdout
 
 
 def test_docs_headings_wrap_to_the_width() -> None:
@@ -1394,7 +1395,7 @@ def _select_first_table(terminal: _Terminal) -> None:
 
 
 def _two_tables(terminal: _Terminal) -> None:
-    terminal.send("ATTACH ':memory:' AS nd;\r", until="AS nd;")
+    terminal.send("CREATE DATABASE nd;\r", until="DATABASE nd;")
     terminal.send("USE nd;\r", until="USE nd;")
     terminal.send("CREATE TABLE narrow_alpha (alpha_col INTEGER);\r",
                   until="narrow_alpha (alpha_col INTEGER);")

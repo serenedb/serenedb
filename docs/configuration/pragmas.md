@@ -1,5 +1,7 @@
 ---
-title: Pragmas
+title: "Pragmas: PRAGMA statements for metadata and settings"
+sidebar_label: Pragmas
+description: "Use PRAGMA statements in SereneDB to list tables and read table_info or database_size. Change settings for memory, profiling and the optimizer."
 split: headings
 ---
 
@@ -160,12 +162,6 @@ To allow this behavior, use the `order_by_non_integer_literal` option:
 The following statement returns the user agent that HTTP requests carry, `serenedb/<version>(<platform>) cpp`:
 
 <SqlLogicTest id="configuration/pragmas/example_022" />
-
-#### Metadata Information
-
-The following statement returns information on the metadata store (`block_id`, `total_blocks`, `free_blocks`, and `free_list`):
-
-<SqlLogicTest id="configuration/pragmas/example_023" />
 
 ## Progress Bar
 

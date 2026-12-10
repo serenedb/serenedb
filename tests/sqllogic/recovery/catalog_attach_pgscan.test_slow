@@ -6,7 +6,7 @@ control substitution on
 # DOES survive restart.
 
 statement ok
-ATTACH ':memory:' AS db121;
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS db121 (TYPE postgres);
 
 
 query

@@ -11,22 +11,3 @@ CHECKPOINT;
 
 statement ok
 FORCE CHECKPOINT;
-
-# DOCS_TEST: example_004
-
-statement ok
-DETACH IF EXISTS db42;
-
-# DOCS_TEST_BODY
-
-statement ok
-ATTACH ':memory:' AS db42 (COMPRESS);
-
-statement ok
-USE db42;
-
-statement ok
-USE postgres;
-
-statement ok
-DETACH IF EXISTS db42;

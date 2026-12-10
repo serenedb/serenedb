@@ -1,5 +1,6 @@
 ---
 title: ALTER TABLE
+description: "Use ALTER TABLE to add or drop columns, change a column's type or default, and add or drop constraints. Rename a table or move it to another schema."
 split: headings
 ---
 
@@ -76,7 +77,7 @@ Add a primary key to a column of a table:
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_014" />
 
-The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename, except in an attached DuckDB database, where a table that has an index can't be renamed. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, qualified with the table's schema where the new name alone would find another relation first, and the table's own triggers keep firing on it.
+The `RENAME TO` clause renames an entire table, changing its name in the schema. Indexes follow the rename. Views, functions, foreign keys and trigger bodies that refer to the table follow the new name, qualified with the table's schema where the new name alone would find another relation first, and the table's own triggers keep firing on it.
 
 <DocCallout type="tip">
     `ALTER TABLE` changes the schema of an existing table.
@@ -100,7 +101,7 @@ To rename a column of a table, use the `RENAME` or `RENAME COLUMN` clauses:
 
 <SqlLogicTest id="sql/statements/alter_table/rename_column_short/example_016" />
 
-The `RENAME [COLUMN]` clause renames a single column within a table. Constraints and indexes that use the column are updated automatically; in an attached DuckDB database, a table that has an index can't rename its columns. Views, table functions and triggers that read the column follow the new name, and so does a trigger's `UPDATE OF` list. A rename that a dependent can't follow unambiguously, such as one of a column that a `NATURAL` or `USING` join merges, fails with `cannot rename column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and names the dependent.
+The `RENAME [COLUMN]` clause renames a single column within a table. Constraints and indexes that use the column are updated automatically. Views, table functions and triggers that read the column follow the new name, and so does a trigger's `UPDATE OF` list. A rename that a dependent can't follow unambiguously, such as one of a column that a `NATURAL` or `USING` join merges, fails with `cannot rename column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and names the dependent.
 
 ## `ADD COLUMN`
 

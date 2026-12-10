@@ -9,10 +9,6 @@ DROP TABLE IF EXISTS jt_secret;
 
 
 statement ok
-DETACH IF EXISTS jt_ext;
-
-
-statement ok
 DROP DATABASE IF EXISTS jt_serene;
 
 
@@ -42,24 +38,6 @@ CREATE TEMPORARY JOB jt_deadinside AFTER 1 HOUR AS INSERT INTO jt_log VALUES ('t
 
 statement ok
 DROP JOB jt_deadinside;
-
-
-statement ok
-ATTACH ':memory:' AS jt_ext;
-
-
-statement error
-CREATE JOB jt_ext.main.jt_babsky AFTER 1 HOUR AS SELECT 1;
-----
-db error: ERROR: Jobs are not supported in schema "main"
-
-
-statement ok
-DROP JOB IF EXISTS jt_ext.main.jt_babsky;
-
-
-statement ok
-DETACH jt_ext;
 
 
 statement ok

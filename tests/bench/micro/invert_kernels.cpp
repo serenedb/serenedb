@@ -1956,7 +1956,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   }
   analysis::TokenizerOptions cfg;
   cfg.config = std::move(popts);
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::Connection con{db};
   auto analyzer =
     tests::MakeBound(cfg, duckdb::LogicalType::VARCHAR, *con.context);
@@ -2096,7 +2096,7 @@ BENCHMARK(BM_DictFusedLowCard)->Unit(benchmark::kMillisecond);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;

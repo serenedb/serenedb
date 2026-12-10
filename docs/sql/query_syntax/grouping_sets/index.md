@@ -1,5 +1,7 @@
 ---
-title: GROUPING SETS
+title: "GROUPING SETS: ROLLUP, CUBE and GROUPING_ID"
+sidebar_label: GROUPING SETS
+description: "Aggregate over several groupings in one query with GROUPING SETS, ROLLUP and CUBE. Tell subtotal rows from NULLs in the data with GROUPING_ID()."
 sidebar_position: 5
 split: headings
 ---

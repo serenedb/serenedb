@@ -59,7 +59,8 @@ uint32_t SearchEngine::MaxAnnBuildWorkers() noexcept {
 const irs::Workers& BuildWorkers() { return GetSearchEngine().BuildWorkers(); }
 
 SearchEngine::SearchEngine(Runtime& runtime)
-  : _runtime{runtime},
+  : _previous{gInstance},
+    _runtime{runtime},
     _build_workers{
       .scheduler = duckdb::TaskScheduler::GetScheduler(
         irs::DuckDBEngine::Instance().instance()),

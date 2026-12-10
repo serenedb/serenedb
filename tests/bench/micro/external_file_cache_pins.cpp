@@ -88,7 +88,7 @@ BENCHMARK(BmPinRange)->ThreadRange(1, 64)->UseRealTime();
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   Fill();
   benchmark::Initialize(&argc, argv);
   const bool unrecognized = benchmark::ReportUnrecognizedArguments(argc, argv);
@@ -97,7 +97,7 @@ static int Main(int argc, char** argv) {
   }
   benchmark::Shutdown();
   gFile.reset();
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return unrecognized ? 1 : 0;
 }
 

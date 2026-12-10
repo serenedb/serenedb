@@ -284,8 +284,9 @@ class PlainReader final : public FrameReader<T> {
 
   uint64_t ExtendDirect(uint64_t row, uint64_t count,
                         const Extension& extension, uint64_t* out) {
+    SDB_ASSERT(count <= this->_f.row_count - row);
     if (!this->Packed() || this->Holds(row) || row % kBlockValues != 0 ||
-        count < kBlockValues || this->_f.row_count - row < kBlockValues) {
+        count < kBlockValues) {
       return 0;
     }
     const auto block = this->BlockAt(row);

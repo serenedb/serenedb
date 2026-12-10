@@ -1486,16 +1486,18 @@ class WideReader {
     const auto least = absl::MakeUint128(_header.base_high, _header.base_low);
     const auto most =
       WideKey(duckdb::NumericStats::GetMaxUnsafe<W>(segment.stats));
-    if (least < kLeast || most > kMost || most < least) {
+    SDB_ASSERT(least <= most);
+    const auto same_high =
+      absl::Uint128High64(least) == absl::Uint128High64(most);
+    if (!same_high && (least < kLeast || most > kMost)) {
       return;
     }
     _extends = true;
-    const auto zero = WideKey(W{0});
     _extension = {
       .base = _header.base_low,
       .scale = std::max<uint64_t>(_low.Scale(), 1),
-      .high = most < zero ? std::numeric_limits<uint64_t>::max() : 0,
-      .sign_extend = least < zero && zero <= most,
+      .high = Base().high,
+      .sign_extend = !same_high,
     };
     const auto scale = _extension.scale;
     constexpr uint64_t kNarrow = std::numeric_limits<uint32_t>::max();

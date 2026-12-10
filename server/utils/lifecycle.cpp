@@ -137,19 +137,15 @@ bool HandoverRequested() noexcept {
 void RequestReload() noexcept { Send(Request::kReload); }
 
 Request WaitForRequest() noexcept {
-  auto request = Request::kNone;
-  while (request == Request::kNone) {
-    uint64_t v = 0;
-    const auto r = ::read(gShutdownFd, &v, sizeof(v));
-    if (r < 0 && errno == EINTR) {
-      continue;
-    }
-    if (r != sizeof(v)) {
-      SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
-    }
-    request = gRequest.exchange(Request::kNone);
+  uint64_t v = 0;
+  ssize_t r = 0;
+  do {
+    r = ::read(gShutdownFd, &v, sizeof(v));
+  } while (r < 0 && errno == EINTR);
+  if (r != sizeof(v)) {
+    SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
   }
-  return request;
+  return gRequest.exchange(Request::kNone);
 }
 
 void SetServerDirArg(std::string_view arg) { gServerDirArg = arg; }

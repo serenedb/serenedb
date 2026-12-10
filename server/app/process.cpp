@@ -124,19 +124,29 @@ void ParseOptions(int argc, char* argv[]) {
 }
 
 void WaitForShutdown() {
-  while (lifecycle::WaitForRequest() == lifecycle::Request::kReload) {
-    SDB_INFO(GENERAL,
-             "received SIGHUP, reloading the client authentication files");
-    for (const auto& error : network::pg::ReloadAuthConfig()) {
-      SDB_WARN(GENERAL, error);
+  using enum lifecycle::Request;
+  for (;;) {
+    switch (lifecycle::WaitForRequest()) {
+      case kNone:
+        break;
+      case kReload:
+        SDB_INFO(GENERAL,
+                 "received SIGHUP, reloading the client authentication files");
+        for (const auto& error : network::pg::ReloadAuthConfig()) {
+          SDB_WARN(GENERAL, error);
+        }
+        break;
+      case kStop:
+        SDB_INFO(GENERAL,
+                 "received shutdown signal, beginning shut down sequence");
+#ifdef SDB_FAULT_INJECTION
+        SDB_PARK_ONCE_ON_FAILURE("hold_shutdown");
+        SDB_IF_FAILURE("handover_at_stop") { lifecycle::BeginHandover(); }
+        duckdb::FaultPoints::Clear();
+#endif
+        return;
     }
   }
-  SDB_INFO(GENERAL, "received shutdown signal, beginning shut down sequence");
-#ifdef SDB_FAULT_INJECTION
-  SDB_PARK_ONCE_ON_FAILURE("hold_shutdown");
-  SDB_IF_FAILURE("handover_at_stop") { lifecycle::BeginHandover(); }
-  duckdb::FaultPoints::Clear();
-#endif
 }
 
 }  // namespace sdb::app

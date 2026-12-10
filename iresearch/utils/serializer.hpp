@@ -60,8 +60,8 @@ static_assert(false);
 #endif
 static_assert(BOOST_PFR_ENABLED);
 
-#include <duckdb/common/serializer/serialization_traits.hpp>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/common/types/string_type.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"

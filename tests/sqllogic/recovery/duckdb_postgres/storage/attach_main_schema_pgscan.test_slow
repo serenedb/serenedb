@@ -1,0 +1,33 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test usage of the main schema in Postgres
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+query rowsort
+SELECT * FROM s.main.main_tbl
+----
+42
+NULL
+
+statement ok
+USE s
+
+query rowsort
+SELECT * FROM main.main_tbl
+----
+42
+NULL

@@ -26,8 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/number_text.hpp>
-#include <duckdb/function/cast/cast_function_set.hpp>
+#include <iresearch/common/number_text.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 #include <string_view>

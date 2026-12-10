@@ -1,0 +1,142 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test variant_type with shredded VARIANT values
+
+statement ok
+CREATE TABLE variants(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO variants VALUES
+	-- partially shredded
+	(1, {'z': 9, 'a': 1, 'b': 2}::VARIANT),
+	-- VARIANT_NULL
+	(2, {'a': 10, 'b': NULL}::VARIANT),
+	-- missing value in shredded schema
+	(3, {'a': 20}::VARIANT),
+	-- root with different type than shredded schema
+	(4, 42::VARIANT),
+	-- SQL-NULL
+	(5, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM variants;
+----
+SHREDDED_VECTOR
+
+# Try to resolve key in shredded schema
+query
+SELECT variant_type(v), variant_type(v, 'b') FROM variants ORDER BY id;
+----
+OBJECT	INT32
+OBJECT	VARIANT_NULL
+OBJECT	NULL
+INT32	NULL
+NULL	NULL
+
+# Try to resolve key outside shredded schema
+query
+SELECT variant_type(v, 'z') FROM variants ORDER BY id;
+----
+INT32
+NULL
+NULL
+NULL
+NULL
+
+# Multiple paths
+query
+SELECT variant_type(v, ['b', 'z', 'missing']) FROM variants ORDER BY id;
+----
+{INT32,INT32,NULL}
+{VARIANT_NULL,NULL,NULL}
+{NULL,NULL,NULL}
+{NULL,NULL,NULL}
+NULL
+
+# --- Fully consistent primitive VARIANT ---
+
+statement ok
+CREATE TABLE fully_shredded(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO fully_shredded VALUES
+	(1, 42::INTEGER::VARIANT),
+	(2, 84::INTEGER::VARIANT),
+	(3, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM fully_shredded;
+----
+SHREDDED_VECTOR
+
+query
+SELECT variant_type(v) FROM fully_shredded ORDER BY id;
+----
+INT32
+INT32
+NULL
+
+# --- Fully consistent object VARIANT ---
+
+statement ok
+CREATE TABLE fully_shredded_objects(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO fully_shredded_objects VALUES
+	(1, {'a': 1, 'b': 2}::VARIANT),
+	(2, {'a': 3, 'b': 4}::VARIANT),
+	(3, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM fully_shredded_objects;
+----
+SHREDDED_VECTOR
+
+query
+SELECT variant_type(v), variant_type(v, 'b')
+FROM fully_shredded_objects
+ORDER BY id;
+----
+OBJECT	INT32
+OBJECT	INT32
+NULL	NULL

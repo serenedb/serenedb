@@ -20,8 +20,8 @@
 
 #include "connector/functions/function_alias.h"
 
-#include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <utility>
 
 namespace sdb::connector {

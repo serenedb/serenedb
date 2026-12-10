@@ -1,0 +1,79 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+# description: Test time parsing
+
+query
+SELECT '14:42:04'::TIME::VARCHAR
+----
+varchar
+14:42:04
+
+# microseconds
+query
+SELECT '14:42:04.35'::TIME::VARCHAR
+----
+varchar
+14:42:04.35
+
+# we support up until microsecond precision (max 0-999999)
+query
+SELECT '14:42:04.999999'::TIME::VARCHAR
+----
+varchar
+14:42:04.999999
+
+# nanosecond precision gets truncated
+query
+SELECT '14:42:04.999999999'::TIME::VARCHAR
+----
+varchar
+14:42:05
+
+# trailing zeros get truncated
+query
+SELECT '14:42:04.000000'::TIME::VARCHAR
+----
+varchar
+14:42:04
+
+query
+SELECT '14:42:04.500'::TIME::VARCHAR
+----
+varchar
+14:42:04.5
+
+# out of range
+statement error
+SELECT '50:42:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+statement error
+SELECT '100:42:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+statement error
+SELECT '14:70:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+statement error
+SELECT '14:100:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+statement error
+SELECT '14:42:70.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+# invalid separator
+statement error
+SELECT '14-42-04'::TIME::VARCHAR
+----
+db error: ERROR: time zone displacement out of range: "14-42-04"

@@ -1,0 +1,24 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
+show-column-names false
+
+# description: Test the duckdb_dialects table function and current_dialect setting
+
+query
+SELECT dialect_name FROM duckdb_dialects() ORDER BY dialect_name;
+----
+
+query
+SELECT current_setting('current_dialect');
+----
+NULL
+
+statement error Dialect "missing" is not installed
+SET current_dialect = 'missing';
+
+statement ok
+RESET current_dialect;
+
+query
+SELECT current_setting('current_dialect');
+----
+NULL

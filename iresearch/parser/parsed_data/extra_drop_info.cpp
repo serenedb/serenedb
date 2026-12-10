@@ -1,0 +1,40 @@
+#include "iresearch/parser/parsed_data/extra_drop_info.hpp"
+
+namespace duckdb {
+
+ExtraDropTriggerInfo::ExtraDropTriggerInfo() : ExtraDropInfo(ExtraDropInfoType::TRIGGER_INFO) {
+}
+
+ExtraDropTriggerInfo::ExtraDropTriggerInfo(const ExtraDropTriggerInfo &info)
+    : ExtraDropInfo(ExtraDropInfoType::TRIGGER_INFO), base_table(info.base_table ? info.base_table->Copy() : nullptr) {
+}
+
+unique_ptr<ExtraDropInfo> ExtraDropTriggerInfo::Copy() const {
+	return make_uniq<ExtraDropTriggerInfo>(*this);
+}
+
+ExtraDropSecretInfo::ExtraDropSecretInfo() : ExtraDropInfo(ExtraDropInfoType::SECRET_INFO) {
+}
+
+ExtraDropSecretInfo::ExtraDropSecretInfo(const ExtraDropSecretInfo &info)
+    : ExtraDropInfo(ExtraDropInfoType::SECRET_INFO) {
+	persist_mode = info.persist_mode;
+	secret_storage = info.secret_storage;
+}
+
+unique_ptr<ExtraDropInfo> ExtraDropSecretInfo::Copy() const {
+	return std::move(make_uniq<ExtraDropSecretInfo>(*this));
+}
+
+ExtraDropDiscardInfo::ExtraDropDiscardInfo() : ExtraDropInfo(ExtraDropInfoType::DISCARD_INFO) {
+}
+
+ExtraDropDiscardInfo::ExtraDropDiscardInfo(DiscardTarget target)
+    : ExtraDropInfo(ExtraDropInfoType::DISCARD_INFO), target(target) {
+}
+
+unique_ptr<ExtraDropInfo> ExtraDropDiscardInfo::Copy() const {
+	return make_uniq<ExtraDropDiscardInfo>(target);
+}
+
+} // namespace duckdb

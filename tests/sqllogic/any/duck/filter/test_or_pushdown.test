@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Test or filter pushdown into zone maps
+
+# no force storage otherwise test to check scanned tupls fails
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+statement ok
+create table t1 as select range a, 'foo' || (range%100)::VARCHAR b, 100000-range c, timestamp '1992-01-01' + interval (range * 20) minute d from range(900000);
+
+# two different row groups can be propagated here.
+query rowsort
+select a from t1 where a=5 or a=899999;
+----
+5
+899999

@@ -1,5 +1,6 @@
 ---
 title: Metadata Filtering
+description: "Filter langchain-serenedb searches and deletes by metadata with a filter dict. Combine comparison and logical operators with full-text matches such as $phrase."
 sidebar_position: 3
 split: headings
 ---

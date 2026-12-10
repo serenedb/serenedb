@@ -1,0 +1,74 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+# description: Test JSON keys function
+
+query
+select json_keys('{"duck": 42}');
+----
+{duck}
+
+query
+select json_keys('{"duck": 42, "goose": 43}');
+----
+{duck,goose}
+
+query
+select json_keys('["duck", "goose"]');
+----
+{}
+
+query
+select json_keys(NULL)
+----
+NULL
+
+query
+select json_keys('{"duck": {"key1": 42}, "goose": {"key1": 42, "key2": 43}}', ['duck', 'goose'])
+----
+{{key1},{key1,key2}}
+
+query
+select json_keys('{"duck": {"key1": 42}, "goose": {"key1": 42, "key2": 43}}', p) from (values (1, '$.duck'), (2, '$.goose'), (3, '$.swan')) t(i, p) order by i
+----
+{key1}
+{key1,key2}
+NULL
+
+query
+select json_keys(j, p) from (values (1, '{"duck": {"key1": 42}}', '$.duck'), (2, '{"goose": {"key2": 43}}', '$.goose'), (3, '{"swan": 1}', '$.duck')) t(i, j, p) order by i
+----
+{key1}
+{key2}
+NULL
+
+query
+select typeof(json_keys('{"duck": {"key1": 42}, "goose": {"key1": 42, "key2": 43}}', '$.*')),
+       json_keys('{"duck": {"key1": 42}, "goose": {"key1": 42, "key2": 43}}', '$.*')
+----
+VARCHAR[][]	{{key1},{key1,key2}}
+
+statement ok
+create table t1 as
+select range, case when range % 2 = 0 then '{"duck": 42}' else '{"duck": 42, "goose": 43}' end j
+from range(10000)
+
+query
+select range % 2 g, sum(length(json_keys(j))) c
+from t1
+group by g
+order by all
+----
+0	5000
+1	10000
+
+statement ok
+create table t2 as
+select range, '{"duck": {"key1": 42}, "goose": {"key1": 42, "key2": 43}}' j
+from range(10000)
+
+query
+select sum(list_sum([length(l) for l in json_keys(j, ['duck', 'goose'])])) s
+from t2
+----
+30000

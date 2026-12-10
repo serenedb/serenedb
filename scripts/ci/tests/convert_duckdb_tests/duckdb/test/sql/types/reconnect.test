@@ -1,5 +1,5 @@
 # name: test/sql/types/reconnect.test
-# description: New sessions without a restart
+# description: A temporary table is gone in a new session
 # group: [types]
 
 statement ok

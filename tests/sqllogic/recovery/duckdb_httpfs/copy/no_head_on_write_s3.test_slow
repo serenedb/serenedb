@@ -1,0 +1,72 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Confirm that writes only send the HEAD required by output cleanup
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET enable_logging=true
+
+statement ok
+set s3_use_ssl='false'
+
+statement ok
+set s3_endpoint='${MINIO_HOST}:${MINIO_PORT}'
+
+statement ok
+set s3_region='eu-west-1'
+
+# Create some test data
+statement ok
+CREATE SECRET s1 (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    REQUESTER_PAYS true
+)
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+copy (select 1 as a) to 's3://test-bucket/${__DATABASE__}/test-file.parquet'
+
+query
+select cast(count(*) between 1 and 2 as integer) FROM sdb_logs_parsed('HTTP') WHERE request.type = 'HEAD'
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+copy (select random() as a FROM range(8000000)) to 's3://test-bucket/${__DATABASE__}/test-file2.csv'
+
+query
+select cast(count(*) between 1 and 2 as integer) FROM sdb_logs_parsed('HTTP') WHERE request.type = 'HEAD'
+----
+1

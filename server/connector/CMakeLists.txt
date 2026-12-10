@@ -72,11 +72,5 @@ target_sources(
 
 target_link_libraries(sereneserver PRIVATE simdjson absl::demangle_internal)
 
-# view_fast_path.cpp reads iceberg-bound snapshot ids.
-target_include_directories(
-    sereneserver
-    PRIVATE "${CMAKE_SOURCE_DIR}/third_party/duckdb_iceberg/src/include"
-)
-
 add_subdirectory(functions)
 add_subdirectory(optimizer)

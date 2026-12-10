@@ -1,0 +1,158 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Spark-compatible rollback_to_snapshot moves main to an ancestor snapshot
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rollback_snap;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rollback_snap (id INTEGER, payload VARCHAR);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rollback_snap values (1, 'a'), (2, 'b');
+
+statement ok
+set variable snap1 = (
+	select {
+		snapshot_id: snapshot_id
+	} from iceberg_snapshots('my_datalake.default_${__DATABASE__}.rollback_snap')
+	order by sequence_number
+	limit 1
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rollback_snap values (3, 'c'), (4, 'd');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rollback_snap values (5, 'e'), (6, 'f');
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rollback_snap;
+----
+6
+
+statement ok
+set variable snap_count_before = (
+	select count(*) from iceberg_snapshots('my_datalake.default_${__DATABASE__}.rollback_snap')
+);
+
+statement ok
+set variable current_before = (
+	select snapshot_id from iceberg_snapshots('my_datalake.default_${__DATABASE__}.rollback_snap')
+	order by sequence_number desc
+	limit 1
+);
+
+statement ok
+set variable rollback_result = (
+	select {
+		previous_snapshot_id: previous_snapshot_id,
+		current_snapshot_id: current_snapshot_id
+	}
+	from iceberg_rollback_to_snapshot(
+		'my_datalake.default_${__DATABASE__}.rollback_snap',
+		getvariable('snap1').snapshot_id
+	)
+);
+
+query
+select
+	getvariable('rollback_result').previous_snapshot_id = getvariable('current_before'),
+	getvariable('rollback_result').current_snapshot_id = getvariable('snap1').snapshot_id;
+----
+t	t
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rollback_snap;
+----
+2
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.rollback_snap order by id;
+----
+1	a
+2	b
+
+# History is preserved: rollback does not create or remove snapshots.
+query
+select count(*) from iceberg_snapshots('my_datalake.default_${__DATABASE__}.rollback_snap');
+----
+3
+
+query
+select count(*) = getvariable('snap_count_before')
+from iceberg_snapshots('my_datalake.default_${__DATABASE__}.rollback_snap');
+----
+t
+
+# Newest historical snapshot remains in metadata, but current tip is snap1.
+query
+select snapshot_id != getvariable('snap1').snapshot_id
+from iceberg_snapshots('my_datalake.default_${__DATABASE__}.rollback_snap')
+order by sequence_number desc
+limit 1;
+----
+t
+
+query
+select json_extract_string(metadata::JSON, '$."current-snapshot-id"')::BIGINT
+	= getvariable('snap1').snapshot_id
+from iceberg_load_table_response('my_datalake.default_${__DATABASE__}.rollback_snap');
+----
+t
+
+# Same-snapshot rollback is a successful no-op.
+query
+select
+	previous_snapshot_id = getvariable('snap1').snapshot_id,
+	current_snapshot_id = getvariable('snap1').snapshot_id
+from iceberg_rollback_to_snapshot(
+	'my_datalake.default_${__DATABASE__}.rollback_snap',
+	getvariable('snap1').snapshot_id
+);
+----
+t	t
+
+# Unknown snapshot id is rejected.
+statement error unknown snapshot
+call iceberg_rollback_to_snapshot('my_datalake.default_${__DATABASE__}.rollback_snap', 999999999);
+
+# After rollback, a later snapshot is no longer an ancestor of current main.
+statement ok
+set variable later_snap = (
+	select snapshot_id from iceberg_snapshots('my_datalake.default_${__DATABASE__}.rollback_snap')
+	order by sequence_number desc
+	limit 1
+);
+
+statement error not an ancestor
+call iceberg_rollback_to_snapshot(
+	'my_datalake.default_${__DATABASE__}.rollback_snap',
+	getvariable('later_snap')
+);
+
+# Forward writes still work after rollback.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rollback_snap values (7, 'g');
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rollback_snap;
+----
+3
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rollback_snap;

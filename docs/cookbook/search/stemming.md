@@ -1,5 +1,6 @@
 ---
 title: Stemming and Stopwords
+description: "Match every form of a word with stemming and drop stopwords in full-text search: set both in a text search dictionary and check the output with ts_lexize."
 sidebar_position: 6
 split: page
 ---

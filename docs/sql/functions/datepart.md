@@ -1,5 +1,7 @@
 ---
-title: Date Part Functions
+title: "Date Part Functions: EXTRACT and date_part specifiers"
+sidebar_label: Date Part Functions
+description: "Extract the year, week or epoch from a date or timestamp with EXTRACT or date_part. Lists every part name with its synonyms and an example."
 split: headings
 ---
 

@@ -1,0 +1,63 @@
+show-column-names false
+
+# description: Test timestamp limits
+
+# max date for timestamp micros is 294247-01-10 04:00:54.775806
+query
+select timestamp '294247-01-10 04:00:54.775806'
+----
+294247-01-10 04:00:54.775806
+
+statement error timestamp field value out of range
+select timestamp '294247-01-10 04:00:54.775807'
+
+statement error timestamp field value out of range
+select timestamp '294247-01-10 04:00:54.775808'
+
+statement error Date and time not in timestamp range
+select timestamp '294247-01-10 04:00:54.775806' + interval (1) microsecond
+
+statement error Date and time not in timestamp range
+select timestamp '294247-01-10 04:00:54.775806' + interval (1) second
+
+statement error Date and time not in timestamp range
+select timestamp '294247-01-10 04:00:54.775806' + interval (1) hour
+
+statement error Date and time not in timestamp range
+select timestamp '294247-01-10 04:00:54.775806' + interval (1) day
+
+statement error Date and time not in timestamp range
+select timestamp '294247-01-10 04:00:54.775806' + interval (1) month
+
+statement error Date and time not in timestamp range
+select timestamp '294247-01-10 04:00:54.775806' + interval (1) year
+
+# functions on limits
+control comparemode duckdb
+
+query
+select epoch(timestamp '294247-01-10 04:00:54.775806'), epoch(timestamp '290309-12-22 (BC) 00:00:00')
+----
+9223372036854.775	-9223372022400
+
+control comparemode exact
+
+query
+select year(timestamp '294247-01-10 04:00:54.775806'), year(timestamp '290309-12-22 (BC) 00:00:00')
+----
+294247	-290308
+
+query
+select decade(timestamp '294247-01-10 04:00:54.775806'), decade(timestamp '290309-12-22 (BC) 00:00:00')
+----
+29424	-29030
+
+query
+select monthname(timestamp '294247-01-10 04:00:54.775806'), monthname(timestamp '290309-12-22 (BC) 00:00:00')
+----
+January	December
+
+query
+select age(timestamp '294247-01-10 04:00:54.775806', '290309-12-22 (BC) 00:00:00'::timestamp)
+----
+584554 years 19 days 04:00:54.775806

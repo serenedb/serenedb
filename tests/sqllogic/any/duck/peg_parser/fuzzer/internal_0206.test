@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: PEG hits INTERNAL Error (should be clean error): INTERNAL Error: Failed to cast parse result of type IDENTIFIER to type LIST for rule CollationName
+
+statement error Cannot drop collation yet
+DROP COLLATION a

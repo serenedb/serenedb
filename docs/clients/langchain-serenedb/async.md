@@ -1,5 +1,6 @@
 ---
 title: Async API
+description: "Use AsyncSereneDBVectorStore with LangChain in async Python apps such as FastAPI: create a store, call the async-only methods and use your own event loop."
 sidebar_position: 6
 split: headings
 ---

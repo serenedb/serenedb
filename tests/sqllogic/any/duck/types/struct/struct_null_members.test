@@ -1,0 +1,278 @@
+show-column-names false
+
+# description: STRUCT comparison semantics with NULLs
+
+# Integer STRUCTs with NULLs in various positions
+statement ok
+CREATE VIEW struct_int AS
+SELECT * FROM (VALUES
+	({'x': 1, 'y': 0}),
+	({'x': 1, 'y': 2}),
+	({'x': 1, 'y': NULL}),
+	({'x': NULL, 'y': 2}),
+	({'x': NULL, 'y': NULL}),
+	({'x': NULL, 'y': 0}),
+	(NULL)
+) tbl(i);
+
+query rowsort
+SELECT lhs.i, rhs.i,
+	lhs.i < rhs.i, lhs.i <= rhs.i,
+	lhs.i = rhs.i, lhs.i <> rhs.i,
+	lhs.i > rhs.i, lhs.i >= rhs.i,
+	lhs.i IS NOT DISTINCT FROM rhs.i, lhs.i IS DISTINCT FROM rhs.i
+FROM struct_int lhs, struct_int rhs
+----
+(,)	(,)	f	t	t	f	f	t	t	f
+(,)	(,0)	f	f	f	t	t	t	f	t
+(,)	(,2)	f	f	f	t	t	t	f	t
+(,)	(1,)	f	f	f	t	t	t	f	t
+(,)	(1,0)	f	f	f	t	t	t	f	t
+(,)	(1,2)	f	f	f	t	t	t	f	t
+(,)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(,0)	(,)	t	t	f	t	f	f	f	t
+(,0)	(,0)	f	t	t	f	f	t	t	f
+(,0)	(,2)	t	t	f	t	f	f	f	t
+(,0)	(1,)	f	f	f	t	t	t	f	t
+(,0)	(1,0)	f	f	f	t	t	t	f	t
+(,0)	(1,2)	f	f	f	t	t	t	f	t
+(,0)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(,2)	(,)	t	t	f	t	f	f	f	t
+(,2)	(,0)	f	f	f	t	t	t	f	t
+(,2)	(,2)	f	t	t	f	f	t	t	f
+(,2)	(1,)	f	f	f	t	t	t	f	t
+(,2)	(1,0)	f	f	f	t	t	t	f	t
+(,2)	(1,2)	f	f	f	t	t	t	f	t
+(,2)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(1,)	(,)	t	t	f	t	f	f	f	t
+(1,)	(,0)	t	t	f	t	f	f	f	t
+(1,)	(,2)	t	t	f	t	f	f	f	t
+(1,)	(1,)	f	t	t	f	f	t	t	f
+(1,)	(1,0)	f	f	f	t	t	t	f	t
+(1,)	(1,2)	f	f	f	t	t	t	f	t
+(1,)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(1,0)	(,)	t	t	f	t	f	f	f	t
+(1,0)	(,0)	t	t	f	t	f	f	f	t
+(1,0)	(,2)	t	t	f	t	f	f	f	t
+(1,0)	(1,)	t	t	f	t	f	f	f	t
+(1,0)	(1,0)	f	t	t	f	f	t	t	f
+(1,0)	(1,2)	t	t	f	t	f	f	f	t
+(1,0)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(1,2)	(,)	t	t	f	t	f	f	f	t
+(1,2)	(,0)	t	t	f	t	f	f	f	t
+(1,2)	(,2)	t	t	f	t	f	f	f	t
+(1,2)	(1,)	t	t	f	t	f	f	f	t
+(1,2)	(1,0)	f	f	f	t	t	t	f	t
+(1,2)	(1,2)	f	t	t	f	f	t	t	f
+(1,2)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(,)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(,0)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(,2)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(1,)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(1,0)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(1,2)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	t	f
+
+# String STRUCTs with NULLs in various positions
+statement ok
+CREATE VIEW list_str AS
+SELECT * FROM (VALUES
+	({'x': 'duck', 'y': ''}),
+	({'x': 'duck', 'y': 'goose'}),
+	({'x': 'duck', 'y': NULL}),
+	({'x': NULL, 'y': 'goose'}),
+	({'x': NULL, 'y': NULL}),
+	({'x': NULL, 'y': '0'}),
+	(NULL)
+) tbl(i);
+
+query rowsort
+SELECT lhs.i, rhs.i,
+	lhs.i < rhs.i, lhs.i <= rhs.i,
+	lhs.i = rhs.i, lhs.i <> rhs.i,
+	lhs.i > rhs.i, lhs.i >= rhs.i,
+	lhs.i IS NOT DISTINCT FROM rhs.i, lhs.i IS DISTINCT FROM rhs.i
+FROM list_str lhs, list_str rhs;
+----
+(,)	(,)	f	t	t	f	f	t	t	f
+(,)	(,0)	f	f	f	t	t	t	f	t
+(,)	(,goose)	f	f	f	t	t	t	f	t
+(,)	(duck,"")	f	f	f	t	t	t	f	t
+(,)	(duck,)	f	f	f	t	t	t	f	t
+(,)	(duck,goose)	f	f	f	t	t	t	f	t
+(,)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(,0)	(,)	t	t	f	t	f	f	f	t
+(,0)	(,0)	f	t	t	f	f	t	t	f
+(,0)	(,goose)	t	t	f	t	f	f	f	t
+(,0)	(duck,"")	f	f	f	t	t	t	f	t
+(,0)	(duck,)	f	f	f	t	t	t	f	t
+(,0)	(duck,goose)	f	f	f	t	t	t	f	t
+(,0)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(,goose)	(,)	t	t	f	t	f	f	f	t
+(,goose)	(,0)	f	f	f	t	t	t	f	t
+(,goose)	(,goose)	f	t	t	f	f	t	t	f
+(,goose)	(duck,"")	f	f	f	t	t	t	f	t
+(,goose)	(duck,)	f	f	f	t	t	t	f	t
+(,goose)	(duck,goose)	f	f	f	t	t	t	f	t
+(,goose)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(duck,"")	(,)	t	t	f	t	f	f	f	t
+(duck,"")	(,0)	t	t	f	t	f	f	f	t
+(duck,"")	(,goose)	t	t	f	t	f	f	f	t
+(duck,"")	(duck,"")	f	t	t	f	f	t	t	f
+(duck,"")	(duck,)	t	t	f	t	f	f	f	t
+(duck,"")	(duck,goose)	t	t	f	t	f	f	f	t
+(duck,"")	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(duck,)	(,)	t	t	f	t	f	f	f	t
+(duck,)	(,0)	t	t	f	t	f	f	f	t
+(duck,)	(,goose)	t	t	f	t	f	f	f	t
+(duck,)	(duck,"")	f	f	f	t	t	t	f	t
+(duck,)	(duck,)	f	t	t	f	f	t	t	f
+(duck,)	(duck,goose)	f	f	f	t	t	t	f	t
+(duck,)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+(duck,goose)	(,)	t	t	f	t	f	f	f	t
+(duck,goose)	(,0)	t	t	f	t	f	f	f	t
+(duck,goose)	(,goose)	t	t	f	t	f	f	f	t
+(duck,goose)	(duck,"")	f	f	f	t	t	t	f	t
+(duck,goose)	(duck,)	t	t	f	t	f	f	f	t
+(duck,goose)	(duck,goose)	f	t	t	f	f	t	t	f
+(duck,goose)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(,)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(,0)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(,goose)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(duck,"")	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(duck,)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	(duck,goose)	NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	t	f
+
+statement ok
+CREATE TABLE nested_values(id INTEGER, value STRUCT(child STRUCT(i INTEGER)));
+
+statement ok
+INSERT INTO nested_values VALUES
+	(1, {'child': {'i': 1}}),
+	(2, {'child': {'i': 2}}),
+	(3, {'child': NULL});
+
+loop nlj 0 2
+
+# Less or equal
+query
+SELECT id, value <= value FROM nested_values ORDER BY id;
+----
+1	t
+2	t
+3	t
+
+query
+SELECT lhs.id * 10 + rhs.id
+FROM nested_values lhs
+JOIN nested_values rhs ON lhs.value <= rhs.value
+ORDER BY ALL;
+----
+11
+12
+13
+22
+23
+33
+
+# Less
+query
+SELECT id, value < value FROM nested_values ORDER BY id;
+----
+1	f
+2	f
+3	f
+
+query
+SELECT lhs.id * 10 + rhs.id
+FROM nested_values lhs
+JOIN nested_values rhs ON lhs.value < rhs.value
+ORDER BY ALL;
+----
+12
+13
+23
+
+# Greater or equal
+query
+SELECT id, value >= value FROM nested_values ORDER BY id;
+----
+1	t
+2	t
+3	t
+
+query
+SELECT lhs.id * 10 + rhs.id
+FROM nested_values lhs
+JOIN nested_values rhs ON lhs.value >= rhs.value
+ORDER BY ALL;
+----
+11
+21
+22
+31
+32
+33
+
+# Greater 
+query
+SELECT id, value > value FROM nested_values ORDER BY id;
+----
+1	f
+2	f
+3	f
+
+query
+SELECT lhs.id * 10 + rhs.id
+FROM nested_values lhs
+JOIN nested_values rhs ON lhs.value > rhs.value
+ORDER BY ALL;
+----
+21
+31
+32
+
+# Not equals
+query
+SELECT id, value <> value FROM nested_values ORDER BY id;
+----
+1	f
+2	f
+3	f
+
+query
+SELECT lhs.id * 10 + rhs.id
+FROM nested_values lhs
+JOIN nested_values rhs ON lhs.value <> rhs.value
+ORDER BY ALL;
+----
+12
+13
+21
+23
+31
+32
+
+# Equals
+query
+SELECT id, value = value FROM nested_values ORDER BY id;
+----
+1	t
+2	t
+3	t
+
+query
+SELECT lhs.id * 10 + rhs.id
+FROM nested_values lhs
+JOIN nested_values rhs ON lhs.value = rhs.value
+ORDER BY ALL;
+----
+11
+22
+33
+
+statement ok
+set merge_join_threshold=0;
+
+endloop

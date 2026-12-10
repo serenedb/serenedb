@@ -30,8 +30,8 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
-#include <duckdb/common/path.hpp>
 #include <filesystem>
+#include <iresearch/common/path.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <utility>

@@ -1,0 +1,52 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Malformed commit.manifest.* properties log warnings and fall back to defaults
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'commit.manifest-merge.enabled' = 'maybe',
+	'commit.manifest.min-count-to-merge' = '-2',
+	'commit.manifest.target-size-bytes' = 'abc'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl values (1, 'a'), (2, 'b');
+
+# Trigger LoadExistingManifests, which reads and validates the merge config.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl values (3, 'c'), (4, 'd');
+
+query rowsort
+select distinct on (message) log_level, message
+from sdb_logs
+where message like 'Invalid value % for Iceberg table property ''commit.manifest%' order by timestamp;
+----
+WARNING	Invalid value '-2' for Iceberg table property 'commit.manifest.min-count-to-merge'; expected a positive integer, using default value '100'.
+WARNING	Invalid value 'abc' for Iceberg table property 'commit.manifest.target-size-bytes'; expected a positive integer, using default value '8388608'.
+WARNING	Invalid value 'maybe' for Iceberg table property 'commit.manifest-merge.enabled'; expected true or false, using default value 'true'.
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl;

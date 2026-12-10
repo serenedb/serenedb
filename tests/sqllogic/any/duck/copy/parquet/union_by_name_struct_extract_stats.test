@@ -1,0 +1,44 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #26156 - statistics of a struct field pushed into a union_by_name scan
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT {'key': 'key-0', 'default': 'value'} AS status) TO '${__TEST_DIR__}/issue_26156_0.parquet'
+
+statement ok
+COPY (SELECT {'key': 'key-1', 'default': 'value'} AS status) TO '${__TEST_DIR__}/issue_26156_1.parquet'
+
+query
+SELECT count(*)
+FROM read_parquet(['${__TEST_DIR__}/issue_26156_0.parquet', '${__TEST_DIR__}/issue_26156_1.parquet'], union_by_name = true)
+WHERE status.default = 'value'
+----
+2
+
+query
+SELECT count(*)
+FROM read_parquet(['${__TEST_DIR__}/issue_26156_0.parquet', '${__TEST_DIR__}/issue_26156_1.parquet'], union_by_name = true)
+WHERE status.key = 'key-1'
+----
+1
+
+query
+SELECT min(status.key), max(status.default)
+FROM read_parquet(['${__TEST_DIR__}/issue_26156_0.parquet', '${__TEST_DIR__}/issue_26156_1.parquet'], union_by_name = true)
+----
+key-0	value
+
+query
+SELECT status.key
+FROM read_parquet(['${__TEST_DIR__}/issue_26156_0.parquet', '${__TEST_DIR__}/issue_26156_1.parquet'], union_by_name = true)
+WHERE status.default = 'value'
+ORDER BY ALL
+----
+key-0
+key-1

@@ -1,6 +1,7 @@
 ---
 title: Full-Text Search Functions
 sidebar_label: Full-Text
+description: "Write full-text queries with the `@@` operator and TSQUERY functions for phrase, prefix and fuzzy matching. Includes Elasticsearch query equivalents."
 sidebar_position: 1
 split: headings
 ---

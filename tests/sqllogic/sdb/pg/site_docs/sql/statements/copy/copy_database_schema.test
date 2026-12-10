@@ -6,16 +6,16 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH IF EXISTS db31;
+DROP DATABASE IF EXISTS db31;
 
 statement ok
-DETACH IF EXISTS db32;
+DROP DATABASE IF EXISTS db32;
 
 statement ok
-ATTACH ':memory:' AS db31;
+CREATE DATABASE db31;
 
 statement ok
-ATTACH ':memory:' AS db32;
+CREATE DATABASE db32;
 
 statement ok
 CREATE TABLE db31.tbl AS SELECT 42 AS x, 3 AS y;
@@ -29,7 +29,7 @@ statement ok
 COPY FROM DATABASE db31 TO db32 (SCHEMA);
 
 statement ok
-DETACH IF EXISTS db31;
+DROP DATABASE IF EXISTS db31;
 
 statement ok
-DETACH IF EXISTS db32;
+DROP DATABASE IF EXISTS db32;

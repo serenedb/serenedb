@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test a conflict with create/drop across transactions
+
+###
+### The variation is that con1's query is now *also* in a transaction, we first commit the CREATE TABLE (con1's query)
+###
+
+statement ok
+CREATE SCHEMA foo;
+
+connection con2
+statement ok
+START TRANSACTION;
+
+# Drop the schema in con2
+connection con2
+statement ok
+DROP SCHEMA IF EXISTS foo CASCADE;
+
+connection con1
+statement ok
+START TRANSACTION
+
+# Create a table on the schema we're dropping
+# This should succeed because the schema drop isn't committed yet
+connection con1
+statement ok
+create table foo.bar as select 42;
+
+# This passes because the 'drop schema' was not committed yet
+connection con1
+statement ok
+COMMIT;
+
+# This fails because the create table introduces a new dependency
+connection con2
+statement error
+COMMIT;
+
+statement ok
+DROP SCHEMA foo CASCADE;
+
+statement error
+select * from foo.bar;
+----
+<slt:ignore>Table with name "foo.bar" does not exist because schema "foo" does not exist.<slt:ignore>
+
+
+query
+select schema_name from sdb_schemas() where schema_name = 'foo';
+----

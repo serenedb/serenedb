@@ -27,11 +27,11 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <limits>
 #include <optional>
 #include <string>
@@ -313,7 +313,7 @@ class FrameReader {
     if (_cache && Admitted()) {
       if (_segment_key.empty()) {
         _segment_key =
-          SegmentCacheKey<DecodedFrame>(_slot.file_id, _slot.file_offset);
+          SegmentCacheKey<DecodedFrame>(_slot.cache_id, _slot.file_offset);
       }
       FrameCacheKey(_segment_key, frame, _key);
       if (auto hit = _cache->Get<DecodedFrame>(_key);

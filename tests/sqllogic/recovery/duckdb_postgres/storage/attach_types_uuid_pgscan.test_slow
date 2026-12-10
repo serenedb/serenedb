@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying UUID
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement ok
+CREATE OR REPLACE TABLE uuids(u UUID);
+
+statement ok
+INSERT INTO uuids VALUES (UUID '6d3d2541-710b-4bde-b3af-4711738636bf');
+
+statement ok
+INSERT INTO uuids VALUES (NULL);
+
+statement ok
+INSERT INTO uuids VALUES (UUID '00000000-0000-0000-0000-000000000001');
+
+statement ok
+INSERT INTO uuids VALUES (UUID 'ffffffff-ffff-ffff-ffff-ffffffffffff');
+
+query rowsort
+SELECT * FROM uuids
+----
+00000000-0000-0000-0000-000000000001
+6d3d2541-710b-4bde-b3af-4711738636bf
+NULL
+ffffffff-ffff-ffff-ffff-ffffffffffff
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol 

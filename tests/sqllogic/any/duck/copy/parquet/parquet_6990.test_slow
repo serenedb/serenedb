@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #6990: Reading parquet file causes a segfault
+
+statement ok
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/issue6990.parquet';

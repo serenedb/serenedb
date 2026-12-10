@@ -29,7 +29,7 @@
 
 #include <algorithm>
 #include <charconv>
-#include <duckdb/common/operator/cast_operators.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
 
@@ -175,11 +175,11 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
 
   ListenSpec base;
   base.url = url;
-  base.protocol = Registry<ListenProtocol>::Find(scheme);
+  base.protocol = irs::Registry<ListenProtocol>::Find(scheme);
   if (!base.protocol) {
     SDB_FATAL(GENERAL, "unsupported scheme '", scheme, "' in endpoint '", url,
-              "' (", absl::StrJoin(Registry<ListenProtocol>::Names(), ", "),
-              ")");
+              "' (",
+              absl::StrJoin(irs::Registry<ListenProtocol>::Names(), ", "), ")");
   }
 
   const auto parse_query = [&] {

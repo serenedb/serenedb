@@ -30,23 +30,21 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/database_file_opener.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/storage/block_manager.hpp>
-#include <duckdb/storage/storage_manager.hpp>
-#include <duckdb/transaction/duck_transaction_manager.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/storage/block_manager.hpp>
 #include <iresearch/store/storage.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -667,8 +665,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
-      delta.add.push_back(
-        {.files = entry->segment->Files(), .rows = entry->Docs()});
+      delta.add.push_back(entry->segment->Entry());
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});
@@ -696,7 +693,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                   STANDARD_VECTOR_SIZE;
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
-      irs::ReadContext ctx{entry->segment->Columns()};
+      irs::ReadContext ctx{entry->segment->Reader()};
       std::vector<irs::ColumnReader::ScanState> scans;
       scans.reserve(readers.size());
       for (const auto* reader : readers) {
@@ -888,7 +885,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   };
   const auto target = std::max<uint32_t>(1, target_segments);
   WriteOut();
-  const ManualCompactionSlot slot;
+  const ManualCompactionSlot slot{GetSearchEngine()};
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> buckets;
     {

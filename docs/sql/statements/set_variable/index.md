@@ -1,5 +1,6 @@
 ---
 title: SET / RESET VARIABLE
+description: "Store a value in a session variable with SET VARIABLE, read it in queries with getvariable(), and remove it with RESET VARIABLE."
 split: headings
 ---
 

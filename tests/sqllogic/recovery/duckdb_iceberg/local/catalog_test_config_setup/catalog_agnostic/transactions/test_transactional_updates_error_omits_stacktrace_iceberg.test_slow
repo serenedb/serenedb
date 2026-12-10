@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Perform an INSERT and COMMIT it so table has a snapshot id other transactions can find
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_update;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_update (a int, b int);
+
+# make sure the table has a snapshot id to start
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_update select 0, 0;
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_update select 2, 2;
+
+connection con2
+statement ok
+commit
+
+# con1 should only see data from con1 and before (from transaction start of con1)
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_update;
+----
+0	0
+
+# The historical table information is now pinned in transaction state and remains stable on repeated lookup.
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_update;
+----
+0	0
+
+connection con1
+statement ok
+update my_datalake.default_${__DATABASE__}.multi_transaction_update set a = 50;
+
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_update;
+----
+50	0
+
+connection con1
+statement error
+commit;
+----
+<REGEX>:.*Failed to commit.*
+
+
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_update order by all;
+----
+0	0
+2	2

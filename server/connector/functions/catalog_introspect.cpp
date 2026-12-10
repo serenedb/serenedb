@@ -22,14 +22,14 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>

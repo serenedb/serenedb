@@ -24,18 +24,17 @@
 #include <absl/synchronization/mutex.h>
 
 #include <bitset>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/execution/physical_plan_generator.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
-#include <duckdb/planner/operator/logical_insert.hpp>
-#include <duckdb/storage/data_table.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/planner/operator/logical_insert.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
@@ -201,8 +200,8 @@ duckdb::SinkResultType SereneDBSearchInsert::Sink(
   }
   ReportProgress(context, chunk);
   if (_table) {
-    duckdb::DataTable::VerifyRowConstraints(context.client, *_table,
-                                            _constraints, chunk);
+    duckdb::TableCatalogEntry::VerifyRowConstraints(context.client, *_table,
+                                                    _constraints, chunk);
   }
   AppendRows(context, gstate, lstate, chunk);
   return duckdb::SinkResultType::NEED_MORE_INPUT;
@@ -325,8 +324,8 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   auto& gstate = input.global_state.Cast<SearchUpsertGlobalState>();
   auto& lstate = input.local_state.Cast<SearchUpsertLocalState>();
   ReportProgress(context, chunk);
-  duckdb::DataTable::VerifyRowConstraints(context.client, *_table, _constraints,
-                                          chunk);
+  duckdb::TableCatalogEntry::VerifyRowConstraints(context.client, *_table,
+                                                  _constraints, chunk);
   const auto& column_ids = gstate.table.column_ids;
   if (!_replace) {
     const auto kept =

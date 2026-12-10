@@ -1,0 +1,143 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: end-to-end REPLACE snapshot compaction check
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_commit_basic;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_commit_basic (id INTEGER, payload VARCHAR);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_commit_basic values (1, 'a'), (2, 'b');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_commit_basic values (3, 'c'), (4, 'd');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_commit_basic values (5, 'e'), (6, 'f');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_commit_basic values (7, 'g'), (8, 'h');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_commit_basic values (9, 'i'), (10, 'j');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_commit_basic values (11, 'k'), (12, 'l');
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_commit_basic;
+----
+12
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze select * from my_datalake.default_${__DATABASE__}.rewrite_commit_basic;
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 6.*
+
+statement ok
+set variable pre_rewrite_total_file_size = (
+	select json_extract_string(snap, '$.summary."total-files-size"')::BIGINT
+	from (
+		select unnest(json_extract(metadata::JSON, '$.snapshots[*]')) as snap
+		from iceberg_load_table_response('my_datalake.default_${__DATABASE__}.rewrite_commit_basic')
+	)
+	order by json_extract_string(snap, '$."sequence-number"')::BIGINT desc
+	limit 1
+);
+
+query
+call iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.rewrite_commit_basic');
+----
+6	1	<REGEX>:[1-9][0-9]*
+
+query
+select
+	json_extract_string(snap, '$.summary."added-files-size"')::BIGINT > 0,
+	json_extract_string(snap, '$.summary."removed-files-size"')::BIGINT > 0,
+	json_extract_string(snap, '$.summary."total-files-size"')::BIGINT =
+		getvariable('pre_rewrite_total_file_size') +
+		json_extract_string(snap, '$.summary."added-files-size"')::BIGINT -
+		json_extract_string(snap, '$.summary."removed-files-size"')::BIGINT
+from (
+	select unnest(json_extract(metadata::JSON, '$.snapshots[*]')) as snap
+	from iceberg_load_table_response('my_datalake.default_${__DATABASE__}.rewrite_commit_basic')
+)
+where json_extract_string(snap, '$.summary.operation') = 'replace'
+order by json_extract_string(snap, '$."sequence-number"')::BIGINT desc
+limit 1;
+----
+t	t	t
+
+# Replacing six data files with one must also update file and record totals, not just sizes.
+query
+select
+	json_extract_string(snap, '$.summary."added-data-files"')::BIGINT,
+	json_extract_string(snap, '$.summary."deleted-data-files"')::BIGINT,
+	json_extract_string(snap, '$.summary."total-data-files"')::BIGINT,
+	json_extract_string(snap, '$.summary."added-records"')::BIGINT,
+	json_extract_string(snap, '$.summary."deleted-records"')::BIGINT,
+	json_extract_string(snap, '$.summary."total-records"')::BIGINT
+from (
+	select unnest(json_extract(metadata::JSON, '$.snapshots[*]')) as snap
+	from iceberg_load_table_response('my_datalake.default_${__DATABASE__}.rewrite_commit_basic')
+)
+where json_extract_string(snap, '$.summary.operation') = 'replace'
+order by json_extract_string(snap, '$."sequence-number"')::BIGINT desc
+limit 1;
+----
+1	6	1	12	12	12
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_commit_basic;
+----
+12
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.rewrite_commit_basic order by id;
+----
+1	a
+2	b
+3	c
+4	d
+5	e
+6	f
+7	g
+8	h
+9	i
+10	j
+11	k
+12	l
+
+query
+explain analyze select * from my_datalake.default_${__DATABASE__}.rewrite_commit_basic;
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 1.*
+
+# Re-running the action is a no-op: only one input file remains, which is below
+# `min_input_files`. Zero rewritten files.
+query
+call iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.rewrite_commit_basic');
+----
+0	0	0
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_commit_basic;

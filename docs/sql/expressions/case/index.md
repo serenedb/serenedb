@@ -1,5 +1,7 @@
 ---
-title: CASE Expression
+title: "CASE Expression: CASE WHEN, IF and SWITCH"
+sidebar_label: CASE Expression
+description: "Pick a result by condition with CASE WHEN ... THEN ... ELSE, or compare one expression with a list of values. IF and SWITCH are shorter forms."
 split: headings
 ---
 

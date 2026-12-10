@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Issue #10141 - DuckDB SIGSEGV when setting up ill-formed custom type
+
+# recursive type definitions are not allowed
+statement error Type with name t4 does not exist
+CREATE TYPE t4 AS UNION ( v0 t4 );
+
+statement error Type with name t4 does not exist
+CREATE TYPE t4 AS t4[]
+
+statement error Type with name t4 does not exist
+CREATE TYPE t4 AS STRUCT(a t4)

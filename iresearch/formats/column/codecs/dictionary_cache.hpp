@@ -23,9 +23,9 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <duckdb/common/optional_idx.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/common/optional_idx.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <span>
 #include <string>
 #include <string_view>

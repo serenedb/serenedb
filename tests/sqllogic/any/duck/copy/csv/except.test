@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Except works when one of the children is a CSV File
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT 1 a, 2 b) TO '${__TEST_DIR__}/mismatch_types_except.csv';
+
+query
+FROM '${__TEST_DIR__}/mismatch_types_except.csv' EXCEPT select 'bla' as a, 1 as b;
+----
+1	2

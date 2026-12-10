@@ -1,0 +1,107 @@
+control substitution on
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS aort_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=aort' AS aort_${__DATABASE__} (TYPE postgres);
+
+
+query
+SELECT path LIKE '%application_name=aort%' AS replaced FROM sdb_databases() WHERE database_name = 'aort_${__DATABASE__}';
+----
+replaced
+t
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT path LIKE '%application_name=aort%' AS replaced FROM sdb_databases() WHERE database_name = 'aort_${__DATABASE__}';
+----
+replaced
+f
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=aort' AS aort_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT path LIKE '%application_name=aort%' AS replaced FROM sdb_databases() WHERE database_name = 'aort_${__DATABASE__}';
+----
+replaced
+t
+
+
+statement ok
+DETACH aort_${__DATABASE__};
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS aort_held_${__DATABASE__} (TYPE postgres);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=aort' AS aort_held_${__DATABASE__} (TYPE postgres);
+
+
+connection b
+statement ok
+BEGIN;
+
+
+connection b
+query
+SELECT count(*) AS attached FROM sdb_databases() WHERE database_name = 'aort_held_${__DATABASE__}';
+----
+attached
+1
+
+
+connection a
+statement ok
+ROLLBACK;
+
+
+connection a
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=aort' AS aort_held_${__DATABASE__} (TYPE postgres);
+
+
+connection b
+statement ok
+COMMIT;
+
+
+query
+SELECT path LIKE '%application_name=aort%' AS replaced FROM sdb_databases() WHERE database_name = 'aort_held_${__DATABASE__}';
+----
+replaced
+t
+
+
+statement ok
+DETACH aort_held_${__DATABASE__};

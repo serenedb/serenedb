@@ -1,5 +1,7 @@
 ---
-title: Casting
+title: "Casting: CAST, :: and TRY_CAST"
+sidebar_label: Casting
+description: "Convert a value to another type with CAST(expr AS type) or expr::type. Use TRY_CAST to get NULL when a cast fails, and cast_to_type to match a column's type."
 split: headings
 ---
 

@@ -1,0 +1,337 @@
+show-column-names false
+
+control substitution on
+
+# description: DATE_PART test
+
+statement ok
+CREATE TABLE timetzs(d TIMETZ, s VARCHAR);
+
+statement ok
+INSERT INTO timetzs VALUES 
+	(NULL, NULL),
+	('00:00:00+1559', 'timezone'),
+	('00:00:00+1558', 'timezone_hour'),
+	('02:30:00', 'hour'),
+	('02:30:00+04', 'timezone_hour'),
+	('02:30:00+04:30', 'timezone_minute'),
+	('02:30:00+04:30:45', 'timezone_minute'),
+	('16:15:03.123456', 'microseconds'),
+	('02:30:00+1200', 'minute'),
+	('02:30:00-1200', 'second'),
+	('24:00:00-1558', 'timezone_hour'),
+	('24:00:00-1559', 'timezone'),
+	;
+
+# test date_part with different combinations of constant/non-constant columns
+query rowsort
+SELECT date_part(NULL::VARCHAR, NULL::TIMETZ) FROM timetzs;
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT date_part(s, NULL::TIMETZ) FROM timetzs;
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+# timetzs
+query rowsort
+SELECT date_part(NULL, d) FROM timetzs;
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT date_part(s, '14:28:50.447+07:15'::TIMETZ) FROM timetzs;
+----
+14
+15
+15
+26100
+26100
+28
+50
+50447000
+7
+7
+7
+NULL
+
+query rowsort
+SELECT date_part('hour', d) FROM timetzs;
+----
+0
+0
+16
+2
+2
+2
+2
+2
+2
+24
+24
+NULL
+
+query rowsort
+SELECT date_part(s, d) FROM timetzs;
+----
+-15
+-57540
+0
+15
+2
+30
+30
+30
+3123456
+4
+57540
+NULL
+
+foreach datepart timezone timezone_hour timezone_minute
+
+query
+select date_part('${datepart}', '10:00:00'::TIMETZ);
+----
+0
+
+endloop
+
+# time gives errors for date-only parts
+statement error No function matches the given name and argument types
+SELECT era(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT year(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT month(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT day(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT decade(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT century(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT millennium(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT quarter(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT dayofweek(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT isodow(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT dayofyear(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT week(d) FROM timetzs
+
+statement error No function matches the given name and argument types
+SELECT yearweek(d) FROM timetzs
+
+statement error "time" units "dow" not recognized
+select extract(dow from time '10:00:00');
+
+statement error "time" units "doy" not recognized
+select extract(doy from time '10:00:00');
+
+statement error "time" units "yearweek" not recognized
+select extract(yearweek from time '10:00:00');
+
+statement error "time" units "CENTURY" not recognized
+select extract(century from time '10:00:00');
+
+statement error "time" units "era" not recognized
+select extract(era from time '10:00:00');
+
+statement error "time" units "era" not recognized
+select date_part('era', time '10:00:00');
+
+statement error "time" units "julian" not recognized
+select extract(julian from time '10:00:00');
+
+statement error "time" units "julian" not recognized
+select date_part('julian', time '10:00:00');
+
+# Correctness: Compare date_part against function value
+foreach partcode hour minute second millisecond microsecond epoch
+
+query
+SELECT * FROM (
+	SELECT d, DATE_PART('${partcode}', d) AS p, ${partcode}(d) AS f
+	FROM timetzs
+) tbl
+WHERE p <> f;
+----
+
+endloop
+
+#
+# Structs
+#
+
+# Correctness: Compare against scalar extract
+foreach partcode hour minute second millisecond microsecond epoch timezone timezone_hour timezone_minute
+
+query
+SELECT d, DATE_PART('${partcode}', d) AS p, DATE_PART(['${partcode}'], d) AS st
+FROM timetzs
+WHERE p <> st['${partcode}'];
+----
+
+endloop
+
+# Time parts
+query
+SELECT d, DATE_PART(['hour', 'minute', 'microsecond'], d) AS parts
+FROM timetzs
+ORDER BY 1;
+----
+00:00:00+15:59	(0,0,0)
+00:00:00+15:58	(0,0,0)
+02:30:00+12	(2,30,0)
+02:30:00+04:30:45	(2,30,0)
+02:30:00+04:30	(2,30,0)
+02:30:00+04	(2,30,0)
+02:30:00+00	(2,30,0)
+02:30:00-12	(2,30,0)
+16:15:03.123456+00	(16,15,3123456)
+24:00:00-15:58	(24,0,0)
+24:00:00-15:59	(24,0,0)
+NULL	NULL
+
+# Miscellaneous parts
+query
+SELECT d, DATE_PART(['epoch', 'second', 'timezone', 'timezone_hour', 'timezone_minute'], d) AS parts
+FROM timetzs
+ORDER BY 1;
+----
+00:00:00+15:59	(0,0,57540,15,59)
+00:00:00+15:58	(0,0,57480,15,58)
+02:30:00+12	(9000,0,43200,12,0)
+02:30:00+04:30:45	(9000,0,16245,4,30)
+02:30:00+04:30	(9000,0,16200,4,30)
+02:30:00+04	(9000,0,14400,4,0)
+02:30:00+00	(9000,0,0,0,0)
+02:30:00-12	(9000,0,-43200,-12,0)
+16:15:03.123456+00	(58503.123456,3,0,0,0)
+24:00:00-15:58	(86400,0,-57480,-15,-58)
+24:00:00-15:59	(86400,0,-57540,-15,-59)
+NULL	NULL
+
+# Function-only parts
+query
+SELECT d, epoch_ns(d) FROM timetzs ORDER BY ALL;
+----
+00:00:00+15:59	0
+00:00:00+15:58	0
+02:30:00+12	9000000000000
+02:30:00+04:30:45	9000000000000
+02:30:00+04:30	9000000000000
+02:30:00+04	9000000000000
+02:30:00+00	9000000000000
+02:30:00-12	9000000000000
+16:15:03.123456+00	58503123456000
+24:00:00-15:58	86400000000000
+24:00:00-15:59	86400000000000
+NULL	NULL
+
+query
+SELECT d, epoch_us(d) FROM timetzs ORDER BY ALL;
+----
+00:00:00+15:59	0
+00:00:00+15:58	0
+02:30:00+12	9000000000
+02:30:00+04:30:45	9000000000
+02:30:00+04:30	9000000000
+02:30:00+04	9000000000
+02:30:00+00	9000000000
+02:30:00-12	9000000000
+16:15:03.123456+00	58503123456
+24:00:00-15:58	86400000000
+24:00:00-15:59	86400000000
+NULL	NULL
+
+query
+SELECT d, epoch_ms(d) FROM timetzs ORDER BY ALL;
+----
+00:00:00+15:59	0
+00:00:00+15:58	0
+02:30:00+12	9000000
+02:30:00+04:30:45	9000000
+02:30:00+04:30	9000000
+02:30:00+04	9000000
+02:30:00+00	9000000
+02:30:00-12	9000000
+16:15:03.123456+00	58503123
+24:00:00-15:58	86400000
+24:00:00-15:59	86400000
+NULL	NULL
+
+query
+SELECT d, nanosecond(d) FROM timetzs ORDER BY ALL;
+----
+00:00:00+15:59	0
+00:00:00+15:58	0
+02:30:00+12	0
+02:30:00+04:30:45	0
+02:30:00+04:30	0
+02:30:00+04	0
+02:30:00+00	0
+02:30:00-12	0
+16:15:03.123456+00	3123456000
+24:00:00-15:58	0
+24:00:00-15:59	0
+NULL	NULL
+
+# Invalid parts
+
+foreach datepart year month day decade century millennium quarter dow isodow doy week isoyear yearweek era julian
+
+statement error not recognized
+SELECT d, DATE_PART(['${datepart}'], d) AS parts
+FROM timetzs
+ORDER BY 1;
+
+endloop

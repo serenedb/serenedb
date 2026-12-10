@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <duckdb/formats/copy_fields.hpp>
+#include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <utility>
 

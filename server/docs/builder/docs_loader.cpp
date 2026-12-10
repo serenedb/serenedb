@@ -32,18 +32,18 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/query_result.hpp>
 #include <exception>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -427,17 +427,18 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
                        .bytes = irs::ReadWhole<std::string>(
                          context, fs, fs.JoinPath(root, file))});
     };
-    std::string segments;
-    for (const auto& entry : store.State()->entries) {
+    const auto state = store.State();
+    std::vector<const irs::Segment*> segments;
+    for (const auto& entry : state->entries) {
       SDB_ENSURE(!entry->piece && (!entry->deleted || entry->deleted->Empty()),
                  "the documentation table ", table_name,
                  " keeps rows in memory or deletes after settling");
       const auto& segment = *entry->segment;
       absl::c_for_each(irs::SegmentFileNames(segment.Files()), add);
-      irs::AppendSegmentList(segments, segment);
+      segments.push_back(&segment);
     }
-    image.push_back(
-      {.name = std::string{kSegmentsFile}, .bytes = std::move(segments)});
+    image.push_back({.name = std::string{kSegmentsFile},
+                     .bytes = irs::WriteSegmentList(segments)});
     image.push_back(
       {.name = std::string{kLayoutFile}, .bytes = DescribeLayout(*table)});
   });

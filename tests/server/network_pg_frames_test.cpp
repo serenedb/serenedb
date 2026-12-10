@@ -21,7 +21,7 @@
 #include <absl/base/internal/endian.h>
 #include <gtest/gtest.h>
 
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

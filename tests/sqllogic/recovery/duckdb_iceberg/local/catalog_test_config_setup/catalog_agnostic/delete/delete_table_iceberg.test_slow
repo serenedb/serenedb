@@ -1,0 +1,77 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_delete_table;
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_delete_table as select range a from range(10);
+
+statement ok
+begin;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test_delete_table;
+
+statement error
+select * from my_datalake.default_${__DATABASE__}.test_delete_table;
+----
+<REGEX>:.*does not exist.*
+
+
+statement ok
+abort;
+
+statement ok
+select * from my_datalake.default_${__DATABASE__}.test_delete_table
+
+statement ok
+begin;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test_delete_table;
+
+statement ok
+commit;
+
+statement error
+select * from my_datalake.default_${__DATABASE__}.test_delete_table;
+----
+<REGEX>:.*does not exist.*
+
+
+# purgeRequested defaults to False
+query
+SELECT regexp_matches(request.url, '.*namespaces/default/tables/test_delete_table\?purgeRequested=false') FROM sdb_logs_parsed('HTTP') where request.type = 'DELETE';
+----
+1
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_delete_table;
+
+statement ok
+DETACH my_datalake;

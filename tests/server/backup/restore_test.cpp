@@ -27,10 +27,10 @@
 
 #include <cstdint>
 #include <cstdlib>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
 #include <memory>

@@ -105,5 +105,7 @@ private:
 string CopyPrintout(std::string_view value);
 
 string CopyContext(const string &source, idx_t line, const string &column, bool has_value, const string &value);
+string CopyContext(const string &source, const string &position, const string &column, bool has_value,
+                   const string &value);
 
 } // namespace duckdb

@@ -311,6 +311,18 @@ optional<IcebergFileScanTask> IcebergScanPlanner::GetScanTask(idx_t file_id) con
 	return task;
 }
 
+void IcebergScanPlanner::StartPrefetch() const {
+	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+	InitializeView(guard);
+	StartDataManifestScan(guard);
+	GetScanPlanProvider().StartPrefetch();
+}
+
+void IcebergScanPlanner::StopPrefetch() const {
+	annotated_lock_guard<annotated_mutex> guard(shared_state->lock);
+	GetScanPlanProvider().StopPrefetch();
+}
+
 idx_t IcebergScanPlanner::GetTotalFileCount() const {
 	idx_t file_id = 0;
 	while (GetDataFileDescriptor(file_id)) {

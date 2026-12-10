@@ -22,6 +22,7 @@ struct IcebergManifestScanningState {
 	unique_ptr<AvroScan> scan;
 	vector<IcebergManifestListEntry> &list_entries;
 	atomic<idx_t> in_progress_tasks;
+	unique_ptr<manifest_file::ManifestReader> inline_reader;
 };
 
 struct IcebergDeleteManifestLoadState {
@@ -37,8 +38,9 @@ namespace {
 
 class ManifestReadTask : public BaseExecutorTask {
 public:
-	ManifestReadTask(IcebergManifestScanningState &state)
-	    : BaseExecutorTask(state.executor), state(state), reader(*state.scan) {
+	ManifestReadTask(IcebergManifestScanningState &state, unique_ptr<manifest_file::ManifestReader> reader_p)
+	    : BaseExecutorTask(state.executor), state(state),
+	      reader(reader_p ? std::move(reader_p) : make_uniq<manifest_file::ManifestReader>(*state.scan)) {
 	}
 
 	~ManifestReadTask() override {
@@ -47,8 +49,8 @@ public:
 
 	//! One manifest read per step. The wrapper loops this while draining and yields between steps.
 	TaskExecutionResult ExecuteTaskStep() override {
-		if (!reader.Finished()) {
-			reader.Read();
+		if (!reader->Finished()) {
+			reader->Read();
 			return TaskExecutionResult::TASK_NOT_FINISHED;
 		}
 		AccountFinished();
@@ -71,7 +73,7 @@ private:
 	}
 
 	IcebergManifestScanningState &state;
-	manifest_file::ManifestReader reader;
+	unique_ptr<manifest_file::ManifestReader> reader;
 	atomic<bool> accounted {false};
 };
 
@@ -231,14 +233,7 @@ void IcebergManifestStore::StartDataManifestScan(const vector<bool> &matching_ma
 		                                        selected_committed_manifests);
 		data_manifest_read_state =
 		    make_uniq<IcebergManifestScanningState>(context.context, std::move(data_scan), committed_data_manifests);
-
-		auto &executor = data_manifest_read_state->executor;
-		auto num_threads =
-		    MinValue<idx_t>(TaskScheduler::QueryThreads(context.context), selected_committed_manifests.size());
-		data_manifest_read_state->in_progress_tasks = num_threads;
-		for (idx_t i = 0; i < num_threads; i++) {
-			executor.ScheduleTask(make_uniq<ManifestReadTask>(*data_manifest_read_state));
-		}
+		data_manifest_scan_files = selected_committed_manifests.size();
 	}
 
 	idx_t selected_manifest_count = 0;
@@ -316,7 +311,7 @@ void IcebergManifestStore::ReadDeleteManifests(const vector<idx_t> &manifest_ind
 			    MinValue<idx_t>(TaskScheduler::QueryThreads(context.context), new_load->manifest_indexes.size());
 			new_load->scan_state->in_progress_tasks = num_threads;
 			for (idx_t i = 0; i < num_threads; i++) {
-				executor.ScheduleTask(make_uniq<ManifestReadTask>(*new_load->scan_state));
+				executor.ScheduleTask(make_uniq<ManifestReadTask>(*new_load->scan_state, nullptr));
 			}
 
 			DUCKDB_LOG(context.context, IcebergLogType,
@@ -413,8 +408,21 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor &cursor) {
 	if (!data_manifest_read_state) {
 		return false;
 	}
-	auto &scheduler = TaskScheduler::GetScheduler(context.context);
 	auto &scan_state = *data_manifest_read_state;
+	if (!prefetching) {
+		if (!scan_state.inline_reader) {
+			scan_state.inline_reader = make_uniq<manifest_file::ManifestReader>(*scan_state.scan);
+		}
+		auto &reader = *scan_state.inline_reader;
+		while (!reader.Finished()) {
+			reader.Read();
+			if (read_state.TryReadBatch(cursor)) {
+				return true;
+			}
+		}
+		return read_state.TryReadBatch(cursor);
+	}
+	auto &scheduler = TaskScheduler::GetScheduler(context.context);
 	auto &executor = scan_state.executor;
 	shared_ptr<Task> task_to_execute;
 	while (scan_state.in_progress_tasks) {
@@ -437,6 +445,34 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor &cursor) {
 void IcebergManifestStore::FinishScanTasks() {
 	if (data_manifest_read_state) {
 		data_manifest_read_state->executor.WorkOnTasks();
+	}
+}
+
+void IcebergManifestStore::StartPrefetch() {
+	if (!data_manifest_read_state || prefetching) {
+		return;
+	}
+	prefetching = true;
+	auto &scan_state = *data_manifest_read_state;
+	if (scan_state.inline_reader && scan_state.inline_reader->Finished()) {
+		return;
+	}
+	auto num_threads = MinValue<idx_t>(TaskScheduler::QueryThreads(context.context), data_manifest_scan_files);
+	num_threads = MaxValue<idx_t>(num_threads, 1);
+	scan_state.in_progress_tasks = num_threads;
+	scan_state.executor.ScheduleTask(make_uniq<ManifestReadTask>(scan_state, std::move(scan_state.inline_reader)));
+	for (idx_t i = 1; i < num_threads; i++) {
+		scan_state.executor.ScheduleTask(make_uniq<ManifestReadTask>(scan_state, nullptr));
+	}
+}
+
+void IcebergManifestStore::StopPrefetch() {
+	if (!data_manifest_read_state || !prefetching) {
+		return;
+	}
+	try {
+		data_manifest_read_state->executor.WorkOnTasks();
+	} catch (...) {
 	}
 }
 

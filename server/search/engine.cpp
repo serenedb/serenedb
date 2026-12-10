@@ -59,8 +59,7 @@ uint32_t SearchEngine::MaxAnnBuildWorkers() noexcept {
 const irs::Workers& BuildWorkers() { return GetSearchEngine().BuildWorkers(); }
 
 SearchEngine::SearchEngine(Runtime& runtime)
-  : _previous{gInstance},
-    _runtime{runtime},
+  : _runtime{runtime},
     _build_workers{
       .scheduler = duckdb::TaskScheduler::GetScheduler(
         irs::DuckDBEngine::Instance().instance()),
@@ -69,7 +68,9 @@ SearchEngine::SearchEngine(Runtime& runtime)
       .width = MaxAnnWorkersPerBuild(),
     },
     _manual_workers{BackgroundWorkers(MaxAnnBuildWorkers())} {
-  gInstance = this;
+  if (gInstance == nullptr) {
+    gInstance = this;
+  }
 }
 
 void SearchEngine::ParallelSnapshot(size_t count,
@@ -80,17 +81,17 @@ void SearchEngine::ParallelSnapshot(size_t count,
   irs::ParallelFor(BackgroundWorkers(held), count, body);
 }
 
-ManualCompactionSlot::ManualCompactionSlot() noexcept
-  : _held{GetSearchEngine().TryAcquireCompaction()} {}
+ManualCompactionSlot::ManualCompactionSlot(SearchEngine& engine) noexcept
+  : _engine{engine}, _held{engine.TryAcquireCompaction()} {}
 
 ManualCompactionSlot::~ManualCompactionSlot() {
   if (_held) {
-    GetSearchEngine().ReleaseCompaction();
+    _engine.ReleaseCompaction();
   }
 }
 
 const irs::Workers& ManualCompactionSlot::BuildWorkers() const noexcept {
-  return GetSearchEngine().ManualWorkers();
+  return _engine.ManualWorkers();
 }
 
 void SearchEngine::Start() {

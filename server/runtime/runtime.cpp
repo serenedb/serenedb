@@ -45,20 +45,23 @@ std::uint32_t ReadIoThreads() {
 }
 
 Runtime::Runtime(std::uint32_t io_threads)
-  : _previous{gInstance},
-    _io{io_threads},
+  : _io{io_threads},
     _background{duckdb::TaskScheduler::GetScheduler(
                   irs::DuckDBEngine::Instance().instance()),
                 duckdb::SchedulerClass::BACKGROUND} {
   _io.Start();
-  gInstance = this;
+  if (gInstance == nullptr) {
+    gInstance = this;
+  }
 }
 
 Runtime::~Runtime() {
   RequestStop();
   _io.Stop();
   _background.Drain();
-  gInstance = _previous;
+  if (gInstance == this) {
+    gInstance = nullptr;
+  }
 }
 
 yaclib::Future<> Runtime::Delay(std::chrono::steady_clock::duration duration) {

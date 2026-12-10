@@ -47,9 +47,8 @@ struct IcebergEqualityDeleteReadState {
 
 struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
 public:
-	explicit IcebergMultiFileReaderGlobalState(const MultiFileList &file_list_p)
-	    : MultiFileReaderGlobalState({}, file_list_p, true) {
-	}
+	explicit IcebergMultiFileReaderGlobalState(const MultiFileList &file_list_p);
+	~IcebergMultiFileReaderGlobalState() override;
 
 	void CacheEqualityDeleteReadState(idx_t file_list_idx, unique_ptr<IcebergEqualityDeleteReadState> read_state) {
 		lock_guard<mutex> guard(equality_delete_read_state_lock);

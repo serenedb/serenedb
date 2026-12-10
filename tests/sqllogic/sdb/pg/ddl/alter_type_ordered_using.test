@@ -1,7 +1,3 @@
-# ALTER COLUMN TYPE rewrites a table in slices on several threads. When the
-# USING expression needs the rows in order, as nextval and set_config do, the
-# rewrite runs in one slice on the session's thread.
-
 statement ok
 CREATE TABLE atou_seq (id INT, v TEXT) WITH (row_group_size = 2048);
 

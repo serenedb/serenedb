@@ -1,0 +1,30 @@
+show-column-names false
+
+statement ok
+SET threads = 8
+
+statement ok
+CREATE TABLE outer_build AS
+SELECT 1 AS id, ST_Buffer(ST_Point(50, 50), 100) AS geom
+UNION ALL
+SELECT 2, ST_Buffer(ST_Point(1000, 1000), 1)
+
+statement ok
+CREATE TABLE outer_probe AS
+SELECT x AS id, ST_Point(x % 100, x / 100 % 100) AS geom FROM generate_series(0, 199999) AS t(x)
+
+query II
+SELECT count(*), count(p.id) FROM outer_probe p RIGHT JOIN outer_build b ON ST_Intersects(p.geom, b.geom)
+----
+200001	200000
+
+query II
+SELECT b.id, count(p.id) FROM outer_probe p RIGHT JOIN outer_build b ON ST_Intersects(p.geom, b.geom) GROUP BY b.id ORDER BY b.id
+----
+1	200000
+2	0
+
+query III
+SELECT count(*), count(p.id), count(b.id) FROM outer_probe p FULL JOIN outer_build b ON ST_Intersects(p.geom, b.geom)
+----
+200001	200000	200001

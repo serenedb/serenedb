@@ -203,8 +203,6 @@ int TextFiltersMain() {
   auto& engine = irs::DuckDBEngine::Instance();
   engine.Initialize();
 
-  irs::InitOptimizeRules();
-
   // Nested scope so the reader destructs before DuckDBEngine::Shutdown tears
   // down the duckdb::DuckDB it was dispatching through.
   {

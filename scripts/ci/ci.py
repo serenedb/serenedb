@@ -40,8 +40,7 @@ NOT_BUILD_INPUTS = (
 BUILD_INPUT_EXCEPTIONS = ("docs/*", "tests/sqllogic/sdb/pg/site_docs/*", "tests/sqllogic/recovery/site_docs/*")
 SQLLOGIC_TEST_DIR = "tests/sqllogic/"
 BUNDLE_PATHS = (
-    "bin/serenedb", "bin/serened", "bin/serenedb-tests", "bin/iresearch-tests", "bin/iresearch-load-tests",
-    "bin/re2-tests", "bin/croaring-tests", "CMakeCache.txt",
+    "bin/serenedb", "bin/serened", "bin/croaring-tests", "CMakeCache.txt",
     "bin/search-benchmark-game-build", "bin/search-benchmark-game-query",
 )
 BENCH_LATEST = "bench/main-latest.json"

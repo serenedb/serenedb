@@ -22,36 +22,20 @@
 #include <absl/strings/str_format.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/utils/cpu_features.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
-#include <optional>
+#include <iresearch/utils/command.hpp>
 #include <string>
 #include <vector>
+
+#ifdef __linux__
+#include <sys/personality.h>
+#include <unistd.h>
+#endif
 
 #include "app/embedded.h"
 #include "bench_module.h"
 #include "test_resources.hpp"
-
-namespace {
-
-std::optional<duckdb::Connection> gEngineConnection;
-
-}  // namespace
-
-duckdb::ClientContext& tests::EngineContext() {
-  if (!gEngineConnection) {
-    gEngineConnection.emplace(irs::DuckDBEngine::Instance().instance());
-  }
-  return *gEngineConnection->context;
-}
-
-duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
-  return sdb::app::NewInstance(config);
-}
-
-duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }
 
 namespace sdb::bench {
 namespace {
@@ -111,7 +95,7 @@ bool AddMain(std::string_view module, int (*main)()) {
 void InitEngine() { app::StartEmbedded(true); }
 
 void StopEngine() {
-  gEngineConnection.reset();
+  tests::CloseEngineContext();
   app::StopEmbedded();
 }
 
@@ -126,27 +110,55 @@ namespace benchmark::internal {
 }
 
 }  // namespace benchmark::internal
+namespace sdb::bench {
+namespace {
 
-int main(int argc, char** argv) {
-  irs::CheckCpuFeatures(argv[0]);
-  ::benchmark::MaybeReenterWithoutASLR(argc, argv);
-  auto& modules = sdb::bench::GetModules();
+constexpr char kAslrOff[] = "SDB_BENCH_ASLR_OFF";
+
+void ReenterWithoutAslr(int argc, char** argv) {
+#ifdef __linux__
+  if (std::getenv(kAslrOff)) {
+    return;
+  }
+  const int current = personality(0xffffffff);
+  if (current == -1 || (current & ADDR_NO_RANDOMIZE) ||
+      personality(current | ADDR_NO_RANDOMIZE) == -1) {
+    return;
+  }
+  setenv(kAslrOff, "1", 1);
+  std::vector<char*> command{argv[0], const_cast<char*>("bench-micro")};
+  command.insert(command.end(), argv + 1, argv + argc);
+  command.push_back(nullptr);
+  execv("/proc/self/exe", command.data());
+  personality(current);
+#endif
+}
+
+int RunBenchMicro(int argc, char** argv) {
+  ReenterWithoutAslr(argc, argv);
+  auto& modules = GetModules();
   std::string_view self{argv[0]};
   self.remove_prefix(self.rfind('/') + 1);
   if (auto it = modules.find(self); it != modules.end()) {
-    return sdb::bench::Run(it->second, argc, argv);
+    return Run(it->second, argc, argv);
   }
   if (argc > 1) {
     if (auto it = modules.find(std::string_view{argv[1]});
         it != modules.end()) {
       argv[1] = argv[0];
-      return sdb::bench::Run(it->second, argc - 1, argv + 1);
+      return Run(it->second, argc - 1, argv + 1);
     }
   }
-  absl::FPrintF(stderr, "usage: %s <bench> [args...]\nbenches:", self);
+  absl::FPrintF(stderr,
+                "usage: %s bench-micro <bench> [args...]\nbenches:", self);
   for (const auto& [name, module] : modules) {
     absl::FPrintF(stderr, " %s", name);
   }
   std::fputc('\n', stderr);
   return 1;
 }
+
+SDB_COMMAND kBenchMicro{"bench-micro", &RunBenchMicro};
+
+}  // namespace
+}  // namespace sdb::bench

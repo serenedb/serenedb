@@ -27,6 +27,7 @@
 #include <absl/strings/str_split.h>
 #include <simdutf.h>
 
+#include <algorithm>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
@@ -43,25 +44,24 @@
 
 namespace sdb::network::pg {
 
-std::string ToUtf8(std::string text) {
-  std::string_view rest = text;
-  auto valid = simdutf::validate_utf8_with_errors(rest.data(), rest.size());
+std::string ToUtf8(std::string_view text) {
+  auto valid = simdutf::validate_utf8_with_errors(text);
   if (valid.error == simdutf::error_code::SUCCESS) {
-    return text;
+    return std::string{text};
   }
   std::string utf8;
-  utf8.reserve(text.size() + 16);
-  do {
-    utf8.append(rest.substr(0, valid.count));
-    char latin1[2];
-    const auto written =
-      simdutf::convert_latin1_to_utf8(rest.data() + valid.count, 1, latin1);
-    SDB_ASSERT(written == sizeof(latin1));
-    utf8.append(latin1, 2);
-    rest.remove_prefix(valid.count + 1);
-    valid = simdutf::validate_utf8_with_errors(rest.data(), rest.size());
-  } while (valid.error != simdutf::error_code::SUCCESS);
-  utf8.append(rest);
+  utf8.resize_and_overwrite(
+    simdutf::utf8_length_from_latin1(text), [&](char* out, size_t) {
+      auto* end = out;
+      do {
+        end = std::copy_n(text.data(), valid.count, end);
+        end +=
+          simdutf::convert_latin1_to_utf8(text.data() + valid.count, 1, end);
+        text.remove_prefix(valid.count + 1);
+        valid = simdutf::validate_utf8_with_errors(text);
+      } while (valid.error != simdutf::error_code::SUCCESS);
+      return std::copy(text.begin(), text.end(), end) - out;
+    });
   return utf8;
 }
 
@@ -84,8 +84,11 @@ duckdb::FileSystem& Fs() {
 }
 
 std::string ReadText(const std::string& path) {
-  return ToUtf8(
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
+  auto text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
+  if (simdutf::validate_utf8(text)) {
+    return text;
+  }
+  return ToUtf8(text);
 }
 
 std::string_view StripCr(std::string_view line) {
@@ -108,7 +111,7 @@ class Tokenizer {
  public:
   Tokenizer(std::string_view file, std::string& error) : _error{error} {
     _paths.emplace_back(file);
-    _result.files.push_back(ToUtf8(std::string{file}));
+    _result.files.push_back(ToUtf8(file));
   }
 
   bool Tokenize(std::string_view text, uint32_t file, uint32_t depth,

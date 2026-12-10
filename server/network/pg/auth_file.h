@@ -68,7 +68,7 @@ inline bool IsMemberCheck(const AuthToken& token) {
   return !token.quoted && token.value.starts_with('+');
 }
 
-std::string ToUtf8(std::string text);
+std::string ToUtf8(std::string_view text);
 
 std::string WriteAuthConfig(std::string_view what, const std::string& path,
                             std::string_view text);

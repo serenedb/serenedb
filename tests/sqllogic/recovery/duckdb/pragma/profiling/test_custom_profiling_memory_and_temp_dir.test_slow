@@ -1,0 +1,60 @@
+mode skip https://github.com/serenedb/serenedb/issues/3084
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test system.peak_buffer_memory and system.peak_temp_dir_size metrics.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+SET tracked_metrics = ['system.peak_buffer_memory', 'system.peak_temp_dir_size'];
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET memory_limit = '0.7gb';
+
+statement ok
+CREATE OR REPLACE TABLE test AS SELECT hash(range) i FROM range(100_000_000);
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+# should both be non-zero, and sum up to ~1 GB
+query
+SELECT
+    system.peak_buffer_memory != 0,
+    system.peak_temp_dir_size != 0,
+    round((system.peak_buffer_memory + system.peak_temp_dir_size) / 1e9),
+FROM metrics_output;
+----
+t	t	1
+
+# disabling should omit them from output
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+SET tracked_metrics = [];
+
+statement ok
+CREATE OR REPLACE TABLE test AS SELECT hash(range) i FROM range(100_000_000);
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+statement error
+SELECT system.peak_buffer_memory FROM metrics_output;
+
+statement error
+SELECT system.peak_temp_dir_size FROM metrics_output;

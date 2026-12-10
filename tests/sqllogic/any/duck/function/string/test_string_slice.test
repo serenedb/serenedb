@@ -1,0 +1,245 @@
+show-column-names false
+
+# description: String slicing test
+
+statement ok
+CREATE TABLE strings(s VARCHAR, off INTEGER, length INTEGER);
+
+statement ok
+INSERT INTO strings VALUES ('hello', 0, 2), ('world', 1, 3), ('b', 0, 1), (NULL, 1, 2)
+
+# Slicing NULLs is not supported
+statement ok
+CREATE TABLE nulltable(n VARCHAR);
+
+statement ok
+INSERT INTO nulltable VALUES (NULL)
+
+statement error
+SELECT NULL::VARCHAR[off:length+off] FROM strings
+
+statement error
+SELECT NULL::VARCHAR[NULL:length+NULL] FROM strings
+
+statement error
+SELECT NULL::VARCHAR[off:NULL+off] FROM strings
+
+statement error
+SELECT NULL::VARCHAR[off:NULL+off] FROM strings
+
+statement error
+SELECT NULL::VARCHAR[NULL:NULL+NULL] FROM strings
+
+# test zero length
+query
+SELECT '🦆ab'[0:0], 'abc'[0:0]
+----
+(empty)	(empty)
+
+query
+SELECT 'MotörHead'[:5]
+----
+Motör
+
+# constant offset/length
+# normal slice
+query rowsort
+SELECT s[0:2] FROM strings
+----
+NULL
+b
+he
+wo
+
+# index out of range
+query rowsort
+SELECT s[1:3] FROM strings
+----
+NULL
+b
+hel
+wor
+
+query rowsort
+SELECT s[2:3] FROM strings
+----
+(empty)
+NULL
+el
+or
+
+# variable length offset/length
+query rowsort
+SELECT s[off:length+off] FROM strings
+----
+NULL
+b
+he
+worl
+
+query rowsort
+SELECT s[off:2+off] FROM strings
+----
+NULL
+b
+he
+wor
+
+query rowsort
+SELECT s[0:length] FROM strings
+----
+NULL
+b
+he
+wor
+
+query rowsort
+SELECT 'hello'[off:length+off] FROM strings
+----
+h
+he
+hel
+hell
+
+# test substrings with constant nulls in different places
+query rowsort
+SELECT n[off:length+off] FROM strings, nulltable
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT 'hello'[NULL:length+NULL] FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT 'hello'[off:NULL+off] FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT 'hello'[off+1:NULL+off] FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT n[NULL:length+NULL] FROM strings, nulltable
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT 'hello'[NULL:NULL+NULL] FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT n[off:NULL+off] FROM strings, nulltable
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT n[NULL:NULL+NULL] FROM strings, nulltable
+----
+NULL
+NULL
+NULL
+NULL
+
+# fixed slice
+query rowsort
+SELECT s[-2:] FROM strings
+----
+NULL
+b
+ld
+lo
+
+# length 1
+query rowsort
+SELECT s[0:1] FROM strings
+----
+NULL
+b
+h
+w
+
+# negative offset and negative length
+query rowsort
+SELECT s[-4:-2] FROM strings
+----
+(empty)
+NULL
+ell
+orl
+
+# length 0
+query rowsort
+SELECT s[1:0] FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+# no end
+query rowsort
+SELECT s[2:] FROM strings
+----
+(empty)
+NULL
+ello
+orld
+
+# very large offset and length
+query rowsort
+SELECT s[(2147483647-1):1] FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+query rowsort
+SELECT s[(2147483647-1):-1] FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+query rowsort
+SELECT s[(-2147483646-1):-1] FROM strings
+----
+NULL
+b
+hello
+world
+
+query rowsort
+SELECT s[(-2147483646-1):-2147483647] FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL

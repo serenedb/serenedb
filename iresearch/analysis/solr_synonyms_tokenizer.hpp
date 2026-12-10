@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -114,5 +114,8 @@ class SolrSynonymsTokenizer final
  private:
   duckdb::shared_ptr<const State> _state;
 };
+
+extern template class TypedTokenizer<SolrSynonymsTokenizer>;
+extern template struct TypedTokenExpander<SolrSynonymsTokenizer>;
 
 }  // namespace irs::analysis

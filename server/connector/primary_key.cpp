@@ -20,8 +20,8 @@
 
 #include "connector/primary_key.h"
 
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 

@@ -1,5 +1,6 @@
 ---
 title: PostgreSQL
+description: "Attach a PostgreSQL database with ATTACH and a connection string, then read, write and join its tables in SereneDB queries."
 split: headings
 ---
 

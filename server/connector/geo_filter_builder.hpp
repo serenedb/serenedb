@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 
 #include "comparison_op.hpp"
 #include "search_filter_builder.hpp"

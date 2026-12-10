@@ -1,0 +1,124 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Parquet writer FIELD_IDS tests
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# this should work
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42})
+
+# needs to be castable to integer, so this works
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:'42'})
+
+# we can do casts
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42::hugeint})
+
+# we don't have to supply a field_id for all columns
+statement ok
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42})
+
+# but we can
+statement ok
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42,j:43})
+
+# we can also specify the col like this
+statement ok
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42},j:{__duckdb_field_id:43}})
+
+# we tested a non-nested column type, now do all the nested types so we test all the code paths
+
+# list
+statement ok
+copy (select range(range, range + 3) as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,element:43}})
+
+# we don't have to specify a field_id for the top-level list, we can also just specify for the nested children
+statement ok
+copy (select range(range, range + 3) as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{element:43}})
+
+# struct
+statement ok
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,f:43}})
+
+# map
+statement ok
+copy (select map {range : 10 - range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,key:43,value:44}})
+
+# test auto-generation (flat)
+statement ok
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+# big nestedness
+statement ok
+set variable field_id_values={i:{__duckdb_field_id:42,key:43,value:{__duckdb_field_id:44,element:{__duckdb_field_id:45,j:46}}}}
+
+statement ok
+copy (select map {'my_key' : [{j : 42}]} as i) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS getvariable('field_id_values'))
+
+# test auto-generation (list)
+statement ok
+copy (select range(range, range + 3) as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+# test auto-generation (struct)
+statement ok
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+# test auto-generation (map)
+statement ok
+copy (select map {range : 10 - range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+# test auto-generation (big nestedness)
+statement ok
+copy (select map {'my_key' : [{j : 42}]} as i) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+# we should be case insensitive here (it's just DuckDB col names / struct col names)
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : 42})
+
+statement ok
+copy (select range as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : 42})
+
+statement ok
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : {__duckdb_field_id: 42, "F": 43}})
+
+statement ok
+copy (select {"F" : range} as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : {__duckdb_field_id: 42, f: 43}})
+
+# unnamed structs use the TUPLE type and generated element names
+statement ok
+copy (select (1, 'a') as t) to '${__TEST_DIR__}/tuple_explicit.parquet'
+    (FORMAT parquet, FIELD_IDS {t:{__duckdb_field_id:10,element1:11,element2:12}})
+
+statement ok
+copy (select (1, 'a') as t) to '${__TEST_DIR__}/tuple_auto.parquet' (FORMAT parquet, FIELD_IDS 'auto')
+
+# __duckdb_nullable: false writes the field as REQUIRED, with or without an id, and a NULL in it fails the COPY
+statement ok
+copy (select 1 as i, {'a': 2, 'b': 3} as s) to '${__TEST_DIR__}/required.parquet'
+    (FORMAT parquet, FIELD_IDS {i: {__duckdb_field_id: 1, __duckdb_nullable: false}, s: {a: {__duckdb_nullable: false}, b: 4}})
+
+query
+select name, field_id, repetition_type from parquet_schema('${__TEST_DIR__}/required.parquet') where name in ('i', 'a', 'b') order by name
+----
+a	NULL	REQUIRED
+b	4	OPTIONAL
+i	1	REQUIRED
+
+query
+select i, s from '${__TEST_DIR__}/required.parquet'
+----
+1	(2,3)
+
+statement error is not allowed to contain NULL values
+copy (select NULL::INTEGER as i) to '${__TEST_DIR__}/required_null.parquet'
+    (FORMAT parquet, FIELD_IDS {i: {__duckdb_field_id: 1, __duckdb_nullable: false}})
+
+statement error Cannot have a column named "__duckdb_nullable" when writing FIELD_IDS
+copy (select 1 as __duckdb_nullable) to '${__TEST_DIR__}/reserved.parquet' (FORMAT parquet, FIELD_IDS {__duckdb_nullable: 1})

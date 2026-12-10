@@ -1,0 +1,46 @@
+show-column-names false
+
+control substitution on
+
+# description: Test current_time/current_date/etc
+
+# Normalise the testing locale
+statement ok
+SET Calendar = 'gregorian';
+
+statement ok
+SET TimeZone = 'America/Chihuahua';
+
+# get the millennium of the current date
+# FIXME: this needs to be updated in 982 years
+query
+SELECT EXTRACT(MILLENNIUM FROM NOW())
+----
+3
+
+query
+SELECT SUFFIX(CURRENT_TIMESTAMP::VARCHAR, '-06');
+----
+t
+
+foreach func now get_current_timestamp transaction_timestamp
+
+query
+SELECT SUFFIX(${func}()::VARCHAR, '-06');
+----
+t
+
+endloop
+
+# Ago is a macro based on current_timestamp
+
+foreach unit millennia century decade year month day hour minute second
+
+query
+select 
+	current_timestamp - interval 1 ${unit} = ago(interval 1 ${unit}),
+	current_timestamp - interval 1 ${unit} = ago('1 ${unit}');
+----
+t	t
+
+endloop

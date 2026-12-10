@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: Test casting to TIMESTAMP WITH TIME ZONE from any unit
+
+foreach infinity_string infinity -infinity
+
+foreach base_type TIMESTAMP TIMESTAMP_MS TIMESTAMP_NS TIMESTAMP_S TIMESTAMPTZ
+
+# FIXME: this should be expanded with the other base types
+# Conversion Error: Unimplemented type for cast (TIMESTAMP_MS -> TIMESTAMP_S)
+foreach target_type TIMESTAMPTZ TIMESTAMP
+
+query
+select '${infinity_string}'::${base_type}::${target_type} == '${infinity_string}'
+----
+t
+
+# target_type
+endloop
+
+# base_type
+endloop
+
+# infinity_string
+endloop

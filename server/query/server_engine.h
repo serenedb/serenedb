@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/main/database.hpp>
+#include <iresearch/main/database.hpp>
 #include <string_view>
 
 #include "server/utils/registry.h"

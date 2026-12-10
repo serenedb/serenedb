@@ -1,5 +1,7 @@
 ---
-title: Comparisons
+title: "Comparisons: operators, BETWEEN and IS NULL"
+sidebar_label: Comparisons
+description: "SQL comparison operators such as =, <> and <, and how each one treats NULL. Compare rows, use IS DISTINCT FROM, and test ranges with BETWEEN."
 split: headings
 ---
 

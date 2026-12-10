@@ -23,9 +23,9 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -37,12 +37,14 @@
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/segment_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
@@ -61,13 +63,15 @@ class IndexWriter final {
 
   duckdb::WriteStream& BlocksOut();
 
-  void AddIvf(field_id id, term_dict::IvfHead ivf);
+#ifndef IRESEARCH_NO_VECTOR
+  void AddIvf(field_id id, const IvfMeta& meta);
 
-  void AddHnsw(field_id id, HnswMeta meta);
+  void AddHnsw(field_id id, HnswMeta&& meta);
+#endif
 
-  void SetTerms(term_dict::TermsMeta terms) noexcept;
+  void SetTerms(term_dict::TermsMeta&& terms);
 
-  bool BuildVectors(const SegmentColumns& columns,
+  bool BuildVectors(const SegmentReader& columns,
                     const IndexFieldOptions* options,
                     std::span<const MergeSource> donors, HnswBases& bases,
                     const Workers& workers, absl::FunctionRef<bool()> progress);
@@ -79,12 +83,10 @@ class IndexWriter final {
   IndexInputs Commit(PostingsInputs postings, WrittenNorms norms);
 
  private:
-  void EnsureOut();
   bool Empty() const noexcept;
 
-  FileTracker& _tracker;
-  std::unique_ptr<duckdb::BufferedFileWriter> _out;
-  IdxFooter _footer;
+  format_utils::LazyOutput _out{kIdxFile};
+  SegmentMeta _meta;
 #ifndef IRESEARCH_NO_VECTOR
   std::vector<std::unique_ptr<IvfWriter>> _ivf;
   std::vector<std::unique_ptr<HnswWriter>> _hnsw;

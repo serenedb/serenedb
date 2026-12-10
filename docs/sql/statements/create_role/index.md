@@ -1,5 +1,6 @@
 ---
 title: CREATE ROLE
+description: "Create a role or a login user with CREATE ROLE and CREATE USER, set its password and attributes such as CREATEDB, and add it to other roles."
 split: headings
 ---
 

@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/sql_features/asof_join
 - /docs/preview/guides/sql_features/asof_join
 - /docs/stable/guides/sql_features/asof_join
-title: AsOf Join
+title: "AsOf Join: point-in-time joins for time series"
+sidebar_label: AsOf Join
+description: "Look up the latest value at or before each row's timestamp with ASOF JOIN in SQL, such as stock prices for holdings. Covers inner, LEFT and USING forms."
 split: page
 ---
 

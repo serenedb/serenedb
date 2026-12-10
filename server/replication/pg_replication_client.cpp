@@ -30,27 +30,26 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/execution/operator/helper/physical_set.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_sequence_info.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/statement/alter_statement.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/data_table.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/execution/operator/helper/physical_set.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/statement/alter_statement.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -1009,9 +1008,6 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
       return;
     }
     info.mapped = true;
-    if (table->IsDuckTable()) {
-      info.storage = table->GetStorage().weak_from_this();
-    }
     info.owner = table->permissions.owner;
     table->ScanTriggers(
       table->ParentCatalog().GetCatalogTransaction(*this->_conn->context),
@@ -1469,33 +1465,6 @@ yaclib::Task<bool> PgReplicationClient::MultipleUniqueConflicts(
   co_return conflicting.value_or(0) > 0;
 }
 
-void PgReplicationClient::LimitKeyFilter(const RelInfo& relation,
-                                         const RowShape& shape) {
-  auto& context = *this->_conn->context;
-  auto limit = duckdb::Settings::Get<duckdb::DynamicOrFilterThresholdSetting>(
-    duckdb::DBConfig::GetConfig(context));
-  const auto indexed = [&](const std::vector<size_t>& unique) {
-    return unique.size() == 1 && unique.front() == shape.keys.front();
-  };
-  if (shape.keys.size() == 1 && absl::c_any_of(relation.unique_keys, indexed)) {
-    if (const auto storage = relation.storage.lock()) {
-      const auto rows =
-        static_cast<double>(storage->GetTotalRows()) *
-        duckdb::Settings::Get<duckdb::IndexScanPercentageSetting>(context);
-      limit = std::max(
-        {limit,
-         duckdb::Settings::Get<duckdb::IndexScanMaxCountSetting>(context),
-         static_cast<duckdb::idx_t>(rows)});
-    }
-  }
-  if (limit !=
-      duckdb::Settings::Get<duckdb::DynamicOrFilterThresholdSetting>(context)) {
-    duckdb::PhysicalSet::SetVariable(
-      context, duckdb::Identifier{"dynamic_or_filter_threshold"},
-      duckdb::SetScope::SESSION, duckdb::Value::UBIGINT(limit));
-  }
-}
-
 yaclib::Task<bool> PgReplicationClient::RunBatch() {
   const auto& relation = *_batch.rel;
   const auto& shape = _batch.shape;
@@ -1537,9 +1506,6 @@ yaclib::Task<bool> PgReplicationClient::RunBatch() {
     _batch.retained = &*retained;
   }
   absl::Cleanup release = [this] { _batch.retained = nullptr; };
-  if (shape.op != 'I' && !shape.full) {
-    LimitKeyFilter(relation, shape);
-  }
   std::optional<int64_t> affected;
   irs::pg::SqlErrorData error;
   try {

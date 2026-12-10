@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Keep large IN clauses visible to the IN clause rewriter
+
+statement ok
+CREATE TABLE in_left(i INTEGER, j INTEGER);
+
+statement ok
+CREATE TABLE in_right(i INTEGER);
+
+statement ok
+INSERT INTO in_left VALUES (1, 1), (2, 8), (11, 8);
+
+statement ok
+INSERT INTO in_right VALUES (1), (2), (11);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# A large IN clause nested in a cross-table predicate is rewritten to a MARK join
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT *
+FROM in_left, in_right
+WHERE in_left.i = in_right.i
+  AND (in_left.j IN (1, 2, 3, 4, 5, 6, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029) OR in_right.i > 10);
+----
+logical_opt	<REGEX>:.*MARK.*
+
+# Small IN clauses stay in the comparison join residual predicate
+query
+EXPLAIN SELECT *
+FROM in_left, in_right
+WHERE in_left.i = in_right.i
+  AND (in_left.j IN (1, 2, 3) OR in_right.i > 10);
+----
+logical_opt	<!REGEX>:.*MARK.*
+
+# A non-rewritable outer IN clause does not hide a nested rewritable IN clause
+query
+EXPLAIN SELECT *
+FROM in_left, in_right
+WHERE (CASE WHEN in_left.j IN (1, 2, 3, 4, 5, 6, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029)
+	THEN in_left.i ELSE 0 END)
+	IN (in_right.i, 10, 20, 30, 40, 50);
+----
+logical_opt	<REGEX>:.*MARK.*
+
+query
+SELECT *
+FROM in_left, in_right
+WHERE in_left.i = in_right.i
+  AND (in_left.j IN (1, 2, 3, 4, 5, 6, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029) OR in_right.i > 10)
+ORDER BY ALL;
+----
+1	1	1
+11	8	11
+
+foreach do '' 'in_clause'
+
+statement ok
+SET disabled_optimizers = ${do};
+
+query
+SELECT *
+FROM in_left, in_right
+WHERE (CASE WHEN in_left.j IN (1, 2, 3, 4, 5, 6, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029)
+	THEN in_left.i ELSE 0 END)
+	IN (in_right.i, 10, 20, 30, 40, 50)
+ORDER BY ALL;
+----
+1	1	1
+
+endloop
+
+statement ok
+SET disabled_optimizers = '';

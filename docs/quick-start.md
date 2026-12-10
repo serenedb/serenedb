@@ -1,5 +1,6 @@
 ---
 title: Quick Start
+description: "Install SereneDB, connect with psql and run your first queries. Load a Hugging Face dataset, generate embeddings with ai_embed and run hybrid search."
 sidebar_position: 1
 split: page
 ---

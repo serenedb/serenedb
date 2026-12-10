@@ -262,6 +262,10 @@ TEST_F(DocsIndex, ResolveLinkFollowsPagesAnchorsAndRelativeLinks) {
               "sql/functions/search/full-text.md#Full")),
             settings);
   EXPECT_EQ(path(ResolveLink(Db(), "./full-text.md#ts_levenshtein")), fuzzy);
+  EXPECT_EQ(path(ResolveLink(Db(), "#session-settings",
+                             "sql/indexes/inverted/maintenance.md")),
+            settings);
+  EXPECT_FALSE(ResolveLink(Db(), "#session-settings").has_value());
   EXPECT_FALSE(ResolveLink(Db(), "no/such/page.md").has_value());
 }
 

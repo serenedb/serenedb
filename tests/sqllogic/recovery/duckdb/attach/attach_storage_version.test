@@ -1,0 +1,149 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Tests attaching database files with different block allocation sizes.
+
+statement ok
+CREATE DATABASE version_1_2_0;
+
+# exposed through tags
+query
+SELECT tags['storage_version'] FROM sdb_databases() WHERE database_name='version_1_2_0'
+----
+v1.2.0+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# unknown storage version
+statement error The version string 'non_existant' is not a known storage version
+CREATE DATABASE version_1_2_0;
+
+# we can open it with the current version
+statement ok
+CREATE DATABASE version_1_2_0;
+
+query
+SELECT tags['storage_version'] FROM sdb_databases() WHERE database_name='version_1_2_0'
+----
+v1.2.0+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT tags['storage_version'] FROM sdb_databases() WHERE database_name='version_1_2_0'
+----
+v1.2.0+
+
+statement ok
+DROP DATABASE version_1_2_0;
+
+# attach a database with the default compatibility version
+statement ok
+CREATE DATABASE default_version;
+
+statement ok
+CREATE TABLE default_version.tbl(i VARCHAR);
+
+# check the default compat version
+query
+SELECT tags['storage_version'] FROM sdb_databases() WHERE database_name='default_version'
+----
+v1.0.0+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# we have upgraded the tag now
+query
+SELECT tags['storage_version'] FROM sdb_databases() WHERE database_name='default_version'
+----
+v1.2.0+
+
+statement ok
+INSERT INTO default_version.tbl VALUES ('abcd'), ('efgh'), ('hello'), ('world'), (NULL);
+
+statement ok
+CHECKPOINT default_version
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# the upgraded tag is stored in the database file
+query
+SELECT tags['storage_version'] FROM sdb_databases() WHERE database_name='default_version'
+----
+v1.2.0+
+
+query rowsort
+FROM default_version.tbl
+----
+NULL
+abcd
+efgh
+hello
+world
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+FROM default_version.tbl
+----
+NULL
+abcd
+efgh
+hello
+world
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# setting the storage_compatibility_version explicitly changes the default storage compatibility version when attaching
+statement ok
+CREATE DATABASE modified_default_setting;
+
+query
+SELECT tags['storage_version'] FROM sdb_databases() WHERE database_name='modified_default_setting'
+----
+v1.2.0+

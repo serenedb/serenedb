@@ -1,5 +1,7 @@
 ---
-title: Bitstring Functions
+title: "Bitstring Functions: bitwise operators and aggregates"
+sidebar_label: Bitstring Functions
+description: "Apply bitwise operators and shifts to BITSTRING values, read or set single bits with get_bit and set_bit, and combine rows with bit aggregates."
 split: headings
 ---
 

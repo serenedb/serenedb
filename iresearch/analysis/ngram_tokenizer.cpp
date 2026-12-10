@@ -26,6 +26,7 @@
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 namespace {

@@ -20,8 +20,8 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/main/prepared_statement.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/main/prepared_statement.hpp>
 #include <string>
 #include <string_view>
 

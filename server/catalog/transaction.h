@@ -30,12 +30,12 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/enums/checkpoint_abort.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/optional_ptr.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/transaction/transaction.hpp>
-#include <duckdb/transaction/transaction_manager.hpp>
+#include <iresearch/common/enums/checkpoint_abort.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/transaction/transaction.hpp>
+#include <iresearch/transaction/transaction_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <limits>
 #include <memory>
@@ -239,7 +239,7 @@ class Transactions final {
   struct Checkpoint {
     Lsn covered = 0;
     uint64_t oids = 0;
-    std::vector<uint64_t> segments;
+    std::vector<uint64_t> file_ids;
     std::vector<RecordBuffer> records;
     bool unchanged = false;
   };

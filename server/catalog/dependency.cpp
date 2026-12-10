@@ -27,44 +27,45 @@
 #include <absl/strings/str_join.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/standard_entry.hpp>
-#include <duckdb/function/scalar_macro_function.hpp>
-#include <duckdb/function/table_macro_function.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/expression/cast_expression.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/expression/star_expression.hpp>
-#include <duckdb/parser/expression/subquery_expression.hpp>
-#include <duckdb/parser/expression/type_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_index_info.hpp>
-#include <duckdb/parser/parsed_data/create_macro_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/parser/query_node.hpp>
-#include <duckdb/parser/query_node/delete_query_node.hpp>
-#include <duckdb/parser/query_node/insert_query_node.hpp>
-#include <duckdb/parser/query_node/recursive_cte_node.hpp>
-#include <duckdb/parser/query_node/select_node.hpp>
-#include <duckdb/parser/query_node/set_operation_node.hpp>
-#include <duckdb/parser/query_node/update_query_node.hpp>
-#include <duckdb/parser/statement/insert_statement.hpp>
-#include <duckdb/parser/statement/update_statement.hpp>
-#include <duckdb/parser/tableref/basetableref.hpp>
-#include <duckdb/parser/tableref/expressionlistref.hpp>
-#include <duckdb/parser/tableref/joinref.hpp>
-#include <duckdb/parser/tableref/subqueryref.hpp>
-#include <duckdb/planner/binder.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/standard_entry.hpp>
+#include <iresearch/function/scalar_macro_function.hpp>
+#include <iresearch/function/table_macro_function.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/expression/cast_expression.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/expression/subquery_expression.hpp>
+#include <iresearch/parser/expression/type_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_index_info.hpp>
+#include <iresearch/parser/parsed_data/create_macro_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/parser/query_node.hpp>
+#include <iresearch/parser/query_node/delete_query_node.hpp>
+#include <iresearch/parser/query_node/insert_query_node.hpp>
+#include <iresearch/parser/query_node/recursive_cte_node.hpp>
+#include <iresearch/parser/query_node/select_node.hpp>
+#include <iresearch/parser/query_node/set_operation_node.hpp>
+#include <iresearch/parser/query_node/update_query_node.hpp>
+#include <iresearch/parser/statement/insert_statement.hpp>
+#include <iresearch/parser/statement/update_statement.hpp>
+#include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/expressionlistref.hpp>
+#include <iresearch/parser/tableref/joinref.hpp>
+#include <iresearch/parser/tableref/subqueryref.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -877,12 +878,31 @@ class ColumnRewriter {
     }
   }
 
-  bool Ours(const duckdb::ColumnRefExpression& reference) {
-    const auto& names = reference.ColumnNames();
+  bool Qualifies(const duckdb::Identifier& name) const {
+    const auto named = [&](const duckdb::Identifier& q) {
+      return _equals(q, name);
+    };
+    return absl::c_any_of(_scopes, [&](const Scope* scope) {
+      return absl::c_any_of(scope->qualifiers, named) ||
+             absl::c_any_of(scope->others, named);
+    });
+  }
+
+  size_t ColumnAt(const duckdb::vector<duckdb::Identifier>& names) const {
+    if (names.size() > 1 && Qualifies(names[0])) {
+      return 1;
+    }
+    if (names.size() > 2 && Qualifies(names[1])) {
+      return 2;
+    }
+    return 0;
+  }
+
+  bool Ours(const duckdb::vector<duckdb::Identifier>& names, size_t at) {
     for (auto i = _scopes.size(); i-- > 0;) {
       const auto& scope = *_scopes[i];
-      if (names.size() > 1) {
-        const auto& qualifier = names[names.size() - 2];
+      if (at > 0) {
+        const auto& qualifier = names[at - 1];
         const auto named = [&](const duckdb::Identifier& q) {
           return _equals(q, qualifier);
         };
@@ -923,12 +943,13 @@ class ColumnRewriter {
     }
     auto& reference = expr.Cast<duckdb::ColumnRefExpression>();
     auto& names = reference.ColumnNamesMutable();
-    if (!_equals(names.back(), _old_column) || !Ours(reference)) {
+    const auto at = ColumnAt(names);
+    if (!_equals(names[at], _old_column) || !Ours(names, at)) {
       return false;
     }
-    names.back() = _new_column;
+    names[at] = _new_column;
     changed = true;
-    return true;
+    return at + 1 == names.size();
   }
 
   duckdb::CatalogTransaction _transaction;
@@ -1720,11 +1741,10 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
         duckdb::ParsedExpressionIterator::VisitExpressionMutable<
           duckdb::ColumnRefExpression>(
           expression, [&](duckdb::ColumnRefExpression& reference) {
-            auto& names = reference.ColumnNamesMutable();
-            if (equals(names.back(), old_column) &&
-                (names.size() == 1 ||
-                 equals(names[names.size() - 2], table.name))) {
-              names.back() = new_column;
+            auto& column =
+              reference.ColumnNamesMutable()[ColumnPart(table, reference)];
+            if (equals(column, old_column)) {
+              column = new_column;
               renamed = true;
             }
           });
@@ -1923,6 +1943,35 @@ void FollowColumnOids(duckdb::CatalogTransaction transaction,
       schema.Cast<Schema>().Alter(transaction, ownership);
     }
   }
+}
+
+size_t ColumnPart(const duckdb::CatalogEntry& relation,
+                  const duckdb::ColumnRefExpression& reference) {
+  const auto& names = reference.ColumnNames();
+  const duckdb::IdentifierEquality same;
+  const auto has_column = [&](const duckdb::Identifier& name) {
+    if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
+      return relation.Cast<duckdb::TableCatalogEntry>().ColumnExists(name);
+    }
+    if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
+      const auto columns =
+        relation.Cast<duckdb::ViewCatalogEntry>().GetColumnInfo();
+      return !columns || absl::c_any_of(columns->names,
+                                        [&](const duckdb::Identifier& column) {
+                                          return same(column, name);
+                                        });
+    }
+    return false;
+  };
+  if (names.size() > 2 && same(names[0], relation.ParentSchemaName()) &&
+      same(names[1], relation.name) && has_column(names[2])) {
+    return 2;
+  }
+  if (names.size() > 1 && same(names[0], relation.name) &&
+      has_column(names[1])) {
+    return 1;
+  }
+  return 0;
 }
 
 bool IsNested(duckdb::CatalogTransaction transaction,

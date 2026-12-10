@@ -1,0 +1,14 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# description: A failed temp-buffer write must not leave phantom evicted bytes in the memory accounting
+
+statement ok
+PRAGMA memory_limit='8MB';
+
+statement ok
+SET max_temp_directory_size='0B';
+
+statement error failed to offload
+CREATE TABLE t AS SELECT repeat('x', 300000)::VARCHAR s, i FROM range(200) tbl(i);

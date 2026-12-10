@@ -1,5 +1,6 @@
 ---
 title: AI Functions
+description: "Call an LLM from SQL to classify or extract text and to create embeddings for vector search. Use OpenAI, Ollama or another OpenAI-compatible provider."
 split: headings
 ---
 

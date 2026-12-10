@@ -1,0 +1,73 @@
+show-column-names false
+
+# description: Verify that deletes get vacuumed correctly through merging of adjacent row groups
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers SELECT * FROM range(1000000);
+
+# mix of deletions
+# we use weird/odd numbers here as well for testing purposes
+# 0..157K - delete every other entry
+statement count 78676
+DELETE FROM integers WHERE i%2 AND i<157353;
+
+query
+SELECT COUNT(*), SUM(i), MIN(i), MAX(i) FROM integers
+----
+921324	493809587024	0	999999
+
+# 157K..433K - delete ALL entries
+statement count 276074
+DELETE FROM integers WHERE i>=157353 AND i<433427;
+
+query
+SELECT COUNT(*), SUM(i), MIN(i), MAX(i) FROM integers
+----
+645250	412260226201	0	999999
+
+# 433K..512K - delete every odd 5K entries
+statement count 39784
+DELETE FROM integers WHERE (i//4973)%2=0 AND i>=433427 AND i<512933;
+
+query
+SELECT COUNT(*), SUM(i), MIN(i), MAX(i) FROM integers
+----
+605466	393365969137	0	999999
+
+# 512K..732K - delete every 7 entries
+statement count 29777
+DELETE FROM integers WHERE i%7=0 AND i>=512933 AND i<721377
+
+query
+SELECT COUNT(*), SUM(i), MIN(i), MAX(i) FROM integers
+----
+575689	374988944702	0	999999
+
+# 732K..910K - delete every 3 entries but based on the hash to make it more random
+statement count 62853
+DELETE FROM integers WHERE hash(i)::DOUBLE%3=0 AND i>=721377 AND i<909999
+
+query
+SELECT COUNT(*), SUM(i), MIN(i), MAX(i) FROM integers
+----
+512836	323738360425	0	999999
+
+# 732K..910K - delete every 2 entries but based on the hash to make it more random
+statement count 89983
+DELETE FROM integers WHERE hash(i)::DOUBLE%2=0 AND i>=909999
+
+query
+SELECT COUNT(*), SUM(i), MIN(i), MAX(i) FROM integers
+----
+422853	237804579942	0	987388
+
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*), SUM(i), MIN(i), MAX(i) FROM integers
+----
+422853	237804579942	0	987388

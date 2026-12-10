@@ -23,10 +23,10 @@
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>

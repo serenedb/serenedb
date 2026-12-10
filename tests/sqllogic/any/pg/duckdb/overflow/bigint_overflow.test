@@ -1,0 +1,166 @@
+mode skip https://github.com/serenedb/serenedb/issues/3030
+# description: Test handling of overflow bigint; this is tested extra because the multiply overflow detection code is tricky
+
+query
+SELECT 251658240::BIGINT * 251658240::BIGINT
+----
+?column?
+63331869759897600
+
+statement error
+SELECT 251658240::BIGINT * 1080863910568919040::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT 1080863910568919040::BIGINT * 251658240::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT 1080863910568919040::BIGINT * 1080863910568919040::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+query
+SELECT -1::BIGINT * 9223372036854775807::BIGINT
+----
+?column?
+-9223372036854775807
+
+statement error
+SELECT -2::BIGINT * 4611686018427387905::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+query
+SELECT 8589934592::BIGINT * 1073741823::BIGINT
+----
+?column?
+9223372028264841216
+
+statement error
+SELECT 10737418240::BIGINT * 1073741823::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+query
+SELECT 1073741823::BIGINT * 8589934592::BIGINT
+----
+?column?
+9223372028264841216
+
+statement error
+SELECT 1073741823::BIGINT * 10737418240::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+query
+SELECT 1073741823::BIGINT * 8589934592::BIGINT
+----
+?column?
+9223372028264841216
+
+# int64_min
+statement error
+SELECT (-9223372036854775808)::BIGINT * 2::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT (-9223372036854775808)::BIGINT * -1::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT -1::BIGINT * (-9223372036854775808)::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+statement error
+SELECT -2::BIGINT * (-9223372036854775808)::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+query
+SELECT (-9223372036854775808)::BIGINT * 0::BIGINT
+----
+?column?
+0
+
+query
+SELECT (-9223372036854775808)::BIGINT * 1::BIGINT
+----
+?column?
+-9223372036854775808
+
+query
+SELECT 0::BIGINT * (-9223372036854775808)::BIGINT
+----
+?column?
+0
+
+query
+SELECT 1::BIGINT * (-9223372036854775808)::BIGINT
+----
+?column?
+-9223372036854775808
+
+# int64_min + 1
+statement error
+SELECT (-9223372036854775807)::BIGINT * 2::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+query
+SELECT (-9223372036854775807)::BIGINT * -1::BIGINT
+----
+?column?
+9223372036854775807
+
+query
+SELECT -1::BIGINT * (-9223372036854775807)::BIGINT
+----
+?column?
+9223372036854775807
+
+statement error
+SELECT -2::BIGINT * (-9223372036854775807)::BIGINT
+----
+db error: ERROR: bigint out of range
+
+
+query
+SELECT (-9223372036854775807)::BIGINT * 0::BIGINT
+----
+?column?
+0
+
+query
+SELECT (-9223372036854775807)::BIGINT * 1::BIGINT
+----
+?column?
+-9223372036854775807
+
+query
+SELECT 0::BIGINT * (-9223372036854775807)::BIGINT
+----
+?column?
+0
+
+query
+SELECT 1::BIGINT * (-9223372036854775807)::BIGINT
+----
+?column?
+-9223372036854775807

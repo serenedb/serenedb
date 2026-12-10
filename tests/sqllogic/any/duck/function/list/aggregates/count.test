@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: Test the list_count aggregate function
+
+query
+SELECT list_count([1, 2, 3])
+----
+3
+
+query rowsort
+SELECT list_count([1]) FROM range(3)
+----
+1
+1
+1
+
+statement ok
+CREATE TABLE lists (l INTEGER[]);
+
+statement ok
+INSERT INTO lists VALUES ([1, 2]), ([NULL]), (NULL), ([]), ([3, 4, 5, 6, 7]), ([1, 2, NULL, 1, NULL]);
+
+query rowsort
+SELECT list_count(l) FROM lists
+----
+0
+0
+2
+3
+5
+NULL
+
+# incorrect usage
+statement error
+select list_count()
+----
+<REGEX>:.*does not support the supplied arguments.*

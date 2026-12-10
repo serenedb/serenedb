@@ -21,7 +21,7 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/parallel/interrupt.hpp>
+#include <iresearch/parallel/interrupt.hpp>
 #include <span>
 #include <yaclib/algo/one_shot_event.hpp>
 #include <yaclib/exe/executor.hpp>

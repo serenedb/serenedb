@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: Streaming Nth_Value
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+# Regression: later NULL rows should not overwrite the found value
+query
+WITH src(id, x) AS (VALUES (1, 10), (2, 20), (3, NULL), (4, 30))
+SELECT id, NTH_VALUE(x, 2 IGNORE NULLS) OVER (
+	ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+) AS actual
+FROM src ORDER BY id
+----
+1	NULL
+2	20
+3	20
+4	20
+
+# Test short circuit
+query
+select i, nth_value(i, 2049) over(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) n
+from range(2049) tbl(i)
+QUALIFY n IS NOT NULL;
+----
+2048	2048

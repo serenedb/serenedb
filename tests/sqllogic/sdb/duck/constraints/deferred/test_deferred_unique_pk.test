@@ -1,0 +1,105 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Deferred unique and primary key constraints validate at commit
+
+statement ok
+CREATE TABLE t(i INTEGER PRIMARY KEY DEFERRED, j INTEGER UNIQUE DEFERRED);
+
+statement error NOT NULL constraint failed
+INSERT INTO t VALUES (NULL, 1);
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO t VALUES (1, 10), (1, 20);
+
+query
+SELECT count(*) FROM t WHERE i = 1;
+----
+2
+
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
+COMMIT;
+
+query
+SELECT count(*) FROM t;
+----
+0
+
+statement ok
+INSERT INTO t VALUES (1, 10), (2, 20);
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO t VALUES (3, 20);
+
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
+COMMIT;
+
+query
+SELECT count(*) FROM t;
+----
+2
+
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+statement error
+INSERT INTO t VALUES (3, 30), (3, 40);
+
+query
+SELECT count(*) FROM t;
+----
+2
+
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+INSERT INTO t VALUES (4, 40);
+
+connection con2
+statement ok
+INSERT INTO t VALUES (4, 50);
+
+connection con1
+statement ok
+COMMIT;
+
+# DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
+connection con2
+statement error
+COMMIT;
+
+query
+SELECT count(*) FROM t WHERE i = 4;
+----
+1
+
+statement ok
+CREATE TABLE immediate(i INTEGER UNIQUE IMMEDIATE);
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO immediate VALUES (1);
+
+statement error
+INSERT INTO immediate VALUES (1);
+----
+<REGEX>:.*(D|d)uplicate key.*
+
+
+statement ok
+ROLLBACK;

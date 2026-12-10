@@ -22,7 +22,7 @@
 
 #include <simdjson.h>
 
-#include <duckdb/common/json_document.hpp>
+#include <iresearch/common/json_document.hpp>
 #include <string_view>
 
 namespace sdb::pg {

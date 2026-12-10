@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/storage/storage_extension.hpp>
-#include <duckdb/transaction/transaction_manager.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/storage/storage_extension.hpp>
+#include <iresearch/transaction/transaction_manager.hpp>
 #include <string>
 #include <string_view>
 

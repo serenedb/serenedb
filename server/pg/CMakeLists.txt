@@ -23,6 +23,7 @@ target_sources(
         catalog/functions/pg_catalog/subscription.cpp
         catalog/table_functions/pg_catalog/pg_config.cpp
         catalog/table_functions/pg_catalog/pg_hba_file_rules.cpp
+        catalog/table_functions/pg_catalog/pg_ident_file_mappings.cpp
         catalog/table_functions/pg_catalog/pg_prepared_statement.cpp
         catalog/table_functions/pg_catalog/pg_show_all_settings.cpp
         catalog/tables/information_schema/columns.cpp

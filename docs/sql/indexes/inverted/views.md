@@ -1,5 +1,7 @@
 ---
-title: Indexing Views
+title: Inverted Index over Views
+sidebar_label: Indexing Views
+description: "Build an inverted index over a view of files or attached tables. Learn how rows are identified, which columns are read live, and how REINDEX refreshes it."
 sidebar_position: 10
 split: headings
 ---
@@ -43,7 +45,7 @@ How the index derives a stable per-row identity depends on the view body:
 | `read_avro` single file | The reader's `file_row_number`, which identifies the record in its file | — |
 | `read_binary` single file | The reader's `file_row_number`, the byte offset where the row starts | — |
 | Reader over a **glob** (`'…/*.parquet'`) | `(file_index, position)` pair | — |
-| Attached DuckDB / Iceberg table | The source row id / `(file_index, row)` | — |
+| Iceberg table | `(file_index, row)` pair | — |
 | Attached **PostgreSQL** table | The remote `ctid` | `WITH (key_columns = '…')` |
 | Attached **ClickHouse** table | The engine's primary-key columns | `WITH (key_columns = '…')` |
 | Generic body (a SereneDB table, inline `VALUES`, `UNION ALL`, joins) | None; see [Generic views](#generic-views) | — |
@@ -52,7 +54,7 @@ Row identity is always derived automatically — there is no `pk` index option. 
 
 ## Fast-path sources
 
-A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../../../data_import_and_export/postgres_binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, [`read_duckdb`](../../../cookbook/file_formats/read_duckdb.md), Iceberg tables, attached DuckDB tables and [attached PostgreSQL and ClickHouse tables](./external-data.md#external-databases).
+A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../../../data_import_and_export/postgres_binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, Iceberg tables and [attached PostgreSQL and ClickHouse tables](./external-data.md#external-databases).
 
 The view body may shape the source and still qualify as fast-path:
 
@@ -103,7 +105,6 @@ Names in a view body are resolved each time the view is used — first in the vi
 
   Prefer the catalog to `iceberg_scan('⟨path⟩')`. A metadata-file path pins the view to that one snapshot, so a refresh never sees newer commits; a table-directory path needs a `version-hint.text` file, which catalog-managed tables usually do not have. The catalog always knows the current snapshot, and every refresh loads it.
 - **Parquet, CSV, JSON, Avro and text files** — give one path, and use a glob for a dataset that grows: a refresh then re-reads only the files that appeared, changed or disappeared.
-- **Attached DuckDB** — attach a database *file*: a table in an in-memory attached database is not a fast-path source.
 - **Attached PostgreSQL and ClickHouse** — matches are re-fetched by key; see [the default key](./external-data.md#the-default-key) and when to [override it](./external-data.md#overriding-the-key-with-key_columns).
 
 ## What runs without materialization

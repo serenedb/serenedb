@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test medium storage with RLE (> vector size)
+
+# load the DB from disk
+# simple RLE with few values
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+INSERT INTO test SELECT * FROM repeat(1, 1000);
+
+statement ok
+INSERT INTO test SELECT * FROM repeat(2, 1000);
+
+statement ok
+INSERT INTO test SELECT * FROM repeat(3, 1000);
+
+statement ok
+INSERT INTO test SELECT * FROM repeat(4, 1000);
+
+statement ok
+INSERT INTO test SELECT * FROM repeat(5, 1000);
+
+statement ok
+INSERT INTO test SELECT * FROM repeat(6, 1000);
+
+query
+SELECT SUM(a), MIN(a), MAX(a), COUNT(*) FROM test
+----
+21000	1	6	6000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a), MIN(a), MAX(a), COUNT(*) FROM test
+----
+21000	1	6	6000

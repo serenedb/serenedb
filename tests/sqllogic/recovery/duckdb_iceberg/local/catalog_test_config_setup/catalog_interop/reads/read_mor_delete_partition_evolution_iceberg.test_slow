@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: read a table holding data files under two partition specs with a merge-on-read delete against the older one - the delete manifest covers one spec while the data manifests cover both, so the two partition structs project a different set of fields
+
+statement ok
+set timezone='UTC'
+
+# The delete removes id 2 from the data file written under the day spec, while id 3 lives in a file
+# written under the hour spec.
+query
+SELECT id, ts, val FROM my_datalake.default_${__DATABASE__}.spark_mor_delete_partition_evolution ORDER BY id;
+----
+1	2021-05-01 09:00:00+00	a
+3	2021-06-02 11:00:00+00	c
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.spark_mor_delete_partition_evolution;
+----
+2
+
+# The delete is a live positional delete, not a rewritten data file.
+query
+SELECT count(*) FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_mor_delete_partition_evolution')
+WHERE content = 'POSITION_DELETES' AND status != 'DELETED';
+----
+1

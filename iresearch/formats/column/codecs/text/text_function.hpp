@@ -22,8 +22,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
 #include <limits>
 #include <memory>
 #include <span>

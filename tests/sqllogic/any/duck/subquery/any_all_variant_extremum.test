@@ -1,0 +1,108 @@
+show-column-names false
+
+# description: ANY/ALL with an ordering comparison over types whose min/max keeps its own collation
+
+# an ordering comparison rewrites the subquery into MIN/MAX, and min/max over VARIANT or BIT binds
+# its own collation handling to keep the result in the input type
+
+statement ok
+CREATE TABLE v AS SELECT x::INTEGER::VARIANT AS v FROM (VALUES (7),(15)) s(x);
+
+query
+SELECT 127::INTEGER::VARIANT >= ALL (SELECT v FROM v);
+----
+t
+
+query
+SELECT 127::INTEGER::VARIANT > ALL (SELECT v FROM v);
+----
+t
+
+query
+SELECT 127::INTEGER::VARIANT <= ALL (SELECT v FROM v);
+----
+f
+
+query
+SELECT 127::INTEGER::VARIANT < ALL (SELECT v FROM v);
+----
+f
+
+query
+SELECT 127::INTEGER::VARIANT >= ANY (SELECT v FROM v);
+----
+t
+
+query
+SELECT 127::INTEGER::VARIANT <= ANY (SELECT v FROM v);
+----
+f
+
+# equality-based quantifiers went through the mark join and always worked - keep them covered
+
+query
+SELECT 127::INTEGER::VARIANT = ANY (SELECT v FROM v);
+----
+f
+
+query
+SELECT 7::INTEGER::VARIANT = ANY (SELECT v FROM v);
+----
+t
+
+# BIT takes the same branch inside min/max
+
+query
+SELECT '1010'::BIT >= ALL (SELECT x::BIT FROM (VALUES ('0101'),('1001')) s(x));
+----
+t
+
+# the collation can sit on the OUTER side only, and the extremum must still be taken under it:
+# 'b' > ANY('Z','a') is true iff 'b' > min(x), and under NOCASE that min is 'a', not 'Z'
+
+query
+SELECT 'b' COLLATE NOCASE > ANY(SELECT x FROM (VALUES ('Z'), ('a')) t(x));
+----
+t
+
+# collated VARCHAR must be unchanged
+
+statement ok
+CREATE TABLE c(x VARCHAR);
+
+statement ok
+INSERT INTO c VALUES ('a'), ('b');
+
+query
+SELECT 'B' COLLATE NOCASE >= ALL (SELECT x COLLATE NOCASE FROM c);
+----
+t
+
+query
+SELECT 'B' COLLATE NOCASE >= ALL (SELECT x COLLATE NOCASE FROM (VALUES ('a'),('c')) s(x));
+----
+f
+
+query
+SELECT 'z' >= ALL (SELECT x FROM c);
+----
+t
+
+# NULL in the subquery still makes the answer unknown
+
+query
+SELECT 5 > ALL (SELECT x FROM (VALUES (1),(2),(NULL)) s(x));
+----
+NULL
+
+query
+SELECT 5 > ALL (SELECT x FROM (VALUES (1),(2)) s(x));
+----
+t
+
+# an empty subquery is vacuously true for ALL
+
+query
+SELECT 5 > ALL (SELECT x FROM (VALUES (1)) s(x) WHERE x > 100);
+----
+t

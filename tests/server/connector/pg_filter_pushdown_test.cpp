@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <limits>
 #include <string>
 #include <vector>
 
-#include "dbconnector/query/query_writer.hpp"
-#include "dbconnector/table_scan/filter_pushdown.hpp"
 #include "gtest/gtest.h"
+#include "iresearch/database_connector/query/query_writer.hpp"
+#include "iresearch/database_connector/table_scan/filter_pushdown.hpp"
 
 namespace sdb::connector {
 namespace {

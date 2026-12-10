@@ -1,14 +1,18 @@
 ---
-title: BM25/TFIDF Ranking
+title: "BM25 vs TF-IDF: ranking search results"
+sidebar_label: BM25 vs TF-IDF
+description: "BM25 and TF-IDF both rank by how often a word occurs and how rare it is. BM25 also caps repeats and adjusts for length. Formulas, examples and SQL."
 sidebar_position: 11
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# BM25/TFIDF Ranking
+# BM25 vs TF-IDF: ranking search results
 
-Relevance scoring ranks search results by how well they match a query. The two most common algorithms are [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) and [TF-IDF](https://en.wikipedia.org/wiki/Tf%E2%80%93idf), both based on term frequency and inverse document frequency.
+[BM25](https://en.wikipedia.org/wiki/Okapi_BM25) and [TF-IDF](https://en.wikipedia.org/wiki/Tf%E2%80%93idf) both rank a row by how often the query's words occur in it and how rare those words are in the column. BM25 also limits how much a repeated word adds and adjusts for the length of the value, which makes it the better default for ranking search results.
+
+SereneDB has both as SQL functions: [`BM25`](../../sql/functions/search/scoring.md#bm25) and [`TFIDF`](../../sql/functions/search/scoring.md#tfidf).
 
 See [Setup](./index.md#setup) for the shared dataset used in all examples.
 
@@ -33,6 +37,10 @@ TF-IDF has no ceiling on repeats and ignores length unless you pass `with_norms`
 | Parameters | `with_norms` | `k1`, `b` |
 | Needs the `norm` flag | Only with `with_norms` | For length normalization (`b` above `0`) |
 | Best for | A simple baseline; short values of similar length, such as titles or tags | Text of mixed length, multi-word queries, general-purpose ranking |
+
+### Does BM25 use TF-IDF?
+
+Yes. BM25 uses the same two inputs as TF-IDF, term frequency and inverse document frequency, and combines them in its own way. The term frequency part levels off as a word repeats, and the row's length scales it. With `k1 = 0`, BM25 ignores repeats and ranks by IDF alone, as the [BM1 variant](#named-variants) shows.
 
 ### How IDF is calculated
 
@@ -105,6 +113,10 @@ Yes. TF-IDF weights remain a standard way to turn text into features for classif
 - values vary in length, as descriptions, articles, reviews and support tickets do;
 - queries have several words, and one repeated word should not outweigh matching the others;
 - authors can repeat words to climb the ranking, as in marketplace listings or user-generated content.
+
+### BM25 and reciprocal rank fusion
+
+BM25 ranks rows for one text query. Reciprocal rank fusion (RRF) merges several rankings into one, such as a BM25 ranking and a vector search ranking. Each row gets `1 / (k + rank)` from each ranking it appears in, and the sum sets the final order. [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md) has the SQL, and [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) has other ways to combine text and vector search.
 
 ## BM25 scoring
 
@@ -188,4 +200,6 @@ The `FREQUENCY` flag stores term frequency data in the index, which BM25 and TF-
 
 - [Relevance Scoring](../../sql/functions/search/scoring.md) — `BM25` and `TFIDF` signatures and the other scorers
 - [Phrase and Proximity Search](./phrase-and-proximity-search.md) — finding phrase matches to rank
+- [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md) — merge a BM25 ranking with other rankings
+- [Hybrid Search](../../sql/indexes/inverted/hybrid-search.md) — combine text and vector search
 - [CREATE TEXT SEARCH DICTIONARY](../../sql/statements/create_text_search_dictionary/index.md) — frequency and position flags

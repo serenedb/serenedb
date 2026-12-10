@@ -54,7 +54,6 @@ target_link_libraries(
     serenedb
     PRIVATE serene_docs_shell serene_docs_builder serene_listeners
 )
-sdb_link_duckdb_extensions(serenedb)
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb PRIVATE serene_docs_index)
     sdb_build_docs_index(serenedb)

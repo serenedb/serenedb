@@ -1,0 +1,19 @@
+# description: Fuzzer issue - nested subquery inside a window function
+
+query
+SELECT (SELECT max((SELECT subq_0.c0 AS c1))) FROM (SELECT NULL AS c0) AS subq_0;
+----
+max
+NULL
+
+query
+SELECT (SELECT max(42) OVER (PARTITION BY (SELECT subq_0.c0 AS c1)) AS c6) FROM (SELECT NULL AS c0) AS subq_0;
+----
+c6
+42
+
+query
+SELECT (SELECT max((SELECT subq_0.c0 AS c1)) OVER () AS c6) FROM (SELECT NULL AS c0) AS subq_0;
+----
+c6
+NULL

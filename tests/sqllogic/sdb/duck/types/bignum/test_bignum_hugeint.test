@@ -1,0 +1,15 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: Test bignum double
+
+query
+Select 85070591730234614260976917445211069672::BIGNUM ;
+----
+85070591730234614260976917445211069672
+
+query
+Select (-85070591730234614260976917445211069672)::BIGNUM ;
+----
+-85070591730234614260976917445211069672

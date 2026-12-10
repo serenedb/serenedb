@@ -20,10 +20,15 @@
 
 #pragma once
 
-#include <span>
+#include <openssl/ssl.h>
+
+#include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "network/pg/hba.h"
+#include "network/pg/tls_peer.h"
 #include "server/utils/asio_ns.h"
 
 namespace sdb::network::pg {
@@ -32,13 +37,21 @@ struct LoginPeer {
   asio_ns::ip::address address;
   bool is_local = false;
   bool is_ssl = false;
+  SSL* ssl = nullptr;
 };
 
-hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
-                          std::string_view database);
+bool IsRoleMember(std::string_view member, std::string_view group);
 
-bool AddressIn(const asio_ns::ip::address& address,
-               std::span<const hba::AddrMatcher> blocks);
+std::string LocalUserName(uint32_t uid);
+
+std::vector<std::string> ReloadAuthConfig();
+
+bool CertificateMatches(const hba::Rule& rule, const PeerCertificate& cert,
+                        std::string_view user);
+
+hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                          std::string_view user, std::string_view database,
+                          hba::HostLookup& host);
 
 struct RoleLogin {
   bool can_login = false;

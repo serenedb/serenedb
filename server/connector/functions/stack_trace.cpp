@@ -23,11 +23,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <span>
 #include <string_view>
 #include <utility>

@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Reading and Writing Avro Files
+sidebar_label: Overview
+description: Read Avro files by file name or with read_avro, load them into tables, map Avro types to SQL types, and write query results to Avro files with COPY.
 sidebar_position: 1
 split: headings
 ---

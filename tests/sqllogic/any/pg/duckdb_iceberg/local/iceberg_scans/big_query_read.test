@@ -1,0 +1,9 @@
+control substitution on
+
+# FIXME: the checked in avro file is missing field-ids, which the MultiFileReader doesn't forgive.
+mode skip
+query rowsort
+select * from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/big_query_error');
+----
+1	Alice	2024-01-01 10:00:00
+2	Bob	2024-02-01 11:30:00

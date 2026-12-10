@@ -1,16 +1,16 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/import/gcs_import
 - /docs/guides/network_cloud_storage/gcs_import
 - /docs/preview/guides/network_cloud_storage/gcs_import
 - /docs/stable/guides/network_cloud_storage/gcs_import
-title: Google Cloud Storage Import
+title: "Google Cloud Storage Import: query gs:// files"
+sidebar_label: Google Cloud Storage Import
+description: "Read files from Google Cloud Storage in SereneDB: declare HMAC keys in a GCS secret, query gs:// paths with read_parquet, and attach a database file read-only."
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
-import DocCallout from "@site/src/components/DocCallout";
 
 SereneDB can read and write Google Cloud Storage (GCS) over HTTP(S) directly.
 
@@ -25,15 +25,3 @@ You need to create [HMAC keys](https://console.cloud.google.com/storage/settings
 After setting up the GCS credentials, you can query the GCS data using:
 
 <SqlLogicTest id="cookbook/network_cloud_storage/gcs_import/example_002" />
-
-## Attaching to a Database
-
-You can attach to a database file in read-only mode:
-
-<SqlLogicTest id="cookbook/network_cloud_storage/gcs_import/example_003" />
-
-<DocCallout type="note">
-
-Databases in Google Cloud Storage can only be attached in read-only mode.
-
-</DocCallout>

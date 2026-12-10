@@ -1,0 +1,64 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: With write.delete.isolation-level = serializable, a DELETE aborts when a concurrent commit appends rows matching its predicate
+
+# Do not ignore 'HTTP' / conflict error messages!
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.del_serializable;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.del_serializable (id INTEGER, name VARCHAR) WITH ('write.delete.isolation-level' = 'serializable');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.del_serializable VALUES (1, 'a'), (2, 'b');
+
+connection con1
+statement ok
+begin
+
+connection con1
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.del_serializable WHERE id = 1;
+
+connection con2
+statement ok
+begin
+
+# Concurrent append of a row that MATCHES con1's delete predicate.
+connection con2
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.del_serializable VALUES (1, 'a2');
+
+connection con2
+statement ok
+commit
+
+# Re-applying con1 would leave (1, 'a2') behind — a row its predicate covers —
+# so under serializable it must abort rather than retry.
+connection con1
+statement error conflicts with a concurrent commit
+commit
+
+# Nothing from con1 landed; con2's append is intact.
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.del_serializable ORDER BY id, name;
+----
+1	a
+1	a2
+2	b
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.del_serializable;

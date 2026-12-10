@@ -1,0 +1,26 @@
+mode skip https://github.com/serenedb/serenedb/issues/3094
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test TPC-H SF1 while running all queries at oncem
+
+statement ok
+CALL dbgen(sf=1);
+
+concurrentloop i 1 23
+
+onlyif i<=9
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+
+onlyif i>=10
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+
+endloop

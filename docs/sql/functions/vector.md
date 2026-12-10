@@ -1,5 +1,6 @@
 ---
 title: Vector Functions
+description: "Measure L2, cosine or inner product distance between embedding vectors, and run kNN or range searches with operators such as `<->`."
 split: headings
 ---
 

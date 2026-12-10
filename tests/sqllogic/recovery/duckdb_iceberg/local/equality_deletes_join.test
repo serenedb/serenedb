@@ -1,0 +1,33 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Equality deletes must be applied even when the iceberg scan is not the first child of a join
+
+# Keep the iceberg scan on the right side of the join and disable all optimizers.
+# Equality-delete columns are private scan inputs and must remain available.
+
+foreach optimizer_state disabled enabled
+
+onlyif optimizer_state=disabled
+statement ok
+PRAGMA disable_optimizer;
+
+onlyif optimizer_state=enabled
+statement ok
+PRAGMA enable_optimizer;
+
+# Only the `bir` column is selected, which is not an equality-delete column.
+query
+SELECT t.bir
+FROM (VALUES (1)) v(x), ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable') t
+ORDER BY ALL;
+----
+2025-01-04
+2025-01-05
+
+# optimizer_state
+endloop

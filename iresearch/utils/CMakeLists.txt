@@ -19,6 +19,7 @@ target_sources(
         regexp_acceptor.cpp
         regexp_ngram.cpp
         regexp_utils.cpp
+        registry.cpp
         remap_executable.cpp
         resource_manager.cpp
         wildcard_utils.cpp

@@ -106,8 +106,8 @@ def generate(gen):
     lines = [
         '#pragma once',
         '',
-        '#include "duckdb/common/constants.hpp"',
-        '#include "duckdb/common/enums/catalog_type.hpp"',
+        '#include "iresearch/common/constants.hpp"',
+        '#include "iresearch/common/enums/catalog_type.hpp"',
         '',
         '#include <array>',
         '#include <limits>',

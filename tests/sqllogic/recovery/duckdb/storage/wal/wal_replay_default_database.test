@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Resolve the default database while replaying the WAL
+
+statement ok
+CREATE TABLE test (i INTEGER);
+
+statement ok
+INSERT INTO test VALUES (42);
+
+statement ok
+ALTER TABLE test ALTER i TYPE VARCHAR USING concat(i, '');
+
+# Replay the ALTER before the main database is registered as attached
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT typeof(i) FROM test;
+----
+VARCHAR

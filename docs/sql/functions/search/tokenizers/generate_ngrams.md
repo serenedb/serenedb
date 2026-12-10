@@ -1,5 +1,6 @@
 ---
 title: "generate_ngrams"
+description: "Split words into character n-grams for fuzzy, typo-tolerant and partial-word search, or into edge n-grams for autocomplete with mode only_prefix."
 split: headings
 ---
 

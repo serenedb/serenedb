@@ -38,7 +38,7 @@ jobs:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
-      TEST_ARGS: --stress-profile soak --postgres all ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak --postgres all --duck all ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
     secrets: inherit
 
   dev:
@@ -86,6 +86,13 @@ jobs:
   macos:
     uses: ./.github/workflows/build-macos-reusable.yml
 
+  bench:
+    uses: ./.github/workflows/bench.yml
+    with:
+      BASE: last-nightly
+      LATEST: ${{ github.ref == 'refs/heads/main' }}
+    secrets: inherit
+
   coverage:
     name: coverage dev (linux-amd64)
     needs: dev
@@ -97,6 +104,9 @@ jobs:
     env:
       SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      - name: Remove the test output left on this runner
+        run: docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -106,7 +116,6 @@ jobs:
       - name: Clean the checkout
         run: |
           git config --global --add safe.directory '*'
-          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
 
       - name: Coverage of the whole system
@@ -155,7 +164,7 @@ jobs:
 
   report:
     name: Report Status
-    needs: [perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, macos, release, timing, coverage]
+    needs: [perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, macos, release, timing, coverage, bench]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -185,10 +194,14 @@ jobs:
             --exclude-run "$GITHUB_RUN_ID" --out coverage/report.md --warnings coverage/warnings.txt
           { echo 'warnings<<EOF'; cat coverage/warnings.txt; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Write the report
+        id: report
         env:
           NEEDS: ${{ toJSON(needs) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/ci/report.py --results results --whole-coverage coverage/report.md --out report.md
+        run: |
+          python3 scripts/ci/report.py --results results --whole-coverage coverage/report.md \
+            --status "$GITHUB_OUTPUT" --bench-warnings bench-warnings.txt --out report.md
+          { echo 'bench_warnings<<EOF'; cat bench-warnings.txt; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v7
@@ -207,10 +220,11 @@ jobs:
           TG_THREAD_ID_BUILD: "53"
           TG_USER_MAP: ${{ secrets.TG_USER_MAP }}
           BRANCH: ${{ github.ref_name }}
-          JOB_STATUS: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+          JOB_STATUS: ${{ steps.report.outputs.tests }}
           ACTOR: ${{ github.event_name == 'schedule' && 'scheduled' || github.actor }}
           RUN_NAME: "serenedb | nightly"
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COVERAGE_WARNINGS: ${{ steps.coverage.outputs.warnings }}
+          BENCH_WARNINGS: ${{ steps.report.outputs.bench_warnings }}
         run: ./scripts/send_notification.bash

@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: WAL replay of same-transaction ADD PRIMARY KEY + RENAME + DROP TABLE
+
+statement ok
+CREATE TABLE t(a INT)
+
+statement ok
+INSERT INTO t VALUES (1), (2)
+
+statement ok
+BEGIN
+
+statement ok
+ALTER TABLE t ADD PRIMARY KEY (a)
+
+statement ok
+ALTER TABLE t RENAME TO s
+
+statement ok
+DROP TABLE s
+
+statement ok
+COMMIT
+
+statement ok
+CREATE TABLE other(x INT)
+
+statement ok
+INSERT INTO other VALUES (42)
+
+# Trigger WAL replay.
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT x FROM other
+----
+42

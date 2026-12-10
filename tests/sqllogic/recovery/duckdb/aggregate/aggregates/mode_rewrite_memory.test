@@ -1,0 +1,17 @@
+show-column-names false
+control comparemode duckdb
+
+# description: MODE aggregate rewrite memory usage
+
+statement ok
+SET threads=4;
+
+statement ok
+SET memory_limit='32MB';
+
+# aggregate ordering no longer creates a sorted-list state in the final stage
+query
+SELECT mode(i ORDER BY i DESC) = 999999, entropy(i ORDER BY i DESC) > 19
+FROM range(1000000) t(i);
+----
+t	t

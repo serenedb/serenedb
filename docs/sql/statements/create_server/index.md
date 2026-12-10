@@ -1,5 +1,6 @@
 ---
 title: CREATE SERVER
+description: "Connect to PostgreSQL or ClickHouse through a foreign server with CREATE SERVER. It survives restarts, and USAGE privileges control who can query it."
 split: headings
 ---
 
@@ -8,7 +9,7 @@ import RailroadSource from './diagram.js';
 
 import DocCallout from "@site/src/components/DocCallout";
 
-A **foreign server** names a remote database — ClickHouse or PostgreSQL — or a database on disk — a DuckDB file or the directory of a SereneDB database — together with what is needed to reach it, and stores that definition in the catalog. Once created, the server is a catalog you query like any other: `server_name.schema.table`.
+A **foreign server** names a remote database — ClickHouse or PostgreSQL — or a database on disk — the directory of a SereneDB database — together with what is needed to reach it, and stores that definition in the catalog. Once created, the server is a catalog you query like any other: `server_name.schema.table`.
 
 The difference from [`ATTACH`](../attach/index.md) is persistence and access control. An attachment is session-level state that disappears when the server process restarts, and it carries no privileges of its own. A foreign server is **catalog DDL**: it survives restart, re-connects automatically on boot, has an owner, and is protected by `USAGE` privileges.
 
@@ -42,12 +43,11 @@ CREATE SERVER orders FOREIGN DATA WRAPPER postgres_fdw
 
 ### Foreign-data wrappers
 
-The wrapper name selects the connector. Five are implemented:
+The wrapper name selects the connector. Four are implemented:
 
 | `FOREIGN DATA WRAPPER` | Connects to |
 |---|---|
 | `clickhouse_fdw` | ClickHouse, over its native protocol |
-| `duckdb_fdw` | A DuckDB database file; see [DuckDB files](#duckdb-files) |
 | `iceberg_fdw` | An Iceberg REST catalog; its options and authentication are on [Iceberg Catalog Authentication](../../../configuration/iceberg_authentication.md) |
 | `postgres_fdw` | PostgreSQL, over the wire protocol |
 | `serenedb_fdw` | A database in the server directory of another SereneDB server, read-only; see [Read-only SereneDB databases](#read-only-serenedb-databases) |
@@ -127,19 +127,6 @@ SELECT id, val FROM analytics.events.pageviews ORDER BY id;
 SELECT query, duration_ms FROM sdb_logs_parsed('ClickHouseQueryLog');
 ```
 
-## DuckDB files
-
-`duckdb_fdw` attaches a DuckDB database file — the file [`ATTACH`](../attach/duckdb.md) opens — as a server, so it is re-attached on boot and guarded by `USAGE`. `path` names the file and is required; `read_only 'true'` opens it for reading only:
-
-```sql
-CREATE SERVER sales FOREIGN DATA WRAPPER duckdb_fdw
-  OPTIONS (path '/data/sales.duckdb', read_only 'true');
-
-SELECT count(*) FROM sales.main.orders;
-```
-
-Without `read_only` a local file is opened for reading and writing, and a remote one (`https://`, `s3://`, …) for reading only.
-
 ## Read-only SereneDB databases
 
 `serenedb_fdw` attaches a database from the server directory of another SereneDB server — the directory of a stopped server, a copy of it, or a disk snapshot — and serves it read-only. Its tables, views and inverted indexes are queried as usual:
@@ -153,7 +140,7 @@ SELECT id FROM archive.public.docs WHERE body @@ 'invoice';
 
 `path` is required and names the server directory, the directory the other server was started with. `database` names the database to attach and defaults to `postgres`. `ATTACH '<path>' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')` attaches the same database until `DETACH` or a restart of the server.
 
-A copy of the server directory is complete when it holds `PG_VERSION`, `snapshot`, `wal` and `segments`, which holds the index files of the database's tables and of the inverted indexes on its views. A server started with `--wal_directory` keeps its write-ahead log (WAL) elsewhere: copy it into `wal`. A database whose files are not all there is refused, and the error names the missing file. To copy the directory of a running server, take a [backup](../../../operations/backup.md): run `pg_backup_start`, copy `PG_VERSION`, `backups` and `segments`, run `pg_backup_stop`, and write the `labelfile` it returns as `backup_label` in the copy. Such a copy is attached as it was when `pg_backup_start` returned, from the snapshot in `backups` that the label names, without `snapshot` and `wal`.
+A copy of the server directory is complete when it holds `PG_VERSION`, `snapshot`, `wal` and `segments`, which holds the index files of the database's tables and of the inverted indexes on its views. A server started with `--wal_directory` keeps its write-ahead log (WAL) elsewhere: copy it into `wal`. A database whose files are not all there is refused, and the error names the missing file, except for the files in `segments`: a missing or damaged one fails only the queries that read its table or inverted index, and their error names the file. To copy the directory of a running server, take a [backup](../../../operations/backup.md): run `pg_backup_start`, copy `PG_VERSION`, `backups` and `segments`, run `pg_backup_stop`, and write the `labelfile` it returns as `backup_label` in the copy. Such a copy is attached as it was when `pg_backup_start` returned, from the snapshot in `backups` that the label names, without `snapshot` and `wal`.
 
 Tables and inverted indexes are read from the server directory only. A database is refused when one of its tables or inverted indexes is placed in a [tablespace](../create_tablespace/index.md) other than the database's own. A database created in a tablespace keeps the index files of its tables and indexes in `segments` at the tablespace's location: copy them into the `segments` of the copy to attach it.
 
@@ -252,7 +239,7 @@ WHERE s.srvname = 'analytics';
 
 </DocCallout>
 
-`pg_foreign_data_wrapper` lists the five wrappers, and `srvfdw` points at the server's one, so psql's `\des` and `\dew` and `information_schema.foreign_servers` show them. The wrappers grant `USAGE` to no role, so only superusers create servers. See [System Table Compatibility](../../../compatibility/system-table-compatibility.md).
+`pg_foreign_data_wrapper` lists the four wrappers, and `srvfdw` points at the server's one, so psql's `\des` and `\dew` and `information_schema.foreign_servers` show them. The wrappers grant `USAGE` to no role, so only superusers create servers. See [System Table Compatibility](../../../compatibility/system-table-compatibility.md).
 
 ## Privileges
 
@@ -291,7 +278,7 @@ Without the grant, `CREATE SERVER` fails with `permission denied for foreign-dat
 
 A server whose owner is not a superuser connects only with what its own options give:
 
-- Its wrapper is `postgres_fdw`. A `duckdb_fdw` or `serenedb_fdw` server opens files on the server, an `iceberg_fdw` server reads with the server's storage credentials and ClickHouse does not tell a `clickhouse_fdw` server whether it checked the password, so only a superuser owns one.
+- Its wrapper is `postgres_fdw`. A `serenedb_fdw` server opens files on the server, an `iceberg_fdw` server reads with the server's storage credentials and ClickHouse does not tell a `clickhouse_fdw` server whether it checked the password, so only a superuser owns one.
 - Its options set a `password`; without one the statement fails with `password is required`. A `postgres_fdw` server also requires the remote to authenticate with that password (password, MD5 or SCRAM authentication), so a remote that lets the connection in without asking for it refuses the connection.
 - Its options are only connection settings: `host`, `hostname`, `port`, `database`, `dbname`, `user`, `username` and `password`, and also `hostaddr`, `connect_timeout`, `client_encoding`, `options`, `application_name`, the `keepalives` settings, `tcp_user_timeout`, `sslmode`, `sslnegotiation`, `sslcompression`, `sslsni`, the protocol version bounds, `target_session_attrs`, `load_balance_hosts`, `channel_binding`, `schema`, `isolation_level` and `use_text_protocol`. Any other option, such as `secret` or one naming a file on the server, fails with `permission denied to use option`.
 - No [secret](../../../configuration/secrets_manager.md), the unnamed default ones included, fills in its options.

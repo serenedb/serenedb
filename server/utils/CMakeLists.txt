@@ -78,7 +78,6 @@ add_library(
     lockfile.cpp
     metrics.cpp
     number_of_cores.cpp
-    registry.cpp
     signals.cpp
     stack_trace.cpp
     striped_counters.cpp

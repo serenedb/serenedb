@@ -93,12 +93,14 @@ pg_clear_cache
 pg_config
 pg_extension_update_paths
 pg_hba_file_rules
+pg_ident_file_mappings
 pg_prepared_statement
 pg_show_all_settings
 pg_show_replication_origin_status
 pg_stat_get_subscription
 pg_stat_get_subscription_stats
 pg_tablespace_databases
+pg_timezone_abbrevs_abbrevs
 pg_timezone_names
 postgres_attach
 postgres_configure_pool
@@ -109,7 +111,6 @@ postgres_scan
 postgres_scan_pushdown
 pragma_collations
 pragma_database_size
-pragma_metadata_info
 pragma_platform
 pragma_show
 pragma_storage_info
@@ -126,7 +127,6 @@ read_binary
 read_blob
 read_csv
 read_csv_auto
-read_duckdb
 read_json
 read_json_auto
 read_json_objects
@@ -166,7 +166,6 @@ sdb_constraints
 sdb_coordinate_systems
 sdb_databases
 sdb_deferred_catalog
-sdb_dependencies
 sdb_eviction_queues
 sdb_external_file_cache
 sdb_external_resource_types
@@ -189,7 +188,6 @@ sdb_secrets
 sdb_sequences
 sdb_settings
 sdb_stack_trace
-sdb_table_sample
 sdb_tables
 sdb_temporary_files
 sdb_triggers
@@ -198,7 +196,6 @@ sdb_vacuum
 sdb_variables
 sdb_views
 search
-seq_scan
 set_iceberg_schema_properties
 set_iceberg_table_properties
 shapefile_meta

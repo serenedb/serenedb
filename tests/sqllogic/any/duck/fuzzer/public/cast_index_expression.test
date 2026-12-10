@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test CREATE INDEX using an index expression that triggers a cast
+
+statement ok
+CREATE TABLE v00 (c01 INT, c02 STRING);
+
+onlyif duckdb
+statement error Invalid type for index key
+CREATE INDEX i_index ON v00 ( NULLIF ( v00, 'string' ) );
+
+# DUCKDB_ERROR: Invalid type for index key
+skipif duckdb
+statement error
+CREATE INDEX i_index ON v00 ( NULLIF ( v00, 'string' ) );

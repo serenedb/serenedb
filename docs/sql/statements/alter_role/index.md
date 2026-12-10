@@ -1,5 +1,6 @@
 ---
 title: ALTER ROLE
+description: "Change a role's attributes, password or name with ALTER ROLE, and store default settings for its sessions with ALTER ROLE ... SET."
 split: headings
 ---
 

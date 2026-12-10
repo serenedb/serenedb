@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Attaching a DuckDB file serves the initial header reads from bytes prefetched during file-type detection
+
+# Populate a database file, then detach so it is closed on disk.
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE TABLE db1.integers AS SELECT range AS i FROM range(10000);
+
+statement ok
+CREATE TABLE db1.strings AS SELECT 'v' || range::VARCHAR AS s FROM range(1000);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM db1.integers
+----
+10000
+
+statement ok
+INSERT INTO db1.integers VALUES (10000)
+
+query
+SELECT COUNT(*) FROM db1.integers
+----
+10001
+
+statement ok
+DROP DATABASE db1;

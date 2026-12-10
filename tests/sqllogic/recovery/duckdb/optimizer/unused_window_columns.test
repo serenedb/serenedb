@@ -1,0 +1,90 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Prune unused window outputs and preserve live bindings and input dependencies
+
+statement ok
+SET explain_output = 'optimized_only';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+# Drop both leading and middle outputs, retaining reordered scalar and nested outputs.
+statement ok
+CREATE TABLE window_input AS SELECT i, i % 2 AS k FROM range(4) t(i);
+
+# Unused volatile windows must still evaluate their side effects.
+statement ok
+CREATE SEQUENCE unused_window_sequence;
+
+# Volatile ordering is rejected before the unused window could be pruned.
+statement ok
+CREATE SEQUENCE window_order_sequence;
+
+# Volatile partitioning is rejected as well.
+statement ok
+CREATE SEQUENCE window_partition_sequence;
+
+# Volatility in filter must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_filter_sequence;
+
+# Volatility in frame must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_frame_sequence;
+
+# Volatility in arg_order must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_arg_order_sequence;
+
+# Volatility in lambda must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_lambda_sequence;
+
+# Volatility in nested_lambda must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_nested_lambda_sequence;
+
+# A volatile output without readers still participates in index compaction.
+statement ok
+CREATE SEQUENCE mixed_window_sequence;
+
+# Separate volatile lambda occurrences must not be merged.
+statement ok
+CREATE SEQUENCE separate_lambda_sequence;
+
+statement ok
+SELECT sum(list_sum(list_transform([i], lambda x: nextval('separate_lambda_sequence')))) OVER (),
+       sum(list_sum(list_transform([i], lambda x: nextval('separate_lambda_sequence')))) OVER ()
+FROM range(3) t(i);
+
+# Volatility is local to the window expression, not propagated through column bindings.
+statement ok
+CREATE SEQUENCE indirect_window_sequence;
+
+query
+SELECT count(*) FROM (
+    SELECT row_number() OVER (ORDER BY k) AS rn
+    FROM (SELECT nextval('indirect_window_sequence') AS k FROM range(3)) t
+) q;
+----
+3
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'indirect_window_sequence';
+----
+3
+
+# A live window must keep the same input expression and its evaluation.
+query
+SELECT sum(rn) FROM (
+    SELECT row_number() OVER (ORDER BY k) AS rn
+    FROM (SELECT nextval('indirect_window_sequence') AS k FROM range(3)) t
+) q;
+----
+6
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'indirect_window_sequence';
+----
+6

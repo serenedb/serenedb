@@ -95,18 +95,21 @@ def _cancellable_files(ctx):
     return files
 
 
+def cancellation_files(files, skips, engine):
+    return [f for f in files if not skipped(skips, f"sqllogic:{engine}:{f}")]
+
+
 def cancellation_units(ctx, args, skips):
     files = _cancellable_files(ctx)
-    if not files:
-        return []
     seconds = args.fuzz_seconds
     timeout = seconds + max(ctx.timeout_floor, 2 * CANCEL_STOP_SECONDS * ctx.config.slowdown)
     units = []
     for engine in sqllogic.ENGINES:
         uid = f"cancellation:{engine}"
-        if skipped(skips, uid):
+        mine = cancellation_files(files, skips, engine)
+        if not mine or skipped(skips, uid):
             continue
-        units.append(Unit(uid, "cancellation", _cancellation_run(ctx, files, engine, seconds),
+        units.append(Unit(uid, "cancellation", _cancellation_run(ctx, mine, engine, seconds),
                           cpus=CANCEL_FILES, mem_gb=4.0, cost=seconds, timeout=timeout,
                           label=False))
     return units
@@ -256,11 +259,11 @@ def iresearch_load_units(ctx, args, skips):
     uid = "iresearch-load:LoadTest"
     if not ctx.build.gtests or skipped(skips, uid):
         return []
-    binary = gtest.required_binary(ctx.build.bin("iresearch-load-tests"), "iresearch-load-tests")
+    binary = gtest.required_binary(ctx)
     cost, timeout = plan(ctx, uid, 600.0)
 
     def run(r):
-        res = r.exec([binary, "--gtest_filter=LoadTest*",
+        res = r.exec([binary, "iresearch-load-test", "--gtest_filter=LoadTest*",
                       f"--ires_resource_dir={ctx.root / 'resources' / 'tests' / 'iresearch'}",
                       f"--gtest_output=xml:{r.dir / 'report.xml'}"],
                      env={"MALLOC_ARENA_MAX": "1"}, cwd=ctx.build.dir / "bin")

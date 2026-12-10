@@ -1,0 +1,33 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test IF EXISTS
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+DROP TABLE IF EXISTS s1.test
+
+statement ok
+CREATE TABLE s1.test(i INTEGER);
+
+statement ok
+CREATE TABLE IF NOT EXISTS s1.test(i INTEGER);
+
+statement ok
+CREATE OR REPLACE TABLE s1.test(j INTEGER);
+
+statement ok
+SELECT j FROM s1.test

@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Test correlated limit
+
+query
+SELECT 1 FROM (SELECT 1) t0(c0) WHERE (SELECT c0);
+----
+1
+
+query
+SELECT 1 FROM (SELECT 1) t0(c0) WHERE (SELECT (SELECT c0));
+----
+1
+
+query
+SELECT 1 FROM (SELECT 1) t0(c0) WHERE (SELECT (SELECT 1 ORDER BY c0));
+----
+1
+
+statement error Correlated columns not supported in LIMIT/OFFSET
+SELECT 1 FROM (SELECT 1) t0(c0) WHERE (SELECT 1 LIMIT c0);
+
+statement error Correlated columns not supported in LIMIT/OFFSET
+SELECT 1 FROM (SELECT 1) t0(c0) WHERE (SELECT (SELECT 1 LIMIT c0));

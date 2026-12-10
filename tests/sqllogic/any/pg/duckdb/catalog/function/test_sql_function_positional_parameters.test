@@ -1,0 +1,86 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+# description: $n in the body of a LANGUAGE sql function names its n-th parameter, as in PostgreSQL
+
+statement ok
+CREATE FUNCTION add_one(integer) RETURNS integer LANGUAGE sql RETURN $1 + 1;
+
+query
+SELECT add_one(41);
+----
+add_one
+42
+
+statement ok
+CREATE FUNCTION add_mixed(a integer, b integer) RETURNS integer LANGUAGE sql RETURN $1 + b;
+
+query
+SELECT add_mixed(40, 2);
+----
+add_mixed
+42
+
+statement ok
+CREATE FUNCTION add_atomic(integer, integer) RETURNS integer LANGUAGE sql BEGIN ATOMIC SELECT $1 + $2; END;
+
+query
+SELECT add_atomic(40, 2);
+----
+add_atomic
+42
+
+statement error
+CREATE FUNCTION add_missing(integer) RETURNS integer LANGUAGE sql RETURN $2;
+----
+db error: ERROR: there is no parameter $2
+
+
+statement ok
+CREATE FUNCTION add_one_subquery(a integer) RETURNS integer LANGUAGE sql RETURN (SELECT $1 + 1);
+
+query
+SELECT add_one_subquery(41);
+----
+add_one_subquery
+42
+
+statement ok
+CREATE FUNCTION add_one_nested(integer) RETURNS integer LANGUAGE sql BEGIN ATOMIC SELECT (SELECT (SELECT $1) + 1); END;
+
+query
+SELECT add_one_nested(41);
+----
+add_one_nested
+42
+
+statement ok
+CREATE FUNCTION doubled_return(integer) RETURNS integer RETURN $1 * 2;
+
+query
+SELECT doubled_return(21);
+----
+doubled_return
+42
+
+statement ok
+CREATE FUNCTION add_one_atomic(integer) RETURNS integer BEGIN ATOMIC SELECT $1 + 1; END;
+
+query
+SELECT add_one_atomic(41);
+----
+add_one_atomic
+42
+
+statement ok
+CREATE TABLE named_rows (id INTEGER, v VARCHAR);
+
+statement ok
+INSERT INTO named_rows VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+statement ok
+CREATE FUNCTION count_named_below(v VARCHAR) RETURNS BIGINT LANGUAGE sql AS 'SELECT count(*) FROM named_rows WHERE named_rows.v < $1';
+
+query
+SELECT count_named_below('c');
+----
+count_named_below
+2

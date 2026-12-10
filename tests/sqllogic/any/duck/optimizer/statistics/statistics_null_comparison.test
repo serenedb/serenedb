@@ -1,0 +1,58 @@
+show-column-names false
+
+# description: Statistics propagation with comparisons and null values
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM (VALUES (10, 1), (20, 2), (30, NULL)) tbl(i, j);
+
+statement ok
+CREATE TABLE integers2 AS SELECT * FROM (VALUES (1), (2), (NULL)) tbl(i);
+
+statement ok
+CREATE TABLE t1 AS SELECT * FROM (VALUES (1)) tbl(c0);
+
+statement ok
+CREATE TABLE t2 AS SELECT * FROM (VALUES (NULL::INTEGER)) tbl(c0);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# now verify that the results are correct
+query
+SELECT i=j FROM integers ORDER BY i;
+----
+f
+f
+NULL
+
+query
+SELECT * FROM integers WHERE i=j ORDER BY i;
+----
+
+query
+SELECT j=i FROM integers ORDER BY i;
+----
+f
+f
+NULL
+
+query
+SELECT i>j FROM integers ORDER BY i;
+----
+t
+t
+NULL
+
+query
+SELECT * FROM integers WHERE i>j ORDER BY i;
+----
+10	1
+20	2
+
+# relate issue 17338
+query
+SELECT * FROM t1 INNER JOIN t2 ON ((t2.c0)>=(t2.c0));
+----
+
+statement ok
+INSERT INTO t2 VALUES(1);

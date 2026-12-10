@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cmath>
+#include <limits>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -84,6 +85,10 @@ class ExcludeCosts {
       Add(reach, ChildClauseCost(*child, docs_count), totals);
     }
     Finish(reach, totals);
+    if (!FoldReachesSegment(docs_count)) {
+      _bitset = std::numeric_limits<double>::infinity();
+      _bitset_lead = _bitset;
+    }
   }
 
   double Best() const noexcept { return std::min({_probes, _window, _bitset}); }

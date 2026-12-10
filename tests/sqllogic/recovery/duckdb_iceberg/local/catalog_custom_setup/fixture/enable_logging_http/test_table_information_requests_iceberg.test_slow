@@ -1,0 +1,383 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test integration with iceberg catalog read
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug';
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+select count(*) > 10 from (show all tables);
+----
+1
+
+query
+select split(request.url, 'v1')[2] from sdb_logs_parsed('HTTP') order by all;
+----
+/config
+/namespaces
+/namespaces/default/tables
+/namespaces/default/views
+/namespaces/level1/tables
+/namespaces/level1/views
+/oauth/tokens
+
+statement ok
+call truncate_sdb_logs();
+
+query rowsort
+select column_name, column_type from (describe my_datalake.default_${__DATABASE__}.supplier);
+----
+s_acctbal	DECIMAL(15,2)
+s_address	VARCHAR
+s_comment	VARCHAR
+s_name	VARCHAR
+s_nationkey	INTEGER
+s_phone	VARCHAR
+s_suppkey	BIGINT
+
+query
+with cte as (
+	select split(request.url, '/')[-1] val
+	from sdb_logs_parsed('HTTP')
+)
+select CASE WHEN contains(val, '.') THEN (split(val, '.')[2]) ELSE NULL END FROM CTE ORDER BY ALL
+----
+NULL
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+begin;
+
+query
+select count(*) > 30 from (show all tables);
+----
+1
+
+statement ok
+commit;
+
+query
+select count(*) from sdb_logs_parsed('HTTP');
+----
+5
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+begin;
+
+query
+select distinct(s_nationkey) from my_datalake.default_${__DATABASE__}.supplier order by all limit 5;
+----
+0
+1
+2
+3
+4
+
+statement ok
+commit;
+
+query
+with cte as (
+	select split(request.url, '/')[-1] val
+	from sdb_logs_parsed('HTTP')
+)
+select CASE WHEN contains(val, '.') THEN (split(val, '.')[2]) ELSE NULL END FROM CTE ORDER BY ALL
+----
+avro
+avro
+parquet
+NULL
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+DETACH my_datalake;
+
+# Test empty extra_http_headers
+statement ok
+CREATE SECRET iceberg_secret_empty_headers (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens',
+    EXTRA_HTTP_HEADERS MAP {}
+);
+
+statement ok
+ATTACH '' AS my_datalake_empty (
+    TYPE ICEBERG,
+    SECRET iceberg_secret_empty_headers,
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+SELECT count(*) FROM my_datalake_empty.default.supplier;
+----
+10000
+
+# Verify that no custom headers starting with X- are present (baseline test)
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP') 
+WHERE list_has_any(map_keys(request.headers), ['X-Test-Header', 'X-None-Header', 'X-Custom-1', 'X-Custom-2', 'X-Custom-3']);
+----
+0
+
+statement ok
+DETACH my_datalake_empty;
+
+statement ok
+DROP SECRET iceberg_secret_empty_headers;
+
+statement ok
+call truncate_sdb_logs();
+
+# OAuth2 with single custom header
+statement ok
+CREATE SECRET iceberg_secret_with_header (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens',
+    EXTRA_HTTP_HEADERS MAP {'X-Test-Header': 'test-value'}
+);
+
+statement ok
+ATTACH '' AS my_datalake_header (
+    TYPE ICEBERG,
+    SECRET iceberg_secret_with_header,
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+SELECT count(*) FROM my_datalake_header.default.supplier;
+----
+10000
+
+# Verify the custom header value is correct in API requests
+query
+SELECT request.headers['X-Test-Header']
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%v1/namespaces%'
+LIMIT 1;
+----
+test-value
+
+# Verify the Authorization header is still present (standard header not affected)
+query
+SELECT count(*) > 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%v1/namespaces%' 
+  AND contains(map_keys(request.headers), 'Authorization');
+----
+1
+
+statement ok
+DETACH my_datalake_header;
+
+statement ok
+DROP SECRET iceberg_secret_with_header;
+
+statement ok
+call truncate_sdb_logs();
+
+# None authorization with custom header - use direct attach
+statement ok
+ATTACH '' AS my_datalake_none (
+    TYPE ICEBERG,
+    URI '${ICEBERG_REST_URL}',
+    AUTHORIZATION_TYPE 'none',
+    EXTRA_HTTP_HEADERS MAP {'X-None-Header': 'none-value'}
+);
+
+query
+SELECT count(*) FROM my_datalake_none.default.supplier;
+----
+10000
+
+# Verify the custom header value is correct
+query
+SELECT request.headers['X-None-Header']
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%v1/config%';
+----
+none-value
+
+statement ok
+DETACH my_datalake_none;
+
+statement ok
+call truncate_sdb_logs();
+
+# Multiple custom headers
+statement ok
+CREATE SECRET iceberg_secret_multiple_headers (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens',
+    EXTRA_HTTP_HEADERS MAP {
+        'X-Custom-1': 'value1',
+        'X-Custom-2': 'value2',
+        'X-Custom-3': 'value3'
+    }
+);
+
+statement ok
+ATTACH '' AS my_datalake_multi (
+    TYPE ICEBERG,
+    SECRET iceberg_secret_multiple_headers,
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+SELECT count(*) FROM my_datalake_multi.default.supplier;
+----
+10000
+
+# Verify each custom header has the correct value
+query
+SELECT 
+    request.headers['X-Custom-1'],
+    request.headers['X-Custom-2'],
+    request.headers['X-Custom-3']
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%v1/namespaces%'
+LIMIT 1;
+----
+value1	value2	value3
+
+statement ok
+DETACH my_datalake_multi;
+
+statement ok
+DROP SECRET iceberg_secret_multiple_headers;
+
+statement ok
+call truncate_sdb_logs();
+
+# Verify standard headers are not affected by custom headers
+statement ok
+CREATE SECRET iceberg_secret_standard_check (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens',
+    EXTRA_HTTP_HEADERS MAP {'X-Custom-Header': 'custom-value'}
+);
+
+statement ok
+ATTACH '' AS my_datalake_standard (
+    TYPE ICEBERG,
+    SECRET iceberg_secret_standard_check,
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+SELECT count(*) FROM my_datalake_standard.default.supplier;
+----
+10000
+
+# Verify Authorization header exists in API requests with Bearer token alongside custom headers
+query
+SELECT count(*) > 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%v1/namespaces%'
+  AND contains(map_keys(request.headers), 'Authorization')
+  AND contains(map_keys(request.headers), 'X-Custom-Header')
+  AND request.headers['Authorization'] LIKE 'Bearer %';
+----
+1
+
+statement ok
+DETACH my_datalake_standard;
+
+statement ok
+DROP SECRET iceberg_secret_standard_check;
+
+statement ok
+call truncate_sdb_logs();
+
+# Test DuckDB Bearer token overrides custom Authorization header
+statement ok
+CREATE SECRET iceberg_secret_auth_override (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens',
+    EXTRA_HTTP_HEADERS MAP {'Authorization': 'CustomAuth token123'}
+);
+
+statement ok
+ATTACH '' AS my_datalake_override (
+    TYPE ICEBERG,
+    SECRET iceberg_secret_auth_override,
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+SELECT count(*) FROM my_datalake_override.default.supplier;
+----
+10000
+
+# Verify DuckDB's Bearer token is present (overrides custom Authorization)
+query
+SELECT count(*) > 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%v1/namespaces%'
+  AND request.headers['Authorization'] LIKE 'Bearer %';
+----
+1
+
+# Verify the custom Authorization is NOT present (was overridden)
+query
+SELECT count(*) = 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%v1/namespaces%'
+  AND request.headers['Authorization'] = 'CustomAuth token123';
+----
+1
+
+statement ok
+DETACH my_datalake_override;
+
+statement ok
+DROP SECRET iceberg_secret_auth_override;

@@ -26,11 +26,11 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/default/default_generator.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/main/attached_database.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/default/default_generator.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/main/attached_database.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>

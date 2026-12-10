@@ -21,7 +21,7 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/common/memory_file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <memory>
 #include <string>

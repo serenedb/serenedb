@@ -20,19 +20,19 @@
 
 #include "connector/iresearch_replacement_scan.h"
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/function/replacement_scan.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/tableref/table_function_ref.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression_binder/where_binder.hpp>
-#include <duckdb/planner/operator/logical_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/function/replacement_scan.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression_binder/where_binder.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 
 #include "catalog/entry/inverted_index.h"
 #include "connector/scan/scan_bind.h"

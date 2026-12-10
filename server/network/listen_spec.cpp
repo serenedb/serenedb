@@ -29,7 +29,7 @@
 
 #include <algorithm>
 #include <charconv>
-#include <duckdb/common/operator/cast_operators.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
 

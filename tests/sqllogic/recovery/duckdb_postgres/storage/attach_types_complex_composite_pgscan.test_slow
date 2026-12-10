@@ -1,0 +1,90 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying composite types
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+# composite with arrays
+query
+SELECT * FROM composite_with_arrays_tbl;
+----
+("{""Name 1"",""Name 2""}","{42,84,100,120}")
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM composite_with_arrays_tbl
+
+statement ok
+INSERT INTO composite_with_arrays_tbl VALUES ({'names': ['Name 1', 'Name 2'], 'ids': [42, 84, 100, 120]})
+
+statement ok
+COMMIT
+
+query
+SELECT * FROM composite_with_arrays_tbl;
+----
+("{""Name 1"",""Name 2""}","{42,84,100,120}")
+
+# array of composites
+query
+SELECT * FROM array_of_composites_tbl
+----
+{"(\\"fuzzy dice\\",42,1.99)","(\\"fuzzy mice\\",84,0.5)"}
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM array_of_composites_tbl
+
+statement ok
+INSERT INTO array_of_composites_tbl VALUES ([ROW('fuzzy dice', 42, 1.99), ROW('fuzzy mice', 84, 0.5)])
+
+statement ok
+COMMIT
+
+query
+SELECT * FROM array_of_composites_tbl
+----
+{"(\\"fuzzy dice\\",42,1.99)","(\\"fuzzy mice\\",84,0.5)"}
+
+# composite with enums
+query
+SELECT * FROM composite_with_enums_tbl
+----
+(happy,"{ok,happy,sad,happy,ok}")
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM composite_with_enums_tbl
+
+statement ok
+INSERT INTO composite_with_enums_tbl VALUES ({'current_mood': 'happy', 'past_moods': ['ok', 'happy', 'sad', 'happy', 'ok']})
+
+statement ok
+COMMIT
+
+query
+SELECT * FROM composite_with_enums_tbl
+----
+(happy,"{ok,happy,sad,happy,ok}")

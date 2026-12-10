@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Tests a table copy on a table spanning multiple segments
+
+foreach compression fsst dictionary dict_fsst
+
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+statement ok
+INSERT INTO test SELECT (i%500)::VARCHAR FROM range(0,150000) tbl(i);
+
+statement ok
+checkpoint
+
+statement ok
+CREATE TABLE test_2 AS SELECT a FROM test;
+
+statement ok
+checkpoint
+
+query
+select sum(a::INT) from test;
+----
+37425000
+
+query
+select sum(a::INT) from test_2;
+----
+37425000
+
+statement ok
+DROP TABLE test;
+
+statement ok
+DROP TABLE test_2;
+
+endloop

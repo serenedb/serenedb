@@ -1,0 +1,56 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test adding a PRIMARY KEY to a table that already has an index with that name.
+
+# There is also a catalog dependency conflict,
+# which prevents altering a table with a dependency (index) on it.
+
+statement ok
+CREATE TABLE tbl (i INTEGER);
+
+statement ok
+INSERT INTO tbl VALUES (1);
+
+statement ok
+CREATE INDEX PRIMARY_tbl_i ON tbl(i);
+
+statement error
+ALTER TABLE tbl ADD PRIMARY KEY (i);
+----
+<REGEX>:.*already exists.*
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+ALTER TABLE tbl ADD PRIMARY KEY (i);
+----
+<REGEX>:.*already exists.*
+
+
+# Let's do it the other way around now.
+
+statement ok
+CREATE TABLE test (i INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1);
+
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (i);
+
+statement error
+CREATE INDEX PRIMARY_test_i ON test(i);
+----
+<REGEX>:.*index with the name PRIMARY_test_i already exists.*

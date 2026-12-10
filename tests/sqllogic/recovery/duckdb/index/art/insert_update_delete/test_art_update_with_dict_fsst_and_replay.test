@@ -1,0 +1,32 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test updating a column with an index that is compressed with DICT_FSST, then replay the update.
+
+statement ok
+CREATE OR REPLACE TABLE bar (col1 VARCHAR, col2 VARCHAR UNIQUE)
+
+statement ok
+INSERT INTO bar (col1, col2) VALUES (NULL, 'one');
+
+statement ok
+CHECKPOINT
+
+statement ok
+UPDATE bar AS original SET col1 = 'a'
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT col1 FROM bar WHERE col2 = 'one'
+----
+a

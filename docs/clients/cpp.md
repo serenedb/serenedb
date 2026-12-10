@@ -1,5 +1,6 @@
 ---
 title: C++
+description: "Connect to SereneDB from C++ with libpqxx, the C++ client for PostgreSQL. Install it, run SQL from your code and build the client with g++."
 sidebar_position: 4
 split: page
 ---

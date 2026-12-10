@@ -1,5 +1,6 @@
 ---
 title: CREATE INDEX
+description: "Create an index on columns or expressions with CREATE INDEX, optionally UNIQUE. Replace it with CREATE OR REPLACE INDEX or drop it with DROP INDEX."
 split: headings
 ---
 

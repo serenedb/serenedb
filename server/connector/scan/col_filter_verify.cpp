@@ -20,8 +20,7 @@
 
 #include "connector/scan/col_filter_verify.h"
 
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -51,7 +50,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
     _ctx.reset();
     return;
   }
-  const auto& columns = seg.Base().Columns();
+  const auto& columns = seg.Base().Reader();
   if (_ctx) {
     _ctx->Reset(columns);
   } else {

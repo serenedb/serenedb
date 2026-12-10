@@ -1,0 +1,29 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+
+statement ok
+CREATE TABLE payroll(id INTEGER, owner VARCHAR, salary BIGINT);
+
+statement ok
+INSERT INTO payroll VALUES (1, 'me', 50000), (2, 'ceo', 9000000);
+
+statement ok
+CREATE SECURE VIEW mine AS SELECT id, salary FROM payroll WHERE owner = 'me';
+
+statement ok
+CREATE SECURE VIEW masked AS SELECT id, CASE WHEN owner = 'me' THEN salary ELSE 0 END AS salary FROM payroll;
+
+query
+SELECT count(*) FROM mine WHERE stats(salary)::VARCHAR LIKE '%9000000%';
+----
+1
+
+query
+SELECT count(*) FROM masked WHERE stats(salary)::VARCHAR LIKE '%9000000%';
+----
+2
+
+query
+SELECT count(*) FROM payroll WHERE stats(salary)::VARCHAR LIKE '%9000000%';
+----
+2

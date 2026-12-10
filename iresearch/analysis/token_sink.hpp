@@ -24,8 +24,8 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <magic_enum/magic_enum_switch.hpp>
 #include <span>

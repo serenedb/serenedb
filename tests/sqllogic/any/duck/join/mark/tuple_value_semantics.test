@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: MARK compares nested NULLs as values and top-level NULLs as unknown
+
+foreach external false true
+
+query
+SELECT row(NULL::INT,2) = ANY (SELECT row(1,2));
+----
+f
+
+query
+SELECT row(NULL::INT,2) = ANY (SELECT row(NULL::INT,2));
+----
+t
+
+query
+SELECT NULL::TUPLE(INT,INT) = ANY (SELECT row(1,2));
+----
+NULL
+
+query
+SELECT row(1,2) = ANY (SELECT row(NULL::INT,2));
+----
+f
+
+query
+SELECT row(NULL::INT,2) < ANY (SELECT row(1,2));
+----
+f
+
+query
+SELECT row(NULL::INT,2) > ANY (SELECT row(1,2));
+----
+t
+
+endloop

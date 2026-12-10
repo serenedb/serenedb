@@ -1,0 +1,170 @@
+show-column-names false
+
+# description: Comparison simplification test
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE test(X INTEGER);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# DATE column compared to TIMESTAMP constant: cast is eliminated for ordering ops
+statement ok
+CREATE TABLE date_test(d DATE);
+
+statement ok
+INSERT INTO date_test VALUES ('2024-01-01'), ('2024-06-15'), ('2025-01-01');
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+# correctness: =/!= against non-midnight preserve NULL semantics
+statement ok
+INSERT INTO date_test VALUES (NULL);
+
+query
+SELECT d, d = timestamp '2024-06-15 12:00:00' AS r FROM date_test ORDER BY d;
+----
+2024-01-01	f
+2024-06-15	f
+2025-01-01	f
+NULL	NULL
+
+query
+SELECT d, d != timestamp '2024-06-15 12:00:00' AS r FROM date_test ORDER BY d;
+----
+2024-01-01	t
+2024-06-15	t
+2025-01-01	t
+NULL	NULL
+
+query
+SELECT d, d IS DISTINCT FROM timestamp '2024-06-15 12:00:00' AS r FROM date_test ORDER BY d;
+----
+2024-01-01	t
+2024-06-15	t
+2025-01-01	t
+NULL	t
+
+query
+SELECT d, d IS NOT DISTINCT FROM timestamp '2024-06-15 12:00:00' AS r FROM date_test ORDER BY d;
+----
+2024-01-01	f
+2024-06-15	f
+2025-01-01	f
+NULL	f
+
+# correctness: non-midnight rewrites preserve semantics across all 4 ordering ops
+query
+SELECT d FROM date_test WHERE d < timestamp '2024-06-15 12:00:00' ORDER BY d;
+----
+2024-01-01
+2024-06-15
+
+query
+SELECT d FROM date_test WHERE d <= timestamp '2024-06-15 12:00:00' ORDER BY d;
+----
+2024-01-01
+2024-06-15
+
+query
+SELECT d FROM date_test WHERE d > timestamp '2024-06-15 12:00:00' ORDER BY d;
+----
+2025-01-01
+
+query
+SELECT d FROM date_test WHERE d >= timestamp '2024-06-15 12:00:00' ORDER BY d;
+----
+2025-01-01
+
+# --- correctness: column on the right, all 4 ordering ops + =/!= ---
+query
+SELECT d FROM date_test WHERE timestamp '2024-06-15 12:00:00' < d ORDER BY d;
+----
+2025-01-01
+
+query
+SELECT d FROM date_test WHERE timestamp '2024-06-15 12:00:00' <= d ORDER BY d;
+----
+2025-01-01
+
+query
+SELECT d FROM date_test WHERE timestamp '2024-06-15 12:00:00' > d ORDER BY d;
+----
+2024-01-01
+2024-06-15
+
+query
+SELECT d FROM date_test WHERE timestamp '2024-06-15 12:00:00' >= d ORDER BY d;
+----
+2024-01-01
+2024-06-15
+
+query
+SELECT d, timestamp '2024-06-15 12:00:00' = d AS r FROM date_test ORDER BY d;
+----
+2024-01-01	f
+2024-06-15	f
+2025-01-01	f
+NULL	NULL
+
+# --- correctness: midnight column LEFT and RIGHT ---
+query
+SELECT d FROM date_test WHERE d = timestamp '2024-06-15 00:00:00' ORDER BY d;
+----
+2024-06-15
+
+query
+SELECT d FROM date_test WHERE d != timestamp '2024-06-15 00:00:00' ORDER BY d;
+----
+2024-01-01
+2025-01-01
+
+query
+SELECT d FROM date_test WHERE d IS NOT DISTINCT FROM timestamp '2024-06-15 00:00:00' ORDER BY d;
+----
+2024-06-15
+
+query
+SELECT d FROM date_test WHERE timestamp '2024-06-15 00:00:00' < d ORDER BY d;
+----
+2025-01-01
+
+query
+SELECT d FROM date_test WHERE timestamp '2024-06-15 00:00:00' = d ORDER BY d;
+----
+2024-06-15
+
+# Infinite timestamps cannot be split into a finite date and time while
+# simplifying DATE/TIMESTAMP comparisons.
+statement ok
+CREATE TABLE date_infinity_test (id INTEGER, d DATE);
+
+statement ok
+INSERT INTO date_infinity_test VALUES
+    (1, DATE '-infinity'), (2, DATE '2000-01-01'), (3, DATE 'infinity'), (4, NULL);
+
+query
+SELECT id FROM date_infinity_test WHERE d < TIMESTAMP 'infinity' ORDER BY id;
+----
+1
+2
+
+query
+SELECT id FROM date_infinity_test WHERE d >= TIMESTAMP 'infinity' ORDER BY id;
+----
+3
+
+query
+SELECT id FROM date_infinity_test WHERE TIMESTAMP '-infinity' < d ORDER BY id;
+----
+2
+3
+
+query
+SELECT id FROM date_infinity_test WHERE d = TIMESTAMP '-infinity' ORDER BY id;
+----
+1

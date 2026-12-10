@@ -1,5 +1,6 @@
 ---
 title: CREATE SERVER
+description: "Connect to PostgreSQL or ClickHouse through a foreign server with CREATE SERVER. It survives restarts, and USAGE privileges control who can query it."
 split: headings
 ---
 

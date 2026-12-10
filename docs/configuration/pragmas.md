@@ -1,5 +1,7 @@
 ---
-title: Pragmas
+title: "Pragmas: PRAGMA statements for metadata and settings"
+sidebar_label: Pragmas
+description: "Use PRAGMA statements in SereneDB to list tables and read table_info or database_size. Change settings for memory, profiling and the optimizer."
 split: headings
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: Columnstore Storage & Compression
+description: "Choose how table columns are compressed: let auto pick a codec or name one such as zstd with USING COMPRESSION. Check codecs with pragma_storage_info."
 sidebar_position: 13
 split: headings
 ---

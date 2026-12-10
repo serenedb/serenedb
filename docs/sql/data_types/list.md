@@ -1,5 +1,6 @@
 ---
 title: List
+description: "The LIST type holds variable-length lists of one element type, like PostgreSQL arrays. Build lists with [...] or list_value, slice them, and compare them."
 split: headings
 ---
 

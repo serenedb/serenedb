@@ -1,5 +1,6 @@
 ---
 title: ATTACH AND DETACH
+description: "Attach a PostgreSQL database or a DuckDB database file with ATTACH, query its tables as catalog.schema.table, and close it with DETACH."
 split: headings
 ---
 

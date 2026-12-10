@@ -1,5 +1,6 @@
 ---
 title: AWS Credentials
+description: "Set up AWS credentials in SereneDB for S3, S3 Tables and Glue. Choose between access keys, session tokens and the server's own credentials."
 split: headings
 ---
 

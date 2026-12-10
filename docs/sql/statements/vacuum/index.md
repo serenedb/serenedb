@@ -1,5 +1,6 @@
 ---
 title: VACUUM
+description: "Use VACUUM options to flush recent writes, or compact tables and their inverted indexes to reclaim space. Plain VACUUM is accepted for PostgreSQL compatibility."
 split: headings
 ---
 

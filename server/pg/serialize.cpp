@@ -561,6 +561,7 @@ const RecordSerializers& GetSerializersCache(
       cached.oids.emplace_back(Type2Oid(child_type));
     }
   }
+  SDB_ASSERT(it->second.type == struct_type);
   return it->second;
 }
 

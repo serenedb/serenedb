@@ -1,5 +1,6 @@
 ---
 title: COPY
+description: "Load CSV, Parquet or JSON files into a table with COPY FROM, and write tables or query results to files with COPY TO. Stream rows over STDIN and STDOUT."
 split: headings
 ---
 

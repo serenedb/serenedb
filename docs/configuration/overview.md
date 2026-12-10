@@ -1,5 +1,7 @@
 ---
-title: Configuration
+title: "Configuration: server settings and how to change them"
+sidebar_label: Configuration
+description: "Change SereneDB server settings with SET and RESET, read them with current_setting or pg_settings, and look up every option in the reference."
 split: headings
 ---
 
@@ -279,7 +281,7 @@ Wire-protocol and session state that PostgreSQL clients read or set.
 | `transaction_timeout` | Not used. Added for PostgreSQL compatibility only. A value other than `0` is accepted with a warning that it is not enforced. | `VARCHAR` | `SESSION` | `0` |
 | `xmloption` | Whether text read as `xml`, and the argument of `xml_is_well_formed`, must be an XML `document` or may be `content`. | `VARCHAR` | `SESSION` | `content` |
 
-PostgreSQL settings that are not listed here, such as `work_mem`, `lock_timeout` or `shared_buffers`, do not exist in SereneDB: `SET` and `SHOW` fail with `unrecognized configuration parameter`. This includes several of the `SET` lines at the top of a `pg_dump` script.
+PostgreSQL settings that are not listed here, such as `work_mem`, `deadlock_timeout` or `shared_buffers`, do not exist in SereneDB: `SET` and `SHOW` fail with `unrecognized configuration parameter`. This includes several of the `SET` lines at the top of a `pg_dump` script.
 
 ### Logical replication
 

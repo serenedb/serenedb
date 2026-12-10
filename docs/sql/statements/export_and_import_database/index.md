@@ -1,5 +1,6 @@
 ---
 title: EXPORT / IMPORT DATABASE
+description: "Export a whole database to a directory of SQL and CSV or Parquet files with EXPORT DATABASE, and load it back with IMPORT DATABASE."
 unlisted: true
 split: headings
 ---

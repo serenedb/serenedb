@@ -1,5 +1,6 @@
 ---
 title: CREATE SCHEMA
+description: "Group tables into schemas with CREATE SCHEMA, use IF NOT EXISTS or OR REPLACE, and set the schema's owner with AUTHORIZATION."
 split: headings
 ---
 

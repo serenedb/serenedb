@@ -1,5 +1,6 @@
 ---
 title: Storage compatibility
+description: "Check which SereneDB releases can read data written by other releases before you upgrade or downgrade, and what the server directory contains."
 split: page
 ---
 

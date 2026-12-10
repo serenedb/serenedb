@@ -1,5 +1,6 @@
 ---
 title: ANALYZE
+description: "Recompute the statistics of a table in an attached DuckDB database file with ANALYZE. On SereneDB tables, ANALYZE is accepted and does no work."
 sidebar_position: 2
 split: headings
 ---

@@ -21,10 +21,10 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/flags/flag.h>
-#include <absl/flags/parse.h>
-
+#include <algorithm>
 #include <iresearch/utils/application_exit.hpp>
+#include <iterator>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -63,17 +63,33 @@
     : nullptr
 #endif
 
-ABSL_FLAG(bool, ires_log_stack, false, "always log stack trace");
-// String (not bool): the CI passes --ires_output=xml:<path>, so the flag must
-// accept a value. Any non-empty value enables the XML report; the value itself
-// is ignored (the report path is derived internally from gResPath), matching
-// the historical cmdline behaviour.
-ABSL_FLAG(std::string, ires_output, "", "generate an XML report");
-ABSL_FLAG(std::string, ires_output_path, "", "output directory");
-ABSL_FLAG(std::string, ires_resource_dir, IRS_TEST_RESOURCE_DIR,
-          "resource directory");
-
 namespace {
+
+std::string gOptionOutput;
+std::string gOptionOutputPath;
+std::string gOptionResourceDir = IRS_TEST_RESOURCE_DIR;
+
+constexpr std::pair<std::string_view, std::string*> kOptions[] = {
+  {"--ires_output=", &gOptionOutput},
+  {"--ires_output_path=", &gOptionOutputPath},
+  {"--ires_resource_dir=", &gOptionResourceDir},
+};
+
+int TakeOptions(int argc, char* argv[]) {
+  int kept = 1;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg{argv[i]};
+    const auto* option = std::ranges::find_if(
+      kOptions, [&](const auto& o) { return arg.starts_with(o.first); });
+    if (option == std::end(kOptions)) {
+      argv[kept++] = argv[i];
+    } else {
+      *option->second = arg.substr(option->first.size());
+    }
+  }
+  argv[kept] = nullptr;
+  return kept;
+}
 
 struct IterationTracker final : ::testing::Environment {
   static uint32_t gSIteration;
@@ -124,7 +140,7 @@ bool TestEnv::prepare() {
   // DuckDBEngine::Initialize() (default: INFO with HTTP+SSL muted). Adjust
   // via SET logging_level inside the engine if needed.
 
-  if (!absl::GetFlag(FLAGS_ires_output).empty()) {
+  if (!gOptionOutput.empty()) {
     std::unique_ptr<char*[]> argv(new char*[2 + gArgc]);
     std::memcpy(argv.get(), gArgv, sizeof(char*) * (gArgc));
     gArgvIresOutput.append("--gtest_output=xml:").append(gResPath.string());
@@ -193,20 +209,14 @@ bool TestEnv::make_directories() {
 }
 
 void TestEnv::parse_command_line() {
-  gResourceDir = std::filesystem::path{absl::GetFlag(FLAGS_ires_resource_dir)};
-  gOutDir = std::filesystem::path{absl::GetFlag(FLAGS_ires_output_path)};
+  gResourceDir = std::filesystem::path{gOptionResourceDir};
+  gOutDir = std::filesystem::path{gOptionOutputPath};
 }
 
 int TestEnv::initialize(int argc, char* argv[],
                         bool (*mine)(std::string_view file)) {
-  gArgc = argc;
+  gArgc = TakeOptions(argc, argv);
   gArgv = argv;
-
-  // Consume the --ires_* flags, leaving --gtest_* (and everything else)
-  // untouched in gArgv for InitGoogleTest below.
-  std::vector<char*> positional;
-  std::vector<absl::UnrecognizedFlag> unrecognized;
-  absl::ParseAbseilFlagsOnly(argc, argv, positional, unrecognized);
 
   parse_command_line();
   if (!prepare()) {

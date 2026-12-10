@@ -38,8 +38,8 @@
 #include <simdjson.h>
 
 #include <chrono>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/http/http_util.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/http/http_util.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>

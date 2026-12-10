@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: PREPARE of various LIST functions
+
+# list_aggregate
+statement ok
+PREPARE v1 AS SELECT list_aggregate(?, 'min')
+
+query
+EXECUTE v1([1, 2, 3])
+----
+1
+
+query
+EXECUTE v1(['hello', 'world'])
+----
+hello
+
+query
+EXECUTE v1(NULL::INT[])
+----
+NULL
+
+# array_slice
+statement ok
+PREPARE v2 AS SELECT array_slice(?, 1, 2);
+
+query
+EXECUTE v2([1, 2, 3]);
+----
+{1,2}
+
+query
+EXECUTE v2('123');
+----
+12
+
+# flatten
+statement ok
+PREPARE v3 AS SELECT flatten(?)
+
+query
+EXECUTE v3([[1,2,3],[4,5]]);
+----
+{1,2,3,4,5}
+
+# list_extract
+statement ok
+PREPARE v4 AS SELECT list_extract(?, 2)
+
+query
+EXECUTE v4([1, 2, 3]);
+----
+2

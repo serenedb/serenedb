@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/parsed_data/copy_info.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/parsed_data/copy_info.hpp>
 
 namespace sdb::connector {
 

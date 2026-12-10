@@ -23,15 +23,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/json_document.hpp>
-#include <duckdb/common/operator/cast_operators.hpp>
-#include <duckdb/common/text_form.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/function/cast/default_casts.hpp>
 #include <exception>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
+#include <iresearch/common/text_form.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/icu/tz_calendar.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
@@ -40,7 +41,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <tz_calendar.hpp>
 #include <vector>
 
 #include "pg/serialize.h"

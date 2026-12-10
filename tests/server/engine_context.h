@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/main/client_context.hpp>
 
 namespace sdb::test {
 

@@ -23,7 +23,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstdint>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <string_view>
 #include <vector>
 

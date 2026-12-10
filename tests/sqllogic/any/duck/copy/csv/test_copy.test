@@ -1,0 +1,299 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test copy statement
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# generate CSV file with ',' as delimiter and complex strings
+# load CSV file into a table
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement count 5000
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test.csv';
+
+query
+SELECT COUNT(a), SUM(a) FROM test;
+----
+5000	12497500
+
+query
+SELECT * FROM test ORDER BY 1 LIMIT 3;
+----
+0	0	 test
+1	1	 test
+2	2	 test
+
+# create CSV file from table
+statement count 5000
+COPY test TO '${__TEST_DIR__}/test2.csv';
+
+# load the same CSV file back again
+statement ok
+CREATE TABLE test2 (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement count 5000
+COPY test2 FROM '${__TEST_DIR__}/test2.csv' ;
+
+query
+SELECT * FROM test2 ORDER BY 1 LIMIT 3;
+----
+0	0	 test
+1	1	 test
+2	2	 test
+
+# test too few rows
+statement ok
+CREATE TABLE test_too_few_rows (a INTEGER, b INTEGER, c VARCHAR, d INTEGER);
+
+statement error It was not possible to automatically detect the CSV parsing dialect
+COPY test_too_few_rows FROM '${__TEST_DIR__}/test2.csv' (NULL_PADDING 0);
+
+# create CSV file from query
+statement count 4000
+COPY (SELECT a,b FROM test WHERE a < 4000) TO '${__TEST_DIR__}/test3.csv';
+
+# load the same CSV file back again
+statement ok
+CREATE TABLE test3 (a INTEGER, b INTEGER);
+
+statement count 4000
+COPY test3 FROM '${__TEST_DIR__}/test3.csv';
+
+query
+SELECT * FROM test3 ORDER BY 1 LIMIT 3;
+----
+0	0
+1	1
+2	2
+
+# export selected columns from a table to a CSV file
+statement count 5000
+COPY test (a,c) TO '${__TEST_DIR__}/test4.csv' (DELIMITER ',', HEADER false);
+
+# import selected columns from CSV file
+statement ok
+CREATE TABLE test4 (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement count 5000
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (DELIM ',');
+
+query
+SELECT * FROM test4 ORDER BY 1 LIMIT 3;
+----
+0	NULL	 test
+1	NULL	 test
+2	NULL	 test
+
+# unsupported type for HEADER
+onlyif duckdb
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP ',', HEADER 0.2);
+----
+<REGEX>:.*"(HEADER|header)" expected an argument of type BOOLEAN.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*"(HEADER|header)" expected an argument of type BOOLEAN.*
+skipif duckdb
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP ',', HEADER 0.2);
+
+
+# empty delimiter
+onlyif duckdb
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP);
+----
+<REGEX>:.*(SEP|"sep") requires an argument of type VARCHAR.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*(SEP|"sep") requires an argument of type VARCHAR.*
+skipif duckdb
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP);
+
+
+# number as delimiter
+onlyif duckdb
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP 1);
+----
+<REGEX>:.*(SEP|"sep") expected an argument of type VARCHAR.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*(SEP|"sep") expected an argument of type VARCHAR.*
+skipif duckdb
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP 1);
+
+
+# multiple format options
+statement error duplicate option
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (FORMAT 'csv', FORMAT 'some_other_copy_function');
+
+statement error duplicate option
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (FORMAT 'some_other_copy_function', FORMAT 'csv');
+
+# number as escape string
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ESCAPE 1);
+----
+<REGEX>:.*"(ESCAPE|escape)" expected an argument of type VARCHAR.*
+
+
+# no escape string
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ESCAPE);
+----
+<REGEX>:.*"(ESCAPE|escape)" requires an argument of type VARCHAR.*
+
+
+# number as quote string
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (QUOTE 1);
+----
+<REGEX>:.*"(QUOTE|quote)" expected an argument of type VARCHAR.*
+
+
+# no quote string
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (QUOTE);
+----
+<REGEX>:.*"(QUOTE|quote)" requires an argument of type VARCHAR.*
+
+
+# no format string
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (FORMAT);
+----
+<slt:ignore>Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'<slt:ignore>
+
+
+# encoding must not be empty and must have the correct parameter type and value
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ENCODING);
+----
+<REGEX>:.*"(ENCODING|encoding)" requires an argument of type VARCHAR.*
+
+
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ENCODING 42);
+----
+<REGEX>:.*"(ENCODING|encoding)" expected an argument of type VARCHAR.*
+
+
+statement error The CSV Reader does not support the encoding: "utf-42"
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ENCODING 'utf-42');
+
+# don't allow for non-existant copy options
+statement error
+COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (MAGIC '42');
+----
+<REGEX>:.*Unrecognized option "(MAGIC|magic)".*
+
+
+# Try new_line option
+statement count 5000
+COPY test TO '${__TEST_DIR__}/test_crlf.csv' (new_line  '\r\n');
+
+query
+select count(*) from '${__TEST_DIR__}/test_crlf.csv'
+----
+5000
+
+# Try CR LF lines
+statement count 5000
+COPY test TO '${__TEST_DIR__}/test_r.csv' (new_line  '\r');
+
+query
+select count(*) from '${__TEST_DIR__}/test_r.csv'
+----
+5000
+
+statement count 5000
+COPY test TO '${__TEST_DIR__}/test_n.csv' (new_line  '\n');
+
+query
+select count(*) from '${__TEST_DIR__}/test_n.csv'
+----
+5000
+
+statement count 5000
+COPY test TO '${__TEST_DIR__}/test_crlfe.csv' (new_line  e'\r\n');
+
+query
+select count(*) from '${__TEST_DIR__}/test_crlfe.csv'
+----
+5000
+
+statement count 5000
+COPY test TO '${__TEST_DIR__}/test_re.csv' (new_line  e'\r');
+
+query
+select count(*) from '${__TEST_DIR__}/test_re.csv'
+----
+5000
+
+statement count 5000
+COPY test TO '${__TEST_DIR__}/test_en.csv' (new_line  e'\n');
+
+query
+select count(*) from '${__TEST_DIR__}/test_en.csv'
+----
+5000
+
+# use a different delimiter
+# create new table
+statement ok
+DROP TABLE test;
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement count 10
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_pipe.csv' (SEPARATOR '|');
+
+# throw exception if a line contains too many values
+statement error It was not possible to automatically detect the CSV parsing dialect
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/too_many_values.csv';
+
+# test default null string
+statement count 1
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_csv.csv' DELIMITER '|';
+
+# test invalid UTF-8
+statement error
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/invalid_utf.csv' DELIMITER '|';
+----
+<slt:ignore>Invalid unicode (byte sequence mismatch) detected.<slt:ignore>
+
+
+# empty file
+statement ok
+CREATE TABLE empty_table (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement error It was not possible to automatically detect the CSV parsing dialect
+COPY empty_table FROM '${TEST_RESOURCES}/duckdb/data/csv/test/empty.csv' (HEADER 0);
+
+# unterminated quotes
+statement ok
+CREATE TABLE unterminated (a VARCHAR);
+
+statement error
+COPY unterminated FROM '${TEST_RESOURCES}/duckdb/data/csv/test/unterminated.csv' (HEADER 0, AUTO_DETECT FALSE, strict_mode TRUE);
+----
+<slt:ignore>Value with unterminated quote found.<slt:ignore>
+
+
+# 1024 rows (vector size)
+# load CSV file into a table
+statement ok
+CREATE TABLE vsize (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement count 1024
+COPY vsize FROM '${TEST_RESOURCES}/duckdb/data/csv/test/vsize.csv';

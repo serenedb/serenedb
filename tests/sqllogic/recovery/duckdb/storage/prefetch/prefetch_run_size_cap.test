@@ -1,0 +1,12 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# the 257 blocks split into two 32MB runs, the last block joins the second run rather than becoming a run of its own
+query
+SELECT max(task_count) FROM sdb_logs_parsed('AsyncTaskSchedule') WHERE pool = 'READ_AHEAD'
+----
+2
+
+statement ok
+CALL truncate_sdb_logs()

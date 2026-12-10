@@ -20,7 +20,7 @@
 
 #include "replication/settings.h"
 
-#include <duckdb/main/config.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <string_view>
 

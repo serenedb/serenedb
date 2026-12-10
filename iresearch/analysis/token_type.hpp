@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 
 namespace irs::analysis {
 

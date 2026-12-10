@@ -23,7 +23,7 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 #include <span>
 #include <utility>
 

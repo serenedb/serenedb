@@ -20,9 +20,9 @@
 
 #pragma once
 
+#include <iresearch/icu/text/text_locale.hpp>
 #include <string>
 #include <string_view>
-#include <text_locale.hpp>
 
 #include "iresearch/utils/serializer.hpp"
 

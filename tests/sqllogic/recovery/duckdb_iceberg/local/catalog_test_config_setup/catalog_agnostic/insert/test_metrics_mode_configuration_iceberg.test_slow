@@ -1,0 +1,176 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: write.metadata.metrics.default / .column.<name> control the bound truncation length and which metrics are written.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metrics_mode_test;
+
+# a: inherits the default truncate(8); b: full (no truncation); c: counts only
+# (no bounds); d: none (no metrics); e: per-column truncate(4) override.
+statement ok
+create table my_datalake.default_${__DATABASE__}.metrics_mode_test (a varchar, b varchar, c varchar, d varchar, e varchar)
+WITH (
+    'write.metadata.metrics.default'='truncate(8)',
+    'write.metadata.metrics.column.b'='full',
+    'write.metadata.metrics.column.c'='counts',
+    'write.metadata.metrics.column.d'='none',
+    'write.metadata.metrics.column.e'='truncate(4)'
+);
+
+# 16-byte ASCII value in every column.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metrics_mode_test values
+    ('abcdefghijklmnop', 'abcdefghijklmnop', 'abcdefghijklmnop', 'abcdefghijklmnop', 'abcdefghijklmnop');
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.metrics_mode_test') order by manifest_sequence_number desc limit 1);
+
+# a (field 1): lower + upper bound truncated to the configured 8 bytes.
+query
+select octet_length(lb) from (
+    select unnest(map_keys(lower_bounds)) k, unnest(map_values(lower_bounds)) lb
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 1;
+----
+8
+
+query
+select octet_length(ub) from (
+    select unnest(map_keys(upper_bounds)) k, unnest(map_values(upper_bounds)) ub
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 1;
+----
+8
+
+# b (field 2): full mode keeps the whole 16-byte value for both bounds.
+query
+select octet_length(lb) from (
+    select unnest(map_keys(lower_bounds)) k, unnest(map_values(lower_bounds)) lb
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 2;
+----
+16
+
+query
+select octet_length(ub) from (
+    select unnest(map_keys(upper_bounds)) k, unnest(map_values(upper_bounds)) ub
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 2;
+----
+16
+
+# c (field 3): counts mode writes no bound...
+query
+select count(*) from (
+    select unnest(map_keys(lower_bounds)) k
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 3;
+----
+0
+
+# ...but still writes value_counts.
+query
+select count(*) from (
+    select unnest(map_keys(value_counts)) k
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 3;
+----
+1
+
+# d (field 4): none mode writes no bound and no counts.
+query
+select count(*) from (
+    select unnest(map_keys(lower_bounds)) k
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 4;
+----
+0
+
+query
+select count(*) from (
+    select unnest(map_keys(value_counts)) k
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 4;
+----
+0
+
+# e (field 5): per-column truncate(4) overrides the truncate(8) default.
+query
+select octet_length(lb) from (
+    select unnest(map_keys(lower_bounds)) k, unnest(map_values(lower_bounds)) lb
+    from (select unnest(data_file) from read_avro(getvariable('mp')))
+) where k = 5;
+----
+4
+
+statement ok
+commit
+
+# --- Default when the property is unset: Iceberg's truncate(16) ---
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metrics_default_test;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metrics_default_test (s varchar);
+
+# 20-byte value; the built-in default truncates the bound to 16.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metrics_default_test values ('abcdefghijklmnopqrst');
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable mp2 = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.metrics_default_test') order by manifest_sequence_number desc limit 1);
+
+query
+select octet_length(lb) from (
+    select unnest(map_keys(lower_bounds)) k, unnest(map_values(lower_bounds)) lb
+    from (select unnest(data_file) from read_avro(getvariable('mp2')))
+) where k = 1;
+----
+16
+
+statement ok
+commit
+
+# --- Invalid metrics modes are rejected at write time ---
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metrics_invalid_test;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metrics_invalid_test (a varchar) WITH ('write.metadata.metrics.default'='banana');
+
+statement error
+insert into my_datalake.default_${__DATABASE__}.metrics_invalid_test values ('x');
+----
+<slt:ignore>Invalid write.metadata.metrics mode<slt:ignore>
+
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metrics_invalid_test;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metrics_invalid_test (a varchar) WITH ('write.metadata.metrics.column.a'='truncate(0)');
+
+statement error truncate length must be a positive integer
+insert into my_datalake.default_${__DATABASE__}.metrics_invalid_test values ('x');

@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: Test whether duplicate can be performed correctly in set operation
+
+statement ok
+create table t1(col1 varchar collate nocase);
+
+statement ok
+create table t2(col1 varchar collate nocase);
+
+statement ok
+insert into t1 values ('a');
+
+statement ok
+insert into t2 values ('A');
+
+query
+select upper(col1)
+from (
+	select *
+	from t1
+	union
+	select *
+	from t2
+) d;
+----
+A
+
+statement ok
+pragma explain_output='physical_only';

@@ -1,157 +1,102 @@
-duckdb:core:test/fuzzer/sqlsmith/nullif_map_with_config.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/aggregate/aggregates/aggregate_state_spilling.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/aggregate/aggregates/mode_rewrite_memory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/aggregate/aggregates/test_approx_quantile.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/aggregate/distinct/issue21002.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/aggregate/external/external_repartition_radix_grow.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/aggregate/external/simple_external_aggregate.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/aggregate/group/test_group_by_partition_generations.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/copy/csv/code_cov/csv_disk_reload.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/copy/parquet/batched_write/lineitem_memory_usage.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/index/art/storage/test_art_mem_limit.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/join/asof/test_asof_join_merge.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/join/external/many_external_joins.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/join/external/simple_external_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/json/test_json_copy_tpch.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/logging/file_system_logging_attach_deadlock.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/match_recognize/test_match_recognize_limits.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/block_file_evicted_bytes_accounting.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/buffer_managed_query_result.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/evicted_memory_bytes_updates.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/leftover_temp_files_issue_6420.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/out_of_core_aggregation.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/out_of_core_asof_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/out_of_core_hash_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/out_of_core_ie_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/outofcore/out_of_core_sort.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/pragma/profiling/test_custom_profiling_memory_and_temp_dir.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/profiling/test_spilled_bytes_metric.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/buffer_manager_temp_dir.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/compression/zstd/zstd_giant_string.test_slow	memory	peaks at 16 GB RSS in dev, before msan shadows every byte, against the 3 GB a batch slot reserves per test; dev runs it
-duckdb:core:test/sql/storage/encryption/temp_files/*	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/evict_unpinned_without_temp_directory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/external_file_cache/external_file_cache_eviction_queue.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/external_file_cache/external_file_cache_spill.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/parallel/memory_limit_batch_load.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/parallel/memory_limit_batch_load_list.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/parallel/memory_limit_mixed_batches.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/temp_directory/failed_spill_keeps_block_evictable.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/temp_directory/max_swap_space_explicit.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/temp_directory/max_swap_space_inmemory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/temp_directory/max_swap_space_persistent.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/temp_directory/offloading_block_files.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/temp_directory/temp_directory_enable_external_access.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/temp_directory/temp_file_truncation.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/temp_directory/test_default_temp_directory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/test_eviction_queue_no_underflow.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/update/larger_than_memory_update.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/storage/update/larger_than_memory_update_transactions.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/table_function/duckdb_memory.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/transactions/statement-preprocessor/copy_from_database_is_transactional.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/transactions/test_commit_cleanup_oom.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/transactions/test_commit_cleanup_oom_index_retry.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/window/test_custom_spooling.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/window/test_window_distinct.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/window/window_distinct_build_oom.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/sql/window/window_partition_paging.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:A block that keeps a copy is written once while the copies have room, otherwise destroyed	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:A client's buffer manager registers, loads and discards blocks through the database's	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:A destroyed buffer is loaded anew from outside, and a discarded block loses its buffer and its copy	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache benchmark: concurrent reads of blocks evicted to temporary files	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache benchmark: pins that evict while the buffer pool is full	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache blocks of in-memory files spill to temporary files and are never dropped	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache concurrent pins and evictions return the right bytes	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache fetches evicted blocks again when the temporary files have no room or the file is local	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache gives memory back to the buffer pool	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache keeps evicted blocks of remote files in temporary files and reads them back	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache keeps external_file_cache_min_memory of remote blocks while operator blocks can spill	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache keeps the end of a fetched file in a buffer of its own size and fetches it again once it left memory	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache pins of an in-memory file return the right bytes while it grows and spills	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache reads an in-memory block while an eviction writes it to a temporary file	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:External file cache reads an in-memory block while another reader loads it back from its temporary file	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Instances sharing a temporary directory spill in-memory blocks to files of their own	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Many pins of blocks that keep being unloaded wait for each other's loads	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Memory files larger than the memory limit spill and read back	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Pins of a block another pin is loading wait for that load	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Pins of loaded blocks race with their eviction and reload	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Preserve input order when row ID hashes collide	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test appender_allocator_flush_threshold	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test buffer manager buffer re-use	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test evicted_data not double-decremented for variable-sized blocks	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test in-memory database initialization argument ""	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:cpp:Test in-memory database initialization argument ":memory:"	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:httpfs:test/sql/copy/s3/hive_partitioned_write_s3.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:httpfs:test/sql/storage/encryption/temp_files/encrypted_out_of_core.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/fuzzer/sqlsmith/nullif_map_with_config.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/aggregate/aggregates/aggregate_state_spilling.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/aggregate/aggregates/mode_rewrite_memory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/aggregate/aggregates/test_approx_quantile.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/aggregate/distinct/issue21002.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/aggregate/external/external_repartition_radix_grow.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/aggregate/external/simple_external_aggregate.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/aggregate/group/test_group_by_partition_generations.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/copy/csv/code_cov/csv_disk_reload.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/copy/parquet/batched_write/lineitem_memory_usage.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/join/asof/test_asof_join_merge.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/join/external/many_external_joins.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/join/external/simple_external_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/json/test_json_copy_tpch.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/logging/file_system_logging_attach_deadlock.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/match_recognize/test_match_recognize_limits.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/outofcore/block_file_evicted_bytes_accounting.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/outofcore/buffer_managed_query_result.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/outofcore/out_of_core_aggregation.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/outofcore/out_of_core_asof_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/outofcore/out_of_core_hash_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/outofcore/out_of_core_ie_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/outofcore/out_of_core_sort.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/pragma/profiling/test_custom_profiling_memory_and_temp_dir.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/profiling/test_spilled_bytes_metric.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/buffer_manager_temp_dir.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/compression/zstd/zstd_giant_string.test_slow	memory	peaks at 16 GB RSS in dev, before msan shadows every byte, against the 3 GB a batch slot reserves per test; dev runs it
+recovery:recovery/duckdb/storage/encryption/temp_files/encrypted_tmp_file_setting.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/encryption/temp_files/temp_directory_enable_external_access.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/evict_unpinned_without_temp_directory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/external_file_cache/external_file_cache_spill.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/parallel/memory_limit_batch_load.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/parallel/memory_limit_batch_load_list.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/parallel/memory_limit_mixed_batches.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/temp_directory/failed_spill_keeps_block_evictable.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/temp_directory/max_swap_space_explicit.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/temp_directory/max_swap_space_inmemory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/temp_directory/max_swap_space_persistent.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/temp_directory/offloading_block_files.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/temp_directory/temp_directory_enable_external_access.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/temp_directory/test_default_temp_directory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/update/larger_than_memory_update.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/update/larger_than_memory_update_transactions.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/transactions/statement-preprocessor/copy_from_database_is_transactional.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/transactions/test_commit_cleanup_oom.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/transactions/test_commit_cleanup_oom_index_retry.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/window/test_custom_spooling.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/window/test_window_distinct.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/window/window_distinct_build_oom.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/window/window_partition_paging.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb_httpfs/copy/s3/s3_hive_partitioned_write_slow_s3.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 gtest:iresearch-tests:IndexInputTest.pins_outlive_evictions	issue	temporary files hold buffer bytes nothing wrote (#1883)
 gtest:iresearch-tests:IndexInputTest.reads_wait_for_an_eviction_writing_a_temporary_copy	issue	temporary files hold buffer bytes nothing wrote (#1883)
 gtest:iresearch-tests:IndexInputTest.reads_wait_for_another_reader_loading_a_spilled_block	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/external_file_cache_settings.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-duckdb:core:test/parquet/variant/variant_disabled_shredding_nested.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/copy/return_stats.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/function/variant/variant_array_length.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/function/variant/variant_exists.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/function/variant/variant_extract.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/function/variant/variant_extract_string.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/function/variant/variant_extract_string_shredded.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/function/variant/variant_keys.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/function/variant/variant_type.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/function/variant/variant_typeof.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/storage/types/variant/test_all_types.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/storage/types/variant/test_all_types_single_object.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/storage/types/variant/test_all_types_single_table.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/storage/types/variant/test_all_types_variant.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:iceberg:catalog	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:iceberg:test/sql/local/iceberg_scans/scan_plan_path.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:iceberg:test/sql/local/scan_tasks_execution.test	issue	the VARIANT sizing pass leaves blob bytes unwritten (#1356)
-duckdb:core:test/sql/storage/compression/alp/alp_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
-duckdb:core:test/sql/storage/compression/alprd/alprd_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
-duckdb:core:test/sql/storage/tpcds/tpcds_storage.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
-duckdb:core:test/sql/storage/types/variant/tpcds_sf001.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
-duckdb:cpp:Test TPC-DS dsdgen rollback after interrupted optimistic write	issue	a transient segment reaches the file with its unwritten tail (#1282)
+recovery:recovery/insert_buffered_rows_spill_reload.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/compression/alp/alp_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
+recovery:recovery/duckdb/storage/compression/alprd/alprd_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
+recovery:recovery/duckdb/storage/tpcds/tpcds_storage.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
+recovery:recovery/duckdb/storage/types/variant/tpcds_sf001.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/online_create_index_concurrent_dml.test	issue	the server closes every connection during an online CREATE INDEX parked mid-build (#2470)
-duckdb:core:test/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
-duckdb:core:test/parquet/variant/variant_roundtrip.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:core:test/sql/aoc24/aoc24.test_slow	slow	takes 4 min under msan; dev runs it
-duckdb:core:test/sql/copy/csv/csv_memory_management.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:core:test/sql/copy/csv/parallel/csv_parallel_tpcds.test_slow	slow	takes 6 min under msan; dev runs it
-duckdb:core:test/sql/copy/csv/parallel_csv_stress_test.test_slow	slow	takes 9 min under msan; dev runs it
-duckdb:core:test/sql/copy/csv/test_copy_gzip_large_block.test_slow	slow	takes 7 min under msan; dev runs it
-duckdb:core:test/sql/copy/csv/test_multiple_big_compressed_csvs.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:core:test/sql/copy/parquet/writer/parquet_write_tpcds.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:core:test/sql/copy/partitioned/partitioned_write_tpch.test_slow	slow	takes 3 min under msan; dev runs it
-duckdb:core:test/sql/cte/recursive_cte_aoc2022.test_slow	slow	takes 4 min under msan; dev runs it
-duckdb:core:test/sql/cte/recursive_cte_research.test_slow	slow	takes 4 min under msan; dev runs it
-duckdb:core:test/sql/function/string/test_string_size_limit.test_slow	slow	takes 4 min and 80 GB under msan; dev runs it
-duckdb:core:test/sql/function/string/test_translate_large.test_slow	slow	takes 10 min under msan; dev runs it
-duckdb:core:test/sql/json/table/read_json_many_files.test_slow	slow	takes 4 min under msan; dev runs it
-duckdb:core:test/sql/json/test_json_struct_projection_pushdown.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:core:test/sql/merge/merge_into_tpch.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:core:test/sql/overflow/deep_plan_passes.test	slow	no result after 27 min under msan, whose 64 MB stacks let it plan 4700 joins; dev runs it
-duckdb:core:test/sql/storage/compression/alp/alp_tpch.test_slow	slow	takes 7 min under msan; dev runs it
-duckdb:core:test/sql/storage/compression/alprd/alprd_tpch.test_slow	slow	takes 7 min under msan; dev runs it
-duckdb:core:test/sql/storage/compression/bitpacking/bitpacking_compression_ratio.test_slow	slow	takes 4 min under msan; dev runs it
-duckdb:core:test/sql/storage/compression/bitpacking/bitpacking_compression_ratio_hugeint.test_slow	slow	takes 7 min under msan; dev runs it
-duckdb:core:test/sql/storage/compression/roaring/roaring_bool_compression_ratio.test_slow	slow	takes 8 min under msan; dev runs it
-duckdb:core:test/sql/storage/compression/roaring/roaring_compression_ratio.test_slow	slow	takes 8 min under msan; dev runs it
-duckdb:core:test/sql/storage/compression/zstd/zstd_compression_ratio.test_slow	slow	takes 6 min under msan; dev runs it
-duckdb:core:test/sql/storage/external_file_cache/external_file_cache_parquet_tpcds.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:core:test/sql/storage/parallel/reclaim_space_batch_insert.test_slow	slow	takes 9 min under msan; dev runs it
-duckdb:core:test/sql/storage/parallel/reclaim_space_primary_key_optimistic.test_slow	slow	takes 6 min under msan; dev runs it
-duckdb:core:test/sql/storage/tpch/tpch_storage.test_slow	slow	takes 7 min under msan; dev runs it
-duckdb:core:test/sql/storage/types/struct/struct_reclaim_space_drop.test_slow	slow	takes 3 min under msan; dev runs it
-duckdb:core:test/sql/storage/vacuum/vacuum_deletes_cleanup.test_slow	slow	takes 4 min under msan; dev runs it
-duckdb:core:test/sql/storage/vacuum/vacuum_deletes_cleanup_older_storage.test_slow	slow	takes 4 min under msan; dev runs it
-duckdb:core:test/sql/tpcds/tpcds_sf001.test_slow	slow	takes 3 min under msan; dev runs it
-duckdb:core:test/sql/tpcds/tpcds_sf1.test_slow	slow	takes 3 min under msan; dev runs it
-duckdb:core:test/sql/tpcds/tpcds_sf1_no_order.test_slow	slow	takes 4 min under msan; dev runs it
-duckdb:core:test/sql/tpch/gzip_csv_auto_detect.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:core:test/sql/tpch/test_tpch_options.test_slow	slow	takes 10 min under msan; dev runs it
-duckdb:core:test/sql/window/test_window_sort.test_slow	slow	takes 6 min under msan; dev runs it
-duckdb:core:test/sqlite/select3.test_slow	slow	takes 3 min under msan; dev runs it
-duckdb:core:test/sqlite/select4.test_slow	slow	takes 5 min under msan; dev runs it
-duckdb:cpp:Ordering a long join chain greedily evaluates each pair once	slow	takes 11 min under msan; dev runs it
-duckdb:cpp:Test TPC-DS dsdgen parallel output matches sequential output	slow	takes 6 min under msan; dev runs it
-duckdb:spatial:test/sql/join/spatial_join_outer.test_slow	slow	takes 5 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
+sqllogic:*:sdb/duck/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
+sqllogic:*:sdb/duck/parquet/variant/variant_roundtrip.test_slow	slow	takes 5 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/aoc24/aoc24.test_slow	slow	takes 4 min under msan; dev runs it
+recovery:recovery/duckdb/copy/csv/csv_memory_management.test_slow	slow	takes 5 min under msan; dev runs it
+recovery:recovery/duckdb/copy/csv/parallel/csv_parallel_tpcds.test_slow	slow	takes 6 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/copy/csv/parallel_csv_stress_test.test_slow	slow	takes 9 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/copy/csv/test_copy_gzip_large_block.test_slow	slow	takes 7 min under msan; dev runs it
+recovery:recovery/duckdb/copy/csv/test_multiple_big_compressed_csvs.test_slow	slow	takes 5 min under msan; dev runs it
+recovery:recovery/duckdb/copy/parquet/writer/parquet_write_tpcds.test_slow	slow	takes 5 min under msan; dev runs it
+sqllogic:*:sdb/duck/copy/partitioned/partitioned_write_tpch.test_slow	slow	takes 3 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/cte/recursive_cte_aoc2022.test_slow	slow	takes 4 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/cte/recursive_cte_research.test_slow	slow	takes 4 min under msan; dev runs it
+sqllogic:*:sdb/duck/cte/recursive_cte_aoc2024_using_key.test_slow	slow	its own 30 s max_execution_time runs out under msan; dev runs it
+sqllogic:*:sdb/duck/window/test_window_filtered_count.test_slow	slow	its own 10 s max_execution_time runs out under msan; dev runs it
+sqllogic:*:sdb/duck/any/function/string/test_string_size_limit.test_slow	slow	takes 4 min and 80 GB under msan; dev runs it
+sqllogic:*:sdb/pg/any/duckdb/function/string/test_translate_large.test_slow	slow	takes 10 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/json/table/read_json_many_files.test_slow	slow	takes 4 min under msan; dev runs it
+sqllogic:*:sdb/duck/json/test_json_struct_projection_pushdown.test_slow	slow	takes 5 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/merge/merge_into_tpch.test_slow	slow	takes 5 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/overflow/deep_plan_passes.test	slow	no result after 27 min under msan, whose 64 MB stacks let it plan 4700 joins; dev runs it
+sqllogic:*:sdb/duck/storage/compression/alp/alp_tpch.test_slow	slow	takes 7 min under msan; dev runs it
+sqllogic:*:sdb/duck/storage/compression/alprd/alprd_tpch.test_slow	slow	takes 7 min under msan; dev runs it
+sqllogic:*:sdb/duck/storage/compression/zstd/zstd_compression_ratio.test_slow	slow	takes 6 min under msan; dev runs it
+recovery:recovery/duckdb/storage/external_file_cache/external_file_cache_parquet_tpcds.test_slow	slow	takes 5 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/storage/parallel/reclaim_space_batch_insert.test_slow	slow	takes 9 min under msan; dev runs it
+recovery:recovery/duckdb/storage/parallel/reclaim_space_primary_key_optimistic.test_slow	slow	takes 6 min under msan; dev runs it
+recovery:recovery/duckdb/storage/tpch/tpch_storage.test_slow	slow	takes 7 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/storage/types/struct/struct_reclaim_space_drop.test_slow	slow	takes 3 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/storage/vacuum/vacuum_deletes_cleanup.test_slow	slow	takes 4 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/storage/vacuum/vacuum_deletes_cleanup_older_storage.test_slow	slow	takes 4 min under msan; dev runs it
+recovery:recovery/duckdb/tpcds/tpcds_sf001.test_slow	slow	takes 3 min under msan; dev runs it
+recovery:recovery/duckdb/tpcds/tpcds_sf1.test_slow	slow	takes 3 min under msan; dev runs it
+recovery:recovery/duckdb/tpcds/tpcds_sf1_no_order.test_slow	slow	takes 4 min under msan; dev runs it
+recovery:recovery/duckdb/tpch/gzip_csv_auto_detect.test_slow	slow	takes 5 min under msan; dev runs it
+recovery:recovery/duckdb/tpch/test_tpch_options.test_slow	slow	takes 10 min under msan; dev runs it
+sqllogic:*:sdb/duck/any/window/test_window_sort.test_slow	slow	takes 6 min under msan; dev runs it
+sqllogic:*:sdb/duck/duckdb_spatial/join/spatial_join_outer.test_slow	slow	takes 5 min under msan; dev runs it
 gtest:iresearch-tests:Families/TokenizerFuzzLoad.ManyValues/nearest_neighbors_1	slow	takes 3 min under msan; dev runs it
 gtest:iresearch-tests:Families/TokenizerInversionLoad.ManyDocuments/nearest_neighbors	slow	takes 4 min under msan; dev runs it
 gtest:iresearch-tests:Families/TokenizerInversionLoad.ManyDocuments/ngram	slow	takes 5 min under msan; dev runs it

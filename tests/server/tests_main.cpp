@@ -24,8 +24,8 @@
 #include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
+#include "app/embedded.h"
 #include "engine_context.h"
-#include "query/config.h"
 
 namespace sdb::test {
 namespace {
@@ -42,14 +42,12 @@ int main(int argc, char** argv) {
   irs::CheckCpuFeatures(argv[0]);
   ::testing::InitGoogleTest(&argc, argv);
   irs::InitOptimizeRules();
-  irs::DuckDBEngine::Instance().Initialize(
-    &sdb::connector::RegisterConfigVariables);
+  sdb::app::StartEmbedded(true);
   auto connection = irs::DuckDBEngine::Instance().CreateConnection();
   sdb::test::gEngineConnection = connection.get();
   const int rc = RUN_ALL_TESTS();
   sdb::test::gEngineConnection = nullptr;
   connection.reset();
-  irs::DuckDBEngine::Instance().CloseDatabases();
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::app::StopEmbedded();
   return rc;
 }

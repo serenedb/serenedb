@@ -10,6 +10,7 @@ LANGS = ("python", "java", "js", "go", "rust", "php", "csharp", "c", "ruby", "r"
 CPUS = {"java": 4, "csharp": 2, "js": 2}
 OWN_SERVER = ("psql",)
 HTTP_TOKEN = "drivers-ci-token"
+RESOURCES = re.compile(r"\bTEST_RESOURCES\b")
 TRUST_HBA = "host all all 0.0.0.0/0 trust\nhost all all ::0/0 trust\nlocal all all trust\n"
 
 
@@ -37,7 +38,7 @@ def driver_units(ctx, args, skips):
                 continue
             file_cost, file_timeout = plan(ctx, fid, cost / ctx.config.slowdown / len(files))
             units.append(Unit(fid, "drivers", _driver_run(ctx, lang, own, name),
-                              cpus=CPUS.get(lang, 2), mem_gb=2.0, fixtures=fixtures,
+                              cpus=CPUS.get(lang, 2), mem_gb=2.0, fixtures=fixtures + _resources(ctx, name),
                               cost=file_cost, timeout=file_timeout))
     uid = "network:hba"
     if not skipped(skips, uid):
@@ -51,6 +52,11 @@ def _python_files(ctx):
     res = subprocess.run([ctx.root / "tests" / "drivers" / "python" / "run.sh"], capture_output=True,
                          text=True, check=True, env={**os.environ, "SDB_DRV_PY_LIST": "1"})
     return res.stdout.split()
+
+
+def _resources(ctx, name):
+    path = ctx.root / "tests" / "drivers" / "python" / f"{name}.py"
+    return ("svc:resources",) if path.is_file() and RESOURCES.search(path.read_text()) else ()
 
 
 def _summary_line(text, lang):

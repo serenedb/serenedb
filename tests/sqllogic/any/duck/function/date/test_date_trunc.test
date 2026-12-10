@@ -1,0 +1,136 @@
+show-column-names false
+
+control substitution on
+
+# description: Test date truncate functionality
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE dates(d DATE, s VARCHAR);
+
+statement ok
+CREATE TABLE timestamps(d TIMESTAMP, s VARCHAR);
+
+statement ok
+INSERT INTO dates VALUES
+	('1992-12-02', 'year'),
+	('1993-03-03', 'month'),
+	('1994-05-05', 'day'),
+	('2022-01-01', 'isoyear')
+;
+
+statement ok
+INSERT INTO timestamps VALUES
+	('-infinity', 'year'),
+	('1992-02-02 02:02:03', 'millennium'),
+	('1992-02-02 02:02:03', 'century'),
+	('1992-02-02 02:02:03', 'decade'),
+	('1992-02-02 02:02:03', 'year'),
+	('1992-02-02 02:02:03', 'quarter'),
+	('1992-02-02 02:02:03', 'month'),
+	('1992-02-02 02:02:03', 'week'),
+	('1992-02-02 02:02:03', 'day'),
+	('1992-02-02 02:02:03', 'hour'),
+	('1992-02-02 02:02:03', 'minute'),
+	('1992-02-02 02:02:03', 'second'),
+	('1992-02-02 02:02:03', 'milliseconds'),
+	('1992-02-02 02:02:03', 'microseconds'),
+	('infinity', 'month'),
+;
+
+# dates should be cast to timestamp
+query
+SELECT date_trunc('month', DATE '1992-02-02') FROM dates LIMIT 1;
+----
+1992-02-01 00:00:00
+
+query rowsort
+SELECT date_trunc(s, d) FROM dates;
+----
+1992-01-01 00:00:00
+1993-03-01 00:00:00
+1994-05-05 00:00:00
+2021-01-04 00:00:00
+
+# Issue #4388: Verify DATE results for all timestamp types
+foreach temporal TIMESTAMP TIMESTAMP_MS TIMESTAMP_NS TIMESTAMP_S
+
+foreach datepart day doy dow isodow julian
+
+query
+select date_trunc('${datepart}', '2022-08-15 07:52:55'::${temporal});
+----
+2022-08-15 00:00:00
+
+endloop
+
+query
+select date_trunc('hour', '2022-08-15 07:52:55'::${temporal});
+----
+2022-08-15 07:00:00
+
+endloop
+
+# Infinity passes through every fixed-width unit unchanged
+foreach unit day hour minute second millisecond microsecond
+
+endloop
+
+# Test week operator special cases
+query
+SELECT date_trunc('week', TIMESTAMP '2020-01-01 04:03:02') FROM timestamps LIMIT 1;
+----
+2019-12-30 00:00:00
+
+query
+SELECT date_trunc('week', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+2018-12-31 00:00:00
+
+query
+SELECT date_trunc('yearweek', TIMESTAMP '2020-01-01 04:03:02') FROM timestamps LIMIT 1;
+----
+2019-12-30 00:00:00
+
+query
+SELECT date_trunc('yearweek', TIMESTAMP '2019-01-06 04:03:02') FROM timestamps LIMIT 1;
+----
+2018-12-31 00:00:00
+
+# Synonym for second
+query
+SELECT date_trunc('epoch', TIMESTAMP '2019-01-06 04:03:02.5') FROM timestamps LIMIT 1;
+----
+2019-01-06 04:03:02
+
+query rowsort
+SELECT d::DATE, DATE_TRUNC('isoyear', d)::DATE
+FROM generate_series('2000-01-01'::TIMESTAMP, '2023-01-01'::TIMESTAMP, INTERVAL 1 YEAR) tbl(d);
+----
+2000-01-01	1999-01-04
+2001-01-01	2001-01-01
+2002-01-01	2001-12-31
+2003-01-01	2002-12-30
+2004-01-01	2003-12-29
+2005-01-01	2003-12-29
+2006-01-01	2005-01-03
+2007-01-01	2007-01-01
+2008-01-01	2007-12-31
+2009-01-01	2008-12-29
+2010-01-01	2008-12-29
+2011-01-01	2010-01-04
+2012-01-01	2011-01-03
+2013-01-01	2012-12-31
+2014-01-01	2013-12-30
+2015-01-01	2014-12-29
+2016-01-01	2014-12-29
+2017-01-01	2016-01-04
+2018-01-01	2018-01-01
+2019-01-01	2018-12-31
+2020-01-01	2019-12-30
+2021-01-01	2019-12-30
+2022-01-01	2021-01-04
+2023-01-01	2022-01-03

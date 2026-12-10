@@ -28,7 +28,7 @@ recovery:recovery/duckdb/storage/compression/zstd/zstd_giant_string.test_slow	me
 recovery:recovery/duckdb/storage/encryption/temp_files/encrypted_tmp_file_setting.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/encryption/temp_files/temp_directory_enable_external_access.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/evict_unpinned_without_temp_directory.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
-recovery:recovery/duckdb/storage/external_file_cache/external_file_cache_spill.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/storage/external_file_cache/external_file_cache_spill_internet.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/parallel/memory_limit_batch_load.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/parallel/memory_limit_batch_load_list.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/parallel/memory_limit_mixed_batches.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)

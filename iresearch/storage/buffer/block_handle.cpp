@@ -180,14 +180,16 @@ unique_ptr<FileBuffer> BlockMemory::UnloadAndTakeBlock(BlockLock &l, QueryContex
 		return nullptr;
 	}
 
-	if (MustWriteToTemporaryFile() || (KeepsCopy() && !has_temporary_file)) {
+	const DestroyBufferUpon destroy_upon = destroy_buffer_upon;
+	const auto must_write = destroy_upon == DestroyBufferUpon::BLOCK;
+	if (must_write || (destroy_upon == DestroyBufferUpon::KEEP_COPY && !has_temporary_file)) {
 		// A block that cannot be destroyed upon evict/unpin is written to a temporary file, and one that keeps a copy
 		// gets one while the copies have room.
 		absl::Cleanup restore = [&] {
 			SetState(BlockState::BLOCK_LOADED);
 		};
 		SDB_PARK_ONCE_ON_FAILURE("block_unload_before_temporary_write");
-		if (MustWriteToTemporaryFile()) {
+		if (must_write) {
 			buffer_manager.WriteTemporaryBuffer(context, GetMemoryTag(), BlockId(), *GetBuffer());
 			has_temporary_file = true;
 		} else {

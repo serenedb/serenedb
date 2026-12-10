@@ -28,7 +28,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/bit_utils.hpp>
+#include <iresearch/common/bit_utils.hpp>
 #include <type_traits>
 #include <utility>
 #ifdef __AVX2__

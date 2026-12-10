@@ -1,0 +1,16 @@
+# description: Window function timeout
+
+statement ok
+CREATE TABLE t0 (c0 TIME);
+
+statement error out of range
+SELECT INTERVAL '17768853205' HOUR
+
+query
+SELECT count(*) OVER (ORDER BY INTERVAL '17' HOUR) FROM t0 GROUP BY ROLLUP (c0);
+----
+count
+1
+
+statement error out of range
+SELECT count(*) OVER (ORDER BY INTERVAL '17768853205' HOUR) FROM t0 GROUP BY ROLLUP (c0);

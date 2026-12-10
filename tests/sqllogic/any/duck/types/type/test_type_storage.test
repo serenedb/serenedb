@@ -1,0 +1,4 @@
+show-column-names false
+
+statement error A table cannot be created with a 'TYPE' column
+CREATE TABLE T  (v TYPE);

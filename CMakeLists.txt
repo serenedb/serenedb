@@ -91,6 +91,7 @@ project(
 
 list(PREPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
 include(SereneDBUtils)
+include(DuckDB)
 
 ################################################################################
 ## OPTIONS
@@ -431,6 +432,11 @@ if(SDB_COVERAGE)
         "SHELL:-mllvm -enable-single-byte-coverage=true"
         "SHELL:-mllvm -conditional-counter-update"
         -Wno-pass-failed
+    )
+    set(SDB_NO_COVERAGE_FLAGS
+        -fno-profile-instr-generate
+        -fno-coverage-mapping
+        -fno-coverage-mcdc
     )
     add_link_options(-fprofile-instr-generate)
 endif()

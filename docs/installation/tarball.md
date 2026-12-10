@@ -1,5 +1,7 @@
 ---
-title: Tarball
+title: Install from a tarball
+sidebar_label: Tarball
+description: "Install SereneDB from a Linux tarball on offline servers or in custom setups. Unpack it, add it to your PATH and start the server."
 sidebar_position: 4
 split: page
 ---

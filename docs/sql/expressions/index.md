@@ -1,5 +1,6 @@
 ---
 title: Expressions
+description: "Introduction to the expressions section of the SereneDB SQL docs, which covers the operators and functions you can combine into expressions in a query."
 split: headings
 ---
 

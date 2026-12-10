@@ -1,0 +1,84 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: read_json and from_json decode MAP values with VARCHAR keys and INTEGER values directly
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT i AS id,
+             CASE i % 4 WHEN 0 THEN NULL WHEN 1 THEN json('{}')
+                  WHEN 2 THEN json(printf('{"key_%d": %d, "a_much_longer_key_%d": %d}', i % 10, i, i % 10, -i))
+                  ELSE json(printf('{"k": %d, "k": %d, "escé\n": %d}', i, i + 1, i)) END AS m,
+             i % 1000 - 500 AS n
+      FROM range(10000) t(i)) TO '${__TEST_DIR__}/map_columns.ndjson' (FORMAT json);
+
+query
+SELECT count(*), count(m), sum(cardinality(m)), sum(m['key_' || (id % 10)::VARCHAR]),
+       sum(m['a_much_longer_key_' || (id % 10)::VARCHAR]), count(m['esc' || chr(233) || chr(10)]), sum(n)
+FROM read_json('${__TEST_DIR__}/map_columns.ndjson', columns={id: 'BIGINT', m: 'MAP(VARCHAR, INTEGER)', n: 'INTEGER'},
+               format='newline_delimited', records=true);
+----
+10000	7500	12500	12500000	-12500000	2500	-5000
+
+query
+SELECT map_keys(m) = ['k', 'k', 'esc' || chr(233) || chr(10)], map_values(m) = [3, 4, 3]
+FROM read_json('${__TEST_DIR__}/map_columns.ndjson', columns={id: 'BIGINT', m: 'MAP(VARCHAR, INTEGER)'}, format='newline_delimited', records=true)
+WHERE id = 3;
+----
+t	t
+
+query
+SELECT count(r.m), sum(cardinality(r.m)), sum(r.m['key_' || (r.id % 10)::VARCHAR]), count(r.m['esc' || chr(233) || chr(10)])
+FROM (SELECT from_json(json, '{"id": "BIGINT", "m": "MAP(VARCHAR, INTEGER)"}') AS r FROM read_json_objects('${__TEST_DIR__}/map_columns.ndjson'));
+----
+7500	12500	12500000	2500
+
+statement ok
+COPY (SELECT i AS id, json(CASE i % 6 WHEN 0 THEN '2147483647' WHEN 1 THEN '-2147483648' WHEN 2 THEN '1.5' WHEN 3 THEN '"12"' WHEN 4 THEN 'true' ELSE '-0' END) AS n FROM range(6) t(i)) TO '${__TEST_DIR__}/integers.ndjson' (FORMAT json);
+
+query
+SELECT id, n FROM read_json('${__TEST_DIR__}/integers.ndjson', columns={id: 'BIGINT', n: 'INTEGER'}, format='newline_delimited', records=true) ORDER BY id;
+----
+0	2147483647
+1	-2147483648
+2	2
+3	12
+4	1
+5	0
+
+statement ok
+COPY (SELECT json('2147483648') AS n) TO '${__TEST_DIR__}/integer_overflow.ndjson' (FORMAT json);
+
+statement error Could not convert string '2147483648' to INTEGER
+SELECT n FROM read_json('${__TEST_DIR__}/integer_overflow.ndjson', columns={n: 'INTEGER'}, format='newline_delimited', records=true);
+
+statement ok
+COPY (SELECT json('-2147483649') AS n) TO '${__TEST_DIR__}/integer_underflow.ndjson' (FORMAT json);
+
+statement error Could not convert string '-2147483649' to INTEGER
+SELECT n FROM read_json('${__TEST_DIR__}/integer_underflow.ndjson', columns={n: 'INTEGER'}, format='newline_delimited', records=true);
+
+statement error Malformed JSON at byte 12 of input: unexpected character
+SELECT from_json('{"a": {"k": @}}', '{"a": "MAP(VARCHAR, INTEGER)"}');
+
+statement error Malformed JSON at byte 9 of input: invalid escaped sequence in string
+SELECT from_json('{"a": {"k' || chr(92) || 'q": 1}}', '{"a": "MAP(VARCHAR, INTEGER)"}');
+
+query
+SELECT from_json('{"a": {"k' || chr(92) || 'u0031": 1, "plain": 2}}', '{"a": "MAP(VARCHAR, INTEGER)"}')::VARCHAR,
+       from_json('{"a": {"1": 2}}', '{"a": "MAP(INTEGER, INTEGER)"}')::VARCHAR,
+       from_json('[{"1": 2}, 3, null]', '["MAP(INTEGER, INTEGER)"]')::VARCHAR,
+       from_json('{"a": {"k": 1}}', '{"a": "MAP(JSON, INTEGER)"}')::VARCHAR;
+----
+{'a': {k1=1, plain=2}}	{'a': {1=2}}	[{1=2}, NULL, NULL]	{'a': {'"k"'=1}}
+
+statement ok
+COPY (SELECT '{"s": {"x": tru}}' AS line) TO '${__TEST_DIR__}/struct_json_bad.ndjson' (FORMAT csv, HEADER false, QUOTE '');
+
+statement error Malformed JSON
+SELECT s FROM read_json('${__TEST_DIR__}/struct_json_bad.ndjson', columns={s: 'STRUCT(x JSON)'}, format='newline_delimited', records=true);

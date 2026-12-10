@@ -21,7 +21,7 @@
 #include "connector/row_position_deduplicator.h"
 
 #include <bit>
-#include <duckdb/common/types/selection_vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <limits>

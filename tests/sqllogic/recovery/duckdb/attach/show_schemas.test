@@ -1,0 +1,93 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test SHOW SCHEMAS and USE
+
+query
+SHOW SCHEMAS
+----
+memory	main	t
+
+# add extra db
+statement ok
+CREATE DATABASE new_database;
+
+query rowsort
+SHOW SCHEMAS
+----
+memory	main	t
+new_database	main	f
+
+# check correctness after USE
+statement ok
+USE new_database;
+
+query rowsort
+SHOW SCHEMAS
+----
+memory	main	f
+new_database	main	t
+
+# check multiple dbs with multiple schemas
+statement ok
+CREATE SCHEMA new_s1;
+
+statement ok
+CREATE SCHEMA new_s2;
+
+statement ok
+CREATE SCHEMA ${__DATABASE__}.mem_s1;
+
+query rowsort
+SHOW SCHEMAS
+----
+memory	main	f
+memory	mem_s1	f
+new_database	main	t
+new_database	new_s1	f
+new_database	new_s2	f
+
+# USE non-default schema
+statement ok
+USE new_database.new_s2;
+
+query rowsort
+SHOW SCHEMAS
+----
+memory	main	f
+memory	mem_s1	f
+new_database	main	f
+new_database	new_s1	f
+new_database	new_s2	t
+
+# drop active schema - the search_path keeps naming it, so no schema is current (as in PostgreSQL)
+statement ok
+DROP SCHEMA new_database.new_s2;
+
+query rowsort
+SHOW SCHEMAS
+----
+memory	main	f
+memory	mem_s1	f
+new_database	main	f
+new_database	new_s1	f
+
+# detach default db
+statement ok
+DETACH memory;
+
+query rowsort
+SHOW SCHEMAS
+----
+new_database	main	f
+new_database	new_s1	f
+
+# DESCRIBE is alias for SHOW
+query rowsort
+DESCRIBE SCHEMAS
+----
+new_database	main	f
+new_database	new_s1	f

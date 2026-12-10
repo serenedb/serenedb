@@ -22,10 +22,10 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/unique_ptr.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/unique_ptr.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>

@@ -1,5 +1,6 @@
 ---
 title: Recency and Decay
+description: "Rank fresh and popular results higher in SQL: multiply the BM25 score by a time-decay factor for older documents and a capped factor for popularity."
 sidebar_position: 13
 split: page
 ---
@@ -40,5 +41,5 @@ A linear popularity multiply lets one runaway hit dominate everything. Multiply 
 ## See also
 
 - [Relevance Tuning](./boosting.md): the boost operator and folding a business signal into the score
-- [BM25/TFIDF Ranking](./ranking.md): scoring functions and their `k1` and `b` parameters
+- [BM25 vs TF-IDF](./ranking.md): scoring functions and their `k1` and `b` parameters
 - [Scoring reference](../../sql/functions/search/scoring.md): the `BM25` and `TFIDF` signatures

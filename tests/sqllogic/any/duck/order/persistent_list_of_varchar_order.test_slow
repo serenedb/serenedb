@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Test ORDER BY on persistent list of varchars
+
+statement ok
+CREATE TABLE candidate AS SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/candidate.parquet'
+
+statement ok
+select * from candidate order by name;
+
+statement ok
+select * from candidate where jaccard(name, 'BATMAN') >= 0.4 order by jaccard(name, 'BATMAN');
+
+statement ok
+select * from candidate where jaro_winkler_similarity(name, 'BATMAN') >= 0.4 order by jaro_winkler_similarity(name, 'BATMAN');

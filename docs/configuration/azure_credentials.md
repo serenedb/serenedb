@@ -1,5 +1,6 @@
 ---
 title: Azure Credentials
+description: "Set up credentials for Azure Blob Storage and Data Lake Storage in SereneDB. Compare service principals, managed identities and az login."
 split: headings
 ---
 

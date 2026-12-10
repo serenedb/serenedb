@@ -26,11 +26,11 @@
 
 #include <atomic>
 #include <cstdio>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>

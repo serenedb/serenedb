@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: min/max must agree with ORDER BY on collated struct fields
+
+statement ok
+CREATE TABLE tuples AS SELECT * FROM (VALUES ('a' COLLATE NOCASE, 0), ('B', 0)) v(s, i)
+
+query
+SELECT (s, i) FROM tuples ORDER BY (s, i) DESC LIMIT 1
+----
+(B,0)
+
+query
+SELECT max((s, i)) FROM tuples
+----
+(B,0)
+
+query
+SELECT min((s, i)) FROM tuples
+----
+(a,0)
+
+statement ok
+CREATE TABLE structs AS SELECT * FROM (VALUES ({'x': 'a' COLLATE NOCASE}), ({'x': 'B'})) v(s)
+
+query
+SELECT s FROM structs ORDER BY s DESC LIMIT 1
+----
+(B)
+
+query
+SELECT max(s) FROM structs
+----
+(B)
+
+query
+SELECT min(s) FROM structs
+----
+(a)

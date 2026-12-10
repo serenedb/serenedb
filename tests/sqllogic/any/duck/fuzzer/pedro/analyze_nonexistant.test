@@ -1,0 +1,7 @@
+show-column-names false
+
+statement ok
+CREATE TABLE t0(c0 TINYINT);
+
+statement error does not exist
+ANALYZE t0(c4);

@@ -71,13 +71,12 @@ TOKENIZERS = [
     ("remove_stopwords(['the', 'a'])", "remove_stopwords({x}, ['the', 'a'])"),
 ]
 
-# SQL stages take the value as their first argument, or name it with a lambda;
-# their function form maps over the list {l}.
+# SQL stages are lambdas; their function form maps over the list {l}.
 SQL_STAGES = [
-    ("upper()", "list_transform({l}, lambda x: upper(x))"),
+    ("(lambda x: upper(x))", "list_transform({l}, lambda x: upper(x))"),
     ("(lambda x: trim(x))", "list_transform({l}, lambda x: trim(x))"),
-    ("replace('o', '0')", "list_transform({l}, lambda x: replace(x, 'o', '0'))"),
-    ("string_split(',')", "flatten(list_transform({l}, lambda x: string_split(x, ',')))"),
+    ("(lambda x: replace(x, 'o', '0'))", "list_transform({l}, lambda x: replace(x, 'o', '0'))"),
+    ("(lambda x: string_split(x, ','))", "flatten(list_transform({l}, lambda x: string_split(x, ',')))"),
     ("(lambda x: x)", "{l}"),
 ]
 

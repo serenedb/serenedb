@@ -27,12 +27,12 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <core_functions/array_kernels.hpp>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <optional>
 #include <tuple>
 
@@ -41,7 +41,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
@@ -152,8 +152,8 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
                       .alive = src.alive_count};
   }
   if (best.index != nullptr) {
-    auto data = best.index->Load(On(workers));
-    if (!data || data->graph.Empty() || data->graph.M() != m) {
+    const auto& data = best.index->Load(On(workers));
+    if (data.graph.Empty() || data.graph.M() != m) {
       return {};
     }
   }
@@ -723,9 +723,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
                          std::span<const uint8_t> valid, uint32_t m,
                          uint32_t ef_construction, uint64_t seed,
                          const MergeDonor& donor, const Workers& workers) {
-  auto data = donor.index->Load(On(workers));
-  SDB_ASSERT(data);
-  const auto& src_graph = data->graph;
+  const auto& src_graph = donor.index->Load(On(workers)).graph;
   const auto src_rows = src_graph.Size();
   const auto rows = valid.size();
 
@@ -1071,9 +1069,7 @@ HnswBases::Basis AcquireBasis(HnswBases& bases, field_id field,
                               bool enough, const Workers& workers) {
   auto basis = bases.Find(field);
   if (!basis && donor.index) {
-    const auto data = donor.index->Load(On(workers));
-    SDB_ASSERT(data);
-    basis = data->rotation;
+    basis = donor.index->Load(On(workers)).rotation;
   }
   if (!basis && enough) {
     basis = std::make_shared<const std::vector<float>>(
@@ -1298,7 +1294,7 @@ void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
       LoadVectors(col, ctx, _rows, _d, normalize, valid, batch_buf);
   }
   const float* base = raw_build ? build_vectors.data() : _vectors.data();
-  Resolve(EffectiveQuantMetric(_info.metric), [&]<VectorMetric M>() {
+  Resolve<RawMetricAxis>(_info.metric, [&]<VectorMetric M>() {
     HnswRawDistFactory<M> factory{.base = base, .d = _d};
     BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor, workers,
                   HnswOriginals{}, _d);
@@ -1317,7 +1313,6 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
     .d = _d,
     .metric = _info.metric,
     .quant = _info.quant.kind,
-    .ef_construction = _info.ef_construction,
     .record_size = _record_size,
     .rows = _rows,
     .rotated = !_rotation.empty(),
@@ -1350,6 +1345,7 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
 
   index.AddHnsw(_info.index_id, HnswMeta{
                                   .offset = offset,
+                                  .size = out.Position() - offset,
                                   .header = header,
                                   .graph_compression = std::move(graph),
                                 });

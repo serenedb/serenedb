@@ -27,48 +27,49 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/dependency_list.hpp>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/exception/binder_exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/not_null_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/comment_on_column_info.hpp>
-#include <duckdb/parser/parsed_data/create_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/constraints/bound_check_constraint.hpp>
-#include <duckdb/planner/constraints/bound_not_null_constraint.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/expression_binder/alter_binder.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/operator/logical_update.hpp>
-#include <duckdb/planner/parsed_data/bound_create_table_info.hpp>
-#include <duckdb/storage/data_table.hpp>
-#include <duckdb/storage/storage_info.hpp>
-#include <duckdb/storage/table/row_group_collection.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/dependency_list.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/exception/binder_exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
+#include <iresearch/parser/parsed_data/create_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/constraints/bound_check_constraint.hpp>
+#include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_binder/alter_binder.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/operator/logical_update.hpp>
+#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -81,7 +82,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/dependency.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/record.h"
 #include "catalog/schema.h"
@@ -419,9 +419,9 @@ SearchTableEntry::SearchTableEntry(
   }
   auto& base = info.Base();
   if (base.oid == 0) {
-    ReadEntry<DatabaseCatalogEntry>(
+    ReadEntry<duckdb::DatabaseEntry>(
       catalog.GetName().GetIdentifierName(),
-      [&](const DatabaseCatalogEntry& database) {
+      [&](const duckdb::DatabaseEntry& database) {
         const auto& defaults = database.Options();
         for (const auto name : {kRowGroupSizeSetting, kBlockSizeSetting}) {
           const auto it = defaults.find(name);
@@ -561,7 +561,7 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
     const auto& sub = segments[segment];
     std::optional<irs::ReadContext> read;
     if (segment_info) {
-      read.emplace(sub.Base().Columns());
+      read.emplace(sub.Base().Reader());
     }
     for (const auto* column : sub.Columns()) {
       const auto column_id = locate(column->Id());
@@ -593,8 +593,7 @@ bool SearchTableEntry::ScanColumnSegmentInfo(
 
 duckdb::virtual_column_map_t SearchTableEntry::GetVirtualColumns() const {
   duckdb::virtual_column_map_t result;
-  const auto keys = connector::primary_key::KeyColumns(*this);
-  result.reserve(keys.size() + 7);
+  result.reserve(7);
   result.insert({connector::kColumnIdentifierTableOid,
                  duckdb::TableColumn{duckdb::Identifier{"tableoid"},
                                      duckdb::LogicalType::BIGINT}});
@@ -602,11 +601,6 @@ duckdb::virtual_column_map_t SearchTableEntry::GetVirtualColumns() const {
                  duckdb::TableColumn{duckdb::Identifier{"rowid"},
                                      duckdb::LogicalType::ROW_TYPE}});
   AddPostgresSystemColumns(result);
-  for (size_t i = 0; i != keys.size(); ++i) {
-    const auto& column = GetColumns().GetColumn(keys[i]);
-    result.insert({connector::kColumnIdentifierPrimaryKeyBase + i,
-                   duckdb::TableColumn{column.Name(), column.Type()}});
-  }
   return result;
 }
 
@@ -810,29 +804,81 @@ void SearchTableEntry::RequireCurrentSchema() const {
   }
 }
 
-void SearchTableEntry::InternalAppend(
-  duckdb::ClientContext& context, duckdb::ColumnDataCollection& collection) {
-  connector::SearchSinkTable target{.store = _storage,
-                                    .catalog = &catalog,
-                                    .table_id = oid,
-                                    .buffer_bytes = _storage->InlineRowsMax()};
-  for (const auto& column : GetColumns().Physical()) {
-    target.column_ids.emplace_back(connector::TableColumnId(column));
-    target.types.push_back(column.Type());
+namespace {
+
+class SearchAppend;
+
+class SearchAppendSink final : public duckdb::TableAppendSink {
+ public:
+  explicit SearchAppendSink(SearchAppend& append) : _append{append} {}
+
+  void Append(duckdb::DataChunk& chunk) final;
+  void Seal() final { _rows.Seal(); }
+
+  connector::SearchSinkRows& Rows() noexcept { return _rows; }
+
+ private:
+  SearchAppend& _append;
+  connector::SearchSinkRows _rows;
+};
+
+class SearchAppend final : public duckdb::TableAppend {
+ public:
+  SearchAppend(duckdb::ClientContext& context, SearchTableEntry& table,
+               std::shared_ptr<search::Store> store, search::Writes& writes)
+    : _context{context}, _table{table}, _writes{writes} {
+    _target.store = std::move(store);
+    _target.catalog = &table.catalog;
+    _target.table_id = table.oid;
+    _target.buffer_bytes = _target.store->InlineRowsMax();
+    for (const auto& column : table.GetColumns().Physical()) {
+      _target.column_ids.emplace_back(connector::TableColumnId(column));
+      _target.types.push_back(column.Type());
+    }
+    _constraints =
+      duckdb::Binder::CreateBinder(context)->BindConstraints(table);
   }
+
+  duckdb::unique_ptr<duckdb::TableAppendSink> NewSink() final {
+    return duckdb::make_uniq<SearchAppendSink>(*this);
+  }
+
+  void Append(connector::SearchSinkRows& rows, duckdb::DataChunk& chunk) {
+    duckdb::TableCatalogEntry::VerifyRowConstraints(_context, _table,
+                                                    _constraints, chunk);
+    rows.Append(_context, _target, chunk);
+  }
+
+  void Combine(duckdb::TableAppendSink& sink) final {
+    irs::utils::downCast<SearchAppendSink>(sink).Rows().Combine(
+      _context, _target, _writes);
+  }
+
+  void Finish() final {
+    connector::FinishSearchSink(_context, _target, _writes);
+  }
+
+ private:
+  duckdb::ClientContext& _context;
+  SearchTableEntry& _table;
+  search::Writes& _writes;
+  connector::SearchSinkTable _target;
+  duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> _constraints;
+};
+
+void SearchAppendSink::Append(duckdb::DataChunk& chunk) {
+  _append.Append(_rows, chunk);
+}
+
+}  // namespace
+
+duckdb::unique_ptr<duckdb::TableAppend> SearchTableEntry::BeginAppend(
+  duckdb::ClientContext& context) {
   auto& transaction = SessionOf(context, catalog);
-  transaction.SearchTxn().RegisterWriter(target.store, *this);
+  transaction.SearchTxn().RegisterWriter(_storage, *this);
   RequireCurrentSchema();
-  const auto constraints =
-    duckdb::Binder::CreateBinder(context)->BindConstraints(*this);
-  connector::SearchSinkRows rows;
-  for (auto& chunk : collection.Chunks()) {
-    duckdb::DataTable::VerifyRowConstraints(context, *this, constraints, chunk);
-    rows.Append(context, target, chunk);
-  }
-  auto& writes = transaction.SearchTxn();
-  rows.Combine(context, target, writes);
-  connector::FinishSearchSink(context, target, writes);
+  return duckdb::make_uniq<SearchAppend>(context, *this, _storage,
+                                         transaction.SearchTxn());
 }
 
 namespace {
@@ -976,14 +1022,19 @@ std::vector<duckdb::LogicalIndex> WithGeneratedDependents(
   return result;
 }
 
-bool ReferencesColumn(const duckdb::ParsedExpression& expression,
+bool ReferencesColumn(const duckdb::TableCatalogEntry& table,
+                      const duckdb::ParsedExpression& expression,
                       const duckdb::Identifier& column,
                       const duckdb::IdentifierEquality& same_name) {
   bool references = false;
   duckdb::ParsedExpressionIterator::VisitExpression<
     duckdb::ColumnRefExpression>(
     expression, [&](const duckdb::ColumnRefExpression& reference) {
-      references = references || same_name(reference.GetColumnName(), column);
+      references =
+        references ||
+        same_name(
+          reference.ColumnNames()[catalog::ColumnPart(table, reference)],
+          column);
     });
   return references;
 }
@@ -995,7 +1046,7 @@ void ForEachIndexOn(
   const duckdb::IdentifierEquality same_name{
     table.GetColumns().IsCaseSensitive()};
   const auto uses_column = [&](const auto& expression) {
-    return ReferencesColumn(*expression, column.Name(), same_name);
+    return ReferencesColumn(table, *expression, column.Name(), same_name);
   };
   table.ParentSchema(context).Scan(
     context, duckdb::CatalogType::INDEX_ENTRY,
@@ -1262,7 +1313,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterEntry(
     auto definition = Definition();
     definition->permissions = permissions;
     info.Cast<duckdb::AlterPermissionsInfo>().ApplyTo(
-      definition->permissions, type, &definition->columns);
+      definition->permissions, type, definition->columns);
     return Altered(context, info, std::move(definition));
   }
   if (info.type == duckdb::AlterType::REPLACE_DEFINITION) {
@@ -1481,19 +1532,34 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropConstraint(
     const auto field = (*it)->oid;
     auto transaction = catalog.GetCatalogTransaction(context);
     transaction.view.visibility_bound = duckdb::VisibilityBound::AllCommitted();
-    for (const auto& child : search::LiveReferencing(
-           *this, _storage->ReferencingKeys(), field, transaction)) {
-      if (!info.cascade) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-          ERR_MSG("cannot drop constraint ", info.constraint_name, " on table ",
-                  name.GetIdentifierName(),
-                  " because other objects depend on it"),
-          ERR_DETAIL("constraint ", child.spec->constraint, " on table ",
-                     child.table->name.GetIdentifierName(),
-                     " depends on index ", info.constraint_name),
-          ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+    const auto children = search::LiveReferencing(
+      *this, _storage->ReferencingKeys(), field, transaction);
+    if (!info.cascade && !children.empty()) {
+      const auto index = absl::StrCat("index ", info.constraint_name);
+      const duckdb::CatalogEntryRetriever retriever{context};
+      std::vector<std::string> lines;
+      size_t hidden = 0;
+      for (const auto& child : children) {
+        if (retriever.Shows(*child.table)) {
+          lines.push_back(absl::StrCat(
+            "constraint ", child.spec->constraint, " on table ",
+            child.table->name.GetIdentifierName(), " depends on ", index));
+        } else {
+          ++hidden;
+        }
       }
+      if (hidden) {
+        lines.push_back(OthersDependOn(hidden, index));
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+        ERR_MSG("cannot drop constraint ", info.constraint_name, " on table ",
+                name.GetIdentifierName(),
+                " because other objects depend on it"),
+        ERR_DETAIL(absl::StrJoin(lines, "\n")),
+        ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+    }
+    for (const auto& child : children) {
       if (child.table->Storage() == _storage) {
         own_references.push_back(child.spec->constraint);
         continue;
@@ -1761,9 +1827,7 @@ void SearchTableEntry::VerifyKey(duckdb::ClientContext& context,
       .VerifyReferences(context, *this, spec);
     return;
   }
-  SessionOf(context, catalog)
-    .SearchTxn()
-    .VerifyUniqueKey(context, _storage, spec);
+  SessionOf(context, catalog).SearchTxn().VerifyUniqueKey(context, *this, spec);
 }
 
 void SearchTableEntry::ReplaceStoreColumnsAtCommit(
@@ -1784,7 +1848,7 @@ void SearchTableEntry::VerifyExistingRows(
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);
-  rows.Version().OpenColumns();
+  rows.Version().Open();
   for (const auto& segment : rows.Version().Segments()) {
     connector::ScanLiveRows(
       context, segment, 0, segment.Docs(), projections, filter_states,

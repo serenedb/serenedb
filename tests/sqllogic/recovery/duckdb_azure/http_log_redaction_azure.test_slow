@@ -1,0 +1,129 @@
+mode skip https://github.com/serenedb/serenedb/issues/3054
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that sensitive query parameters and headers are redacted in HTTP logs by default
+
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+
+# Verify that at least one HTTP log entry was recorded
+query
+SELECT count(*) > 0
+FROM sdb_logs_parsed('HTTP');
+----
+t
+
+# Verify that 'sig' query parameter is redacted by default:
+# If 'sig' appears in the URL it must be redacted; some auth types don't use 'sig' at all, which is also fine.
+query
+SELECT count(*) = 0
+FROM sdb_logs_parsed('HTTP')
+WHERE contains(request.url, 'sig=') AND NOT contains(request.url, 'sig=REDACTED');
+----
+t
+
+# Verify that 'Authorization' header is redacted by default:
+# If present in logs, its value must be REDACTED; some auth types don't send this header at all.
+query
+SELECT count(*) = 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.headers['authorization'] IS NOT NULL
+  AND request.headers['authorization'] != 'REDACTED';
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Test custom redaction: redact 'x-ms-date' header
+statement ok
+SET azure_http_logging_redact_headers = 'x-ms-date';
+
+statement ok
+SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+
+# x-ms-date header should be redacted
+query
+SELECT count(*) = 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.headers['x-ms-date'] IS NOT NULL
+  AND request.headers['x-ms-date'] != 'REDACTED';
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Test multiple headers in config (semicolon-separated): redact both 'x-ms-date' and 'x-ms-version'
+statement ok
+SET azure_http_logging_redact_headers = 'x-ms-date;x-ms-version';
+
+statement ok
+SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+
+# x-ms-date must be redacted if present
+query
+SELECT count(*) = 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.headers['x-ms-date'] IS NOT NULL
+  AND request.headers['x-ms-date'] != 'REDACTED';
+----
+t
+
+# x-ms-version must be redacted in request headers if present
+query
+SELECT count(*) = 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.headers['x-ms-version'] IS NOT NULL
+  AND request.headers['x-ms-version'] != 'REDACTED';
+----
+t
+
+# x-ms-version must also be redacted in response headers if present (redaction applies to both sides)
+query
+SELECT count(*) = 0
+FROM sdb_logs_parsed('HTTP')
+WHERE response.headers['x-ms-version'] IS NOT NULL
+  AND response.headers['x-ms-version'] != 'REDACTED';
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Test that redaction can be disabled by setting empty list
+statement ok
+SET azure_http_logging_redact_query_params = '';
+
+statement ok
+SET azure_http_logging_redact_headers = '';
+
+statement ok
+SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+
+# With no redaction, logs should still contain entries
+query
+SELECT count(*) > 0
+FROM sdb_logs_parsed('HTTP');
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Reset to defaults
+statement ok
+SET azure_http_logging_redact_query_params = 'sig';
+
+statement ok
+SET azure_http_logging_redact_headers = 'Authorization';

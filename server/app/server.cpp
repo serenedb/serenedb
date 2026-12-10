@@ -25,9 +25,9 @@
 
 #include <cstddef>
 #include <cstdlib>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -73,14 +73,16 @@ int Serve() {
   auto server_config = ReadServerConfig();
   Runtime runtime{ReadIoThreads()};
   Storage storage{runtime, ReadStorageConfig()};
-  replication::SubscriptionEngine subscriptions{runtime.IoPool()};
-  JobScheduler jobs{runtime};
-  Server network{runtime.IoPool(), std::move(server_config)};
-  SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
-  irs::CrashHandler::SetState("running");
-  WaitForShutdown();
-  irs::CrashHandler::SetState("stopping");
-  return EXIT_SUCCESS;
+  {
+    replication::SubscriptionEngine subscriptions{runtime.IoPool()};
+    JobScheduler jobs{runtime};
+    Server network{runtime.IoPool(), std::move(server_config)};
+    SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
+    irs::CrashHandler::SetState("running");
+    WaitForShutdown();
+    irs::CrashHandler::SetState("stopping");
+  }
+  return storage.Close() ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {

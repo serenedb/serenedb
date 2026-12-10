@@ -24,15 +24,16 @@
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
 
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/logging/log_manager.hpp>
-#include <duckdb/logging/logger.hpp>
-#include <duckdb/logging/logging.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/logging/log_manager.hpp>
+#include <iresearch/logging/logger.hpp>
+#include <iresearch/logging/logging.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
@@ -100,10 +101,6 @@ void DuckDBEngine::Configure(duckdb::DBConfig& config) {
   config.SetOptionByName("show_behavior", duckdb::Value("SETTING"));
   config.SetOptionByName("preserve_insertion_order",
                          duckdb::Value::BOOLEAN(false));
-  config.SetOptionByName("autoinstall_known_extensions",
-                         duckdb::Value::BOOLEAN(false));
-  config.SetOptionByName("autoload_known_extensions",
-                         duckdb::Value::BOOLEAN(false));
 }
 
 void DuckDBEngine::Initialize(DBConfigMutator mutator) {
@@ -141,6 +138,18 @@ void DuckDBEngine::CloseDatabases() {
     return;
   }
   duckdb::DatabaseManager::Get(*_instance).ResetDatabases();
+}
+
+void DuckDBEngine::CloseUserDatabases() {
+  if (!_instance) {
+    return;
+  }
+  for (const auto& db :
+       duckdb::DatabaseManager::Get(*_instance).GetDatabases()) {
+    if (!db->IsSystem()) {
+      db->Close();
+    }
+  }
 }
 
 void DuckDBEngine::Shutdown() {

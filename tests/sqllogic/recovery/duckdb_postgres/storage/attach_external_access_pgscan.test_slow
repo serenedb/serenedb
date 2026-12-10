@@ -1,0 +1,21 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that we cannot attach new databases if external access is disabled
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+SET enable_external_access=false
+
+statement error disabled through configuration
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS simple (TYPE POSTGRES)

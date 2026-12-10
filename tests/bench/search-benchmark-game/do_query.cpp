@@ -30,6 +30,7 @@
 #include <string>
 #include <thread>
 
+#include "commands.h"
 #include "executor.h"
 #include "line_source.h"
 
@@ -69,16 +70,15 @@ size_t ExecuteCommand(bench::Executor& executor, const bench::Command& cmd,
 
 }  // namespace
 
-int main(int argc, const char* argv[]) {
+int bench::DoQuery(int argc, const char* argv[]) {
   irs::RemapExecutable(true, std::thread::hardware_concurrency());
   // DuckDBEngine owns the process-wide DuckDB the cs codec / reader use.
   // Bracket the executor lifetime so the DuckDB instance is destroyed
-  // BEFORE static dtors fire (see build_index.cpp main() for the
+  // BEFORE static dtors fire (see build_index.cpp's BuildIndex() for the
   // BlockAllocator/thread_local UAF rationale).
   irs::DuckDBEngine::Instance().Initialize();
   int exit_code = 0;
   try {
-    irs::InitOptimizeRules();
     irs::DefaultPDP(1, false);
     irs::DefaultPDP(1, true);
     irs::DefaultPDP(2, false);

@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/execution/physical_operator.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
 
 #include "catalog/entry/search_table.h"
 

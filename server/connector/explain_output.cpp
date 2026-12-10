@@ -30,10 +30,10 @@
 
 #include <array>
 #include <cmath>
-#include <duckdb/common/stack_depth.hpp>
-#include <duckdb/common/types/variant/variant_builder.hpp>
-#include <duckdb/common/types/variant_iterator.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/stack_depth.hpp>
+#include <iresearch/common/types/variant/variant_builder.hpp>
+#include <iresearch/common/types/variant_iterator.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -45,11 +45,12 @@
 #include "connector/functions/vector.h"
 #include "connector/search_filter_printer.hpp"
 #include "pg/types/float.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector {
 namespace {
 
-using Builder = simdjson::builder::string_builder;
+using Builder = sdb::utils::JsonBuilder;
 using duckdb::VariantLogicalType;
 using duckdb::VariantNode;
 using irs::explain::Node;
@@ -243,7 +244,9 @@ class Emitter {
       return;
     }
     char buffer[pg::kNumberStrMaxLen];
-    const auto* end = pg::WriteShortestFloat(score, buffer);
+    const auto* end =
+      duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score,
+                                                                   buffer);
     const std::string_view text{buffer, static_cast<size_t>(end - buffer)};
     if (text.find_first_of(".eE") != std::string_view::npos) {
       Parsed<double>(text, VariantLogicalType::DOUBLE);
@@ -568,12 +571,13 @@ std::string LuceneDescription(const Fields& node, std::string_view key,
 template<typename T>
 void AppendReal(Builder& out, T value) {
   if (!std::isfinite(value)) {
-    out.append_null();
+    out.Null();
     return;
   }
   char buffer[pg::kNumberStrMaxLen];
-  const auto* end = pg::WriteShortestFloat(value, buffer);
-  out.append_raw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
+  const auto* end =
+    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
+  out.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
 }
 
 void AppendNumber(Builder& out, const VariantNode& node) {
@@ -582,11 +586,11 @@ void AppendNumber(Builder& out, const VariantNode& node) {
   } else if (Is(node, VariantLogicalType::DOUBLE)) {
     AppendReal(out, node.GetData<double>());
   } else if (const auto value = UnsignedOf(node)) {
-    out.append_raw(absl::AlphaNum(*value).Piece());
+    out.AppendRaw(absl::AlphaNum(*value).Piece());
   } else if (const auto value = SignedOf(node)) {
-    out.append_raw(absl::AlphaNum(*value).Piece());
+    out.AppendRaw(absl::AlphaNum(*value).Piece());
   } else {
-    out.append_null();
+    out.Null();
   }
 }
 
@@ -595,12 +599,12 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
   const bool has_clauses = Is(node.clauses, VariantLogicalType::ARRAY);
   const bool has_parts = Is(node.parts, VariantLogicalType::ARRAY);
   const bool has_inputs = Is(node.inputs, VariantLogicalType::OBJECT);
-  out.append_raw(R"({"value":)");
+  out.AppendRaw(R"({"value":)");
   AppendNumber(out, node.value);
-  out.append_raw(R"(,"description":)");
-  out.escape_and_append_with_quotes(
+  out.AppendRaw(R"(,"description":)");
+  out.AppendQuoted(
     LuceneDescription(node, key, has_clauses || has_parts || has_inputs));
-  out.append_raw(R"(,"details":[)");
+  out.AppendRaw(R"(,"details":[)");
   bool first = true;
   const auto append = [&](const VariantNode& element,
                           std::string_view child_key) {
@@ -608,7 +612,7 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
       return;
     }
     if (!first) {
-      out.append(',');
+      out.AppendRaw(',');
     }
     first = false;
     const auto child = FieldsOf(element);
@@ -629,7 +633,7 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
       append(entry.value, entry.key.AsView());
     }
   }
-  out.append_raw("]}");
+  out.AppendRaw("]}");
 }
 
 }  // namespace
@@ -658,9 +662,9 @@ void ExplainJsonFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               "ts_explain()"));
     }
     const auto fields = FieldsOf(root);
-    builder.clear();
+    builder.Clear();
     AppendLucene(builder, fields, ClauseKey(fields));
-    writer.WriteValue(duckdb::string_t{builder.view().value()});
+    writer.WriteValue(duckdb::string_t{builder.View()});
   }
 }
 

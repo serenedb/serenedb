@@ -24,6 +24,7 @@
 #include "iresearch/analysis/text/normalize/normalize.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -121,21 +122,37 @@ duckdb::text::TransformOptions MakeTransformOptions(
 
 }  // namespace
 
+NormalizingTokenizer::CasePath NormalizingTokenizer::PathFor(
+  const Options& opts) {
+  if (opts.fold) {
+    return IsTurkic(opts.locale) ? CasePath::Icu : CasePath::Fast;
+  }
+  const char* locale_name = opts.locale.GetName().c_str();
+  if (opts.case_convert == Case::None || casing::SimpleCaseSafe(locale_name)) {
+    return CasePath::Fast;
+  }
+  if (casing::AsciiCaseSafe(locale_name)) {
+    return CasePath::IcuNonAscii;
+  }
+  return CasePath::Icu;
+}
+
+TokenTraits NormalizingTokenizer::ResolveTraits(const Options& opts) {
+  return {
+    .unique = true,
+    .offsets = true,
+    .keeps_ascii = PathFor(opts) != CasePath::Icu,
+  };
+}
+
 NormalizingTokenizer::NormalizingTokenizer(Options options,
                                            duckdb::SharedObjectCache& cache)
-  : _options{std::move(options)},
+  : TypedTokenizer{ResolveTraits(options)},
+    _options{std::move(options)},
     _transform{MakeTransformOptions(_options), cache} {
-  const char* locale_name = _options.locale.GetName().c_str();
+  _case_path = PathFor(_options);
   if (_options.fold) {
     _options.case_convert = Case::Lower;
-    _case_path = IsTurkic(_options.locale) ? CasePath::Icu : CasePath::Fast;
-  } else if (_options.case_convert == Case::None ||
-             casing::SimpleCaseSafe(locale_name)) {
-    _case_path = CasePath::Fast;
-  } else if (casing::AsciiCaseSafe(locale_name)) {
-    _case_path = CasePath::IcuNonAscii;
-  } else {
-    _case_path = CasePath::Icu;
   }
 }
 
@@ -170,9 +187,9 @@ size_t NormalizingTokenizer::ConvertCase(std::string_view bytes,
   return casing::CaseConvertUtf8<C == Case::Lower>(bytes, out);
 }
 
-Tokenizer::ptr NormalizingTokenizer::Make(Options opts,
-                                          duckdb::SharedObjectCache& cache) {
-  return std::make_unique<NormalizingTokenizer>(std::move(opts), cache);
+Tokenizer::ptr NormalizingTokenizer::Make(const Options& opts,
+                                          const MakeContext& ctx) {
+  return std::make_unique<NormalizingTokenizer>(opts, ctx.cache);
 }
 
 template<TokenLayout Layout, typename Sink>

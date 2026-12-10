@@ -24,10 +24,11 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/compression.hpp>
@@ -59,13 +60,6 @@ void MergePatches(std::vector<irs::FieldPatch>& patches,
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
 
-struct LoggedSegment {
-  uint64_t Id() const noexcept { return files.Id(); }
-
-  irs::SegmentFiles files;
-  irs::doc_id_t rows = 0;
-};
-
 using ChunkVisit = absl::FunctionRef<void(duckdb::DataChunk& chunk)>;
 
 struct LoggedRows {
@@ -90,7 +84,7 @@ struct SegmentDelta {
 struct StoreDelta {
   std::vector<uint64_t> drop;
   uint64_t drop_memory = 0;
-  std::vector<LoggedSegment> add;
+  std::vector<irs::SegmentEntry> add;
   std::vector<LoggedRows> rows;
   std::vector<SegmentDelta> segments;
   std::vector<SegmentDelta> pieces;

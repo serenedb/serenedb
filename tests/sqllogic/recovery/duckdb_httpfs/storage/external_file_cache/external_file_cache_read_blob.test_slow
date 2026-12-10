@@ -1,0 +1,29 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+# description: Test the external file cache for read_blob HTTPFS reads
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+SET external_file_cache_remote_max_block_size=4194304;
+
+# first read_blob should do 1 GET
+statement ok
+from read_blob('https://blobs.duckdb.org/data/shakespeare.parquet');
+
+statement ok
+from read_blob('https://blobs.duckdb.org/data/shakespeare.parquet');
+
+statement ok
+from 'https://blobs.duckdb.org/data/shakespeare.parquet';
+
+query
+FROM (FROM (FROM sdb_logs_parsed('HTTP') WHERE response.status != 'ServiceUnavailable_503' AND response.status != 'TooManyRequests_429') SELECT count(*), sum(request.type == 'HEAD') head, sum(request.type == 'GET') get, sum(request.type == 'POST') post, sum(request.type == 'PUT') put GROUP BY context_id ORDER BY context_id);
+----
+2	1	1	0	0
+1	1	0	0	0
+1	1	0	0	0

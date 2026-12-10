@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Reading and Writing Parquet Files
+sidebar_label: Overview
+description: Query Parquet files by name or with read_parquet, inspect their schema and metadata, create tables and views over them, and write query results to Parquet with COPY.
 sidebar_position: 1
 split: headings
 ---
@@ -61,7 +63,7 @@ Query the [schema of a Parquet file](./metadata.md#parquet-schema):
 
 <SqlLogicTest id="data_import_and_export/parquet/overview/example_013" />
 
-Write the results of a query to a Parquet file using the default compression (Snappy):
+Write the results of a query to a Parquet file using the default compression (zstd):
 
 <SqlLogicTest id="data_import_and_export/parquet/overview/example_014" />
 
@@ -76,6 +78,8 @@ Export the table contents of the entire database as parquet:
 ## Parquet Files
 
 Parquet files are compressed columnar files that are efficient to load and process. SereneDB provides support for both reading and writing Parquet files in an efficient manner, as well as support for pushing filters and projections into the Parquet file scans.
+
+SereneDB reads Parquet files that are uncompressed or compressed with Snappy, gzip, zstd, Brotli, `LZ4_RAW` or the older `LZ4`, in Hadoop's framing or as a plain LZ4 block.
 
 <DocCallout type="tip">
 Parquet datasets differ based on the number of files, the size of individual files, the compression algorithm used, row group size, etc. These have a significant effect on performance. Please consult the [Performance Guide](../../cookbook/performance/file_formats.md) for details.
@@ -107,6 +111,7 @@ There are a number of options exposed that can be passed to the `read_parquet` f
 | `hive_partitioning` | Whether or not to interpret the path as a [Hive partitioned path](../partitioning/hive_partitioning.md).                                                                                               | `BOOL`   | (auto-detected) |
 | `union_by_name`     | Whether the columns of multiple schemas should be [unified by name](../multiple_files/combining_schemas.md), rather than by position.                                                                  | `BOOL`   | `false`         |
 | `schema`            | Allows you to read a Parquet file as if it has the supplied schema. Field IDs are required.                                                                                                            | `MAP`    | `NULL`          |
+| `utf8_validation` | What a text value that is not valid UTF-8 does: `strict` fails the read, `replace` writes `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `VARCHAR` | `strict` |
 
 ## Using the `schema` Parameter
 
@@ -202,11 +207,27 @@ To configure the page size of Parquet file's dictionary pages, use the `STRING_D
 
 <SqlLogicTest id="data_import_and_export/parquet/overview/example_034" />
 
-SereneDB's `EXPORT` command can be used to export an entire database to a series of Parquet files. See the [“`EXPORT` statement” page](../../sql/statements/export_and_import_database/index.md) for more details:
+SereneDB's `EXPORT` command can be used to export an entire database to a series of Parquet files. See the [`EXPORT` statement page](../../sql/statements/export_and_import_database/index.md) for more details:
 
 Export the table contents of the entire database as Parquet:
 
 <SqlLogicTest id="data_import_and_export/parquet/overview/example_035" />
+
+Over the PostgreSQL wire protocol, `COPY ... TO STDOUT (FORMAT parquet)` sends a whole Parquet file to the client. A Parquet file cannot be loaded from `STDIN`, because a reader needs its footer, which comes last; see [`STDIN` and `STDOUT`](../../sql/statements/copy/index.md#stdin-and-stdout).
+
+## PostgreSQL Types
+
+`COPY ... TO` writes a column as the Parquet type that holds its values: an array becomes a list, a record (a composite type) a struct, and `numeric` and `money` a decimal. A PostgreSQL type that Parquet has no type for is written as its text, the text a cast to `text` gives: the `reg*` types such as `regclass` and `regtype`, `tid`, `pg_lsn`, `macaddr`, `macaddr8`, the range and multirange types, and the geometric types `point`, `line`, `lseg`, `box`, `path`, `polygon` and `circle`. These types are written as text inside arrays and records too, so a `macaddr[]` column becomes a list of strings, and [Arrow](../arrow/overview.md) files hold them the same way. A Parquet file also holds `inet` and `cidr` values as text, such as `10.0.0.0/8`.
+
+<SqlLogicTest id="data_import_and_export/parquet/overview/pg_types_write" />
+
+Reading such a file gives text columns. `COPY ... FROM` loads them back into columns of the original types, and converts each value as a cast from text does:
+
+<SqlLogicTest id="data_import_and_export/parquet/overview/pg_types_read_back" />
+
+Text that is not a valid value of the column's type fails the `COPY`; the error names the file and the column and carries the error of that type:
+
+<SqlLogicTest id="data_import_and_export/parquet/overview/pg_types_invalid" />
 
 ## Encryption
 
@@ -214,4 +235,4 @@ SereneDB supports reading and writing [encrypted Parquet files](./encryption.md)
 
 ## Supported Features
 
-The list of supported Parquet features is available in the [Parquet documentation's “Implementation status” page](https://parquet.apache.org/docs/file-format/implementationstatus/).
+The list of supported Parquet features is available in the [Implementation status page of the Parquet documentation](https://parquet.apache.org/docs/file-format/implementationstatus/).

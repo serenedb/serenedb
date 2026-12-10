@@ -1,5 +1,6 @@
 ---
 title: Blob
+description: "Store raw bytes such as images in a BLOB column, also called BYTEA. Write values in the PostgreSQL bytea hex format; a single value holds up to 4 GB."
 split: headings
 ---
 

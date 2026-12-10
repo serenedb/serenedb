@@ -1,0 +1,371 @@
+#include "iresearch/optimizer/join_elimination.hpp"
+#include "iresearch/common/assert.hpp"
+#include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/common/enums/join_type.hpp"
+#include "iresearch/common/enums/logical_operator_type.hpp"
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/unique_ptr.hpp"
+#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/common/vector.hpp"
+#include "iresearch/planner/column_binding.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/planner/operator/logical_distinct.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
+#include <utility>
+
+namespace duckdb {
+static optional_idx InnerChildIndex(JoinType join_type) {
+	switch (join_type) {
+	case JoinType::LEFT:
+	case JoinType::SINGLE:
+		return 1;
+	case JoinType::RIGHT:
+		return 0;
+	default:
+		return optional_idx();
+	}
+}
+
+void PlanPositions::Build(LogicalOperator &op) {
+	auto position = next_position++;
+	for (auto table_index : op.GetTableIndex()) {
+		auto entry = table_positions.emplace(table_index, optional_idx(position));
+		if (!entry.second) {
+			entry.first->second = optional_idx();
+		}
+	}
+	for (auto &child : op.children) {
+		Build(*child);
+	}
+	subtrees.emplace(op, make_pair(position, next_position));
+}
+
+bool PlanPositions::InSubtree(LogicalOperator &subtree_root, TableIndex table_index) const {
+	auto table = table_positions.find(table_index);
+	if (table == table_positions.end() || !table->second.IsValid()) {
+		return true;
+	}
+	auto subtree = subtrees.find(subtree_root);
+	if (subtree == subtrees.end()) {
+		return true;
+	}
+	auto position = table->second.GetIndex();
+	return position >= subtree->second.first && position < subtree->second.second;
+}
+
+void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<LogicalOperator> parent, idx_t idx) {
+	if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+		if (!parent) {
+			return;
+		}
+		D_ASSERT(!pipe_info.join_parent);
+		pipe_info.join_parent = parent;
+		pipe_info.join_index = idx;
+		auto inner_idx = InnerChildIndex(op.Cast<LogicalComparisonJoin>().join_type);
+		if (inner_idx.IsValid()) {
+			for (auto &binding : op.children[inner_idx.GetIndex()]->GetColumnBindings()) {
+				if (referenced_tables.find(binding.table_index) != referenced_tables.end()) {
+					pipe_info.inner_referenced_above = true;
+					break;
+				}
+			}
+		}
+		left_child = CreateChildren(*op.children[0]);
+		right_child = CreateChildren(*op.children[1]);
+		left_child->OptimizeInternal(std::move(op.children[0]));
+		right_child->OptimizeInternal(std::move(op.children[1]));
+		return;
+	}
+
+	VisitOperatorExpressions(op);
+
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_DISTINCT: {
+		auto &distinct = op.Cast<LogicalDistinct>();
+		if (distinct.distinct_type != DistinctType::DISTINCT) {
+			break;
+		}
+		column_binding_set_t distinct_group;
+		if (distinct.distinct_targets[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+			break;
+		}
+		auto table_idx = distinct.distinct_targets[0]->Cast<BoundColumnRefExpression>().Binding().table_index;
+		bool can_add = true;
+		for (auto &target : distinct.distinct_targets) {
+			if (target->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+				can_add = false;
+				break;
+			}
+			auto &col_ref = target->Cast<BoundColumnRefExpression>();
+			distinct_group.insert(col_ref.Binding());
+			D_ASSERT(table_idx == col_ref.Binding().table_index);
+		}
+		if (can_add) {
+			pipe_info.distinct_groups[table_idx] = std::move(distinct_group);
+		}
+		break;
+	}
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+		auto &aggr = op.Cast<LogicalAggregate>();
+		if (aggr.grouping_sets.size() > 1) {
+			break;
+		}
+		// only resolve group by columns for now
+		column_binding_set_t distinct_group;
+		TableIndex table_idx = aggr.group_index;
+		for (idx_t i = 0; i < aggr.groups.size(); i++) {
+			distinct_group.insert(ColumnBinding(aggr.group_index, ProjectionIndex(i)));
+		}
+		if (!distinct_group.empty()) {
+			pipe_info.distinct_groups[table_idx] = std::move(distinct_group);
+		}
+		break;
+	}
+	case LogicalOperatorType::LOGICAL_PROJECTION: {
+		auto &projection = op.Cast<LogicalProjection>();
+		unordered_map<idx_t, vector<idx_t>> reference_records;
+		// for select distinct * from table, first projection then distinct. distinct_groups has record projection table
+		// id for select * from table group by col, first aggregate then projection. projection has aggregate table id.
+
+		// before traverse children, first check whether any distinct group ref this projection
+		auto it = pipe_info.distinct_groups.find(projection.table_index);
+		if (it != pipe_info.distinct_groups.end()) {
+			column_binding_set_t new_distinct_group;
+			auto &start_expr = projection.GetExpression(*it->second.begin());
+			if (start_expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+				// if the expression is not a column ref, we cannot eliminate the join
+				break;
+			}
+			bool could_add = true;
+			auto ref_id = start_expr.Cast<BoundColumnRefExpression>().Binding().table_index;
+			for (auto &col : it->second) {
+				auto &expression = projection.GetExpression(col);
+				if (expression.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+					// if the expression is not a column ref, we cannot eliminate the join
+					could_add = false;
+					break;
+				}
+				auto &col_ref = expression.Cast<BoundColumnRefExpression>();
+				if (ref_id != col_ref.Binding().table_index) {
+					could_add = false;
+					break;
+				}
+				new_distinct_group.insert(col_ref.Binding());
+			}
+			if (could_add) {
+				pipe_info.distinct_groups[ref_id] = std::move(new_distinct_group);
+			}
+		}
+		break;
+	}
+	case LogicalOperatorType::LOGICAL_GET: {
+		auto &get = op.Cast<LogicalGet>();
+		if (get.table_filters.HasFilters()) {
+			pipe_info.has_filter = true;
+		}
+		break;
+	}
+	default:
+		break;
+	}
+
+	if (op.children.size() == 1) {
+		// UNNEST emits multiple rows per input row, so a distinct group found below it does not hold above it
+		const auto invalidates_distinct = op.type == LogicalOperatorType::LOGICAL_UNNEST;
+		unordered_map<TableIndex, column_binding_set_t> distinct_groups_above;
+		if (invalidates_distinct) {
+			distinct_groups_above = pipe_info.distinct_groups;
+		}
+		OptimizeChildren(*op.children[0], op, idx);
+		if (invalidates_distinct) {
+			pipe_info.distinct_groups = std::move(distinct_groups_above);
+		}
+	} else {
+		children_root = op;
+		for (auto &child : op.children) {
+			auto child_optimizer = CreateChildren(*child);
+			child_optimizer->OptimizeInternal(std::move(child));
+			children.emplace_back(std::move(child_optimizer));
+		}
+		return;
+	}
+
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_PROJECTION: {
+		auto &projection = op.Cast<LogicalProjection>();
+		// after traversed children, here check whether any distinct group added in children
+		unordered_map<TableIndex, DistinctGroupRef> ref_table_columns;
+		for (idx_t proj_idx = 0; proj_idx < projection.expressions.size(); proj_idx++) {
+			auto &expression = projection.expressions.get(proj_idx);
+			if (expression->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+				auto &col_ref = expression->Cast<BoundColumnRefExpression>();
+				auto distinct_group_it = pipe_info.distinct_groups.find(col_ref.Binding().table_index);
+				if (distinct_group_it == pipe_info.distinct_groups.end()) {
+					continue;
+				}
+				if (ref_table_columns.find(col_ref.Binding().table_index) == ref_table_columns.end()) {
+					auto ref = DistinctGroupRef();
+					for (auto &col : distinct_group_it->second) {
+						ref.ref_column_ids.insert(col.column_index);
+					}
+					ref_table_columns[col_ref.Binding().table_index] = ref;
+				}
+				ref_table_columns[col_ref.Binding().table_index].distinct_group.insert(
+				    ColumnBinding(projection.table_index, ProjectionIndex(proj_idx)));
+				ref_table_columns[col_ref.Binding().table_index].ref_column_ids.erase(col_ref.Binding().column_index);
+			}
+		}
+		for (auto &refs : ref_table_columns) {
+			if (refs.second.ref_column_ids.empty()) {
+				pipe_info.distinct_groups[projection.table_index] = std::move(refs.second.distinct_group);
+			}
+		}
+		break;
+	}
+	default:
+		D_ASSERT(op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
+		break;
+	}
+}
+
+unique_ptr<LogicalOperator> JoinElimination::Optimize(unique_ptr<LogicalOperator> op) {
+	positions.Build(*op);
+	OptimizeInternal(std::move(op));
+	if (pipe_info.join_parent || !children.empty()) {
+		pipe_info.root = TryEliminateJoin();
+	}
+	return std::move(pipe_info.root);
+}
+
+void JoinElimination::OptimizeInternal(unique_ptr<LogicalOperator> op) {
+	pipe_info.root = std::move(op);
+	OptimizeChildren(*pipe_info.root, nullptr, 0);
+	for (auto table_index : references) {
+		auto entry = referenced_tables.find(table_index);
+		D_ASSERT(entry != referenced_tables.end());
+		if (--entry->second == 0) {
+			referenced_tables.erase(entry);
+		}
+	}
+	references.clear();
+}
+
+unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
+	D_ASSERT(pipe_info.root);
+	if (!children.empty()) {
+		D_ASSERT(!pipe_info.join_parent);
+		D_ASSERT(children_root);
+		D_ASSERT(children.size() == children_root->children.size());
+
+		for (idx_t idx = 0; idx < children.size(); idx++) {
+			children_root->children[idx] = children[idx]->TryEliminateJoin();
+		}
+		return std::move(pipe_info.root);
+	}
+	if (!pipe_info.join_parent) {
+		return std::move(pipe_info.root);
+	}
+
+	auto join_parent = pipe_info.join_parent;
+
+	auto &join_op = pipe_info.join_parent->children[pipe_info.join_index];
+	join_op->children[0] = left_child->TryEliminateJoin();
+	join_op->children[1] = right_child->TryEliminateJoin();
+
+	auto &join = join_op->Cast<LogicalComparisonJoin>();
+	auto inner_child_idx = InnerChildIndex(join.join_type);
+	if (!inner_child_idx.IsValid()) {
+		return std::move(pipe_info.root);
+	}
+	bool is_output_unique = join.join_type == JoinType::SINGLE;
+	const idx_t inner_idx = inner_child_idx.GetIndex();
+	const idx_t outer_idx = 1 - inner_idx;
+	auto &inner_child = inner_idx == 0 ? left_child : right_child;
+	if (inner_child->pipe_info.has_filter) {
+		return std::move(pipe_info.root);
+	}
+	if (join.filter_pushdown) {
+		return std::move(pipe_info.root);
+	}
+	// ensure join output columns only contains outer table columns
+	if (pipe_info.inner_referenced_above) {
+		return std::move(pipe_info.root);
+	}
+
+	if (inner_idx == 1) {
+		for (auto &distinct : right_child->pipe_info.distinct_groups) {
+			pipe_info.distinct_groups[distinct.first] = distinct.second;
+		}
+	} else {
+		for (auto &distinct : left_child->pipe_info.distinct_groups) {
+			pipe_info.distinct_groups[distinct.first] = distinct.second;
+		}
+	}
+
+	if (pipe_info.distinct_groups.empty()) {
+		return std::move(pipe_info.root);
+	}
+	// 1. TODO: guarantee by primary/foreign key
+
+	if (!is_output_unique) {
+		is_output_unique = true;
+		// 2. inner table join condition columns contains a whole distinct group
+		vector<ColumnBinding> col_bindings;
+		for (auto &condition : join.conditions) {
+			if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
+			    condition.GetLHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+			    condition.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+				is_output_unique = false;
+				break;
+			}
+			auto inner_binding = inner_idx == 0 ? condition.GetLHS().Cast<BoundColumnRefExpression>().Binding()
+			                                    : condition.GetRHS().Cast<BoundColumnRefExpression>().Binding();
+			col_bindings.push_back(inner_binding);
+		}
+		if (is_output_unique && !ContainDistinctGroup(col_bindings)) {
+			is_output_unique = false;
+		}
+	}
+	if (!is_output_unique) {
+		// 3. join result columns in join condition contains a whole distinct group
+		auto outer_bindings = join.children[outer_idx]->GetColumnBindings();
+		if (ContainDistinctGroup(outer_bindings)) {
+			is_output_unique = true;
+		}
+	}
+
+	if (is_output_unique) {
+		join_parent->children[pipe_info.join_index] = std::move(join_op->children[outer_idx]);
+	}
+	return std::move(pipe_info.root);
+}
+
+bool JoinElimination::ContainDistinctGroup(vector<ColumnBinding> &column_bindings) {
+	D_ASSERT(!column_bindings.empty());
+	auto &column_binding = column_bindings[0];
+	auto it = pipe_info.distinct_groups.find(column_binding.table_index);
+	if (it == pipe_info.distinct_groups.end()) {
+		return false;
+	}
+	unordered_set<ProjectionIndex> used_column_ids;
+	for (auto &binding : column_bindings) {
+		if (it->second.find(binding) == it->second.end()) {
+			continue;
+		}
+		used_column_ids.emplace(binding.column_index);
+	}
+	return used_column_ids.size() == it->second.size();
+}
+
+unique_ptr<Expression> JoinElimination::VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) {
+	referenced_tables[expr.Binding().table_index]++;
+	references.push_back(expr.Binding().table_index);
+	return nullptr;
+}
+
+} // namespace duckdb

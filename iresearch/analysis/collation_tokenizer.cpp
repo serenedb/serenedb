@@ -24,6 +24,7 @@
 #include <string>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -42,11 +43,7 @@ std::string CollationName(const duckdb::text::Locale& locale) {
 }  // namespace
 
 CollationTokenizer::CollationTokenizer(const Options& options)
-  : _collator{CollationName(options.locale)} {}
-
-Tokenizer::ptr CollationTokenizer::Make(Options opts) {
-  return std::make_unique<CollationTokenizer>(opts);
-}
+  : TypedTokenizer{kTraits}, _collator{CollationName(options.locale)} {}
 
 template<TokenLayout Layout, typename Sink>
 bool CollationTokenizer::DoFill(duckdb::string_t raw, Sink& sink) {

@@ -1,0 +1,68 @@
+show-column-names false
+
+# description: Test escaped quotes in expressions
+
+statement ok
+CREATE SCHEMA "SCH""EMA";
+
+statement ok
+CREATE TYPE "EN""UM" AS ENUM('ALL');
+
+statement ok
+CREATE TABLE "SCH""EMA"."TA""BLE"("COL""UMN" "EN""UM");
+
+statement ok
+INSERT INTO "SCH""EMA"."TA""BLE" VALUES ('ALL');
+
+# column references
+query
+SELECT "COL""UMN" FROM "SCH""EMA"."TA""BLE";
+----
+ALL
+
+query
+SELECT "TA""BLE"."COL""UMN" FROM "SCH""EMA"."TA""BLE";
+----
+ALL
+
+query
+SELECT "SCH""EMA"."TA""BLE"."COL""UMN" FROM "SCH""EMA"."TA""BLE";
+----
+ALL
+
+statement ok
+DROP TABLE "SCH""EMA"."TA""BLE";
+
+statement ok
+CREATE TABLE "SCH""EMA"."TA""BLE"("COL""UMN" ROW("SO""ME" ROW("I""N" INTEGER)));
+
+statement ok
+INSERT INTO "SCH""EMA"."TA""BLE" VALUES ({'so"me': {'i"n': 3}});
+
+# struct fields with column references
+query
+SELECT "COL""UMN"."SO""ME"."I""N" FROM "SCH""EMA"."TA""BLE";
+----
+3
+
+query
+SELECT "TA""BLE"."COL""UMN"."SO""ME"."I""N" FROM "SCH""EMA"."TA""BLE";
+----
+3
+
+query
+SELECT "SCH""EMA"."TA""BLE"."COL""UMN"."SO""ME"."I""N" FROM "SCH""EMA"."TA""BLE";
+----
+3
+
+# struct extract
+query
+SELECT (("SCH""EMA"."TA""BLE"."COL""UMN")."SO""ME")."I""N" FROM "SCH""EMA"."TA""BLE";
+----
+3
+
+# array index
+query
+SELECT "SCH""EMA"."TA""BLE"."COL""UMN"['SO"ME']['I"N'] FROM "SCH""EMA"."TA""BLE";
+----
+3

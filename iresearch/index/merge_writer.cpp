@@ -41,10 +41,9 @@
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/norm_reader_impl.hpp"
 #include "iresearch/formats/piece_fields.hpp"
@@ -52,6 +51,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/index_features.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -651,7 +651,7 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
     if (const auto* source_terms = src.reader->Field(id, dict);
         source_terms && field_limits::valid(source_terms->meta().norm)) {
       reader =
-        src.reader->Base().Index().Norms().Column(source_terms->meta().norm);
+        src.reader->Base().Reader().Norms().Column(source_terms->meta().norm);
     }
     if (!reader) {
       if (src.alive_count != 0) {
@@ -796,7 +796,7 @@ std::vector<MergeSource> Sources(
   for (const auto& ctx : readers) {
     sources.push_back(MergeSource{
       .reader = ctx.reader,
-      .col_reader = &ctx.reader->Base().Columns(),
+      .col_reader = &ctx.reader->Base().Reader(),
       .alive_count = static_cast<uint64_t>(ctx.reader->LiveDocs()),
     });
   }
@@ -920,9 +920,10 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const auto merged_norm_ids =
     MergeNorms(norms_writer, sources, field_meta_map, _field_options);
   auto norms = norms_writer.Commit(docs);
-  auto columns = ConcatInMemory(_directory->Db(), sources, _field_options);
-  auto index = std::make_shared<SegmentIndex>();
-  PieceFieldWriter field_writer{*index, /*compaction=*/true};
+  auto reader = std::make_shared<SegmentReader>(
+    _directory->Db(),
+    ConcatInMemory(_directory->Db(), sources, _field_options));
+  PieceFieldWriter field_writer{*reader, /*compaction=*/true};
   const FlushState state{
     .tracker = tracker,
     .doc_count = docs,
@@ -932,8 +933,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
                    KeyedDicts(field_meta_map))) {
     return {};
   }
-  return MakePiece(*_directory, tracker, id, docs, std::move(columns),
-                   std::move(norms.norms), std::move(index),
+  return MakePiece(tracker, id, docs, std::move(reader), std::move(norms.norms),
                    field_writer.TakePostings(), nullptr);
 }
 

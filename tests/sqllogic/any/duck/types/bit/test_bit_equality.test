@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: BIT equality
+
+query
+select bitstring('1', 6) from range(100000) group by 1;
+----
+000001

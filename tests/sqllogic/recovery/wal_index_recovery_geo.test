@@ -38,28 +38,15 @@ VACUUM (FLUSH_TABLE) wal_geo_t;
 
 # Plan check: geo distance + projection both served by the inverted index.
 query
-EXPLAIN SELECT pk FROM wal_geo_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM wal_geo_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: wal_geo_idx       │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Geo Distance ─────╮   │
-│ │ Field: geo(string) │   │
-│ │ Range: *, <1000    │   │
-│ │ Verify: false      │   │
-│ ╰────────────────────╯   │
-│ Table Filter:            │
-│ ╭─ Geo Distance ───────╮ │
-│ │ Field: geo(string)   │ │
-│ │ Range: *, <1000      │ │
-│ │ Verify: table filter │ │
-│ ╰──────────────────────╯ │
-│ Projections: pk          │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wal_geo_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+  Table Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
 
 # Pre-crash row: geo distance query works against on-disk segment.
 query

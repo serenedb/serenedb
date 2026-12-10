@@ -29,12 +29,14 @@
 
 #include <atomic>
 #include <chrono>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -96,6 +98,7 @@ bool Stopping() noexcept {
 }
 
 void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
+  SDB_IF_FAILURE("search_preload_skipped") { return; }
   std::vector<std::shared_ptr<const StoreVersion>> versions;
   for (const auto& store : stores) {
     if (auto version = store->PreloadState()) {
@@ -115,17 +118,13 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
         }
       }
       irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                       2 * segments.size(), [&](size_t i) {
+                       segments.size(), [&](size_t i) {
                          if (Stopping()) {
                            return;
                          }
-                         const auto& segment = *segments[i / 2];
+                         const auto& segment = *segments[i];
                          try {
-                           if (i % 2 == 0) {
-                             segment.Columns();
-                           } else {
-                             segment.Index();
-                           }
+                           segment.Reader();
                          } catch (const std::exception& e) {
                            SDB_WARN(
                              SEARCH, "segment ", segment.Id(),
@@ -190,7 +189,7 @@ bool RecoverSearchStorages(
         if (const auto status = table->CleanupUnsafe().res; !status.ok()) {
           cleaned.store(false, std::memory_order_relaxed);
           SDB_WARN(SEARCH, "cleanup of table '", table->GetId(),
-                   "' after log replay failed: ", status.message());
+                   "' after WAL replay failed: ", status.message());
         }
       }));
   }
@@ -198,7 +197,7 @@ bool RecoverSearchStorages(
   if (!tables.empty()) {
     const auto duration =
       absl::FromChrono(std::chrono::steady_clock::now() - begin);
-    SDB_INFO(SEARCH, "recovery: replayed the log into ",
+    SDB_INFO(SEARCH, "recovery: replayed the WAL into ",
              replayed_tables.load(std::memory_order_relaxed), " of ",
              tables.size(), " table(s) in ", absl::FormatDuration(duration));
   }
@@ -233,6 +232,23 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
     }
   }
   return tables;
+}
+
+std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
+  std::vector<uint64_t> ids;
+  for (const auto& [store, state] : tables) {
+    for (const auto& entry : state->entries) {
+      if (entry->Piece()) {
+        continue;
+      }
+      const auto& files = entry->segment->Files();
+      irs::ForEachSetBit(files.kinds,
+                         [&](uint32_t bit) { ids.push_back(files.ids[bit]); });
+    }
+  }
+  absl::c_sort(ids);
+  ids.erase(std::ranges::unique(ids).begin(), ids.end());
+  return ids;
 }
 
 std::vector<catalog::RecordBuffer> SnapshotRecords(

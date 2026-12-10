@@ -1,5 +1,6 @@
 ---
 title: Variant
+description: "Store values of mixed types in one VARIANT column. Check each value's type with variant_typeof, extract nested fields, and read or write VARIANT in Parquet."
 split: headings
 ---
 

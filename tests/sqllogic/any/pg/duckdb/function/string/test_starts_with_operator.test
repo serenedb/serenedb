@@ -1,0 +1,113 @@
+# description: ^@ starts_with operator test
+
+# starts_with of various lengths
+query
+SELECT 'hello world' ^@ 'h',
+       'hello world' ^@ 'he',
+       'hello world' ^@ 'hel',
+       'hello world' ^@ 'hell',
+       'hello world' ^@ 'hello',
+       'hello world' ^@ 'hello ',
+       'hello world' ^@ 'hello w',
+       'hello world' ^@ 'hello wo',
+       'hello world' ^@ 'hello wor',
+       'hello world' ^@ 'hello worl'
+----
+?column?	?column?	?column?	?column?	?column?	?column?	?column?	?column?	?column?	?column?
+t	t	t	t	t	t	t	t	t	t
+
+query
+SELECT 'hello world' ^@ 'a',
+       'hello world' ^@ 'ha',
+       'hello world' ^@ 'hea',
+       'hello world' ^@ 'hela',
+       'hello world' ^@ 'hella',
+       'hello world' ^@ 'helloa',
+       'hello world' ^@ 'hello a',
+       'hello world' ^@ 'hello wa',
+       'hello world' ^@ 'hello woa',
+       'hello world' ^@ 'hello wora'
+----
+?column?	?column?	?column?	?column?	?column?	?column?	?column?	?column?	?column?	?column?
+f	f	f	f	f	f	f	f	f	f
+
+# empty starts_with
+query
+select 'hello' ^@ '', '' ^@ '', NULL ^@ ''
+----
+?column?	?column?	?column?
+t	t	NULL
+
+statement ok
+CREATE TABLE strings(s VARCHAR, off INTEGER, length INTEGER);
+
+statement ok
+INSERT INTO strings VALUES ('hello', 1, 2), ('world', 2, 3), ('h', 1, 1), (NULL, 2, 2)
+
+# Test first letter
+query rowsort
+SELECT s ^@ 'h' FROM strings
+----
+?column?
+NULL
+f
+t
+t
+
+# Test multiple letters
+query rowsort
+SELECT s ^@ 'he' FROM strings
+----
+?column?
+NULL
+f
+f
+t
+
+# Test no match
+query rowsort
+SELECT s ^@ 'he-man' FROM strings
+----
+?column?
+NULL
+f
+f
+f
+
+# Test NULL constant in different places
+query rowsort
+SELECT NULL ^@ 'h' FROM strings
+----
+?column?
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT s ^@ NULL FROM strings
+----
+?column?
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT NULL ^@ NULL FROM strings
+----
+?column?
+NULL
+NULL
+NULL
+NULL
+
+# Test empty pattern
+query rowsort
+SELECT s ^@ '' FROM strings
+----
+?column?
+NULL
+t
+t
+t

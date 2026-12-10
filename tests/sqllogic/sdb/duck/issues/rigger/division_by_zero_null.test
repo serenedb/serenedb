@@ -1,0 +1,49 @@
+show-column-names false
+control comparemode duckdb
+
+# description: SQLancer bug that detected an error in casting of the result of a sum to double
+
+statement ok
+SET ieee_floating_point_ops=false;
+
+statement ok
+SET error_on_division_by_zero=false;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE TABLE t0(c0 DOUBLE, c1 DOUBLE);;
+
+statement ok
+INSERT INTO t0 VALUES(0.0,0.0);
+
+statement ok
+INSERT INTO t0 VALUES(0.0,NULL);
+
+statement ok
+COMMIT;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE TABLE t1(c0 DOUBLE);
+
+statement ok
+INSERT INTO t1 VALUES(10000.0);
+
+statement ok
+INSERT INTO t1 VALUES(0.0);
+
+statement ok
+COMMIT;
+
+statement error value out of range: overflow
+SELECT c0, exp(c0) IS NULL FROM t1;
+
+statement error value out of range: overflow
+SELECT c0, exp(c0) FROM t1;
+
+statement error value out of range: overflow
+SELECT c0 FROM t1 WHERE exp(c0) IS NULL;

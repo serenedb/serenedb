@@ -1,5 +1,6 @@
 ---
 title: DELETE
+description: "Remove rows from a table with DELETE and a WHERE clause, return the deleted rows with RETURNING, or empty whole tables with TRUNCATE."
 split: headings
 ---
 
@@ -38,7 +39,7 @@ A [job](../create_job/index.md) that deletes rows older than a cutoff keeps a ta
 
 <SqlLogicTest id="sql/statements/delete/index/example_007" />
 
-The log space of a delete grows with the number of stretches of consecutive rows it removes, not with the number of rows: the oldest rows of a table filled in time order are one stretch, however many rows go. Rows deleted one by one from among rows that stay are a stretch each. Finding the rows to delete still reads each of them.
+The write-ahead log (WAL) space of a delete grows with the number of stretches of consecutive rows it removes, not with the number of rows: the oldest rows of a table filled in time order are one stretch, however many rows go. Rows deleted one by one from among rows that stay are a stretch each. Finding the rows to delete still reads each of them.
 
 ## Syntax
 
@@ -62,4 +63,4 @@ PostgreSQL makes `TRUNCATE` wait for the transactions that are writing to the ta
 
 ## Limitations on Reclaiming Memory and Disk Space
 
-Running `DELETE` does not reclaim space at once: a deleted row stays in its segment until compaction rewrites that segment. [Background compaction](../../indexes/inverted/maintenance.md#background-compaction) drops deleted rows as it merges segments, and [`VACUUM (COMPACT_TABLE)`](../../statements/vacuum/index.md) rewrites a table's segments without them at once. In an attached DuckDB database file, space is reclaimed by a `CHECKPOINT`.
+Running `DELETE` does not reclaim space at once: a deleted row stays in its segment until compaction rewrites that segment. [Background compaction](../../indexes/inverted/maintenance.md#background-compaction) drops deleted rows as it merges segments, and [`VACUUM (COMPACT_TABLE)`](../../statements/vacuum/index.md) rewrites a table's segments without them at once.

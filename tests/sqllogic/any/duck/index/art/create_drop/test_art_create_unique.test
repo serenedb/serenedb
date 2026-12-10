@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Test unique ART creation
+
+statement ok
+CREATE TABLE t0(c0 INTEGER);
+
+statement ok
+CREATE UNIQUE INDEX i0 ON t0(c0);
+
+statement ok
+INSERT INTO t0(c0) VALUES (1);
+
+statement ok
+CREATE TABLE merge_violation (id INT);
+
+statement ok
+INSERT INTO merge_violation SELECT range FROM range(2048);
+
+statement ok
+INSERT INTO merge_violation SELECT range + 10000 FROM range(2048);
+
+statement ok
+INSERT INTO merge_violation VALUES (2047);
+
+onlyif duckdb
+statement error
+CREATE UNIQUE INDEX idx ON merge_violation(id);
+----
+<REGEX>:.*contains duplicates on indexed column.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*contains duplicates on indexed column.*
+skipif duckdb
+statement error
+CREATE UNIQUE INDEX idx ON merge_violation(id);

@@ -76,7 +76,7 @@ id	body
 3	vedernikoff pins snapshots
 
 query
-EXPLAIN SELECT id, body FROM vch_lookup_idx WHERE body @@ ts_phrase('vedernikoff');
+EXPLAIN (FORMAT compact) SELECT id, body FROM vch_lookup_idx WHERE body @@ ts_phrase('vedernikoff');
 ----
 QUERY PLAN
 <slt:ignore>Lookup: iceberg<slt:ignore>

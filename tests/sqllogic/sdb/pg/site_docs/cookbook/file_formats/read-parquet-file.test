@@ -115,11 +115,11 @@ FROM parquet_metadata('${__TEST_DIR__}/tickets.parquet')
 ORDER BY row_group_id, column_id;
 ----
 row_group_id	path_in_schema	type	compression	stats_min	stats_max
-0	id	INT32	SNAPPY	1	5
-0	opened_on	INT32	SNAPPY	2026-03-02	2026-03-05
-0	product	BYTE_ARRAY	SNAPPY	api	search
-0	priority	BYTE_ARRAY	SNAPPY	high	medium
-0	body	BYTE_ARRAY	SNAPPY	Export endpoint times out on large result sets	Typo on the search settings page
+0	id	INT32	ZSTD	1	5
+0	opened_on	INT32	ZSTD	2026-03-02	2026-03-05
+0	product	BYTE_ARRAY	ZSTD	api	search
+0	priority	BYTE_ARRAY	ZSTD	high	medium
+0	body	BYTE_ARRAY	ZSTD	Export endpoint times out on large result sets	Typo on the search settings page
 
 # DOCS_TEST: write_partitioned
 

@@ -29,16 +29,16 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parser/column_list.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parser/column_list.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/store/storage.hpp>
@@ -69,7 +69,6 @@
 #include "search/store_replay.h"
 #include "search/store_stats.h"
 #include "search/version_chain.h"
-#include "utils/drain_gate.h"
 
 namespace duckdb {
 
@@ -175,7 +174,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool keep_deleted);
   uint64_t LiveDocs() const;
   uint64_t ByteSize() const;
-  irs::WrittenSegment OpenSegment(const LoggedSegment& segment) const;
+  irs::WrittenSegment OpenSegment(const irs::SegmentEntry& segment) const;
 
   struct Memory {
     std::vector<std::shared_ptr<const StoreEntry>> pieces;
@@ -278,8 +277,7 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   // `field_options` (nullable) is the per-merge per-column encoding config,
   // pinned by the caller for the whole merge.
-  ResultWithTime CompactUnsafe(utils::DrainGate::Pass maintenance,
-                               const irs::CompactionPolicy& policy,
+  ResultWithTime CompactUnsafe(const irs::CompactionPolicy& policy,
                                const irs::MergeWriter::FlushProgress& progress,
                                bool& empty_compaction,
                                const irs::IndexFieldOptions* field_options,
@@ -293,6 +291,7 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   bool Settle();
   void Pack();
+  void AwaitStorage() const;
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
                                            uint32_t target_segments);
 
@@ -362,8 +361,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool contended = false;
   };
 
-  GroupCompaction CompactGroup(duckdb::ClientContext& context,
-                               std::span<const uint64_t> ids,
+  GroupCompaction CompactGroup(std::span<const uint64_t> ids,
                                const irs::MergeWriter::FlushProgress& progress,
                                const irs::Workers& workers);
 
@@ -439,6 +437,11 @@ class Store final : public std::enable_shared_from_this<Store>,
   // spawn competing maintenance loops.
   std::atomic<bool> _tasks_started{false};
 #endif
+};
+
+struct TableSnapshot {
+  std::shared_ptr<Store> store;
+  std::shared_ptr<const StoreVersion> state;
 };
 
 }  // namespace sdb::search

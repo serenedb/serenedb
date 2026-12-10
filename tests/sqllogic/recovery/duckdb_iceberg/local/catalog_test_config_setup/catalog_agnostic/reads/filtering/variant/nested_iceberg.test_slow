@@ -1,0 +1,66 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: file pruning on deeply nested shredded VARIANT fields via upper/lower bounds
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_nested_tbl;
+
+# data file 1: nested zip codes 1000-1200
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_nested_tbl WITH ('format-version'='3') as from values
+({'person': {'name': 'Alice', 'address': {'city': 'NYC', 'zip': 1000}}}::VARIANT),
+({'person': {'name': 'Bob',   'address': {'city': 'LA',  'zip': 1100}}}::VARIANT),
+({'person': {'name': 'Chad',  'address': {'city': 'SF',  'zip': 1200}}}::VARIANT) t(variant_col);
+
+# data file 2: nested zip codes 2000-2200
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_nested_tbl values
+({'person': {'name': 'Dylan', 'address': {'city': 'ATX', 'zip': 2000}}}::VARIANT),
+({'person': {'name': 'Eric',  'address': {'city': 'SEA', 'zip': 2100}}}::VARIANT),
+({'person': {'name': 'Frank', 'address': {'city': 'BOS', 'zip': 2200}}}::VARIANT);
+
+statement ok
+call enable_logging('Iceberg');
+
+# zip > 1500 prunes data file 1 (max zip 1200)
+query rowsort
+select * from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip > 1500;
+----
+("(""(ATX,2000)"",Dylan)")
+("(""(BOS,2200)"",Frank)")
+("(""(SEA,2100)"",Eric)")
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# zip < 1500 prunes data file 2 (min zip 2000)
+query rowsort
+select * from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip < 1500;
+----
+("(""(LA,1100)"",Bob)")
+("(""(NYC,1000)"",Alice)")
+("(""(SF,1200)"",Chad)")
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1

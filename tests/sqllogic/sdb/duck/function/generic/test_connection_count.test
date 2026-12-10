@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+# description: Test the connection_count table function.
+
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+query
+SELECT count FROM sdb_connection_count();
+----
+3

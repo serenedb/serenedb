@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+CREATE TABLE cbc_src (id INTEGER, c "char", t TEXT);
+
+
+statement ok
+INSERT INTO cbc_src VALUES (1, 'a', 'a'), (2, '\351', 'é'), (3, '\377', 'z'), (4, '', ''), (5, NULL, NULL);
+
+
+statement count 5
+COPY cbc_src TO '${__TEST_DIR__}/copy_binary_char.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbc_dst (id INTEGER, c "char", t TEXT);
+
+
+statement count 5
+COPY cbc_dst FROM '${__TEST_DIR__}/copy_binary_char.bin' (FORMAT binary);
+
+
+query
+SELECT d.id, d.c = s.c AS same_c, d.c::TEXT AS c, d.t
+FROM cbc_dst d
+JOIN cbc_src s USING (id)
+ORDER BY d.id;
+----
+id	same_c	c	t
+1	t	a	a
+2	t	\\351	é
+3	t	\\377	z
+4	t	(empty)	(empty)
+5	NULL	NULL	NULL

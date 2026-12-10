@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Test bug from issue 9952
+
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/num.tsv.gz',quote = '"')
+----
+<slt:ignore>* Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.<slt:ignore>
+
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/num.tsv.gz',quote = '"', strict_mode = false)
+
+statement ok
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/num.tsv.gz')

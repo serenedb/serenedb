@@ -1,5 +1,6 @@
 ---
 title: TSQUERY
+description: "TSQUERY is the type of a full-text query used with the @@ operator. Build one from a string or ts_phrase, and combine queries with ||, && and ##."
 split: headings
 ---
 

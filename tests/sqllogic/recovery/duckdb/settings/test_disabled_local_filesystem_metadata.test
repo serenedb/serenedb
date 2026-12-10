@@ -16,6 +16,8 @@ statement ok
 SELECT * FROM sdb_secrets();
 
 # duckdb_extensions() scans the local extension directory, so it fails
-# DUCKDB_ERROR: File system LocalFileSystem has been disabled by configuration
+onlyif duckdb
 statement error
 SELECT * FROM duckdb_extensions();
+----
+File system LocalFileSystem has been disabled by configuration

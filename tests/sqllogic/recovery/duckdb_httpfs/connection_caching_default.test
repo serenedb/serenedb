@@ -5,6 +5,7 @@ control comparemode duckdb
 
 # description: Connection caching is enabled by default (no SET required)
 
+onlyif duckdb
 statement ok
 LOAD httpfs;
 

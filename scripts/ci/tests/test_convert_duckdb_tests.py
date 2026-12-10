@@ -40,14 +40,23 @@ def conv(tmp_path_factory):
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     duckdb = tmp_path_factory.mktemp("serened") / "iresearch"
+    core = tmp_path_factory.mktemp("duckdb")
     for path, text in ((duckdb / "common" / "settings.json", json.dumps(SETTINGS)),
-                       (duckdb / "main" / "extension_entries.hpp", EXTENSION_ENTRIES),
+                       (core / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp", EXTENSION_ENTRIES),
                        (duckdb / "demo" / "demo_extension.cpp", CORE_EXTENSION),
                        (duckdb / "fork" / "s3" / "fork_extension.cpp", FORK_EXTENSION)):
         path.parent.mkdir(parents=True)
         path.write_text(text)
     module.SERENED_DUCKDB = duckdb
+    module.DUCKDB_CORE = core
     return module
+
+
+@pytest.fixture(autouse=True)
+def sources(conv):
+    serened, core = conv.SERENED_DUCKDB, conv.DUCKDB_CORE
+    yield
+    conv.SERENED_DUCKDB, conv.DUCKDB_CORE = serened, core
 
 
 def files(root):
@@ -55,14 +64,14 @@ def files(root):
 
 
 def test_the_sample_files_convert_to_the_expected_files(conv, tmp_path):
-    assert conv.main(["convert", "--duckdb", str(CASES / "duckdb"), "--work", str(tmp_path)]) == 0
+    assert conv.main(["convert", "--duckdb", str(CASES / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path)]) == 0
     assert files(tmp_path / "converted") == files(CASES / "converted")
     assert json.loads((tmp_path / "converted.json").read_text()) == json.loads((CASES / "converted.json").read_text())
 
 
 def test_an_import_without_references_places_the_expected_files_and_manifest(conv, tmp_path):
     root = tmp_path / "root"
-    assert conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--work", str(tmp_path / "work"),
+    assert conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "work"),
                       "--root", str(root)]) == 0
     assert files(root) == files(CASES / "root")
 
@@ -107,7 +116,7 @@ def test_an_import_runs_both_references_and_places_each_file_by_the_rule(conv, t
     runner.write_text(FAKE_RUNNER)
     runner.chmod(0o755)
     root = tmp_path / "root"
-    assert conv.main(["import", "--duckdb", str(tmp_path / "duckdb"), "--work", str(tmp_path / "work"),
+    assert conv.main(["import", "--duckdb", str(tmp_path / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "work"),
                       "--root", str(root), "--runner", str(runner), "--pg", "--fake pg", "--duck",
                       "--fake duck", "--jobs", "2"]) == 0
     files = json.loads((root / "tests" / "resources" / "duckdb_import.json").read_text())["files"]
@@ -133,7 +142,7 @@ def test_an_import_runs_both_references_and_places_each_file_by_the_rule(conv, t
 
 def test_the_report_tells_where_each_file_went_and_how_it_runs_on_serened(conv, tmp_path):
     work, root = tmp_path / "work", tmp_path / "root"
-    conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--work", str(work), "--root", str(root)])
+    conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(work), "--root", str(root)])
     failure = {"line": 5, "sql": "SELECT 1", "outcome": "values", "class": "values"}
     results = {"sdb/duck/types/basic.test": {"status": "failed", "detail": "", "failures": [failure]},
                "sdb/duck/types/loops.test": {"status": "passed", "detail": "", "failures": []}}
@@ -168,7 +177,7 @@ with open(out / "results.jsonl", "w") as results:
 
 def test_a_check_runs_the_placed_files_on_serened_and_leaves_the_tree_as_it_was(conv, tmp_path, monkeypatch):
     work, repo = tmp_path / "work", tmp_path / "repo"
-    conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--work", str(work), "--root", str(tmp_path / "root")])
+    conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(work), "--root", str(tmp_path / "root")])
     (repo / "scripts" / "ci").mkdir(parents=True)
     (repo / "scripts" / "ci" / "test.py").write_text(FAKE_TEST)
     monkeypatch.setattr(conv, "ROOT", repo)
@@ -191,7 +200,7 @@ def test_a_check_runs_the_placed_files_on_serened_and_leaves_the_tree_as_it_was(
 
 def test_the_same_input_gives_the_same_output(conv, tmp_path):
     for name in ("a", "b"):
-        conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--work", str(tmp_path / name / "work"),
+        conv.main(["import", "--duckdb", str(CASES / "duckdb"), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / name / "work"),
                    "--root", str(tmp_path / name / "root")])
     assert files(tmp_path / "a" / "root") == files(tmp_path / "b" / "root")
 
@@ -214,7 +223,7 @@ def test_a_rerun_places_new_files_merges_changed_ones_and_reports_the_rest(conv,
     git(upstream, "add", "-A")
     git(upstream, "commit", "-q", "-m", "first")
     root = tmp_path / "root"
-    conv.main(["import", "--duckdb", str(upstream), "--work", str(tmp_path / "w1"), "--root", str(root)])
+    conv.main(["import", "--duckdb", str(upstream), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "w1"), "--root", str(root)])
     ours = root / SQLLOGIC / "sdb" / "duck" / "types"
     edit(ours / "indexes.test", "# description: Indexes are serened's own\n",
          "# description: Indexes are serened's own\n# ours: an edit after the import\n")
@@ -229,7 +238,7 @@ def test_a_rerun_places_new_files_merges_changed_ones_and_reports_the_rest(conv,
     git(upstream, "add", "-A")
     git(upstream, "commit", "-q", "-m", "second")
 
-    conv.main(["update", "--duckdb", str(upstream), "--work", str(tmp_path / "w2"), "--root", str(root)])
+    conv.main(["update", "--duckdb", str(upstream), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "w2"), "--root", str(root)])
     summary = json.loads((tmp_path / "w2" / "update.json").read_text())
     assert summary["new"] == ["types/new_file.test"]
     assert summary["deleted"] == ["explain/explain_select.test"]
@@ -267,13 +276,13 @@ def test_an_update_runs_the_references_again_for_the_parts_that_need_them(conv, 
     runner.chmod(0o755)
     engines = ["--runner", str(runner), "--pg", "--fake pg", "--duck", "--fake duck", "--jobs", "2"]
     root = tmp_path / "root"
-    conv.main(["import", "--duckdb", str(upstream), "--work", str(tmp_path / "w1"), "--root", str(root), *engines])
+    conv.main(["import", "--duckdb", str(upstream), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "w1"), "--root", str(root), *engines])
 
     edit(sql / "whole_pg.test", "SELECT 1\n----\n1\n", "SELECT 1\n----\n1\n\nquery I\nSELECT 6\n----\n6\n")
     edit(sql / "split.test", "----\n4\n", "----\n4\n\nquery I\nSELECT 7 -- fails on pg, answers 8 on duck\n----\n7\n")
     git(upstream, "add", "-A")
     git(upstream, "commit", "-q", "-m", "second")
-    conv.main(["update", "--duckdb", str(upstream), "--work", str(tmp_path / "w2"), "--root", str(root), *engines])
+    conv.main(["update", "--duckdb", str(upstream), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "w2"), "--root", str(root), *engines])
 
     summary = json.loads((tmp_path / "w2" / "update.json").read_text())
     assert sorted(summary["merged"]) == ["x/split.test", "x/whole_pg.test"]
@@ -811,6 +820,7 @@ def test_a_dollar_quoted_body_is_not_substituted(conv, tmp_path):
     ("extensions/load.test", "DuckDB's extension loading: serened links its extensions"),
     ("storage/wal/wal_autocheckpoint_entries.test", "feature removed in #2983: DuckDB database files"),
     ("connect/connect_syntax.test", "feature removed in #2983: DuckDB in-memory databases"),
+    ("table_function/duckdb_extensions.test", "feature removed in #2983: extension framework"),
 ])
 def test_duckdbs_storage_index_and_transactions_run_on_ours(conv, tmp_path, rel, dropped):
     out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\nquery I\nSELECT count(*) FROM t\n"
@@ -822,6 +832,31 @@ def test_a_test_of_the_fork_s_own_speed_runs_on_serened_only(conv, tmp_path):
     out = convert_text(conv, tmp_path, "statement ok\nSET max_execution_time=10000;\n\nquery I\nSELECT 1\n----\n1\n",
                        "window/test_window_filtered_count.test_slow")
     assert out.rule == "sdb" and not out.drop
+
+
+@pytest.mark.parametrize("sql, what", [
+    ("LOAD httpfs", "`LOAD`"),
+    ("INSTALL httpfs", "`INSTALL`"),
+    ("FORCE  INSTALL httpfs", "`FORCE INSTALL`"),
+    ("UPDATE EXTENSIONS", "`UPDATE EXTENSIONS`"),
+    ("EXPLAIN ( t , s , t ) LOAD XMLCONCAT", "`LOAD`"),
+    ("SET autoload_known_extensions=false", "`autoload_known_extensions`"),
+    ("RESET extension_directory", "`extension_directory`"),
+    ("pragma extension_versions;", "`extension_versions`"),
+    ("SELECT * FROM duckdb_extensions();", "`duckdb_extensions`"),
+])
+def test_the_extension_framework_s_statements_run_on_duckdb_only(conv, tmp_path, sql, what):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    statement = next(o for o in out.records if o.kind == "statement")
+    assert statement.sql == sql and statement.conditions == ["onlyif duckdb"]
+    assert (1, f"{what}: feature removed in #2983: extension framework, DuckDB alone runs it") in out.changes
+    query = next(o for o in out.records if o.kind == "query")
+    assert query.conditions == []
+
+
+def test_a_query_of_the_extension_framework_runs_on_duckdb_only(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "query I\nSELECT count(*) FROM duckdb_extensions() WHERE loaded\n----\n0\n")
+    assert [o.conditions for o in out.records if o.kind == "query"] == [["onlyif duckdb"]]
 
 
 @pytest.mark.parametrize("text", ["# name: test/sql/x/t.test\n# group: [x]\n\n",
@@ -1333,7 +1368,7 @@ def test_relaxed_records_survive_a_reinstall_and_an_upstream_merge(conv, tmp_pat
     git(upstream, "add", "-A")
     git(upstream, "commit", "-q", "-m", "first")
     root = tmp_path / "root"
-    conv.main(["import", "--duckdb", str(upstream), "--work", str(tmp_path / "w1"), "--root", str(root)])
+    conv.main(["import", "--duckdb", str(upstream), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "w1"), "--root", str(root)])
     record = root / "tests" / "resources" / "duckdb_import.json"
     manifest = json.loads(record.read_text())
     placed = manifest["files"]["x/e.test"]["parts"][0]["path"]
@@ -1354,7 +1389,7 @@ def test_relaxed_records_survive_a_reinstall_and_an_upstream_merge(conv, tmp_pat
 
     edit(upstream / "test" / "sql" / "x" / "e.test", "SELECT count(*) FROM t\n----\n0", "SELECT count(*) FROM t\n----\n1")
     git(upstream, "commit", "-q", "-am", "second")
-    conv.main(["update", "--duckdb", str(upstream), "--work", str(tmp_path / "w2"), "--root", str(root)])
+    conv.main(["update", "--duckdb", str(upstream), "--duckdb-core", str(conv.DUCKDB_CORE), "--work", str(tmp_path / "w2"), "--root", str(root)])
     merged = file.read_text()
     assert "# DUCKDB_ERROR: PRIMARY KEY or UNIQUE constraint violation\nstatement error\n" in merged
     assert "SELECT count(*) FROM t\n----\n1\n" in merged

@@ -62,6 +62,10 @@ REMOVED = {
         "storage/wal/wal_replay_unbound_index_shutdown_checkpoint.test",
         "storage/wal/wal_torn_uncommitted_row_group.test"),
     "DuckDB in-memory databases": ("connect/connect_string_ephemeral.test", "connect/connect_syntax.test"),
+    "extension framework": (
+        "peg_parser/parser/load_extension.test", "peg_parser/transformer/load_statement.test",
+        "peg_parser/transformer/update_extensions.test", "settings/test_external_access_metadata.test",
+        "table_function/duckdb_extensions.test"),
 }
 AREAS = [
     *((rel, "drop", f"feature removed in #2983: {feature}") for feature, rels in REMOVED.items() for rel in rels),
@@ -129,8 +133,18 @@ TEST_CONFIGS = re.compile(
     r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode)\b[^;]*;?\s*$",
     re.I | re.S)
 SERENED_DUCKDB = ROOT / "iresearch"
+DUCKDB_CORE = None
 CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
 SETTING = re.compile(r"^\s*(?:SET|RESET|PRAGMA)\s+(?:(GLOBAL|SESSION|LOCAL)\s+)?\"?(\w+)", re.I)
+EXTENSION_STATEMENT = re.compile(r"^\s*(?:EXPLAIN\s*(?:\([^)]*\))?\s*(?:ANALY[SZ]E\s+)?)?"
+                                 r"(LOAD|INSTALL|FORCE\s+INSTALL|UPDATE\s+EXTENSIONS)\b", re.I)
+EXTENSION_SETTINGS = frozenset((
+    "allow_community_extensions", "allow_extension_repositories", "allow_extensions_metadata_mismatch",
+    "allow_unsigned_extensions", "autoinstall_extension_repository", "autoinstall_known_extensions",
+    "autoload_known_extensions", "custom_extension_repository", "extension_directories", "extension_directory",
+    "extension_repository_directory"))
+EXTENSION_FUNCTIONS = re.compile(r"\b(duckdb_extensions|duckdb_extension_repositories|pragma_extension_versions)\s*\(|"
+                                 r"^\s*PRAGMA\s+(extension_versions)\b", re.I | re.M)
 EXTENSION_OPTION = re.compile(r"\bAddExtensionOption\(\s*\"(\w+)\"")
 DUCKDB_FILE = re.compile(
     r"\bread_duckdb\s*\(|\bduckdb_scan\s*\(|"
@@ -674,12 +688,26 @@ def rename_namespaces(sql, names):
 
 
 @functools.cache
+def extension_framework(sql):
+    m = EXTENSION_STATEMENT.match(sql)
+    if m:
+        return f"`{' '.join(m.group(1).split()).upper()}`"
+    m = SETTING.match(sql)
+    if m and m.group(2).lower() in EXTENSION_SETTINGS:
+        return f"`{m.group(2).lower()}`"
+    m = EXTENSION_FUNCTIONS.search(sql)
+    if m:
+        return f"`{(m.group(1) or m.group(2)).lower()}`"
+    return None
+
+
+@functools.cache
 def autoloaded(duckdb):
-    path = duckdb / "main" / "extension_entries.hpp"
+    path = duckdb / "src" / "include" / "duckdb" / "main" / "extension_entries.hpp"
     m = re.search(r"AUTOLOADABLE_EXTENSIONS\[\]\s*=\s*\{([^}]*)\}", path.read_text()) if path.is_file() else None
     if not m:
-        raise SystemExit(f"{path} lists no AUTOLOADABLE_EXTENSIONS: serened's DuckDB sources tell which extensions "
-                         f"DuckDB loads itself, pass them as --serened-duckdb")
+        raise SystemExit(f"{path} lists no AUTOLOADABLE_EXTENSIONS: a DuckDB checkout tells which extensions DuckDB, "
+                         f"the comparison engine, loads itself; an extension's tests pass it as --duckdb-core")
     return frozenset(re.findall(r'"(\w+)"', m.group(1)))
 
 
@@ -1224,6 +1252,11 @@ class Converter:
             self.change(r.line, "follows an unconditional `continue`, dropped")
             return []
         produced = getattr(self, "on_" + r.kind.replace("-", "_"))(r)
+        what = extension_framework(r.sql) if r.kind in ("statement", "query") and produced else None
+        if what:
+            self.change(r.line, f"{what}: feature removed in #2983: extension framework, DuckDB alone runs it")
+            for o in produced:
+                o.conditions.append("onlyif duckdb")
         own = [f"{k} {t}" for k, t in kept]
         for o in produced:
             extra = guards if o.kind in RUNNABLE and r.kind != "include" else []
@@ -1434,7 +1467,7 @@ class Converter:
             self.change(r.line, "`require no_extension_autoloading`: serened links its extensions, dropped")
             return []
         if name in LINKED_EXTENSIONS:
-            if name in autoloaded(SERENED_DUCKDB):
+            if name in autoloaded(DUCKDB_CORE):
                 self.change(r.line, f"`require {name}`: serened links {name}, dropped")
                 return []
             self.change(r.line, f"`require {name}`: serened links {name}, DuckDB loads it")
@@ -2238,7 +2271,8 @@ def meta(work):
 
 def save_meta(work, duckdb):
     save_json(work / "meta.json", {"duckdb": str(duckdb), "commit": upstream_commit(duckdb),
-                                   "serened_duckdb": str(SERENED_DUCKDB), "source": SOURCE})
+                                   "serened_duckdb": str(SERENED_DUCKDB), "duckdb_core": str(DUCKDB_CORE),
+                                   "source": SOURCE})
 
 
 def use_source(name):
@@ -3435,7 +3469,7 @@ def engine_options(p, runner_required):
 
 
 def main(argv):
-    global SERENED_DUCKDB
+    global SERENED_DUCKDB, DUCKDB_CORE
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     commands = {"convert": convert_cmd, "reference": reference, "place": place, "install": install,
@@ -3448,6 +3482,10 @@ def main(argv):
             p.add_argument("--duckdb", type=Path, required=True)
             p.add_argument("--serened-duckdb", type=Path, default=SERENED_DUCKDB,
                            help="serened's DuckDB sources, whose settings say which settings are server-wide")
+            p.add_argument("--duckdb-core", type=Path,
+                           help="the DuckDB checkout whose src/include/duckdb/main/extension_entries.hpp lists the "
+                                "extensions DuckDB, the comparison engine, autoloads (default: --duckdb; an "
+                                "extension's checkout passes DuckDB's)")
             p.add_argument("--source", default=SOURCE,
                            help="the name of the checkout's tests (an extension's repository, duckdb_spatial), "
                                 "under which they and their data go")
@@ -3476,9 +3514,11 @@ def main(argv):
     args = parser.parse_args(argv)
     if "serened_duckdb" in args:
         SERENED_DUCKDB = args.serened_duckdb.resolve()
+        DUCKDB_CORE = (args.duckdb_core or args.duckdb).resolve()
         use_source(args.source)
     elif (args.work / "meta.json").is_file():
         SERENED_DUCKDB = Path(meta(args.work)["serened_duckdb"])
+        DUCKDB_CORE = Path(meta(args.work).get("duckdb_core") or meta(args.work)["duckdb"])
         use_source(meta(args.work).get("source", SOURCE))
     commands[args.command](args)
     return 0

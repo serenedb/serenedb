@@ -12,6 +12,7 @@ statement ok
 set logging_level='debug'
 
 #FIXME: logging types are not registered to extensions
+onlyif duckdb
 statement ok
 LOAD iceberg;
 

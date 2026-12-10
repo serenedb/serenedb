@@ -1,5 +1,7 @@
 ---
-title: Union Functions
+title: "Union Functions: create and read UNION values"
+sidebar_label: Union Functions
+description: "Create values of the UNION type with union_value, find which tag is selected with union_tag, and read a member with union_extract or dot notation."
 split: headings
 ---
 

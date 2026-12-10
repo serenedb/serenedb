@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3080
+show-column-names false
+
+control substitution on
+
+# description: Section lines count from the file's first line, as the extractors' line numbers do
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+query
+SELECT section_id, level, start_line, end_line FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md') ORDER BY start_line, level;
+----
+frontmatter	0	1	3
+head	1	1	3
+sub	2	4	9
+empty	1	10	10
+child	2	11	12
+
+query
+SELECT list_transform(md_extract_sections(content), lambda s: s.start_line), md_extract_code_blocks(content)[1].line_number FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md');
+----
+{1,4,10,11}	12
+
+query
+SELECT section_id, start_line, end_line FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', content_mode := 'full') WHERE level = 1 ORDER BY start_line;
+----
+head	1	9
+empty	10	12
+
+query
+SELECT s.start_line, s.end_line FROM (SELECT unnest(md_extract_sections(E'---\r\na: 1\r\n---\r\n\r\n# H\r\nx')) AS s);
+----
+2	3
+
+query
+SELECT s.start_line, s.end_line FROM (SELECT unnest(md_extract_sections(E'# H\nx')) AS s);
+----
+1	2

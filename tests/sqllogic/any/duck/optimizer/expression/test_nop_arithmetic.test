@@ -1,0 +1,147 @@
+show-column-names false
+
+# description: Test NOP arithmetic expressions
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER)
+
+statement ok
+INSERT INTO test VALUES (42, 10), (43, 100);
+
+# a + 0
+query rowsort
+SELECT a + 0 FROM test
+----
+42
+43
+
+# 0 + a
+query rowsort
+SELECT 0 + a FROM test
+----
+42
+43
+
+# a - 0
+query rowsort
+SELECT a - 0 FROM test
+----
+42
+43
+
+# 0 - a
+query rowsort
+SELECT 0 - a FROM test
+----
+-42
+-43
+
+# a * 1
+query rowsort
+SELECT a * 1 FROM test
+----
+42
+43
+
+# 1 * a
+query rowsort
+SELECT 1 * a FROM test
+----
+42
+43
+
+# a * 0 => 0
+query rowsort
+SELECT a * 0 FROM test
+----
+0
+0
+
+query rowsort
+SELECT 0 * a FROM test
+----
+0
+0
+
+# a / 1
+query rowsort
+SELECT a / 1 FROM test
+----
+42
+43
+
+# 1 / a
+query rowsort
+SELECT 1 // a FROM test
+----
+0
+0
+
+# a / 0 => error
+statement error
+SELECT a // 0 FROM test
+----
+<REGEX>:.*Division by zero.*
+
+
+statement ok
+SET error_on_division_by_zero=false;
+
+# a / 0 => NULL without error_on_division_by_zero
+query rowsort
+SELECT a // 0 FROM test
+----
+NULL
+NULL
+
+statement ok
+SET error_on_division_by_zero=true;
+
+# 0 / a => 0
+query rowsort
+SELECT 0 // a FROM test
+----
+0
+0
+
+# test expressions involving NULL as well
+statement ok
+UPDATE test SET a=NULL
+
+# NULL * 0 = NULL
+query rowsort
+SELECT a * 0 FROM test
+----
+NULL
+NULL
+
+query rowsort
+SELECT rowid * 0 FROM test
+----
+0
+0
+
+# 0 / NULL = NULL
+query rowsort
+SELECT 0 / a FROM test
+----
+NULL
+NULL
+
+statement ok
+SET ieee_floating_point_ops=false;
+
+statement error
+SELECT 0 / rowid FROM test
+----
+<REGEX>:.*Division by zero.*
+
+
+statement ok
+SET error_on_division_by_zero=false;
+
+query rowsort
+SELECT 0 / rowid FROM test
+----
+0
+NULL

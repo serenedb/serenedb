@@ -214,7 +214,7 @@ They score an answer from the question and the retrieved contexts, so export tho
 
 ## See also
 
-- [BM25/TFIDF Ranking](./ranking.md): the scoring functions behind the BM25 run.
+- [BM25 vs TF-IDF](./ranking.md): the scoring functions behind the BM25 run.
 - [Reciprocal Rank Fusion](./reciprocal-rank-fusion.md): `k`, window size and the normalized-score alternative.
 - [Semantic and Hybrid Search](./hybrid-search.md): vector and hybrid retrieval step by step.
 - [Vector Search](../../sql/indexes/inverted/vector-search.md): `hnsw` and `ivf` indexes, quantization and re-scoring.

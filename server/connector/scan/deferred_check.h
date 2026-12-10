@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/table_filter.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/table_filter.hpp>
 #include <iresearch/search/filters/deferral.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>

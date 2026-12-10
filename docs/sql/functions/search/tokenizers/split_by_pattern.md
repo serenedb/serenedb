@@ -1,5 +1,6 @@
 ---
 title: "split_by_pattern"
+description: "Split text into search tokens with an RE2 regular expression, or extract every match or capture group, such as codes or mentions, as a token."
 split: headings
 ---
 

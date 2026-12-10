@@ -19,8 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <atomic>
-#include <duckdb.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <span>
 #include <string>
@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "bound_config.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "tokenizer_fuzz_checks.hpp"
 #include "tokenizer_fuzz_corpus.hpp"
@@ -76,7 +77,7 @@ void ExpectSame(std::span<const Result> want, std::span<const Result> got,
 }  // namespace
 
 TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = ::tests::NewInstance();
   size_t pool_id = 0;
 
   for (const auto* spec : SelectedSpecs()) {
@@ -111,7 +112,7 @@ TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
 }
 
 TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   auto conn = Connect();
   const auto pool = duckdb::make_shared_ptr<TokenizerPool>(
@@ -128,7 +129,7 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
 }
 
 TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   const auto values = SpecCorpus(*spec, Seed(), 32);
 

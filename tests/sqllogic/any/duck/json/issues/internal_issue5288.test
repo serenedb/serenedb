@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test internal issue 5288 - zstd compression cannot be configured for JSON fields
+
+statement ok
+create table foo2 (bar JSON using compression 'zstd');

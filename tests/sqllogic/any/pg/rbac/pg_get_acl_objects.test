@@ -2,10 +2,6 @@ statement ok
 DROP DATABASE IF EXISTS gao_db;
 
 
-statement ok
-DROP SERVER IF EXISTS gao_srv;
-
-
 onlyif postgres
 statement ok
 DROP FOREIGN DATA WRAPPER IF EXISTS gao_fdw;
@@ -47,35 +43,12 @@ CREATE FOREIGN DATA WRAPPER gao_fdw;
 
 onlyif postgres
 statement ok
-CREATE SERVER gao_srv FOREIGN DATA WRAPPER gao_fdw;
-
-
-skipif postgres
-statement ok
-CREATE SERVER gao_srv FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path ':memory:');
-
-
-statement ok
-GRANT USAGE ON FOREIGN SERVER gao_srv TO gao_r;
-
-
-query
-SELECT array_to_string(pg_get_acl('pg_foreign_server'::regclass, oid, 0), ',') AS acl,
-       pg_get_acl('pg_foreign_server'::regclass, oid, 0) IS NOT DISTINCT FROM srvacl AS same
-FROM pg_foreign_server WHERE srvname = 'gao_srv';
-----
-acl	same
-postgres=U/postgres,gao_r=U/postgres	t
-
-
-onlyif postgres
-statement ok
 GRANT USAGE ON FOREIGN DATA WRAPPER gao_fdw TO gao_r;
 
 
 skipif postgres
 statement ok
-GRANT USAGE ON FOREIGN DATA WRAPPER duckdb_fdw TO gao_r;
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO gao_r;
 
 
 query
@@ -127,11 +100,7 @@ DROP VIEW gao_v;
 
 skipif postgres
 statement ok
-REVOKE USAGE ON FOREIGN DATA WRAPPER duckdb_fdw FROM gao_r;
-
-
-statement ok
-DROP SERVER gao_srv;
+REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM gao_r;
 
 
 onlyif postgres

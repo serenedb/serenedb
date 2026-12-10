@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Test when columns in the hive partitioned files differ only in case from the partitions themselves
+
+query
+SELECT * FROM  '${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/ci-column-names/**/*.parquet' ORDER BY ALL
+----
+Hannes	2
+Mark	1

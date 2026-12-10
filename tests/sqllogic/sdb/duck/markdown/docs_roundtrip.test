@@ -1,0 +1,314 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test round-trip: docs/*.md -> blocks -> markdown -> sections comparison
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# Setup: Load original docs and create block representations
+# =============================================================================
+
+# Load original docs (normalize paths for cross-platform compatibility)
+statement ok
+CREATE TEMPORARY TABLE original_docs AS
+SELECT
+    replace(filename, '\', '/') as filename,
+    content as md_content
+FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/*.md', filename := true);
+
+# Create blocks from original docs (excluding filename from block struct)
+statement ok
+CREATE TEMPORARY TABLE doc_blocks AS
+SELECT
+    replace(filename, '\', '/') as filename,
+    list({
+        kind: b.kind,
+        element_type: b.element_type,
+        content: b.content,
+        level: b.level,
+        encoding: b.encoding,
+        attributes: b.attributes,
+        element_order: b.element_order
+    } ORDER BY b.element_order) as blocks
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/*.md', filename := true) b
+GROUP BY replace(filename, '\', '/');
+
+# =============================================================================
+# Test: Convert blocks back to markdown
+# =============================================================================
+
+statement ok
+CREATE TEMPORARY TABLE regenerated_docs AS
+SELECT
+    filename,
+    md_blocks_to_md(blocks) as md_content
+FROM doc_blocks;
+
+# Verify all docs were regenerated (same count as original)
+query
+SELECT (SELECT count(*) FROM regenerated_docs) = (SELECT count(*) FROM original_docs);
+----
+t
+
+# All regenerated docs should be valid markdown
+query
+SELECT bool_and(md_valid(md_content)) FROM regenerated_docs;
+----
+t
+
+# Regenerated content should be non-empty
+query
+SELECT bool_and(length(md_content) > 100) FROM regenerated_docs;
+----
+t
+
+# =============================================================================
+# Test: Write regenerated docs to temp files for section comparison
+# =============================================================================
+
+statement ok
+COPY (SELECT md_content::VARCHAR FROM regenerated_docs WHERE filename = '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md')
+TO '${__TEST_DIR__}/regen_doc_block_spec.md' (FORMAT CSV, HEADER false, QUOTE '');
+
+statement ok
+COPY (SELECT md_content::VARCHAR FROM regenerated_docs WHERE filename = '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md')
+TO '${__TEST_DIR__}/regen_ecosystem.md' (FORMAT CSV, HEADER false, QUOTE '');
+
+statement ok
+COPY (SELECT md_content::VARCHAR FROM regenerated_docs WHERE filename = '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md')
+TO '${__TEST_DIR__}/regen_index.md' (FORMAT CSV, HEADER false, QUOTE '');
+
+statement ok
+COPY (SELECT md_content::VARCHAR FROM regenerated_docs WHERE filename = '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md')
+TO '${__TEST_DIR__}/regen_markdown_doc_block.md' (FORMAT CSV, HEADER false, QUOTE '');
+
+# =============================================================================
+# Test: Compare sections - structure should be preserved
+# =============================================================================
+
+# Create section comparison tables
+statement ok
+CREATE TEMPORARY TABLE original_sections AS
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md' as filename, section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md', section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md', section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md', section_id, title, level
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md');
+
+statement ok
+CREATE TEMPORARY TABLE regen_sections AS
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md' as filename, section_id, title, level
+FROM read_markdown_sections('${__TEST_DIR__}/regen_doc_block_spec.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md', section_id, title, level
+FROM read_markdown_sections('${__TEST_DIR__}/regen_ecosystem.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md', section_id, title, level
+FROM read_markdown_sections('${__TEST_DIR__}/regen_index.md')
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md', section_id, title, level
+FROM read_markdown_sections('${__TEST_DIR__}/regen_markdown_doc_block.md');
+
+# Same number of sections in original and regenerated
+query
+SELECT (SELECT count(*) FROM original_sections) = (SELECT count(*) FROM regen_sections);
+----
+t
+
+# All sections should match by filename, section_id, title, and level
+query
+SELECT count(*) = 0
+FROM original_sections o
+FULL OUTER JOIN regen_sections r
+    ON o.filename = r.filename
+    AND o.section_id = r.section_id
+WHERE o.section_id IS NULL OR r.section_id IS NULL;
+----
+t
+
+# All section titles should match
+query
+SELECT count(*) = 0
+FROM original_sections o
+JOIN regen_sections r
+    ON o.filename = r.filename
+    AND o.section_id = r.section_id
+WHERE o.title != r.title;
+----
+t
+
+# All section levels should match
+query
+SELECT count(*) = 0
+FROM original_sections o
+JOIN regen_sections r
+    ON o.filename = r.filename
+    AND o.section_id = r.section_id
+WHERE o.level != r.level;
+----
+t
+
+# =============================================================================
+# Test: Verify heading levels are preserved through round-trip
+# =============================================================================
+
+# Get heading levels from original blocks (only the files we're testing)
+statement ok
+CREATE TEMPORARY TABLE original_headings AS
+SELECT
+    replace(filename, '\', '/') as filename,
+    content,
+    attributes['heading_level'] as heading_level
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/*.md', filename := true)
+WHERE element_type = 'heading'
+  AND replace(filename, '\', '/') IN (
+      '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md',
+      '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md',
+      '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md',
+      '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md'
+  );
+
+# Get heading levels from regenerated docs
+statement ok
+CREATE TEMPORARY TABLE regen_headings AS
+SELECT
+    '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md' as filename,
+    content,
+    attributes['heading_level'] as heading_level
+FROM read_markdown_blocks('${__TEST_DIR__}/regen_doc_block_spec.md')
+WHERE element_type = 'heading'
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md', content, attributes['heading_level']
+FROM read_markdown_blocks('${__TEST_DIR__}/regen_ecosystem.md')
+WHERE element_type = 'heading'
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md', content, attributes['heading_level']
+FROM read_markdown_blocks('${__TEST_DIR__}/regen_index.md')
+WHERE element_type = 'heading'
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md', content, attributes['heading_level']
+FROM read_markdown_blocks('${__TEST_DIR__}/regen_markdown_doc_block.md')
+WHERE element_type = 'heading';
+
+# Same number of headings
+query
+SELECT (SELECT count(*) FROM original_headings) = (SELECT count(*) FROM regen_headings);
+----
+t
+
+# All heading levels should be preserved
+query
+SELECT count(*) = 0
+FROM original_headings o
+JOIN regen_headings r
+    ON o.filename = r.filename
+    AND o.content = r.content
+WHERE o.heading_level != r.heading_level;
+----
+t
+
+# =============================================================================
+# Test: Block counts should be similar (may differ slightly due to normalization)
+# =============================================================================
+
+statement ok
+CREATE TEMPORARY TABLE original_block_counts AS
+SELECT
+    replace(filename, '\', '/') as filename,
+    element_type,
+    count(*) as cnt
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/*.md', filename := true)
+GROUP BY replace(filename, '\', '/'), element_type;
+
+statement ok
+CREATE TEMPORARY TABLE regen_block_counts AS
+SELECT
+    '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/doc_block_spec.md' as filename,
+    element_type,
+    count(*) as cnt
+FROM read_markdown_blocks('${__TEST_DIR__}/regen_doc_block_spec.md')
+GROUP BY element_type
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/ecosystem.md', element_type, count(*)
+FROM read_markdown_blocks('${__TEST_DIR__}/regen_ecosystem.md')
+GROUP BY element_type
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/index.md', element_type, count(*)
+FROM read_markdown_blocks('${__TEST_DIR__}/regen_index.md')
+GROUP BY element_type
+UNION ALL
+SELECT '${TEST_RESOURCES}/duckdb/data/markdown/repo/docs/markdown_doc_block.md', element_type, count(*)
+FROM read_markdown_blocks('${__TEST_DIR__}/regen_markdown_doc_block.md')
+GROUP BY element_type;
+
+# Heading counts should match exactly
+query
+SELECT count(*) = 0
+FROM (
+    SELECT filename, sum(cnt) as cnt FROM original_block_counts WHERE element_type = 'heading' GROUP BY filename
+) o
+JOIN (
+    SELECT filename, sum(cnt) as cnt FROM regen_block_counts WHERE element_type = 'heading' GROUP BY filename
+) r ON o.filename = r.filename
+WHERE o.cnt != r.cnt;
+----
+t
+
+# Code block counts should match exactly
+query
+SELECT count(*) = 0
+FROM (
+    SELECT filename, sum(cnt) as cnt FROM original_block_counts WHERE element_type = 'code' GROUP BY filename
+) o
+JOIN (
+    SELECT filename, sum(cnt) as cnt FROM regen_block_counts WHERE element_type = 'code' GROUP BY filename
+) r ON o.filename = r.filename
+WHERE o.cnt != r.cnt;
+----
+t
+
+# =============================================================================
+# Cleanup
+# =============================================================================
+
+statement ok
+DROP TABLE original_docs;
+
+statement ok
+DROP TABLE doc_blocks;
+
+statement ok
+DROP TABLE regenerated_docs;
+
+statement ok
+DROP TABLE original_sections;
+
+statement ok
+DROP TABLE regen_sections;
+
+statement ok
+DROP TABLE original_headings;
+
+statement ok
+DROP TABLE regen_headings;
+
+statement ok
+DROP TABLE original_block_counts;
+
+statement ok
+DROP TABLE regen_block_counts;

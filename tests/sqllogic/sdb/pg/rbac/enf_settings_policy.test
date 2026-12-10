@@ -334,9 +334,9 @@ DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-SET SESSION auto_checkpoint_skip_wal_threshold = 0;
+SET SESSION read_ahead_depth = 0;
 ----
-db error: ERROR: permission denied to set parameter "auto_checkpoint_skip_wal_threshold"
+db error: ERROR: permission denied to set parameter "read_ahead_depth"
 DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 
@@ -407,8 +407,6 @@ idle_in_transaction_session_timeout
 ieee_floating_point_ops
 ignore_unknown_crs
 immediate_transaction_mode
-index_scan_max_count
-index_scan_percentage
 integer_datetimes
 integer_division
 integer_overflow

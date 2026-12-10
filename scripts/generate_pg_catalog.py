@@ -41,9 +41,8 @@ server/pg/catalog/views/<schema>/<view>.cpp (view bodies SereneDB writes) and
 in scripts/pg_catalog/privileges.py (which PostgreSQL object type each of
 DuckDB's catalog entry types is, where SereneDB keeps it, and what each
 predefined role allows).
-Those outputs are server/pg/catalog/generated/*.gen.inc, and the DuckDB fork's
-src/include/duckdb/catalog/privileges.hpp and
-src/include/duckdb/common/enums/role_capability.hpp.
+Those outputs are server/pg/catalog/generated/*.gen.inc,
+iresearch/catalog/privileges.hpp and iresearch/common/enums/role_capability.hpp.
 
 Three outputs come from this repository alone: generated/registry.gen.inc,
 which registers each file in server/pg/catalog/tables, table_functions and

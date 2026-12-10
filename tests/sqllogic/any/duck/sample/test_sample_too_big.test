@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Test SAMPLE keyword
+
+statement ok
+CREATE TABLE t1(a INT);
+
+statement ok
+INSERT INTO t1 VALUES(1), (2), (3), (3), (5);
+
+statement error
+SELECT * FROM t1 TABLESAMPLE RESERVOIR(1222222220022220);
+----
+<REGEX>:.*Sample rows.*out of range.*
+
+
+statement error
+SELECT * FROM t1 WHERE a IN (SELECT * FROM t1 TABLESAMPLE RESERVOIR(1222222220022220));
+----
+<REGEX>:.*Sample rows.*out of range.*
+
+
+statement error
+SELECT * FROM t1 WHERE a IN (SELECT * FROM t1 TABLESAMPLE RESERVOIR(1000000001));
+----
+<REGEX>:.*Sample rows.*out of range.*
+
+
+query
+SELECT * FROM t1 WHERE a IN (SELECT * FROM t1 TABLESAMPLE RESERVOIR(1000000000)) order by all
+----
+1
+2
+3
+3
+5

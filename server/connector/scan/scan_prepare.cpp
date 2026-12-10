@@ -20,7 +20,7 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>

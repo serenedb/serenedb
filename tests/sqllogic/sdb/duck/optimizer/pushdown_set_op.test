@@ -1,0 +1,120 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Pushdown set operations
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = 'OPTIMIZED_ONLY'
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select 42 intersect select 42;
+----
+logical_opt	<REGEX>:.*INTERSECT.*
+
+# intersect is empty if either side is empty
+query
+explain select 42 intersect select 42 where 1=0;
+----
+logical_opt	<!REGEX>:.*INTERSECT.*
+
+query
+explain select 42 where 1=0 intersect select 42;
+----
+logical_opt	<!REGEX>:.*INTERSECT.*
+
+# except is empty if LHS is empty
+query
+explain select 42 where 1=0 except select 42;
+----
+logical_opt	<!REGEX>:.*EXCEPT.*
+
+# if RHS is empty we can optimize away the except
+query
+explain select 42 except all select 42 where 1=0;
+----
+logical_opt	<!REGEX>:.*EXCEPT.*
+
+# now pushdown subquery with set ops
+query
+explain select * from (select 42 intersect select 42) tbl(i) where i=42;
+----
+logical_opt	<REGEX>:.*INTERSECT.*
+
+query
+explain select * from (select 42 intersect all select 43) tbl(i) where i=42;
+----
+logical_opt	<!REGEX>:.*INTERSECT.*
+
+query
+explain select * from (select 43 intersect all select 42) tbl(i) where i=42;
+----
+logical_opt	<!REGEX>:.*INTERSECT.*
+
+query
+explain select * from (select 42 except select 42) tbl(i) where i=42;
+----
+logical_opt	<REGEX>:.*EXCEPT.*
+
+query
+explain select * from (select 42 except all select 43) tbl(i) where i=42;
+----
+logical_opt	<!REGEX>:.*EXCEPT.*
+
+query
+explain select * from (select 43 except all select 42) tbl(i) where i=42;
+----
+logical_opt	<!REGEX>:.*EXCEPT.*
+
+query
+select 42 intersect select 42;
+----
+42
+
+query
+select 42 intersect select 42 where 1=0;
+----
+
+query
+select 42 where 1=0 intersect select 42;
+----
+
+query
+select 42 where 1=0 except select 42;
+----
+
+query
+select 42 except select 42 where 1=0;
+----
+42
+
+query
+select * from (select 42 intersect select 42) tbl(i) where i=42;
+----
+42
+
+query
+select * from (select 42 intersect select 43) tbl(i) where i=42;
+----
+
+query
+select * from (select 43 intersect select 42) tbl(i) where i=42;
+----
+
+query
+select * from (select 42 except select 42) tbl(i) where i=42;
+----
+
+query
+select * from (select 42 except select 43) tbl(i) where i=42;
+----
+42
+
+query
+select * from (select 43 except select 42) tbl(i) where i=42;
+----

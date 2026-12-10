@@ -24,10 +24,10 @@
 #include <atomic>
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/explain_value.hpp>
-#include <duckdb/common/time_point.hpp>
-#include <duckdb/main/profiler/profiling_node.hpp>
+#include <iresearch/common/explain_value.hpp>
+#include <iresearch/common/time_point.hpp>
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
 #include <memory>
 #include <string>

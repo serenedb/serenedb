@@ -1,0 +1,2052 @@
+[
+  {
+    "class": "CommonTableExpressionInfo",
+    "includes": [
+      "iresearch/parser/common_table_expression_info.hpp",
+      "iresearch/parser/statement/select_statement.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "aliases",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 101,
+        "name": "query",
+        "type": "SelectStatement*",
+        "version": "v2.0.0",
+        "status": "read_only",
+        "serialize_property": "GetQueryForSerialization(serializer)"
+      },
+      {
+        "id": 102,
+        "name": "materialized",
+        "type": "CTEMaterialize",
+        "serialize_property": "GetMaterializedForSerialization(serializer)"
+      },
+      {
+        "id": 103,
+        "name": "key_targets",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 104,
+        "name": "payload_aggregates",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 105,
+        "name": "query_node",
+        "type": "QueryNode*",
+        "version": "v2.0.0"
+      }
+    ],
+    "constructor": [
+      "query",
+      "query_node"
+    ]
+  },
+  {
+    "class": "CommonTableExpressionMap",
+    "includes": [
+      "iresearch/parser/query_node.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "map",
+        "type": "InsertionOrderPreservingMap<CommonTableExpressionInfo*, Identifier, identifier_map_t<idx_t>>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "OrderByNode",
+    "includes": [
+      "iresearch/parser/result_modifier.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "OrderType"
+      },
+      {
+        "id": 101,
+        "name": "null_order",
+        "type": "OrderByNullType"
+      },
+      {
+        "id": 102,
+        "name": "expression",
+        "type": "ParsedExpression*"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "type",
+      "null_order",
+      "expression"
+    ]
+  },
+  {
+    "class": "BoundAtClause",
+    "includes": [
+      "iresearch/planner/tableref/bound_at_clause.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "unit",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "value",
+        "type": "Value",
+        "property": "val"
+      }
+    ],
+    "pointer_type": "unique_ptr",
+    "constructor": [
+      "unit",
+      "value"
+    ]
+  },
+  {
+    "class": "BoundOrderByNode",
+    "includes": [
+      "iresearch/planner/bound_result_modifier.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "OrderType"
+      },
+      {
+        "id": 101,
+        "name": "null_order",
+        "type": "OrderByNullType"
+      },
+      {
+        "id": 102,
+        "name": "expression",
+        "type": "Expression*"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "type",
+      "null_order",
+      "expression"
+    ]
+  },
+  {
+    "class": "BoundLimitNode",
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "LimitNodeType"
+      },
+      {
+        "id": 101,
+        "name": "constant_integer",
+        "type": "idx_t"
+      },
+      {
+        "id": 102,
+        "name": "constant_percentage",
+        "type": "double"
+      },
+      {
+        "id": 103,
+        "name": "expression",
+        "type": "Expression*"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "type",
+      "constant_integer",
+      "constant_percentage",
+      "expression"
+    ]
+  },
+  {
+    "class": "BoundExternalResource",
+    "includes": [
+      "iresearch/planner/operator/logical_external_resource.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "operation",
+        "type": "ExternalResourceOperation"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "string"
+      },
+      {
+        "id": 102,
+        "name": "name",
+        "type": "string"
+      },
+      {
+        "id": 103,
+        "name": "params",
+        "type": "unordered_map<string, Value>"
+      },
+      {
+        "id": 104,
+        "name": "handle",
+        "type": "Value"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "CaseCheck",
+    "includes": [
+      "iresearch/parser/expression/case_expression.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "when_expr",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 101,
+        "name": "then_expr",
+        "type": "ParsedExpression*"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "BoundCaseCheck",
+    "includes": [
+      "iresearch/planner/expression/bound_case_expression.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "when_expr",
+        "type": "Expression*"
+      },
+      {
+        "id": 101,
+        "name": "then_expr",
+        "type": "Expression*"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "FunctionArgument",
+    "includes": [
+      "iresearch/parser/expression/function_expression.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "expression",
+        "type": "unique_ptr<ParsedExpression>"
+      }
+    ],
+    "constructor": [
+      "name",
+      "expression"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "SampleOptions",
+    "includes": [
+      "iresearch/parser/parsed_data/sample_options.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "sample_size",
+        "type": "Value"
+      },
+      {
+        "id": 101,
+        "name": "is_percentage",
+        "type": "bool"
+      },
+      {
+        "id": 102,
+        "name": "method",
+        "type": "SampleMethod"
+      },
+      {
+        "id": 103,
+        "name": "seed",
+        "type": "int64_t",
+        "serialize_property": "GetSeed()"
+      },
+      {
+        "id": 104,
+        "name": "repeatable",
+        "type": "bool"
+      },
+      {
+        "id": 105,
+        "name": "sample_rate",
+        "type": "double",
+        "default": -1.0
+      }
+    ],
+    "constructor": [
+      "seed"
+    ]
+  },
+  {
+    "class": "BaseReservoirSampling",
+    "includes": [
+      "iresearch/execution/reservoir_sample.hpp",
+      "iresearch/common/queue.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "next_index_to_sample",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "min_weight_threshold",
+        "type": "double"
+      },
+      {
+        "id": 102,
+        "name": "min_weighted_entry_index",
+        "type": "idx_t"
+      },
+      {
+        "id": 103,
+        "name": "num_entries_to_skip_b4_next_sample",
+        "type": "idx_t"
+      },
+      {
+        "id": 104,
+        "name": "num_entries_seen_total",
+        "type": "idx_t"
+      },
+      {
+        "id": 105,
+        "name": "reservoir_weights",
+        "type": "std::priority_queue<std::pair<double, idx_t>>"
+      }
+    ]
+  },
+  {
+    "class": "BlockingSample",
+    "class_type": "type",
+    "members": [
+      {
+        "id": 100,
+        "name": "base_reservoir_sample",
+        "type": "unique_ptr<BaseReservoirSampling>"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "SampleType"
+      },
+      {
+        "id": 102,
+        "name": "destroyed",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "ReservoirSample",
+    "base": "BlockingSample",
+    "enum": "RESERVOIR_SAMPLE",
+    "includes": [],
+    "members": [
+      {
+        "id": 200,
+        "name": "sample_count",
+        "type": "idx_t"
+      },
+      {
+        "id": 201,
+        "name": "reservoir_chunk",
+        "type": "unique_ptr<ReservoirChunk>"
+      }
+    ],
+    "constructor": [
+      "sample_count",
+      "reservoir_chunk"
+    ]
+  },
+  {
+    "class": "ReservoirSamplePercentage",
+    "base": "BlockingSample",
+    "enum": "RESERVOIR_PERCENTAGE_SAMPLE",
+    "includes": [],
+    "members": [
+      {
+        "id": 200,
+        "name": "sample_percentage",
+        "type": "double"
+      },
+      {
+        "id": 201,
+        "name": "reservoir_sample_size",
+        "type": "idx_t"
+      }
+    ],
+    "constructor": [
+      "sample_percentage"
+    ]
+  },
+  {
+    "class": "MatchRecognizeSubset",
+    "includes": [
+      "iresearch/parser/tableref/match_recognize_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "string"
+      },
+      {
+        "id": 101,
+        "name": "members",
+        "type": "vector<string>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "MatchRecognizeConfig",
+    "includes": [
+      "iresearch/parser/tableref/match_recognize_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "partition_expressions",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 101,
+        "name": "order_by_expressions",
+        "type": "vector<OrderByNode>"
+      },
+      {
+        "id": 102,
+        "name": "measures_expression_list",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 103,
+        "name": "defines_expression_list",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 104,
+        "name": "rows_per_match",
+        "type": "MatchRecognizeRows"
+      },
+      {
+        "id": 105,
+        "name": "after_match",
+        "type": "MatchRecognizeAfterMatch"
+      },
+      {
+        "id": 106,
+        "name": "after_match_variable",
+        "type": "string"
+      },
+      {
+        "id": 107,
+        "name": "pattern",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 108,
+        "name": "subsets",
+        "type": "vector<MatchRecognizeSubset>"
+      },
+      {
+        "id": 109,
+        "name": "define_auto",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "class": "PivotColumn",
+    "includes": [
+      "iresearch/parser/tableref/pivotref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "pivot_expressions",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 101,
+        "name": "unpivot_names",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 102,
+        "name": "entries",
+        "type": "vector<PivotColumnEntry>",
+        "serialize_property": "GetEntriesForSerialization(serializer)"
+      },
+      {
+        "id": 103,
+        "name": "pivot_enum",
+        "type": "Identifier"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "PivotColumnEntry",
+    "members": [
+      {
+        "id": 100,
+        "name": "values",
+        "type": "vector<Value>"
+      },
+      {
+        "id": 101,
+        "name": "star_expr",
+        "type": "ParsedExpression*",
+        "property": "expr"
+      },
+      {
+        "id": 102,
+        "name": "alias",
+        "type": "Identifier"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "BoundPivotInfo",
+    "includes": [
+      "iresearch/planner/tableref/bound_pivotref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "group_count",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "types",
+        "type": "vector<LogicalType>"
+      },
+      {
+        "id": 102,
+        "name": "pivot_values",
+        "type": "vector<string>"
+      },
+      {
+        "id": 103,
+        "name": "aggregates",
+        "type": "vector<Expression*>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ColumnDefinition",
+    "includes": [
+      "iresearch/parser/column_definition.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 102,
+        "name": "expression",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 103,
+        "name": "category",
+        "type": "TableColumnType"
+      },
+      {
+        "id": 104,
+        "name": "compression_type",
+        "type": "duckdb::CompressionType"
+      },
+      {
+        "id": 105,
+        "name": "comment",
+        "type": "Value",
+        "default": "Value()"
+      },
+      {
+        "id": 106,
+        "name": "tags",
+        "type": "InsertionOrderPreservingMap<string>"
+      },
+      {
+        "id": 16484,
+        "name": "acl",
+        "type": "vector<AclItem>"
+      },
+      {
+        "id": 16485,
+        "name": "catalog_oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16486,
+        "name": "compression_level",
+        "type": "uint8_t",
+        "default": 0,
+        "version": "sdb_v1"
+      }
+    ],
+    "constructor": [
+      "name",
+      "type",
+      "expression",
+      "category"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "AclItem",
+    "includes": [
+      "iresearch/catalog/acl.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "grantee",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "grantor",
+        "type": "idx_t"
+      },
+      {
+        "id": 102,
+        "name": "privs",
+        "type": "AclMode"
+      },
+      {
+        "id": 103,
+        "name": "grant_option",
+        "type": "AclMode"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "Membership",
+    "includes": [
+      "iresearch/catalog/role_graph.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "role",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "grantor",
+        "type": "idx_t"
+      },
+      {
+        "id": 102,
+        "name": "admin_option",
+        "type": "bool"
+      },
+      {
+        "id": 103,
+        "name": "inherit_option",
+        "type": "bool"
+      },
+      {
+        "id": 104,
+        "name": "set_option",
+        "type": "bool"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ObjectReference",
+    "includes": [
+      "iresearch/parser/parsed_data/parse_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "QualifiedName"
+      },
+      {
+        "id": 101,
+        "name": "func_parameters",
+        "type": "vector<LogicalType>"
+      },
+      {
+        "id": 102,
+        "name": "has_func_args",
+        "type": "bool"
+      },
+      {
+        "id": 103,
+        "name": "type",
+        "type": "CatalogType",
+        "default": "CatalogType::INVALID"
+      },
+      {
+        "id": 104,
+        "name": "overload_oid",
+        "type": "idx_t"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ColumnPrivilege",
+    "includes": [
+      "iresearch/catalog/acl.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "column",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "privileges",
+        "type": "AclMode"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "DefaultAcl",
+    "includes": [
+      "iresearch/catalog/acl.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "role",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "objtype",
+        "type": "CatalogType"
+      },
+      {
+        "id": 102,
+        "name": "acl",
+        "type": "vector<AclItem>"
+      },
+      {
+        "id": 103,
+        "name": "scope",
+        "type": "idx_t"
+      },
+      {
+        "id": 104,
+        "name": "oid",
+        "type": "idx_t"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "Permissions",
+    "includes": [
+      "iresearch/catalog/acl.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "owner",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "acl",
+        "type": "vector<AclItem>"
+      },
+      {
+        "id": 102,
+        "name": "defaults",
+        "type": "vector<DefaultAcl>",
+        "status": "deleted"
+      },
+      {
+        "id": 103,
+        "name": "acl_emptied",
+        "type": "bool",
+        "default": "false"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "CreatePermissions",
+    "includes": [
+      "iresearch/catalog/acl.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "owner",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "acl",
+        "type": "vector<AclItem>"
+      },
+      {
+        "id": 102,
+        "name": "defaults",
+        "type": "vector<DefaultAcl>"
+      },
+      {
+        "id": 103,
+        "name": "acl_emptied",
+        "type": "bool",
+        "default": "false"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ColumnAcl",
+    "includes": [
+      "iresearch/catalog/acl.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "column",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "acl",
+        "type": "vector<AclItem>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "DatabaseSetting",
+    "includes": [
+      "iresearch/parser/parsed_data/create_database_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "role",
+        "type": "idx_t"
+      },
+      {
+        "id": 101,
+        "name": "config",
+        "type": "vector<string>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ColumnList",
+    "includes": [
+      "iresearch/parser/column_list.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "columns",
+        "type": "vector<ColumnDefinition>"
+      },
+      {
+        "id": 16484,
+        "name": "allow_duplicate_names",
+        "type": "bool",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16485,
+        "name": "case_sensitive",
+        "type": "bool",
+        "version": "sdb_v1"
+      }
+    ],
+    "constructor": [
+      "columns",
+      "allow_duplicate_names",
+      "case_sensitive"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ColumnBinding",
+    "includes": [
+      "iresearch/planner/column_binding.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "table_index",
+        "type": "TableIndex"
+      },
+      {
+        "id": 101,
+        "name": "column_index",
+        "type": "ProjectionIndex"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "BoundParameterData",
+    "includes": [
+      "iresearch/planner/expression/bound_parameter_data.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "value",
+        "type": "Value"
+      },
+      {
+        "id": 101,
+        "name": "return_type",
+        "type": "LogicalType"
+      }
+    ],
+    "constructor": [
+      "value"
+    ],
+    "pointer_type": "shared_ptr"
+  },
+  {
+    "class": "JoinCondition",
+    "includes": [
+      "iresearch/planner/joinside.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "left",
+        "type": "Expression*"
+      },
+      {
+        "id": 101,
+        "name": "right",
+        "type": "Expression*"
+      },
+      {
+        "id": 102,
+        "name": "comparison",
+        "type": "ExpressionType"
+      }
+    ],
+    "constructor": [
+      "left",
+      "right",
+      "comparison"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "VacuumOptions",
+    "includes": [
+      "iresearch/parser/parsed_data/vacuum_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "vacuum",
+        "type": "bool"
+      },
+      {
+        "id": 101,
+        "name": "analyze",
+        "type": "bool"
+      },
+      {
+        "id": 16484,
+        "name": "serenedb_pragma_option",
+        "type": "string"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "TableFilterSet",
+    "includes": [
+      "iresearch/planner/table_filter.hpp",
+      "iresearch/planner/expression.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "filters",
+        "type": "map<ProjectionIndex, TableFilter*>"
+      },
+      {
+        "id": 101,
+        "name": "multi_column_filters",
+        "type": "vector<TableFilter*>",
+        "default": "vector<unique_ptr<TableFilter>>()"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "MultiFileOptions",
+    "includes": [
+      "iresearch/common/multi_file/multi_file_options.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "filename",
+        "type": "bool"
+      },
+      {
+        "id": 101,
+        "name": "hive_partitioning",
+        "type": "bool"
+      },
+      {
+        "id": 102,
+        "name": "auto_detect_hive_partitioning",
+        "type": "bool"
+      },
+      {
+        "id": 103,
+        "name": "union_by_name",
+        "type": "bool"
+      },
+      {
+        "id": 104,
+        "name": "hive_types_autocast",
+        "type": "bool"
+      },
+      {
+        "id": 105,
+        "name": "hive_types_schema",
+        "type": "case_insensitive_map_t<LogicalType>"
+      },
+      {
+        "id": 106,
+        "name": "filename_column",
+        "type": "string",
+        "default": "MultiFileOptions::DEFAULT_FILENAME_COLUMN"
+      },
+      {
+        "id": 107,
+        "name": "allow_empty",
+        "type": "bool"
+      },
+      {
+        "id": 108,
+        "name": "maximum_sample_files",
+        "type": "idx_t",
+        "default": "1"
+      },
+      {
+        "id": 109,
+        "name": "sampled_schema_is_union",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 110,
+        "name": "schema",
+        "type": "vector<MultiFileColumnDefinition>"
+      },
+      {
+        "id": 111,
+        "name": "file_row_number",
+        "type": "bool"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "MultiFileReaderBindData",
+    "includes": [
+      "iresearch/common/multi_file/multi_file_reader.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "filename_idx",
+        "type": "optional_idx"
+      },
+      {
+        "id": 101,
+        "name": "hive_partitioning_indexes",
+        "type": "vector<HivePartitioningIndex>"
+      },
+      {
+        "id": 102,
+        "name": "file_row_number_idx",
+        "type": "optional_idx"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "HivePartitioningIndex",
+    "members": [
+      {
+        "id": 100,
+        "name": "value",
+        "type": "string"
+      },
+      {
+        "id": 101,
+        "name": "index",
+        "type": "idx_t"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "value",
+      "index"
+    ]
+  },
+  {
+    "class": "MultiFileColumnDefinition",
+    "includes": [
+      "iresearch/common/multi_file/multi_file_data.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 102,
+        "name": "children",
+        "type": "vector<MultiFileColumnDefinition>"
+      },
+      {
+        "id": 103,
+        "name": "default_expression",
+        "type": "unique_ptr<ParsedExpression>"
+      },
+      {
+        "id": 104,
+        "name": "identifier",
+        "type": "Value"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "name",
+      "type"
+    ]
+  },
+  {
+    "class": "CSVOption<T>",
+    "includes": [
+      "iresearch/execution/operator/csv_scanner/csv_option.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "set_by_user",
+        "type": "bool"
+      },
+      {
+        "id": 101,
+        "name": "value",
+        "type": "T"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "SerializedCSVReaderOptions",
+    "includes": [
+      "iresearch/function/table/read_csv.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "ignore_errors",
+        "type": "bool",
+        "default": "false",
+        "property": "options.ignore_errors"
+      },
+      {
+        "id": 101,
+        "name": "buffer_sample_size",
+        "type": "idx_t",
+        "property": "options.buffer_sample_size"
+      },
+      {
+        "id": 102,
+        "name": "null_str",
+        "type": "vector<string>",
+        "property": "options.null_str"
+      },
+      {
+        "id": 103,
+        "name": "compression",
+        "type": "string",
+        "serialize_property": "options.compression.ToString()",
+        "deserialize_property": "options.compression"
+      },
+      {
+        "id": 104,
+        "name": "allow_quoted_nulls",
+        "type": "bool",
+        "property": "options.allow_quoted_nulls"
+      },
+      {
+        "id": 105,
+        "name": "maximum_line_size",
+        "type": "CSVOption<idx_t>",
+        "property": "options.maximum_line_size"
+      },
+      {
+        "id": 106,
+        "name": "normalize_names",
+        "type": "bool",
+        "property": "options.normalize_names"
+      },
+      {
+        "id": 107,
+        "name": "force_not_null",
+        "type": "vector<bool>",
+        "property": "options.force_not_null"
+      },
+      {
+        "id": 108,
+        "name": "all_varchar",
+        "type": "bool",
+        "property": "options.all_varchar"
+      },
+      {
+        "id": 109,
+        "name": "sample_size_chunks",
+        "type": "idx_t",
+        "property": "options.sample_size_chunks"
+      },
+      {
+        "id": 110,
+        "name": "auto_detect",
+        "type": "bool",
+        "property": "options.auto_detect"
+      },
+      {
+        "id": 111,
+        "name": "file_path",
+        "type": "string",
+        "property": "options.file_path"
+      },
+      {
+        "id": 112,
+        "name": "decimal_separator",
+        "type": "string",
+        "property": "options.decimal_separator"
+      },
+      {
+        "id": 113,
+        "name": "null_padding",
+        "type": "bool",
+        "property": "options.null_padding"
+      },
+      {
+        "id": 114,
+        "name": "buffer_size",
+        "type": "idx_t",
+        "status": "deleted"
+      },
+      {
+        "id": 115,
+        "name": "file_options",
+        "type": "MultiFileOptions"
+      },
+      {
+        "id": 116,
+        "name": "force_quote",
+        "type": "vector<bool>",
+        "property": "options.force_quote"
+      },
+      {
+        "id": 117,
+        "name": "rejects_table_name",
+        "type": "string",
+        "default": "\"reject_errors\"",
+        "property": "options.rejects_table_name"
+      },
+      {
+        "id": 118,
+        "name": "rejects_limit",
+        "type": "idx_t",
+        "property": "options.rejects_limit"
+      },
+      {
+        "id": 119,
+        "name": "rejects_recovery_columns",
+        "type": "vector<string>",
+        "status": "deleted"
+      },
+      {
+        "id": 120,
+        "name": "rejects_recovery_column_ids",
+        "type": "vector<idx_t>",
+        "status": "deleted"
+      },
+      {
+        "id": 121,
+        "name": "delimiter",
+        "type": "CSVOption<char>",
+        "serialize_property": "options.GetSingleByteDelimiter()",
+        "deserialize_property": "options.dialect_options.state_machine_options.delimiter"
+      },
+      {
+        "id": 122,
+        "name": "quote",
+        "property": "options.dialect_options.state_machine_options.quote",
+        "type": "CSVOption<char>"
+      },
+      {
+        "id": 123,
+        "name": "escape",
+        "property": "options.dialect_options.state_machine_options.escape",
+        "type": "CSVOption<char>"
+      },
+      {
+        "id": 124,
+        "name": "header",
+        "property": "options.dialect_options.header",
+        "type": "CSVOption<bool>"
+      },
+      {
+        "id": 125,
+        "name": "num_cols",
+        "property": "options.dialect_options.num_cols",
+        "type": "idx_t"
+      },
+      {
+        "id": 126,
+        "name": "new_line",
+        "property": "options.dialect_options.state_machine_options.new_line",
+        "type": "CSVOption<NewLineIdentifier>"
+      },
+      {
+        "id": 127,
+        "name": "skip_rows",
+        "property": "options.dialect_options.skip_rows",
+        "type": "CSVOption<idx_t>"
+      },
+      {
+        "id": 128,
+        "name": "date_format",
+        "property": "options.dialect_options.date_format",
+        "type": "map<LogicalTypeId, CSVOption<StrpTimeFormat>>"
+      },
+      {
+        "id": 129,
+        "name": "sniffer_user_mismatch_error",
+        "type": "string",
+        "property": "options.sniffer_user_mismatch_error"
+      },
+      {
+        "id": 130,
+        "name": "parallel",
+        "type": "bool",
+        "property": "options.parallel"
+      },
+      {
+        "id": 131,
+        "name": "was_type_manually_set",
+        "type": "vector<bool>",
+        "property": "options.was_type_manually_set"
+      },
+      {
+        "id": 132,
+        "name": "rejects_scan_name",
+        "type": "CSVOption<string>",
+        "default": "{\"reject_scans\"}",
+        "property": "options.rejects_scan_name"
+      },
+      {
+        "id": 133,
+        "name": "name_list",
+        "type": "vector<Identifier>",
+        "property": "options.name_list"
+      },
+      {
+        "id": 134,
+        "name": "sql_type_list",
+        "type": "vector<LogicalType>",
+        "property": "options.sql_type_list"
+      },
+      {
+        "id": 135,
+        "name": "sql_types_per_column",
+        "type": "identifier_map_t<idx_t>",
+        "property": "options.sql_types_per_column"
+      },
+      {
+        "id": 136,
+        "name": "columns_set",
+        "type": "bool",
+        "default": "false",
+        "property": "options.columns_set"
+      },
+      {
+        "id": 137,
+        "name": "comment",
+        "property": "options.dialect_options.state_machine_options.comment",
+        "type": "CSVOption<char>",
+        "default": "CSVOption<char>('\\0')"
+      },
+      {
+        "id": 138,
+        "name": "rows_until_header",
+        "property": "options.dialect_options.rows_until_header",
+        "type": "idx_t"
+      },
+      {
+        "id": 139,
+        "name": "encoding",
+        "type": "string",
+        "property": "options.encoding"
+      },
+      {
+        "id": 140,
+        "name": "strict_mode",
+        "property": "options.dialect_options.state_machine_options.strict_mode",
+        "type": "CSVOption<bool>"
+      },
+      {
+        "id": 141,
+        "name": "multi_byte_delimiter",
+        "type": "CSVOption<string>",
+        "serialize_property": "options.GetMultiByteDelimiter()",
+        "deserialize_property": "options.multi_byte_delimiter"
+      },
+      {
+        "id": 142,
+        "name": "multi_file_reader",
+        "type": "bool",
+        "property": "options.multi_file_reader"
+      },
+      {
+        "id": 143,
+        "name": "buffer_size_option",
+        "type": "CSVOption<idx_t>",
+        "property": "options.buffer_size_option"
+      },
+      {
+        "id": 144,
+        "name": "rejects_line_size_limit",
+        "type": "idx_t",
+        "property": "options.rejects_line_size_limit",
+        "default": "10000"
+      },
+      {
+        "id": 16529,
+        "name": "rendering",
+        "type": "ValueRendering",
+        "property": "options.rendering",
+        "default": "ValueRendering::NATIVE"
+      },
+      {
+        "id": 16530,
+        "name": "force_null",
+        "type": "vector<bool>",
+        "property": "options.force_null"
+      },
+      {
+        "id": 16531,
+        "name": "escape_sequences",
+        "type": "bool",
+        "property": "options.escape_sequences",
+        "default": "false"
+      },
+      {
+        "id": 16532,
+        "name": "utf8_validation",
+        "type": "Utf8Validation",
+        "property": "options.utf8_validation",
+        "default": "Utf8Validation::STRICT_UTF8"
+      }
+    ],
+    "constructor": [
+      "delimiter",
+      "multi_byte_delimiter"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "StrpTimeFormat",
+    "includes": [
+      "iresearch/function/scalar/strftime_format.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "format_specifier",
+        "type": "string"
+      }
+    ],
+    "constructor": [
+      "format_specifier&"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "SerializedReadCSVData",
+    "includes": [
+      "iresearch/function/table/read_csv.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "files",
+        "type": "vector<string>"
+      },
+      {
+        "id": 101,
+        "name": "csv_types",
+        "type": "vector<LogicalType>"
+      },
+      {
+        "id": 102,
+        "name": "csv_names",
+        "type": "vector<string>"
+      },
+      {
+        "id": 103,
+        "name": "return_types",
+        "type": "vector<LogicalType>"
+      },
+      {
+        "id": 104,
+        "name": "return_names",
+        "type": "vector<string>"
+      },
+      {
+        "id": 105,
+        "name": "filename_col_idx",
+        "type": "idx_t"
+      },
+      {
+        "id": 106,
+        "name": "options",
+        "type": "SerializedCSVReaderOptions"
+      },
+      {
+        "id": 107,
+        "name": "reader_bind",
+        "type": "MultiFileReaderBindData"
+      },
+      {
+        "id": 108,
+        "name": "column_info",
+        "type": "vector<ColumnInfo>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ColumnInfo",
+    "members": [
+      {
+        "id": 100,
+        "name": "names",
+        "type": "vector<string>"
+      },
+      {
+        "id": 101,
+        "name": "types",
+        "type": "vector<LogicalType>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "Literal",
+    "includes": [
+      "iresearch/parser/literal.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "LiteralKind"
+      },
+      {
+        "id": 101,
+        "name": "text",
+        "type": "string"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "interval_t",
+    "includes": [
+      "iresearch/common/types/interval.hpp"
+    ],
+    "members": [
+      {
+        "id": 1,
+        "name": "months",
+        "type": "int32_t"
+      },
+      {
+        "id": 2,
+        "name": "days",
+        "type": "int32_t"
+      },
+      {
+        "id": 3,
+        "name": "micros",
+        "type": "int64_t"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "QualifiedColumnName",
+    "includes": [
+      "iresearch/parser/qualified_name.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "catalog",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "schema",
+        "type": "Identifier"
+      },
+      {
+        "id": 102,
+        "name": "table",
+        "type": "Identifier"
+      },
+      {
+        "id": 103,
+        "name": "column",
+        "type": "Identifier"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ExportedTableInfo",
+    "includes": [
+      "iresearch/parser/parsed_data/exported_table_data.hpp"
+    ],
+    "members": [
+      {
+        "id": 1,
+        "name": "table_data",
+        "type": "ExportedTableData"
+      }
+    ],
+    "constructor": [
+      "$ClientContext",
+      "table_data"
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ExportedTableData",
+    "includes": [
+      "iresearch/parser/parsed_data/exported_table_data.hpp"
+    ],
+    "members": [
+      {
+        "id": 1,
+        "name": "table_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.Name()"
+      },
+      {
+        "id": 2,
+        "name": "schema_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.Schema()"
+      },
+      {
+        "id": 3,
+        "name": "database_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.Catalog()"
+      },
+      {
+        "id": 4,
+        "name": "file_path",
+        "type": "string"
+      },
+      {
+        "id": 5,
+        "name": "not_null_columns",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 6,
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "default": "QualifiedName()",
+        "deserialize_skip_assign": true
+      }
+    ],
+    "pointer_type": "none",
+    "finalize_deserialization": [
+      "if (!qualified_name.Path().empty()) {",
+      "\tresult.qualified_name = std::move(qualified_name);",
+      "}"
+    ],
+    "methods": {
+      "SetQualifiedName": [
+        "database_name",
+        "schema_name",
+        "table_name"
+      ]
+    }
+  },
+  {
+    "class": "ColumnIndex",
+    "includes": [
+      "iresearch/common/column_index.hpp"
+    ],
+    "members": [
+      {
+        "id": 1,
+        "name": "index",
+        "type": "idx_t"
+      },
+      {
+        "id": 2,
+        "name": "child_indexes",
+        "type": "vector<ColumnIndex>"
+      },
+      {
+        "id": 3,
+        "name": "index_type",
+        "type": "ColumnIndexType",
+        "default": "ColumnIndexType::FULL_READ"
+      },
+      {
+        "id": 4,
+        "name": "type",
+        "type": "LogicalType",
+        "default": "LogicalType::INVALID"
+      },
+      {
+        "id": 5,
+        "name": "field",
+        "type": "string",
+        "default": "\"\""
+      },
+      {
+        "id": 6,
+        "name": "has_index",
+        "type": "bool",
+        "default": "true"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "TableColumn",
+    "includes": [
+      "iresearch/common/table_column.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 101,
+        "name": "type",
+        "type": "LogicalType"
+      }
+    ],
+    "pointer_type": "none",
+    "constructor": [
+      "name",
+      "type"
+    ]
+  },
+  {
+    "class": "ExtraOperatorInfo",
+    "includes": [
+      "iresearch/common/extra_operator_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "file_filters",
+        "type": "string"
+      },
+      {
+        "id": 101,
+        "name": "total_files",
+        "type": "optional_idx"
+      },
+      {
+        "id": 102,
+        "name": "filtered_files",
+        "type": "optional_idx"
+      },
+      {
+        "id": 103,
+        "name": "sample_options",
+        "type": "unique_ptr<SampleOptions>"
+      },
+      {
+        "id": 104,
+        "name": "file_filter_expressions",
+        "type": "optional<vector<unique_ptr<Expression>>>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "RowGroupOrderOptions",
+    "includes": [
+      "iresearch/storage/table/row_group_reorderer.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "column_idx",
+        "type": "StorageIndex"
+      },
+      {
+        "id": 101,
+        "name": "order_by",
+        "type": "OrderByStatistics"
+      },
+      {
+        "id": 102,
+        "name": "order_type",
+        "type": "OrderType"
+      },
+      {
+        "id": 103,
+        "name": "null_order",
+        "type": "OrderByNullType"
+      },
+      {
+        "id": 104,
+        "name": "column_type",
+        "type": "OrderByColumnType"
+      },
+      {
+        "id": 105,
+        "name": "row_limit",
+        "type": "optional_idx"
+      },
+      {
+        "id": 106,
+        "name": "row_group_offset",
+        "type": "idx_t"
+      },
+      {
+        "id": 107,
+        "name": "leading_null_group_offset",
+        "type": "idx_t"
+      },
+      {
+        "id": 16484,
+        "name": "single_order_key",
+        "type": "bool",
+        "default": "true"
+      }
+    ],
+    "constructor": [
+      "column_idx",
+      "order_by",
+      "order_type",
+      "null_order",
+      "column_type",
+      "row_limit",
+      "row_group_offset",
+      "leading_null_group_offset",
+      "single_order_key"
+    ]
+  },
+  {
+    "class": "StorageIndex",
+    "includes": [
+      "iresearch/storage/storage_index.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "has_index",
+        "type": "bool"
+      },
+      {
+        "id": 101,
+        "name": "index",
+        "type": "idx_t"
+      },
+      {
+        "id": 102,
+        "name": "field",
+        "type": "string"
+      },
+      {
+        "id": 103,
+        "name": "type",
+        "type": "LogicalType"
+      },
+      {
+        "id": 104,
+        "name": "index_type",
+        "type": "StorageIndexType"
+      },
+      {
+        "id": 105,
+        "name": "child_indexes",
+        "type": "vector<StorageIndex>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "JobSchedule",
+    "includes": [
+      "iresearch/catalog/job_schedule.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "JobScheduleKind"
+      },
+      {
+        "id": 101,
+        "name": "interval",
+        "type": "Value"
+      },
+      {
+        "id": 102,
+        "name": "offset",
+        "type": "Value"
+      },
+      {
+        "id": 103,
+        "name": "concurrent",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "id": 104,
+        "name": "randomize",
+        "type": "Value",
+        "default": "Value::INTERVAL(interval_t())"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "FieldID",
+    "includes": [
+      "iresearch/formats/field_ids.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "set",
+        "type": "bool"
+      },
+      {
+        "id": 101,
+        "name": "field_id",
+        "type": "int32_t"
+      },
+      {
+        "id": 102,
+        "name": "child_field_ids",
+        "type": "ChildFieldIDs"
+      },
+      {
+        "id": 103,
+        "name": "nullable",
+        "type": "bool",
+        "default": "true"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ChildFieldIDs",
+    "includes": [
+      "iresearch/formats/field_ids.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "ids",
+        "type": "identifier_map_t<FieldID>",
+        "serialize_property": "ids.operator*()",
+        "deserialize_property": "ids.operator*()"
+      }
+    ],
+    "pointer_type": "none"
+  }
+]

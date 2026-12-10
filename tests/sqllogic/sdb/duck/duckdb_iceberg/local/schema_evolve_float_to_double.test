@@ -1,0 +1,23 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_float_to_double') order by all;
+----
+1.2300000190734863
+1.23456789
+2.718281828459045
+3.141592653589793
+4.559999942779541
+7.889999866485596
+
+query
+select col from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_float_to_double') WHERE col < 3.00 ORDER BY ALL;
+----
+1.2300000190734863
+1.23456789
+2.718281828459045

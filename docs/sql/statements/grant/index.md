@@ -1,5 +1,6 @@
 ---
 title: GRANT
+description: "Grant privileges on tables, schemas and other objects to a role with GRANT, or grant membership in a role so the member inherits its privileges."
 split: headings
 ---
 

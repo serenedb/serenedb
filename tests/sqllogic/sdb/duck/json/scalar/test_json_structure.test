@@ -1,0 +1,33 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test json_structure() function
+
+# from a table
+statement ok
+create table test (j json);
+
+statement ok
+insert into test values
+    ('{"family": "anatidae", "species": ["duck", "goose", "swan", null], "coolness": 1000}'),
+    ('{"family": "canidae", "species": ["labrador", null, "bulldog", "shepherd"], "hair": true, "coolness": 999}'),
+    (NULL),
+    ('{"family": null, "species": null, "hair": null, "coolness": null}'),
+    ('{"family": "felidae", "species": ["tiger", "lion", null, "british shorthair"], "hair": true, "coolness": 999}')
+
+# issue 11886
+query
+select json_structure('{"a": 1, "A": 1}');
+----
+{"a":"BIGINT","A":"BIGINT"}
+
+query
+SELECT json_structure(repeat('[', 2000) || repeat(']', 2000)) IS NOT NULL
+----
+t
+
+statement error stack depth limit exceeded
+SELECT json_structure(repeat('[', 1000000) || repeat(']', 1000000))
+
+statement error stack depth limit exceeded
+SELECT json_structure(repeat('{"a":', 1000000) || '1' || repeat('}', 1000000))

@@ -838,6 +838,7 @@ sif_nosuch	f
 
 # pg_tablespace_databases
 
+skipif postgres
 query
 SELECT EXISTS (SELECT 1 FROM pg_tablespace_databases(1663) AS t(o)
                JOIN pg_database AS d ON d.oid = t.o

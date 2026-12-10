@@ -82,7 +82,6 @@ namespace duckdb {
 #define FINAL_FUNCTION                                                                                                 \
 	{ nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr }
 
-// scripts/codegen/generate_functions.py generates the entries from the functions.json files
 static const StaticFunctionDefinition function[] = {
 #include "iresearch/function/function_list.gen.inc"
 	FINAL_FUNCTION

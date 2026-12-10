@@ -201,36 +201,36 @@ LogicalTypeId PEGTransformerFactory::TransformTimestampTypeId(PEGTransformer &tr
 }
 
 unique_ptr<ParsedExpression> PEGTransformerFactory::TransformSimpleNumericType(PEGTransformer &transformer,
-                                                                               const string &child) {
-	return make_uniq<TypeExpression>(Identifier(child), vector<unique_ptr<ParsedExpression>> {});
+                                                                               const LogicalTypeId &child) {
+	return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(child)), vector<unique_ptr<ParsedExpression>> {});
 }
 
-string PEGTransformerFactory::TransformIntType(PEGTransformer &transformer) {
-	return LogicalTypeIdToString(LogicalTypeId::INTEGER);
+LogicalTypeId PEGTransformerFactory::TransformIntType(PEGTransformer &transformer) {
+	return LogicalTypeId::INTEGER;
 }
 
-string PEGTransformerFactory::TransformIntegerType(PEGTransformer &transformer) {
-	return LogicalTypeIdToString(LogicalTypeId::INTEGER);
+LogicalTypeId PEGTransformerFactory::TransformIntegerType(PEGTransformer &transformer) {
+	return LogicalTypeId::INTEGER;
 }
 
-string PEGTransformerFactory::TransformSmallintType(PEGTransformer &transformer) {
-	return LogicalTypeIdToString(LogicalTypeId::SMALLINT);
+LogicalTypeId PEGTransformerFactory::TransformSmallintType(PEGTransformer &transformer) {
+	return LogicalTypeId::SMALLINT;
 }
 
-string PEGTransformerFactory::TransformBigintType(PEGTransformer &transformer) {
-	return LogicalTypeIdToString(LogicalTypeId::BIGINT);
+LogicalTypeId PEGTransformerFactory::TransformBigintType(PEGTransformer &transformer) {
+	return LogicalTypeId::BIGINT;
 }
 
-string PEGTransformerFactory::TransformRealType(PEGTransformer &transformer) {
-	return LogicalTypeIdToString(LogicalTypeId::FLOAT);
+LogicalTypeId PEGTransformerFactory::TransformRealType(PEGTransformer &transformer) {
+	return LogicalTypeId::FLOAT;
 }
 
-string PEGTransformerFactory::TransformBooleanType(PEGTransformer &transformer) {
-	return LogicalTypeIdToString(LogicalTypeId::BOOLEAN);
+LogicalTypeId PEGTransformerFactory::TransformBooleanType(PEGTransformer &transformer) {
+	return LogicalTypeId::BOOLEAN;
 }
 
-string PEGTransformerFactory::TransformDoubleType(PEGTransformer &transformer) {
-	return LogicalTypeIdToString(LogicalTypeId::DOUBLE);
+LogicalTypeId PEGTransformerFactory::TransformDoubleType(PEGTransformer &transformer) {
+	return LogicalTypeId::DOUBLE;
 }
 
 unique_ptr<ParsedExpression>

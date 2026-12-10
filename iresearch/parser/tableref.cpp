@@ -3,6 +3,7 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/to_string.hpp"
 

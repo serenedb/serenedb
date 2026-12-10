@@ -1,4 +1,5 @@
 #include "iresearch/parser/query_node/select_node.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 

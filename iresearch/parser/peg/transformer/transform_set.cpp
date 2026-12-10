@@ -119,8 +119,8 @@ SettingInfo PEGTransformerFactory::TransformResetAll(PEGTransformer &transformer
 unique_ptr<SetStatement>
 PEGTransformerFactory::TransformSetTransactionIsolation(PEGTransformer &transformer,
                                                         const TransactionIsolationLevel &isolation_level) {
-	auto level = string(magic_enum::enum_name(isolation_level));
-	return make_uniq<SetVariableStatement>("transaction_isolation", ConstantExpression::String(level),
+	return make_uniq<SetVariableStatement>("transaction_isolation",
+	                                       ConstantExpression::String(string(magic_enum::enum_name(isolation_level))),
 	                                       SetScope::AUTOMATIC);
 }
 
@@ -131,8 +131,8 @@ PEGTransformerFactory::TransformSetTransactionIsolation(PEGTransformer &transfor
 unique_ptr<SetStatement>
 PEGTransformerFactory::TransformSetSessionCharacteristics(PEGTransformer &transformer,
                                                           const TransactionIsolationLevel &isolation_level) {
-	auto level = string(magic_enum::enum_name(isolation_level));
-	return make_uniq<SetVariableStatement>("default_transaction_isolation", ConstantExpression::String(level),
+	return make_uniq<SetVariableStatement>("default_transaction_isolation",
+	                                       ConstantExpression::String(string(magic_enum::enum_name(isolation_level))),
 	                                       SetScope::AUTOMATIC);
 }
 

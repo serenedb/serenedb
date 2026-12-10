@@ -1,5 +1,6 @@
 #include "iresearch/catalog/job_schedule.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {

@@ -1,5 +1,6 @@
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/index_constraint_type.hpp"
 
@@ -107,13 +108,12 @@ vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &colum
 }
 
 Identifier UniqueConstraint::GetName(const Identifier &table_name) const {
-	auto type_name = string(magic_enum::enum_name(GetIndexConstraintType()));
-
-	string name;
+	auto name =
+	    absl::StrCat(magic_enum::enum_name(GetIndexConstraintType()), "_", table_name.GetIdentifierName());
 	for (const auto &column_name : GetColumnNames()) {
-		name += "_" + column_name;
+		absl::StrAppend(&name, "_", column_name.GetIdentifierName());
 	}
-	return Identifier(type_name + "_" + table_name + name);
+	return Identifier(std::move(name));
 }
 
 } // namespace duckdb

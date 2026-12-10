@@ -10,7 +10,6 @@
 
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/catalog/catalog_entry/table_column_type.hpp"
-#include "iresearch/common/enums/alter_type.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
@@ -34,6 +33,12 @@
 #include "iresearch/common/storage_compatibility.hpp"
 
 namespace duckdb {
+enum class AlterType : uint8_t;
+enum class AlterTableType : uint8_t;
+enum class AlterSchemaType : uint8_t;
+enum class AlterSequenceType : uint8_t;
+enum class AlterScalarFunctionType : uint8_t;
+
 inline constexpr field_id_t SERENEDB_FIELD_ID_BASE = 16384;
 inline constexpr uint8_t SERENEDB_ENUM_VALUE_BASE = 200;
 

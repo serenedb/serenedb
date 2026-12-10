@@ -311,14 +311,14 @@ SinkResultType PhysicalCTE::Sink(ExecutionContext &context, DataChunk &chunk, Op
 		if (result == SinkResultType::BLOCKED) {
 			if (lstate.sink_execution_state != CTESinkExecutionState::BLOCKED) {
 				DUCKDB_LOG(context.client, PhysicalOperatorLogType, *this, "PhysicalCTE", "ExchangeBlocked",
-				           {{"mode", string(magic_enum::enum_name(lstate.execution_mode))}});
+				           {{"mode", magic_enum::enum_name(lstate.execution_mode)}});
 				lstate.sink_execution_state = CTESinkExecutionState::BLOCKED;
 			}
 			return result;
 		}
 		if (result == SinkResultType::FINISHED && lstate.sink_execution_state != CTESinkExecutionState::STOPPED) {
 			DUCKDB_LOG(context.client, PhysicalOperatorLogType, *this, "PhysicalCTE", "ProducerStoppedEarly",
-			           {{"mode", string(magic_enum::enum_name(lstate.execution_mode))}});
+			           {{"mode", magic_enum::enum_name(lstate.execution_mode)}});
 			lstate.sink_execution_state = CTESinkExecutionState::STOPPED;
 		} else if (result != SinkResultType::FINISHED) {
 			lstate.sink_execution_state = CTESinkExecutionState::ACTIVE;
@@ -388,7 +388,7 @@ SinkFinalizeType PhysicalCTE::Finalize(Pipeline &pipeline, Event &event, ClientC
 		gstate.exchange->Finish();
 		gstate.exchange->FinishDirectConsumers();
 		DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalCTE", "ProducerFinished",
-		           {{"mode", string(magic_enum::enum_name(gstate.execution_mode))}});
+		           {{"mode", magic_enum::enum_name(gstate.execution_mode)}});
 	}
 	return SinkFinalizeType::READY;
 }

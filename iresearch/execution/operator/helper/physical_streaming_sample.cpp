@@ -2,6 +2,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/to_string.hpp"
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/numeric_utils.hpp"
 

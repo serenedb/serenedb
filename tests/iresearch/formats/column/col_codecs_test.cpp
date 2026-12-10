@@ -4109,8 +4109,7 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
   };
   for (const auto& [name, type] : parsed) {
     SCOPED_TRACE(name);
-    EXPECT_EQ(
-      duckdb::EnumFromString<duckdb::CompressionType>(std::string{name}), type);
+    EXPECT_EQ(duckdb::EnumFromString<duckdb::CompressionType>(name), type);
     EXPECT_TRUE(irs::codecs::IsCodec(type));
     EXPECT_TRUE(
       absl::EqualsIgnoreCase(duckdb::CompressionTypeToString(type), name));

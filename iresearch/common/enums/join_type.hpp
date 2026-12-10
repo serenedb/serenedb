@@ -50,8 +50,6 @@ bool HasInverseJoinType(JoinType type);
 //! Gets the inverse JoinType, e.g., LEFT -> RIGHT
 JoinType InverseJoinType(JoinType type);
 
-string JoinTypeToString(JoinType type);
-
 } // namespace duckdb
 
 namespace magic_enum {

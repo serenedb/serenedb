@@ -57,6 +57,7 @@ add_library_unity(
   local_file_system.cpp
   memory_file_system.cpp
   memory_mapped_file.cpp
+  enum_util.cpp
   error_data.cpp
   opener_file_system.cpp
   open_file_info.cpp

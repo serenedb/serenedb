@@ -75,7 +75,7 @@ DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const Logica
 	throw NotImplementedException("\"%s\" units \"%s\" not recognized", type_name, specifier);
 }
 
-string DatePartUnaryFunctionName(DatePartSpecifier part) {
+std::string_view DatePartUnaryFunctionName(DatePartSpecifier part) {
 	switch (part) {
 	case DatePartSpecifier::DOW:
 		return DayOfWeekFun::Name;
@@ -88,7 +88,7 @@ string DatePartUnaryFunctionName(DatePartSpecifier part) {
 	case DatePartSpecifier::MICROSECONDS:
 		return MicrosecondsFun::Name;
 	default:
-		return string(magic_enum::enum_name(part));
+		return magic_enum::enum_name(part);
 	}
 }
 

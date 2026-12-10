@@ -292,10 +292,6 @@ bool LogicalType::HasParameters() const {
 	}
 }
 
-string LogicalTypeIdToString(LogicalTypeId type) {
-	return string(magic_enum::enum_name(type));
-}
-
 constexpr const LogicalTypeId LogicalType::INVALID;
 constexpr const LogicalTypeId LogicalType::SQLNULL;
 constexpr const LogicalTypeId LogicalType::UNKNOWN;

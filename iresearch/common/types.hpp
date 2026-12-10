@@ -699,8 +699,6 @@ struct GeoType {
 	DUCKDB_API static const CoordinateReferenceSystem &GetCRS(const LogicalType &type);
 };
 
-DUCKDB_API string LogicalTypeIdToString(LogicalTypeId type);
-
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
 DUCKDB_API LogicalType TransformStringToLogicalType(const string &str, ClientContext &context);

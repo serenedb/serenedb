@@ -44,8 +44,4 @@ JoinType InverseJoinType(JoinType type) {
 	}
 }
 
-string JoinTypeToString(JoinType type) {
-	return string(magic_enum::enum_name(type));
-}
-
 } // namespace duckdb

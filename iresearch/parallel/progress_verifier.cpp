@@ -1,5 +1,6 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"

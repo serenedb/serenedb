@@ -1,4 +1,5 @@
 #include "iresearch/parser/tableref/joinref.hpp"
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"

@@ -21,9 +21,10 @@
 #pragma once
 
 #include <magic_enum/magic_enum.hpp>
+#include <array>
 #include <span>
+#include <string_view>
 
-#include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
@@ -38,7 +39,20 @@ template <typename E>
 inline constexpr std::span<const EnumAlias<E>> kEnumAliases;
 
 template <typename E>
-E EnumFromString(std::string_view value) {
+inline constexpr auto kEnumAliasNames = [] {
+	std::array<std::string_view, kEnumAliases<E>.size()> names;
+	for (size_t i = 0; i < names.size(); ++i) {
+		names[i] = kEnumAliases<E>[i].name;
+	}
+	return names;
+}();
+
+[[noreturn]] void ThrowUnrecognizedEnumValue(std::string_view value, std::string_view enum_name,
+                                             std::span<const std::string_view> names,
+                                             std::span<const std::string_view> aliases);
+
+template <typename E>
+constexpr E EnumFromString(std::string_view value) {
 	if (const auto result = magic_enum::enum_cast<E>(value, magic_enum::case_insensitive)) {
 		return *result;
 	}
@@ -47,15 +61,8 @@ E EnumFromString(std::string_view value) {
 			return alias.value;
 		}
 	}
-	constexpr auto names = magic_enum::enum_names<E>();
-	vector<string> candidates(names.begin(), names.end());
-	for (const auto &alias : kEnumAliases<E>) {
-		candidates.emplace_back(alias.name);
-	}
-	throw NotImplementedException("Enum value: unrecognized value \"%s\" for enum \"%s\"\n%s", value,
-	                              magic_enum::enum_type_name<E>(),
-	                              StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, value),
-	                                                            "Candidates"));
+	ThrowUnrecognizedEnumValue(value, magic_enum::enum_type_name<E>(), magic_enum::enum_names<E>(),
+	                           kEnumAliasNames<E>);
 }
 
 } // namespace duckdb

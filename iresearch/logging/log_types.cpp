@@ -94,12 +94,12 @@ static Value CreateHTTPHeadersValue(const HTTPHeaders &headers) {
 	return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, keys, values);
 }
 
-static string HTTPStatusToLogString(HTTPStatusCode status) {
+static Value HTTPStatusToLogValue(HTTPStatusCode status) {
 	const auto name = magic_enum::enum_name(status);
 	if (name.empty()) {
-		return to_string(static_cast<uint16_t>(status));
+		return Value(to_string(static_cast<uint16_t>(status)));
 	}
-	return string(name);
+	return Value(name);
 }
 
 string HTTPLogType::ConstructLogMessage(BaseRequest &request, optional_ptr<HTTPResponse> response) {
@@ -117,7 +117,7 @@ string HTTPLogType::ConstructLogMessage(BaseRequest &request, optional_ptr<HTTPR
 	Value response_value;
 	if (response) {
 		child_list_t<Value> response_child_list = {
-		    {"status", Value(HTTPStatusToLogString(response->status))},
+		    {"status", HTTPStatusToLogValue(response->status)},
 		    {"reason", Value(response->reason.empty() ? response->GetRequestError() : response->reason)},
 		    {"headers", CreateHTTPHeadersValue(response->headers)},
 		};
@@ -160,7 +160,7 @@ static Value StringPairIterableToMap(const ITERABLE &iterable) {
 template <class PARAMETERS>
 static string ConstructPhysicalOperatorLogMessage(PhysicalOperatorType operator_type, const PARAMETERS &parameters,
                                                   std::string_view class_p, std::string_view event,
-                                                  const vector<pair<string, string>> &info) {
+                                                  std::span<const std::pair<std::string_view, std::string_view>> info) {
 	child_list_t<Value> child_list = {
 	    {"operator_type", magic_enum::enum_name(operator_type)},
 	    {"parameters", StringPairIterableToMap(parameters)},
@@ -172,8 +172,9 @@ static string ConstructPhysicalOperatorLogMessage(PhysicalOperatorType operator_
 	return Value::STRUCT(std::move(child_list)).ToString();
 }
 
-string PhysicalOperatorLogType::ConstructLogMessage(const PhysicalOperator &physical_operator, std::string_view class_p,
-                                                    std::string_view event, const vector<pair<string, string>> &info) {
+string PhysicalOperatorLogType::ConstructLogMessage(
+    const PhysicalOperator &physical_operator, std::string_view class_p, std::string_view event,
+    std::span<const std::pair<std::string_view, std::string_view>> info) {
 	return ConstructPhysicalOperatorLogMessage(physical_operator.type, physical_operator.ParamsToString(), class_p,
 	                                           event, info);
 }
@@ -181,7 +182,7 @@ string PhysicalOperatorLogType::ConstructLogMessage(const PhysicalOperator &phys
 string PhysicalOperatorLogType::ConstructLogMessage(PhysicalOperatorType operator_type,
                                                     const vector<pair<string, string>> &parameters,
                                                     std::string_view class_p, std::string_view event,
-                                                    const vector<pair<string, string>> &info) {
+                                                    std::span<const std::pair<std::string_view, std::string_view>> info) {
 	return ConstructPhysicalOperatorLogMessage(operator_type, parameters, class_p, event, info);
 }
 

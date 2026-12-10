@@ -1,5 +1,6 @@
 #include "iresearch/parser/parsed_data/create_job_info.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/keyword_helper.hpp"

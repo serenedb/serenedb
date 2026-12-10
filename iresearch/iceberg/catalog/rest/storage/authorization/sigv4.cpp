@@ -27,10 +27,6 @@ SIGV4Authorization::SIGV4Authorization(AttachedDatabase &db)
     : IcebergAuthorization(db, IcebergAuthorizationType::SIGV4) {
 }
 
-SIGV4Authorization::SIGV4Authorization(AttachedDatabase &db, const string &secret)
-    : IcebergAuthorization(db, IcebergAuthorizationType::SIGV4), secret(secret) {
-}
-
 unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedDatabase &db,
                                                                        IcebergAttachOptions &input) {
 	auto result = make_uniq<SIGV4Authorization>(db);

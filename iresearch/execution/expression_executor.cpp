@@ -59,9 +59,6 @@ ExpressionExecutor::ExpressionExecutor(const vector<unique_ptr<Expression>> &exp
 	}
 }
 
-ExpressionExecutor::ExpressionExecutor() : context(nullptr) {
-}
-
 bool ExpressionExecutor::HasContext() {
 	return GetContextPtr();
 }

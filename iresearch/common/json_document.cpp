@@ -3663,9 +3663,6 @@ string JSONDocument::ToString(JSONWriteFlags flags) const {
 	return GetRoot().ToString(flags);
 }
 
-JSONMutableValue::JSONMutableValue() : builder(nullptr), value(nullptr) {
-}
-
 JSONMutableValue::JSONMutableValue(JSONBuilder *builder_p, JSONBuildValue *value_p)
     : builder(builder_p), value(value_p) {
 }

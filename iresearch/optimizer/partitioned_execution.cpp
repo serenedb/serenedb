@@ -432,8 +432,6 @@ PartitionedExecutionComputeRanges(LogicalOperator &op, vector<PartitionedExecuti
 	return make_pair(max_col_idx, std::move(max_ranges));
 }
 
-enum class PartitionedExecutionStatsType : uint8_t { MIN, MAX };
-
 void PartitionedExecutionSplitPipeline(Optimizer &optimizer, unique_ptr<LogicalOperator> &root,
                                        unique_ptr<LogicalOperator> &op,
                                        const vector<PartitionedExecutionColumn> &columns, const idx_t &range_col_idx,

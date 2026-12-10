@@ -30,10 +30,6 @@
 
 namespace duckdb {
 
-BaseAppender::BaseAppender(Allocator &allocator, const AppenderType type_p)
-    : allocator(allocator), column(0), appender_type(type_p) {
-}
-
 BaseAppender::BaseAppender(Allocator &allocator_p, vector<LogicalType> types_p, const AppenderType type_p,
                            const idx_t flush_count_p)
     : allocator(allocator_p), types(std::move(types_p)), collection(make_uniq<ColumnDataCollection>(allocator, types)),

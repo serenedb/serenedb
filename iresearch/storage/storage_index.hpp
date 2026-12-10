@@ -21,7 +21,6 @@ struct StorageIndex {
 public:
 	StorageIndex();
 	explicit StorageIndex(idx_t index);
-	explicit StorageIndex(const string &field);
 	StorageIndex(idx_t index, vector<StorageIndex> child_indexes_p);
 	StorageIndex(const string &field, vector<StorageIndex> child_indexes_p);
 

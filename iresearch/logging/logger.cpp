@@ -74,10 +74,6 @@ void ThreadSafeLogger::Flush() {
 	// NOP
 }
 
-MutableLogger::MutableLogger(LogConfig &config_p, LoggingContext &context_p, LogManager &manager)
-    : MutableLogger(config_p, manager.RegisterLoggingContext(context_p), manager) {
-}
-
 MutableLogger::MutableLogger(LogConfig &config_p, RegisteredLoggingContext context_p, LogManager &manager)
     : Logger(manager), config(config_p), context(context_p) {
 	log_enabled = config.enabled;

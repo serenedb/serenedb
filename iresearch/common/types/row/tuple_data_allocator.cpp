@@ -15,12 +15,6 @@ namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
-TupleDataBlock::TupleDataBlock(BufferManager &buffer_manager, MemoryTag tag, idx_t capacity_p)
-    : capacity(capacity_p), size(0) {
-	auto buffer_handle = buffer_manager.Allocate(tag, capacity, false);
-	handle = buffer_handle.GetBlockHandle();
-}
-
 TupleDataBlock::TupleDataBlock(shared_ptr<BlockHandle> handle_p, idx_t capacity_p)
     : handle(std::move(handle_p)), capacity(capacity_p), size(0) {
 }

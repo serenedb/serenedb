@@ -64,7 +64,6 @@ add_library_unity(
   page_residency.cpp
   printer.cpp
   radix_partitioning.cpp
-  re2_regex.cpp
   random_engine.cpp
   stack_depth.cpp
   stacktrace.cpp

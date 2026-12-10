@@ -12,12 +12,6 @@
 
 namespace duckdb {
 
-ValidityData::ValidityData(idx_t count) : TemplatedValidityData(count) {
-}
-ValidityData::ValidityData(const ValidityMask &original, idx_t count)
-    : TemplatedValidityData(original.GetData(), count) {
-}
-
 void ValidityMask::Combine(const Vector &other, idx_t count) {
 	if (other.GetVectorType() == VectorType::FLAT_VECTOR) {
 		// combine validity masks directly
@@ -246,7 +240,5 @@ void ValidityMask::SliceInPlace(const ValidityMask &other, idx_t target_offset, 
 		done += n;
 	}
 }
-
-enum class ValiditySerialization : uint8_t { BITMASK = 0, VALID_VALUES = 1, INVALID_VALUES = 2 };
 
 } // namespace duckdb

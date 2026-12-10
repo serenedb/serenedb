@@ -254,25 +254,6 @@ DataChunk &ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator*() 
 }
 
 //===--------------------------------------------------------------------===//
-// ColumnDataRowIterator
-//===--------------------------------------------------------------------===//
-
-ColumnDataRowIterationHelper::ColumnDataRowIterationHelper(const ColumnDataCollection &collection_p)
-    : collection(collection_p) {
-}
-
-ColumnDataRowIterationHelper::ColumnDataRowIterator::ColumnDataRowIterator(const ColumnDataCollection *collection_p,
-                                                                           ColumnDataScanProperties properties)
-    : collection(collection_p), scan_chunk(make_shared_ptr<DataChunk>()), current_row(*scan_chunk, 0, 0) {
-	if (!collection) {
-		return;
-	}
-	collection->InitializeScan(scan_state, properties);
-	collection->InitializeScanChunk(*scan_chunk);
-	collection->Scan(scan_state, *scan_chunk);
-}
-
-//===--------------------------------------------------------------------===//
 // Append
 //===--------------------------------------------------------------------===//
 void ColumnDataCollection::InitializeAppend(ColumnDataAppendState &state) {

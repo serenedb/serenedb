@@ -7,9 +7,6 @@ StorageIndex::StorageIndex()
 }
 StorageIndex::StorageIndex(idx_t index) : has_index(true), index(index), index_type(StorageIndexType::FULL_READ) {
 }
-StorageIndex::StorageIndex(const string &field)
-    : has_index(false), field(field), index_type(StorageIndexType::FULL_READ) {
-}
 StorageIndex::StorageIndex(idx_t index, vector<StorageIndex> child_indexes_p)
     : has_index(true), index(index), index_type(StorageIndexType::FULL_READ),
       child_indexes(std::move(child_indexes_p)) {

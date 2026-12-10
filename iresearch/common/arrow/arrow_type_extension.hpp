@@ -118,7 +118,6 @@ struct HashArrowTypeExtension {
 };
 
 struct TypeInfo {
-	TypeInfo();
 	explicit TypeInfo(const LogicalType &type);
 	explicit TypeInfo(string alias);
 	string alias;

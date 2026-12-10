@@ -65,7 +65,6 @@ struct ReadCSVData : public BaseCSVData {
 
 struct SerializedCSVReaderOptions {
 	SerializedCSVReaderOptions() = default;
-	SerializedCSVReaderOptions(CSVReaderOptions options, MultiFileOptions file_options);
 	SerializedCSVReaderOptions(CSVOption<char> single_byte_delimiter, const CSVOption<string> &multi_byte_delimiter);
 
 	CSVReaderOptions options;

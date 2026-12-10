@@ -53,7 +53,6 @@ protected:
 	optional_idx flush_memory_threshold;
 
 protected:
-	DUCKDB_API BaseAppender(Allocator &allocator, const AppenderType type);
 	DUCKDB_API BaseAppender(Allocator &allocator, vector<LogicalType> types, const AppenderType type,
 	                        const idx_t flush_count = DEFAULT_FLUSH_COUNT);
 

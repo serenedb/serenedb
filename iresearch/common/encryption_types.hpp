@@ -15,26 +15,10 @@ namespace duckdb {
 class EncryptionTypes {
 public:
 	enum CipherType : uint8_t { INVALID = 0, GCM = 1, CTR = 2, CBC = 3 };
-	enum KeyDerivationFunction : uint8_t { DEFAULT = 0, SHA256 = 1, PBKDF2 = 2 };
 	enum Mode { ENCRYPT, DECRYPT };
 	enum EncryptionVersion : uint8_t { V0_0 = 0, V0_1 = 1, NONE = 127 };
 
 	static string CipherToString(CipherType cipher_p);
-};
-
-struct EncryptionTag {
-	EncryptionTag();
-
-private:
-	unique_ptr<data_t[]> tag;
-	idx_t tag_len;
-};
-
-struct EncryptionCanary {
-	EncryptionCanary();
-
-private:
-	unique_ptr<data_t[]> canary;
 };
 
 struct EncryptionNonce {

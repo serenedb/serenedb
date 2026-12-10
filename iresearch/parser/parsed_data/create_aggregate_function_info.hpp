@@ -14,7 +14,6 @@
 namespace duckdb {
 
 struct CreateAggregateFunctionInfo : public CreateFunctionInfo {
-	explicit CreateAggregateFunctionInfo(AggregateFunction function);
 	explicit CreateAggregateFunctionInfo(AggregateFunctionSet set);
 
 	AggregateFunctionSet functions;

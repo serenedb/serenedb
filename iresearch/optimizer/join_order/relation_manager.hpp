@@ -33,7 +33,6 @@ struct JoinOrderExtraction {
 //! Represents a single relation and any metadata accompanying that relation
 struct SingleJoinRelation {
 public:
-	SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent);
 	SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent, RelationStats stats);
 
 public:

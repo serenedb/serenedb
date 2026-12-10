@@ -24,7 +24,6 @@ public:
 	explicit VectorListBuffer(data_ptr_t data, count_t count, const Vector &vector);
 	explicit VectorListBuffer(data_ptr_t data, count_t count, const VectorListBuffer &parent);
 	explicit VectorListBuffer(AllocatedData allocated_data, count_t count, const VectorListBuffer &parent);
-	explicit VectorListBuffer(AllocatedData allocated_data, count_t count, VectorListBuffer &parent);
 	~VectorListBuffer() override;
 
 public:

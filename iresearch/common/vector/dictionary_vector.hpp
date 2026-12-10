@@ -35,9 +35,6 @@ class DictionaryBuffer : public VectorBuffer {
 public:
 	explicit DictionaryBuffer(const SelectionVector &sel, idx_t sel_count, buffer_ptr<DictionaryEntry> entry_p);
 	explicit DictionaryBuffer(buffer_ptr<SelectionData> data, idx_t sel_count, buffer_ptr<DictionaryEntry> entry_p);
-	explicit DictionaryBuffer(const SelectionVector &sel, idx_t sel_count);
-	explicit DictionaryBuffer(buffer_ptr<SelectionData> data, idx_t sel_count);
-	explicit DictionaryBuffer(idx_t count = STANDARD_VECTOR_SIZE);
 
 public:
 	idx_t Capacity() const override {

@@ -33,9 +33,6 @@ private:
 	static CMExpressionType GetGeometryType(const BoundScalarFunction &function);
 };
 
-//! Needed for (de)serialization without binding
-enum class CompressedMaterializationDirection : uint8_t { INVALID = 0, COMPRESS = 1, DECOMPRESS = 2 };
-
 struct CMIntegralCompressFun {
 	static ScalarFunction GetFunction(const LogicalType &input_type, const LogicalType &result_type);
 };

@@ -31,10 +31,6 @@ AggregateFunctionSet::AggregateFunctionSet() : FunctionSet("") {
 AggregateFunctionSet::AggregateFunctionSet(Identifier name) : FunctionSet(std::move(name)) {
 }
 
-AggregateFunctionSet::AggregateFunctionSet(AggregateFunction fun) : FunctionSet(fun.name) {
-	AddFunction(std::move(fun));
-}
-
 shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments(ClientContext &context,
                                                                                  const vector<LogicalType> &arguments) {
 	ErrorData error;
@@ -48,13 +44,6 @@ shared_ptr<const AggregateFunction> AggregateFunctionSet::GetFunctionByArguments
 }
 
 WindowFunctionSet::WindowFunctionSet() : FunctionSet("") {
-}
-
-WindowFunctionSet::WindowFunctionSet(Identifier name) : FunctionSet(std::move(name)) {
-}
-
-WindowFunctionSet::WindowFunctionSet(WindowFunction fun) : FunctionSet(fun.name) {
-	AddFunction(std::move(fun));
 }
 
 shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(ClientContext &context,

@@ -21,21 +21,6 @@ string EncryptionTypes::CipherToString(CipherType cipher_p) {
 using CipherType = EncryptionTypes::CipherType;
 using Version = EncryptionTypes::EncryptionVersion;
 
-EncryptionTag::EncryptionTag() : tag(new data_t[MainHeader::AES_TAG_LEN]()) {
-	tag_len = MainHeader::AES_TAG_LEN;
-}
-
-EncryptionCanary::EncryptionCanary() : canary(new data_t[MainHeader::CANARY_BYTE_SIZE]()) {
-#ifdef DEBUG
-	// Check whether canary is zero-initialized
-	for (idx_t i = 0; i < MainHeader::CANARY_BYTE_SIZE; i++) {
-		if (canary[i] != 0) {
-			throw InvalidInputException("Nonce is not correctly zero-initialized!");
-		}
-	}
-#endif
-}
-
 EncryptionNonce::EncryptionNonce(CipherType cipher_p, Version version_p) : version(version_p), cipher(cipher_p) {
 	switch (version) {
 	case Version::V0_0:

@@ -508,13 +508,6 @@ void ReservoirSample::Verify() {
 #endif
 }
 
-ReservoirSamplePercentage::ReservoirSamplePercentage(double percentage, int64_t seed, idx_t reservoir_sample_size)
-    : BlockingSample(seed), allocator(Allocator::DefaultAllocator()), sample_percentage(percentage / 100.0),
-      reservoir_sample_size(reservoir_sample_size), current_count(0), is_finalized(false) {
-	current_sample = make_uniq<ReservoirSample>(allocator, reservoir_sample_size, base_reservoir_sample->random());
-	type = SampleType::RESERVOIR_PERCENTAGE_SAMPLE;
-}
-
 ReservoirSamplePercentage::ReservoirSamplePercentage(Allocator &allocator, double percentage, int64_t seed)
     : BlockingSample(seed), allocator(allocator), sample_percentage(percentage / 100.0), current_count(0),
       is_finalized(false) {

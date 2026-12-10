@@ -10,12 +10,6 @@ BignumIntermediate::BignumIntermediate(const bignum_t &value) {
 	size = static_cast<uint32_t>(value.data.GetSize()) - Bignum::BIGNUM_HEADER_SIZE;
 }
 
-BignumIntermediate::BignumIntermediate(uint8_t *value, idx_t ptr_size) {
-	is_negative = (value[0] & 0x80) == 0;
-	data = value + Bignum::BIGNUM_HEADER_SIZE;
-	size = static_cast<uint32_t>(ptr_size) - Bignum::BIGNUM_HEADER_SIZE;
-}
-
 uint8_t BignumIntermediate::GetAbsoluteByte(int64_t index) const {
 	if (index < 0) {
 		// byte-extension

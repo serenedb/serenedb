@@ -23,11 +23,6 @@
 
 namespace duckdb {
 
-SecretCatalogEntry::SecretCatalogEntry(unique_ptr<SecretEntry> secret_p, Catalog &catalog)
-    : InCatalogEntry(CatalogType::SECRET_ENTRY, catalog, secret_p->secret->GetName()), secret(std::move(secret_p)) {
-	internal = true;
-}
-
 SecretCatalogEntry::SecretCatalogEntry(unique_ptr<const BaseSecret> secret_p, Catalog &catalog)
     : InCatalogEntry(CatalogType::SECRET_ENTRY, catalog, secret_p->GetName()) {
 	internal = true;

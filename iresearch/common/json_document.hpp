@@ -735,8 +735,6 @@ class JSONMutableValue {
 	friend class JSONWriter;
 
 public:
-	JSONMutableValue();
-
 	void Add(std::string_view key, JSONMutableValue value);
 	void AddString(std::string_view key, std::string_view value);
 	void Append(JSONMutableValue value);

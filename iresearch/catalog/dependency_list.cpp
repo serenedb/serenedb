@@ -63,9 +63,6 @@ bool LogicalDependencyEquality::operator()(const LogicalDependency &a, const Log
 	return true;
 }
 
-LogicalDependency::LogicalDependency() : entry(), catalog() {
-}
-
 LogicalDependency::LogicalDependency(CatalogEntry &entry) {
 	this->entry.schema_path = GetSchemaPath(entry);
 	this->entry.name = entry.name;

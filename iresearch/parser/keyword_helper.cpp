@@ -82,9 +82,6 @@ string SQLIdentifier::ToString(const Identifier &identifier) {
 	return ToString(identifier.GetIdentifierName());
 }
 
-SQLQuotedIdentifier::SQLQuotedIdentifier(const Identifier &id) : raw_string(id.GetIdentifierName()) {
-}
-
 string SQLQuotedIdentifier::ToString(const string &identifier) {
 	return KeywordHelper::WriteQuotedAndEscaped(identifier, '"');
 }

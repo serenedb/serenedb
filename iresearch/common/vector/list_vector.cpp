@@ -35,14 +35,6 @@ VectorListBuffer::VectorListBuffer(AllocatedData allocated_data_p, count_t count
 	child = make_uniq<Vector>(Vector::Ref(parent.GetChild()));
 }
 
-VectorListBuffer::VectorListBuffer(AllocatedData allocated_data_p, count_t count, VectorListBuffer &parent)
-    : StandardVectorBuffer(std::move(allocated_data_p), count, sizeof(list_entry_t)) {
-	buffer_type = VectorBufferType::LIST_BUFFER;
-	auto &parent_child = parent.GetChildMutable();
-	child = std::move(parent_child);
-	parent_child = make_uniq<Vector>(Vector::Ref(*child));
-}
-
 void VectorListBuffer::Reserve(idx_t to_reserve) {
 	child->Reserve(to_reserve);
 }

@@ -48,7 +48,6 @@ class AggregateFunctionSet : public FunctionSet<AggregateFunction> {
 public:
 	DUCKDB_API explicit AggregateFunctionSet();
 	DUCKDB_API explicit AggregateFunctionSet(Identifier name);
-	DUCKDB_API explicit AggregateFunctionSet(AggregateFunction fun);
 
 	DUCKDB_API shared_ptr<const AggregateFunction> GetFunctionByArguments(ClientContext &context,
 	                                                                      const vector<LogicalType> &arguments);
@@ -57,8 +56,6 @@ public:
 class WindowFunctionSet : public FunctionSet<WindowFunction> {
 public:
 	DUCKDB_API explicit WindowFunctionSet();
-	DUCKDB_API explicit WindowFunctionSet(Identifier name);
-	DUCKDB_API explicit WindowFunctionSet(WindowFunction fun);
 
 	DUCKDB_API shared_ptr<const WindowFunction> GetFunctionByArguments(ClientContext &context,
 	                                                                   const vector<LogicalType> &arguments);

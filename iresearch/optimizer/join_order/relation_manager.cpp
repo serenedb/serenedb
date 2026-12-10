@@ -17,10 +17,6 @@
 
 namespace duckdb {
 
-SingleJoinRelation::SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent)
-    : op(op), parent(parent) {
-}
-
 SingleJoinRelation::SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent, RelationStats stats)
     : op(op), parent(parent), stats(std::move(stats)) {
 }

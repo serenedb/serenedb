@@ -53,27 +53,4 @@ public:
 	}
 };
 
-class ColumnDataRowIterationHelper {
-public:
-	DUCKDB_API explicit ColumnDataRowIterationHelper(const ColumnDataCollection &collection);
-
-private:
-	const ColumnDataCollection &collection;
-
-private:
-	class ColumnDataRowIterator;
-
-	class ColumnDataRowIterator {
-	public:
-		DUCKDB_API explicit ColumnDataRowIterator(
-		    const ColumnDataCollection *collection_p,
-		    ColumnDataScanProperties properties = ColumnDataScanProperties::DISALLOW_ZERO_COPY);
-
-		const ColumnDataCollection *collection;
-		ColumnDataScanState scan_state;
-		shared_ptr<DataChunk> scan_chunk;
-		ColumnDataRow current_row;
-	};
-};
-
 } // namespace duckdb

@@ -178,8 +178,6 @@ private:
 	DebugVectorVerification debug_vector_verification = DebugVectorVerification::NONE;
 
 private:
-	// it is possible to create an expression executor without a ClientContext - but it should be avoided
-	DUCKDB_API ExpressionExecutor();
 	DUCKDB_API explicit ExpressionExecutor(const vector<unique_ptr<Expression>> &exprs);
 
 	ExpressionState *RootState(idx_t expr_idx);

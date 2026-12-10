@@ -65,8 +65,6 @@ public:
 	//! Create a VARCHAR value
 	DUCKDB_API Value(string val); // NOLINT: Allow implicit conversion from `string`
 	//! Create a VARCHAR value
-	DUCKDB_API Value(String val); // NOLINT: Allow implicit conversion from `string`
-	//! Create a VARCHAR value
 	DUCKDB_API Value(std::string_view val); // NOLINT: Allow implicit conversion from `std::string_view`
 	//! Copy constructor
 	DUCKDB_API Value(const Value &other);

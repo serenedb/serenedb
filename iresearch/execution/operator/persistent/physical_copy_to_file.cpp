@@ -44,8 +44,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Utility Declarations
 //===--------------------------------------------------------------------===//
-enum class PhysicalCopyToFilePhase : uint8_t { SINK, COMBINE, FINALIZE };
-
 struct VectorOfValuesHashFunction {
 	uint64_t operator()(const vector<Value> &values) const {
 		hash_t result = 0;

@@ -20,9 +20,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Attach Options
 //===--------------------------------------------------------------------===//
-AttachOptions::AttachOptions(const DBConfigOptions &options)
-    : access_mode(options.access_mode), db_type(options.database_type) {
-}
 
 //! The spellings of the access mode option, and whether `true` means read-only for each.
 static const case_insensitive_map_view_t<bool> ACCESS_MODE_OPTIONS = {

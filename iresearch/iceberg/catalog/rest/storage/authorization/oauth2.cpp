@@ -42,10 +42,6 @@ static const case_insensitive_map_t<LogicalType> &IcebergSecretOptions() {
 
 } // namespace
 
-OAuth2Authorization::OAuth2Authorization(AttachedDatabase &db)
-    : IcebergAuthorization(db, IcebergAuthorizationType::OAUTH2) {
-}
-
 OAuth2Authorization::OAuth2Authorization(AttachedDatabase &db, unique_ptr<const OAuth2Credentials> credentials,
                                          const string &uri, const string &scope, const string &default_region)
     : IcebergAuthorization(db, IcebergAuthorizationType::OAUTH2), uri(uri), scope(scope),

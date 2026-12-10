@@ -56,7 +56,6 @@ public:
 	static constexpr const IcebergAuthorizationType TYPE = IcebergAuthorizationType::OAUTH2;
 
 public:
-	OAuth2Authorization(AttachedDatabase &db);
 	OAuth2Authorization(AttachedDatabase &db, unique_ptr<const OAuth2Credentials> credentials, const string &uri,
 	                    const string &scope, const string &default_region = "");
 

@@ -14,8 +14,6 @@
 
 namespace duckdb {
 
-enum class PartitionInfo { NONE, REQUIRES_BATCH_INDEX };
-
 struct ColumnPartitionData {
 	explicit ColumnPartitionData(Value partition_val) : min_val(partition_val), max_val(std::move(partition_val)) {
 	}

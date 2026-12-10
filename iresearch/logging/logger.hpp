@@ -143,7 +143,6 @@ protected:
 // Thread-safe Logger with mutable log settings
 class MutableLogger : public Logger {
 public:
-	explicit MutableLogger(LogConfig &config_p, LoggingContext &context_p, LogManager &manager);
 	explicit MutableLogger(LogConfig &config_p, RegisteredLoggingContext context_p, LogManager &manager);
 
 	// Main Logger API

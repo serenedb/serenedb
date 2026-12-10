@@ -21,7 +21,6 @@ class ContinuousIdSet;
 
 struct TupleDataBlock {
 public:
-	TupleDataBlock(BufferManager &buffer_manager, MemoryTag tag, idx_t capacity_p);
 	TupleDataBlock(shared_ptr<BlockHandle> handle, idx_t capacity_p);
 
 	//! Disable copy constructors

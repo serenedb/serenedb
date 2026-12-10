@@ -40,9 +40,6 @@ hash_t ArrowExtensionMetadata::GetHash() const {
 	return CombineHash(h_extension, CombineHash(h_vendor, h_type));
 }
 
-TypeInfo::TypeInfo() : type() {
-}
-
 TypeInfo::TypeInfo(const LogicalType &type_p) : alias(type_p.GetAlias()), type(type_p.id()) {
 }
 

@@ -114,7 +114,6 @@ private:
 //! Wrapper struct around a SecretEntry to allow storing it
 struct SecretCatalogEntry : public InCatalogEntry {
 public:
-	SecretCatalogEntry(unique_ptr<SecretEntry> secret_p, Catalog &catalog);
 	SecretCatalogEntry(unique_ptr<const BaseSecret> secret_p, Catalog &catalog);
 
 	//! The secret to store in a catalog

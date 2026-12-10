@@ -193,10 +193,7 @@ public:
 	explicit OutOfRangeException(std::string_view msg, ARGS &&...params)
 	    : OutOfRangeException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
-	DUCKDB_API OutOfRangeException(const int64_t value, const PhysicalType orig_type, const PhysicalType new_type);
-	DUCKDB_API OutOfRangeException(const hugeint_t value, const PhysicalType orig_type, const PhysicalType new_type);
 	DUCKDB_API OutOfRangeException(const double value, const PhysicalType orig_type, const PhysicalType new_type);
-	DUCKDB_API OutOfRangeException(const PhysicalType var_type, const idx_t length);
 };
 
 class ObjectSizeException : public Exception {
@@ -310,7 +307,6 @@ public:
 
 class SequenceException : public Exception {
 public:
-	DUCKDB_API explicit SequenceException(std::string_view msg);
 	DUCKDB_API SequenceException(const unordered_map<string, string> &extra_info, std::string_view msg);
 
 	template <typename... ARGS>
@@ -401,18 +397,15 @@ public:
 
 class InvalidTypeException : public Exception {
 public:
-	DUCKDB_API InvalidTypeException(PhysicalType type, std::string_view msg);
 	DUCKDB_API InvalidTypeException(const LogicalType &type, std::string_view msg);
 	DUCKDB_API explicit InvalidTypeException(std::string_view msg);
 };
 
 class TypeMismatchException : public Exception {
 public:
-	DUCKDB_API TypeMismatchException(const PhysicalType type_1, const PhysicalType type_2, std::string_view msg);
 	DUCKDB_API TypeMismatchException(const LogicalType &type_1, const LogicalType &type_2, std::string_view msg);
 	DUCKDB_API TypeMismatchException(QueryLocation error_location, const LogicalType &type_1, const LogicalType &type_2,
 	                                 std::string_view msg);
-	DUCKDB_API explicit TypeMismatchException(std::string_view msg);
 };
 
 class ParameterNotAllowedException : public Exception {

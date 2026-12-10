@@ -6,5 +6,10 @@ getent group serenedb >/dev/null || groupadd -r serenedb || exit 1
 getent passwd serenedb >/dev/null || useradd -r -g serenedb -d /var/lib/serenedb -s /usr/sbin/nologin -c "SereneDB" serenedb || exit 1
 
 # Create required directories
-install -o serenedb -g serenedb -m 755 -d /var/lib/serenedb
-install -o serenedb -g serenedb -m 755 -d /var/log/serenedb
+for dir in /var/lib/serenedb /var/log/serenedb; do
+	if [ ! -e "$dir" ]; then
+		install -o serenedb -g serenedb -m 700 -d "$dir"
+	elif [ "$(stat -c %a "$dir")" = 755 ]; then
+		chmod 700 "$dir"
+	fi
+done

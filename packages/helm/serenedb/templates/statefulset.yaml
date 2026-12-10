@@ -63,7 +63,7 @@ spec:
             - -c
             - |
               data={{ .Values.persistence.mountPath | quote }}
-              if [ ! -e "$data/PG_VERSION" ]; then data="$data/data"; fi
+              if [ ! -e "$data/PG_VERSION" ]; then data="$data/data"; mkdir -p -m 700 "$data"; fi
               exec /entrypoint.sh serened "$data"
           env:
             - name: POSTGRES_PASSWORD

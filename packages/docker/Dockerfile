@@ -26,8 +26,8 @@ RUN \
   # Create non-root user for running serened
   groupadd -r -g "$GID" serenedb && \
   useradd -r -u "$UID" -g serenedb -d /var/lib/serenedb -s /usr/sbin/nologin serenedb && \
-  # Create data directory (775 + group 0 for OpenShift compatibility)
-  install -o serenedb -g 0 -m 775 -d /var/lib/serenedb && \
+  # Create data directory (770 + group 0 for OpenShift compatibility)
+  install -o serenedb -g 0 -m 770 -d /var/lib/serenedb && \
   # TODO: add /docker-entrypoint-initdb.d for PostgreSQL-style init scripts (.sh/.sql)
   # Bind to all interfaces and log to stdout (for docker networking and journald)
   if [ -f /etc/serenedb/serened.conf ]; then \

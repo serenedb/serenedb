@@ -863,7 +863,7 @@ TEST_P(FormatTestCase, segment_files_are_named_by_their_ids) {
   files.Add(irs::kDocFile, 9, 8);
   std::vector<std::string> names;
   for (const auto& name : irs::SegmentFileNames(files, TestAlloc())) {
-    names.emplace_back(std::string_view{name});
+    names.emplace_back(name.AsView());
   }
   EXPECT_EQ((std::vector<std::string>{
               SegName(9),

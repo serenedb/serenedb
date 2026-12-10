@@ -283,7 +283,7 @@ TEST_F(VectorSimilarityQueryTest, ScoredLeadAndProbe) {
 
 TEST_F(VectorSimilarityQueryTest, RadiusOfAnotherDimensionMatchesNothing) {
   Build(100);
-  irs::ByRadius filter;
+  irs::ByRadius filter{TestAccount()};
   *filter.mutable_field_id() = kVec;
   auto& opts = *filter.mutable_options();
   opts.query.assign(kDim + 1, 0.f);

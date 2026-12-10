@@ -31,7 +31,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <optional>
@@ -47,15 +49,12 @@
 #include "network/cancel_registry.h"
 #include "network/cpu_resumer.h"
 #include "network/gate.h"
-#include "network/io_context.h"
 #include "network/pg/login.h"
 #include "network/pg/tls_peer.h"
 #include "network/proxy_protocol.h"
 #include "network/send_gate.h"
 #include "network/socket.h"
 #include "pg/progress_registry.h"
-#include "runtime/runtime.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::network {
@@ -118,13 +117,13 @@ inline std::chrono::steady_clock::duration gHttpBodyTimeout =
 template<SocketKind Kind, typename Session>
 class Transport : public TransportBase {
  public:
-  explicit Transport(IoExecutor& exec)
+  explicit Transport(irs::network::IoExecutor& exec)
     requires(Kind == SocketKind::Tcp || Kind == SocketKind::Unix)
     : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {
     _recv.UsePool(&_recv_chunks);
   }
 
-  Transport(IoExecutor& exec, asio_ns::ssl::context& ssl)
+  Transport(irs::network::IoExecutor& exec, asio_ns::ssl::context& ssl)
     requires(Kind == SocketKind::Ssl || Kind == SocketKind::MaybeTls ||
              Kind == SocketKind::Client)
     : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {
@@ -153,7 +152,7 @@ class Transport : public TransportBase {
  protected:
   template<typename Func>
   yaclib::Task<std::invoke_result_t<Func>> OffIo(Func func) {
-    auto future = Runtime::Get().Run(std::move(func));
+    auto future = irs::Runtime::Get().Run(std::move(func));
     co_await yaclib::AwaitOn(*_ioexec, future);
     co_return co_await std::move(future);
   }
@@ -448,7 +447,7 @@ class Transport : public TransportBase {
 
   Socket<Kind> _socket;
   // Non-owning: this session's io worker, which IS the IoExecutor.
-  IoExecutor* _ioexec;
+  irs::network::IoExecutor* _ioexec;
 
   message::ChunkPool _recv_chunks{0};
   message::Buffer _recv{kReadBlock, kWireChunkMax};
@@ -488,8 +487,7 @@ class Transport : public TransportBase {
  private:
   static duckdb::shared_ptr<CpuResumer> MakeResumer() {
     return duckdb::make_shared_ptr<CpuResumer>(
-      duckdb::TaskScheduler::GetScheduler(
-        irs::DuckDBEngine::Instance().instance()));
+      duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
   }
 };
 

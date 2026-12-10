@@ -44,9 +44,7 @@ namespace {
 
 class NormColumnTest : public ::testing::Test {
  protected:
-  duckdb::DatabaseInstance& Db() {
-    return ::irs::DuckDBEngine::Instance().instance();
-  }
+  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
 };
 
 bool HasNormFile(const tests::IndexDir& dir, std::string_view segment_name) {

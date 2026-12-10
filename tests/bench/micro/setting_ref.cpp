@@ -21,7 +21,7 @@
 #include <benchmark/benchmark.h>
 
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <string_view>
 
 #include "query/config.h"
@@ -31,8 +31,7 @@ namespace {
 constexpr std::string_view kName = "sdb_levenshtein_max_terms";
 
 duckdb::ClientContext& Context() {
-  static auto* conn =
-    new duckdb::Connection{irs::DuckDBEngine::Instance().instance()};
+  static auto* conn = new duckdb::Connection{irs::Runtime::Get().Db()};
   return *conn->context;
 }
 

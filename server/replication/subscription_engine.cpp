@@ -29,8 +29,9 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -42,7 +43,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
-#include "network/io_context.h"
 #include "pg/connection_context.h"
 #include "pg/types/mapping.h"
 #include "replication/settings.h"
@@ -66,8 +66,7 @@ bool SameConfig(ReplicationTarget running, const ReplicationTarget& target) {
 
 duckdb::shared_ptr<duckdb::AttachedDatabase> FindDatabase(
   std::string_view name) {
-  auto& manager =
-    duckdb::DatabaseManager::Get(irs::DuckDBEngine::Instance().instance());
+  auto& manager = duckdb::DatabaseManager::Get(irs::Runtime::Get().Db());
   auto database = manager.GetDatabase(duckdb::Identifier{name});
   if (!database || !catalog::IsSereneDB(database->GetCatalog())) {
     return nullptr;
@@ -163,7 +162,7 @@ std::optional<ReplicationTarget> ResolveTarget(std::string_view database,
 
 }  // namespace
 
-SubscriptionEngine::SubscriptionEngine(network::IoThreadPool& pool)
+SubscriptionEngine::SubscriptionEngine(irs::network::IoThreadPool& pool)
   : _pool(pool) {
   gInstance = this;
   try {
@@ -183,9 +182,8 @@ void SubscriptionEngine::start() {
     std::string name;
   };
   std::vector<Enabled> subscriptions;
-  for (const auto& database :
-       catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(
-         irs::DuckDBEngine::Instance().instance()))) {
+  for (const auto& database : catalog::SereneDBDatabases(
+         duckdb::DatabaseManager::Get(irs::Runtime::Get().Db()))) {
     database->GetCatalog()
       .Cast<catalog::SereneDBCatalog>()
       .Subscriptions()
@@ -302,9 +300,8 @@ void SubscriptionEngine::ResetStats(std::optional<duckdb::idx_t> subscription) {
                      std::chrono::system_clock::now().time_since_epoch())
                      .count();
   std::vector<duckdb::idx_t> subscriptions;
-  for (const auto& database :
-       catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(
-         irs::DuckDBEngine::Instance().instance()))) {
+  for (const auto& database : catalog::SereneDBDatabases(
+         duckdb::DatabaseManager::Get(irs::Runtime::Get().Db()))) {
     database->GetCatalog()
       .Cast<catalog::SereneDBCatalog>()
       .Subscriptions()
@@ -414,7 +411,7 @@ void SubscriptionEngine::Disable(std::string_view database,
 }
 
 yaclib::Task<bool> SubscriptionEngine::Backoff(
-  duckdb::idx_t subscription, network::IoExecutor& exec,
+  duckdb::idx_t subscription, irs::network::IoExecutor& exec,
   std::chrono::milliseconds delay) {
   auto [future, promise] = yaclib::MakeContract<>();
   auto timer = std::make_shared<asio_ns::steady_timer>(exec.Context(), delay);
@@ -439,7 +436,7 @@ yaclib::Task<bool> SubscriptionEngine::Backoff(
 }
 
 yaclib::Task<> SubscriptionEngine::Supervise(duckdb::idx_t subscription,
-                                             network::IoExecutor& exec) {
+                                             irs::network::IoExecutor& exec) {
   std::string name = absl::StrCat(subscription);
   std::string database;
   for (;;) {

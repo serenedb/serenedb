@@ -46,9 +46,9 @@
 #include <iresearch/planner/operator/logical_create.hpp>
 #include <iresearch/planner/operator/logical_drop.hpp>
 #include <iresearch/planner/operator/logical_execute.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -815,7 +815,7 @@ void HandNotices(ConnectionContext& ctx, const NoticeTarget& target) {
 
 SystemConnection::SystemConnection(const SystemSession& session,
                                    const NoticeTarget& notices)
-  : conn{MakeConnection(irs::DuckDBEngine::Instance().instance(),
+  : conn{MakeConnection(irs::Runtime::Get().Db(),
                         {.user = session.user,
                          .system_user = session.system_user,
                          .role = session.role,

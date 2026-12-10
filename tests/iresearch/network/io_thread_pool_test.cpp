@@ -22,35 +22,58 @@
 
 #include <atomic>
 #include <chrono>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <thread>
 #include <tuple>
 #include <vector>
+#include <yaclib/coro/coro.hpp>
+#include <yaclib/coro/future.hpp>
+#include <yaclib/coro/on.hpp>
 
-#include "runtime/runtime.h"
-
-namespace sdb {
+namespace irs::network {
 namespace {
 
-TEST(RuntimeTest, RequestStopWakesAnArmedDelay) {
-  Runtime runtime{1};
-  auto armed = runtime.Delay(std::chrono::hours{1});
-  EXPECT_FALSE(armed.Ready());
-  EXPECT_FALSE(runtime.IsStopping());
-  runtime.RequestStop();
-  EXPECT_TRUE(runtime.IsStopping());
-  EXPECT_TRUE(std::move(armed).Get());
-  EXPECT_TRUE(runtime.Delay(std::chrono::hours{1}).Get());
+TEST(IoThreadPoolTest, ResumesOnIoThread) {
+  IoThreadPool pool{1};
+  pool.Start();
+  auto& executor = pool.Next();
+
+  const auto test_tid = std::this_thread::get_id();
+  std::thread::id io_tid{};
+  const auto resume_on_io = [&]() -> yaclib::Future<> {
+    co_await yaclib::On(executor);
+    io_tid = std::this_thread::get_id();
+    co_return {};
+  };
+  [[maybe_unused]] const auto result = resume_on_io().Get();
+
+  EXPECT_NE(io_tid, std::thread::id{});
+  EXPECT_NE(io_tid, test_tid);
+  pool.Stop();
 }
 
-TEST(RuntimeTest, DelaysRacingRequestStopAllComplete) {
-  Runtime runtime{2};
+TEST(IoThreadPoolTest, RequestStopWakesAnArmedDelay) {
+  IoThreadPool pool{1};
+  pool.Start();
+  auto armed = pool.Delay(std::chrono::hours{1});
+  EXPECT_FALSE(armed.Ready());
+  EXPECT_FALSE(pool.IsStopping());
+  pool.RequestStop();
+  EXPECT_TRUE(pool.IsStopping());
+  EXPECT_TRUE(std::move(armed).Get());
+  EXPECT_TRUE(pool.Delay(std::chrono::hours{1}).Get());
+}
+
+TEST(IoThreadPoolTest, DelaysRacingRequestStopAllComplete) {
+  IoThreadPool pool{1};
+  pool.Start();
   std::atomic_bool done = false;
   std::atomic_uint64_t delays = 0;
   std::vector<std::thread> loops;
   for (int i = 0; i < 4; ++i) {
     loops.emplace_back([&] {
       while (!done.load(std::memory_order_acquire)) {
-        std::ignore = runtime.Delay(std::chrono::microseconds{1}).Get();
+        std::ignore = pool.Delay(std::chrono::microseconds{1}).Get();
         delays.fetch_add(1, std::memory_order_relaxed);
       }
     });
@@ -58,18 +81,19 @@ TEST(RuntimeTest, DelaysRacingRequestStopAllComplete) {
   while (delays.load(std::memory_order_relaxed) < 1000) {
     std::this_thread::yield();
   }
-  runtime.RequestStop();
-  EXPECT_TRUE(runtime.Delay(std::chrono::hours{1}).Get());
+  pool.RequestStop();
+  EXPECT_TRUE(pool.Delay(std::chrono::hours{1}).Get());
   done.store(true, std::memory_order_release);
   for (auto& loop : loops) {
     loop.join();
   }
 }
 
-TEST(RuntimeTest, ADelayOfNothingIsReadyAtOnce) {
-  Runtime runtime{1};
-  EXPECT_TRUE(runtime.Delay(std::chrono::seconds{0}).Ready());
+TEST(IoThreadPoolTest, ADelayOfNothingIsReadyAtOnce) {
+  IoThreadPool pool{1};
+  pool.Start();
+  EXPECT_TRUE(pool.Delay(std::chrono::seconds{0}).Ready());
 }
 
 }  // namespace
-}  // namespace sdb
+}  // namespace irs::network

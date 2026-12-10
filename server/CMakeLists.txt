@@ -33,7 +33,6 @@ add_subdirectory(otel)
 add_subdirectory(pg)
 add_subdirectory(query)
 add_subdirectory(replication)
-add_subdirectory(runtime)
 add_subdirectory(storage)
 add_subdirectory(search)
 

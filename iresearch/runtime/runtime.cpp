@@ -18,29 +18,30 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/duckdb_engine.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
 
 #include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/common/identifier.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/logging/log_manager.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/logging/logging.hpp>
-#include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 
-#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
 
 ABSL_DECLARE_FLAG(std::string, log_storage);
 ABSL_DECLARE_FLAG(std::string, log_path);
 ABSL_DECLARE_FLAG(std::string, log_level);
+
+ABSL_FLAG(uint64_t, io_threads, 0,
+          "IO threads for HTTP and pg-wire connections and for timers (0 = one "
+          "per physical core).");
 
 namespace irs {
 namespace {
@@ -68,14 +69,7 @@ duckdb::LogLevel ParseLogLevel(std::string_view raw) {
   return duckdb::LogConfig::DEFAULT_LOG_LEVEL;
 }
 
-}  // namespace
-
-DuckDBEngine& DuckDBEngine::Instance() {
-  static DuckDBEngine gInstance;
-  return gInstance;
-}
-
-void DuckDBEngine::Configure(duckdb::DBConfig& config) {
+void ConfigureDefaults(duckdb::DBConfig& config) {
   config.options.case_sensitive_database_names = true;
   config.SetOptionByName("preserve_identifier_case", duckdb::Value{false});
   config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});
@@ -103,68 +97,70 @@ void DuckDBEngine::Configure(duckdb::DBConfig& config) {
                          duckdb::Value::BOOLEAN(false));
 }
 
-void DuckDBEngine::Initialize(DBConfigMutator mutator) {
-  SDB_ASSERT(!_instance);
+duckdb::shared_ptr<duckdb::DatabaseInstance> CreateDb(
+  void (*configure)(duckdb::DBConfig&)) {
   duckdb::DBConfig config;
-  Configure(config);
-  mutator(config);
+  ConfigureDefaults(config);
+  if (configure) {
+    configure(config);
+  }
 
-  _instance = duckdb::DuckDB::CreateEmpty(&config)->instance;
+  auto db = duckdb::DuckDB::CreateEmpty(&config)->instance;
   // Attached iceberg tables read CURRENT metadata: the default txn-start
   // time travel errors out any catalog enumeration that walks a table
   // created after the reader's transaction began.
-  _instance->config.SetOptionByName("iceberg_use_metadata_log",
-                                    duckdb::Value::BOOLEAN(false));
+  db->config.SetOptionByName("iceberg_use_metadata_log",
+                             duckdb::Value::BOOLEAN(false));
 
-  auto& manager = _instance->GetLogManager();
+  auto& manager = db->GetLogManager();
 
   duckdb::LogConfig cfg;
   cfg.enabled = true;
   cfg.storage = absl::AsciiStrToLower(absl::GetFlag(FLAGS_log_storage));
   cfg.level = ParseLogLevel(absl::GetFlag(FLAGS_log_level));
-  manager.SetConfig(*_instance, cfg);
+  manager.SetConfig(*db, cfg);
 
   if (cfg.storage == duckdb::LogConfig::FILE_STORAGE_NAME) {
     duckdb::case_insensitive_map_t<duckdb::Value> storage_config;
     storage_config["path"] = duckdb::Value(absl::GetFlag(FLAGS_log_path));
-    manager.UpdateLogStorageConfig(*_instance, storage_config);
+    manager.UpdateLogStorageConfig(*db, storage_config);
   }
 
   log::SetLogger(&manager.GlobalLogger());
+  return db;
 }
 
-void DuckDBEngine::CloseDatabases() {
-  if (!_instance) {
-    return;
+uint32_t IoThreads() {
+  auto threads = static_cast<uint32_t>(absl::GetFlag(FLAGS_io_threads));
+  if (threads == 0) {
+    threads = static_cast<uint32_t>(CountPhysicalCores());
+    absl::SetFlag(&FLAGS_io_threads, threads);
   }
-  duckdb::DatabaseManager::Get(*_instance).ResetDatabases();
+  return threads;
 }
 
-void DuckDBEngine::CloseUserDatabases() {
-  if (!_instance) {
-    return;
-  }
-  for (const auto& db :
-       duckdb::DatabaseManager::Get(*_instance).GetDatabases()) {
-    if (!db->IsSystem()) {
-      db->Close();
-    }
-  }
+}  // namespace
+
+Runtime::Runtime(void (*configure)(duckdb::DBConfig&))
+  : _db{CreateDb(configure)},
+    _io{IoThreads()},
+    _background{duckdb::TaskScheduler::GetScheduler(*_db),
+                duckdb::SchedulerClass::BACKGROUND} {
+  SDB_ASSERT(!gInstance);
+  _io.Start();
+  gInstance = this;
 }
 
-void DuckDBEngine::Shutdown() {
+Runtime::~Runtime() {
+  RequestStop();
+  _background.Drain();
+  _io.Stop();
   log::SetLogger(nullptr);
-  _instance.reset();
+  gInstance = nullptr;
 }
 
-duckdb::DatabaseInstance& DuckDBEngine::instance() {
-  SDB_ASSERT(_instance);
-  return *_instance;
-}
-
-duckdb::unique_ptr<duckdb::Connection> DuckDBEngine::CreateConnection() {
-  SDB_ASSERT(_instance);
-  return duckdb::make_uniq<duckdb::Connection>(*_instance);
+duckdb::unique_ptr<duckdb::Connection> Runtime::CreateConnection() {
+  return duckdb::make_uniq<duckdb::Connection>(*_db);
 }
 
 }  // namespace irs

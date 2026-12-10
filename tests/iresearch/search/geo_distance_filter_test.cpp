@@ -22,11 +22,11 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/collectors.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <set>
 
 #include "formats/column/test_cs_helpers.hpp"
@@ -409,8 +409,7 @@ TEST(GeoDistanceFilterTest, query) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   ::tests::Reader reader;
 
   // index data
@@ -915,8 +914,7 @@ TEST(GeoDistanceFilterTest, checkScorer) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   ::tests::Reader reader;
 
   // index data

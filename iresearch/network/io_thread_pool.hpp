@@ -20,16 +20,20 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_executor.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <thread>
 #include <vector>
+#include <yaclib/async/future.hpp>
 
-#include "network/io_executor.h"
-#include "server/utils/asio_ns.h"
-
-namespace sdb::network {
+namespace irs::network {
 
 class IoThreadPool final {
  public:
@@ -48,6 +52,14 @@ class IoThreadPool final {
   }
 
   void Start();
+
+  yaclib::Future<> Delay(std::chrono::steady_clock::duration duration);
+
+  void RequestStop() noexcept;
+  bool IsStopping() const noexcept {
+    return _stopping.load(std::memory_order_acquire);
+  }
+
   void Stop() noexcept;
 
  private:
@@ -59,6 +71,10 @@ class IoThreadPool final {
 
   std::vector<std::unique_ptr<Worker>> _workers;
   std::atomic<std::uint32_t> _next{0};
+  std::atomic_bool _stopping = false;
+  absl::Mutex _mutex;
+  containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>> _delays
+    ABSL_GUARDED_BY(_mutex);
 };
 
-}  // namespace sdb::network
+}  // namespace irs::network

@@ -48,9 +48,9 @@
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/storage_versions.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/storage/storage_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -895,7 +895,7 @@ namespace {
 template<typename Populate, typename Verify>
 void RoundTrip(std::string_view segment_name, uint64_t row_count,
                Populate&& populate, Verify&& verify) {
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker(segment_name)};
@@ -1020,7 +1020,7 @@ TEST_P(FormatTestCase, columns_rw) {
   //  * multi-valued payloads (length-prefixed WriteStr concatenation),
   //  * "wrong column / wrong doc / can't find" lookups,
   //  * visit + partial-visit (early-stop) checks.
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
 
   // Build segment _1 -----------------------------------------------------
@@ -1399,7 +1399,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
   constexpr uint64_t kRowCount = 500;
   constexpr irs::field_id kIntId = 2;
   constexpr irs::field_id kStrId = 3;
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("columns_rw_typed")};
@@ -1804,7 +1804,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
   // each contain a mix of live and null rows.
   constexpr uint64_t kBigRows = 2048;
   constexpr irs::field_id kBigId = 200;
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("columns_rw_bit_mask_rg")};
@@ -1975,7 +1975,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
   // kBigRows=2048 the column has 4 row groups.
   constexpr uint64_t kBigRows = 2048;
   constexpr irs::field_id kBigId = 300;
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("columns_rw_dense_mask_rg")};
@@ -2171,7 +2171,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
   constexpr uint64_t kBigRows = 1500;
   constexpr size_t kSmallPayloadSize = 1024;
   constexpr irs::field_id kBigId = 400;
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("columns_rw_big_document_rg")};
@@ -2228,7 +2228,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   //  * Rollback (writer never committed) leaves the dir untouched,
   //  * a fresh writer at the rolled-back name produces a clean file,
   //  * three independent segments with id+name BLOB columns round-trip.
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
 
   {
@@ -2545,7 +2545,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
   constexpr uint64_t kBigRows = 2048;
   constexpr irs::field_id kBigIdCol = 500;
   constexpr irs::field_id kBigNameCol = 501;
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("same_col_empty_repeat_rg")};
@@ -2740,7 +2740,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
   // kBigRows=2049 we span 5 row groups (4 full, 1 partial).
   constexpr uint64_t kBigRows = 2049;
   constexpr irs::field_id kBigId = 600;
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("sparse_dense_block_rg")};
@@ -2979,7 +2979,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
   constexpr uint64_t kBigRows = 2048;
   constexpr irs::field_id kBigDenseId = 700;
   constexpr irs::field_id kBigSparseId = 701;
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("border_case_rg")};
@@ -3178,7 +3178,7 @@ TEST_P(FormatTestCase, columns_issue700) {
   // spans multiple row groups within the same scale (8 rgs for 4097 rows).
   constexpr uint64_t kBigRows = STANDARD_VECTOR_SIZE * 2 + 1;  // 4097
   constexpr irs::field_id kBigColId = 800;
-  auto& db = ::irs::DuckDBEngine::Instance().instance();
+  auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("issue700_rg")};

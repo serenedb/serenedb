@@ -18,53 +18,55 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "runtime/runtime.h"
+#include <pthread.h>
 
-#include <absl/flags/flag.h>
-
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <yaclib/async/contract.hpp>
 
-#include "server/utils/number_of_cores.h"
+namespace irs::network {
+namespace {
 
-ABSL_FLAG(uint64_t, io_threads, 0,
-          "IO threads for HTTP and pg-wire connections and for timers (0 = one "
-          "per physical core).");
+constexpr char kIoThreadName[] = "sdb_io";
 
-namespace sdb {
+void NameIoThread() {
+#if defined(__linux__)
+  pthread_setname_np(pthread_self(), kIoThreadName);
+#elif defined(__APPLE__)
+  pthread_setname_np(kIoThreadName);
+#endif
+}
 
-std::uint32_t ReadIoThreads() {
-  auto threads = static_cast<std::uint32_t>(absl::GetFlag(FLAGS_io_threads));
+}  // namespace
+
+IoThreadPool::IoThreadPool(std::uint32_t threads) {
   if (threads == 0) {
-    threads = static_cast<std::uint32_t>(CountPhysicalCores());
-    absl::SetFlag(&FLAGS_io_threads, threads);
+    threads = 1;
   }
-  return threads;
-}
-
-Runtime::Runtime(std::uint32_t io_threads)
-  : _io{io_threads},
-    _background{duckdb::TaskScheduler::GetScheduler(
-                  irs::DuckDBEngine::Instance().instance()),
-                duckdb::SchedulerClass::BACKGROUND} {
-  _io.Start();
-  if (gInstance == nullptr) {
-    gInstance = this;
+  _workers.reserve(threads);
+  for (std::uint32_t i = 0; i < threads; ++i) {
+    _workers.push_back(std::make_unique<Worker>());
   }
 }
 
-Runtime::~Runtime() {
-  RequestStop();
-  _io.Stop();
-  _background.Drain();
-  if (gInstance == this) {
-    gInstance = nullptr;
+IoThreadPool::~IoThreadPool() { Stop(); }
+
+IoExecutor& IoThreadPool::Next() noexcept {
+  const auto index =
+    _next.fetch_add(1, std::memory_order_relaxed) % _workers.size();
+  return *_workers[index];
+}
+
+void IoThreadPool::Start() {
+  for (auto& worker : _workers) {
+    worker->thread = std::jthread{[w = worker.get()] {
+      NameIoThread();
+      w->Context().run();
+    }};
   }
 }
 
-yaclib::Future<> Runtime::Delay(std::chrono::steady_clock::duration duration) {
+yaclib::Future<> IoThreadPool::Delay(
+  std::chrono::steady_clock::duration duration) {
   auto [future, promise] = yaclib::MakeContract<>();
   if (duration <= std::chrono::steady_clock::duration::zero()) {
     std::move(promise).Set();
@@ -76,7 +78,7 @@ yaclib::Future<> Runtime::Delay(std::chrono::steady_clock::duration duration) {
     return std::move(future);
   }
   auto timer =
-    std::make_shared<asio_ns::steady_timer>(_io.Next().Context(), duration);
+    std::make_shared<asio_ns::steady_timer>(Next().Context(), duration);
   timer->async_wait([this, timer, promise = std::move(promise)](
                       const asio_ns::error_code&) mutable {
     {
@@ -89,8 +91,8 @@ yaclib::Future<> Runtime::Delay(std::chrono::steady_clock::duration duration) {
   return std::move(future);
 }
 
-void Runtime::RequestStop() noexcept {
-  irs::containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>> delays;
+void IoThreadPool::RequestStop() noexcept {
+  containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>> delays;
   {
     absl::MutexLock lock{&_mutex};
     _stopping.store(true, std::memory_order_release);
@@ -101,4 +103,17 @@ void Runtime::RequestStop() noexcept {
   }
 }
 
-}  // namespace sdb
+void IoThreadPool::Stop() noexcept {
+  RequestStop();
+  for (auto& worker : _workers) {
+    worker->guard.reset();
+    worker->Context().stop();
+  }
+  for (auto& worker : _workers) {
+    if (worker->thread.joinable()) {
+      worker->thread.join();
+    }
+  }
+}
+
+}  // namespace irs::network

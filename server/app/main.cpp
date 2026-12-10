@@ -23,11 +23,11 @@
 #include <pthread.h>
 
 #include <cstddef>
+#include <iresearch/network/asio_ns.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 
 #include "app/command.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/init.h"
 
 namespace {

@@ -49,7 +49,7 @@
 #include <iresearch/parser/parsed_data/create_role_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -1226,9 +1226,7 @@ ClusterCatalog& ClusterOf(duckdb::DatabaseInstance& db) {
   return duckdb::Catalog::GetSystemCatalog(db).Cast<ClusterCatalog>();
 }
 
-ClusterCatalog& ClusterOf() {
-  return ClusterOf(irs::DuckDBEngine::Instance().instance());
-}
+ClusterCatalog& ClusterOf() { return ClusterOf(irs::Runtime::Get().Db()); }
 
 duckdb::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
   duckdb::ClientContext* context) {

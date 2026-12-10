@@ -36,6 +36,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/attached_database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
@@ -49,7 +50,6 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/transaction.h"
-#include "runtime/runtime.h"
 #include "search/engine.h"
 #include "search/store.h"
 #include "server/utils/lifecycle.h"
@@ -136,7 +136,7 @@ bool DoCompaction(const std::shared_ptr<Store>& idx,
 // acquired here and released only by its child, so if Run/push_back threw (OOM)
 // the slot would leak into the gate count -- fail fast instead.
 std::vector<yaclib::FutureOn<bool>> LaunchCompactionFanout(
-  Runtime& s, SearchEngine& engine, const std::weak_ptr<Store>& weak,
+  irs::Runtime& s, SearchEngine& engine, const std::weak_ptr<Store>& weak,
   bool idle) noexcept {
   std::vector<yaclib::FutureOn<bool>> runs;
   for (auto free = engine.FreeCompactionSlots();
@@ -210,7 +210,7 @@ bool SettleIfIdle(Target& target) {
 }
 
 yaclib::Future<> Compact(std::shared_ptr<Target> target) {
-  auto& s = Runtime::Get();
+  auto& s = irs::Runtime::Get();
   auto& engine = GetSearchEngine();
   co_await yaclib::On(s.Background());
   bool produced = false;
@@ -297,7 +297,7 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
 }
 
 yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs) {
-  auto& s = Runtime::Get();
+  auto& s = irs::Runtime::Get();
   auto& targets = GetTargets();
   duckdb::transaction_t settled_commit = 0;
   try {

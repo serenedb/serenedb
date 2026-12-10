@@ -35,7 +35,7 @@
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/main/query_result_stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 
@@ -55,7 +55,7 @@ int64_t Rows() {
 }
 
 duckdb::DatabaseInstance& Db() {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   static const bool kBuilt = [&] {
     duckdb::Connection con(db);
     auto r = con.Query(

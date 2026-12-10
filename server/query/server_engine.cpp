@@ -30,6 +30,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 
 #include "catalog/boot.h"
 #include "catalog/entry/inverted_index.h"
@@ -73,7 +74,6 @@
 #include "replication/repl_source.h"
 #include "server/utils/build.h"
 #include "server/utils/build_info.h"
-#include "server/utils/number_of_cores.h"
 #include "storage/storage.h"
 
 extern "C" const duckdb::DefaultType* duckdb_external_types(
@@ -156,7 +156,7 @@ void ConfigureServerDBConfig(duckdb::DBConfig& config) {
   // value into the flag.
   auto threads = absl::GetFlag(FLAGS_cpu_threads);
   if (threads == 0) {
-    threads = std::min<uint64_t>(CountLogicalCores(),
+    threads = std::min<uint64_t>(irs::CountLogicalCores(),
                                  duckdb::TaskScheduler::MAX_WORKERS);
     absl::SetFlag(&FLAGS_cpu_threads, threads);
   }

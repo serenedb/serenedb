@@ -23,38 +23,39 @@
 #include <cstdint>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <thread>
 #include <utility>
 
-#include "server/utils/number_of_cores.h"
-
-using sdb::CountLogicalCores;
-using sdb::CountPhysicalCores;
+using irs::CountLogicalCores;
+using irs::CountPhysicalCores;
 
 namespace {
 
-TEST(NumberOfCores, NoLimits) { EXPECT_EQ(CountLogicalCores(8, 0, 0), 8); }
+TEST(NumberOfCores, NoLimits) { EXPECT_EQ(irs::CountLogicalCores(8, 0, 0), 8); }
 
 TEST(NumberOfCores, CfsQuotaClamps) {
-  EXPECT_EQ(CountLogicalCores(8, 2, 0), 2);
-  EXPECT_EQ(CountLogicalCores(8, 1, 0), 1);
+  EXPECT_EQ(irs::CountLogicalCores(8, 2, 0), 2);
+  EXPECT_EQ(irs::CountLogicalCores(8, 1, 0), 1);
 }
 
-TEST(NumberOfCores, CpusetClamps) { EXPECT_EQ(CountLogicalCores(8, 0, 4), 4); }
+TEST(NumberOfCores, CpusetClamps) {
+  EXPECT_EQ(irs::CountLogicalCores(8, 0, 4), 4);
+}
 
 TEST(NumberOfCores, MostRestrictiveWins) {
-  EXPECT_EQ(CountLogicalCores(8, 2, 4), 2);
-  EXPECT_EQ(CountLogicalCores(8, 4, 2), 2);
+  EXPECT_EQ(irs::CountLogicalCores(8, 2, 4), 2);
+  EXPECT_EQ(irs::CountLogicalCores(8, 4, 2), 2);
 }
 
 TEST(NumberOfCores, LimitAboveOnlineIgnored) {
-  EXPECT_EQ(CountLogicalCores(8, 16, 0), 8);  // quota bigger than the host
-  EXPECT_EQ(CountLogicalCores(2, 0, 8), 2);   // cpuset bigger than the host
+  EXPECT_EQ(irs::CountLogicalCores(8, 16, 0), 8);  // quota bigger than the host
+  EXPECT_EQ(irs::CountLogicalCores(2, 0, 8), 2);  // cpuset bigger than the host
 }
 
 TEST(NumberOfCores, NeverZero) {
-  EXPECT_EQ(CountLogicalCores(0, 0, 0), 1);
-  EXPECT_EQ(CountLogicalCores(0, 0, 1), 1);
+  EXPECT_EQ(irs::CountLogicalCores(0, 0, 0), 1);
+  EXPECT_EQ(irs::CountLogicalCores(0, 0, 1), 1);
 }
 
 namespace {
@@ -70,56 +71,59 @@ const irs::containers::FlatHashMap<int64_t, std::pair<int64_t, int64_t>>
 }  // namespace
 
 TEST(PhysicalCoresTest, NoCpusetCountsAllPhysical) {
-  EXPECT_EQ(CountPhysicalCores(kHt4Cores, {}, 0),
+  EXPECT_EQ(irs::CountPhysicalCores(kHt4Cores, {}, 0),
             4);  // 8 logical -> 4 physical
 }
 
 TEST(PhysicalCoresTest, CpusetSiblingPairIsOnePhysical) {
-  EXPECT_EQ(CountPhysicalCores(kHt4Cores, {0, 16}, 0), 1);  // both -> (0,0)
-  EXPECT_EQ(CountPhysicalCores(kHt4Cores, {0, 1, 16, 17}, 0),
+  EXPECT_EQ(irs::CountPhysicalCores(kHt4Cores, {0, 16}, 0),
+            1);  // both -> (0,0)
+  EXPECT_EQ(irs::CountPhysicalCores(kHt4Cores, {0, 1, 16, 17}, 0),
             2);  // k8s full cores
-  EXPECT_EQ(CountPhysicalCores(kHt4Cores, {0, 1, 2, 3}, 0),
+  EXPECT_EQ(irs::CountPhysicalCores(kHt4Cores, {0, 1, 2, 3}, 0),
             4);  // first threads
 }
 
 TEST(PhysicalCoresTest, QuotaIsAFractionOfPhysical) {
   // 8 logical / 4 physical: the quota is a fraction of the machine, applied to
   // the physical cores -- not "quota-cores == physical-cores".
-  EXPECT_EQ(CountPhysicalCores(kHt4Cores, {}, 2),
+  EXPECT_EQ(irs::CountPhysicalCores(kHt4Cores, {}, 2),
             1);  // 2/8 = 25% -> ceil(4*.25)=1
-  EXPECT_EQ(CountPhysicalCores(kHt4Cores, {}, 4), 2);  // 50% -> 2
-  EXPECT_EQ(CountPhysicalCores(kHt4Cores, {}, 9),
+  EXPECT_EQ(irs::CountPhysicalCores(kHt4Cores, {}, 4), 2);  // 50% -> 2
+  EXPECT_EQ(irs::CountPhysicalCores(kHt4Cores, {}, 9),
             4);  // looser than the machine
 }
 
 TEST(PhysicalCoresTest, NoTopologyFallsBackToCount) {
-  EXPECT_EQ(CountPhysicalCores({}, {0, 1, 2, 3}, 0),
+  EXPECT_EQ(irs::CountPhysicalCores({}, {0, 1, 2, 3}, 0),
             4);  // no map -> allowed count
-  EXPECT_EQ(CountPhysicalCores(kHt4Cores, {99}, 0),
+  EXPECT_EQ(irs::CountPhysicalCores(kHt4Cores, {99}, 0),
             1);  // cpu not in map -> >=1
 }
 
 TEST(PhysicalCoresTest, NeverZero) {
-  EXPECT_EQ(CountPhysicalCores({}, {}, 0), 1);
+  EXPECT_EQ(irs::CountPhysicalCores({}, {}, 0), 1);
 }
 
 TEST(PhysicalCoresTest, LiveIsSane) {
-  const int64_t physical = sdb::CountPhysicalCores();
+  const int64_t physical = irs::CountPhysicalCores();
   EXPECT_GE(physical, 1);
-  EXPECT_LE(physical, CountLogicalCores());  // physical never exceeds logical
-  std::cerr << "[ INFO ] CountPhysicalCores() = " << physical
-            << ", CountLogicalCores() = " << CountLogicalCores() << "\n";
+  EXPECT_LE(physical,
+            irs::CountLogicalCores());  // physical never exceeds logical
+  std::cerr << "[ INFO ] irs::CountPhysicalCores() = " << physical
+            << ", irs::CountLogicalCores() = " << irs::CountLogicalCores()
+            << "\n";
 }
 
 TEST(NumberOfCores, GetValueIsSane) {
-  const int64_t cores = CountLogicalCores();
+  const int64_t cores = irs::CountLogicalCores();
   EXPECT_GE(cores, 1);
   // Must never exceed what the OS reports as available to the process.
   EXPECT_LE(cores,
             std::thread::hardware_concurrency() == 0
               ? cores
               : static_cast<int64_t>(std::thread::hardware_concurrency()));
-  std::cerr << "[ INFO ] CountLogicalCores() = " << cores << "\n";
+  std::cerr << "[ INFO ] irs::CountLogicalCores() = " << cores << "\n";
 }
 
 }  // namespace

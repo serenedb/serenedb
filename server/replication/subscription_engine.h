@@ -26,6 +26,8 @@
 #include <chrono>
 #include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/common/types.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
@@ -36,22 +38,15 @@
 #include <yaclib/coro/task.hpp>
 
 #include "replication/pg_replication_client.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb {
-namespace network {
-
-class IoExecutor;
-class IoThreadPool;
-
-}  // namespace network
 namespace replication {
 
 class SubscriptionEngine final {
  public:
   inline static SubscriptionEngine* gInstance = nullptr;
 
-  explicit SubscriptionEngine(network::IoThreadPool& pool);
+  explicit SubscriptionEngine(irs::network::IoThreadPool& pool);
   ~SubscriptionEngine();
 
   void Sync(std::string_view database, duckdb::idx_t subscription,
@@ -115,16 +110,16 @@ class SubscriptionEngine final {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mu);
   void RestartLocked(SubState& state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mu);
   yaclib::Task<bool> Backoff(duckdb::idx_t subscription,
-                             network::IoExecutor& exec,
+                             irs::network::IoExecutor& exec,
                              std::chrono::milliseconds delay);
   yaclib::Task<> Supervise(duckdb::idx_t subscription,
-                           network::IoExecutor& exec);
+                           irs::network::IoExecutor& exec);
   void Disable(std::string_view database, duckdb::idx_t subscription,
                std::string_view name);
   void start();
   void stop() noexcept;
 
-  network::IoThreadPool& _pool;
+  irs::network::IoThreadPool& _pool;
   std::atomic<bool> _stopping{false};
   mutable absl::Mutex _mu;
   irs::containers::NodeHashMap<duckdb::idx_t, SubState> _subs

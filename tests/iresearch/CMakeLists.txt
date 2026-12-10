@@ -221,6 +221,8 @@ add_library(
     utils/re2_segment_plan_test.cpp
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
+    network/io_thread_pool_test.cpp
+    utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp

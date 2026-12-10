@@ -31,7 +31,7 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/statement/copy_statement.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -82,8 +82,9 @@ void CheckTargetColumns(std::string_view schema, std::string_view table,
   report(generated, "has incompatible generated");
 }
 
-SyncSession::SyncSession(network::IoExecutor& exec, ReplicationTarget target,
-                         size_t host_index, size_t encryption)
+SyncSession::SyncSession(irs::network::IoExecutor& exec,
+                         ReplicationTarget target, size_t host_index,
+                         size_t encryption)
   : PublisherSession{exec,
                      target.conninfo,
                      host_index,
@@ -236,13 +237,12 @@ bool SyncSession::SetupApplyConnection() {
   }
   const std::string_view user{_target.owner_name};
   const duckdb::idx_t role = _target.owner_id;
-  _database =
-    duckdb::DatabaseManager::Get(irs::DuckDBEngine::Instance().instance())
-      .GetDatabase(duckdb::Identifier{_target.database_name});
+  _database = duckdb::DatabaseManager::Get(irs::Runtime::Get().Db())
+                .GetDatabase(duckdb::Identifier{_target.database_name});
   if (!_database) {
     return false;
   }
-  this->_conn = MakeConnection(irs::DuckDBEngine::Instance().instance(),
+  this->_conn = MakeConnection(irs::Runtime::Get().Db(),
                                {.user = user,
                                 .role = role,
                                 .database = _target.database_name,
@@ -427,7 +427,7 @@ void SyncSession::UseRole(duckdb::idx_t table_owner) {
   this->_connection_ctx->SetEffectiveRole(role);
 }
 
-TableSyncWorker::TableSyncWorker(network::IoExecutor& exec,
+TableSyncWorker::TableSyncWorker(irs::network::IoExecutor& exec,
                                  ReplicationTarget target, size_t encryption,
                                  SyncPlan& plan)
   : SyncSession{exec, std::move(target), 0, encryption}, _plan{plan} {}

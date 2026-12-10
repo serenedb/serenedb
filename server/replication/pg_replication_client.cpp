@@ -42,6 +42,7 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/network/asio_awaitable.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
@@ -49,9 +50,9 @@
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/statement/alter_statement.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -65,7 +66,6 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
-#include "network/asio_awaitable.h"
 #include "network/pg/wire_frames.h"
 #include "pg/connection_context.h"
 #include "pg/protocol.h"
@@ -74,7 +74,6 @@
 #include "pg/types/pg_lsn.h"
 #include "replication/repl_source.h"
 #include "replication/settings.h"
-#include "runtime/runtime.h"
 
 namespace sdb::replication {
 namespace {
@@ -180,7 +179,7 @@ std::vector<size_t> ReferencedFirstOrder(
 
 }  // namespace
 
-PgReplicationClient::PgReplicationClient(network::IoExecutor& exec,
+PgReplicationClient::PgReplicationClient(irs::network::IoExecutor& exec,
                                          ReplicationTarget target,
                                          size_t host_index, size_t encryption)
   : SyncSession{exec, std::move(target), host_index, encryption},
@@ -427,7 +426,7 @@ yaclib::Task<bool> PgReplicationClient::SyncParallel(size_t workers) {
   auto target = _target;
   _target.relations = std::move(relations);
   target.conninfo.hosts = {_host};
-  auto* pool = &Runtime::Get().IoPool();
+  auto* pool = &irs::Runtime::Get().IoPool();
   std::vector<duckdb::shared_ptr<TableSyncWorker>> sessions;
   std::vector<yaclib::Future<bool>> results;
   sessions.reserve(workers);
@@ -621,8 +620,8 @@ yaclib::Task<bool> PgReplicationClient::CancelEager() {
 }
 
 yaclib::Task<> PgReplicationClient::Feeder() {
-  auto& buffers = duckdb::BufferManager::GetBufferManager(
-    irs::DuckDBEngine::Instance().instance());
+  auto& buffers =
+    duckdb::BufferManager::GetBufferManager(irs::Runtime::Get().Db());
   for (const auto& relation : _target.relations) {
     _max_sync_lsn = std::max(_max_sync_lsn, relation.lsn);
   }
@@ -860,7 +859,7 @@ yaclib::Future<> PgReplicationClient::FeedbackLoop() {
   auto reported_at = _last_activity;
   while (!this->SendBroken()) {
     timer.expires_after(kFeedbackTick);
-    co_await network::Async<void>([&](auto&& handler) {
+    co_await irs::network::Async<void>([&](auto&& handler) {
       timer.async_wait(std::forward<decltype(handler)>(handler));
     }).NoThrow();
     if (this->SendBroken()) {

@@ -79,6 +79,8 @@ add_subdirectory(index)
 add_subdirectory(search)
 add_subdirectory(store)
 add_subdirectory(utils)
+add_subdirectory(network)
+add_subdirectory(runtime)
 
 target_include_directories(
     iresearch

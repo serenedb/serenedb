@@ -18,11 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "runtime/duck_executor.h"
-
 #include <iresearch/parallel/task.hpp>
+#include <iresearch/runtime/duck_executor.hpp>
 
-namespace sdb {
+namespace irs {
 
 class DuckExecutor::JobTask final : public duckdb::Task {
  public:
@@ -73,4 +72,4 @@ void DuckExecutor::Drain() noexcept {
   _state.fetch_and(~kDraining, std::memory_order_relaxed);
 }
 
-}  // namespace sdb
+}  // namespace irs

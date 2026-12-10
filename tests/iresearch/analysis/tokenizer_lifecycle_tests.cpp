@@ -21,7 +21,7 @@
 #include <atomic>
 #include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <span>
 #include <string>
 #include <thread>

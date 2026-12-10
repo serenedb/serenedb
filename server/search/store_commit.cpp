@@ -33,9 +33,9 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_writer.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -826,8 +826,8 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     add_own(segment.segment, segment.deleted);
   }
   if (own.rows && own.rows->Count() != 0) {
-    add_own(OwnRowsSegment(irs::DuckDBEngine::Instance().instance(),
-                           own.rows_id, *own.rows, own.row_columns),
+    add_own(OwnRowsSegment(irs::Runtime::Get().Db(), own.rows_id, *own.rows,
+                           own.row_columns),
             nullptr);
   }
   if (scope == Scope::Cold) {

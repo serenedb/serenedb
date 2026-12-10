@@ -21,11 +21,10 @@
 #pragma once
 
 #include <chrono>
+#include <iresearch/network/asio_ns.hpp>
 #include <string>
 #include <string_view>
 #include <yaclib/coro/task.hpp>
-
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network::pg {
 

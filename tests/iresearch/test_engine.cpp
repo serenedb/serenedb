@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/main/connection.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <optional>
 
 #include "app/embedded.h"
@@ -33,7 +33,7 @@ std::optional<duckdb::Connection> gEngineConnection;
 
 duckdb::ClientContext& tests::EngineContext() {
   if (!gEngineConnection) {
-    gEngineConnection.emplace(irs::DuckDBEngine::Instance().instance());
+    gEngineConnection.emplace(irs::Runtime::Get().Db());
   }
   return *gEngineConnection->context;
 }

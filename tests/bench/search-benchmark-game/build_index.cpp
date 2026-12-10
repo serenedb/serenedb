@@ -25,7 +25,7 @@
 
 #include <cstdio>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/remap_executable.hpp>
 #include <thread>
@@ -43,13 +43,13 @@ int bench::BuildIndex(int argc, const char* argv[]) {
   }
   irs::RemapExecutable(SDB_REMAP_EXECUTABLE,
                        std::thread::hardware_concurrency());
-  // DuckDBEngine owns the process-wide DuckDB the cs codec / writer use.
+  // irs::Runtime owns the process-wide DuckDB the cs codec / writer use.
   // Bring it up before the first iresearch construction and tear it down
   // before main returns -- duckdb's BlockAllocator dtor reads a
   // thread_local cache libc destroys *before* static dtors, so any
   // DuckDB instance whose lifetime extends into the static-dtor phase
   // trips heap-use-after-free.
-  irs::DuckDBEngine::Instance().Initialize();
+  irs::Runtime runtime;
   int exit_code = 0;
   try {
     const auto start = absl::Now();
@@ -91,7 +91,5 @@ int bench::BuildIndex(int argc, const char* argv[]) {
     absl::FPrintF(stderr, "fatal: %s\n", ex.what());
     exit_code = 1;
   }
-  // MUST run before BuildIndex() returns -- see the comment at its top.
-  irs::DuckDBEngine::Instance().Shutdown();
   return exit_code;
 }

@@ -29,6 +29,7 @@
 #include <openssl/x509v3.h>
 
 #include <array>
+#include <iresearch/network/asio_awaitable.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
 #include <tuple>
@@ -36,7 +37,6 @@
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/coro.hpp>
 
-#include "network/asio_awaitable.h"
 #include "network/tls_context.h"
 
 namespace sdb::network::pg {
@@ -309,7 +309,7 @@ class Connection {
   yaclib::Task<bool> Connect(std::string_view host, uint16_t port) {
     asio_ns::ip::tcp::resolver resolver{_io};
     auto [ec, endpoints] =
-      co_await Async<asio_ns::ip::tcp::resolver::results_type>(
+      co_await irs::network::Async<asio_ns::ip::tcp::resolver::results_type>(
         [&](auto&& handler) {
           resolver.async_resolve(host, absl::StrCat(port),
                                  std::forward<decltype(handler)>(handler));
@@ -321,10 +321,12 @@ class Connection {
       co_return false;
     }
     auto [connect_ec, endpoint] =
-      co_await Async<asio_ns::ip::tcp::endpoint>([&](auto&& handler) {
-        asio_ns::async_connect(_stream.next_layer(), endpoints,
-                               std::forward<decltype(handler)>(handler));
-      }).NoThrow();
+      co_await irs::network::Async<asio_ns::ip::tcp::endpoint>(
+        [&](auto&& handler) {
+          asio_ns::async_connect(_stream.next_layer(), endpoints,
+                                 std::forward<decltype(handler)>(handler));
+        })
+        .NoThrow();
     if (connect_ec) {
       SDB_INFO(GENERAL, "could not connect to LDAP server \"", host,
                "\": ", connect_ec.message());
@@ -351,7 +353,7 @@ class Connection {
       X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), name.c_str());
     }
     const auto ec =
-      co_await Async<void>([&](auto&& handler) {
+      co_await irs::network::Async<void>([&](auto&& handler) {
         _stream.async_handshake(asio_ns::ssl::stream_base::client,
                                 std::forward<decltype(handler)>(handler));
       }).NoThrow();
@@ -366,7 +368,7 @@ class Connection {
   yaclib::Task<bool> Send(std::string message) {
     const auto buffer = asio_ns::buffer(message);
     const auto [ec, written] =
-      co_await Async<size_t>([&](auto&& handler) {
+      co_await irs::network::Async<size_t>([&](auto&& handler) {
         if (_tls) {
           asio_ns::async_write(_stream, buffer,
                                std::forward<decltype(handler)>(handler));
@@ -398,7 +400,7 @@ class Connection {
       std::array<char, 4096> chunk;
       const auto into = asio_ns::buffer(chunk);
       const auto [ec, read] =
-        co_await Async<size_t>([&](auto&& handler) {
+        co_await irs::network::Async<size_t>([&](auto&& handler) {
           if (_tls) {
             _stream.async_read_some(into,
                                     std::forward<decltype(handler)>(handler));

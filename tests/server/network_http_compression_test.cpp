@@ -30,6 +30,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
@@ -51,8 +53,6 @@
 #include "network/http/handler.h"
 #include "network/http/router.h"
 #include "network/http/session.h"
-#include "network/io_context.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 
 using namespace sdb;
@@ -246,7 +246,7 @@ class Harness {
 
  private:
   network::HttpRouter _router;
-  network::IoThreadPool _pool{1};
+  irs::network::IoThreadPool _pool{1};
   network::CancelRegistry _cancel;
   yaclib::WaitGroup<> _sessions{1};
   network::HttpServerContext _context;

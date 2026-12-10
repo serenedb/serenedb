@@ -38,11 +38,11 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/parsed_data/attach_info.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
@@ -156,8 +156,8 @@ void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
              "directory '",
              layout.temp, "'");
   }
-  duckdb::TemporaryDirectoryHandle::RemoveLeftovers(
-    irs::DuckDBEngine::Instance().instance(), layout.temp, own);
+  duckdb::TemporaryDirectoryHandle::RemoveLeftovers(irs::Runtime::Get().Db(),
+                                                    layout.temp, own);
   if (!own) {
     WriteOwner(owner, self);
   }
@@ -192,8 +192,8 @@ struct StoreListing {
 std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
   std::vector<StoreListing> listings(directories.size());
   irs::ParallelFor(
-    irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-    directories.size(), [&](size_t i) {
+    irs::IoWorkers(irs::Runtime::Get().Db()), directories.size(),
+    [&](size_t i) {
       auto& listing = listings[i];
       listing.directory = std::move(directories[i]);
       try {
@@ -443,8 +443,7 @@ void RequirePresent(std::span<const LiveStorage> live) {
     }
   }
   std::vector<uint8_t> absent(first.size());
-  irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                   first.size(),
+  irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()), first.size(),
                    [&](size_t i) { absent[i] = first[i]->storage->Absent(); });
   for (size_t i = 0; i != first.size(); ++i) {
     if (absent[i]) {
@@ -524,7 +523,7 @@ duckdb::InternalCatalog CreateInternalCatalog(duckdb::AttachedDatabase& db,
 }
 
 void InitCatalog(const CatalogStart& start) {
-  auto& instance = irs::DuckDBEngine::Instance().instance();
+  auto& instance = irs::Runtime::Get().Db();
   auto& cluster = ClusterOf(instance);
   const auto& layout = cluster.Layout();
   auto& fs = StorageFileSystem();
@@ -534,7 +533,7 @@ void InitCatalog(const CatalogStart& start) {
     opened = OpenServer(fs, layout, start);
     AdoptIdentity(opened.identity, layout, opened.created);
   }
-  auto conn = irs::DuckDBEngine::Instance().CreateConnection();
+  auto conn = irs::Runtime::Get().CreateConnection();
   auto& context = *conn->context;
   auto& transactions = Transactions::Get();
   bool clean = false;

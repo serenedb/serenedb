@@ -26,7 +26,7 @@
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/job.hpp>
 
-namespace sdb {
+namespace irs {
 
 class DuckExecutor final : public yaclib::IExecutor {
  public:
@@ -60,4 +60,4 @@ class DuckExecutor final : public yaclib::IExecutor {
   std::atomic<uint32_t> _state{0};
 };
 
-}  // namespace sdb
+}  // namespace irs

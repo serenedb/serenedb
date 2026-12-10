@@ -21,9 +21,8 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
 #include <string>
-
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network {
 

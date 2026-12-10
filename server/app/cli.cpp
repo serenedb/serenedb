@@ -23,7 +23,7 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <string>
 
 #include "app/command.h"
@@ -41,7 +41,7 @@ duckdb_shell::ShellSubcommand gShellSubcommand =
 
 duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine() {
   StartEmbedded(gShellSubcommand != duckdb_shell::ShellSubcommand::PSQL);
-  return irs::DuckDBEngine::Instance().instance().shared_from_this();
+  return irs::Runtime::Get().Db().shared_from_this();
 }
 
 void CloseShellEngine() { StopEmbedded(); }

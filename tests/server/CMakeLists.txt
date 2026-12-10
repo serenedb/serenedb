@@ -20,7 +20,6 @@ add_library(
     lifecycle_test.cpp
     meta_transaction_snapshot_test.cpp
     metrics_test.cpp
-    network_duck_executor_test.cpp
     network_duck_pump_test.cpp
     network_gate_test.cpp
     network_h1_codec_test.cpp
@@ -42,10 +41,8 @@ add_library(
     network_pg_startup_test.cpp
     network_proxy_protocol_test.cpp
     network_router_test.cpp
-    number_of_cores_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
-    runtime_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
     search_engine_test.cpp

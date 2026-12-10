@@ -29,13 +29,13 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <iresearch/network/asio_awaitable.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
 #include <string>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/coro.hpp>
 
-#include "network/asio_awaitable.h"
 #include "network/credentials.h"
 
 namespace sdb::network::pg {
@@ -225,11 +225,12 @@ yaclib::Task<Outcome> Transact(asio_ns::io_context& io, std::string_view server,
   }
   asio_ns::ip::udp::resolver resolver{io};
   const auto [resolve_ec, endpoints] =
-    co_await Async<asio_ns::ip::udp::resolver::results_type>([&](
-                                                               auto&& handler) {
-      resolver.async_resolve(server, absl::StrCat(port),
-                             std::forward<decltype(handler)>(handler));
-    }).NoThrow();
+    co_await irs::network::Async<asio_ns::ip::udp::resolver::results_type>(
+      [&](auto&& handler) {
+        resolver.async_resolve(server, absl::StrCat(port),
+                               std::forward<decltype(handler)>(handler));
+      })
+      .NoThrow();
   if (resolve_ec || endpoints.empty()) {
     SDB_INFO(GENERAL, "could not translate RADIUS server name \"", server,
              "\" to address: ", resolve_ec.message());
@@ -257,7 +258,7 @@ yaclib::Task<Outcome> Transact(asio_ns::io_context& io, std::string_view server,
     co_return Outcome::Error;
   }
   const auto [send_ec, sent] =
-    co_await Async<size_t>([&](auto&& handler) {
+    co_await irs::network::Async<size_t>([&](auto&& handler) {
       channel->socket.async_send_to(asio_ns::buffer(request), target,
                                     std::forward<decltype(handler)>(handler));
     }).NoThrow();
@@ -276,11 +277,12 @@ yaclib::Task<Outcome> Transact(asio_ns::io_context& io, std::string_view server,
   std::array<char, kMaxPacket> buffer;
   for (;;) {
     asio_ns::ip::udp::endpoint sender;
-    const auto [read_ec, read] = co_await Async<size_t>([&](auto&& handler) {
-                                   channel->socket.async_receive_from(
-                                     asio_ns::buffer(buffer), sender,
-                                     std::forward<decltype(handler)>(handler));
-                                 }).NoThrow();
+    const auto [read_ec, read] =
+      co_await irs::network::Async<size_t>([&](auto&& handler) {
+        channel->socket.async_receive_from(
+          asio_ns::buffer(buffer), sender,
+          std::forward<decltype(handler)>(handler));
+      }).NoThrow();
     if (read_ec) {
       if (channel->timed_out) {
         SDB_INFO(GENERAL, "timeout waiting for RADIUS response from ", server);

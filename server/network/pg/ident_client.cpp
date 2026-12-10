@@ -24,12 +24,11 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
+#include <iresearch/network/asio_awaitable.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/coro.hpp>
-
-#include "network/asio_awaitable.h"
 
 namespace sdb::network::pg {
 namespace {
@@ -107,7 +106,7 @@ yaclib::Task<std::string> QueryIdent(asio_ns::io_context& io,
     co_return std::string{};
   }
   ec =
-    co_await Async<void>([&](auto&& handler) {
+    co_await irs::network::Async<void>([&](auto&& handler) {
       socket->async_connect(server, std::forward<decltype(handler)>(handler));
     }).NoThrow();
   if (ec) {
@@ -117,7 +116,7 @@ yaclib::Task<std::string> QueryIdent(asio_ns::io_context& io,
   }
   const auto query = absl::StrCat(remote.port(), ",", local.port(), "\r\n");
   const auto [write_ec, written] =
-    co_await Async<size_t>([&](auto&& handler) {
+    co_await irs::network::Async<size_t>([&](auto&& handler) {
       asio_ns::async_write(*socket, asio_ns::buffer(query),
                            std::forward<decltype(handler)>(handler));
     }).NoThrow();
@@ -128,7 +127,7 @@ yaclib::Task<std::string> QueryIdent(asio_ns::io_context& io,
   }
   std::array<char, 80 + kIdentUsernameMax> response;
   const auto [read_ec, read] =
-    co_await Async<size_t>([&](auto&& handler) {
+    co_await irs::network::Async<size_t>([&](auto&& handler) {
       socket->async_read_some(asio_ns::buffer(response),
                               std::forward<decltype(handler)>(handler));
     }).NoThrow();

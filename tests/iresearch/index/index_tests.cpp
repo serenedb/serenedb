@@ -35,9 +35,9 @@
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -149,8 +149,7 @@ std::string IndexTestBase::to_string(
 }
 
 duckdb::FileSystem& DatabaseFileSystem() {
-  return duckdb::FileSystem::GetFileSystem(
-    irs::DuckDBEngine::Instance().instance());
+  return duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
 }
 
 std::shared_ptr<IndexDir> IndexTestBase::get_directory(
@@ -1780,8 +1779,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test default progress (false)
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     ASSERT_TRUE(InsertWithName(writer, *doc1));
     dir.Commit(writer);  // create segment0
@@ -1806,8 +1804,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test always-false progress
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     ASSERT_TRUE(InsertWithName(writer, *doc1));
     dir.Commit(writer);  // create segment0
@@ -1837,8 +1834,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test always-true progress
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     auto writer = dir.Session();
 
     for (size_t size = 0; size < max_docs; ++size) {
@@ -1877,8 +1873,7 @@ TEST_P(IndexTestCase, compact_progress) {
   // +1 for pre-decrement in 'progress'
   for (size_t i = 1; i < progress_call_count; ++i) {
     size_t call_count = i;
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     for (size_t size = 0; size < max_docs; ++size) {
       ASSERT_TRUE(InsertWithName(writer, *doc1));

@@ -32,6 +32,9 @@
 #include <chrono>
 #include <exception>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/network/asio_awaitable.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -39,14 +42,11 @@
 #include <utility>
 #include <yaclib/async/contract.hpp>
 
-#include "network/asio_awaitable.h"
 #include "network/credentials.h"
-#include "network/io_context.h"
 #include "network/pg/scram_client.h"
 #include "network/pg/wire_frames.h"
 #include "network/tls_context.h"
 #include "pg/protocol.h"
-#include "runtime/runtime.h"
 
 namespace sdb::replication {
 namespace {
@@ -141,8 +141,9 @@ PublisherTls::PublisherTls(const ConnInfo& conninfo, size_t host_index) {
   }
 }
 
-PublisherSession::PublisherSession(network::IoExecutor& exec, ConnInfo conninfo,
-                                   size_t host_index, size_t encryption,
+PublisherSession::PublisherSession(irs::network::IoExecutor& exec,
+                                   ConnInfo conninfo, size_t host_index,
+                                   size_t encryption,
                                    std::string application_name,
                                    bool require_password)
   : PublisherTls{conninfo, host_index},
@@ -287,7 +288,7 @@ yaclib::Task<bool> PublisherSession::CheckSessionAttrs() {
 yaclib::Task<bool> PublisherSession::OpenSocket() {
   SDB_IF_FAILURE("publisher_slow_connect") {
     asio_ns::steady_timer delay{this->_io, std::chrono::seconds{3}};
-    co_await network::Async<void>([&](auto&& handler) {
+    co_await irs::network::Async<void>([&](auto&& handler) {
       delay.async_wait(std::forward<decltype(handler)>(handler));
     }).NoThrow();
   }
@@ -308,7 +309,7 @@ yaclib::Task<bool> PublisherSession::OpenSocket() {
     }
     const asio_ns::generic::stream_protocol::endpoint endpoint{
       asio_ns::local::stream_protocol::endpoint{path}};
-    connect_ec = co_await network::Async<void>([&](auto&& handler) {
+    connect_ec = co_await irs::network::Async<void>([&](auto&& handler) {
                    this->_socket.Lowest().async_connect(
                      endpoint, std::forward<decltype(handler)>(handler));
                  }).NoThrow();
@@ -317,7 +318,7 @@ yaclib::Task<bool> PublisherSession::OpenSocket() {
       _host.hostaddr.empty() ? _host.host : _host.hostaddr;
     asio_ns::ip::tcp::resolver resolver{this->_io};
     auto [resolve_ec, endpoints] =
-      co_await network::Async<asio_ns::ip::tcp::resolver::results_type>(
+      co_await irs::network::Async<asio_ns::ip::tcp::resolver::results_type>(
         [&](auto&& handler) {
           resolver.async_resolve(address, _host.port,
                                  std::forward<decltype(handler)>(handler));
@@ -337,7 +338,7 @@ yaclib::Task<bool> PublisherSession::OpenSocket() {
       targets.emplace_back(entry.endpoint());
     }
     auto [ec, endpoint] =
-      co_await network::Async<asio_ns::generic::stream_protocol::endpoint>(
+      co_await irs::network::Async<asio_ns::generic::stream_protocol::endpoint>(
         [&](auto&& handler) {
           asio_ns::async_connect(this->_socket.Lowest(), targets,
                                  std::forward<decltype(handler)>(handler));
@@ -674,7 +675,7 @@ yaclib::Task<> PublisherCall::Run(Body body,
 PublisherResult CallPublisher(const ConnInfo& conninfo,
                               std::string_view application_name,
                               bool require_password, PublisherCall::Body body) {
-  auto* pool = &Runtime::Get().IoPool();
+  auto* pool = &irs::Runtime::Get().IoPool();
   PublisherResult result;
   const auto seed = absl::Uniform<uint64_t>(absl::BitGen{});
   const bool fallback =

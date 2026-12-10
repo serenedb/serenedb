@@ -21,6 +21,7 @@
 #pragma once
 
 #include <functional>
+#include <iresearch/network/asio_ns.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string>
@@ -31,7 +32,6 @@
 
 #include "network/pg/pg_wire_session.h"
 #include "replication/conninfo.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::replication {
 
@@ -48,7 +48,7 @@ class PublisherSession
   : private PublisherTls,
     public network::pg::PgWireSession<network::SocketKind::Client> {
  public:
-  PublisherSession(network::IoExecutor& exec, ConnInfo conninfo,
+  PublisherSession(irs::network::IoExecutor& exec, ConnInfo conninfo,
                    size_t host_index, size_t encryption,
                    std::string application_name, bool require_password);
 

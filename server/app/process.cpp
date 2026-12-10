@@ -63,7 +63,7 @@ void ParseOptions(int argc, char* argv[]) {
       {"server/network/pg/listen.cpp", "server"},
       {"server/network/http/listen.cpp", "server"},
       {"server/query/server_engine.cpp", "server"},
-      {"server/runtime/runtime.cpp", "server"},
+      {"iresearch/runtime/runtime.cpp", "server"},
       {"iresearch/utils/log_flags.cpp", "log"},
     };
     for (const auto& [suffix, category] : kRules) {

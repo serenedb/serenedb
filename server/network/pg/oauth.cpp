@@ -40,8 +40,9 @@
 #include <chrono>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/http/http_util.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -49,7 +50,6 @@
 #include <tuple>
 #include <vector>
 
-#include "server/utils/asio_ns.h"
 #include "utils/json_builder.h"
 
 namespace sdb::network::pg {
@@ -135,7 +135,7 @@ std::string Fetch(const std::string& url) {
              "\": OAuth documents are fetched only over https");
     return {};
   }
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& http = duckdb::HTTPUtil::Get(db);
   auto params = http.InitializeParameters(db, url);
   duckdb::HTTPHeaders headers;

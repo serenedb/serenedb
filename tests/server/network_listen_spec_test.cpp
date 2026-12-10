@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <iresearch/network/asio_ns.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
@@ -33,7 +34,6 @@
 #include "network/listen_spec.h"
 #include "network/pg/hba.h"
 #include "network/pg/listen.h"
-#include "server/utils/asio_ns.h"
 
 using namespace sdb;
 using namespace sdb::network;

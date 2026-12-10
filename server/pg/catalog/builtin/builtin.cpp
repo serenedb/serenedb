@@ -27,9 +27,9 @@
 #include <iresearch/catalog/catalog_entry/collate_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <vector>
 
 #include "pg/catalog/tables/tables.h"
@@ -141,7 +141,7 @@ static_assert(absl::c_all_of(kAllTypes, [](const BuiltinType& type) {
 
 const std::vector<BuiltinCollation>& Collations() {
   static const auto kAll = [] {
-    auto& db = irs::DuckDBEngine::Instance().instance();
+    auto& db = irs::Runtime::Get().Db();
     std::vector<const duckdb::CollateCatalogEntry*> entries;
     auto& system = duckdb::Catalog::GetSystemCatalog(db);
     system

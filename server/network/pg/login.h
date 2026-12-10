@@ -23,13 +23,13 @@
 #include <openssl/ssl.h>
 
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "network/pg/hba.h"
 #include "network/pg/tls_peer.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network::pg {
 

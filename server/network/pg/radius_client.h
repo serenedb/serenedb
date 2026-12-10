@@ -20,11 +20,11 @@
 
 #pragma once
 
+#include <iresearch/network/asio_ns.hpp>
 #include <string_view>
 #include <yaclib/coro/task.hpp>
 
 #include "network/pg/hba.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network::pg {
 

@@ -71,7 +71,7 @@ struct ConflictCounters {
 
 class PgReplicationClient final : public SyncSession {
  public:
-  PgReplicationClient(network::IoExecutor& exec, ReplicationTarget target,
+  PgReplicationClient(irs::network::IoExecutor& exec, ReplicationTarget target,
                       size_t host_index, size_t encryption);
 
   yaclib::Task<> RunClient();

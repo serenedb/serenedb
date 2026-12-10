@@ -38,7 +38,9 @@
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/query_parameters.hpp>
 #include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_executor.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -66,11 +68,9 @@
 #include "network/http/handler.h"
 #include "network/http/response_writer.h"
 #include "network/http/router.h"
-#include "network/io_executor.h"
 #include "network/pg/hba.h"
 #include "network/socket.h"
 #include "pg/connection_context.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 #include "server/utils/metrics.h"
 
@@ -123,7 +123,7 @@ class HttpSession final
   using Deps = HttpServerContext;
   static constexpr SocketKind kSocketKind = Kind;
 
-  HttpSession(HttpServerContext& ctx, IoExecutor& exec)
+  HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
     requires(Kind != SocketKind::Ssl)
     : Transport<Kind, HttpSession<Kind>>{exec},
       _io{exec.Context()},
@@ -142,7 +142,7 @@ class HttpSession final
       _proxy_from{ctx.proxy_from},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
-  HttpSession(HttpServerContext& ctx, IoExecutor& exec)
+  HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
     requires(Kind == SocketKind::Ssl)
     : Transport<Kind, HttpSession<Kind>>{exec, *ctx.ssl},
       _io{exec.Context()},
@@ -202,7 +202,7 @@ class HttpSession final
       const auto database_id = login.database;
 
       _conn =
-        MakeConnection(irs::DuckDBEngine::Instance().instance(),
+        MakeConnection(irs::Runtime::Get().Db(),
                        {.user = user,
                         .role = role,
                         .database = dbname,

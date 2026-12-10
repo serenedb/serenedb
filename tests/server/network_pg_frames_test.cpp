@@ -22,7 +22,7 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/common/types.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
@@ -73,7 +73,7 @@ TEST(NetworkPgFrames, RowDescriptionSingleInt) {
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::INTEGER};
   const std::vector<duckdb::Identifier> names{"answer"};
   const std::vector<sdb::pg::VarFormat> formats{};
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
   WriteRowDescription(buf, *connection->context, types, names, formats);
   const std::string bytes = Flatten(buf.Written());
   ASSERT_GE(bytes.size(), 7u);

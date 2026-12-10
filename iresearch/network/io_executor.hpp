@@ -20,12 +20,11 @@
 
 #pragma once
 
+#include <iresearch/network/asio_ns.hpp>
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/job.hpp>
 
-#include "server/utils/asio_ns.h"
-
-namespace sdb::network {
+namespace irs::network {
 
 // One per io worker thread (IoThreadPool::Worker inherits this), owning that
 // worker's io_context. Sessions on the worker hold a non-owning IoExecutor*, so
@@ -48,4 +47,4 @@ class IoExecutor : public yaclib::IExecutor {
   asio_ns::io_context _ctx{1};
 };
 
-}  // namespace sdb::network
+}  // namespace irs::network

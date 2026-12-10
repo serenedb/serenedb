@@ -27,13 +27,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/network/asio_awaitable.hpp>
+#include <iresearch/network/asio_ns.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "network/asio_awaitable.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/message_sequence_view.h"
 
 namespace sdb::network {
@@ -128,7 +128,7 @@ class Socket final {
   }
 
   [[nodiscard]] auto ReadSome(std::span<uint8_t> into) {
-    return Async<std::size_t>([this, into](auto&& handler) {
+    return irs::network::Async<std::size_t>([this, into](auto&& handler) {
       const auto buffer = asio_ns::buffer(into.data(), into.size());
       if constexpr (kUpgradeable) {
         if (!_tls) {
@@ -153,7 +153,7 @@ class Socket final {
   }
 
   [[nodiscard]] auto Write(message::SequenceView view) {
-    return Async<std::size_t>([this, view](auto&& handler) {
+    return irs::network::Async<std::size_t>([this, view](auto&& handler) {
       const message::AsioBuffers data{view};
       if constexpr (kUpgradeable) {
         if (!_tls) {
@@ -172,7 +172,7 @@ class Socket final {
     requires(kSslBacked)
   {
     // TCP_NODELAY is set once at accept time (Acceptor::Run) for all sessions.
-    return Async<void>([this, type](auto&& handler) {
+    return irs::network::Async<void>([this, type](auto&& handler) {
       _stream.async_handshake(type, std::forward<decltype(handler)>(handler));
     });
   }

@@ -25,7 +25,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <utility>
 
-namespace sdb {
+namespace irs {
 
 /// Number of CPU cores available to this process: the host's online CPUs
 /// clamped by any cgroup CFS quota and cpuset (so a Docker `--cpus=N` /
@@ -54,4 +54,4 @@ int64_t CountPhysicalCores(const irs::containers::FlatHashMap<
                            const irs::containers::FlatHashSet<int64_t>& allowed,
                            int64_t cfs_quota_cores) noexcept;
 
-}  // namespace sdb
+}  // namespace irs

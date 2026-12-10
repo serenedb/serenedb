@@ -22,12 +22,11 @@
 
 #include <coroutine>
 #include <cstddef>
+#include <iresearch/network/asio_ns.hpp>
 #include <type_traits>
 #include <utility>
 
-#include "server/utils/asio_ns.h"
-
-namespace sdb::network {
+namespace irs::network {
 
 // `Throwing` (the default) turns a completion error into a thrown
 // `system_error`, so the ok path reads as a plain value. `.NoThrow()` flips it:
@@ -98,4 +97,4 @@ AsioAwaitable<Value, std::decay_t<Initiate>> Async(
     std::forward<Initiate>(initiate)};
 }
 
-}  // namespace sdb::network
+}  // namespace irs::network

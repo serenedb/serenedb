@@ -39,6 +39,8 @@
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/main/valid_checker.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
@@ -47,11 +49,11 @@
 #include <iresearch/parser/statement/copy_statement.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/transaction/transaction_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -81,7 +83,6 @@
 #include "network/cpu_resumer.h"
 #include "network/credentials.h"
 #include "network/gate.h"
-#include "network/io_executor.h"
 #include "network/pg/frame_reader.h"
 #include "network/pg/hba.h"
 #include "network/pg/pg_frame_codec.h"
@@ -97,7 +98,6 @@
 #include "pg/protocol.h"
 #include "pg/serialize.h"
 #include "pg/types/mapping.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::network::pg {
@@ -163,7 +163,7 @@ class PgWireSession
   using Deps = PgServerContext;
   static constexpr SocketKind kSocketKind = Kind;
 
-  PgWireSession(PgServerContext& ctx, IoExecutor& exec)
+  PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
     requires(Kind == SocketKind::Tcp)
     : Transport<Kind, PgWireSession<Kind>>{exec},
       _io{exec.Context()},
@@ -181,7 +181,7 @@ class PgWireSession
       _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
-  PgWireSession(PgServerContext& ctx, IoExecutor& exec)
+  PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
     requires(Kind == SocketKind::MaybeTls)
     : Transport<Kind, PgWireSession<Kind>>{exec, *ctx.ssl},
       _io{exec.Context()},
@@ -199,7 +199,7 @@ class PgWireSession
       _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
-  PgWireSession(PgServerContext& ctx, IoExecutor& exec)
+  PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
     requires(Kind == SocketKind::Unix)
     : Transport<Kind, PgWireSession<Kind>>{exec},
       _io{exec.Context()},
@@ -254,7 +254,8 @@ class PgWireSession
   };
 
   struct ClientTag {};
-  PgWireSession(IoExecutor& exec, asio_ns::ssl::context& ssl, ClientTag)
+  PgWireSession(irs::network::IoExecutor& exec, asio_ns::ssl::context& ssl,
+                ClientTag)
     requires(Kind == SocketKind::Client)
     : Transport<Kind, PgWireSession<Kind>>{exec, ssl},
       _io{exec.Context()},

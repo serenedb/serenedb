@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/number_of_cores.h"
-
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/string_view.h>
@@ -32,6 +30,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -194,12 +193,12 @@ CpuCoreMap() {
 }
 
 int64_t NumberOfCoresImpl() {
-  return sdb::CountLogicalCores(OnlineCores(), CfsQuotaCores(),
+  return irs::CountLogicalCores(OnlineCores(), CfsQuotaCores(),
                                 static_cast<int64_t>(AllowedCpuSet().size()));
 }
 
 }  // namespace
-namespace sdb {
+namespace irs {
 
 int64_t CountLogicalCores(int64_t online, int64_t cfs_quota_cores,
                           int64_t cpuset_cores) noexcept {
@@ -270,4 +269,4 @@ int64_t CountPhysicalCores() {
   return kCached;
 }
 
-}  // namespace sdb
+}  // namespace irs

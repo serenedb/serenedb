@@ -20,25 +20,16 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
-#include <atomic>
 #include <chrono>
-#include <cstdint>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/runtime/duck_executor.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <memory>
 #include <utility>
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/run.hpp>
 
-#include "network/io_context.h"
-#include "runtime/duck_executor.h"
-#include "server/utils/asio_ns.h"
-
-namespace sdb {
-
-std::uint32_t ReadIoThreads();
+namespace irs {
 
 class Runtime final {
  public:
@@ -47,11 +38,14 @@ class Runtime final {
     return *gInstance;
   }
 
-  explicit Runtime(std::uint32_t io_threads);
+  explicit Runtime(void (*configure)(duckdb::DBConfig&) = nullptr);
   ~Runtime();
 
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;
+
+  duckdb::DatabaseInstance& Db() noexcept { return *_db; }
+  duckdb::unique_ptr<duckdb::Connection> CreateConnection();
 
   network::IoThreadPool& IoPool() noexcept { return _io; }
   DuckExecutor& Background() noexcept { return _background; }
@@ -61,22 +55,19 @@ class Runtime final {
     return yaclib::Run(_background, std::forward<Func>(func));
   }
 
-  yaclib::Future<> Delay(std::chrono::steady_clock::duration duration);
-
-  void RequestStop() noexcept;
-  bool IsStopping() const noexcept {
-    return _stopping.load(std::memory_order_acquire);
+  yaclib::Future<> Delay(std::chrono::steady_clock::duration duration) {
+    return _io.Delay(duration);
   }
+
+  void RequestStop() noexcept { _io.RequestStop(); }
+  bool IsStopping() const noexcept { return _io.IsStopping(); }
 
  private:
   inline static Runtime* gInstance = nullptr;
 
+  duckdb::shared_ptr<duckdb::DatabaseInstance> _db;
   network::IoThreadPool _io;
   DuckExecutor _background;
-  std::atomic_bool _stopping = false;
-  absl::Mutex _mutex;
-  irs::containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>> _delays
-    ABSL_GUARDED_BY(_mutex);
 };
 
-}  // namespace sdb
+}  // namespace irs

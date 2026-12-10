@@ -94,7 +94,7 @@ void CheckTargetColumns(std::string_view schema, std::string_view table,
 
 class SyncSession : public PublisherSession {
  public:
-  SyncSession(network::IoExecutor& exec, ReplicationTarget target,
+  SyncSession(irs::network::IoExecutor& exec, ReplicationTarget target,
               size_t host_index, size_t encryption);
 
   bool DisableRequested() const noexcept {
@@ -169,7 +169,7 @@ struct SyncPlan {
 
 class TableSyncWorker final : public SyncSession {
  public:
-  TableSyncWorker(network::IoExecutor& exec, ReplicationTarget target,
+  TableSyncWorker(irs::network::IoExecutor& exec, ReplicationTarget target,
                   size_t encryption, SyncPlan& plan);
 
   void Start(yaclib::Promise<bool> promise);

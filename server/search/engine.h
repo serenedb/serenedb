@@ -31,10 +31,12 @@
 #include <memory>
 #include <yaclib/algo/wait_group.hpp>
 
-namespace sdb {
+namespace irs {
 
 class Runtime;
 
+}  // namespace irs
+namespace sdb {
 namespace search {
 
 class Store;
@@ -63,7 +65,7 @@ class SearchEngine final {
     gCompactionThreads.store(count, std::memory_order_relaxed);
   }
 
-  explicit SearchEngine(Runtime& runtime);
+  explicit SearchEngine(irs::Runtime& runtime);
   ~SearchEngine() {
     if (gInstance == this) {
       gInstance = nullptr;
@@ -128,7 +130,7 @@ class SearchEngine final {
   }
 
  private:
-  Runtime& _runtime;
+  irs::Runtime& _runtime;
   irs::Workers _build_workers;
   irs::Workers _manual_workers;
   std::atomic<int> _running_compactions{0};

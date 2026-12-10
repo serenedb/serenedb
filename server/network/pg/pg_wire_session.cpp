@@ -485,7 +485,7 @@ bool PgWireSession<Kind>::SetupConnection() {
   const auto database_id = login.database;
 
   _conn =
-    MakeConnection(irs::DuckDBEngine::Instance().instance(),
+    MakeConnection(irs::Runtime::Get().Db(),
                    {.user = user,
                     .system_user = _system_user,
                     .role = role,

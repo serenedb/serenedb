@@ -28,15 +28,15 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
 namespace irs::tests {
 
 std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name) {
-  return std::make_unique<ColWriter>(::irs::DuckDBEngine::Instance().instance(),
+  return std::make_unique<ColWriter>(::irs::Runtime::Get().Db(),
                                      dir.Tracker(segment_name));
 }
 

@@ -324,13 +324,13 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | convert        | No            |                           |
 | convert_from   | Partial       | Converts from `UTF8`, `SQL_ASCII` and `LATIN1`; any other valid encoding raises `default conversion function ... does not exist` |
 | convert_to     | Partial       | Converts to `UTF8`, `SQL_ASCII` and `LATIN1`; any other valid encoding raises `default conversion function ... does not exist` |
-| encode         | Yes           |                           |
-| decode         | Yes           |                           |
+| encode         | Partial       | Format names are case-sensitive: `'Base64'` is refused |
+| decode         | Partial       | No `escape` format, `hex` refuses whitespace between bytes, and format names are case-sensitive |
 
 #### Bit
 | Feature       | Support State | Details |
 |---------------|---------------|---------|
-| \|\|          | Yes           |         |
+| \|\|          | Partial       | Returns `text`: `B'10' \|\| B'01'` is the text `1001` |
 | &             | Yes           |         |
 | \|            | Yes           |         |
 | #             | Yes           |         |
@@ -378,23 +378,23 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
 | age                    | Yes           |                          |
-| clock_timestamp        | Yes           |                          |
-| pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
+| clock_timestamp        | Partial       | Returns the start time of the transaction, as `now()` does |
+| pg_sleep_for           | Yes           | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
 | current_date           | Yes           |                          |
-| current_time           | Yes           |                          |
-| current_timestamp      | Yes           |                          |
-| date_add               | Yes           | possible with +          |
-| date_bin               | Yes           |                          |
+| current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
+| current_timestamp      | Partial       | A precision is not accepted: `current_timestamp(3)` fails |
+| date_add               | Partial       | possible with +. The form with a time zone, `date_add(timestamptz, interval, text)`, is missing |
+| date_bin               | Partial       | `timestamp` only: no `timestamptz` form |
 | date_part              | Yes           | Returns `bigint` for every part but `epoch` and `julian`, where PostgreSQL returns `double precision`: `second` is whole seconds, so `date_part('second', TIMESTAMP '2020-01-01 12:00:00.5')` is `0`, not `0.5` |
 | date_subtract          | Yes           |                          |
 | date_trunc             | Yes           |                          |
 | extract                | Yes           | `pg_catalog.extract(field, source)` returns `numeric`. An infinite source gives `NULL` where PostgreSQL gives `Infinity`, `julian` of a timestamp has 20 fractional digits, and a field that is not a constant gives six fractional digits |
-| isfinite               | Yes           |                          |
+| isfinite               | Partial       | No `interval` form       |
 | justify_days           | Yes           |                          |
 | justify_hours          | Yes           |                          |
 | justify_interval       | Yes           |                          |
-| localtime              | Yes           |                          |
-| localtimestamp         | Yes           |                          |
+| localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
+| localtimestamp         | Partial       | A precision is not accepted: `localtimestamp(0)` fails |
 | make_date              | Yes           |                          |
 | make_interval          | Yes           |                          |
 | make_time              | Yes           |                          |
@@ -402,7 +402,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | make_timestamptz       | Yes           | With time zone name      |
 | now                    | Yes           |                          |
 | statement_timestamp    | Yes           |                          |
-| timeofday              | Yes           |                          |
+| timeofday              | Partial       | Returns the start time of the transaction in whole seconds, followed by `UTC` whatever the session's time zone |
 | timestamp              | Yes           | Also `timestamptz`: the casts as functions, and `timestamp(value, precision)` rounds to the precision |
 | transaction_timestamp  | Yes           |                          |
 | to_timestamp           | Yes               |                          |

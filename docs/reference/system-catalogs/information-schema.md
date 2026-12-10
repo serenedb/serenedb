@@ -24,7 +24,7 @@ The `email` column is declared `VARCHAR` and shows `text`: [`columns`](#columns-
 
 - Write the schema name in every query: `information_schema` is not on the default `search_path`.
 - The views describe the database you are connected to. Columns such as `table_catalog` hold its name, which [`current_catalog`](../../sql/functions/catalog.md) also returns.
-- Other databases on the server and databases attached with `ATTACH` are not listed. [`sdb_tables()`](../../sql/functions/metadata.md#sdb_tables) and the other [`sdb_` functions](../../sql/functions/metadata.md) list them.
+- Other databases on the server and databases attached with `ATTACH` are not listed. A superuser finds them with [`sdb_tables()`](../../sql/functions/metadata.md#sdb_tables) and the other [`sdb_` functions](../../sql/functions/metadata.md).
 - The system schemas `pg_catalog` and `information_schema` are listed too. Leave them out with `WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`.
 - A role sees the objects it owns or holds a privilege on, and a superuser sees all of them.
 - Some views list only the objects the role owns, such as `check_constraints`, `constraint_column_usage` and `view_table_usage`.

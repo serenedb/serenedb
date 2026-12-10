@@ -67,7 +67,7 @@ Here the third reading is a string, so the column is `JSON`:
 
 <SqlLogicTest id="data/formats/json/mixed_types" />
 
-SereneDB finds the types from the first 20,480 records, across at most 32 files. A value after them that does not fit its column fails the query. Here `sample_size = 2` leaves out the third record:
+SereneDB finds the types from the first 20,480 records, across at most 32 files. A value after them that does not fit its column fails the query. A key that is `null` in all of them gets the type `NULL`, and its later values read as `NULL`: raise `sample_size`, or set the columns yourself. Here `sample_size = 2` leaves out the third record:
 
 <SqlLogicTest id="data/formats/json/sample_size" />
 
@@ -155,7 +155,7 @@ A parse error names the file, the line or the record, and the byte at which pars
 
 <SqlLogicTest id="data/formats/json/ignore_errors" />
 
-In the other layouts, a parse error fails the query even with `ignore_errors`.
+In the other layouts, a parse error fails the query even with `ignore_errors`. SereneDB finds the layout from the first line, so when that line is broken, name the layout with `format = 'newline_delimited'`.
 
 ## Filters while reading
 
@@ -220,7 +220,7 @@ Values are written as follows:
 - `NULL` is written as `null`, with its key kept.
 - Lists and arrays become JSON arrays, and composite values become objects.
 - `json` and `jsonb` values are written as JSON.
-- Values of the date and time types, UUIDs and network addresses are written as strings.
+- Values of the date and time types, UUIDs, `inet` and `cidr` are written as strings.
 
 `DATEFORMAT` and `TIMESTAMPFORMAT` set how dates and timestamps are written:
 

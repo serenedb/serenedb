@@ -33,7 +33,7 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | cid                          | 🟢            |         |
 | cidr                         | 🟡            | A column of this type cannot be a `PRIMARY KEY` or `UNIQUE` column, and only an [inverted index](../sql/indexes/inverted/index.md) indexes it. `min` and `max` of a `cidr` column return `cidr`, where PostgreSQL returns `inet`. Parquet files hold a value as text, such as `10.0.0.0/8`. |
 | circle                       | 🟡            | The comparison operators such as `=` and `<` compare the center and then the radius, where PostgreSQL compares areas, so `circle '<(0,0),1>' = circle '<(5,5),1>'` is false. `ORDER BY`, `DISTINCT` and `GROUP BY` use the same comparison, where PostgreSQL refuses them. A column of this type cannot be indexed. |
-| date                         | 🟡            | A date before year 1 is read in the form `'0001-12-31 (BC)'` instead of `'0001-12-31 BC'`, and a cast to `text` gives that form. |
+| date                         | 🟡            | A date before year 1 is read in both forms, `'0044-03-15 BC'` and `'0044-03-15 (BC)'`. A result column shows it as an astronomical year, where 1 BC is year 0: `-0043-03-15`. A cast to `text` gives `0044-03-15 (BC)`. |
 | datemultirange               | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
 | daterange                    | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
 | float4                       | 🟡            | `real`: a value out of range becomes `Infinity` or `0` instead of an error, so `'1e40'::float4` is `Infinity`. A whole number prints without an exponent, so `1000000::float4` is `1000000` where PostgreSQL prints `1e+06`. |
@@ -100,7 +100,7 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | tsvector                     | 🔴            |         |
 | txid_snapshot                | 🔴            |         |
 | uuid                         | 🟢            |         |
-| varbit                       | 🟡            | A length such as `varbit(3)` is not accepted. A bit string holds at least one bit, as for `bit`. |
+| varbit                       | 🟡            | A length such as `varbit(3)` is not accepted. |
 | varchar                      | 🟡            | A length is not enforced: `'abc'::varchar(2)` stays `abc`. |
 | xid                          | 🟢            |         |
 | xid8                         | 🟢            |         |

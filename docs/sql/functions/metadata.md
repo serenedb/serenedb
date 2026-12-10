@@ -13,6 +13,8 @@ import DocCallout from "@site/src/components/DocCallout";
 
 SereneDB offers a collection of table functions that provide metadata about the current database. These functions reside in the `main` schema and their names are prefixed with `sdb_`.
 
+Only a superuser may call the functions that list catalog objects, such as `sdb_tables()`, `sdb_columns()` and `sdb_schemas()`. Other roles find the objects they may see in `pg_catalog` and [`information_schema`](../../reference/system-catalogs/information-schema.md). [Superuser-only operations](../../security/privileges.md#superuser-only-operations) lists the other functions only a superuser may call.
+
 The resultset returned by an `sdb_` table function may be used just like an ordinary table or view. For example, you can use an `sdb_` function call in the `FROM` clause of a `SELECT` statement, and you may refer to the columns of its returned resultset elsewhere in the statement, for example in the `WHERE` clause.
 
 Table functions are still functions, and you should write parentheses after the function name to call it to obtain its returned resultset:

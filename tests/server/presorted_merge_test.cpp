@@ -27,13 +27,16 @@
 #include <iresearch/common/sorting/presorted_merge.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/main/appender.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <limits>
 #include <random>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "app/embedded.h"
 
 namespace {
 
@@ -102,11 +105,68 @@ struct Key {
   duckdb::OrderByNullType nulls = duckdb::OrderByNullType::NULLS_LAST;
 };
 
+struct Loaded {
+  std::vector<Key> keys;
+  std::vector<std::vector<Row>> inputs;
+};
+
+Loaded gLoaded;
+
+struct RowsInState final : duckdb::GlobalTableFunctionState {
+  idx_t input = 0;
+  idx_t row = 0;
+};
+
+duckdb::unique_ptr<duckdb::FunctionData> RowsInBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  duckdb::vector<duckdb::LogicalType>& return_types,
+  duckdb::vector<duckdb::Identifier>& names) {
+  for (size_t k = 0; k != gLoaded.keys.size(); ++k) {
+    return_types.push_back(gLoaded.keys[k].type);
+    names.emplace_back(absl::StrCat("k", k));
+  }
+  return_types.push_back(duckdb::LogicalType::UBIGINT);
+  names.emplace_back("input");
+  return_types.push_back(duckdb::LogicalType::UBIGINT);
+  names.emplace_back("seq");
+  return nullptr;
+}
+
+duckdb::unique_ptr<duckdb::GlobalTableFunctionState> RowsInInit(
+  duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
+  return duckdb::make_uniq<RowsInState>();
+}
+
+void RowsInScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
+                duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<RowsInState>();
+  const auto keys = gLoaded.keys.size();
+  idx_t count = 0;
+  while (count != STANDARD_VECTOR_SIZE &&
+         state.input != gLoaded.inputs.size()) {
+    const auto& rows = gLoaded.inputs[state.input];
+    if (state.row == rows.size()) {
+      ++state.input;
+      state.row = 0;
+      continue;
+    }
+    for (idx_t k = 0; k != keys; ++k) {
+      output.SetValue(k, count, rows[state.row][k]);
+    }
+    output.SetValue(keys, count, duckdb::Value::UBIGINT(state.input));
+    output.SetValue(keys + 1, count, duckdb::Value::UBIGINT(state.row));
+    ++state.row;
+    ++count;
+  }
+  output.SetCardinality(count);
+}
+
 class PresortedMergeTest : public ::testing::Test {
  protected:
-  void Exec(const std::string& sql) {
-    const auto result = _con.Query(sql);
-    ASSERT_FALSE(result->HasError()) << sql << ": " << result->GetError();
+  PresortedMergeTest() {
+    duckdb::ExtensionLoader loader{*_db.instance, "presorted_merge_test"};
+    loader.RegisterFunction(
+      duckdb::TableFunction("rows_in", {}, RowsInScan, RowsInBind, RowsInInit));
   }
 
   std::string Ordering(const std::vector<Key>& keys) const {
@@ -123,26 +183,7 @@ class PresortedMergeTest : public ::testing::Test {
 
   void Load(const std::vector<Key>& keys,
             const std::vector<std::vector<Row>>& inputs) {
-    std::string columns;
-    for (size_t k = 0; k != keys.size(); ++k) {
-      absl::StrAppend(&columns, "k", k, " ", keys[k].type.ToString(), ", ");
-    }
-    Exec("DROP TABLE IF EXISTS rows_in");
-    Exec(absl::StrCat("CREATE TABLE rows_in (", columns,
-                      "input UBIGINT, seq UBIGINT)"));
-    duckdb::Appender appender{_con, "rows_in"};
-    for (idx_t i = 0; i != inputs.size(); ++i) {
-      for (idx_t r = 0; r != inputs[i].size(); ++r) {
-        appender.BeginRow();
-        for (const auto& value : inputs[i][r]) {
-          appender.Append(value);
-        }
-        appender.Append(duckdb::Value::UBIGINT(i));
-        appender.Append(duckdb::Value::UBIGINT(r));
-        appender.EndRow();
-      }
-    }
-    appender.Close();
+    gLoaded = {keys, inputs};
   }
 
   std::vector<std::vector<Row>> SortEach(
@@ -150,7 +191,7 @@ class PresortedMergeTest : public ::testing::Test {
     Load(keys, inputs);
     std::vector<std::vector<Row>> sorted(inputs.size());
     const auto result = _con.Query(absl::StrCat(
-      "SELECT * FROM rows_in ORDER BY input, ", Ordering(keys), ", seq"));
+      "SELECT * FROM rows_in() ORDER BY input, ", Ordering(keys), ", seq"));
     EXPECT_FALSE(result->HasError()) << result->GetError();
     const auto rows = result->Collection().GetRows();
     for (idx_t r = 0; r != rows.size(); ++r) {
@@ -168,7 +209,7 @@ class PresortedMergeTest : public ::testing::Test {
                                  const std::vector<std::vector<Row>>& inputs) {
     Load(keys, inputs);
     const auto result =
-      _con.Query(absl::StrCat("SELECT input, seq FROM rows_in ORDER BY ",
+      _con.Query(absl::StrCat("SELECT input, seq FROM rows_in() ORDER BY ",
                               Ordering(keys), ", input, seq"));
     EXPECT_FALSE(result->HasError()) << result->GetError();
     std::vector<Position> out;
@@ -237,7 +278,7 @@ class PresortedMergeTest : public ::testing::Test {
     EXPECT_EQ(Expected(keys, inputs), Expand(MergeAll(*merge)));
   }
 
-  duckdb::DuckDB _db{nullptr};
+  duckdb::DuckDB _db = sdb::app::NewInstance();
   duckdb::Connection _con{_db};
 };
 

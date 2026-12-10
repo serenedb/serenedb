@@ -454,8 +454,6 @@ public:
 
 	static void ParseHTTPProxyHost(string &proxy_value, string &hostname_out, idx_t &port_out, idx_t default_port = 80);
 	static void DecomposeURL(const string &url, string &path_out, string &proto_host_port_out);
-	static HTTPStatusCode ToStatusCode(int32_t status_code);
-	static string GetStatusMessage(HTTPStatusCode status);
 	static string CreateSignatureV4(EncryptionUtil &encryption_util, const SignatureV4Params &sig_params);
 
 private:

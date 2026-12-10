@@ -28,7 +28,10 @@ namespace {
 
 constexpr char kIoThreadName[] = "sdb_io";
 
+thread_local bool gOnIoThread = false;
+
 void NameIoThread() {
+  gOnIoThread = true;
 #if defined(__linux__)
   pthread_setname_np(pthread_self(), kIoThreadName);
 #elif defined(__APPLE__)
@@ -37,6 +40,8 @@ void NameIoThread() {
 }
 
 }  // namespace
+
+bool IoThreadPool::OnIoThread() noexcept { return gOnIoThread; }
 
 IoThreadPool::IoThreadPool(std::uint32_t threads) {
   if (threads == 0) {

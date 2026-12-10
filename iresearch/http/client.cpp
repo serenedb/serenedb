@@ -1,0 +1,950 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/base/no_destructor.h>
+#include <absl/container/inlined_vector.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
+#include <absl/strings/str_cat.h>
+#include <absl/synchronization/mutex.h>
+#include <llhttp.h>
+
+#include <cmath>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/enums/http_status_code.hpp>
+#include <iresearch/common/random_engine.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/http/client.hpp>
+#include <iresearch/logging/log_type.hpp>
+#include <iresearch/logging/logger.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <thread>
+
+namespace irs::http {
+namespace {
+
+constexpr size_t kHeadLimit = 64 * 1024;
+constexpr size_t kBufferSize = 16 * 1024;
+constexpr uint32_t kMaxRedirects = 30;
+constexpr size_t kIdlePerOrigin = 256;
+constexpr auto kIdleLimit = std::chrono::seconds{60};
+constexpr uint64_t kDrainLimit = 64 * 1024;
+constexpr uint32_t kThrottleExtraRetries = 5;
+constexpr std::chrono::milliseconds kThrottleMaxWait{10000};
+constexpr uint64_t kMinBytesPerSecond = uint64_t{1} << 20;
+
+struct Url {
+  bool tls = false;
+  std::string_view scheme;
+  std::string_view authority;
+  std::string_view host;
+  uint16_t port = 0;
+  std::string_view target;
+};
+
+bool ParseUrl(std::string_view url, Url& out) {
+  const auto scheme_end = url.find("://");
+  if (scheme_end == std::string_view::npos) {
+    return false;
+  }
+  out.scheme = url.substr(0, scheme_end);
+  if (absl::EqualsIgnoreCase(out.scheme, "https")) {
+    out.tls = true;
+  } else if (absl::EqualsIgnoreCase(out.scheme, "http")) {
+    out.tls = false;
+  } else {
+    return false;
+  }
+  url.remove_prefix(scheme_end + 3);
+  const auto authority_end = url.find_first_of("/?#");
+  out.authority = url.substr(0, authority_end);
+  out.target = authority_end == std::string_view::npos
+                 ? std::string_view{}
+                 : url.substr(authority_end);
+  out.target = out.target.substr(0, out.target.find('#'));
+  if (const auto at = out.authority.rfind('@'); at != std::string_view::npos) {
+    out.authority.remove_prefix(at + 1);
+  }
+  auto host = out.authority;
+  std::string_view port;
+  if (host.starts_with('[')) {
+    const auto close = host.find(']');
+    if (close == std::string_view::npos ||
+        (close + 1 < host.size() && host[close + 1] != ':')) {
+      return false;
+    }
+    if (close + 1 < host.size()) {
+      port = host.substr(close + 2);
+    }
+    host = host.substr(1, close - 1);
+  } else if (const auto colon = host.rfind(':');
+             colon != std::string_view::npos) {
+    port = host.substr(colon + 1);
+    host = host.substr(0, colon);
+  }
+  if (host.empty()) {
+    return false;
+  }
+  out.host = host;
+  if (port.empty()) {
+    out.port = out.tls ? 443 : 80;
+    return true;
+  }
+  uint32_t value = 0;
+  if (!absl::SimpleAtoi(port, &value) || value == 0 || value > 65535) {
+    return false;
+  }
+  out.port = static_cast<uint16_t>(value);
+  return true;
+}
+
+std::string ResolveLocation(std::string_view base, const Url& url,
+                            std::string_view location) {
+  if (location.find("://") != std::string_view::npos) {
+    return std::string{location};
+  }
+  if (location.starts_with("//")) {
+    return absl::StrCat(url.scheme, ":", location);
+  }
+  const auto origin =
+    base.substr(0, static_cast<size_t>(url.authority.data() +
+                                       url.authority.size() - base.data()));
+  if (location.starts_with('/')) {
+    return absl::StrCat(origin, location);
+  }
+  auto path = url.target.substr(0, url.target.find('?'));
+  path = path.substr(0, path.rfind('/') + 1);
+  return absl::StrCat(origin, path.empty() ? "/" : path, location);
+}
+
+bool IsRedirect(uint16_t status) noexcept {
+  return status == 301 || status == 302 || status == 303 || status == 307 ||
+         status == 308;
+}
+
+bool IsRetryable(uint16_t status) noexcept {
+  switch (status) {
+    case 408:
+    case 418:
+    case 429:
+    case 500:
+    case 502:
+    case 503:
+    case 504:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
+
+std::string_view MethodName(Method method) noexcept {
+  static constexpr std::string_view kNames[kMethods] = {
+    "GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS", "PATCH"};
+  return kNames[static_cast<size_t>(method)];
+}
+
+bool RetryBudget::Allows(bool throttled) const noexcept {
+  const auto extra = throttled ? kThrottleExtraRetries : 0;
+  return _used < _retries || _used - _retries < extra;
+}
+
+void RetryBudget::Wait(bool throttled, std::string_view retry_after) {
+  ++_used;
+  _throttled += throttled ? 1 : 0;
+  if (_used == 1 && !throttled) {
+    return;
+  }
+  const auto exponent = static_cast<double>(throttled ? _used - 1 : _used - 2);
+  const auto wait =
+    std::min(static_cast<double>(_wait.count()) *
+               std::pow(static_cast<double>(_backoff), exponent),
+             static_cast<double>(std::numeric_limits<int64_t>::max()));
+  std::chrono::milliseconds sleep{static_cast<int64_t>(wait)};
+  if (throttled) {
+    sleep = std::min(sleep, kThrottleMaxWait);
+    if (uint64_t seconds = 0; absl::SimpleAtoi(retry_after, &seconds)) {
+      sleep = std::max(sleep, std::chrono::milliseconds{std::min<uint64_t>(
+                                seconds * 1000, kThrottleMaxWait.count())});
+    }
+    duckdb::RandomEngine random;
+    sleep -=
+      std::chrono::milliseconds{random.NextRandomInteger64() %
+                                (static_cast<uint64_t>(sleep.count()) / 2 + 1)};
+  }
+  duckdb::TaskScheduler::BlockingScope blocking;
+  std::this_thread::sleep_for(sleep);
+}
+
+std::optional<std::string_view> Headers::Find(
+  std::string_view name) const noexcept {
+  for (size_t i = 0; i != _ranges.size(); ++i) {
+    const auto header = (*this)[i];
+    if (absl::EqualsIgnoreCase(header.name, name)) {
+      return header.value;
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string_view> Response::Find(
+  std::string_view name) const noexcept {
+  for (const auto& [key, value] : headers) {
+    if (absl::EqualsIgnoreCase(key, name)) {
+      return value;
+    }
+  }
+  return std::nullopt;
+}
+
+namespace detail {
+
+class Connection {
+ public:
+  explicit Connection(network::IoExecutor& io)
+    : stream{io}, _data{std::make_unique_for_overwrite<char[]>(kBufferSize)} {
+    llhttp_settings_init(&_settings);
+    _settings.on_header_field = &OnHeaderField;
+    _settings.on_header_value = &OnHeaderValue;
+    _settings.on_headers_complete = &OnHeadersComplete;
+    _settings.on_body = &OnBody;
+    _settings.on_message_complete = &OnMessageComplete;
+  }
+
+  network::Stream stream;
+  std::string key;
+  std::string head;
+  std::string error;
+  Clock::time_point idle_since;
+  bool reusable = false;
+
+  bool Open(const Url& url, const Options& options);
+  void WriteHead(const Url& url, Method method, std::span<const Header> headers,
+                 uint64_t body_size, const Options& options);
+  bool ReadHead(bool head_request);
+  Head MakeHead() const noexcept;
+  bool HasBody(bool head_request) const noexcept;
+  bool Chunked() const noexcept { return (_parser.flags & F_CHUNKED) != 0; }
+  size_t TakeBuffered(std::span<char> into) noexcept;
+  bool NextPieces(std::span<const std::span<const char>>& pieces);
+  bool Drain(uint64_t length);
+
+ private:
+  static Connection& Self(llhttp_t* parser) noexcept {
+    return *static_cast<Connection*>(parser->data);
+  }
+
+  uint32_t Offset(const char* at) const noexcept {
+    return static_cast<uint32_t>(at - _data.get());
+  }
+
+  static int OnHeaderField(llhttp_t* parser, const char* at, size_t size);
+  static int OnHeaderValue(llhttp_t* parser, const char* at, size_t size);
+  static int OnHeadersComplete(llhttp_t* parser);
+  static int OnBody(llhttp_t* parser, const char* at, size_t size);
+  static int OnMessageComplete(llhttp_t* parser);
+
+  bool Execute();
+  bool ReadMore(bool keep);
+
+  llhttp_settings_t _settings;
+  llhttp_t _parser;
+  std::unique_ptr<char[]> _data;
+  size_t _capacity = kBufferSize;
+  size_t _parsed = 0;
+  size_t _end = 0;
+  std::vector<Headers::Range> _ranges;
+  std::vector<std::span<const char>> _pieces;
+  bool _in_value = false;
+  bool _interim = false;
+  bool _head_done = false;
+  bool _message_done = false;
+  bool _closed = false;
+  bool _head_request = false;
+};
+
+int Connection::OnHeaderField(llhttp_t* parser, const char* at, size_t size) {
+  auto& self = Self(parser);
+  if (self._in_value || self._ranges.empty()) {
+    self._ranges.push_back(
+      {self.Offset(at), static_cast<uint32_t>(size), 0, 0});
+    self._in_value = false;
+  } else {
+    self._ranges.back().name_size += static_cast<uint32_t>(size);
+  }
+  return 0;
+}
+
+int Connection::OnHeaderValue(llhttp_t* parser, const char* at, size_t size) {
+  auto& self = Self(parser);
+  auto& range = self._ranges.back();
+  if (self._in_value) {
+    range.value_size += static_cast<uint32_t>(size);
+  } else {
+    range.value = self.Offset(at);
+    range.value_size = static_cast<uint32_t>(size);
+    self._in_value = true;
+  }
+  return 0;
+}
+
+int Connection::OnHeadersComplete(llhttp_t* parser) {
+  auto& self = Self(parser);
+  if (parser->status_code / 100 == 1 && parser->status_code != 101) {
+    self._interim = true;
+    self._ranges.clear();
+    self._in_value = false;
+    return 0;
+  }
+  self._head_done = true;
+  self.reusable = llhttp_should_keep_alive(parser) != 0;
+  return self._head_request ? 1 : HPE_PAUSED;
+}
+
+int Connection::OnBody(llhttp_t* parser, const char* at, size_t size) {
+  Self(parser)._pieces.emplace_back(at, size);
+  return 0;
+}
+
+int Connection::OnMessageComplete(llhttp_t* parser) {
+  auto& self = Self(parser);
+  if (self._interim) {
+    self._interim = false;
+    return 0;
+  }
+  self._message_done = true;
+  return HPE_PAUSED;
+}
+
+bool Connection::Open(const Url& url, const Options& options) {
+  const bool proxied = !options.proxy_host.empty();
+  stream.SetTimeouts(
+    Clock::duration::max(),
+    Clock::now() + std::min(options.connect_timeout, options.timeout));
+  if (!(proxied ? stream.Connect(options.proxy_host, options.proxy_port)
+                : stream.Connect(url.host, url.port))) {
+    error = stream.Error();
+    return false;
+  }
+  if (proxied && url.tls) {
+    head.clear();
+    absl::StrAppend(&head, "CONNECT ", url.host, ":", url.port,
+                    " HTTP/1.1\r\nHost: ", url.host, ":", url.port, "\r\n");
+    if (!options.proxy_username.empty()) {
+      absl::StrAppend(&head, "Proxy-Authorization: Basic ",
+                      absl::Base64Escape(absl::StrCat(
+                        options.proxy_username, ":", options.proxy_password)),
+                      "\r\n");
+    }
+    head += "\r\n";
+    const asio_ns::const_buffer piece{head.data(), head.size()};
+    if (!stream.Write({&piece, 1})) {
+      error = stream.Error();
+      return false;
+    }
+    if (!ReadHead(true)) {
+      return false;
+    }
+    if (_parser.status_code / 100 != 2) {
+      error = absl::StrCat("Proxy CONNECT aborted: HTTP ", _parser.status_code);
+      return false;
+    }
+  }
+  if (url.tls && !stream.StartTls(
+                   url.host, url.port,
+                   {.verify = options.verify, .ca_file = options.ca_file})) {
+    error = stream.Error();
+    return false;
+  }
+  return true;
+}
+
+void Connection::WriteHead(const Url& url, Method method,
+                           std::span<const Header> headers, uint64_t body_size,
+                           const Options& options) {
+  const bool absolute = !options.proxy_host.empty() && !url.tls;
+  head.clear();
+  absl::StrAppend(&head, MethodName(method), " ");
+  if (absolute) {
+    absl::StrAppend(&head, url.scheme, "://", url.authority);
+  }
+  absl::StrAppend(&head, url.target.empty() ? "/" : url.target,
+                  " HTTP/1.1\r\n");
+  bool has_host = false;
+  bool has_accept = false;
+  bool has_authorization = false;
+  bool has_agent = false;
+  for (const auto& header : headers) {
+    if (header.name.empty()) {
+      continue;
+    }
+    absl::StrAppend(&head, header.name, header.value.empty() ? ":" : ": ",
+                    header.value, "\r\n");
+    has_host = has_host || absl::EqualsIgnoreCase(header.name, "Host");
+    has_accept = has_accept || absl::EqualsIgnoreCase(header.name, "Accept");
+    has_authorization =
+      has_authorization || absl::EqualsIgnoreCase(header.name, "Authorization");
+    has_agent = has_agent || absl::EqualsIgnoreCase(header.name, "User-Agent");
+  }
+  if (!has_host) {
+    absl::StrAppend(&head, "Host: ", url.authority, "\r\n");
+  }
+  if (!has_accept) {
+    head += "Accept: */*\r\n";
+  }
+  if (!has_authorization && !options.bearer_token.empty()) {
+    absl::StrAppend(&head, "Authorization: Bearer ", options.bearer_token,
+                    "\r\n");
+  }
+  if (!has_agent && !options.user_agent.empty()) {
+    absl::StrAppend(&head, "User-Agent: ", options.user_agent, "\r\n");
+  }
+  if (body_size != 0 || method == Method::Put || method == Method::Post ||
+      method == Method::Patch) {
+    absl::StrAppend(&head, "Content-Length: ", body_size, "\r\n");
+  }
+  if (absolute && !options.proxy_username.empty()) {
+    absl::StrAppend(&head, "Proxy-Authorization: Basic ",
+                    absl::Base64Escape(absl::StrCat(options.proxy_username, ":",
+                                                    options.proxy_password)),
+                    "\r\n");
+  }
+  head += "\r\n";
+}
+
+bool Connection::ReadMore(bool keep) {
+  if (!keep) {
+    _parsed = 0;
+    _end = 0;
+  } else if (_end == _capacity) {
+    if (_capacity >= kHeadLimit) {
+      error = "Response head too large";
+      return false;
+    }
+    auto grown = std::make_unique_for_overwrite<char[]>(_capacity * 2);
+    std::copy_n(_data.get(), _end, grown.get());
+    _data = std::move(grown);
+    _capacity *= 2;
+  }
+  const auto read = stream.ReadSome({_data.get() + _end, _capacity - _end});
+  if (read < 0) {
+    error = stream.Error();
+    return false;
+  }
+  if (read == 0) {
+    _closed = true;
+    error = "Connection closed";
+    return false;
+  }
+  _end += static_cast<size_t>(read);
+  return true;
+}
+
+bool Connection::Execute() {
+  const auto result =
+    llhttp_execute(&_parser, _data.get() + _parsed, _end - _parsed);
+  if (result == HPE_PAUSED) {
+    _parsed = static_cast<size_t>(llhttp_get_error_pos(&_parser) - _data.get());
+    llhttp_resume(&_parser);
+    return true;
+  }
+  if (result != HPE_OK) {
+    error = absl::StrCat("Malformed HTTP response: ",
+                         llhttp_get_error_reason(&_parser));
+    return false;
+  }
+  _parsed = _end;
+  return true;
+}
+
+bool Connection::ReadHead(bool head_request) {
+  llhttp_init(&_parser, HTTP_RESPONSE, &_settings);
+  _parser.data = this;
+  _parsed = 0;
+  _end = 0;
+  _ranges.clear();
+  _pieces.clear();
+  _in_value = false;
+  _interim = false;
+  _head_done = false;
+  _message_done = false;
+  _closed = false;
+  _head_request = head_request;
+  while (!_head_done) {
+    if (_parsed == _end && !ReadMore(true)) {
+      if (_closed && _end == 0) {
+        error = "Empty reply from server";
+      }
+      return false;
+    }
+    if (!Execute()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+Head Connection::MakeHead() const noexcept {
+  Head result{.status = _parser.status_code, .headers = {_data.get(), _ranges}};
+  if ((_parser.flags & F_CONTENT_LENGTH) != 0 && !Chunked()) {
+    result.content_length = _parser.content_length;
+  }
+  return result;
+}
+
+bool Connection::HasBody(bool head_request) const noexcept {
+  const auto status = _parser.status_code;
+  return !head_request && status != 204 && status != 304 &&
+         !((_parser.flags & F_CONTENT_LENGTH) != 0 &&
+           _parser.content_length == 0 && !Chunked());
+}
+
+size_t Connection::TakeBuffered(std::span<char> into) noexcept {
+  const auto taken = std::min(into.size(), _end - _parsed);
+  std::copy_n(_data.get() + _parsed, taken, into.data());
+  _parsed += taken;
+  return taken;
+}
+
+bool Connection::NextPieces(std::span<const std::span<const char>>& pieces) {
+  _pieces.clear();
+  while (_pieces.empty() && !_message_done) {
+    if (_parsed == _end && !ReadMore(false)) {
+      if (!_closed) {
+        return false;
+      }
+      if (const auto finished = llhttp_finish(&_parser);
+          (finished != HPE_OK && finished != HPE_PAUSED) || !_message_done) {
+        error = "Connection closed before the end of the body";
+        return false;
+      }
+      reusable = false;
+      break;
+    }
+    if (!Execute()) {
+      return false;
+    }
+  }
+  pieces = _pieces;
+  return true;
+}
+
+bool Connection::Drain(uint64_t length) {
+  char sink[4096];
+  while (length != 0) {
+    const auto size =
+      static_cast<size_t>(std::min<uint64_t>(length, sizeof(sink)));
+    const auto taken = TakeBuffered({sink, size});
+    if (taken != size && !stream.ReadExactly({sink + taken, size - taken})) {
+      error = stream.Error();
+      return false;
+    }
+    length -= size;
+  }
+  return true;
+}
+
+namespace {
+
+class Pool {
+ public:
+  static Pool& Get() {
+    static absl::NoDestructor<Pool> pool;
+    return *pool;
+  }
+
+  std::unique_ptr<Connection> Take(std::string_view key) {
+    const auto now = Clock::now();
+    while (true) {
+      std::unique_ptr<Connection> connection;
+      {
+        absl::MutexLock lock{&_mutex};
+        auto it = _idle.find(key);
+        if (it == _idle.end() || it->second.empty()) {
+          return nullptr;
+        }
+        connection = std::move(it->second.back());
+        it->second.pop_back();
+      }
+      if (now - connection->idle_since < kIdleLimit &&
+          connection->stream.Alive()) {
+        return connection;
+      }
+    }
+  }
+
+  void Put(std::unique_ptr<Connection> connection) {
+    connection->idle_since = Clock::now();
+    std::unique_ptr<Connection> evicted;
+    absl::MutexLock lock{&_mutex};
+    auto& idle = _idle[connection->key];
+    if (idle.size() >= kIdlePerOrigin) {
+      evicted = std::move(idle.front());
+      idle.erase(idle.begin());
+    }
+    idle.push_back(std::move(connection));
+  }
+
+ private:
+  absl::Mutex _mutex;
+  containers::FlatHashMap<std::string, std::vector<std::unique_ptr<Connection>>>
+    _idle ABSL_GUARDED_BY(_mutex);
+};
+
+std::string ConnectionKey(const Url& url, const Options& options) {
+  return absl::StrCat(url.tls ? "https://" : "http://", url.host, ":", url.port,
+                      "|", options.verify ? "1" : "0", options.ca_file, "|",
+                      options.proxy_host, ":", options.proxy_port, ":",
+                      options.proxy_username, ":", options.proxy_password);
+}
+
+}  // namespace
+
+Exchange::Exchange(const Request& request, const Options& options)
+  : _request{request},
+    _options{options},
+    _own_budget{options.retries, options.retry_wait, options.retry_backoff},
+    _budget{request.budget != nullptr ? *request.budget : _own_budget},
+    _url{request.url},
+    _method{request.method},
+    _body_out{request.body} {
+  for (const auto& piece : _body_out) {
+    _body_size += piece.size();
+  }
+}
+
+Exchange::~Exchange() { Abort(); }
+
+void Exchange::Adopt(std::unique_ptr<Connection> connection) noexcept {
+  _connection = std::move(connection);
+  if (_connection) {
+    _accounted_sent = _connection->stream.BytesSent();
+    _accounted_received = _connection->stream.BytesReceived();
+  }
+}
+
+void Exchange::Drop(bool keep) noexcept {
+  if (!_connection) {
+    return;
+  }
+  if (auto* stats = _options.stats) {
+    stats->bytes_sent.fetch_add(
+      _connection->stream.BytesSent() - _accounted_sent,
+      std::memory_order_relaxed);
+    stats->bytes_received.fetch_add(
+      _connection->stream.BytesReceived() - _accounted_received,
+      std::memory_order_relaxed);
+  }
+  if (keep && _connection->reusable && _options.keep_alive) {
+    Pool::Get().Put(std::move(_connection));
+  }
+  _connection.reset();
+}
+
+void Exchange::Abort() noexcept {
+  Drop(false);
+  _finished = true;
+}
+
+bool Exchange::Attempt() {
+  _result = {};
+  _attempt_started = Clock::now();
+  _attempt_started_us = duckdb::Timestamp::GetCurrentTimestamp().value;
+  for (uint32_t redirects = 0;; ++redirects) {
+    Url url;
+    if (!ParseUrl(_url, url)) {
+      _result.error = absl::StrCat("URL rejected: ", _url);
+      _result.unsent = true;
+      return false;
+    }
+    auto key = ConnectionKey(url, _options);
+    if (_connection &&
+        (_connection->key != key || !_connection->stream.IsOpen())) {
+      Drop(false);
+    }
+    bool reused = _connection != nullptr;
+    if (!reused) {
+      Adopt(Pool::Get().Take(key));
+      reused = _connection != nullptr;
+    }
+    for (bool fresh = !reused;; fresh = true) {
+      if (fresh) {
+        Adopt(std::make_unique<Connection>(Runtime::Get().IoPool().Next()));
+        _connection->key = std::move(key);
+        if (!_connection->Open(url, _options)) {
+          _result.error = std::move(_connection->error);
+          _result.unsent = true;
+          Drop(false);
+          return false;
+        }
+      }
+      auto& connection = *_connection;
+      const auto sent_before = connection.stream.BytesSent();
+      const auto received_before = connection.stream.BytesReceived();
+      connection.stream.SetTimeouts(
+        _options.timeout, _request.expected_bytes == 0
+                            ? Clock::time_point::max()
+                            : Clock::now() + _options.timeout +
+                                std::chrono::seconds{_request.expected_bytes /
+                                                     kMinBytesPerSecond});
+      connection.WriteHead(url, _method, _request.headers, _body_size,
+                           _options);
+      absl::InlinedVector<asio_ns::const_buffer, 8> pieces;
+      pieces.emplace_back(connection.head.data(), connection.head.size());
+      pieces.insert(pieces.end(), _body_out.begin(), _body_out.end());
+      connection.error.clear();
+      if (connection.stream.Write(pieces) &&
+          connection.ReadHead(_method == Method::Head)) {
+        break;
+      }
+      if (!fresh && connection.stream.BytesReceived() == received_before) {
+        key = std::move(connection.key);
+        Drop(false);
+        continue;
+      }
+      _result.error = connection.error.empty() ? connection.stream.Error()
+                                               : std::move(connection.error);
+      _result.unsent = connection.stream.BytesSent() == sent_before;
+      Drop(false);
+      return false;
+    }
+    auto& connection = *_connection;
+    _head = connection.MakeHead();
+    const auto status = _head->status;
+    if (_options.follow_redirects && IsRedirect(status) &&
+        redirects < kMaxRedirects) {
+      if (auto location = _head->headers.Find("Location")) {
+        auto next = ResolveLocation(_url, url, *location);
+        const bool drained = connection.reusable && !connection.Chunked() &&
+                             _head->content_length &&
+                             *_head->content_length <= kDrainLimit &&
+                             connection.Drain(*_head->content_length);
+        if (!drained) {
+          Drop(false);
+        }
+        if (status == 303 ||
+            ((status == 301 || status == 302) && _method == Method::Post)) {
+          if (_method != Method::Head) {
+            _method = Method::Get;
+          }
+          _body_out = {};
+          _body_size = 0;
+        }
+        _redirected = std::move(next);
+        _url = _redirected;
+        _head.reset();
+        continue;
+      }
+    }
+    _body = !connection.HasBody(_method == Method::Head) ? Body::None
+            : _head->content_length                      ? Body::Length
+                                                         : Body::Parsed;
+    _result.status = status;
+    return true;
+  }
+}
+
+bool Exchange::Next() {
+  while (!_finished) {
+    _head.reset();
+    if (!Attempt()) {
+      Log();
+      if ((_method != Method::Post || _result.unsent) &&
+          _budget.Allows(false)) {
+        _budget.Wait(false, {});
+        continue;
+      }
+      _finished = true;
+      return false;
+    }
+    const auto status = _head->status;
+    const bool throttled = status == 429 || status == 503;
+    if (IsRetryable(status) && _method != Method::Post &&
+        _budget.Allows(throttled)) {
+      const std::string retry_after{
+        _head->headers.Find("Retry-After").value_or("")};
+      Log();
+      Drop(false);
+      _head.reset();
+      _budget.Wait(throttled, retry_after);
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+size_t Exchange::TakeBuffered(std::span<char> into) noexcept {
+  return _connection->TakeBuffered(into);
+}
+
+bool Exchange::ReadExactly(std::span<char> into) {
+  return _connection->stream.ReadExactly(into);
+}
+
+bool Exchange::NextPieces(std::span<const std::span<const char>>& pieces) {
+  return _connection->NextPieces(pieces);
+}
+
+bool Exchange::Done() {
+  Log();
+  Drop(true);
+  _finished = true;
+  return true;
+}
+
+bool Exchange::Failed() {
+  _result.error = _connection->error.empty() ? _connection->stream.Error()
+                                             : std::move(_connection->error);
+  _result.status = 0;
+  Log();
+  Drop(false);
+  _head.reset();
+  if (_method != Method::Post && _budget.Allows(false)) {
+    _budget.Wait(false, {});
+    return true;
+  }
+  _finished = true;
+  return false;
+}
+
+Result Exchange::Finish() {
+  _finished = true;
+  return std::move(_result);
+}
+
+void Exchange::Log() {
+  if (auto* stats = _options.stats) {
+    stats->requests[static_cast<size_t>(_method)].fetch_add(
+      1, std::memory_order_relaxed);
+  }
+  auto* logger = _options.logger;
+  if (logger == nullptr || !logger->ShouldLog(duckdb::HTTPLogType::NAME,
+                                              duckdb::HTTPLogType::LEVEL)) {
+    return;
+  }
+  auto map = [](auto&& each) {
+    duckdb::vector<duckdb::Value> keys;
+    duckdb::vector<duckdb::Value> values;
+    each([&](std::string_view name, std::string_view value) {
+      keys.emplace_back(std::string{name});
+      values.emplace_back(std::string{value});
+    });
+    return duckdb::Value::MAP(duckdb::LogicalType::VARCHAR,
+                              duckdb::LogicalType::VARCHAR, std::move(keys),
+                              std::move(values));
+  };
+  duckdb::child_list_t<duckdb::Value> request = {
+    {"type", duckdb::Value(std::string{MethodName(_method)})},
+    {"url", duckdb::Value(std::string{_url})},
+    {"headers", map([&](auto&& add) {
+       for (const auto& header : _request.headers) {
+         add(header.name, header.value);
+       }
+     })},
+    {"start_time",
+     duckdb::Value::TIMESTAMP(duckdb::timestamp_t{_attempt_started_us})},
+    {"duration_ms", duckdb::Value::BIGINT(
+                      std::chrono::duration_cast<std::chrono::milliseconds>(
+                        Clock::now() - _attempt_started)
+                        .count())},
+    {"request_body_length",
+     _body_size != 0 ? duckdb::Value::UBIGINT(_body_size) : duckdb::Value()}};
+  duckdb::Value response;
+  if (_head) {
+    const auto code = duckdb::ToHTTPStatusCode(_head->status);
+    std::string status;
+    try {
+      status = duckdb::EnumUtil::ToString(code);
+    } catch (...) {
+      status = std::to_string(_head->status);
+    }
+    duckdb::child_list_t<duckdb::Value> fields = {
+      {"status", duckdb::Value(std::move(status))},
+      {"reason", duckdb::Value(duckdb::HTTPStatusMessage(code))},
+      {"headers", map([&](auto&& add) {
+         for (size_t i = 0; i != _head->headers.size(); ++i) {
+           const auto header = _head->headers[i];
+           add(header.name, header.value);
+         }
+       })}};
+    response = duckdb::Value::STRUCT(std::move(fields));
+  } else if (!_result.error.empty()) {
+    duckdb::child_list_t<duckdb::Value> fields = {
+      {"status", duckdb::Value()},
+      {"reason", duckdb::Value(_result.error)},
+      {"headers", duckdb::Value()}};
+    response = duckdb::Value::STRUCT(std::move(fields));
+  }
+  duckdb::child_list_t<duckdb::Value> entry = {
+    {"request", duckdb::Value::STRUCT(std::move(request))},
+    {"response", std::move(response)}};
+  logger->WriteLog(duckdb::HTTPLogType::NAME, duckdb::HTTPLogType::LEVEL,
+                   duckdb::Value::STRUCT(std::move(entry)).ToString());
+}
+
+}  // namespace detail
+
+Response Fetch(const Request& request, const Options& options) {
+  struct Sink {
+    Response& response;
+    size_t committed = 0;
+
+    bool OnHead(const Head& head) {
+      response.headers.clear();
+      response.body.clear();
+      committed = 0;
+      for (size_t i = 0; i != head.headers.size(); ++i) {
+        const auto header = head.headers[i];
+        response.headers.emplace_back(header.name, header.value);
+      }
+      if (head.content_length) {
+        response.body.reserve(*head.content_length);
+      }
+      return true;
+    }
+
+    std::span<char> Body(uint64_t size) {
+      const auto grow = size == kUnknownSize
+                          ? std::max<size_t>(kBufferSize, committed)
+                          : static_cast<size_t>(size);
+      response.body.resize(committed + grow);
+      return {response.body.data() + committed, grow};
+    }
+
+    void Commit(size_t written) {
+      committed += written;
+      response.body.resize(committed);
+    }
+  };
+  Response response;
+  Sink sink{response};
+  auto result = Send(request, options, sink);
+  response.status = result.status;
+  response.error = std::move(result.error);
+  return response;
+}
+
+}  // namespace irs::http

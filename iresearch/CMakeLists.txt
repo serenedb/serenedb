@@ -80,6 +80,7 @@ add_subdirectory(search)
 add_subdirectory(store)
 add_subdirectory(utils)
 add_subdirectory(network)
+add_subdirectory(http)
 add_subdirectory(runtime)
 
 target_include_directories(
@@ -232,5 +233,5 @@ target_link_libraries(duckdb_static PUBLIC ${extensions})
 target_link_libraries(
     iresearch
     PUBLIC OpenSSL::Crypto OpenSSL::SSL fasttext-static faiss s2
-    PRIVATE stemmer-static
+    PRIVATE stemmer-static llhttp
 )

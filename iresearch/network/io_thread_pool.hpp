@@ -47,6 +47,8 @@ class IoThreadPool final {
   // non-owning IoExecutor* and posts back via On(*_ioexec).
   IoExecutor& Next() noexcept;
 
+  static bool OnIoThread() noexcept;
+
   std::uint32_t Size() const noexcept {
     return static_cast<std::uint32_t>(_workers.size());
   }

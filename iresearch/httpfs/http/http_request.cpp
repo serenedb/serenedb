@@ -322,7 +322,7 @@ HTTPException HTTPFSUtil::GetHTTPStatusError(const HTTPResponse &response, Reque
                                              const string &operation, const string &display_url,
                                              const string &details) {
 	return HTTPException(response, "HTTP %s error %s '%s' (HTTP %d %s)%s", GetRequestMethod(request_type), operation,
-	                     display_url, response.status, GetStatusMessage(response.status), details);
+	                     display_url, response.status, HTTPStatusMessage(response.status), details);
 }
 
 HTTPException HTTPFileSystem::GetHTTPError(FileHandle &, const HTTPResponse &response, RequestType request_type,

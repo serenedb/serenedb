@@ -20,8 +20,8 @@ import services  # noqa: E402
 from testlib import cli, proc, report, scheduler  # noqa: E402
 from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
                                Unit)
-from testlib.suites import Skip, drivers, fuzz, gtest, sqllogic  # noqa: E402
-from testlib.timing import Timing  # noqa: E402
+from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
+from testlib.timing import TYPICAL_MIN_UNITS, Timing  # noqa: E402
 
 
 def unit(uid, members=(), fixtures=(), cost=1.0, cpus=1):
@@ -290,6 +290,26 @@ def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_pa
     units = {u.id: u for u in sqllogic.sqllogic_units(ctx, args, [])}
     assert units["sqllogic:pg-wire-simple:sdb/a.test"].timeout == 180.0
     assert units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"].timeout == sqllogic.INFERENCE_TIMEOUT
+
+
+def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    base.mkdir(parents=True)
+    for name, text in (("session.test", "statement ok\nSET threads = 1\n"),
+                       ("bootstrap.test", "statement ok\n${ICEBERG_BOOTSTRAP}\n"),
+                       ("named.test", "statement ok\nCREATE OR REPLACE PERSISTENT SECRET s (TYPE s3)\n"),
+                       ("unnamed.test", "statement error\n  create secret (TYPE s3)\n"),
+                       ("drop.test", "statement ok\nDROP TEMPORARY SECRET s\n"),
+                       ("set.test", "statement ok\nset global threads = 1\n"),
+                       ("reset.test", "statement ok\nRESET GLOBAL threads\n")):
+        (base / name).write_text(text)
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
+    units = sqllogic.sqllogic_units(ctx, args, [])
+    assert {u.id.rsplit("/", 1)[1] for u in units if u.shared} == {"session.test", "bootstrap.test"}
+    assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
 
 
 def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypatch, tmp_path):
@@ -585,6 +605,18 @@ def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
     assert one["runs"]["biglake-1of1"] == {"spec": "1/1", "plan": "pbiglake", "check": "biglake"}
     three = ci.plan_runs(shards(3))
     assert not three["inline"] and three["names"] == ["1of3", "2of3", "3of3"]
+
+
+def test_a_unit_without_timings_costs_what_its_kind_takes_and_keeps_the_default_timeout():
+    slow = {f"recovery:recovery/r{i}.test_slow": 6.0 for i in range(TYPICAL_MIN_UNITS)}
+    few = {f"sqllogic:pg-wire-simple:sdb/s{i}.test": 0.5 for i in range(TYPICAL_MIN_UNITS - 1)}
+    ctx = SimpleNamespace(timing=Timing(slow | few, {"recovery:recovery/prior.test_slow": 30.0}),
+                          timeout_floor=900.0, config=SimpleNamespace(slowdown=12.0))
+    assert plan(ctx, "recovery:recovery/new.test_slow", 60.0) == (6.0, 7200.0)
+    assert plan(ctx, "recovery:recovery/new.test", 10.0) == (120.0, 1200.0)
+    assert plan(ctx, "sqllogic:pg-wire-simple:sdb/new.test", 2.0) == (24.0, 900.0)
+    assert plan(ctx, "recovery:recovery/prior.test_slow", 60.0) == (30.0, 900.0)
+    assert plan(ctx, "recovery:recovery/r0.test_slow", 60.0) == (6.0, 900.0)
 
 
 def test_timing_learns_main_or_a_calibration_pr():

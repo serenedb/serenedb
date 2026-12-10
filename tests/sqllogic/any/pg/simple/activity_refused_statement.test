@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE ars_holder (pid integer)
+
+
+connection ars_session
+statement ok
+INSERT INTO ars_holder VALUES (pg_backend_pid())
+
+
+connection ars_session
+statement ok
+BEGIN
+
+
+connection ars_session
+statement error (syntax error at or near "SELEC"|syntax error at or near "1")
+SELEC 1
+
+
+query
+SELECT state, query LIKE 'SELEC 1%' AS refused_text FROM pg_stat_activity WHERE pid = (SELECT pid FROM ars_holder)
+----
+state	refused_text
+idle in transaction (aborted)	t
+
+
+connection ars_session
+statement error current transaction is aborted, commands ignored until end of transaction block
+SELECT 2 AS ars_second
+
+
+query
+SELECT state, query LIKE 'SELECT 2 AS ars_second%' AS refused_text FROM pg_stat_activity WHERE pid = (SELECT pid FROM ars_holder)
+----
+state	refused_text
+idle in transaction (aborted)	t
+
+
+connection ars_session
+statement ok
+ROLLBACK
+
+
+connection ars_session
+statement error (syntax error at or near "SELEC"|syntax error at or near "3")
+SELEC 3
+
+
+query
+SELECT state, query LIKE 'SELEC 3%' AS refused_text FROM pg_stat_activity WHERE pid = (SELECT pid FROM ars_holder)
+----
+state	refused_text
+idle	t

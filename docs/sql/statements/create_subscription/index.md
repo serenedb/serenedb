@@ -1,5 +1,6 @@
 ---
 title: CREATE SUBSCRIPTION
+description: "Replicate PostgreSQL tables into SereneDB with CREATE SUBSCRIPTION and logical replication: copy existing rows, then apply every committed change."
 split: headings
 ---
 
@@ -34,9 +35,9 @@ CREATE SUBSCRIPTION name
 
 - `host`, `hostaddr` and `port` may list several servers, tried in order, or in random order with `load_balance_hosts=random`. A `host` starting with `/` is the directory of the publisher's Unix-domain socket, and without `host` or `hostaddr` the connection goes to the socket in `/tmp`. TLS is not used over a Unix-domain socket.
 - `target_session_attrs` (`any`, `read-write`, `read-only`, `primary`, `standby` or `prefer-standby`) skips servers in the wrong state, as libpq does.
-- `user`, `password`, `dbname`, `application_name`, `options` and `connect_timeout`. Without a `user` from the string, the service file or `PGUSER`, it is the name of the subscription's owner, and `application_name` defaults to the subscription name. Without a `password`, it is looked up in `passfile`, `PGPASSFILE` or `~/.pgpass` of the server process, which must not be readable by group or others. Like PostgreSQL's subscriber, SereneDB appends `-c datestyle=ISO -c intervalstyle=postgres -c extra_float_digits=3` to `options` and asks for `UTF8`, so the publisher's own settings do not change how the values it sends are read.
-- `service` takes defaults from the service file: `PGSERVICEFILE` or `~/.pg_service.conf`, then `pg_service.conf` in `PGSYSCONFDIR`. Options that neither the string nor the service file set come from the environment of the server process (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE` and the other libpq variables).
-- `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword` (the passphrase of an encrypted `sslkey`), `sslcrl`, `sslcrldir` and `sslsni`. Certificates, keys and revocation lists default to the files in `~/.postgresql` of the server process, like libpq.
+- `user`, `password`, `dbname`, `application_name`, `options` and `connect_timeout`. Without a `user` from the string, the service file or `PGUSER`, it is the name of the subscription's owner, and `application_name` defaults to the subscription name. Without a `password`, it is looked up in `passfile`, and for a subscription a superuser owns also in `PGPASSFILE` or `~/.pgpass` of the server process, which must not be readable by group or others. Like PostgreSQL's subscriber, SereneDB appends `-c datestyle=ISO -c intervalstyle=postgres -c extra_float_digits=3` to `options` and asks for `UTF8`, so the publisher's own settings do not change how the values it sends are read.
+- `service` takes defaults from the service file: `PGSERVICEFILE` or `~/.pg_service.conf`, then `pg_service.conf` in `PGSYSCONFDIR`. For a subscription a superuser owns, `PGSERVICE` names the service when the string does not, and options that neither the string nor the service file set come from the environment of the server process (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE` and the other libpq variables); a subscription another role owns takes nothing from the environment.
+- `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword` (the passphrase of an encrypted `sslkey`), `sslcrl`, `sslcrldir` and `sslsni`. For a subscription a superuser owns, certificates, keys and revocation lists default to the files in `~/.postgresql` of the server process, like libpq. These defaults follow the owner: a subscription reconnects under the new rules when its owner changes or gains or loses `SUPERUSER`.
 
 GSSAPI and Kerberos authentication are not supported.
 
@@ -63,7 +64,7 @@ The publisher may require `trust`, `password`, `md5` or `scram-sha-256` authenti
 | `synchronous_commit` | `off` | Stored for compatibility; every applied transaction is durable before its position is reported to the publisher. |
 | `two_phase` | `false` | Only `false` is accepted. |
 
-Creating a subscription requires `CREATE` on the current database. A non-superuser must put a password in `CONNECTION` unless `password_required` is `false`. When `create_slot` is `true`, `CREATE SUBSCRIPTION` cannot run inside a transaction block, because a replication slot on the publisher cannot be rolled back.
+Creating a subscription requires the privileges of the [`pg_create_subscription`](../../../security/privileges.md#predefined-roles) role and `CREATE` on the current database. A non-superuser must put a password in `CONNECTION` unless `password_required` is `false`. When `create_slot` is `true`, `CREATE SUBSCRIPTION` cannot run inside a transaction block, because a replication slot on the publisher cannot be rolled back.
 
 ## `ALTER SUBSCRIPTION`
 
@@ -83,6 +84,7 @@ ALTER SUBSCRIPTION name OWNER TO new_owner
 
 Only the owner of a subscription may alter it, and only a superuser may alter one with `password_required = false`. Every change takes effect when the transaction commits: a running subscription reconnects with the new settings, a disabled one stays disconnected until `ENABLE`.
 
+- `CONNECTION` replaces the connection string. Unless `password_required` is `false` or the subscription's owner is a superuser, the new string must contain a password, even when a superuser changes it.
 - `SET (...)` accepts `slot_name`, `binary`, `streaming`, `origin`, `disable_on_error`, `password_required`, `run_as_owner`, `failover` and `synchronous_commit`. `slot_name = NONE` is only allowed on a disabled subscription. `failover` is only allowed on a disabled subscription with a slot, and changes the slot on the publisher, so it cannot run inside a transaction block.
 - `SET`, `ADD` and `DROP PUBLICATION` change the publications the subscription asks for. With the default `refresh = true` the subscription must be enabled, the statement cannot run inside a transaction block, and the tables are refreshed as by `REFRESH PUBLICATION`, with its `copy_data` option; `refresh = false` only records the change. A subscription keeps at least one publication.
 - `REFRESH PUBLICATION` reads the tables of the publications again. Tables that are new to the subscription are copied (unless `copy_data = false`) and then replicated; tables no longer published stop being replicated. It needs an enabled subscription and cannot run inside a transaction block.

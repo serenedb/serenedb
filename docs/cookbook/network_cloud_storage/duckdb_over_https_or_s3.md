@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
     - /docs/guides/network_cloud_storage/duckdb_over_https_or_s3
     - /docs/preview/guides/network_cloud_storage/duckdb_over_https_or_s3
     - /docs/stable/guides/network_cloud_storage/duckdb_over_https_or_s3
-title: Attach to a DuckDB Database over HTTPS or S3
+title: Query a DuckDB Database File over HTTPS or S3
+sidebar_label: Attach to a DuckDB Database over HTTPS or S3
+description: "Attach a DuckDB database file over HTTPS or from an S3 bucket with ATTACH, then query its tables in SereneDB. The attached database is read-only."
 split: page
 ---
 

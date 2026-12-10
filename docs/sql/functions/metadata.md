@@ -1,6 +1,7 @@
 ---
 title: Metadata Functions
 sidebar_label: Metadata Functions
+description: "Query database metadata with `sdb_` table functions such as sdb_tables(), sdb_columns() and sdb_settings(). Each function's output columns are listed."
 redirect_from:
     - /docs/sql/meta/duckdb_table_functions
     - /docs/sql/functions/duckdb_table_functions
@@ -410,7 +411,7 @@ The `sdb_secret_types()` lists secret types that are supported in the current Se
 
 ## `sdb_secrets`
 
-The `sdb_secrets()` function provides metadata about the secrets available in the SereneDB instance.
+The `sdb_secrets()` function provides metadata about the secrets available in the SereneDB instance. Only a superuser can call it.
 
 <SqlLogicTest id="sql/functions/metadata/example_022" />
 

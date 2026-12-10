@@ -1,0 +1,17 @@
+query TTTTTT
+SELECT [1, NULL, 3]::INTEGER[] AS i, []::BIGINT[] AS e, NULL::INTEGER[] AS n, [1.5, -0.25]::DOUBLE[] AS d, [1.10, NULL]::DECIMAL(5,2)[] AS m, [true, false]::BOOLEAN[] AS b;
+----
+i	e	n	d	m	b
+{1,NULL,3}	{}	NULL	{1.5,-0.25}	{1.10,NULL}	{t,f}
+
+query T
+SELECT ['00000000-0000-0000-0000-000000000001'::UUID] AS u;
+----
+u
+{00000000-0000-0000-0000-000000000001}
+
+query TTTTT
+SELECT ['a', '', 'NULL', 'null', 'NuLl', 'a b', 'q"x', 'b\s', '{x}', 'c,d', NULL, 'plain', 'é']::TEXT[] AS a, []::TEXT[] AS e, [NULL]::TEXT[] AS n, NULL::TEXT[] AS z, ['x']::VARCHAR[] AS v;
+----
+a	e	n	z	v
+{a,"","NULL","null","NuLl","a b","q\\"x","b\\\\s","{x}","c,d",NULL,plain,é}	{}	{NULL}	NULL	{x}

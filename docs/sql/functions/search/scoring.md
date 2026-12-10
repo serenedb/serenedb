@@ -1,6 +1,7 @@
 ---
 title: Relevance Scoring
 sidebar_label: Scoring
+description: "Rank full-text search results with BM25, TF-IDF or language-model scorers in ORDER BY. Boost query terms and see how a score was computed with ts_explain."
 sidebar_position: 5
 split: headings
 ---
@@ -449,4 +450,4 @@ SereneDB has no single `function_score`-style query type. Because a scorer is ju
 - [Full-Text Search Functions](./full-text.md) — operators, constructors, parsers
 - [Inverted Index](../../indexes/inverted/index.md) · [Relevance ranking guide](../../indexes/inverted/ranking.md)
 - [Text Analysis](../../indexes/inverted/text-analysis.md#token-positions-and-feature-flags) — the `frequency` and `norm` flags scorers read
-- [BM25/TFIDF Ranking recipe](../../../cookbook/search/ranking.md) — parameter tuning
+- [BM25 vs TF-IDF](../../../cookbook/search/ranking.md) — how the two scorers differ, and parameter tuning

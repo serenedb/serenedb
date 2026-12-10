@@ -108,6 +108,7 @@ duckdb:core:test/sql/storage/compression/alprd/alprd_tpcds.test_slow	issue	a tra
 duckdb:core:test/sql/storage/tpcds/tpcds_storage.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 duckdb:core:test/sql/storage/types/variant/tpcds_sf001.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 duckdb:cpp:Test TPC-DS dsdgen rollback after interrupted optimistic write	issue	a transient segment reaches the file with its unwritten tail (#1282)
+recovery:recovery/online_create_index_concurrent_dml.test	issue	the server closes every connection during an online CREATE INDEX parked mid-build (#2470)
 duckdb:core:test/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
 duckdb:core:test/parquet/variant/variant_roundtrip.test_slow	slow	takes 5 min under msan; dev runs it
 duckdb:core:test/sql/aoc24/aoc24.test_slow	slow	takes 4 min under msan; dev runs it
@@ -203,3 +204,4 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/sim	slow	tak
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/local	slow	takes 4 min under msan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/sim	slow	takes 5 min under msan; dev runs it
 iresearch-load:LoadTest	slow	takes 13 min under msan; dev runs it
+sqllogic:*:sdb/pg/simple/nesting_depth.test	slow	takes 4-15 min under msan (#2948); dev runs it

@@ -1,5 +1,6 @@
 ---
 title: Wildcard Search
+description: "Wildcard search in SQL with ts_like: prefix, suffix and infix matching with % and _ patterns on keyword and full-text columns."
 sidebar_position: 4
 split: page
 ---

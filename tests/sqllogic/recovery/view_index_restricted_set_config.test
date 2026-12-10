@@ -1,0 +1,51 @@
+statement ok
+CREATE ROLE vrsc_owner LOGIN PASSWORD 'vrsc_pw';
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO vrsc_owner;
+
+
+connection c_owner user=vrsc_owner password=vrsc_pw
+statement ok
+CREATE TABLE vrsc_src (id INT, body TEXT);
+
+
+connection c_owner user=vrsc_owner password=vrsc_pw
+statement ok
+INSERT INTO vrsc_src VALUES (1, 'one');
+
+
+statement ok
+SET sdb_faults = 'view_index_definition_unchecked';
+
+
+connection c_owner user=vrsc_owner password=vrsc_pw
+statement ok
+CREATE VIEW vrsc_sets AS SELECT id, set_config('search_path', 'public', false) || body AS body FROM vrsc_src;
+
+
+statement error
+CREATE INDEX vrsc_idx ON vrsc_sets USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+----
+db error: ERROR: cannot set parameter "search_path" within security-restricted operation
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT current_setting('search_path') AS search_path;
+----
+search_path
+"$user", public
+
+
+connection c_owner user=vrsc_owner password=vrsc_pw
+query
+SELECT id, body FROM vrsc_sets;
+----
+id	body
+1	publicone

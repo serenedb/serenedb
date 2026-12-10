@@ -1,5 +1,6 @@
 ---
 title: CREATE TABLESPACE
+description: "Place tables and whole databases on another disk or in S3 or Azure Blob Storage with CREATE TABLESPACE, and rename or drop a tablespace."
 split: headings
 ---
 

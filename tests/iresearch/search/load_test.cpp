@@ -577,18 +577,14 @@ void HashResults(std::vector<QueryResult>& results) {
 
 std::string SerializeResults(const std::vector<QueryResult>& results) {
   // Drive the templated reflection-based writer through `sdb::utils::JsonSink`
-  // (simdjson::builder), emitting JSON text directly without an intermediate
-  // builder + slice round-trip.
-  simdjson::builder::string_builder sb(1024);
+  // (sdb::utils::JsonBuilder), emitting JSON text directly without an
+  // intermediate builder + slice round-trip.
+  sdb::utils::JsonBuilder sb(1024);
   {
     sdb::utils::JsonSink sink{sb};
     irs::utils::WriteObject(sink, results);
   }
-  std::string_view body;
-  if (sb.view().get(body) != simdjson::SUCCESS) {
-    return {};
-  }
-  return std::string{body};
+  return std::string{sb.View()};
 }
 
 std::vector<QueryResult> DeserializeResults(std::string_view json_str) {
@@ -691,7 +687,7 @@ std::vector<std::string> BuildDocIdMap(const tests::Reader& reader) {
     }
 
     irs::tests::VisitBlobColumn(
-      segment.Base().Columns(), *column,
+      segment.Base().Reader(), *column,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         auto idx = base + doc - irs::doc_limits::min();
         EXPECT_LT(idx, id_map.size()) << "doc_id out of range";

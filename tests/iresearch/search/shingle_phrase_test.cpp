@@ -27,6 +27,7 @@
 #include <functional>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>

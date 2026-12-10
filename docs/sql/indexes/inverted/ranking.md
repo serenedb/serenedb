@@ -1,5 +1,6 @@
 ---
 title: Ranking
+description: "Order full-text matches by relevance with BM25, TF-IDF or other scorers in ORDER BY. Boost clauses with ^ and enable WAND pruning with optimize_top_k."
 sidebar_position: 6
 split: headings
 ---
@@ -105,4 +106,4 @@ To blend a lexical (BM25) ranking with a [vector](./vector-search.md) ranking �
 - [Full-Text Search](./full-text-search.md) — matching and query construction
 - [Scoring functions](../../functions/search/scoring.md) — full scorer reference
 - [Text Analysis](./text-analysis.md#token-positions-and-feature-flags) — the `frequency` and `norm` flags scorers read
-- [BM25/TFIDF Ranking](../../../cookbook/search/ranking.md) — parameter tuning
+- [BM25 vs TF-IDF](../../../cookbook/search/ranking.md) — how the two scorers differ, and parameter tuning

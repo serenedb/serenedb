@@ -29,6 +29,7 @@
 #include "lucene_parser.hpp"
 
 #pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wunreachable-code-break"
 #define YY_FATAL_ERROR(msg) throw std::runtime_error(msg)
 %}
 

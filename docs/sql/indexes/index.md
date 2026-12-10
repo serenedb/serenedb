@@ -1,5 +1,6 @@
 ---
 title: Indexes
+description: "Every index in SereneDB is an inverted index on a table or view. Create and drop indexes with CREATE INDEX and DROP INDEX, and see which constraints need none."
 sidebar_position: 8
 split: headings
 ---

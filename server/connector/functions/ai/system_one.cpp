@@ -25,6 +25,7 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/function/scalar_function.hpp>
@@ -42,6 +43,7 @@
 #include <vector>
 
 #include "connector/functions/ai/common.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
@@ -411,6 +413,7 @@ duckdb::unique_ptr<duckdb::FunctionData> SystemOneBind(
     .api = &kSystemOneApi,
     .secret_name = FoldString(input, 8, kFn, "secret_name"),
     .model = FoldString(input, 7, kFn, "model"),
+    .superuser = input.Role().is_superuser,
   };
   const auto kinds =
     int{noul.has_value()} + int{choice.has_value()} + int{score.has_value()};
@@ -465,20 +468,20 @@ duckdb::unique_ptr<duckdb::FunctionData> SystemOneBind(
 
 std::string RowKey(size_t k) { return absl::StrCat("r", k); }
 
-void AppendQuestion(simdjson::builder::string_builder& builder,
-                    const Question& question, std::string_view instructions) {
-  builder.start_object();
-  builder.append_raw("\"type\":");
-  builder.escape_and_append_with_quotes(TypeName(question.type));
-  builder.append_comma();
-  builder.append_raw("\"instructions\":");
-  builder.append_raw(instructions);
+void AppendQuestion(sdb::utils::JsonBuilder& builder, const Question& question,
+                    std::string_view instructions) {
+  builder.StartObject();
+  builder.AppendRaw("\"type\":");
+  builder.AppendQuoted(TypeName(question.type));
+  builder.Comma();
+  builder.AppendRaw("\"instructions\":");
+  builder.AppendRaw(instructions);
   if (!question.criteria.empty()) {
-    builder.append_comma();
-    builder.append_raw("\"criteria\":");
-    builder.append_raw(question.criteria);
+    builder.Comma();
+    builder.AppendRaw("\"criteria\":");
+    builder.AppendRaw(question.criteria);
   }
-  builder.end_object();
+  builder.EndObject();
 }
 
 std::string BuildBody(const SystemOneBindData& bind, std::string_view model,
@@ -487,57 +490,57 @@ std::string BuildBody(const SystemOneBindData& bind, std::string_view model,
   for (const auto state : states) {
     total += state.size() + 256;
   }
-  simdjson::builder::string_builder builder(total);
-  builder.start_object();
-  builder.append_raw("\"model\":");
-  builder.escape_and_append_with_quotes(model);
-  builder.append_comma();
-  builder.append_raw("\"state\":");
+  sdb::utils::JsonBuilder builder(total);
+  builder.StartObject();
+  builder.AppendRaw("\"model\":");
+  builder.AppendQuoted(model);
+  builder.Comma();
+  builder.AppendRaw("\"state\":");
   if (states.size() == 1) {
-    builder.escape_and_append_with_quotes(states[0]);
+    builder.AppendQuoted(states[0]);
   } else {
-    builder.start_object();
+    builder.StartObject();
     for (size_t k = 0; k != states.size(); ++k) {
       if (k != 0) {
-        builder.append_comma();
+        builder.Comma();
       }
-      builder.escape_and_append_with_quotes(RowKey(k));
-      builder.append_colon();
-      builder.escape_and_append_with_quotes(states[k]);
+      builder.AppendQuoted(RowKey(k));
+      builder.Colon();
+      builder.AppendQuoted(states[k]);
     }
-    builder.end_object();
+    builder.EndObject();
   }
-  builder.append_comma();
-  builder.append_raw("\"questions\":");
-  builder.start_object();
+  builder.Comma();
+  builder.AppendRaw("\"questions\":");
+  builder.StartObject();
   if (states.size() == 1) {
     for (size_t i = 0; i != bind.questions.size(); ++i) {
       if (i != 0) {
-        builder.append_comma();
+        builder.Comma();
       }
       const auto& question = bind.questions[i];
-      builder.escape_and_append_with_quotes(question.key);
-      builder.append_colon();
+      builder.AppendQuoted(question.key);
+      builder.Colon();
       AppendQuestion(builder, question, question.instructions);
     }
   } else {
     const auto& question = bind.questions.front();
     for (size_t k = 0; k != states.size(); ++k) {
       if (k != 0) {
-        builder.append_comma();
+        builder.Comma();
       }
       const auto key = RowKey(k);
-      builder.escape_and_append_with_quotes(key);
-      builder.append_colon();
+      builder.AppendQuoted(key);
+      builder.Colon();
       AppendQuestion(
         builder, question,
         absl::StrCat(R"({"question":)", question.instructions, R"(,"subject":)",
                      ToJson(absl::Substitute(kSubjectPrompt, key)), "}"));
     }
   }
-  builder.end_object();
-  builder.end_object();
-  return std::string{builder.view().value()};
+  builder.EndObject();
+  builder.EndObject();
+  return std::string{builder.View()};
 }
 
 double Number(simdjson::ondemand::object& object, std::string_view field,

@@ -56,6 +56,12 @@
       "paths": [
         "test/sql/function/operator/test_division_by_zero.test"
       ]
+    },
+    {
+      "reason": "The AVG -> SUM/COUNT rewrite (upstream DuckDB's AggregateFunctionRewriter) divides an ungrouped AVG(HUGEINT) in double, so this test gets -0.5 where it runs; DuckDB 2.0.0 gives -0.5 too. It used to be skipped by `require longdouble`, whose `#if LDBL_MANT_DIG < 54` reads an undefined macro unless <float.h> is included; fmt master's format.h includes it, so the test now runs.",
+      "paths": [
+        "test/sql/aggregate/aggregates/test_bigint_avg.test"
+      ]
     }
   ]
 }

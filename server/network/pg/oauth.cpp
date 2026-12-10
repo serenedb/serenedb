@@ -1,0 +1,672 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "network/pg/oauth.h"
+
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_split.h>
+#include <absl/synchronization/mutex.h>
+#include <ada.h>
+#include <openssl/core_names.h>
+#include <openssl/ec.h>
+#include <openssl/evp.h>
+#include <openssl/param_build.h>
+#include <openssl/rsa.h>
+#include <simdjson.h>
+
+#include <chrono>
+#include <duckdb/main/database.hpp>
+#include <duckdb/main/http/http_util.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/log.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <memory>
+#include <optional>
+#include <tuple>
+#include <vector>
+
+#include "server/utils/asio_ns.h"
+#include "utils/json_builder.h"
+
+namespace sdb::network::pg {
+namespace {
+
+constexpr char kKvSep = '\x01';
+constexpr std::string_view kBearerScheme = "Bearer ";
+constexpr auto kKeyRefreshInterval = std::chrono::minutes{1};
+
+std::string Shown(std::string_view rest) {
+  const char c = rest.empty() ? '\0' : rest.front();
+  return absl::ascii_isprint(c)
+           ? std::string(1, c)
+           : absl::StrFormat("0x%02x", static_cast<uint8_t>(c));
+}
+
+std::string_view BearerToken(std::string_view header) {
+  if (header.empty()) {
+    return {};
+  }
+  if (header.size() < kBearerScheme.size() ||
+      !absl::EqualsIgnoreCase(header.substr(0, kBearerScheme.size()),
+                              kBearerScheme)) {
+    SDB_INFO(GENERAL,
+             "malformed OAuth bearer token: client response "
+             "indicated a non-Bearer authentication scheme");
+    return {};
+  }
+  auto token = header.substr(kBearerScheme.size());
+  while (token.starts_with(' ')) {
+    token.remove_prefix(1);
+  }
+  const auto span = token.find_first_not_of(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~+/");
+  if (token.empty() ||
+      (span != std::string_view::npos &&
+       token.find_first_not_of('=', span) != std::string_view::npos)) {
+    SDB_INFO(GENERAL, "malformed OAuth bearer token: ",
+             token.empty() ? "bearer token is empty"
+                           : "bearer token is not in the correct format");
+    return {};
+  }
+  return token;
+}
+
+struct KeyFree {
+  void operator()(EVP_PKEY* key) const noexcept { EVP_PKEY_free(key); }
+};
+
+using Key = std::unique_ptr<EVP_PKEY, KeyFree>;
+
+struct Jwk {
+  std::string kid;
+  Key key;
+};
+
+struct Provider {
+  std::string issuer;
+  std::vector<Jwk> keys;
+};
+
+bool SecureUrl(std::string_view url) {
+  const auto parsed = ada::parse<ada::url_aggregator>(url);
+  if (!parsed) {
+    return false;
+  }
+  if (parsed->get_protocol() == "https:") {
+    return true;
+  }
+  std::string_view host = parsed->get_hostname();
+  if (host.starts_with('[')) {
+    host = host.substr(1, host.size() - 2);
+  }
+  asio_ns::error_code ec;
+  const auto address = asio_ns::ip::make_address(host, ec);
+  return parsed->get_protocol() == "http:" &&
+         (host == "localhost" || (!ec && address.is_loopback()));
+}
+
+std::string Fetch(const std::string& url) {
+  if (!SecureUrl(url)) {
+    SDB_INFO(GENERAL, "could not fetch \"", url,
+             "\": OAuth documents are fetched only over https");
+    return {};
+  }
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& http = duckdb::HTTPUtil::Get(db);
+  auto params = http.InitializeParameters(db, url);
+  duckdb::HTTPHeaders headers;
+  duckdb::GetRequestInfo request{url, headers, *params, nullptr, nullptr};
+  request.try_request = true;
+  auto response = http.Request(request);
+  if (!response || response->HasRequestError()) {
+    SDB_INFO(GENERAL, "could not fetch \"", url,
+             "\": ", response ? response->GetRequestError() : "no response");
+    return {};
+  }
+  if (response->status != duckdb::HTTPStatusCode::OK_200) {
+    SDB_INFO(GENERAL, "could not fetch \"", url, "\": HTTP status ",
+             static_cast<int>(response->status));
+    return {};
+  }
+  return std::move(response->body);
+}
+
+Key FromParams(const char* type, OSSL_PARAM* params) {
+  EVP_PKEY_CTX* context = EVP_PKEY_CTX_new_from_name(nullptr, type, nullptr);
+  absl::Cleanup release = [&] { EVP_PKEY_CTX_free(context); };
+  EVP_PKEY* key = nullptr;
+  if (!context || EVP_PKEY_fromdata_init(context) != 1 ||
+      EVP_PKEY_fromdata(context, &key, EVP_PKEY_PUBLIC_KEY, params) != 1) {
+    return {};
+  }
+  return Key{key};
+}
+
+Key RsaKey(std::string_view n, std::string_view e) {
+  std::string modulus;
+  std::string exponent;
+  if (!absl::WebSafeBase64Unescape(n, &modulus) ||
+      !absl::WebSafeBase64Unescape(e, &exponent)) {
+    return {};
+  }
+  BIGNUM* big_n = BN_bin2bn(reinterpret_cast<const uint8_t*>(modulus.data()),
+                            static_cast<int>(modulus.size()), nullptr);
+  BIGNUM* big_e = BN_bin2bn(reinterpret_cast<const uint8_t*>(exponent.data()),
+                            static_cast<int>(exponent.size()), nullptr);
+  OSSL_PARAM_BLD* builder = OSSL_PARAM_BLD_new();
+  OSSL_PARAM* params = nullptr;
+  absl::Cleanup release = [&] {
+    OSSL_PARAM_free(params);
+    OSSL_PARAM_BLD_free(builder);
+    BN_free(big_n);
+    BN_free(big_e);
+  };
+  if (!big_n || !big_e || !builder ||
+      OSSL_PARAM_BLD_push_BN(builder, OSSL_PKEY_PARAM_RSA_N, big_n) != 1 ||
+      OSSL_PARAM_BLD_push_BN(builder, OSSL_PKEY_PARAM_RSA_E, big_e) != 1 ||
+      !(params = OSSL_PARAM_BLD_to_param(builder))) {
+    return {};
+  }
+  return FromParams("RSA", params);
+}
+
+Key EcKey(std::string_view curve, std::string_view x, std::string_view y) {
+  std::string point{"\x04"};
+  std::string coordinate;
+  if (curve != "P-256" && curve != "P-384" && curve != "P-521") {
+    return {};
+  }
+  if (!absl::WebSafeBase64Unescape(x, &coordinate)) {
+    return {};
+  }
+  point += coordinate;
+  if (!absl::WebSafeBase64Unescape(y, &coordinate)) {
+    return {};
+  }
+  point += coordinate;
+  std::string group{curve};
+  OSSL_PARAM params[] = {
+    OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, group.data(),
+                                     0),
+    OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_PUB_KEY, point.data(),
+                                      point.size()),
+    OSSL_PARAM_construct_end(),
+  };
+  return FromParams("EC", params);
+}
+
+Key EdKey(std::string_view curve, std::string_view x) {
+  std::string raw;
+  if (curve != "Ed25519" || !absl::WebSafeBase64Unescape(x, &raw)) {
+    return {};
+  }
+  return Key{EVP_PKEY_new_raw_public_key(
+    EVP_PKEY_ED25519, nullptr, reinterpret_cast<const uint8_t*>(raw.data()),
+    raw.size())};
+}
+
+std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
+  const bool well_known = options.issuer.contains("/.well-known/");
+  const auto discovery_url =
+    well_known
+      ? options.issuer
+      : absl::StrCat(options.issuer, "/.well-known/openid-configuration");
+  const auto discovery = Fetch(discovery_url);
+  simdjson::dom::parser parser;
+  simdjson::dom::element document;
+  std::string_view issuer;
+  std::string_view jwks_uri;
+  if (discovery.empty() || parser.parse(discovery).get(document) ||
+      document["issuer"].get(issuer) || document["jwks_uri"].get(jwks_uri)) {
+    SDB_INFO(GENERAL, "OAuth discovery document \"", discovery_url,
+             "\" does not name an issuer and a jwks_uri");
+    return nullptr;
+  }
+  if (!well_known && issuer != options.issuer) {
+    SDB_INFO(GENERAL, "OAuth discovery document \"", discovery_url,
+             "\" names issuer \"", issuer, "\"");
+    return nullptr;
+  }
+  auto provider = std::make_shared<Provider>();
+  provider->issuer = issuer;
+  const auto jwks = Fetch(std::string{jwks_uri});
+  simdjson::dom::array keys;
+  if (jwks.empty() || parser.parse(jwks).get(document) ||
+      document["keys"].get(keys)) {
+    SDB_INFO(GENERAL, "OAuth key set \"", jwks_uri, "\" has no keys");
+    return nullptr;
+  }
+  for (const auto entry : keys) {
+    std::string_view type;
+    std::string_view id;
+    std::string_view curve;
+    std::string_view first;
+    std::string_view second;
+    if (entry["kty"].get(type)) {
+      continue;
+    }
+    std::ignore = entry["kid"].get(id);
+    Key key;
+    if (type == "RSA") {
+      if (!entry["n"].get(first) && !entry["e"].get(second)) {
+        key = RsaKey(first, second);
+      }
+    } else if (type == "EC") {
+      if (!entry["crv"].get(curve) && !entry["x"].get(first) &&
+          !entry["y"].get(second)) {
+        key = EcKey(curve, first, second);
+      }
+    } else if (type == "OKP") {
+      if (!entry["crv"].get(curve) && !entry["x"].get(first)) {
+        key = EdKey(curve, first);
+      }
+    }
+    if (key) {
+      provider->keys.emplace_back(std::string{id}, std::move(key));
+    }
+  }
+  return provider;
+}
+
+struct ProviderEntry {
+  std::shared_ptr<const Provider> provider;
+  std::optional<std::chrono::steady_clock::time_point> loaded;
+  bool idle = true;
+};
+
+struct Providers {
+  absl::Mutex mutex;
+  irs::containers::NodeHashMap<std::string, ProviderEntry> by_issuer
+    ABSL_GUARDED_BY(mutex);
+};
+
+std::shared_ptr<const Provider> GetProvider(const hba::OauthOptions& options,
+                                            bool refresh) {
+  static Providers gProviders;
+  ProviderEntry* entry = nullptr;
+  std::shared_ptr<const Provider> cached;
+  {
+    absl::MutexLock lock{&gProviders.mutex};
+    entry = &gProviders.by_issuer[options.issuer];
+    cached = entry->provider;
+    if (cached && (!refresh || !entry->idle)) {
+      return cached;
+    }
+    gProviders.mutex.Await(absl::Condition(&entry->idle));
+    cached = entry->provider;
+    const auto now = std::chrono::steady_clock::now();
+    if ((cached && !refresh) ||
+        (entry->loaded && now - *entry->loaded < kKeyRefreshInterval)) {
+      return cached;
+    }
+    entry->idle = false;
+    entry->loaded = now;
+  }
+  std::shared_ptr<const Provider> loaded;
+  absl::Cleanup finish = [&] {
+    absl::MutexLock lock{&gProviders.mutex};
+    entry->idle = true;
+    if (loaded) {
+      entry->provider = loaded;
+    }
+  };
+  loaded = LoadProvider(options);
+  return loaded ? loaded : cached;
+}
+
+bool VerifySignature(EVP_PKEY* key, std::string_view algorithm,
+                     std::string_view input, std::string_view signature) {
+  const int type = EVP_PKEY_get_base_id(key);
+  const EVP_MD* digest = nullptr;
+  int padding = 0;
+  std::string der;
+  if (algorithm == "EdDSA") {
+    if (type != EVP_PKEY_ED25519) {
+      return false;
+    }
+  } else {
+    if (algorithm.size() != 5) {
+      return false;
+    }
+    const auto bits = algorithm.substr(2);
+    digest = bits == "256"   ? EVP_sha256()
+             : bits == "384" ? EVP_sha384()
+             : bits == "512" ? EVP_sha512()
+                             : nullptr;
+    const auto family = algorithm.substr(0, 2);
+    if (!digest) {
+      return false;
+    }
+    if (family == "RS" || family == "PS") {
+      if (type != EVP_PKEY_RSA) {
+        return false;
+      }
+      padding = family == "RS" ? RSA_PKCS1_PADDING : RSA_PKCS1_PSS_PADDING;
+    } else if (family == "ES") {
+      const size_t half = signature.size() / 2;
+      if (type != EVP_PKEY_EC || signature.size() % 2 != 0 ||
+          half != static_cast<size_t>((EVP_PKEY_get_bits(key) + 7) / 8)) {
+        return false;
+      }
+      const auto* bytes = reinterpret_cast<const uint8_t*>(signature.data());
+      ECDSA_SIG* pair = ECDSA_SIG_new();
+      absl::Cleanup release = [&] { ECDSA_SIG_free(pair); };
+      BIGNUM* r = BN_bin2bn(bytes, static_cast<int>(half), nullptr);
+      BIGNUM* s = BN_bin2bn(bytes + half, static_cast<int>(half), nullptr);
+      if (!pair || !r || !s || ECDSA_SIG_set0(pair, r, s) != 1) {
+        BN_free(r);
+        BN_free(s);
+        return false;
+      }
+      der.resize(static_cast<size_t>(i2d_ECDSA_SIG(pair, nullptr)));
+      auto* out = reinterpret_cast<uint8_t*>(der.data());
+      i2d_ECDSA_SIG(pair, &out);
+      signature = der;
+    } else {
+      return false;
+    }
+  }
+  EVP_MD_CTX* context = EVP_MD_CTX_new();
+  absl::Cleanup release = [&] { EVP_MD_CTX_free(context); };
+  EVP_PKEY_CTX* key_context = nullptr;
+  if (!context ||
+      EVP_DigestVerifyInit(context, &key_context, digest, nullptr, key) != 1 ||
+      (padding != 0 &&
+       EVP_PKEY_CTX_set_rsa_padding(key_context, padding) != 1) ||
+      (padding == RSA_PKCS1_PSS_PADDING &&
+       EVP_PKEY_CTX_set_rsa_pss_saltlen(key_context, RSA_PSS_SALTLEN_DIGEST) !=
+         1)) {
+    return false;
+  }
+  return EVP_DigestVerify(
+           context, reinterpret_cast<const uint8_t*>(signature.data()),
+           signature.size(), reinterpret_cast<const uint8_t*>(input.data()),
+           input.size()) == 1;
+}
+
+bool HasAudience(simdjson::dom::element claims, std::string_view audience) {
+  std::string_view value;
+  if (!claims["aud"].get(value)) {
+    return value == audience;
+  }
+  simdjson::dom::array list;
+  if (claims["aud"].get(list)) {
+    return false;
+  }
+  for (const auto item : list) {
+    if (!item.get(value) && value == audience) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool HasScopes(simdjson::dom::element claims, std::string_view required) {
+  std::vector<std::string_view> granted;
+  std::string_view text;
+  simdjson::dom::array list;
+  if (!claims["scope"].get(text) || !claims["scp"].get(text)) {
+    granted = absl::StrSplit(text, ' ', absl::SkipEmpty());
+  } else if (!claims["scp"].get(list)) {
+    for (const auto item : list) {
+      if (!item.get(text)) {
+        granted.push_back(text);
+      }
+    }
+  }
+  for (const std::string_view scope :
+       absl::StrSplit(required, ' ', absl::SkipEmpty())) {
+    if (!absl::c_linear_search(granted, scope)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+std::string_view ParseOauthBearer(std::string_view message) {
+  if (message.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("malformed OAUTHBEARER message"),
+                    ERR_DETAIL("The message is empty."));
+  }
+  if (message.contains('\0')) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("malformed OAUTHBEARER message"),
+                    ERR_DETAIL("Message length does not match input length."));
+  }
+  auto rest = message;
+  switch (rest.front()) {
+    case 'p':
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("malformed OAUTHBEARER message"),
+        ERR_DETAIL("The server does not support channel binding for OAuth, "
+                   "but the client message includes channel binding data."));
+    case 'y':
+    case 'n':
+      rest.remove_prefix(1);
+      if (!rest.starts_with(',')) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                        ERR_MSG("malformed OAUTHBEARER message"),
+                        ERR_DETAIL("Comma expected, but found character \"",
+                                   Shown(rest), "\"."));
+      }
+      rest.remove_prefix(1);
+      break;
+    default:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("malformed OAUTHBEARER message"),
+        ERR_DETAIL("Unexpected channel-binding flag \"", Shown(rest), "\"."));
+  }
+  if (rest.starts_with('a')) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("client uses authorization identity, but it is "
+                            "not supported"));
+  }
+  if (!rest.starts_with(',')) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("malformed OAUTHBEARER message"),
+                    ERR_DETAIL("Unexpected attribute \"", Shown(rest),
+                               "\" in client-first-message."));
+  }
+  rest.remove_prefix(1);
+  if (!rest.starts_with(kKvSep)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("malformed OAUTHBEARER message"),
+                    ERR_DETAIL("Key-value separator expected, but found "
+                               "character \"",
+                               Shown(rest), "\"."));
+  }
+  rest.remove_prefix(1);
+  bool found = false;
+  std::string_view auth;
+  for (;;) {
+    if (rest.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("malformed OAUTHBEARER message"),
+        ERR_DETAIL("Message did not contain a final terminator."));
+    }
+    const auto end = rest.find(kKvSep);
+    if (end == std::string_view::npos) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("malformed OAUTHBEARER message"),
+        ERR_DETAIL("Message contains an unterminated key/value pair."));
+    }
+    if (end == 0) {
+      rest.remove_prefix(1);
+      break;
+    }
+    const auto pair = rest.substr(0, end);
+    const auto eq = pair.find('=');
+    if (eq == std::string_view::npos) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("malformed OAUTHBEARER message"),
+                      ERR_DETAIL("Message contains a key without a value."));
+    }
+    const auto key = pair.substr(0, eq);
+    const auto value = pair.substr(eq + 1);
+    if (key.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("malformed OAUTHBEARER message"),
+                      ERR_DETAIL("Message contains an empty key name."));
+    }
+    if (!absl::c_all_of(key, absl::ascii_isalpha)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("malformed OAUTHBEARER message"),
+                      ERR_DETAIL("Message contains an invalid key name."));
+    }
+    if (!absl::c_all_of(value, [](char c) {
+          return (c >= 0x21 && c <= 0x7E) || c == ' ' || c == '\t' ||
+                 c == '\r' || c == '\n';
+        })) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("malformed OAUTHBEARER message"),
+                      ERR_DETAIL("Message contains an invalid value."));
+    }
+    if (key == "auth") {
+      if (found) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                        ERR_MSG("malformed OAUTHBEARER message"),
+                        ERR_DETAIL("Message contains multiple auth values."));
+      }
+      found = true;
+      auth = value;
+    }
+    rest.remove_prefix(end + 1);
+  }
+  if (!found) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("malformed OAUTHBEARER message"),
+                    ERR_DETAIL("Message does not contain an auth value."));
+  }
+  if (!rest.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("malformed OAUTHBEARER message"),
+                    ERR_DETAIL("Message contains additional data after the "
+                               "final terminator."));
+  }
+  return auth;
+}
+
+std::string OauthErrorChallenge(const hba::OauthOptions& options) {
+  utils::JsonBuilder json;
+  json.AppendRaw(R"({ "status": "invalid_token", "openid-configuration": )");
+  json.AppendQuoted(
+    options.issuer.contains("/.well-known/")
+      ? options.issuer
+      : absl::StrCat(options.issuer, "/.well-known/openid-configuration"));
+  json.AppendRaw(R"(, "scope": )");
+  json.AppendQuoted(options.scope);
+  json.AppendRaw(" }");
+  return std::string{json.View()};
+}
+
+std::string ValidateBearer(const hba::OauthOptions& options,
+                           std::string_view auth) {
+  const auto token = BearerToken(auth);
+  if (token.empty()) {
+    return {};
+  }
+  const auto reject = [](std::string_view reason) {
+    SDB_INFO(GENERAL, "OAuth bearer token rejected: ", reason);
+    return std::string{};
+  };
+  const std::vector<std::string_view> parts = absl::StrSplit(token, '.');
+  std::string header;
+  std::string payload;
+  std::string signature;
+  if (parts.size() != 3 || !absl::WebSafeBase64Unescape(parts[0], &header) ||
+      !absl::WebSafeBase64Unescape(parts[1], &payload) ||
+      !absl::WebSafeBase64Unescape(parts[2], &signature)) {
+    return reject("not a signed JWT");
+  }
+  simdjson::dom::parser parser;
+  simdjson::dom::element element;
+  std::string_view value;
+  if (parser.parse(header).get(element) || element["alg"].get(value)) {
+    return reject("the token header names no algorithm");
+  }
+  const std::string algorithm{value};
+  std::string key_id;
+  if (!element["kid"].get(value)) {
+    key_id = value;
+  }
+  const auto candidate = [&](const Jwk& jwk) {
+    return key_id.empty() || jwk.kid == key_id;
+  };
+  auto provider = GetProvider(options, false);
+  if (!provider || !absl::c_any_of(provider->keys, candidate)) {
+    provider = GetProvider(options, true);
+  }
+  if (!provider) {
+    return reject("the issuer's keys are unavailable");
+  }
+  const auto input = token.substr(0, parts[0].size() + 1 + parts[1].size());
+  if (!absl::c_any_of(provider->keys, [&](const Jwk& jwk) {
+        return candidate(jwk) &&
+               VerifySignature(jwk.key.get(), algorithm, input, signature);
+      })) {
+    return reject("the signature does not verify");
+  }
+  simdjson::dom::element claims;
+  std::string_view issuer;
+  std::string_view subject;
+  double expires = 0;
+  double not_before = 0;
+  const double now = std::chrono::duration<double>(
+                       std::chrono::system_clock::now().time_since_epoch())
+                       .count();
+  if (parser.parse(payload).get(claims)) {
+    return reject("the token payload is not JSON");
+  }
+  if (claims["iss"].get(issuer) || issuer != provider->issuer) {
+    return reject("the token is from another issuer");
+  }
+  if (!options.audience.empty() && !HasAudience(claims, options.audience)) {
+    return reject("the token is for another audience");
+  }
+  if (claims["exp"].get(expires) || expires <= now) {
+    return reject("the token has expired");
+  }
+  if (!claims["nbf"].get(not_before) && not_before > now) {
+    return reject("the token is not valid yet");
+  }
+  if (!HasScopes(claims, options.scope)) {
+    return reject("the token lacks a required scope");
+  }
+  if (claims["sub"].get(subject) || subject.empty()) {
+    return reject("the token names no subject");
+  }
+  return std::string{subject};
+}
+
+}  // namespace sdb::network::pg

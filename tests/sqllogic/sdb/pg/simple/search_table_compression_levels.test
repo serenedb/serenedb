@@ -5,9 +5,6 @@ CREATE TABLE lvl_columns (a INTEGER PRIMARY KEY,
                           dlz4_6 TEXT USING COMPRESSION dict_lz4(compression_level = 6),
                           dzstd_1 TEXT USING COMPRESSION dict_zstd(compression_level = 1),
                           dzstd_22 TEXT USING COMPRESSION dict_zstd(compression_level = 22),
-                          zxc_1 TEXT USING COMPRESSION zxc(compression_level = 1),
-                          zxc_7 TEXT USING COMPRESSION zxc(compression_level = 7),
-                          dzxc_4 TEXT USING COMPRESSION dict_zxc(compression_level = 4),
                           dlz4_tbl TEXT USING COMPRESSION dict_lz4,
                           dfsst TEXT USING COMPRESSION dict_fsst,
                           fsst_col TEXT USING COMPRESSION fsst,
@@ -26,8 +23,8 @@ CREATE TABLE lvl_columns (a INTEGER PRIMARY KEY,
 statement ok
 INSERT INTO lvl_columns SELECT a,
   repeat('p' || a, 8), repeat('q' || a, 8), 'd' || (a % 11),
-  'z' || (a % 13), 'y' || (a % 17), repeat('r' || a, 6), repeat('s' || a, 6),
-  'x' || (a % 19), 'w' || (a % 23), 'https://example.org/users/' || lpad((a // 100)::VARCHAR, 6, '0'),
+  'z' || (a % 13), 'y' || (a % 17), 'w' || (a % 23),
+  'https://example.org/users/' || lpad((a // 100)::VARCHAR, 6, '0'),
   CASE WHEN a % 7 = 0 THEN NULL ELSE 'key-' || lpad(a::VARCHAR, 8, '0') END,
   'https://example.org/items/' || lpad((a // 50)::VARCHAR, 6, '0'),
   CASE WHEN a % 11 = 0 THEN NULL ELSE 'row-' || lpad(a::VARCHAR, 8, '0') END,
@@ -57,7 +54,6 @@ dlz4_tbl	DICT_LZ4
 donpair	DICT_ONPAIR
 dzstd_1	DICT_ZSTD
 dzstd_22	DICT_ZSTD
-dzxc_4	DICT_ZXC
 fsst12_col	FSST12
 fsst_col	FSST
 fsstp_col	FSST_PLUS
@@ -67,8 +63,6 @@ onpair_col	ONPAIR
 zstd_22	ZSTD
 zstd_3	ZSTD
 zstd_tbl	ZSTD
-zxc_1	ZXC
-zxc_7	ZXC
 
 # The 12-bit FSST codecs keep the symbol table of a row group in a block of its own, which their segments name
 query
@@ -99,9 +93,6 @@ WHERE lz4_1 IS DISTINCT FROM repeat('p' || a, 8)
    OR dlz4_6 IS DISTINCT FROM 'd' || (a % 11)
    OR dzstd_1 IS DISTINCT FROM 'z' || (a % 13)
    OR dzstd_22 IS DISTINCT FROM 'y' || (a % 17)
-   OR zxc_1 IS DISTINCT FROM repeat('r' || a, 6)
-   OR zxc_7 IS DISTINCT FROM repeat('s' || a, 6)
-   OR dzxc_4 IS DISTINCT FROM 'x' || (a % 19)
    OR dlz4_tbl IS DISTINCT FROM 'w' || (a % 23)
    OR dfsst IS DISTINCT FROM 'https://example.org/users/' || lpad((a // 100)::VARCHAR, 6, '0')
    OR fsst_col IS DISTINCT FROM (CASE WHEN a % 7 = 0 THEN NULL ELSE 'key-' || lpad(a::VARCHAR, 8, '0') END)
@@ -128,7 +119,7 @@ nulls	eq	point
 2223	1	n19999
 
 query
-SELECT count(*) FROM lvl_columns WHERE dzstd_22 = 'y3' AND zxc_7 LIKE 's1%' AND dfsst = 'https://example.org/users/000001';
+SELECT count(*) FROM lvl_columns WHERE dzstd_22 = 'y3' AND zstd_3 LIKE 't1%' AND dfsst = 'https://example.org/users/000001';
 ----
 count
 6
@@ -203,7 +194,7 @@ CREATE TABLE lvl_incl (pk INTEGER PRIMARY KEY, body TEXT, p1 TEXT, p2 TEXT, p3 T
 statement ok
 CREATE INDEX lvl_incl_idx ON lvl_incl USING inverted(body)
   INCLUDE (pk, p1 included (compression = 'dict_zstd', compression_level = 9),
-           p2 included (compression = 'zxc', compression_level = 7),
+           p2 included (compression = 'zstd', compression_level = 7),
            p3 included (compression_level = 12, compression = 'lz4'),
            p4 included (compression = 'dict_lz4'));
 
@@ -221,7 +212,7 @@ GROUP BY column_name ORDER BY column_name;
 ----
 column_name	compression
 p1	DICT_ZSTD
-p2	ZXC
+p2	ZSTD
 p3	LZ4
 p4	DICT_LZ4
 
@@ -239,7 +230,7 @@ GROUP BY column_name ORDER BY column_name;
 ----
 column_name	compression
 p1	DICT_ZSTD
-p2	ZXC
+p2	ZSTD
 p3	LZ4
 p4	DICT_LZ4
 
@@ -352,18 +343,6 @@ statement error
 CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_zstd(compression_level = 23));
 ----
 db error: ERROR: Column "v": compression_level 23 is out of range for 'dict_zstd' (1 to 22)
-
-
-statement error
-CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION zxc(compression_level = 8));
-----
-db error: ERROR: Column "v": compression_level 8 is out of range for 'zxc' (1 to 7)
-
-
-statement error
-CREATE TABLE lvl_bad (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_zxc(compression_level = 8));
-----
-db error: ERROR: Column "v": compression_level 8 is out of range for 'dict_zxc' (1 to 7)
 
 
 statement error

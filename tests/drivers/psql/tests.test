@@ -103,7 +103,8 @@
 > Informational
 >   (options: S = show system objects, x = expanded mode, + = additional detail)
 >   \d[Sx+]                list tables, views, and sequences
->   \d[S+]   NAME          describe table, view, sequence, or index
+>   \d[Sx+]  NAME          describe table, view, sequence, or index
+>                          (x applies only to sequences)
 >   \da[Sx]  [PATTERN]     list aggregates
 >   \dA[x+]  [PATTERN]     list access methods
 >   \dAc[x+] [AMPTRN [TYPEPTRN]]  list operator classes
@@ -394,6 +395,14 @@ CREATE SEQUENCE {schema}.bind_seq;<NL>SELECT nextval('{schema}.bind_seq') AS v, 
 > 10
 > 2
 > AB
+
+SET TimeZone = 'Asia/Kolkata';<NL>\pset tuples_only on<NL>\pset format unaligned<NL>SELECT $1::timetz::text AS r<NL>\bind '10:30'<NL>\g<NL>SELECT $1::timetz::text AS r<NL>\bind '10:30 PDT'<NL>\g<NL>SELECT $1::timetz::text AS r<NL>\bind '2024-07-01 10:30 Europe/Berlin'<NL>\g<NL>SELECT (($1::timestamptz AT TIME ZONE 'UTC')::time)::text AS r<NL>\bind '2024-07-01 10:30 PDT'<NL>\g<NL>SELECT $1::time::text AS r<NL>\bind '10:30 PDT'<NL>\g
+----
+> 10:30:00+05:30
+> 10:30:00-07
+> 10:30:00+02
+> 17:30:00
+> 10:30:00
 
 CREATE TABLE {schema}.bind_infer (id int, salary int, nick text);<NL>INSERT INTO {schema}.bind_infer VALUES (1, 100, 'a'), (2, 200, 'c');<NL>UPDATE {schema}.bind_infer SET salary = salary * $1 WHERE id = $2<NL>\bind 2 1<NL>\g<NL>\echo :ROW_COUNT<NL>BEGIN;<NL>UPDATE {schema}.bind_infer SET salary = salary * $1 WHERE id = $2<NL>\bind 3 2<NL>\g<NL>\echo :ROW_COUNT<NL>COMMIT;<NL>SELECT id, salary + $1 AS s FROM {schema}.bind_infer WHERE nick = ANY($2) ORDER BY id<NL>\bind 1 '{a,b}'<NL>\g<NL>SELECT id FROM {schema}.bind_infer WHERE nick LIKE ($1 || '%') AND salary >= $2 ORDER BY id<NL>\bind a 5<NL>\g<NL>DROP TABLE {schema}.bind_infer;
 ----
@@ -997,17 +1006,11 @@ skipif postgres
 ----
 > \prompt: missing required argument
 
-# psql's \password queries `password_encryption` to pick a hash algo;
-# serened doesn't expose that GUC. PG accepts an empty password with a
-# NOTICE; serened errors. Test asserts serened's own output.
-skipif postgres
 \password
 ----
 > Enter new password for user "postgres":
 > Enter it again:
-> ERROR:  unrecognized configuration parameter "password_encryption"
->
-> Did you mean: "s3_endpoint"
+> NOTICE:  empty string is not a valid password, clearing password
 
 \cd
 ----

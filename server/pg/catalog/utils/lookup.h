@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_transaction.hpp>
@@ -70,8 +71,6 @@ inline constexpr std::array kRelationSets{duckdb::CatalogType::TABLE_ENTRY,
                                           duckdb::CatalogType::SEQUENCE_ENTRY,
                                           duckdb::CatalogType::INDEX_ENTRY};
 
-duckdb::idx_t CatalogClassOid(duckdb::CatalogType type);
-
 struct ObjectName {
   std::string_view schema;
   std::string_view name;
@@ -83,6 +82,11 @@ inline ObjectName NameOf(duckdb::CatalogTransaction transaction,
           .name = entry.name.GetIdentifierName()};
 }
 
+bool Shown(const Session& session, duckdb::CatalogEntry& entry);
+bool Shown(const Session& session, const duckdb::MacroCatalogEntry& macro,
+           const duckdb::MacroFunction& overload);
+duckdb::optional_ptr<duckdb::CatalogEntry> InternalEntryByOid(
+  const Session& session, uint64_t oid);
 duckdb::optional_ptr<duckdb::CatalogEntry> EntryByOid(const Session& session,
                                                       uint64_t oid);
 duckdb::optional_ptr<duckdb::CatalogEntry> TemporaryEntryByOid(
@@ -160,10 +164,10 @@ struct RelationAccess : Relation {
   const duckdb::Permissions* permissions;
 };
 
-const duckdb::Permissions& PrivilegePermissions(
-  const duckdb::CatalogEntry& entry);
-
 std::optional<RelationAccess> RelationByOid(const Session& session,
                                             uint64_t oid);
+std::optional<RelationAccess> RelationByOid(
+  const Session& session, uint64_t oid,
+  duckdb::optional_ptr<duckdb::CatalogEntry> entry);
 
 }  // namespace sdb::pg

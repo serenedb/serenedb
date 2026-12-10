@@ -1,5 +1,6 @@
 ---
 title: DuckDB
+description: "Query and change the tables of a DuckDB database file with ATTACH, and set read-only access, a storage version or an encryption key."
 split: headings
 ---
 

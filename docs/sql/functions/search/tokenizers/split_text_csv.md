@@ -1,5 +1,6 @@
 ---
 title: "split_text_csv"
+description: "Split a value at one delimiter, such as a comma, slash or dot, into tokens for full-text search, with CSV-style double-quote handling."
 split: headings
 ---
 

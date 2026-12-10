@@ -1,5 +1,6 @@
 ---
 title: SELECT
+description: "Write queries with SELECT and its clauses, such as FROM, WHERE and GROUP BY. See the syntax of each clause and the order in which they apply."
 split: headings
 ---
 

@@ -22,16 +22,21 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <duckdb/common/json_document.hpp>
 #include <duckdb/common/operator/cast_operators.hpp>
+#include <duckdb/common/text_form.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/function/cast/default_casts.hpp>
+#include <exception>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -49,6 +54,10 @@ namespace sdb::pg {
 // a trivial aggregate when no record types are decoded.
 struct RecordDeserializers;
 
+struct InputFailure {
+  duckdb::TextParsed parsed{duckdb::TextFailure::NONE, 0};
+};
+
 struct DeserializeContext {
   std::unique_ptr<RecordDeserializers> record_cache;
   duckdb::unique_ptr<duckdb::Calendar> session_calendar;
@@ -57,10 +66,25 @@ struct DeserializeContext {
                                duckdb::unique_ptr<duckdb::Calendar>>
     named_calendars;
   duckdb::optional_ptr<duckdb::ClientContext> client;
+  duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
+  std::exception_ptr column_error;
+  InputFailure failure;
+  InputFailure column_failure;
+  bool string_t_fields = false;
+  std::optional<duckdb::JSONTreeParser> json;
+  std::vector<std::string_view> text_elements;
+  std::deque<std::string> text_scratch;
+  size_t text_depth = 0;
 
   duckdb::Calendar* CalendarFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
+  duckdb::JSONTreeParser& Json() {
+    if (!json) {
+      json.emplace(duckdb::JSON_TYPE_READ_FLAGS);
+    }
+    return *json;
+  }
 };
 
 void FillDeserializeContext(duckdb::ClientContext& client,
@@ -74,8 +98,8 @@ void FillDeserializeContext(duckdb::ClientContext& client,
 // The store primitives split into three groups: Fixed<T> covers every type
 // Value::CreateValue maps faithfully (all the numerics, temporals and
 // hugeints); Varchar handles plain text; and the type-specific Blob/Uuid/Bit/
-// Decimal/Enum exist only because CreateValue would build the wrong Value for
-// them. SetNull writes a NULL slot (nested children only).
+// Geometry/Decimal/Enum exist only because CreateValue would build the wrong
+// Value for them. SetNull writes a NULL slot (nested children only).
 //
 // For VarFormat::Text, `data` is the already-unescaped field body: COPY text
 // un-escaping happens in the copy reader and bind text values arrive raw, so
@@ -96,8 +120,12 @@ struct VectorSink {
   }
 
   void Varchar(std::string_view s) {
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
-      duckdb::StringVector::AddStringOrBlob(vec, s.data(), s.size());
+    auto& slot = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row];
+    if (s.size() <= duckdb::string_t::INLINE_LENGTH) {
+      slot = duckdb::string_t{s.data(), static_cast<uint32_t>(s.size())};
+      return;
+    }
+    slot = duckdb::StringVector::AddStringOrBlob(vec, s.data(), s.size());
   }
 
   void Blob(duckdb::string_t v) {
@@ -105,7 +133,7 @@ struct VectorSink {
       duckdb::StringVector::AddStringOrBlob(vec, v);
   }
 
-  bool ByteaText(std::string_view text);
+  duckdb::TextParsed ByteaText(std::string_view text);
 
   // `bits` is the "0101" bit-char form; the cast packs it into the bitstring.
   bool Bit(std::string_view bits) {
@@ -117,6 +145,12 @@ struct VectorSink {
     }
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
     return true;
+  }
+
+  template<typename Read>
+  bool Geometry(Read&& read) {
+    return read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
+                duckdb::StringVector::GetStringHeap(vec));
   }
 
   void Uuid(duckdb::hugeint_t v) {
@@ -157,7 +191,7 @@ struct ValueSink {
                               v.GetSize());
   }
 
-  bool ByteaText(std::string_view text);
+  duckdb::TextParsed ByteaText(std::string_view text);
 
   // The bitstring cast needs a Vector for its heap; bind BIT is rare, so pack
   // through a one-slot scratch and lift out the Value rather than duplicating
@@ -172,6 +206,19 @@ struct ValueSink {
     }
     out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(result.GetData()),
                              result.GetSize());
+    return true;
+  }
+
+  template<typename Read>
+  bool Geometry(Read&& read) {
+    duckdb::StringHeap heap;
+    duckdb::string_t geometry;
+    if (!read(geometry, heap)) {
+      return false;
+    }
+    out = duckdb::Value::GEOMETRY(
+            duckdb::const_data_ptr_cast(geometry.GetData()), geometry.GetSize())
+            .WithType(type);
     return true;
   }
 
@@ -192,31 +239,24 @@ struct ValueSink {
   void SetNull() { out = duckdb::Value(type); }
 };
 
-enum class ByteaTextError : uint8_t {
-  None,
-  InvalidHexDigit,
-  OddHexDigits,
-  InvalidEscape,
-};
-
-struct ByteaTextDecoded {
-  size_t size = 0;
-  ByteaTextError error = ByteaTextError::None;
-  size_t error_pos = 0;
-};
-
-inline size_t ByteaTextCapacity(std::string_view input) noexcept {
-  // Worst case: every 2 chars = 1 byte
-  return input.starts_with("\\x") ? (input.size() - 2) / 2 : input.size();
-}
-
-// PG-compatible byteain. Handles \x hex format (whitespace between pairs
-// ignored) and PG escape format (\\ and \NNN octal).
-ByteaTextDecoded DecodeByteaText(std::string_view input, char* out) noexcept;
+struct ColumnSink {};
 
 template<typename Sink>
-using DeserializationFunction = bool (*)(DeserializeContext& context,
-                                         std::string_view data, Sink& sink);
+struct DecoderOf {
+  using Type = bool (*)(DeserializeContext& context, std::string_view data,
+                        Sink& sink);
+};
+
+template<>
+struct DecoderOf<ColumnSink> {
+  using Type = duckdb::idx_t (*)(DeserializeContext& context,
+                                 std::span<const std::string_view> fields,
+                                 duckdb::Vector& vec, duckdb::idx_t offset,
+                                 uint64_t* failed);
+};
+
+template<typename Sink>
+using DeserializationFunction = typename DecoderOf<Sink>::Type;
 
 template<typename Sink>
 DeserializationFunction<Sink> GetDeserialization(
@@ -224,6 +264,8 @@ DeserializationFunction<Sink> GetDeserialization(
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
                          duckdb::LogicalType& type);
+
+bool ReceivesText(const duckdb::LogicalType& type);
 
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the

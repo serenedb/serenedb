@@ -36,7 +36,6 @@
 #include <duckdb/main/attached_database.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/settings.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/expression/bound_lambda_expression.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
@@ -969,23 +968,34 @@ bool TermDictIndexable(const duckdb::LogicalType& type) {
   return type.id() != GEOMETRY && term_dict::IsIndexable(type);
 }
 
-// An opclass names a dictionary of the index's own schema first -- the index
-// and its dictionary are created together and that schema need not be on the
-// reader's search path -- and otherwise resolves like any other name. A
+// An opclass's bare name names a dictionary of the index's own schema first,
+// whatever schemas the session may look up -- the index and its dictionary are
+// created together and that schema need not be on the reader's search path --
+// and otherwise resolves like any other name. A
 // temporary schema holds no dictionaries: its indexes use the session
 // database's.
 duckdb::optional_ptr<TokenizerCatalogEntry> ResolveOpclassTokenizer(
   duckdb::ClientContext& context, duckdb::SchemaCatalogEntry& schema,
   std::string_view name) {
-  duckdb::CatalogEntryRetriever retriever{context};
-  retriever.SetSearchPath({{schema.ParentCatalog().GetName(), schema.name}});
-  auto dict = retriever.GetEntry(
-    duckdb::EntryLookupInfo{
-      duckdb::CatalogType::TOKENIZER_ENTRY,
-      duckdb::QualifiedName::Parse(
-        name,
-        duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(context))},
-    duckdb::OnEntryNotFound::RETURN_NULL);
+  auto qualified = duckdb::QualifiedName::Parse(name);
+  duckdb::optional_ptr<duckdb::CatalogEntry> dict;
+  if (qualified.Schema().empty()) {
+    dict =
+      schema.GetEntry(schema.ParentCatalog().GetCatalogTransaction(context),
+                      duckdb::CatalogType::TOKENIZER_ENTRY, qualified.Name());
+  }
+  if (!dict) {
+    duckdb::CatalogEntryRetriever retriever{context};
+    if (schema.GetParentSchemaPath().empty()) {
+      retriever.SetSearchPath(
+        {{schema.ParentCatalog().GetName(), schema.name}});
+    }
+    dict = retriever.GetEntry(
+      duckdb::AclMode::NoRights,
+      duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
+                              std::move(qualified)},
+      duckdb::OnEntryNotFound::RETURN_NULL);
+  }
   if (!dict) {
     return nullptr;
   }
@@ -1005,7 +1015,7 @@ namespace {
 // `dict` is the resolved text search dictionary, or null when the opclass is
 // a built-in or empty. Throws when the opclass names neither.
 void ApplyOpclassToEntry(
-  duckdb::ClientContext& context, std::string_view schema_name,
+  duckdb::ClientContext& context, const duckdb::SchemaCatalogEntry& schema,
   std::string_view label, const duckdb::LogicalType& value_type,
   const KeyOpclass& opclass,
   duckdb::optional_ptr<const catalog::TokenizerCatalogEntry> dict,
@@ -1031,9 +1041,9 @@ void ApplyOpclassToEntry(
     if (opclass.name == catalog::kIVFKind ||
         opclass.name == catalog::kHNSWKind ||
         opclass.name == catalog::kIncludedKind) {
-      ThrowUnknownBuiltinOpclass(opclass.name, label, schema_name);
+      ThrowUnknownBuiltinOpclass(opclass.name, label, schema.GetSchemaName());
     }
-    ThrowUnknownOpclassError(opclass.name, label, schema_name);
+    ThrowUnknownOpclassError(opclass.name, label, schema.GetSchemaName());
   }
   ValidateColumn(label, value_type, dict->Config());
   duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
@@ -1175,7 +1185,6 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
   InvertedIndexFields entries;
   irs::containers::FlatHashMap<std::string, irs::field_id> expression_fields;
   irs::containers::FlatHashMap<connector::ColumnId, irs::field_id> term_fields;
-  irs::containers::FlatHashMap<irs::field_id, size_t> field_keys;
   auto& db_manager = duckdb::DatabaseManager::Get(context);
 
   for (size_t i = 0; i < count; ++i) {
@@ -1236,18 +1245,6 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
 
     ValidateInvertedIndexKey(label, value_type, opclass);
 
-    if (const auto [it, first] = field_keys.try_emplace(record.field_id, i);
-        !first && entry.column_opclasses[it->second].empty() &&
-        entry.column_opclasses[i].empty() &&
-        !duckdb::TypeVisitor::Contains(
-          value_type, [](const duckdb::LogicalType& type) {
-            return type.id() == duckdb::LogicalTypeId::VARCHAR ||
-                   type.id() == duckdb::LogicalTypeId::BLOB;
-          })) {
-      keys.emplace_back(std::move(record));
-      continue;
-    }
-
     // A built-in is only a built-in in the parenthesised form, so a bare name
     // is looked up as a dictionary first and may shadow one.
     duckdb::optional_ptr<const TokenizerCatalogEntry> dict;
@@ -1262,7 +1259,8 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
     const std::string_view title = bare_column ? "Column" : "Expression";
     const std::string_view kind = bare_column ? "column" : "expression";
     if (opclass.IsTokenizer()) {
-      if (!fresh && field.indexed_term_dict) {
+      if (!fresh && field.indexed_term_dict &&
+          (!opclass.name.empty() || field.HasTextDictionary())) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG(title, " '", label,
@@ -1284,9 +1282,8 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
     if (dict) {
       field.text_dictionary = dict->oid;
     }
-    ApplyOpclassToEntry(context,
-                        entry.ParentSchema(context).name.GetIdentifierName(),
-                        label, value_type, opclass, dict, next_id, field);
+    ApplyOpclassToEntry(context, entry.ParentSchema(context), label, value_type,
+                        opclass, dict, next_id, field);
     if (auto& ann = field.column_options.ann_info) {
       ann->index_id = record.field_id;
       ann->column_id = bare_column ? record.column_id : record.field_id;

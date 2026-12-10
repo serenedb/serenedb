@@ -57,22 +57,31 @@ bool PasswordMatches(const Credential& stored, pg::hba::Method method,
     return stored.scram &&
            network::VerifyCleartextAgainstScram(*stored.scram, password);
   }
-  return (method == pg::hba::Method::Md5 ||
-          method == pg::hba::Method::Password) &&
-         network::VerifyCleartext(stored, user, password);
+  return network::VerifyCleartext(stored, user, password);
+}
+
+bool CertificateAdmits(const pg::hba::Rule& rule, const pg::LoginPeer& peer,
+                       std::string_view user) {
+  if (rule.clientcert == pg::hba::ClientCert::Off) {
+    return true;
+  }
+  const auto cert =
+    peer.ssl ? pg::ReadPeerCertificate(peer.ssl) : pg::PeerCertificate{};
+  return cert.verified && (rule.clientcert != pg::hba::ClientCert::VerifyFull ||
+                           pg::CertificateMatches(rule, cert, user));
 }
 
 }  // namespace
 
 AuthResult HttpAuthenticator::Authenticate(
   std::string_view authorization_header, const pg::LoginPeer& peer,
-  std::string_view database) const {
+  std::string_view database, pg::hba::HostLookup& host) const {
   if (!Enabled()) {
     return LocalOnly(peer);
   }
   std::string_view header = authorization_header;
   if (TakeScheme(header, "Basic")) {
-    return Basic(header, peer, database);
+    return Basic(header, peer, database, host);
   }
   if (TakeScheme(header, "ApiKey")) {
     return ApiKey(header);
@@ -85,7 +94,8 @@ AuthResult HttpAuthenticator::Authenticate(
 
 AuthResult HttpAuthenticator::Basic(std::string_view payload,
                                     const pg::LoginPeer& peer,
-                                    std::string_view database) const {
+                                    std::string_view database,
+                                    pg::hba::HostLookup& host) const {
   const auto decoded = network::Base64Decode(payload);
   if (!decoded) {
     return {.status = HttpStatus::Unauthorized};
@@ -95,29 +105,51 @@ AuthResult HttpAuthenticator::Basic(std::string_view payload,
   if (colon == std::string_view::npos) {
     return {.status = HttpStatus::Unauthorized};
   }
-  return Password(pair.substr(0, colon), pair.substr(colon + 1), peer,
-                  database);
+  return Password(pair.substr(0, colon), pair.substr(colon + 1), peer, database,
+                  host);
 }
 
 AuthResult HttpAuthenticator::Password(std::string_view user,
                                        std::string_view password,
                                        const pg::LoginPeer& peer,
-                                       std::string_view database) const {
+                                       std::string_view database,
+                                       pg::hba::HostLookup& host) const {
+  using pg::hba::Method;
   if (user.empty()) {
     return {.status = HttpStatus::Unauthorized};
   }
-  using Kind = pg::hba::Decision::Kind;
+  const auto ruleset = pg::hba::GetHbaRuleset();
   const auto decision = pg::DecideLogin(
-    peer, user,
-    database.empty() ? irs::StaticStrings::kDefaultDatabase : database);
-  if (decision.kind != Kind::Trust && decision.kind != Kind::Method) {
-    return {.status = HttpStatus::Unauthorized};
+    *ruleset, peer, user,
+    database.empty() ? irs::StaticStrings::kDefaultDatabase : database, host);
+  bool checks_password = false;
+  switch (decision.method) {
+    case Method::Trust:
+    case Method::Cert:
+      break;
+    case Method::Password:
+    case Method::Md5:
+    case Method::Scram:
+      checks_password = true;
+      break;
+    case Method::ImplicitReject:
+    case Method::Reject:
+    case Method::Ident:
+    case Method::Peer:
+    case Method::Gss:
+    case Method::Sspi:
+    case Method::Pam:
+    case Method::Bsd:
+    case Method::Ldap:
+    case Method::Radius:
+    case Method::Oauth:
+      return {.status = HttpStatus::Unauthorized};
   }
   const auto role = pg::ReadRoleLogin(user);
-  if (!role.can_login) {
+  if (!role.can_login || !CertificateAdmits(*decision.rule, peer, user)) {
     return {.status = HttpStatus::Unauthorized};
   }
-  if (decision.kind == Kind::Method) {
+  if (checks_password) {
     const auto credential = _credentials->LookupCredential(user);
     if (!credential || role.password_expired ||
         !PasswordMatches(*credential, decision.method, user, password)) {

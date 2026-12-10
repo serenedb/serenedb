@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/environment
 - /docs/preview/guides/performance/environment
 - /docs/stable/guides/performance/environment
-title: Environment
+title: "Environment: hardware and operating system setup"
+sidebar_label: Environment
+description: "Plan a SereneDB server's hardware: how much memory each thread needs and which disks to use. Raise Linux limits such as vm.max_map_count."
 split: page
 ---
 

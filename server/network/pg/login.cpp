@@ -20,58 +20,135 @@
 
 #include "network/pg/login.h"
 
-#include <absl/algorithm/container.h>
-#include <sys/socket.h>
+#include <absl/strings/str_split.h>
+#include <fast_float/fast_float.h>
 
+#include <duckdb/catalog/catalog_entry/role_entry.hpp>
+#include <duckdb/common/query_context.hpp>
 #include <duckdb/common/types/timestamp.hpp>
+#include <duckdb/main/config.hpp>
+#include <duckdb/main/database.hpp>
+#include <iresearch/store/storage.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/log.hpp>
+#include <span>
 
-#include "auth/role_closure.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/role.h"
+#include "network/credentials.h"
+#include "network/pg/ident_map.h"
 
 namespace sdb::network::pg {
 
-hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
-                          std::string_view database) {
-  const hba::MembershipFn is_member = [](std::string_view member,
-                                         std::string_view group) {
-    duckdb::idx_t member_oid = 0;
-    duckdb::idx_t group_oid = 0;
-    if (!catalog::ReadEntry<catalog::RoleCatalogEntry>(
-          member,
-          [&](const catalog::RoleCatalogEntry& role) {
-            member_oid = role.oid;
-          }) ||
-        !catalog::ReadEntry<catalog::RoleCatalogEntry>(
-          group, [&](const catalog::RoleCatalogEntry& role) {
-            group_oid = role.oid;
-          })) {
-      return false;
-    }
-    return auth::ClosureFor(nullptr, member_oid)->IsMember(group_oid);
-  };
+bool IsRoleMember(std::string_view member, std::string_view group) {
+  duckdb::idx_t member_oid = 0;
+  duckdb::idx_t group_oid = 0;
+  if (!catalog::ReadEntry<duckdb::RoleEntry>(
+        member,
+        [&](const duckdb::RoleEntry& role) { member_oid = role.oid; }) ||
+      !catalog::ReadEntry<duckdb::RoleEntry>(
+        group, [&](const duckdb::RoleEntry& role) { group_oid = role.oid; })) {
+    return false;
+  }
+  const auto roles = catalog::RolesOf(nullptr);
+  const auto access = roles->Access(member_oid);
+  return access && access->BelongsTo(group_oid);
+}
 
-  hba::ClientInfo client;
-  client.is_local = peer.is_local;
-  client.is_ssl = peer.is_ssl;
-  if (!peer.address.is_unspecified()) {
-    if (peer.address.is_v4()) {
-      client.family = AF_INET;
-      absl::c_copy(peer.address.to_v4().to_bytes(), client.addr.begin());
-    } else {
-      client.family = AF_INET6;
-      absl::c_copy(peer.address.to_v6().to_bytes(), client.addr.begin());
+std::string LocalUserName(uint32_t uid) {
+  const auto passwd = irs::ReadWhole<std::string>(
+    duckdb::QueryContext{},
+    irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
+    "/etc/passwd");
+  for (std::string_view line : absl::StrSplit(passwd, '\n')) {
+    const auto field = [&] {
+      const auto end = line.find(':');
+      const auto value = line.substr(0, end);
+      line.remove_prefix(end == std::string_view::npos ? line.size() : end + 1);
+      return value;
+    };
+    const auto name = field();
+    field();
+    const auto id = field();
+    uint32_t parsed = 0;
+    const auto* end = id.data() + id.size();
+    const auto [last, ec] = fast_float::from_chars(id.data(), end, parsed);
+    if (ec == std::errc{} && last == end && parsed == uid) {
+      return std::string{name};
     }
   }
-  client.user = user;
-  client.database = database;
-  return hba::Decide(*hba::GetHbaRuleset(), client, is_member);
+  SDB_INFO(GENERAL, "local user with ID ", uid, " does not exist");
+  return {};
+}
+
+std::vector<std::string> ReloadAuthConfig() {
+  auto& config =
+    duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance());
+  std::vector<std::string> errors;
+  std::string text;
+  if (auto error = hba::LoadHbaFile(text); error.empty()) {
+    config.SetOptionByName("hba", duckdb::Value{text});
+  } else {
+    errors.push_back(std::move(error));
+  }
+  if (auto error = hba::LoadIdentFile(text); error.empty()) {
+    config.SetOptionByName("sdb_ident", duckdb::Value{std::move(text)});
+  } else {
+    errors.push_back(std::move(error));
+  }
+  return errors;
+}
+
+bool CertificateMatches(const hba::Rule& rule, const PeerCertificate& cert,
+                        std::string_view user) {
+  const bool by_dn = rule.clientname == hba::ClientName::Dn;
+  const std::string_view name = by_dn ? cert.dn : cert.cn;
+  if (name.empty()) {
+    SDB_INFO(GENERAL, "certificate authentication failed for user \"", user,
+             "\": client certificate contains no user name");
+    return false;
+  }
+  if (hba::CheckUserMap(rule.map, user, name, IsRoleMember)) {
+    return true;
+  }
+  if (rule.method != hba::Method::Cert) {
+    SDB_INFO(GENERAL,
+             "certificate validation (clientcert=verify-full) failed for "
+             "user \"",
+             user, "\": ", by_dn ? "DN" : "CN", " mismatch");
+  }
+  return false;
+}
+
+hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                          std::string_view user, std::string_view database,
+                          hba::HostLookup& host) {
+  const hba::ClientInfo client{.address = peer.address,
+                               .is_local = peer.is_local,
+                               .is_ssl = peer.is_ssl,
+                               .user = user,
+                               .database = database};
+  const std::span<const hba::Rule> rules = ruleset.rules;
+  auto decision = hba::Decide(rules, client, host, IsRoleMember);
+  if (decision.method == hba::Method::Trust &&
+      decision.rule->line_number == 0 &&
+      hba::Decide(rules.subspan(decision.rule - rules.data() + 1), client, host,
+                  IsRoleMember)
+          .method != hba::Method::Trust) {
+    catalog::ReadEntry<duckdb::RoleEntry>(
+      user, [&](const duckdb::RoleEntry& role) {
+        if (!role.Password().empty()) {
+          decision.method = IsMd5Verifier(role.Password()) ? hba::Method::Md5
+                                                           : hba::Method::Scram;
+        }
+      });
+  }
+  return decision;
 }
 
 RoleLogin ReadRoleLogin(std::string_view user) {
   RoleLogin login;
-  catalog::ReadEntry<catalog::RoleCatalogEntry>(
-    user, [&](const catalog::RoleCatalogEntry& role) {
+  catalog::ReadEntry<duckdb::RoleEntry>(
+    user, [&](const duckdb::RoleEntry& role) {
       login.can_login = role.CanLogin();
       login.password_expired =
         role.HasValidUntil() &&

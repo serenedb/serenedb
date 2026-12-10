@@ -20,18 +20,33 @@
 
 #include "stemming_tokenizer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <libstemmer.h>
 
+#include <array>
 #include <string>
 #include <string_view>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
 
+TokenTraits StemmingTokenizer::ResolveTraits(const Options& options) {
+  static constexpr std::array<std::string_view, 5> kStemsLeaveAscii{
+    "eo", "fr", "pt", "sr", "tr",
+  };
+  return {
+    .unique = true,
+    .offsets = true,
+    .keeps_ascii =
+      !absl::c_linear_search(kStemsLeaveAscii, options.locale.GetLanguage()),
+  };
+}
+
 StemmingTokenizer::StemmingTokenizer(const Options& options)
-  : TypedTokenizer{kTraits} {
+  : TypedTokenizer{ResolveTraits(options)} {
   if (options.locale.IsBogus()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("stem_words: invalid locale"));

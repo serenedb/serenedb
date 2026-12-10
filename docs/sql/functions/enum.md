@@ -1,5 +1,7 @@
 ---
-title: Enum Functions
+title: "Enum Functions: list ENUM values and their codes"
+sidebar_label: Enum Functions
+description: "List the values of an ENUM type with enum_range, find the first or last value, and get the numeric code of a value with enum_code."
 split: headings
 ---
 

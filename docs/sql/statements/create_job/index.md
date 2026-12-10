@@ -1,5 +1,6 @@
 ---
 title: CREATE JOB
+description: "Schedule SQL statements to run inside the server with CREATE JOB and an EVERY or AFTER schedule. Run jobs on demand, suspend them and monitor their runs."
 split: headings
 ---
 

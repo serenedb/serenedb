@@ -251,32 +251,6 @@ public:
 //===--------------------------------------------------------------------===//
 // Alter Table
 //===--------------------------------------------------------------------===//
-enum class AlterTableType : uint8_t {
-	INVALID = 0,
-	RENAME_COLUMN = 1,
-	RENAME_TABLE = 2,
-	ADD_COLUMN = 3,
-	REMOVE_COLUMN = 4,
-	ALTER_COLUMN_TYPE = 5,
-	SET_DEFAULT = 6,
-	FOREIGN_KEY_CONSTRAINT = 7,
-	SET_NOT_NULL = 8,
-	DROP_NOT_NULL = 9,
-	SET_COLUMN_COMMENT = 10,
-	ADD_CONSTRAINT = 11,
-	SET_PARTITIONED_BY = 12,
-	SET_SORTED_BY = 13,
-	ADD_FIELD = 14,
-	REMOVE_FIELD = 15,
-	RENAME_FIELD = 16,
-	SET_TABLE_OPTIONS = 17,
-	RESET_TABLE_OPTIONS = 18,
-	DROP_CONSTRAINT = 200,
-	RENAME_CONSTRAINT = 201,
-	SET_TRIGGER_FIRING = 202,
-	SET_COLUMN_COMPRESSION = 203,
-};
-
 struct AlterTableInfo : public AlterInfo {
 	AlterTableInfo(AlterTableType type, const AlterEntryData &data);
 	~AlterTableInfo() override;

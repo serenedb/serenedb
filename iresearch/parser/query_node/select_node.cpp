@@ -98,7 +98,7 @@ string SelectNode::ToString() const {
 		if (sample->is_percentage) {
 			result += "%";
 		}
-		result += " (" + EnumUtil::ToString(sample->method);
+		absl::StrAppend(&result, " (", magic_enum::enum_name(sample->method));
 		if (sample->seed.IsValid()) {
 			result += ", " + std::to_string(sample->seed.GetIndex());
 		}

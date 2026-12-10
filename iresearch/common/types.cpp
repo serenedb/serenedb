@@ -4,7 +4,7 @@
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -292,9 +292,8 @@ bool LogicalType::HasParameters() const {
 	}
 }
 
-// **DEPRECATED**: Use EnumUtil directly instead.
 string LogicalTypeIdToString(LogicalTypeId type) {
-	return EnumUtil::ToString(type);
+	return string(magic_enum::enum_name(type));
 }
 
 constexpr const LogicalTypeId LogicalType::INVALID;
@@ -684,7 +683,7 @@ string LogicalType::ToString() const {
 			break;
 		}
 		default:
-			result += EnumUtil::ToString(type.id());
+			result += magic_enum::enum_name(type.id());
 			break;
 		}
 	}
@@ -1460,7 +1459,7 @@ LogicalType LogicalType::Deserialize(Deserializer &deserializer) {
 	if (info_type != LogicalTypeInfoType::INVALID_TYPE_INFO && info_type != LogicalTypeInfoType::GENERIC_TYPE_INFO &&
 	    !result.HasParameters()) {
 		throw SerializationException("Failed to deserialize type %s: type info %s does not match the type",
-		                             EnumUtil::ToString(id), EnumUtil::ToString(info_type));
+		                             magic_enum::enum_name(id), magic_enum::enum_name(info_type));
 	}
 	if (Geometry::IsSpatialGeometryType(result)) {
 		// This is a legacy geometry type, deserialize as geometry

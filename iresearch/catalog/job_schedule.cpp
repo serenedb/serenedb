@@ -1,11 +1,11 @@
 #include "iresearch/catalog/job_schedule.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
 string JobSchedule::ToString() const {
-	string result = EnumUtil::ToString(kind) + " ";
+	auto result = absl::StrCat(magic_enum::enum_name(kind), " ");
 	result += "INTERVAL '" + interval.ToString() + "'";
 	if (offset.GetValue<interval_t>() != interval_t()) {
 		result += " OFFSET INTERVAL '" + offset.ToString() + "'";

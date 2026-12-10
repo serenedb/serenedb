@@ -13,8 +13,6 @@
 
 namespace duckdb {
 
-enum class AlterSequenceType : uint8_t { INVALID = 0, RENAME_SEQUENCE = 200, RESTART_SEQUENCE = 201 };
-
 struct AlterSequenceInfo : public AlterInfo {
 	AlterSequenceInfo(AlterSequenceType type, const AlterEntryData &data);
 	~AlterSequenceInfo() override;

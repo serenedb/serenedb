@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/enum_util.hpp"
+#include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/optimizer/rule.hpp"
 
 namespace duckdb {

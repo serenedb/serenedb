@@ -1,5 +1,4 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
-#include "iresearch/common/enum_util.hpp"
 
 namespace duckdb {
 

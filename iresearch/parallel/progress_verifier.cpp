@@ -1,6 +1,6 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -302,7 +302,7 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 void ProgressVerifier::AddViolation(const PipelineTrace &trace, ProgressInvariant invariant,
                                     const string &operator_name, const string &detail) {
 	lock_guard<mutex> guard(lock);
-	auto key = EnumUtil::ToString(invariant) + ":" + operator_name;
+	auto key = absl::StrCat(magic_enum::enum_name(invariant), ":", operator_name);
 	if (reported.find(key) != reported.end()) {
 		return;
 	}
@@ -316,8 +316,9 @@ void ProgressVerifier::AddViolation(const PipelineTrace &trace, ProgressInvarian
 }
 
 bool ProgressVerifier::IsIgnored(const Violation &violation) const {
-	auto invariant = EnumUtil::ToString(violation.invariant);
-	return ignore_list.count(invariant) > 0 || ignore_list.count(invariant + ":" + violation.operator_name) > 0 ||
+	auto invariant = magic_enum::enum_name(violation.invariant);
+	return ignore_list.count(invariant) > 0 ||
+	       ignore_list.count(absl::StrCat(invariant, ":", violation.operator_name)) > 0 ||
 	       ignore_list.count("*:" + violation.operator_name) > 0;
 }
 
@@ -353,7 +354,7 @@ string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines)
 	string error;
 	vector<string> failing_keys;
 	for (auto &violation : violations) {
-		auto invariant = EnumUtil::ToString(violation.invariant);
+		auto invariant = magic_enum::enum_name(violation.invariant);
 		if (mode != DebugProgressVerification::ERROR || !FailsQuery(violation.invariant) || IsIgnored(violation)) {
 			DUCKDB_LOG(context, ProgressVerificationLogType, invariant, violation.operator_name, violation.pipeline,
 			           violation.detail);
@@ -361,7 +362,7 @@ string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines)
 		}
 		error += StringUtil::Format("\n- %s [%s] in pipeline %s: %s", invariant, violation.operator_name,
 		                            violation.pipeline, violation.detail);
-		failing_keys.push_back(invariant + ":" + violation.operator_name);
+		failing_keys.push_back(absl::StrCat(invariant, ":", violation.operator_name));
 	}
 	violations.clear();
 	if (error.empty()) {

@@ -1,5 +1,5 @@
 #include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/parser/parsed_data/extra_drop_info.hpp"
@@ -35,7 +35,7 @@ string DropInfo::ToString() const {
 	if (type == CatalogType::PREPARED_STATEMENT) {
 		if (extra_drop_info) {
 			result += "DISCARD ";
-			result += EnumUtil::ToString(extra_drop_info->Cast<ExtraDropDiscardInfo>().target);
+			result += magic_enum::enum_name(extra_drop_info->Cast<ExtraDropDiscardInfo>().target);
 		} else if (GetQualifiedName().Name().empty()) {
 			result += "DEALLOCATE ALL";
 		} else {

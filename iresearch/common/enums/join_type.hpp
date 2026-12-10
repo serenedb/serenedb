@@ -10,6 +10,8 @@
 
 #include "iresearch/common/constants.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -48,7 +50,18 @@ bool HasInverseJoinType(JoinType type);
 //! Gets the inverse JoinType, e.g., LEFT -> RIGHT
 JoinType InverseJoinType(JoinType type);
 
-// **DEPRECATED**: Use EnumUtil directly instead.
 string JoinTypeToString(JoinType type);
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::JoinType>(duckdb::JoinType value) noexcept {
+	if (value == duckdb::JoinType::OUTER) {
+		return "FULL";
+	}
+	return default_tag;
+}
+
+} // namespace magic_enum

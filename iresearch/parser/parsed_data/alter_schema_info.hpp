@@ -14,13 +14,6 @@
 
 namespace duckdb {
 
-enum class AlterSchemaType : uint8_t {
-	INVALID = 0,
-	SET_SCHEMA_OPTIONS = 1,
-	RESET_SCHEMA_OPTIONS = 2,
-	RENAME_SCHEMA = 200
-};
-
 //! The qualified name uses the same layout as CreateSchemaInfo: [catalog, parent_schemas..., schema, <empty name>]
 struct AlterSchemaInfo : public AlterInfo {
 public:

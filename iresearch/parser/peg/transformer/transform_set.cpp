@@ -3,7 +3,7 @@
 #include "iresearch/parser/expression/default_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -119,7 +119,7 @@ SettingInfo PEGTransformerFactory::TransformResetAll(PEGTransformer &transformer
 unique_ptr<SetStatement>
 PEGTransformerFactory::TransformSetTransactionIsolation(PEGTransformer &transformer,
                                                         const TransactionIsolationLevel &isolation_level) {
-	auto level = EnumUtil::ToChars(isolation_level);
+	auto level = string(magic_enum::enum_name(isolation_level));
 	return make_uniq<SetVariableStatement>("transaction_isolation", ConstantExpression::String(level),
 	                                       SetScope::AUTOMATIC);
 }
@@ -131,7 +131,7 @@ PEGTransformerFactory::TransformSetTransactionIsolation(PEGTransformer &transfor
 unique_ptr<SetStatement>
 PEGTransformerFactory::TransformSetSessionCharacteristics(PEGTransformer &transformer,
                                                           const TransactionIsolationLevel &isolation_level) {
-	auto level = EnumUtil::ToChars(isolation_level);
+	auto level = string(magic_enum::enum_name(isolation_level));
 	return make_uniq<SetVariableStatement>("default_transaction_isolation", ConstantExpression::String(level),
 	                                       SetScope::AUTOMATIC);
 }
@@ -337,7 +337,7 @@ unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformZoneIntervalWithInterval(PEGTransformer &transformer, const string &string_literal,
                                                          const optional<DatePartSpecifier> &zone_interval_field) {
 	if (zone_interval_field && *zone_interval_field != DatePartSpecifier::INVALID) {
-		return TimeZoneFromInterval(string_literal + " " + EnumUtil::ToString(*zone_interval_field));
+		return TimeZoneFromInterval(string_literal + " " + magic_enum::enum_name(*zone_interval_field));
 	}
 	return TimeZoneFromInterval(string_literal);
 }

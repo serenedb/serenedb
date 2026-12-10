@@ -1357,7 +1357,7 @@ void RemoveUnusedColumns::CheckPushdownExtract(LogicalOperator &op) {
 	}
 	default:
 		throw InternalException("CheckPushdownExtract not supported for LogicalOperatorType::%s",
-		                        EnumUtil::ToString(op.type));
+		                        magic_enum::enum_name(op.type));
 	}
 }
 

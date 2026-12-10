@@ -11,6 +11,8 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/optional_idx.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 namespace duckdb {
 
 // Invalid is 255 because previously stored databases have SampleMethods according to the current ENUMS and we need to
@@ -41,3 +43,21 @@ public:
 };
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::SampleMethod>(duckdb::SampleMethod value) noexcept {
+	switch (value) {
+	case duckdb::SampleMethod::SYSTEM_SAMPLE:
+		return "System";
+	case duckdb::SampleMethod::BERNOULLI_SAMPLE:
+		return "Bernoulli";
+	case duckdb::SampleMethod::RESERVOIR_SAMPLE:
+		return "Reservoir";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

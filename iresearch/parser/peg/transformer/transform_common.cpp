@@ -122,19 +122,19 @@ PEGTransformerFactory::TransformTimeType(PEGTransformer &transformer, const Logi
 			throw ParserException("Type TIME does not allow any modifiers");
 		}
 		if (with_timezone) {
-			return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIME_TZ)),
+			return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIME_TZ)),
 			                                 vector<unique_ptr<ParsedExpression>> {});
 		}
-		return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIME)),
+		return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIME)),
 		                                 vector<unique_ptr<ParsedExpression>> {});
 	}
 	if (type == LogicalTypeId::TIMESTAMP) {
 		if (modifiers.empty()) {
 			if (with_timezone) {
-				return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIMESTAMP_TZ)),
+				return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_TZ)),
 				                                 vector<unique_ptr<ParsedExpression>> {});
 			}
-			return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIMESTAMP)),
+			return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP)),
 			                                 vector<unique_ptr<ParsedExpression>> {});
 		}
 		if (modifiers.size() > 1) {
@@ -158,23 +158,23 @@ PEGTransformerFactory::TransformTimeType(PEGTransformer &transformer, const Logi
 			throw ParserException("TIMESTAMP precision should be between 0 and 10 (inclusive)");
 		}
 		if (with_timezone) {
-			return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIMESTAMP_TZ)),
+			return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_TZ)),
 			                                 vector<unique_ptr<ParsedExpression>> {});
 		}
 		if (timestamp_precision == 0) {
-			return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIMESTAMP_S)),
+			return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_S)),
 			                                 vector<unique_ptr<ParsedExpression>> {});
 		}
 		if (timestamp_precision <= 3) {
-			return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIMESTAMP_MS)),
+			return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_MS)),
 			                                 vector<unique_ptr<ParsedExpression>> {});
 		}
 		if (timestamp_precision <= 6) {
 			// Corresponds to microseconds, which is the default TIMESTAMP
-			return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIMESTAMP)),
+			return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP)),
 			                                 vector<unique_ptr<ParsedExpression>> {});
 		}
-		return make_uniq<TypeExpression>(Identifier(EnumUtil::ToString(LogicalType::TIMESTAMP_NS)),
+		return make_uniq<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_NS)),
 		                                 vector<unique_ptr<ParsedExpression>> {});
 	}
 	throw ParserException("Unexpected time type encountered");
@@ -491,8 +491,8 @@ DatePartSpecifier PEGTransformerFactory::TransformMillenniumKeyword(PEGTransform
 }
 
 static DatePartSpecifier UnsupportedIntervalRange(DatePartSpecifier first_interval, DatePartSpecifier second_interval) {
-	throw ParserException("%s TO %s is not supported", EnumUtil::ToString(first_interval),
-	                      EnumUtil::ToString(second_interval));
+	throw ParserException("%s TO %s is not supported", magic_enum::enum_name(first_interval),
+	                      magic_enum::enum_name(second_interval));
 }
 
 DatePartSpecifier PEGTransformerFactory::TransformYearToMonth(PEGTransformer &transformer,

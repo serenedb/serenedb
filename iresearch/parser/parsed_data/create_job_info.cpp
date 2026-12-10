@@ -1,6 +1,6 @@
 #include "iresearch/parser/parsed_data/create_job_info.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parser.hpp"
@@ -51,7 +51,7 @@ string CreateJobInfo::ScheduleToString(const JobSchedule &schedule,
 	if (!parsed_schedule) {
 		return schedule.ToString();
 	}
-	string result = EnumUtil::ToString(parsed_schedule->kind) + " (";
+	auto result = absl::StrCat(magic_enum::enum_name(parsed_schedule->kind), " (");
 	result += parsed_schedule->interval->ToString() + ")";
 	if (parsed_schedule->offset) {
 		result += " OFFSET (" + parsed_schedule->offset->ToString() + ")";

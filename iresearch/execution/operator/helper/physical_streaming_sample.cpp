@@ -2,7 +2,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/to_string.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/numeric_utils.hpp"
 
 namespace duckdb {
@@ -146,9 +146,10 @@ OperatorResultType PhysicalStreamingSample::Execute(ExecutionContext &context, D
 InsertionOrderPreservingMap<string> PhysicalStreamingSample::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	if (sample_options->is_percentage) {
-		result["Sample Method"] = EnumUtil::ToString(sample_options->method) + ": " + to_string(100 * percentage) + "%";
+		result["Sample Method"] =
+		    absl::StrCat(magic_enum::enum_name(sample_options->method), ": ", to_string(100 * percentage), "%");
 	} else {
-		result["Sample Method"] = EnumUtil::ToString(sample_options->method) + ": " + to_string(rows) + " rows";
+		result["Sample Method"] = absl::StrCat(magic_enum::enum_name(sample_options->method), ": ", to_string(rows), " rows");
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/unique_ptr.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/enums/task_scheduler_type.hpp"
+#include "iresearch/execution/physical_table_scan_enum.hpp"
 
 namespace duckdb {
 

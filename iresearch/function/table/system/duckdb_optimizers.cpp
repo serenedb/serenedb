@@ -2,7 +2,6 @@
 
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/enums/optimizer_type.hpp"
 
 namespace duckdb {

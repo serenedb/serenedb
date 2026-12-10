@@ -17,7 +17,7 @@ struct ConjunctionState : public ExpressionState {
 			adaptive_filter->SetLogger(GetContext().logger);
 		} else {
 			adaptive_filter = make_uniq<AdaptiveFilter>(
-			    expr, EnumUtil::FromString<FilterReorder>(FilterReorderSetting::DefaultValue));
+			    expr, EnumFromString<FilterReorder>(FilterReorderSetting::DefaultValue));
 		}
 	}
 	SelectionVector &TempTrue() {

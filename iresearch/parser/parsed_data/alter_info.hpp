@@ -10,6 +10,7 @@
 
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/enums/alter_type.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/parser/qualified_name.hpp"
@@ -17,30 +18,6 @@
 
 namespace duckdb {
 class LogicalDependencyList;
-
-enum class AlterType : uint8_t {
-	INVALID = 0,
-	ALTER_TABLE = 1,
-	ALTER_VIEW = 2,
-	ALTER_SEQUENCE = 3,
-	CHANGE_OWNERSHIP = 4,
-	ALTER_SCALAR_FUNCTION = 5,
-	ALTER_TABLE_FUNCTION = 6,
-	SET_COMMENT = 7,
-	SET_COLUMN_COMMENT = 8,
-	ALTER_DATABASE = 9,
-	ALTER_SCHEMA = 10,
-	ALTER_PERMISSIONS = 200,
-	ALTER_ROLE = 201,
-	ALTER_INDEX = 202,
-	REPLACE_DEFINITION = 203,
-	ALTER_JOB = 204,
-	SET_SCHEMA = 205,
-	ALTER_TABLESPACE = 206,
-	ALTER_OWNED = 207,
-	ALTER_SUBSCRIPTION = 208,
-	ALTER_DATABASE_SETTINGS = 209
-};
 
 enum class AlterBindMode { BIND_ON_ALTER, SKIP_BINDING, BIND_ON_CREATE };
 

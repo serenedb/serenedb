@@ -81,6 +81,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -3049,9 +3050,8 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
               const bool expected = v && holds(cmp, *v, key);
               const bool got = next < kept && sel.get_index(next) == i;
               next += got ? 1 : 0;
-              ASSERT_EQ(got, expected)
-                << "row " << anchor + i << " key " << key << " cmp "
-                << duckdb::EnumUtil::ToString(cmp);
+              ASSERT_EQ(got, expected) << "row " << anchor + i << " key " << key
+                                       << " cmp " << magic_enum::enum_name(cmp);
             }
           }
         }
@@ -3110,7 +3110,7 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
             COMPRESSION_COL_DICT_FSST_PLUS, COMPRESSION_COL_DICT_ONPAIR,
             COMPRESSION_DICT_LZ4}) {
         SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
-                                  duckdb::EnumUtil::ToString(cmp), " shape ",
+                                  magic_enum::enum_name(cmp), " shape ",
                                   static_cast<int>(shape)));
         tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
         Write(dir, codec, {}, kRows, 4 * STANDARD_VECTOR_SIZE, value);
@@ -3229,7 +3229,7 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
     for (const auto cmp :
          {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN}) {
       SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
-                                duckdb::EnumUtil::ToString(cmp)));
+                                magic_enum::enum_name(cmp)));
       std::vector<std::string> bounds = {
         Clustered(3999), Clustered(2001), Clustered(2001),
         Clustered(17),   Clustered(4),    "",
@@ -3336,7 +3336,7 @@ TEST_F(ColCodecsTest, FiltersOnAConstantTextRowGroupMatchItsValue) {
           col->GatherFilter(state, anchor, span, sel, offered, filter,
                             *filter_state, irs::NullCheckKind::None, out);
         ASSERT_EQ(kept, expected ? offered : 0)
-          << key << " " << duckdb::EnumUtil::ToString(cmp);
+          << key << " " << magic_enum::enum_name(cmp);
         for (duckdb::idx_t k = 0; k < kept; ++k) {
           ASSERT_EQ(sel.get_index(k), 3 * k);
           ASSERT_EQ(out.GetValue(sel.get_index(k)).ToString(), text);
@@ -4046,7 +4046,7 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
   for (const auto& [type, name] : names) {
     SCOPED_TRACE(name);
     EXPECT_TRUE(duckdb::IsSereneDBCompressionType(type));
-    EXPECT_EQ(duckdb::EnumUtil::ToString(type), name);
+    EXPECT_EQ(magic_enum::enum_name(type), name);
     EXPECT_EQ(duckdb::CompressionTypeToString(type), name);
     EXPECT_TRUE(irs::codecs::IsCodec(type));
   }
@@ -4110,8 +4110,7 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
   for (const auto& [name, type] : parsed) {
     SCOPED_TRACE(name);
     EXPECT_EQ(
-      duckdb::EnumUtil::FromString<duckdb::CompressionType>(std::string{name}),
-      type);
+      duckdb::EnumFromString<duckdb::CompressionType>(std::string{name}), type);
     EXPECT_TRUE(irs::codecs::IsCodec(type));
     EXPECT_TRUE(
       absl::EqualsIgnoreCase(duckdb::CompressionTypeToString(type), name));
@@ -4120,9 +4119,9 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
 
 TEST(ColCodecNames, SetColumnCompressionAlterTypeRoundTrips) {
   constexpr auto kType = duckdb::AlterTableType::SET_COLUMN_COMPRESSION;
-  const std::string_view name = duckdb::EnumUtil::ToChars(kType);
+  const std::string_view name = magic_enum::enum_name(kType);
   EXPECT_EQ(name, "SET_COLUMN_COMPRESSION");
-  EXPECT_EQ(duckdb::EnumUtil::FromString<duckdb::AlterTableType>(name), kType);
+  EXPECT_EQ(duckdb::EnumFromString<duckdb::AlterTableType>(name), kType);
 }
 
 TEST_F(ColCodecsTest, CorruptedDictionaryCodesAreRejected) {
@@ -6224,8 +6223,7 @@ TEST_F(ColCodecsTest, DictionarySegmentsOfOnlyNullsReadAndFilter) {
       for (const auto cmp :
            {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL, Cmp::COMPARE_LESSTHAN,
             Cmp::COMPARE_GREATERTHANOREQUALTO}) {
-        SCOPED_TRACE(
-          absl::StrCat(duckdb::EnumUtil::ToString(cmp), " '", key, "'"));
+        SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(cmp), " '", key, "'"));
         const duckdb::ExpressionFilter filter{
           Compared(cmp, duckdb::Value{std::string{key}})};
         ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,
@@ -6236,7 +6234,7 @@ TEST_F(ColCodecsTest, DictionarySegmentsOfOnlyNullsReadAndFilter) {
     }
     for (const auto check :
          {Cmp::OPERATOR_IS_NULL, Cmp::OPERATOR_IS_NOT_NULL}) {
-      SCOPED_TRACE(duckdb::EnumUtil::ToString(check));
+      SCOPED_TRACE(magic_enum::enum_name(check));
       const duckdb::ExpressionFilter filter{
         NullChecked(check, duckdb::LogicalType::VARCHAR)};
       ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,
@@ -6334,7 +6332,7 @@ TEST_F(ColCodecsTest, RangeFiltersAfterAPartialScanMatchTheValues) {
               Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN,
               Cmp::COMPARE_GREATERTHANOREQUALTO}) {
           SCOPED_TRACE(absl::StrCat(scanned, " rows scanned, ",
-                                    duckdb::EnumUtil::ToString(cmp), " '", key,
+                                    magic_enum::enum_name(cmp), " '", key,
                                     "'"));
           for (const auto& cached : CacheKeys(r, *col)) {
             cache.Delete(cached);
@@ -6487,8 +6485,8 @@ TEST_F(ColCodecsTest, DictionaryFiltersOnABlobColumnMatchTheBytes) {
       for (const auto cmp :
            {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL, Cmp::COMPARE_LESSTHAN,
             Cmp::COMPARE_GREATERTHANOREQUALTO}) {
-        SCOPED_TRACE(absl::StrCat(duckdb::EnumUtil::ToString(cmp), " ",
-                                  key.size(), " bytes"));
+        SCOPED_TRACE(
+          absl::StrCat(magic_enum::enum_name(cmp), " ", key.size(), " bytes"));
         const duckdb::ExpressionFilter filter{
           Compared(cmp, duckdb::Value::BLOB_RAW(key))};
         ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,

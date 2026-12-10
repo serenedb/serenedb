@@ -31,18 +31,18 @@ string JoinRef::ToString() const {
 	switch (ref_type) {
 	case JoinRefType::REGULAR:
 		if (JoinTypeUsesStandardSyntax(type)) {
-			result += EnumUtil::ToString(type) + " JOIN ";
+			absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
 		} else {
-			result += "JOIN BY (TYPE " + EnumUtil::ToString(type) + ") ";
+			absl::StrAppend(&result, "JOIN BY (TYPE ", magic_enum::enum_name(type), ") ");
 		}
 		break;
 	case JoinRefType::NATURAL:
 		result += "NATURAL ";
-		result += EnumUtil::ToString(type) + " JOIN ";
+		absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
 		break;
 	case JoinRefType::ASOF:
 		result += "ASOF ";
-		result += EnumUtil::ToString(type) + " JOIN ";
+		absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
 		break;
 	case JoinRefType::CROSS:
 		result += is_implicit ? ", " : "CROSS JOIN ";
@@ -54,7 +54,7 @@ string JoinRef::ToString() const {
 		result += "DEPENDENT JOIN ";
 		break;
 	case JoinRefType::NEAREST:
-		result += EnumUtil::ToString(type) + " JOIN ";
+		absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
 		break;
 	}
 	result += right->ToString();

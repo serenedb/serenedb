@@ -158,7 +158,7 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(const string &pool, idx_t task_count);
+	static string ConstructLogMessage(std::string_view pool, idx_t task_count);
 };
 
 class ProgressVerificationLogType : public LogType {
@@ -170,7 +170,7 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(const string &invariant, const string &operator_name, const string &pipeline,
+	static string ConstructLogMessage(std::string_view invariant, const string &operator_name, const string &pipeline,
 	                                  const string &detail);
 };
 

@@ -18,13 +18,6 @@ struct CreateScalarFunctionInfo;
 //===--------------------------------------------------------------------===//
 // Alter Scalar Function
 //===--------------------------------------------------------------------===//
-enum class AlterScalarFunctionType : uint8_t {
-	INVALID = 0,
-	ADD_FUNCTION_OVERLOADS = 1,
-	RENAME_SCALAR_FUNCTION = 200,
-	SET_FUNCTION_ATTRIBUTES = 201
-};
-
 struct AlterScalarFunctionInfo : public AlterInfo, public RoutineReference {
 	AlterScalarFunctionInfo(AlterScalarFunctionType type, const AlterEntryData &data);
 	~AlterScalarFunctionInfo() override;

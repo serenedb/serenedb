@@ -10,6 +10,7 @@
 
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/enums/alter_type.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -164,8 +165,6 @@ public:
 	void Serialize(Serializer &serializer) const;
 	static DependencyDependentFlags Deserialize(Deserializer &deserializer);
 };
-
-enum class AlterTableType : uint8_t;
 
 struct SubDependency {
 public:

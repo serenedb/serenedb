@@ -786,11 +786,9 @@ void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
   irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves, uint64_t groups = ~uint64_t{0});
+  bool prepare_leaves, uint64_t skip_groups = 0);
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg);
-
-uint64_t CheckedGroups(ScanGlobalState& g, ScanLocalState& l, uint32_t seg);
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
                                       const irs::SegmentView& seg,

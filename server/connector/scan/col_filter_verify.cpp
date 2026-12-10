@@ -106,18 +106,26 @@ double ColFilterVerify::Share() const {
   return share;
 }
 
+namespace {
+
+bool InGroups(const ScanGlobalState::ColFilter& cf, uint64_t groups) noexcept {
+  return cf.group != irs::ClauseGroups::kNone && (groups >> cf.group & 1) != 0;
+}
+
+}  // namespace
+
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
   irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves, uint64_t groups) {
+  bool prepare_leaves, uint64_t skip_groups) {
   out.segment_dead = false;
   out.active.clear();
   if (filters.empty()) {
     return;
   }
   for (const auto& cf : filters) {
-    if (cf.group != irs::ClauseGroups::kNone && (groups >> cf.group & 1) == 0) {
+    if (InGroups(cf, skip_groups)) {
       continue;
     }
     irs::ColFilterSpec spec{
@@ -202,44 +210,44 @@ bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
          !g.GroupsClaims() && RowsOnlySegment(seg);
 }
 
-uint64_t CheckedGroups(ScanGlobalState& g, ScanLocalState& l, uint32_t seg) {
-  if (g.GroupsClaims()) {
-    EnsureSegmentQuery(g, &l, seg);
-    return g.segments[seg].checked;
-  }
-  return UsesColumnForms(g, g.reader[seg]) ? ~uint64_t{0} : 0;
-}
-
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   if (classified_seg == seg) {
     return;
   }
+  classified_seg = seg;
   const auto& segment = g.reader[seg];
   ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls,
                             true);
-  if (const auto groups =
-        seg_cls.segment_dead ? 0 : CheckedGroups(g, *this, seg);
-      groups != 0) {
+  if (seg_cls.segment_dead) {
+    return;
+  }
+  uint64_t unchecked = 0;
+  if (g.GroupsClaims()) {
+    EnsureSegmentQuery(g, this, seg);
+    const auto checked = g.segments[seg].checked;
+    if (checked == 0) {
+      return;
+    }
     if (absl::c_any_of(g.col_filters,
                        [&](const ScanGlobalState::ColFilter& cf) {
-                         return cf.group != irs::ClauseGroups::kNone &&
-                                (groups >> cf.group & 1) != 0;
+                         return InGroups(cf, checked);
                        })) {
       ClassifySegmentColFilters(segment, g, g.col_filters, filter_states,
-                                seg_cls, true, ~groups);
+                                seg_cls, true, checked);
     }
-    ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
-                              column_form_cls, true, groups);
-    if (column_form_cls.segment_dead) {
-      seg_cls.segment_dead = true;
-      seg_cls.active.clear();
-    } else {
-      seg_cls.active.insert(seg_cls.active.end(),
-                            column_form_cls.active.begin(),
-                            column_form_cls.active.end());
-    }
+    unchecked = ~checked;
+  } else if (!UsesColumnForms(g, segment)) {
+    return;
   }
-  classified_seg = seg;
+  ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
+                            column_form_cls, true, unchecked);
+  if (column_form_cls.segment_dead) {
+    seg_cls.segment_dead = true;
+    seg_cls.active.clear();
+    return;
+  }
+  seg_cls.active.insert(seg_cls.active.end(), column_form_cls.active.begin(),
+                        column_form_cls.active.end());
 }
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,

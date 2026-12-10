@@ -308,7 +308,10 @@ struct SmallHugeintInputs {
 			auto data = UnifiedVectorFormat::GetData<INPUT_TYPE>(format);
 			uint64_t bits = 0;
 			for (idx_t i = 0; i < count; i += count / SAMPLES + 1) {
-				bits |= static_cast<uint64_t>(data[format.sel->get_index(i)]) + (uint64_t(1) << 52);
+				const auto idx = format.sel->get_index(i);
+				if (format.validity.RowIsValid(idx)) {
+					bits |= static_cast<uint64_t>(data[idx]) + (uint64_t(1) << 52);
+				}
 			}
 			return bits < (uint64_t(1) << 53);
 		}

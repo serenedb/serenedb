@@ -31,8 +31,15 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/formats/term_reader.hpp>
+#include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/levenshtein_filter.hpp>
+#include <iresearch/search/filters/prefix_filter.hpp>
+#include <iresearch/search/filters/range_filter.hpp>
+#include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <numeric>
@@ -374,14 +381,66 @@ void RunKeys(const ScanGlobalState& g,
   }
 }
 
-bool ConstantCount(const irs::Filter& filter) {
+bool SingleValued(const irs::SegmentView& segment, irs::field_id field,
+                  irs::DictRef dict) {
+  const auto* reader = segment.Field(field, dict);
+  return !reader || reader->single_valued;
+}
+
+template<typename... Filters>
+bool CountsFromTerms(const irs::Filter& filter,
+                     const irs::SegmentView& segment) {
+  bool counts = false;
+  const auto check = [&]<typename Typed> {
+    if (filter.type() != irs::Type<Typed>::id()) {
+      return false;
+    }
+    const auto& typed = irs::utils::downCast<Typed>(filter);
+    counts = SingleValued(segment, typed.field_id(), typed.dict());
+    return true;
+  };
+  (check.template operator()<Filters>() || ...);
+  return counts;
+}
+
+bool CountsFromTermList(const irs::BooleanFilter& boolean,
+                        const irs::SegmentView& segment) {
+  const auto terms = boolean.Terms(irs::Occur::Should);
+  if (terms.size() < 2 || boolean.Size(irs::Occur::Must) != 0 ||
+      boolean.Size(irs::Occur::MustNot) != 0 ||
+      !boolean.Filters(irs::Occur::Should).empty() ||
+      boolean.MinShouldMatch() > 1 ||
+      !absl::c_all_of(terms, [&](const irs::TermClause& term) {
+        return irs::SameField(term, terms.front());
+      })) {
+    return false;
+  }
+  return SingleValued(segment, terms.front().field, terms.front().dict);
+}
+
+bool ConstantCount(const irs::Filter& filter, const irs::SegmentView& segment) {
   if (filter.type() == irs::Type<irs::ByTerm>::id()) {
+    return true;
+  }
+  if (CountsFromTerms<irs::ByPrefix, irs::ByPrefixes, irs::ByRange,
+                      irs::ByRegexp, irs::AutomatonFilter, irs::ByWildcard,
+                      irs::ByEditDistance>(filter, segment)) {
     return true;
   }
   if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
     return false;
   }
   const auto& boolean = irs::utils::downCast<irs::BooleanFilter>(filter);
+  if (const auto must = boolean.Filters(irs::Occur::Must);
+      must.size() == 1 && boolean.Size(irs::Occur::Must) == 1 &&
+      boolean.Size(irs::Occur::Should) == 0 &&
+      boolean.Size(irs::Occur::MustNot) == 0 && must.front() &&
+      must.front()->type() != irs::Type<irs::ByTerm>::id()) {
+    return ConstantCount(*must.front(), segment);
+  }
+  if (CountsFromTermList(boolean, segment)) {
+    return true;
+  }
   size_t terms = 0;
   size_t others = 0;
   for (const auto occur :
@@ -522,9 +581,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 
   const auto where = g.ClaimedWhere();
-  const bool constant_count = g.shape == ScanShape::Count &&
-                              g.col_filters.empty() && where &&
-                              ConstantCount(*where);
+  const bool count_where =
+    g.shape == ScanShape::Count && g.col_filters.empty() && where;
   const auto unique = UniqueBound(g, where.get());
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
   irs::ColFilterStateCache states;
@@ -545,7 +603,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     const auto count = groups.Count();
     const bool split =
       g.splittable && count > 1 &&
-      !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
+      !(count_where && !segment.skips && sub.LiveDocs() == sub.Docs() &&
+        ConstantCount(*where, sub));
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
       ClassifySegmentColFilters(sub, g, g.col_filters, states, cls, false);

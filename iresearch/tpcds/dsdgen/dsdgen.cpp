@@ -285,20 +285,29 @@ DSDGenGenerator::~DSDGenGenerator() {
 struct TPCDSDSDGenParameters {
 	TPCDSDSDGenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const string &suffix) {
 		tables.resize(DBGEN_VERSION);
+		appends.resize(DBGEN_VERSION);
 		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
 			auto table_def = GetTDefByNumber(table_id);
 			auto table_name = string(table_def.name) + suffix;
 			tables[table_id] = catalog.GetEntry<TableCatalogEntry>(
 			    context, QualifiedName(catalog.GetName(), schema, Identifier(table_name)));
+			appends[table_id] = tables[table_id]->BeginAppend(context);
+		}
+	}
+
+	void Finish() {
+		for (auto &append : appends) {
+			append->Finish();
 		}
 	}
 
 	vector<optional_ptr<TableCatalogEntry>> tables;
+	vector<unique_ptr<TableAppend>> appends;
 };
 
 class TPCDSDataAppender {
 public:
-	TPCDSDataAppender(ClientContext &context, TPCDSDSDGenParameters &parameters, double scale, idx_t flush_count,
+	TPCDSDataAppender(ClientContext &context, TPCDSDSDGenParameters &parameters, double scale,
 	                  optional_ptr<atomic<idx_t>> generated_work_counter = nullptr, int target_table = -1)
 	    : context(context), parameters(parameters), scale(scale), generated_work_counter(generated_work_counter) {
 		append_info.resize(DBGEN_VERSION);
@@ -306,8 +315,8 @@ public:
 			if (target_table != -1 && !DSDGenPhysicalTableMatches(target_table, table_id)) {
 				continue;
 			}
-			auto &table_entry = *parameters.tables[table_id];
-			auto append = make_uniq<tpcds_append_information>(context, &table_entry, flush_count);
+			auto append =
+			    make_uniq<tpcds_append_information>(context, *parameters.tables[table_id], *parameters.appends[table_id]);
 			append->table_def = GetTDefByNumber(table_id);
 			append_info[table_id] = std::move(append);
 		}
@@ -343,6 +352,14 @@ public:
 		for (auto &append : append_info) {
 			if (append) {
 				append->Close();
+			}
+		}
+	}
+
+	void Combine() {
+		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
+			if (append_info[table_id]) {
+				append_info[table_id]->Combine(*parameters.appends[table_id]);
 			}
 		}
 	}
@@ -411,6 +428,7 @@ public:
 
 	void ExecuteTask() override {
 		appender.AppendTableData(work_item);
+		appender.Flush();
 	}
 
 	string TaskType() const override {
@@ -452,6 +470,8 @@ public:
 
 		InitializeDSDgen(scale);
 		InitializeWork();
+		parameters =
+		    make_uniq<TPCDSDSDGenParameters>(context, Catalog::GetCatalog(context, catalog_name), schema, this->suffix);
 
 #ifndef DUCKDB_NO_THREADS
 		auto thread_count = TaskScheduler::QueryThreads(context);
@@ -459,8 +479,6 @@ public:
 		if (thread_count > 1 && HasParallelWork()) {
 			mode = DSDGenMode::PARALLEL;
 			can_yield = true;
-			auto &catalog = Catalog::GetCatalog(context, catalog_name);
-			parameters = make_uniq<TPCDSDSDGenParameters>(context, catalog, schema, this->suffix);
 			InitializeParallelWorkItems();
 			return;
 		}
@@ -585,9 +603,8 @@ private:
 			                           launched_offset < parallel_work_items.size();
 			     thread_idx++, launched_offset++) {
 				auto &work_item = parallel_work_items[launched_offset];
-				new_appenders.push_back(make_uniq<TPCDSDataAppender>(context, *parameters, scale,
-				                                                     NumericLimits<int64_t>::Maximum(),
-				                                                     &generated_work, work_item.table_id));
+				new_appenders.push_back(
+				    make_uniq<TPCDSDataAppender>(context, *parameters, scale, &generated_work, work_item.table_id));
 			}
 			for (auto &appender : new_appenders) {
 				auto task = make_uniq<ParallelTPCDSAppendTask>(executor, *appender,
@@ -610,18 +627,10 @@ private:
 
 	void InitializeAppendInfo() {
 		append_info.resize(DBGEN_VERSION);
-		auto &catalog = Catalog::GetCatalog(context, catalog_name);
-
 		for (int table_idx = CALL_CENTER; table_idx < DBGEN_VERSION; table_idx++) {
-			auto table_def = GetTDefByNumber(table_idx);
-			auto table_name = table_def.name + suffix;
-			D_ASSERT(table_def.name);
-			auto &table_entry = catalog.GetEntry<TableCatalogEntry>(
-			    context, QualifiedName(catalog.GetName(), schema, Identifier(table_name)));
-
-			auto append =
-			    make_uniq<tpcds_append_information>(context, &table_entry, BaseAppender::DEFAULT_FLUSH_COUNT);
-			append->table_def = table_def;
+			auto append = make_uniq<tpcds_append_information>(context, *parameters->tables[table_idx],
+			                                                  *parameters->appends[table_idx]);
+			append->table_def = GetTDefByNumber(table_idx);
 			append_info[table_idx] = std::move(append);
 		}
 	}
@@ -725,7 +734,7 @@ private:
 				continue;
 			}
 			auto flushed_count = finished_appender.appender->GeneratedWork();
-			finished_appender.appender->Flush();
+			finished_appender.appender->Combine();
 			flushed_work.fetch_add(flushed_count);
 			parallel_next_flush_step[table_id]++;
 			finished_appenders.erase(finished_appenders.begin() + UnsafeNumericCast<int64_t>(appender_idx));
@@ -750,7 +759,11 @@ private:
 		for (idx_t table_idx = CALL_CENTER; table_idx < append_info.size(); table_idx++) {
 			if (append_info[table_idx]) {
 				append_info[table_idx]->Close();
+				append_info[table_idx]->Combine(*parameters->appends[table_idx]);
 			}
+		}
+		if (parameters) {
+			parameters->Finish();
 		}
 		generated_work.store(total_work);
 		flushed_work.store(total_work);

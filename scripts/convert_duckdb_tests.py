@@ -63,6 +63,7 @@ REMOVED = {
         "storage/wal/wal_torn_uncommitted_row_group.test"),
     "DuckDB in-memory databases": ("connect/connect_string_ephemeral.test", "connect/connect_syntax.test"),
     "extension framework": (
+        "azure_vfs_ops.test", "curl_client/test_load_other_extensions.test",
         "peg_parser/parser/load_extension.test", "peg_parser/transformer/load_statement.test",
         "peg_parser/transformer/update_extensions.test", "settings/test_external_access_metadata.test",
         "table_function/duckdb_extensions.test"),

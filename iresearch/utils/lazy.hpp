@@ -75,7 +75,9 @@ class LazyPointer {
     return _value;
   }
 
- protected:
+  void Reset() noexcept { _value = nullptr; }
+
+ private:
   mutable BlockingOnce _once;
   mutable P _value;
 };
@@ -84,12 +86,7 @@ class LazyPointer {
 
 template<typename T>
 class Lazy<std::shared_ptr<T>>
-  : public detail::LazyPointer<std::shared_ptr<T>> {
- public:
-  std::shared_ptr<T> Share() const noexcept {
-    return this->Done() ? this->_value : nullptr;
-  }
-};
+  : public detail::LazyPointer<std::shared_ptr<T>> {};
 
 template<typename T, typename D>
 class Lazy<std::unique_ptr<T, D>>

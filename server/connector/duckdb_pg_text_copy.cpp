@@ -22,18 +22,18 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/formats/copy_encoding.hpp>
-#include <duckdb/formats/copy_from.hpp>
-#include <duckdb/function/copy_function.hpp>
-#include <duckdb/function/table/read_csv.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/parsed_data/create_copy_function_info.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/formats/copy_encoding.hpp>
+#include <iresearch/formats/copy_from.hpp>
+#include <iresearch/function/copy_function.hpp>
+#include <iresearch/function/table/read_csv.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parser/parsed_data/create_copy_function_info.hpp>
 #include <memory>
 #include <optional>
 #include <string>

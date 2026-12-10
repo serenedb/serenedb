@@ -137,10 +137,10 @@ def test_a_using_declaration_is_not_a_coverage_target(monkeypatch, tmp_path):
 @pytest.mark.parametrize("path,test", [
     ("tests/server/connector/pg_progress_registry_test.cpp", True),
     ("resources/tests/iresearch/europarl.subset.txt", True),
-    ("third_party/duckdb/test/common/test_async_file_writer.cpp", True),
+    ("third_party/fmt/test/format-test.cc", True),
     ("third_party/re2/re2/testing/backtrack.cc", True),
     ("server/connector/duckdb_client_state.cpp", False),
-    ("third_party/duckdb/src/function/window/window_distinct_aggregator.cpp", False),
+    ("iresearch/function/window/window_distinct_aggregator.cpp", False),
 ])
 def test_is_test(path, test):
     assert diff.is_test(path) is test

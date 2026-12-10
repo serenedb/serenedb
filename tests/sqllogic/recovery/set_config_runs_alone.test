@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE set_config_alone_names AS
+SELECT 'set_config_alone_absent(integer)' AS name;
+
+
+statement ok
+SET sdb_faults = 'set_config_applied';
+
+
+connection set_config_alone
+query async
+SELECT count(*) AS calls
+FROM (
+  SELECT set_config('application_name', 'set_config_alone', false) AS v
+  UNION ALL
+  SELECT to_regprocedure(n.name)::text
+  FROM set_config_alone_names n, (SELECT pg_sleep(2) AS z) s
+  WHERE s.z IS NULL
+) u
+----
+calls
+2
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-set_config_applied:parked';
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_procedure_in_after_find';
+
+
+connection default
+statement ok
+SELECT pg_sleep(3);
+
+
+connection default
+statement error
+SET sdb_faults = '-pause_procedure_in_after_find:parked';
+----
+db error: ERROR: failure point '-pause_procedure_in_after_find:parked' not set
+
+
+connection default
+statement ok
+RESET sdb_faults;
+
+
+wait

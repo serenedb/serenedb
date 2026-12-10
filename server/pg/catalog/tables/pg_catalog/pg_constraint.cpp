@@ -19,8 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/parser/constraints/list.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/parser/constraints/list.hpp>
 #include <optional>
 #include <ranges>
 
@@ -96,7 +96,8 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
         row.table, *row.As<duckdb::CheckConstraint>().expression));
     }),
     Col<"conbin">([](const ConstraintRow& row) {
-      return ExpressionText(*row.As<duckdb::CheckConstraint>().expression);
+      return ExpressionText(row.table,
+                            *row.As<duckdb::CheckConstraint>().expression);
     }));
 
   static constexpr auto kNotNull = Shape<kSql, const ConstraintRow>(

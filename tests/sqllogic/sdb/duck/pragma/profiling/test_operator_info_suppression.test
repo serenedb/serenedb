@@ -1,0 +1,135 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that operator is suppressed when tracked_metrics does not match operator.*.
+
+# When tracked_metrics only matches query.*, operator should be absent.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['query.*'];
+
+statement ok
+SELECT 42;
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+query
+SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='metrics_output' AND column_name='operator');
+----
+f
+
+# Query metrics are still present.
+statement ok
+SELECT query.total_time FROM metrics_output;
+
+# When tracked_metrics matches operator.*, operator should be present.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['operator.*'];
+
+statement ok
+SELECT 42;
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+query
+SELECT operator IS NOT NULL FROM metrics_output;
+----
+t
+
+# When tracked_metrics is *, operator should be present.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['*'];
+
+statement ok
+SELECT 42;
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+query
+SELECT operator IS NOT NULL FROM metrics_output;
+----
+t
+
+# When tracked_metrics includes only system.*, operator should be absent.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['system.*'];
+
+statement ok
+SELECT 42;
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+query
+SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='metrics_output' AND column_name='operator');
+----
+f
+
+# When tracked_metrics includes a specific operator metric, operator should be present.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['operator.timing'];
+
+statement ok
+SELECT 42;
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+query
+SELECT operator IS NOT NULL FROM metrics_output;
+----
+t

@@ -1,0 +1,54 @@
+# description: Test simple updates on the ART
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+CREATE INDEX i_index ON integers(i)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE integers SET i=10 WHERE i=1
+
+# con sees the new state
+connection con1
+query
+SELECT * FROM integers WHERE i < 5
+----
+i
+
+connection con1
+query
+SELECT * FROM integers WHERE i > 0
+----
+i
+10
+
+# con2 sees the old state
+connection con2
+query
+SELECT * FROM integers WHERE i < 5
+----
+i
+1
+
+connection con2
+query
+SELECT * FROM integers WHERE i > 0
+----
+i
+1
+
+connection con1
+statement ok
+ROLLBACK

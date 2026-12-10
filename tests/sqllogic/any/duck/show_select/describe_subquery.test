@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: Test describe in subquery
+
+query
+SELECT column_name FROM (DESCRIBE SELECT 42 AS a)
+----
+a
+
+query
+SELECT t.column_name FROM (DESCRIBE SELECT 42 AS a) t
+----
+a
+
+statement ok
+(DESCRIBE SELECT 42 AS a)
+
+statement ok
+CREATE TABLE t AS SELECT 42 AS a
+
+query
+SELECT t.column_name FROM (DESCRIBE t) t
+----
+a
+
+statement ok
+FROM (SHOW databases) t
+
+query rowsort
+SELECT column_name FROM (DESCRIBE ( DESCRIBE SELECT * FROM (SELECT 32 as a)));
+----
+column_name
+column_type
+default
+extra
+key
+null
+
+statement ok
+(DESCRIBE (values(42))) UNION ALL (DESCRIBE (values(42)));

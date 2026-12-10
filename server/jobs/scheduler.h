@@ -24,15 +24,15 @@
 
 #include <cstdint>
 #include <deque>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/job_schedule.hpp>
-#include <duckdb/catalog/schema_info.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/optional_ptr.hpp>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/main/attached_database.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/job_schedule.hpp>
+#include <iresearch/catalog/schema_info.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/main/attached_database.hpp>
 #include <memory>
 #include <string>
 #include <vector>

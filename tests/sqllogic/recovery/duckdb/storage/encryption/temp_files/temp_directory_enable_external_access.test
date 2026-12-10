@@ -1,0 +1,16 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# cannot modify the temp directory when enable_external_access is set
+statement error disabled by configuration
+SET temp_directory='${__TEST_DIR__}/new_temp_dir'
+
+statement error disabled by configuration
+RESET temp_directory
+
+# 10M row table with 8B rows -> 80MB uncompressed - this requires the temp directory
+statement ok
+CREATE TEMPORARY TABLE tbl AS FROM range(10_000_000)

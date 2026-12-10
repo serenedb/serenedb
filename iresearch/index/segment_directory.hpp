@@ -20,16 +20,21 @@
 
 #pragma once
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/main/database.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 
 namespace irs {
 
@@ -67,22 +72,36 @@ class SegmentDirectory {
   bool _pack;
 };
 
-class SegmentFileHold {
+class SegmentPartRefs {
  public:
-  SegmentFileHold(std::shared_ptr<const SegmentDirectory> directory,
-                  uint64_t number, uint8_t kinds);
-  SegmentFileHold(const SegmentFileHold&) = delete;
-  SegmentFileHold& operator=(const SegmentFileHold&) = delete;
-  ~SegmentFileHold();
+  explicit SegmentPartRefs(uint8_t parts) noexcept
+    : _parts{static_cast<uint32_t>(std::popcount(parts))} {
+    ForEachSetBit(parts, [&](uint32_t part) {
+      _refs[part].store(1, std::memory_order_relaxed);
+    });
+  }
+  SegmentPartRefs(const SegmentPartRefs&) = delete;
+  SegmentPartRefs& operator=(const SegmentPartRefs&) = delete;
 
-  const std::shared_ptr<const SegmentDirectory>& Directory() const noexcept {
-    return _directory;
+  void Hold(size_t part) noexcept {
+    [[maybe_unused]] const auto refs =
+      _refs[part].fetch_add(1, std::memory_order_relaxed);
+    SDB_ASSERT(refs != 0);
+  }
+
+  [[nodiscard]] bool Release(size_t part) noexcept {
+    if (_refs[part].fetch_sub(1, std::memory_order_acq_rel) != 1) {
+      return false;
+    }
+    if (_parts.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+      delete this;
+    }
+    return true;
   }
 
  private:
-  std::shared_ptr<const SegmentDirectory> _directory;
-  uint64_t _number;
-  uint8_t _kinds;
+  std::array<std::atomic<uint32_t>, kFileParts.size()> _refs{};
+  std::atomic<uint32_t> _parts;
 };
 
 }  // namespace irs

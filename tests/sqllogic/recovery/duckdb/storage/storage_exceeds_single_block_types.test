@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storage that exceeds a single block with different types
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER, b BIGINT);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22), (12, 21), (NULL, NULL)
+
+loop i 0 16
+
+statement ok
+INSERT INTO test FROM test
+
+endloop
+
+query
+SELECT SUM(a) + SUM(b) FROM test
+----
+6619136
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a) + SUM(b) FROM test
+----
+6619136
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a) + SUM(b) FROM test
+----
+6619136

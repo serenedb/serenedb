@@ -23,8 +23,8 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstdint>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -41,7 +41,7 @@
 namespace irs {
 
 class ReadContext;
-class SegmentColumns;
+class SegmentReader;
 
 inline constexpr size_t kCentroidTermWidth = 4;
 

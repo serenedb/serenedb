@@ -1,0 +1,59 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
+# description: ART FP String Constraint
+
+statement ok
+CREATE TABLE numbers(i varchar PRIMARY KEY, j INTEGER)
+
+# insert two conflicting pairs at the same time
+statement error
+INSERT INTO numbers VALUES ('1', 4), ('1', 5)
+----
+db error: ERROR: duplicate key value violates unique constraint "numbers_pkey"
+DETAIL: Key (i)=(1) already exists.
+
+
+# insert unique values
+statement ok
+INSERT INTO numbers VALUES ('1', 4), ('2', 5)
+
+query rowsort
+SELECT * FROM numbers
+----
+i	j
+1	4
+2	5
+
+# insert a duplicate value as part of a chain of values
+statement error
+INSERT INTO numbers VALUES ('6', 6), ('1', 4);
+----
+db error: ERROR: duplicate key value violates unique constraint "numbers_pkey"
+DETAIL: Key (i)=(1) already exists.
+
+
+# now insert just the first value
+statement ok
+INSERT INTO numbers VALUES ('6', 6);
+
+query rowsort
+SELECT * FROM numbers
+----
+i	j
+1	4
+2	5
+6	6
+
+# insert NULL value in PRIMARY KEY is not allowed
+statement error
+INSERT INTO numbers VALUES (NULL, 4);
+----
+db error: ERROR: null value in column "i" of relation "numbers" violates not-null constraint
+DETAIL: Failing row contains (null, 4).
+
+
+# update NULL is also not allowed
+statement error
+UPDATE numbers SET i=NULL;
+----
+db error: ERROR: null value in column "i" of relation "numbers" violates not-null constraint
+DETAIL: Failing row contains (null, 4).

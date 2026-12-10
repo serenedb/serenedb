@@ -1,5 +1,6 @@
 ---
 title: CREATE TEXT SEARCH DICTIONARY
+description: "Define a full-text search analyzer with CREATE TEXT SEARCH DICTIONARY: chain stages that split, normalize and stem text, and set feature flags."
 split: headings
 ---
 

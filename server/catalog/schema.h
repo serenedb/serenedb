@@ -23,13 +23,13 @@
 #include <absl/functional/function_ref.h>
 
 #include <array>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/standard_entry.hpp>
-#include <duckdb/common/enums/on_create_conflict.hpp>
-#include <duckdb/function/macro_function.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
 #include <functional>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/standard_entry.hpp>
+#include <iresearch/common/enums/on_create_conflict.hpp>
+#include <iresearch/function/macro_function.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <memory>
 #include <span>
 

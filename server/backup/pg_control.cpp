@@ -29,8 +29,8 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/query_context.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>

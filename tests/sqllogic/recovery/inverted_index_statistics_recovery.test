@@ -1,11 +1,11 @@
 control substitution on
 
-# Column statistics persist in the .col footer: per-rowgroup min/max + null
-# flags (in the rowgroup DataPointers) and the optional distinct
+# Column statistics persist in the segment's .seg file: per-rowgroup min/max +
+# null flags (in the rowgroup DataPointers) and the optional distinct
 # statistics. After a serened restart they must reload identically -- the
 # merged stats the optimizer sees (min/max, null flags, approx_unique) are
-# rebuilt at reader open from the on-disk footer, so a crash must not lose
-# them. Persistence canary for col_writer's footer + DirectoryReaderImpl::Init.
+# rebuilt at reader open from the on-disk column metadata, so a crash must not
+# lose them.
 
 statement ok
 CREATE TABLE stat_rec (
@@ -72,7 +72,7 @@ SELECT 1;
 1
 
 
-# --- post-restart: stats reloaded from the footer must be identical ---
+# --- post-restart: stats reloaded from the .seg file must be identical ---
 
 connection after_crash
 query

@@ -1,0 +1,108 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test various DDL operations in an explicit schema
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS simple (TYPE POSTGRES)
+
+statement ok
+DROP SCHEMA IF EXISTS simple.new_schema CASCADE
+
+statement ok
+create schema simple.new_schema;
+
+statement error already exists
+create schema simple.new_schema;
+
+statement ok
+create schema if not exists simple.new_schema;
+
+statement ok
+create table simple.new_schema.newtable(i int);
+
+statement ok
+insert into simple.new_schema.newtable values (42)
+
+query
+SELECT * FROM simple.new_schema.newtable
+----
+42
+
+statement ok
+update simple.new_schema.newtable set i=84
+
+query
+SELECT * FROM simple.new_schema.newtable
+----
+84
+
+statement ok
+ALTER TABLE simple.new_schema.newtable ADD COLUMN j INTEGER
+
+query
+SELECT * FROM simple.new_schema.newtable
+----
+84	NULL
+
+statement ok
+ALTER TABLE simple.new_schema.newtable RENAME COLUMN j TO k
+
+query
+SELECT k FROM simple.new_schema.newtable
+----
+NULL
+
+statement ok
+ALTER TABLE simple.new_schema.newtable DROP COLUMN k
+
+query
+SELECT * FROM simple.new_schema.newtable
+----
+84
+
+statement ok
+ALTER TABLE simple.new_schema.newtable RENAME TO newtable2
+
+query
+SELECT * FROM simple.new_schema.newtable2
+----
+84
+
+statement ok
+CREATE INDEX i_index ON simple.new_schema.newtable2(i)
+
+statement error already exists
+CREATE INDEX i_index ON simple.new_schema.newtable2(i)
+
+statement ok
+CREATE INDEX IF NOT EXISTS i_index ON simple.new_schema.newtable2(i)
+
+statement ok
+DROP INDEX simple.new_schema.i_index
+
+statement ok
+delete from simple.new_schema.newtable2
+
+statement ok
+create view simple.new_schema.newview as select 42
+
+statement ok
+drop table simple.new_schema.newtable2;
+
+statement ok
+drop view simple.new_schema.newview
+
+statement ok
+drop schema simple.new_schema

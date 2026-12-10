@@ -1,0 +1,48 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Re-checkpointing an unchanged legacy (pre-v1.5) geometry column should not fail
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.t1 AS SELECT i, ('POINT(' || i || ' ' || i || ')')::GEOMETRY AS geom FROM range(1000) tbl(i);
+
+statement ok
+CHECKPOINT db;
+
+# delete from another column's row group - the geometry column itself is unchanged,
+# but the row group has changes, forcing the unchanged legacy geometry column to be re-checkpointed
+statement ok
+DELETE FROM db.t1 WHERE i = 5;
+
+statement ok
+CHECKPOINT db;
+
+query
+SELECT count(*), count(geom) FROM db.t1;
+----
+999	999
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*), count(geom) FROM db.t1;
+----
+999	999
+
+query
+SELECT geom FROM db.t1 WHERE i = 4;
+----
+POINT (4 4)

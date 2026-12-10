@@ -20,10 +20,10 @@
 
 #pragma once
 
+#include <iresearch/icu/text/text_transform.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
-#include <text_transform.hpp>
 #include <tuple>
 #include <vector>
 
@@ -112,6 +112,9 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
   std::string _decompose_buf;
   CasePath _case_path = CasePath::Fast;
 };
+
+extern template class TypedTokenizer<NormalizingTokenizer>;
+extern template struct TypedTokenStage<NormalizingTokenizer>;
 
 }  // namespace analysis
 }  // namespace irs

@@ -22,21 +22,36 @@
 #include <absl/strings/str_format.h>
 
 #include <cstdio>
-#include <duckdb/main/connection.hpp>
 #include <functional>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "app/embedded.h"
 #include "bench_module.h"
 #include "test_resources.hpp"
 
+namespace {
+
+std::optional<duckdb::Connection> gEngineConnection;
+
+}  // namespace
+
 duckdb::ClientContext& tests::EngineContext() {
-  static duckdb::Connection connection{
-    irs::DuckDBEngine::Instance().instance()};
-  return *connection.context;
+  if (!gEngineConnection) {
+    gEngineConnection.emplace(irs::DuckDBEngine::Instance().instance());
+  }
+  return *gEngineConnection->context;
 }
+
+duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
+  return sdb::app::NewInstance(config);
+}
+
+duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }
 
 namespace sdb::bench {
 namespace {
@@ -91,6 +106,13 @@ bool AddMain(std::string_view module,
 bool AddMain(std::string_view module, int (*main)()) {
   GetModule(module).main = [main](int, char**) { return main(); };
   return true;
+}
+
+void InitEngine() { app::StartEmbedded(true); }
+
+void StopEngine() {
+  gEngineConnection.reset();
+  app::StopEmbedded();
 }
 
 }  // namespace sdb::bench

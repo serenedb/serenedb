@@ -1,0 +1,21 @@
+show-column-names false
+
+# description: Test MERGE INTO with an index
+
+statement ok
+CREATE TABLE Accounts(id INTEGER, username VARCHAR PRIMARY KEY, favorite_numbers INT[]);
+
+statement ok
+INSERT INTO Accounts VALUES (1, 'user1', NULL)
+
+statement count 1
+MERGE INTO Accounts USING (
+	VALUES (1, 'user2', [1, 2, 3])
+) new_account(id) USING (id)
+WHEN MATCHED THEN UPDATE
+WHEN NOT MATCHED THEN INSERT
+
+query
+FROM Accounts WHERE username='user2'
+----
+1	user2	{1,2,3}

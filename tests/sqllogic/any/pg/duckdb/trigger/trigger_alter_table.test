@@ -1,0 +1,83 @@
+# description: Test that table rebuilds preserve triggers
+
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+CREATE TABLE audit(x INTEGER);
+
+# ADD COLUMN rebuilds the table storage
+statement ok
+ALTER TABLE t ADD COLUMN j INTEGER;
+
+# DROP COLUMN takes the physical-column rebuild path
+statement ok
+ALTER TABLE t DROP COLUMN j;
+
+# SET NOT NULL creates new storage when the constraint is new
+statement ok
+ALTER TABLE t ALTER COLUMN i SET NOT NULL;
+
+# ALTER TYPE rewrites the physical column
+statement ok
+ALTER TABLE t ALTER COLUMN i TYPE BIGINT;
+
+# ADD PRIMARY KEY uses the unique-constraint rebuild path
+statement ok
+ALTER TABLE t ADD PRIMARY KEY(i);
+
+# RENAME COLUMN: UPDATE OF column list must track the rename (issue #24209)
+statement ok
+CREATE TABLE t2(i INT, j INT);
+
+statement ok
+CREATE TABLE audit2(x INT);
+
+statement ok
+INSERT INTO t2 VALUES (0, 0);
+
+# trigger fires before rename
+statement ok
+UPDATE t2 SET j = 1;
+
+query
+SELECT COUNT(*) FROM audit2;
+----
+count
+0
+
+statement ok
+ALTER TABLE t2 RENAME COLUMN j TO k;
+
+# trigger must still fire after rename
+statement ok
+UPDATE t2 SET k = 2;
+
+query
+SELECT COUNT(*) FROM audit2;
+----
+count
+0
+
+# updating a column not in the OF list must not fire
+statement ok
+UPDATE t2 SET i = 99;
+
+query
+SELECT COUNT(*) FROM audit2;
+----
+count
+0
+
+# rename a second column not in the OF list — trigger must remain unchanged
+statement ok
+ALTER TABLE t2 RENAME COLUMN i TO m;
+
+statement ok
+UPDATE t2 SET k = 3;
+
+query
+SELECT COUNT(*) FROM audit2;
+----
+count
+0

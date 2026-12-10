@@ -1,0 +1,16 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ATTACH with CHECKPOINT and VACUUM
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE TABLE db1.integers(i INTEGER);
+
+statement ok
+CHECKPOINT db1
+
+statement ok
+VACUUM db1.integers

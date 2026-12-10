@@ -1,5 +1,6 @@
 ---
 title: Boolean
+description: "The BOOLEAN type, also called BOOL, takes true, false or NULL. See how WHERE treats each value and read the AND and OR truth tables with NULL."
 split: headings
 ---
 

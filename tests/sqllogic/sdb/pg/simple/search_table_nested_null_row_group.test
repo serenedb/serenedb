@@ -1,0 +1,147 @@
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TABLE nested_nulls (
+  id BIGINT,
+  n INTEGER,
+  arr FLOAT[2],
+  lst INTEGER[],
+  st STRUCT(x INTEGER, y INTEGER),
+  mp MAP(VARCHAR, INTEGER),
+  va VARIANT)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO nested_nulls SELECT r,
+  CASE WHEN r >= 2048 THEN r::INTEGER END,
+  CASE WHEN r >= 2048 THEN [r, r]::FLOAT[2] END,
+  CASE WHEN r >= 2048 THEN [r::INTEGER, r::INTEGER + 1] END,
+  CASE WHEN r >= 2048 THEN {'x': r::INTEGER, 'y': r::INTEGER + 1} END,
+  CASE WHEN r >= 2048 THEN MAP {'k': r::INTEGER} END,
+  CASE WHEN r >= 2048 THEN r::VARIANT END
+FROM range(4096) t(r);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) nested_nulls;
+
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_segments') AS segments, max(value) FILTER (WHERE metric = 'num_docs') AS docs
+FROM sdb_metrics WHERE relation_id = 'nested_nulls'::regclass;
+----
+segments	docs
+1	4096
+
+
+query
+SELECT
+  (SELECT count(*) FROM nested_nulls WHERE n IS NOT NULL) AS n,
+  (SELECT count(*) FROM nested_nulls WHERE arr IS NOT NULL) AS arr,
+  (SELECT count(*) FROM nested_nulls WHERE lst IS NOT NULL) AS lst,
+  (SELECT count(*) FROM nested_nulls WHERE st IS NOT NULL) AS st,
+  (SELECT count(*) FROM nested_nulls WHERE mp IS NOT NULL) AS mp,
+  (SELECT count(*) FROM nested_nulls WHERE va IS NOT NULL) AS va;
+----
+n	arr	lst	st	mp	va
+2048	2048	2048	2048	2048	2048
+
+
+query
+SELECT
+  (SELECT count(*) FROM nested_nulls WHERE n IS NULL) AS n,
+  (SELECT count(*) FROM nested_nulls WHERE arr IS NULL) AS arr,
+  (SELECT count(*) FROM nested_nulls WHERE lst IS NULL) AS lst,
+  (SELECT count(*) FROM nested_nulls WHERE st IS NULL) AS st,
+  (SELECT count(*) FROM nested_nulls WHERE mp IS NULL) AS mp,
+  (SELECT count(*) FROM nested_nulls WHERE va IS NULL) AS va;
+----
+n	arr	lst	st	mp	va
+2048	2048	2048	2048	2048	2048
+
+
+statement count 2048
+DELETE FROM nested_nulls WHERE lst IS NULL;
+
+
+query
+SELECT count(*) AS remaining, min(id) AS first_id FROM nested_nulls;
+----
+remaining	first_id
+2048	2048
+
+
+statement ok
+CREATE TABLE nested_nulls_docs (id INTEGER, emb FLOAT[4])
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO nested_nulls_docs SELECT i, NULL FROM range(10) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) nested_nulls_docs;
+
+
+statement ok
+INSERT INTO nested_nulls_docs SELECT i, [i, i, i, i]::FLOAT[4] FROM range(10, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) nested_nulls_docs;
+
+
+query
+SELECT count(*) AS with_emb FROM nested_nulls_docs WHERE emb IS NOT NULL;
+----
+with_emb
+2990
+
+
+statement ok
+CREATE INDEX nested_nulls_docs_emb ON nested_nulls_docs USING inverted (emb ivf (metric = 'l2'));
+
+
+query
+SELECT
+  (SELECT count(*) FROM nested_nulls_docs WHERE emb IS NOT NULL) AS with_emb,
+  (SELECT count(*) FROM nested_nulls_docs WHERE emb IS NULL) AS without_emb;
+----
+with_emb	without_emb
+2990	10
+
+
+statement ok
+VACUUM (COMPACT_TABLE) nested_nulls_docs;
+
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_segments') AS segments, max(value) FILTER (WHERE metric = 'num_docs') AS docs
+FROM sdb_metrics WHERE relation_id = 'nested_nulls_docs'::regclass;
+----
+segments	docs
+1	3000
+
+
+query
+SELECT
+  (SELECT count(*) FROM nested_nulls_docs WHERE emb IS NOT NULL) AS with_emb,
+  (SELECT count(*) FROM nested_nulls_docs WHERE emb IS NULL) AS without_emb;
+----
+with_emb	without_emb
+2990	10
+
+
+statement count 10
+DELETE FROM nested_nulls_docs WHERE emb IS NULL;
+
+
+query
+SELECT count(*) AS remaining, min(id) AS first_id FROM nested_nulls_docs;
+----
+remaining	first_id
+2990	10

@@ -1,0 +1,8 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+control substitution on
+
+statement error
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bucket_zero') WHERE partition_col = 42;
+----
+<slt:ignore>INT: No function matches the given name and ar<slt:ignore>

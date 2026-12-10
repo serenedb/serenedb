@@ -26,16 +26,16 @@
 #include <array>
 #include <bitset>
 #include <cstdint>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/string_heap.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/string_heap.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/vector_size.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -261,10 +261,11 @@ class Writes {
                   absl::FunctionRef<void(const irs::SegmentView&,
                                          connector::SearchSinkInsertBaseImpl&)>
                     feed);
-  void TakeIndexedPatches(duckdb::ClientContext& context, Store& store,
-                          absl::FunctionRef<void(const StoreVersion&, size_t,
-                                                 const irs::DocumentMask&)>
-                            feed);
+  void TakePatches(duckdb::ClientContext& context, Store& store,
+                   absl::FunctionRef<bool(const SegmentPatch&)> take,
+                   absl::FunctionRef<void(const StoreVersion&, size_t,
+                                          const irs::DocumentMask&)>
+                     feed);
 
   void Adopting(const std::shared_ptr<Store>& store);
   void Rebuilt(const std::shared_ptr<Store>& store,

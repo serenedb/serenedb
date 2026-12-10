@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Importing Data
+sidebar_label: Overview
+description: Choose how to load data into SereneDB, from bulk file imports in Parquet, Arrow, CSV, JSON or Avro to COPY and INSERT statements.
 sidebar_position: 1
 redirect_from:
 - /docs/guides/import/overview

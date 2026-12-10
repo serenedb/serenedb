@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
@@ -374,15 +375,49 @@ protected:
 		self.OnListEnd();
 	}
 
+	template <class KEY>
+	static bool SerializationOrderLess(const KEY &lhs, const KEY &rhs) {
+		if constexpr (requires(const KEY &key) { static_cast<const string &>(key); }) {
+			return static_cast<const string &>(lhs) < static_cast<const string &>(rhs);
+		} else {
+			return lhs < rhs;
+		}
+	}
+
+	template <class CONTAINER, class KEY_OF, class WRITE>
+	static void ForEachInSerializationOrder(const CONTAINER &container, KEY_OF key_of, WRITE write) {
+		using KEY = std::decay_t<decltype(key_of(*container.begin()))>;
+		constexpr bool ordered = requires(const KEY &key) { static_cast<const string &>(key); } ||
+		                         requires(const KEY &lhs, const KEY &rhs) { lhs < rhs; };
+		if constexpr (ordered) {
+			if (container.size() > 1) {
+				vector<const typename CONTAINER::value_type *> entries;
+				entries.reserve(container.size());
+				for (auto &entry : container) {
+					entries.push_back(&entry);
+				}
+				std::sort(entries.begin(), entries.end(), [&](const auto *lhs, const auto *rhs) {
+					return SerializationOrderLess(key_of(*lhs), key_of(*rhs));
+				});
+				for (auto entry : entries) {
+					write(*entry);
+				}
+				return;
+			}
+		}
+		for (auto &entry : container) {
+			write(entry);
+		}
+	}
+
 	// UnorderedSet
 	// Serialized the same way as a list/vector
 	template <class T, class HASH, class CMP>
 	void WriteValue(this auto &self, const duckdb::unordered_set<T, HASH, CMP> &set) {
 		auto count = set.size();
 		self.OnListBegin(count);
-		for (auto &item : set) {
-			self.WriteValue(item);
-		}
+		ForEachInSerializationOrder(
+		    set, [](const T &item) -> const T & { return item; }, [&](const T &item) { self.WriteValue(item); });
 		self.OnListEnd();
 	}
 
@@ -404,12 +439,14 @@ protected:
 	void WriteValue(this auto &self, const duckdb::unordered_map<K, V, HASH, CMP> &map) {
 		auto count = map.size();
 		self.OnListBegin(count);
-		for (auto &item : map) {
-			self.OnObjectBegin();
-			self.WriteProperty(0, "key", item.first);
-			self.WriteProperty(1, "value", item.second);
-			self.OnObjectEnd();
-		}
+		ForEachInSerializationOrder(
+		    map, [](const std::pair<const K, V> &item) -> const K & { return item.first; },
+		    [&](const std::pair<const K, V> &item) {
+			    self.OnObjectBegin();
+			    self.WriteProperty(0, "key", item.first);
+			    self.WriteProperty(1, "value", item.second);
+			    self.OnObjectEnd();
+		    });
 		self.OnListEnd();
 	}
 

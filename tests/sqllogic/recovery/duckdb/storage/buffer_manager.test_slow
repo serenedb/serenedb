@@ -46,7 +46,7 @@ CREATE TABLE t1 AS SELECT * FROM range(10000) tbl(i)
 
 # we can't create a table with 1M integers: not enough memory!
 statement error
-CREATE TABLE t2 AS SELECT * FROM range(1000000) tbl(i)
+CREATE TABLE t2 AS SELECT * FROM range(1000000) tbl(i) ORDER BY i DESC
 
 # if we drop the table, we can re-use any memory that the table took up (i.e. the memory gets released again)
 loop i 0 10

@@ -28,6 +28,7 @@
 #include <duckdb/catalog/catalog_transaction.hpp>
 #include <duckdb/catalog/dependency.hpp>
 #include <duckdb/parser/constraints/foreign_key_constraint.hpp>
+#include <duckdb/parser/expression/columnref_expression.hpp>
 #include <duckdb/parser/parsed_data/create_trigger_info.hpp>
 #include <duckdb/parser/parsed_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -84,6 +85,9 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       const duckdb::Identifier& new_schema,
                       std::span<const duckdb::idx_t> moving,
                       std::vector<PendingDefault>& defaults);
+
+size_t ColumnPart(const duckdb::CatalogEntry& relation,
+                  const duckdb::ColumnRefExpression& reference);
 
 bool IsNested(duckdb::CatalogTransaction transaction,
               const duckdb::CatalogEntry& schema);

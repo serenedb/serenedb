@@ -1,5 +1,7 @@
 ---
-title: Prepared Statements
+title: "Prepared Statements: PREPARE, EXECUTE and DEALLOCATE"
+sidebar_label: Prepared Statements
+description: "Prepare a query once and run it with EXECUTE, passing parameters as ?, $1 or $name. See what makes it build a fresh plan, and list it in pg_prepared_statements."
 sidebar_position: 16
 split: headings
 ---
@@ -92,7 +94,7 @@ An `EXECUTE` whose values do not have the parameters' types plans the statement 
 <SqlLogicTest id="sql/query_syntax/prepared_statements/example_010" />
 
 
-When a change to a table a statement reads changes the statement's result columns, for example a column added to the table of a `SELECT *`, `EXECUTE` fails with `cached plan must not change result type` (SQLSTATE `0A000`); prepare the statement again. A statement whose parameter types are only known from the arguments of each `EXECUTE` is not affected.
+An execution planned with its values runs the plan the statement was prepared with instead when the values would change the types of the statement's result columns: `date_part($1, ts)` is `double precision` whatever part `$1` names, so a result column `date_part($1, ts) / 2` keeps its fraction. Where the values leave the result columns' types as they are, the execution computes in the types the values give: with `$1` set to `'hour'`, `date_part($1, ts) / 2 > 11` divides integers, in a condition and in a result column alike, where PostgreSQL divides `double precision` values. When a change to a table a statement reads changes the statement's result columns, for example a column added to the table of a `SELECT *`, `EXECUTE` fails with `cached plan must not change result type` (SQLSTATE `0A000`); prepare the statement again. A statement whose parameter types are only known from the arguments of each `EXECUTE` is not affected.
 
 ## Lifetime
 

@@ -1,4 +1,5 @@
 ---
+description: "Check which PostgreSQL statements, operators and functions SereneDB supports, and where its behavior differs from PostgreSQL."
 split: headings
 ---
 

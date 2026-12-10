@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Reading Markdown Files
+sidebar_label: Overview
+description: "Query Markdown files with read_markdown, read_markdown_sections and read_markdown_blocks, and write rows as Markdown tables or documents with COPY."
 sidebar_position: 1
 split: headings
 ---

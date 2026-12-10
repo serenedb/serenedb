@@ -1,5 +1,6 @@
 ---
 title: CALL
+description: "Use CALL to run a table function such as sdb_functions() and return its rows, or to run a procedure created with CREATE PROCEDURE."
 split: headings
 ---
 

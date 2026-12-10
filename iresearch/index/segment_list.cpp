@@ -20,84 +20,90 @@
 
 #include "iresearch/index/segment_list.hpp"
 
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_split.h>
 
-#include <bit>
+#include <duckdb/common/json_document.hpp>
+#include <duckdb/storage/arena_allocator.hpp>
+#include <json_deserializer.hpp>
+#include <json_serializer.hpp>
 
-#include "iresearch/index/file_names.hpp"
-#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
 
-[[noreturn]] void ThrowMalformed(std::string_view line) {
+constexpr duckdb::field_id_t kListVersion = 100;
+constexpr duckdb::field_id_t kListSegments = 101;
+
+constexpr std::string_view kSegmentList = "segment list";
+
+[[noreturn]] void Corrupted(std::string_view source, std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                  ERR_MSG("malformed segment list line: ", line));
-}
-
-struct ListedSegment {
-  doc_id_t docs = 0;
-  SegmentFiles files;
-};
-
-std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
-  std::vector<ListedSegment> segments;
-  for (const std::string_view line :
-       absl::StrSplit(text, '\n', absl::SkipEmpty())) {
-    const std::vector<std::string_view> parts = absl::StrSplit(line, ' ');
-    uint32_t kinds = 0;
-    auto& segment = segments.emplace_back();
-    if (parts.size() < 4 ||
-        !absl::SimpleAtoi(parts[0], &segment.files.columns) ||
-        !absl::SimpleAtoi(parts[1], &segment.files.index) ||
-        !absl::SimpleAtoi(parts[2], &kinds) || kinds >= (1U << kFileKinds) ||
-        !absl::SimpleAtoi(parts[3], &segment.docs) ||
-        parts.size() != 4 + 2 * static_cast<size_t>(std::popcount(kinds))) {
-      ThrowMalformed(line);
-    }
-    segment.files.kinds = static_cast<uint8_t>(kinds);
-    size_t at = 4;
-    for (size_t kind = 0; kind != kFileKinds; ++kind) {
-      if ((kinds & (1U << kind)) == 0) {
-        continue;
-      }
-      auto& sizes = segment.files.sizes[kind];
-      if (!absl::SimpleAtoi(parts[at], &sizes.file) ||
-          !absl::SimpleAtoi(parts[at + 1], &sizes.footer)) {
-        ThrowMalformed(line);
-      }
-      at += 2;
-    }
-  }
-  return segments;
+                  ERR_MSG(source, ": ", what));
 }
 
 }  // namespace
 
-void AppendSegmentList(std::string& out, const Segment& segment) {
-  const auto& files = segment.Files();
-  absl::StrAppend(&out, files.columns, " ", files.index, " ",
-                  static_cast<uint32_t>(files.kinds), " ", segment.Docs());
-  for (size_t kind = 0; kind != kFileKinds; ++kind) {
-    if ((files.kinds & (1U << kind)) != 0) {
-      absl::StrAppend(&out, " ", files.sizes[kind].file, " ",
-                      files.sizes[kind].footer);
-    }
+uint8_t CheckSegmentKinds(uint64_t kinds, std::string_view source) {
+  if (kinds >= (uint64_t{1} << kFileKinds)) {
+    Corrupted(source, absl::StrCat("segment file kinds ", kinds));
   }
-  absl::StrAppend(&out, "\n");
+  if ((kinds & kSegFile) == 0) {
+    Corrupted(source, "a segment without its segment file");
+  }
+  return static_cast<uint8_t>(kinds);
+}
+
+void ThrowSegmentFileList(uint64_t kinds, std::string_view source) {
+  Corrupted(source,
+            absl::StrCat("a file list that does not match its kinds ", kinds));
+}
+
+void CheckSegmentFileSize(uint64_t size, std::string_view source) {
+  if (size == 0) {
+    Corrupted(source, "an empty segment file");
+  }
+}
+
+std::string WriteSegmentList(std::span<const Segment* const> segments) {
+  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  duckdb::JSONBuilder builder{arena};
+  duckdb::JsonSerializer out{builder, false, false, true};
+  out.WriteProperty(kListVersion, "version",
+                    duckdb::StorageVersionToDisk(BuildVersions().written));
+  out.WriteList(kListSegments, "segments", segments.size(),
+                [&](auto& list, duckdb::idx_t i) {
+                  list.WriteObject([&](auto& entry) {
+                    WriteSegmentEntry(entry, segments[i]->Entry());
+                  });
+                });
+  duckdb::JSONStringWriter writer{duckdb::JSONWriteFlags::PRETTY};
+  writer.Value(*out.GetRootObject());
+  return writer.ToString();
 }
 
 std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
-  std::string_view text) {
+  std::string_view json) {
+  duckdb::JSONTreeParser parser;
+  const auto& root =
+    duckdb::JSONCommon::ReadDocument(parser, json.data(), json.size());
+  duckdb::JsonDeserializer in{&root};
+  uint64_t version = 0;
+  in.ReadProperty(kListVersion, "version", version);
+  const auto list_version = duckdb::StorageVersionFromDisk(version);
+  CheckStorageVersion([] { return std::string{kSegmentList}; }, list_version);
   std::vector<std::shared_ptr<const Segment>> segments;
-  for (const auto& [docs, files] : ReadSegmentList(text)) {
-    segments.push_back(std::make_shared<const Segment>(directory, docs, files));
-  }
+  in.ReadList(kListSegments, "segments", [&](auto& list, duckdb::idx_t) {
+    list.ReadObject([&](auto& entry) {
+      const auto segment = ReadSegmentEntry(entry, list_version, kSegmentList);
+      CheckStorageVersion(
+        [&] { return absl::StrCat("segment ", FileName(segment.Id())); },
+        segment.version);
+      segments.push_back(std::make_shared<const Segment>(directory, segment));
+    });
+  });
   return segments;
 }
 

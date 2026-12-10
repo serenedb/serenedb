@@ -37,12 +37,12 @@
 #include <duckdb/storage/table/row_group_reorderer.hpp>
 #include <duckdb/storage/table/scan_state.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_extract.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/hit_batcher.hpp>
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/search/ann/collector.hpp>
 #include <iresearch/search/ann/root.hpp>
@@ -639,6 +639,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t ahead_produced = 0;
   uint64_t projected_until = std::numeric_limits<uint64_t>::max();
   uint64_t projected_rgs = 0;
+  uint64_t projected_run = 0;
   irs::ColFilterClassification ahead_cls;
   RowGroupChecks ahead_checks;
   RowGroupChecks declare_checks;

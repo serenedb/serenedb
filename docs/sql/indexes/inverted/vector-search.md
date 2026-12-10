@@ -1,5 +1,6 @@
 ---
 title: Vector Search
+description: "Run nearest-neighbor search on FLOAT[N] embeddings with an IVF or HNSW index. Query by distance with <-> or <=>, filter with WHERE, and choose a quantization."
 sidebar_position: 7
 split: headings
 ---

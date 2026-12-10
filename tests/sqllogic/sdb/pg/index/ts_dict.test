@@ -108,6 +108,399 @@ banana
 cherry
 
 
+statement ok
+CREATE TABLE td_inc(id INTEGER PRIMARY KEY, body VARCHAR)
+
+
+statement ok
+INSERT INTO td_inc VALUES (1, 'apple banana cherry'), (2, 'apple date')
+
+
+statement ok
+CREATE INDEX td_inc_idx ON td_inc USING inverted(body td_simple) INCLUDE (body)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) FROM td_inc_idx WHERE length(body) > 4
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=0) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
+    HASH_GROUP_BY (est=0) Groups: #0
+      FILTER (est=1) Expression: (length(sdb_inverted_index_term$body) > 4)
+        IRESEARCH_SCAN (est=4) Index: td_inc_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+
+
+query
+SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS docs
+FROM td_inc_idx WHERE length(body) > 4 ORDER BY term
+----
+term	docs
+apple	2
+banana	1
+cherry	1
+
+
+statement error
+SELECT ts_dict_agg(body) FROM td_inc_idx
+WHERE CASE WHEN body @@ 'apple' THEN 1 ELSE 0 END = 1
+----
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: `@@` and its shorthands are evaluated by the index only, and it can't evaluate this condition.
+
+
+statement ok
+DROP TABLE td_inc
+
+
+# Column conditions reach the scan in any conjunct order, volatile ones too.
+statement ok
+CREATE TABLE td_col(id INTEGER PRIMARY KEY, body VARCHAR, s VARCHAR, n INTEGER)
+
+statement ok
+INSERT INTO td_col VALUES (1, 'apple banana', '7', 2), (2, 'cherry date', '3', 1), (3, 'apple fig', '9', 2)
+
+statement ok
+CREATE INDEX td_col_idx ON td_col USING inverted(body td_simple)
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE length(s) = 1 AND CAST(s AS INTEGER) > 5
+----
+list_sort
+{apple,banana,fig}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE CAST(s AS INTEGER) > 5 AND length(s) = 1
+----
+list_sort
+{apple,banana,fig}
+
+statement error
+SELECT list_sort(ts_dict_agg(body)) FROM td_col_idx WHERE n + random() * 0 > 1 AND id < 3
+----
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: A condition on a column must give the same result for the same value: move random(), nextval() and other volatile calls out of it.
+
+
+statement ok
+DROP TABLE td_col
+
+
+# Patterns DuckDB pushes only as a prefix range still filter the documents.
+statement ok
+CREATE TABLE td_like(id INTEGER PRIMARY KEY, body VARCHAR, s VARCHAR, cat VARCHAR NOT NULL)
+
+statement ok
+INSERT INTO td_like VALUES (1, 'apple banana', 'axb', 'red'), (2, 'cherry date', 'ayc', 'blue')
+
+statement ok
+CREATE INDEX td_like_idx ON td_like USING inverted(body td_simple)
+
+statement ok
+CREATE INDEX td_like_cat ON td_like USING inverted(cat) INCLUDE (s)
+
+query
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) FROM td_like_idx WHERE s LIKE 'a%b'
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=0) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
+    HASH_GROUP_BY (est=0) Groups: #0
+      IRESEARCH_SCAN (est=1) Index: td_like_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body; Column Filter: ((s >= 'a') AND (s < 'b') AND (s ~~ 'a%b'))
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_like_idx WHERE s LIKE 'a%b'
+----
+terms
+{apple,banana}
+
+query
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(body) FROM td_like_idx WHERE s LIKE 'a%b' AND length(body) > 5
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=0) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
+    HASH_GROUP_BY (est=0) Groups: #0
+      FILTER (est=1) Expression: (length(sdb_inverted_index_term$body) > 5)
+        IRESEARCH_SCAN (est=1) Index: td_like_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body; Column Filter: ((s >= 'a') AND (s < 'b') AND (s ~~ 'a%b'))
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_like_idx WHERE s LIKE 'a%b' AND length(body) > 5
+----
+terms
+{banana}
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_like_idx WHERE s LIKE 'a_c'
+----
+terms
+{cherry,date}
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_like_idx WHERE s ILIKE 'A%'
+----
+terms
+{apple,banana,cherry,date}
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_like_idx WHERE s GLOB 'a*b'
+----
+terms
+{apple,banana}
+
+query
+EXPLAIN (FORMAT compact) SELECT cat, count(*) FROM td_like WHERE s LIKE 'a%b' GROUP BY cat
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Table: td_like; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat; Column Filter: (s ~~ 'a%b')
+
+query
+SELECT cat, count(*) AS n FROM td_like WHERE s LIKE 'a%b' GROUP BY cat ORDER BY cat
+----
+cat	n
+red	1
+
+query
+EXPLAIN (FORMAT compact) SELECT cat, count(*) FROM td_like WHERE id + random() * 0 > 0 GROUP BY cat
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: __internal_decompress_string(#0), #1
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1) Projections: __internal_compress_string_ubigint(cat)
+      PROJECTION (est=1) Projections: #1
+        FILTER (est=1) Expression: ((CAST(id AS DOUBLE) + (random() * 0)) > 0)
+          IRESEARCH_SCAN (est=2) Table: td_like; Projections: id, cat
+
+query
+SELECT cat, count(*) AS n FROM td_like WHERE id + random() * 0 > 0 GROUP BY cat ORDER BY cat
+----
+cat	n
+blue	1
+red	1
+
+statement ok
+DROP TABLE td_like
+
+
+# An outer query filters raw terms as it filters decoded ones.
+statement ok
+CREATE TABLE td_raw(id INTEGER PRIMARY KEY, v BYTEA, k VARCHAR)
+
+statement ok
+CREATE INDEX td_raw_idx ON td_raw USING inverted(id, v, k)
+
+statement ok
+INSERT INTO td_raw VALUES (1, '\xff61'::BYTEA, 'a'), (2, '\x6262'::BYTEA, 'ab'), (3, '\x65'::BYTEA, 'abc'), (4, '\xc3a9'::BYTEA, 'é')
+
+query
+SELECT hex(t) AS term FROM (SELECT unnest(ts_dict_raw_agg(v)) AS t FROM td_raw_idx) s WHERE octet_length(t) = 2 ORDER BY term
+----
+term
+6262
+C3A9
+FF61
+
+query
+EXPLAIN (FORMAT compact) SELECT hex(t) AS term FROM (SELECT unnest(ts_dict_raw_agg(v)) AS t FROM td_raw_idx) s WHERE t = '\x6262'::BYTEA
+----
+QUERY PLAN
+PROJECTION (est=0) Projections: term
+  HASH_GROUP_BY (est=0) Groups: #0
+    IRESEARCH_SCAN (est=1) Index: td_raw_idx; Lookup: search; TsDict: v; Projections: sdb_inverted_index_term_raw$v
+      Index Filter:
+        Term {Field: v(string); Value: bb}
+
+query
+SELECT hex(t) AS term FROM (SELECT unnest(ts_dict_raw_agg(v)) AS t FROM td_raw_idx) s WHERE t = '\x6262'::BYTEA
+----
+term
+6262
+
+query
+SELECT hex(t) AS term, c AS docs
+FROM (SELECT unnest(ts_dict_raw_agg(v)) AS t, unnest(ts_dict_count(v)) AS c FROM td_raw_idx) s
+WHERE octet_length(t) = 1
+ORDER BY term
+----
+term	docs
+65	1
+
+query
+SELECT hex(t) AS term FROM (SELECT unnest(ts_dict_raw_agg(k)) AS t FROM td_raw_idx) s WHERE octet_length(t) = 2 ORDER BY term
+----
+term
+6162
+C3A9
+
+# A list used whole next to its unnested terms repeats on every row.
+query
+SELECT len(ts_dict_agg(k)) AS terms, unnest(ts_dict_agg(k)) AS term FROM td_raw_idx ORDER BY term
+----
+terms	term
+4	a
+4	ab
+4	abc
+4	é
+
+query
+SELECT ts_dict_count(k) = ts_dict_count(k) AS same, unnest(ts_dict_agg(k)) AS term FROM td_raw_idx WHERE k <> 'abc' ORDER BY term
+----
+same	term
+t	a
+t	ab
+t	é
+
+statement ok
+DROP TABLE td_raw
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY td_wild AS generate_wildcard_ngrams(keyword(), 3)
+
+statement ok
+CREATE TABLE td_wild_t(id INTEGER PRIMARY KEY, w VARCHAR)
+
+statement ok
+CREATE INDEX td_wild_idx ON td_wild_t USING inverted(id, w td_wild)
+
+statement ok
+INSERT INTO td_wild_t VALUES (6, '67'), (7, '67')
+
+query
+SELECT hex(t) AS term FROM (SELECT unnest(ts_dict_raw_agg(w)) AS t FROM td_wild_idx) s WHERE octet_length(t) = 2 ORDER BY term
+----
+term
+37FF
+
+query
+SELECT list_sort(list_transform(list_filter(ts_dict_raw_agg(w), lambda x: octet_length(x) = 2), lambda x: hex(x))) AS terms FROM td_wild_idx
+----
+terms
+{37FF}
+
+statement ok
+DROP TABLE td_wild_t
+
+statement ok
+DROP TEXT SEARCH DICTIONARY td_wild
+
+# A volatile condition runs once per row: these aggregates read the documents.
+statement ok
+CREATE TABLE td_vol(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL)
+
+statement ok
+CREATE INDEX td_vol_idx ON td_vol USING inverted(cat)
+
+statement ok
+INSERT INTO td_vol VALUES (1, 'red'), (2, 'red'), (3, 'blue'), (4, 'blue')
+
+statement ok
+CREATE SEQUENCE td_vol_seq
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT cat) FROM td_vol WHERE length(cat) * 0 + nextval('td_vol_seq') > 0
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=0) Projections: 42
+    HASH_GROUP_BY (est=0) Groups: #0
+      PROJECTION (est=1) Projections: __internal_compress_string_ubigint(cat)
+        FILTER (est=1) Expression: ((constant_or_null(0, length(cat)) + nextval('td_vol_seq')) > 0)
+          IRESEARCH_SCAN (est=4) Table: td_vol; Projections: cat
+
+query
+SELECT count(DISTINCT cat) AS n FROM td_vol WHERE length(cat) * 0 + nextval('td_vol_seq') > 0
+----
+n
+2
+
+query
+SELECT currval('td_vol_seq') AS calls
+----
+calls
+4
+
+query
+SELECT min(cat) AS lo, max(cat) AS hi FROM td_vol WHERE length(cat) * 0 + nextval('td_vol_seq') % 2 = 1
+----
+lo	hi
+blue	red
+
+query
+SELECT currval('td_vol_seq') AS calls
+----
+calls
+8
+
+query
+SELECT list_sort(array_agg(DISTINCT cat)) AS cats FROM td_vol WHERE length(cat) * 0 + nextval('td_vol_seq') > 0
+----
+cats
+{blue,red}
+
+query
+SELECT currval('td_vol_seq') AS calls
+----
+calls
+12
+
+statement ok
+DROP TABLE td_vol
+
+statement ok
+DROP SEQUENCE td_vol_seq
+
+# Aggregates over name and "char" columns read the documents.
+statement ok
+CREATE TABLE td_name(id INTEGER PRIMARY KEY, nm name NOT NULL, c "char" NOT NULL)
+
+statement ok
+CREATE INDEX td_name_idx ON td_name USING inverted(nm, c)
+
+statement ok
+INSERT INTO td_name VALUES (1, 'x', 'a'), (2, 'y', 'b'), (3, 'x', 'a')
+
+query
+EXPLAIN (FORMAT compact) SELECT nm, count(*) FROM td_name GROUP BY nm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: __internal_decompress_string(#0), #1
+  PERFECT_HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=3) Projections: __internal_compress_string_utinyint(nm)
+      IRESEARCH_SCAN (est=3) Table: td_name; Projections: nm
+
+query
+EXPLAIN (FORMAT compact) SELECT min(nm), max(nm) FROM td_name
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=3) Table: td_name; Projections: nm
+
+query
+SELECT nm, count(*) AS n FROM td_name GROUP BY nm ORDER BY nm
+----
+nm	n
+x	2
+y	1
+
+query
+SELECT c, count(*) AS n FROM td_name GROUP BY c ORDER BY c
+----
+c	n
+a	2
+b	1
+
+query
+SELECT min(nm) AS lo, max(nm) AS hi, count(DISTINCT nm) AS n, min(c) AS clo, max(c) AS chi, count(DISTINCT c) AS cn FROM td_name
+----
+lo	hi	n	clo	chi	cn
+x	y	2	a	b	2
+
+statement ok
+DROP TABLE td_name
+
+
 # Scalar term-dictionary aggregates: the min/max term (across both segments).
 query TT
 SELECT ts_dict_min(body) AS lo,

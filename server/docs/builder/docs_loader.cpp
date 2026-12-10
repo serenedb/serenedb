@@ -427,17 +427,18 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
                        .bytes = irs::ReadWhole<std::string>(
                          context, fs, fs.JoinPath(root, file))});
     };
-    std::string segments;
-    for (const auto& entry : store.State()->entries) {
+    const auto state = store.State();
+    std::vector<const irs::Segment*> segments;
+    for (const auto& entry : state->entries) {
       SDB_ENSURE(!entry->piece && (!entry->deleted || entry->deleted->Empty()),
                  "the documentation table ", table_name,
                  " keeps rows in memory or deletes after settling");
       const auto& segment = *entry->segment;
       absl::c_for_each(irs::SegmentFileNames(segment.Files()), add);
-      irs::AppendSegmentList(segments, segment);
+      segments.push_back(&segment);
     }
-    image.push_back(
-      {.name = std::string{kSegmentsFile}, .bytes = std::move(segments)});
+    image.push_back({.name = std::string{kSegmentsFile},
+                     .bytes = irs::WriteSegmentList(segments)});
     image.push_back(
       {.name = std::string{kLayoutFile}, .bytes = DescribeLayout(*table)});
   });

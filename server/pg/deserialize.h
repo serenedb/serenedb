@@ -66,6 +66,7 @@ struct DeserializeContext {
                                duckdb::unique_ptr<duckdb::Calendar>>
     named_calendars;
   duckdb::optional_ptr<duckdb::ClientContext> client;
+  duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
   std::exception_ptr column_error;
   InputFailure failure;
@@ -97,8 +98,8 @@ void FillDeserializeContext(duckdb::ClientContext& client,
 // The store primitives split into three groups: Fixed<T> covers every type
 // Value::CreateValue maps faithfully (all the numerics, temporals and
 // hugeints); Varchar handles plain text; and the type-specific Blob/Uuid/Bit/
-// Decimal/Enum exist only because CreateValue would build the wrong Value for
-// them. SetNull writes a NULL slot (nested children only).
+// Geometry/Decimal/Enum exist only because CreateValue would build the wrong
+// Value for them. SetNull writes a NULL slot (nested children only).
 //
 // For VarFormat::Text, `data` is the already-unescaped field body: COPY text
 // un-escaping happens in the copy reader and bind text values arrive raw, so
@@ -144,6 +145,12 @@ struct VectorSink {
     }
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
     return true;
+  }
+
+  template<typename Read>
+  bool Geometry(Read&& read) {
+    return read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
+                duckdb::StringVector::GetStringHeap(vec));
   }
 
   void Uuid(duckdb::hugeint_t v) {
@@ -199,6 +206,19 @@ struct ValueSink {
     }
     out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(result.GetData()),
                              result.GetSize());
+    return true;
+  }
+
+  template<typename Read>
+  bool Geometry(Read&& read) {
+    duckdb::StringHeap heap;
+    duckdb::string_t geometry;
+    if (!read(geometry, heap)) {
+      return false;
+    }
+    out = duckdb::Value::GEOMETRY(
+            duckdb::const_data_ptr_cast(geometry.GetData()), geometry.GetSize())
+            .WithType(type);
     return true;
   }
 

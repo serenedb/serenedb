@@ -40,6 +40,7 @@ target_include_directories(
     PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/utf8proc/include
+        ${CMAKE_SOURCE_DIR}/third_party/duckdb/extension/json/include
     PUBLIC
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/stringzilla/include

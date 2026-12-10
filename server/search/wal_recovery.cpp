@@ -36,6 +36,7 @@
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -97,6 +98,7 @@ bool Stopping() noexcept {
 }
 
 void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
+  SDB_IF_FAILURE("search_preload_skipped") { return; }
   std::vector<std::shared_ptr<const StoreVersion>> versions;
   for (const auto& store : stores) {
     if (auto version = store->PreloadState()) {
@@ -116,17 +118,13 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
         }
       }
       irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                       2 * segments.size(), [&](size_t i) {
+                       segments.size(), [&](size_t i) {
                          if (Stopping()) {
                            return;
                          }
-                         const auto& segment = *segments[i / 2];
+                         const auto& segment = *segments[i];
                          try {
-                           if (i % 2 == 0) {
-                             segment.Columns();
-                           } else {
-                             segment.Index();
-                           }
+                           segment.Reader();
                          } catch (const std::exception& e) {
                            SDB_WARN(
                              SEARCH, "segment ", segment.Id(),
@@ -236,25 +234,21 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   return tables;
 }
 
-std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
-  std::vector<uint64_t> segments;
+std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
+  std::vector<uint64_t> ids;
   for (const auto& [store, state] : tables) {
     for (const auto& entry : state->entries) {
       if (entry->Piece()) {
         continue;
       }
       const auto& files = entry->segment->Files();
-      if ((files.kinds & irs::kColumnFiles) != 0) {
-        segments.push_back(files.columns);
-      }
-      if ((files.kinds & irs::kIndexFiles) != 0) {
-        segments.push_back(files.index);
-      }
+      irs::ForEachSetBit(files.kinds,
+                         [&](uint32_t bit) { ids.push_back(files.ids[bit]); });
     }
   }
-  absl::c_sort(segments);
-  segments.erase(std::ranges::unique(segments).begin(), segments.end());
-  return segments;
+  absl::c_sort(ids);
+  ids.erase(std::ranges::unique(ids).begin(), ids.end());
+  return ids;
 }
 
 std::vector<catalog::RecordBuffer> SnapshotRecords(

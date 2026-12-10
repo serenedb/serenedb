@@ -1,8 +1,9 @@
 ---
-layout: docu
 redirect_from:
     - /docs/stable/guides/file_formats/read_duckdb
-title: Directly Read DuckDB Databases
+title: "Directly Read DuckDB Databases: read_duckdb and globs"
+sidebar_label: Directly Read DuckDB Databases
+description: "Query tables in DuckDB database files from SereneDB with read_duckdb: read one table, combine many files with a glob, or select from a .duckdb file by name."
 split: page
 ---
 

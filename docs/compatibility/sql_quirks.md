@@ -1,5 +1,7 @@
 ---
-title: SQL Quirks
+title: "SQL Quirks: empty groups, 1-based indexing and NaN"
+sidebar_label: SQL Quirks
+description: "Examples of SereneDB SQL that can surprise you, such as sum() returning NULL on empty groups, 1-based indexing and how NaN compares."
 split: headings
 ---
 

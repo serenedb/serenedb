@@ -1,5 +1,7 @@
 ---
-title: Indexing External Data
+title: Inverted Index over External Data
+sidebar_label: Indexing External Data
+description: "Search Parquet, CSV or Iceberg data on local disk or S3 through an inverted index over a view. Attached PostgreSQL and ClickHouse tables work the same way."
 sidebar_position: 11
 split: headings
 ---

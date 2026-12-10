@@ -1,5 +1,6 @@
 ---
 title: Reciprocal Rank Fusion
+description: "Combine BM25, fuzzy or vector rankings into one result list with Reciprocal Rank Fusion in SQL. Covers a query template, tuning and normalized-score fusion."
 sidebar_position: 15
 split: page
 ---
@@ -175,5 +176,5 @@ The documents that actually dominated a branch move to the top: "The Performance
 
 ## See also
 
-- [BM25/TFIDF Ranking](./ranking.md) — the scoring functions you'll most often feed into RRF.
+- [BM25 vs TF-IDF](./ranking.md) — the scoring functions you'll most often feed into RRF.
 - [Fuzzy Search](./fuzzy-search.md) — a natural second branch alongside exact-form BM25.

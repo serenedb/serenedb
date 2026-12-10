@@ -1,5 +1,6 @@
 ---
 title: Google BigLake Iceberg
+description: "Connect SereneDB to a Google BigLake Iceberg REST catalog to read and write Iceberg tables: set up credentials, attach the catalog and fix common errors."
 split: page
 ---
 

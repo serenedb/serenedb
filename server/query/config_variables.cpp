@@ -63,11 +63,14 @@
 #include "icu-helpers.hpp"
 #include "iresearch/utils/log.hpp"
 #include "jobs/scheduler.h"
+#include "network/pg/hba.h"
+#include "network/pg/ident_map.h"
 #include "pg/connection_context.h"
 #include "pg/types/xml.h"
 #include "pg/version.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "search/engine.h"
 
 namespace sdb {
 namespace {
@@ -208,15 +211,6 @@ CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context) {
 
 using duckdb::LogicalTypeId;
 
-// Defined in network/pg/hba.cpp; declared here to drive the `hba` GUC without
-// pulling in the heavy hba/session headers (resolved at link time). Applies the
-// ruleset and returns a formatted "line N: <msg>" error string on a parse
-// failure (leaving the live ruleset untouched), or nullopt on success.
-namespace network::pg::hba {
-
-std::optional<std::string> SetHbaFromTextString(std::string_view text);
-
-}  // namespace network::pg::hba
 namespace {
 
 template<irs::utils::detail::FixedString Name>
@@ -253,6 +247,21 @@ void StackTraceTimeout(duckdb::ClientContext& context, duckdb::SetScope scope,
               value.ToString(), "\": it must be at most ",
               kMaxStackTraceTimeout));
   }
+}
+
+constexpr uint32_t kMaxCompactionThreads = 1024;
+
+void CompactionThreads(duckdb::ClientContext&, duckdb::SetScope,
+                       duckdb::Value& value) {
+  const auto threads = value.GetValue<uint32_t>();
+  if (threads > kMaxCompactionThreads) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(threads,
+                            " is outside the valid range for parameter "
+                            "\"compaction_threads\" (0 .. ",
+                            kMaxCompactionThreads, ")"));
+  }
+  search::SearchEngine::SetConcurrentCompactions(threads);
 }
 
 template<irs::utils::detail::FixedString Name>
@@ -807,16 +816,45 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Server-global.",
         [] { return duckdb::Value{""}; },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          if (auto err =
-                network::pg::hba::SetHbaFromTextString(value.ToString())) {
+          if (const auto error =
+                network::pg::hba::SetHbaFromTextString(value.ToString());
+              !error.empty()) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid hba ruleset: ", *err));
+                            ERR_MSG("invalid hba ruleset: ", error));
           }
         },
         [](duckdb::ClientContext&, duckdb::SetScope) {
-          // RESET => default
-          if (auto err = network::pg::hba::SetHbaFromTextString("")) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(*err));
+          if (const auto error = network::pg::hba::SetHbaFromTextString("");
+              !error.empty()) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
+          }
+        },
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
+      "sdb_ident",
+      {
+        kSecretSetting,
+        LogicalTypeId::VARCHAR,
+        "User name maps (pg_ident.conf syntax) as a single string: one "
+        "\"map system-user role\" line per mapping, used by the map= option "
+        "of ident, peer, cert and oauth rules in hba; applied to "
+        "connections opened after the SET. Empty means no maps. "
+        "Server-global.",
+        [] { return duckdb::Value{""}; },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          if (const auto error =
+                network::pg::hba::SetIdentFromTextString(value.ToString());
+              !error.empty()) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                            ERR_MSG("invalid ident map: ", error));
+          }
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          if (const auto error = network::pg::hba::SetIdentFromTextString("");
+              !error.empty()) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
           }
         },
         duckdb::SetScope::GLOBAL,
@@ -1393,6 +1431,25 @@ constexpr std::pair<std::string_view, VariableDescription>
             catalog::InvertedIndexSettings{}.compaction_max_segments);
         },
         RejectZero<"compaction_max_segments">,
+      },
+    },
+    {
+      kCompactionThreadsSetting,
+      {
+        kSuperuserSetting,
+        LogicalTypeId::UINTEGER,
+        "Background compactions that run at once, over all tables and "
+        "inverted indexes on views. 0 chooses "
+        "it from the machine: a quarter of its cores minus one, at least 1. "
+        "Raise it to finish compaction sooner after a bulk load, lower it to "
+        "leave more of the machine to queries. At most 1024. Default 0. "
+        "Server-global.",
+        [] { return duckdb::Value::UINTEGER(0); },
+        CompactionThreads,
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          search::SearchEngine::SetConcurrentCompactions(0);
+        },
+        duckdb::SetScope::GLOBAL,
       },
     },
     {

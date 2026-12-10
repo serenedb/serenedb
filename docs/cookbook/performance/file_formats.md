@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/file-formats
 - /docs/guides/performance/file_formats
 - /docs/preview/guides/performance/file_formats
 - /docs/stable/guides/performance/file_formats
-title: File Formats
+title: "File Formats: Parquet and CSV performance tips"
+sidebar_label: File Formats
+description: "Choose between querying Parquet files in place and loading them into tables, pick row group and file sizes, and load compressed or many small CSV files."
 split: page
 ---
 

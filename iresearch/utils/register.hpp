@@ -22,10 +22,14 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <functional>
 #include <mutex>
+#include <utility>
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/log.hpp"
 #include "iresearch/utils/singleton.hpp"
 
 namespace irs {
@@ -52,6 +56,18 @@ class GenericRegister : public Singleton<RegisterType> {
     return std::make_pair(itr.first->second, itr.second);
   }
 
+  entry_type get(const key_type& key) const {
+    const entry_type* entry = lookup(key);
+
+    if (entry) {
+      return *entry;
+    }
+
+    SDB_ERROR(IRESEARCH, "key not found");
+
+    return entry_type{};
+  }
+
   bool visit(const visitor_t& visitor) {
     std::lock_guard lock(_mutex);
 
@@ -67,6 +83,12 @@ class GenericRegister : public Singleton<RegisterType> {
  protected:
   using protected_visitor_t =
     std::function<bool(const key_type& key, const entry_type& value)>;
+
+  virtual const entry_type* lookup(const key_type& key) const {
+    std::lock_guard lock(_mutex);
+    auto it = _reg_map.find(key);
+    return _reg_map.end() == it ? nullptr : &it->second;
+  }
 
   bool visit(const protected_visitor_t& visitor) {
     std::lock_guard lock(_mutex);

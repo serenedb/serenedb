@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: A table and its rows survive a restart
+
+statement ok
+CREATE TABLE r(i INTEGER)
+
+statement ok
+INSERT INTO r VALUES (1)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM r
+----
+1

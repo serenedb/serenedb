@@ -1,0 +1,69 @@
+# name: test/sql/types/records.test
+# description: The other records of DuckDB's runner
+# group: [types]
+
+require block_size 262144
+
+require exact_vector_size 2048
+
+require no_extension_autoloading "FIXME: autoloading"
+
+tags slow
+
+test-env DATA_PATH {TEST_DIR}
+
+set variable sf 0.01
+
+mode output_result
+
+hash-threshold 10
+
+include test/sql/types/setup.test_template
+
+statement ok
+CREATE TABLE r AS SELECT {sf} AS sf, i FROM range(3) t(i)
+
+sleep 1 millisecond
+
+statement debug
+SELECT 1
+
+statement error
+SELECT * FROM missing_table
+----
+<!REGEX>:.*Binder Error.*
+
+query I nosort numbered
+SELECT i FROM r ORDER BY i
+----
+
+query I nosort numbered
+SELECT i FROM r ORDER BY i
+----
+
+reset label numbered
+
+query I
+SELECT i FROM r ORDER BY i
+----
+3 values hashing to 5c1e6b5c8e0d4fe2b8e3c4b8a6c0a7f1
+
+mode skip flaky
+
+query I
+SELECT broken
+----
+
+mode unskip
+
+query I
+SELECT '{DATA_PATH}' <> ''
+----
+true
+
+halt
+
+query I
+SELECT 'after the halt'
+----
+after the halt

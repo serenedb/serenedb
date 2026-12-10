@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/message_buffer.hpp>
+#include <iresearch/common/message_buffer.hpp>
 
 namespace sdb::message {
 

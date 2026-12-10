@@ -38,13 +38,13 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <memory>
 #include <optional>
 #include <span>

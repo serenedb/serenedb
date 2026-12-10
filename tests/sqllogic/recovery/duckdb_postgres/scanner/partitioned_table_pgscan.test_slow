@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Scanning a partitioned table fallbacks to 0 estimate
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+query
+SELECT * FROM s.public.part_tbl ORDER BY id
+----
+1	a
+50	b
+100	c
+150	d
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM s.public.part_tbl
+----
+physical_plan	<REGEX>:.*~0 rows.*

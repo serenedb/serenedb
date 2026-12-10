@@ -27,17 +27,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/frame_meta.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/codecs/text/string_layout.hpp>
@@ -47,6 +42,11 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
@@ -57,6 +57,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "gtest/gtest.h"
 #include "index_dir.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -335,7 +336,7 @@ class ColCodecCorruptionTest : public TestBase {
     EXPECT_EQ(absl::StrJoin(messages, "\n"), absl::StrJoin(c.rejected, "\n"));
   }
 
-  duckdb::DuckDB _db;
+  duckdb::DuckDB _db = ::tests::NewInstance();
   size_t _next = 0;
 };
 

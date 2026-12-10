@@ -1,0 +1,28 @@
+# description: Test Simple Macro
+
+statement ok
+CREATE TABLE integers (a INT)
+
+statement ok
+INSERT INTO integers VALUES (1)
+
+statement ok
+CREATE TABLE floats (b FLOAT)
+
+statement ok
+INSERT INTO floats VALUES (0.5)
+
+# macro in a different schema
+statement ok
+CREATE SCHEMA macros
+
+# conflicting parameter names in macro definition
+statement error
+CREATE MACRO conflict(i, i) AS i + 1
+
+statement ok
+INSERT INTO integers VALUES (21), (41);
+
+# macro's with default arguments
+statement error
+CREATE MACRO conflict(a, a := 1) AS a + a

@@ -1,0 +1,72 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test file rotation for partitioned COPY
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+PRAGMA threads=4;
+
+statement ok
+CREATE TABLE partitioned_rotation_source AS
+SELECT
+	(i % 4)::INTEGER AS p,
+	((i * 17) % 32768)::INTEGER AS v,
+	hash(i)::DOUBLE AS payload
+FROM range(32768) tbl(i);
+
+# FILE_SIZE_BYTES rotates files independently within each partition
+statement ok
+COPY partitioned_rotation_source
+TO '${__TEST_DIR__}/partitioned_rotation_size'
+(FORMAT PARQUET, PARTITION_BY (p), ROW_GROUP_SIZE 1024, FILE_SIZE_BYTES '1kb');
+
+# ROW_GROUPS_PER_FILE uses the same rotation path
+statement ok
+COPY partitioned_rotation_source
+TO '${__TEST_DIR__}/partitioned_rotation_row_groups'
+(FORMAT PARQUET, PARTITION_BY (p), ROW_GROUP_SIZE 1024, ROW_GROUPS_PER_FILE 1);
+
+# ORDER_BY and rotation can both request fresh partition files
+statement ok
+COPY (SELECT p, v, payload FROM partitioned_rotation_source ORDER BY v DESC, p DESC)
+TO '${__TEST_DIR__}/partitioned_rotation_ordered'
+(FORMAT PARQUET, PARTITION_BY (p), ORDER_BY (v), ROW_GROUP_SIZE 1024, ROW_GROUPS_PER_FILE 1);
+
+# RETURN_FILES and RETURN_STATS include all rotated partition files
+statement ok
+SET threads=1;
+
+statement ok
+CREATE TABLE partitioned_rotation_metadata_source AS
+SELECT
+	(i % 2)::INTEGER AS p,
+	i::INTEGER AS v
+FROM range(16384) tbl(i);
+
+query
+COPY partitioned_rotation_metadata_source
+TO '${__TEST_DIR__}/partitioned_rotation_return_files'
+(FORMAT PARQUET, PARTITION_BY (p), ROW_GROUP_SIZE 1024, ROW_GROUPS_PER_FILE 1, RETURN_FILES);
+----
+16384	<REGEX>:.*partitioned_rotation_return_files.*p=0.*data_0[.]parquet.*partitioned_rotation_return_files.*p=0.*data_1[.]parquet.*partitioned_rotation_return_files.*p=0.*data_2[.]parquet.*partitioned_rotation_return_files.*p=0.*data_3[.]parquet.*partitioned_rotation_return_files.*p=1.*data_0[.]parquet.*partitioned_rotation_return_files.*p=1.*data_1[.]parquet.*partitioned_rotation_return_files.*p=1.*data_2[.]parquet.*partitioned_rotation_return_files.*p=1.*data_3[.]parquet.*
+
+query rowsort
+COPY partitioned_rotation_metadata_source
+TO '${__TEST_DIR__}/partitioned_rotation_return_stats'
+(FORMAT PARQUET, PARTITION_BY (p), ROW_GROUP_SIZE 1024, ROW_GROUPS_PER_FILE 1, RETURN_STATS);
+----
+<REGEX>:.*partitioned_rotation_return_stats.*p=0.*data_0[.]parquet	2048	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	{p=0}	{row_group_count=1}
+<REGEX>:.*partitioned_rotation_return_stats.*p=0.*data_1[.]parquet	2048	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	{p=0}	{row_group_count=1}
+<REGEX>:.*partitioned_rotation_return_stats.*p=0.*data_2[.]parquet	2048	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	{p=0}	{row_group_count=1}
+<REGEX>:.*partitioned_rotation_return_stats.*p=0.*data_3[.]parquet	2048	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	{p=0}	{row_group_count=1}
+<REGEX>:.*partitioned_rotation_return_stats.*p=1.*data_0[.]parquet	2048	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	{p=1}	{row_group_count=1}
+<REGEX>:.*partitioned_rotation_return_stats.*p=1.*data_1[.]parquet	2048	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	{p=1}	{row_group_count=1}
+<REGEX>:.*partitioned_rotation_return_stats.*p=1.*data_2[.]parquet	2048	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	{p=1}	{row_group_count=1}
+<REGEX>:.*partitioned_rotation_return_stats.*p=1.*data_3[.]parquet	2048	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:.*	{p=1}	{row_group_count=1}

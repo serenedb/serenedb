@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test azure globbing
+
+# Require statement will ensure this test is run with this extension loaded
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+# Testing private blobs
+query
+SELECT * from GLOB('azure://testing-private/*.*') order by file;
+----
+azure://testing-private/README.md
+azure://testing-private/l.csv
+azure://testing-private/l.parquet
+azure://testing-private/lineitem.csv
+
+query
+SELECT * from GLOB('azure://testing-private/*.csv') order by file;
+----
+azure://testing-private/l.csv
+azure://testing-private/lineitem.csv
+
+query
+SELECT * from GLOB('azure://testing-private/*.parquet') order by file;
+----
+azure://testing-private/l.parquet
+
+query
+SELECT * from GLOB('azure://testing-private/lineitem.*') order by file;
+----
+azure://testing-private/lineitem.csv
+
+# Testing public blobs
+query
+SELECT * from GLOB('azure://testing-public/*.*') order by file;
+----
+azure://testing-public/README.md
+azure://testing-public/l.csv
+azure://testing-public/l.parquet
+azure://testing-public/lineitem.csv
+
+query
+SELECT * from GLOB('azure://testing-public/*.csv') order by file;
+----
+azure://testing-public/l.csv
+azure://testing-public/lineitem.csv
+
+query
+SELECT * from GLOB('azure://testing-public/*.parquet') order by file;
+----
+azure://testing-public/l.parquet
+
+query
+SELECT * from GLOB('azure://testing-public/lineitem.*') order by file;
+----
+azure://testing-public/lineitem.csv
+
+# Testing private blobs with az:// prefix
+query
+SELECT * from GLOB('az://testing-private/*.*') order by file;
+----
+az://testing-private/README.md
+az://testing-private/l.csv
+az://testing-private/l.parquet
+az://testing-private/lineitem.csv
+
+# Testing public blobs with az:// prefix
+query
+SELECT * from GLOB('az://testing-public/*.*') order by file;
+----
+az://testing-public/README.md
+az://testing-public/l.csv
+az://testing-public/l.parquet
+az://testing-public/lineitem.csv
+
+# Auto glob: ".../partitioned" -> ".../partitioned/*" via read_csv (and other multi file readers)
+query
+SELECT l_shipmode, COUNT(*) FROM read_csv('az://testing-public/partitioned') GROUP BY l_shipmode ORDER BY l_shipmode;
+----
+AIR	2318
+SHIP	2301
+TRUCK	2317

@@ -1,0 +1,56 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+
+# description: Test the list_kurtosis aggregate function
+
+query
+select list_kurtosis([1])
+----
+NULL
+
+query
+select list_kurtosis([0, 0, 0, 0, 0, 0])
+----
+NULL
+
+# out of range
+statement error
+select list_kurtosis([2e304, 2e305, 2e306, 2e307])
+----
+<REGEX>:.*out of range.*
+
+
+statement ok
+create table aggr(k int[]);
+
+statement ok
+insert into aggr values ([1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]), 
+	([10, 10, 10, 10, 20, 20, 25, 30, 30, 30, 30]),
+	([NULL, 11, 15, 18, 22, 25, NULL, 35, 40, 50, 51]), 
+	(NULL), ([]), ([NULL]);
+
+query rowsort
+select list_kurtosis(k) from aggr;
+----
+-1.4451196915855367
+-1.9614277138467489
+11.000000000000007
+NULL
+NULL
+NULL
+
+query rowsort
+select list_kurtosis_pop(k) from aggr;
+----
+-1.3586878380824068
+-1.6768566283080493
+6.100000000000003
+NULL
+NULL
+NULL
+
+# incorrect usage
+statement error
+select list_kurtosis()
+----
+<REGEX>:.*does not support the supplied arguments.*

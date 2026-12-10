@@ -1,0 +1,123 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test zonemaps of individual segments
+
+# load the DB from disk
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers SELECT 1 FROM range(65534);
+
+statement ok
+INSERT INTO integers SELECT 2 FROM range(65534);
+
+statement ok
+INSERT INTO integers SELECT 3 FROM range(65534);
+
+query
+SELECT SUM(i) FROM integers WHERE i=1
+----
+65534
+
+query
+SELECT SUM(i) FROM integers WHERE i=2
+----
+131068
+
+query
+SELECT SUM(i) FROM integers WHERE i=3
+----
+196602
+
+query
+SELECT SUM(i) FROM integers WHERE i=4
+----
+NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(i) FROM integers WHERE i=1
+----
+65534
+
+query
+SELECT SUM(i) FROM integers WHERE i=2
+----
+131068
+
+query
+SELECT SUM(i) FROM integers WHERE i=3
+----
+196602
+
+query
+SELECT SUM(i) FROM integers WHERE i=4
+----
+NULL
+
+statement ok
+INSERT INTO integers SELECT 4 FROM range(65534);
+
+statement ok
+INSERT INTO integers SELECT 5 FROM range(65534);
+
+query
+SELECT SUM(i) FROM integers WHERE i=4
+----
+262136
+
+query
+SELECT SUM(i) FROM integers WHERE i=5
+----
+327670
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(i) FROM integers WHERE i=1
+----
+65534
+
+query
+SELECT SUM(i) FROM integers WHERE i=2
+----
+131068
+
+query
+SELECT SUM(i) FROM integers WHERE i=3
+----
+196602
+
+query
+SELECT SUM(i) FROM integers WHERE i=4
+----
+262136
+
+query
+SELECT SUM(i) FROM integers WHERE i=5
+----
+327670
+
+query
+SELECT SUM(i) FROM integers WHERE i=6
+----
+NULL

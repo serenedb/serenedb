@@ -1,0 +1,156 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: Test unhappy paths of varchar bignum
+
+query
+select '-0'::BIGNUM
+----
+0
+
+query
+select '+0'::BIGNUM
+----
+0
+
+# for BC reasons VARINT is an alias for BIGNUM
+query
+select '+0'::VARINT
+----
+0
+
+statement error
+select '+-0'::BIGNUM
+----
+<slt:ignore>Could not convert string '+-0'<slt:ignore>
+
+
+statement error
+select '-+0'::BIGNUM
+----
+<slt:ignore>Could not convert string '-+0'<slt:ignore>
+
+
+statement error Could not convert string '-'
+select '-'::BIGNUM
+
+query
+select '-0010'::BIGNUM
+----
+-10
+
+query
+select '-0010.'::BIGNUM
+----
+-10
+
+query
+select '-0010.5'::BIGNUM
+----
+-11
+
+query
+select '-0010.4999'::BIGNUM
+----
+-10
+
+query
+select '0010.5'::BIGNUM
+----
+11
+
+query
+select '0010.4999'::BIGNUM
+----
+10
+
+query
+select '0.5'::BIGNUM
+----
+1
+
+query
+select '-0.5'::BIGNUM
+----
+-1
+
+query
+select '+0.5'::BIGNUM
+----
+1
+
+query
+select '0.'::BIGNUM
+----
+0
+
+query
+select '.5'::BIGNUM
+----
+1
+
+query
+select '-.5'::BIGNUM
+----
+-1
+
+statement error
+select '.'::BIGNUM
+----
+<slt:ignore>Could not convert string '.'<slt:ignore>
+
+
+statement error Could not convert string '00-0010'
+select '00-0010'::BIGNUM
+
+query
+select '-0010.2'::BIGNUM
+----
+-10
+
+query
+select '-0010.9'::BIGNUM
+----
+-11
+
+query
+select '0010.2'::BIGNUM
+----
+10
+
+query
+select '0010.9'::BIGNUM
+----
+11
+
+statement error Could not convert string ''
+select ''::BIGNUM
+
+query
+select (-0)::BIGNUM
+----
+0
+
+statement error Could not convert string 'bla'
+select 'bla'::BIGNUM
+
+statement error Could not convert string '1000bla'
+select '1000bla'::BIGNUM
+
+statement error
+select '1000.bla'::BIGNUM
+----
+<slt:ignore>Could not convert string '1000.bla'<slt:ignore>
+
+
+statement error
+select '1000...'::BIGNUM
+----
+<slt:ignore>Could not convert string '1000...'<slt:ignore>
+
+
+statement error
+select '1000.0.0'::BIGNUM
+----
+<slt:ignore>Could not convert string '1000.0.0'<slt:ignore>

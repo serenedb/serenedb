@@ -1,0 +1,36 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Read a legacy deletion-vector file containing only the DV blob
+
+# The V3 table's current manifest list contains both a carried-forward V2 data manifest and a V3 delete manifest.
+query
+SELECT manifest_content, content, count(*)
+FROM iceberg_metadata(
+    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector'
+)
+GROUP BY ALL
+ORDER BY ALL;
+----
+DATA	DATA	1
+DELETE	POSITION_DELETES	1
+
+# Skipping only the Puffin container verification permits the valid DV blob to be read.
+statement ok
+SET iceberg_unsafe_skip_puffin_verification = true;
+
+query
+SELECT id, source
+FROM iceberg_scan(
+    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector'
+)
+ORDER BY id;
+----
+1	legacy
+3	legacy
+
+statement ok
+RESET iceberg_unsafe_skip_puffin_verification;

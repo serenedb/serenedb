@@ -24,12 +24,12 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
 #include <functional>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <memory>
 #include <optional>
 #include <random>

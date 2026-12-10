@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: NEAREST BY - keywords stay unreserved and clause round-trips
+
+# NEAREST/APPROX/EXACT/DISTANCE/SIMILARITY stay usable as bare table and column identifiers
+statement ok
+CREATE TABLE nearest(approx INT, exact INT, distance INT, similarity INT);
+
+statement ok
+INSERT INTO nearest VALUES (1, 2, 3, 4);
+
+statement ok
+CREATE TABLE users(user_id INT, embedding FLOAT[3]);
+
+statement ok
+INSERT INTO users VALUES (1,[1,0,0]),(2,[0,1,0]);
+
+statement ok
+CREATE TABLE products(product_id VARCHAR, embedding FLOAT[3]);
+
+statement ok
+INSERT INTO products VALUES ('P1',[0.9,0.1,0.1]),('P2',[0.1,0.9,0.1]),('P3',[0.5,0.5,0.0]);
+
+# NEAREST BY is exactly equivalent to a hand-written lateral top-k join (symmetric difference is empty)
+query
+(
+  SELECT q.user_id, t.product_id FROM users q
+    INNER JOIN products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding)
+  EXCEPT
+  SELECT q.user_id, t.product_id FROM users q
+    INNER JOIN (SELECT * FROM products ORDER BY array_distance(q.embedding, products.embedding) LIMIT 2) t ON TRUE
+)
+UNION ALL
+(
+  SELECT q.user_id, t.product_id FROM users q
+    INNER JOIN (SELECT * FROM products ORDER BY array_distance(q.embedding, products.embedding) LIMIT 2) t ON TRUE
+  EXCEPT
+  SELECT q.user_id, t.product_id FROM users q
+    INNER JOIN products t NEAREST 2 BY DISTANCE array_distance(q.embedding, t.embedding)
+);
+----

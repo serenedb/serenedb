@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/parser/sql_statement.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/parser/sql_statement.hpp>
 #include <optional>
 #include <string>
 #include <vector>

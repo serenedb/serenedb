@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: Test list_filter and list_reduce function with 'test_vector_types'
+
+statement ok
+SET lambda_syntax='DISABLE_SINGLE_ARROW'
+
+query rowsort
+SELECT [x for x in c if x IS NOT NULL] FROM test_vector_types(NULL::INT[]) t(c);
+----
+{-2147483648,2147483647}
+{-2147483648,2147483647}
+{-2147483648,2147483647}
+{-2147483648,2147483647}
+{3,5}
+{7}
+{}
+{}
+{}
+{}
+{}
+
+query rowsort
+SELECT [x for x in c if x IS NULL] FROM test_vector_types(NULL::INT[]) t(c);
+----
+{NULL}
+{NULL}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+
+query rowsort
+SELECT list_reduce(c, lambda x, y: x + y) FROM test_vector_types(NULL::INT[]) t(c) WHERE len(c) > 0;
+----
+-1
+-1
+-1
+-1
+7
+8
+NULL
+NULL

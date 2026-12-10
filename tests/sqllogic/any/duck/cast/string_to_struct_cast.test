@@ -6,6 +6,10 @@ show-column-names false
 #               Basic tests:
 # ---------------------------------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT '{key_A:0}'::STRUCT(key_A INT);
 ----

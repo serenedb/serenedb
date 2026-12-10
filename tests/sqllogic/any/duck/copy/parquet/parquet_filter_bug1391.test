@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test basic parquet reading
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE VIEW tbl AS SELECT * FROM PARQUET_SCAN('${TEST_RESOURCES}/duckdb/data/parquet-testing/filter_bug1391.parquet');
 

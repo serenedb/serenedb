@@ -4,6 +4,10 @@ control substitution on
 
 # description: Negative infinity stats
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 copy (select '-infinity'::double ninf) to '${__TEST_DIR__}/ninf.parquet';
 

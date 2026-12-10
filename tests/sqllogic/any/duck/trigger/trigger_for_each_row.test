@@ -6,6 +6,10 @@ control substitution on
 # description: Test AFTER INSERT FOR EACH ROW trigger execution with NEW row references
 
 # Basic: trigger fires once per inserted row
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t (id INTEGER, val VARCHAR);
 

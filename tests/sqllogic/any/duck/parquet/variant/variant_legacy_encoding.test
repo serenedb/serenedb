@@ -1,6 +1,10 @@
 mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select current_setting('debug_delta_only_variant_encoding_enabled')
 ----

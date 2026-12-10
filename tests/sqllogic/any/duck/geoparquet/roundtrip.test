@@ -6,6 +6,10 @@ control substitution on
 # Test points
 #------------------------------------------------------------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort point_result
 SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv'
 ----

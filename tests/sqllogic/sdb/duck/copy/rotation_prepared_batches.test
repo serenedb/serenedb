@@ -5,6 +5,10 @@ control substitution on
 
 # description: an ordered COPY flushes batches prepared for one file into the file that rotation opens after it
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=8
 

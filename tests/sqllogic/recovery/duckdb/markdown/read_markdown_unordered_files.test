@@ -5,6 +5,10 @@ control substitution on
 
 # description: Many files read with and without insertion order: every file is read once, each row with its own file's name
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

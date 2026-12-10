@@ -5,6 +5,10 @@ control substitution on
 # description: ENUM tests
 
 # standard enum
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TYPE mood AS ENUM ('joy', 'ok', 'happy');
 

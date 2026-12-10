@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test copy expression syntax in peg parser
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL check_peg_parser($TEST_PEG_PARSER$COPY (SELECT * FROM foo) TO ('foo') WITH (HEADER)$TEST_PEG_PARSER$);
 

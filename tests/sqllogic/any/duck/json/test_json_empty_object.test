@@ -5,6 +5,10 @@ control substitution on
 # description: Test empty objects in JSON (DuckDB cannot have empty STRUCT)
 
 # returns JSON instead of {}
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select json_structure('{}')
 ----

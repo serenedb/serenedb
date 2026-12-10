@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY ... TO (FORMAT AVRO) overwrites an existing file in place without a temporary file, and rotates gzip-compressed files by their compressed size
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/copy_options_overwrite.avro' (FORMAT AVRO);
 

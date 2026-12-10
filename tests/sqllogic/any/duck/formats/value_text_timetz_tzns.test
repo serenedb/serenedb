@@ -5,6 +5,10 @@ control substitution on
 
 # description: CSV and JSON write TIMETZ and TIMESTAMPTZ_NS as their casts to VARCHAR
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE tt AS SELECT * FROM (VALUES
     ('12:34:56.5+02'::TIMETZ, '2024-03-31 01:30:00.123456789+00'::TIMESTAMPTZ_NS),

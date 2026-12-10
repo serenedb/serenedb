@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test serializing the Parquet SHREDDING option
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach serialize_enabled true false
 
 statement ok

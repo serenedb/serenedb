@@ -4,6 +4,10 @@ control substitution on
 
 # description: the line ending is detected when the first line is longer than the first piece the detection reads
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT (repeat('a', 5000) || chr(13) || chr(10) || 'b' || chr(13) || chr(10) || 'c' || chr(13) || chr(10))::BLOB) TO '${__TEST_DIR__}/long_crlf.csv' (FORMAT BLOB);
 

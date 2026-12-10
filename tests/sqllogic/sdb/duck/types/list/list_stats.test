@@ -5,6 +5,10 @@ control comparemode duckdb
 # description: Test stats propagation for lists
 
 # list stats
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT s.child_stats.min, s.child_stats.max FROM (SELECT STATS([3, 4]) s)
 ----

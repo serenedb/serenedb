@@ -6,6 +6,10 @@ control substitution on
 # description: Test writing and reading the nan_count statistic
 
 # 4096 rows: half NaN, a quarter 1, a quarter NULL - two row groups
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE VIEW nan_data AS
 SELECT x::FLOAT f, x::DOUBLE d FROM (SELECT CASE WHEN i%4<2 THEN 'nan'::DOUBLE WHEN i%4=2 THEN 1 ELSE NULL END x FROM range(4096) t(i))

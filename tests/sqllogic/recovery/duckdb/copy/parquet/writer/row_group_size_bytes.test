@@ -6,6 +6,10 @@ control substitution on
 # description: Parquet writer ROW_GROUP_SIZE_BYTES tests
 
 # different vector sizes result in different numbers of rows
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET preserve_insertion_order=false
 

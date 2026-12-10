@@ -6,6 +6,10 @@ control substitution on
 # description: Test nullpadding setting
 
 # null padding with a header
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_header.csv', null_padding=True, comment = '')
 ----

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Rows after runs of empty lines that cross range starts report the positions and the text of one range, from files and from compressed streams
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i || ',' || CASE WHEN i % 5 = 0 THEN 'bad' ELSE '1' END || repeat(chr(10), i % 4) AS line FROM range(3000) t(i) ORDER BY i) TO '${__TEST_DIR__}/blank_runs.csv' (FORMAT csv, HEADER false, QUOTE '', DELIMITER '|');
 

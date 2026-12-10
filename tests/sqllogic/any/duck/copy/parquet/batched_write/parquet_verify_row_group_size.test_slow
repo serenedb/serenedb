@@ -4,6 +4,10 @@ control substitution on
 
 # description: Verify row group size is respected
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 loop i 0 2
 
 foreach row_group_size 777 9999 83838 143431 333333

@@ -3,6 +3,10 @@ show-column-names false
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT json_extract_string(
     json_serialize_plan('COPY (SELECT DATE ''2026-01-02'' AS d) TO ''${__TEST_DIR__}/serialize_copy_date'' (FORMAT JSON, dateformat ''%d/%m/%Y'')'),

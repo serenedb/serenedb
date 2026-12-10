@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test copy with a GZIP stream
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE lineitem(l_orderkey INT NOT NULL,
                       l_partkey INT NOT NULL,

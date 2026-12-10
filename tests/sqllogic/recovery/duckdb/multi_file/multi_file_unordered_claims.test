@@ -5,6 +5,10 @@ control substitution on
 
 # description: Without insertion order a thread scans the file it opened at once: every file is read once, with its own rows and file columns, in both orders, files with nothing to scan among them
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 8;
 

@@ -3,6 +3,10 @@ show-column-names false
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE OR REPLACE VIEW vw AS SELECT
 	{'Foo': i::INTEGER}::VARIANT AS v

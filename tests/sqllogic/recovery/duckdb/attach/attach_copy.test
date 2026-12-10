@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test attach mixed with the COPY statement
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE DATABASE db1;
 

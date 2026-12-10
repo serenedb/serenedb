@@ -5,6 +5,10 @@ control substitution on
 
 # description: Type refinement checks typed columns in place and decodes a column as text only from the batch where its check fails, wherever the sample's batches and windows split
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT
     CASE WHEN i = 3100 THEN '1.5' ELSE i::VARCHAR END AS late_double,

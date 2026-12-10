@@ -5,6 +5,10 @@ control comparemode duckdb
 control substitution on
 
 # Always shred
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE variant_list(col VARIANT[]);
 
@@ -22,6 +26,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query rowsort
 select list_aggr([x.a::INTEGER for x in col if variant_typeof(x).starts_with('OBJECT')], 'sum') from variant_list limit 10
@@ -55,6 +63,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 select [x.a::INTEGER for x in col] from variant_list offset 50 limit 10
 ----
@@ -87,6 +99,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select [x.a::INTEGER for x in col] from variant_list offset 122880
 ----
@@ -109,6 +125,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 select list_aggr([x.a::INTEGER for x in col], 'max') from variant_list

@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Non-constant LIMIT and OFFSET over nested types
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT [1] LIMIT (SELECT 5);
 ----

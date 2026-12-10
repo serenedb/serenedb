@@ -4,6 +4,10 @@ control substitution on
 
 # description: COPY ... TO (FORMAT AVRO) writes rows larger than a block, each in a block of its own
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE src AS SELECT
 	i,

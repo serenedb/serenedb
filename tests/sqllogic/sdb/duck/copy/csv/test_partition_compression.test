@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test we can round-trip partitioned compressed CSV files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test AS VALUES ('a', 'foo', 1), ('a', 'foo', 2), ('a', 'bar', 1), ('b', 'bar', 1);
 

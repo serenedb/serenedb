@@ -5,6 +5,10 @@ control substitution on
 # description: Test AFTER INSERT trigger with REFERENCING NEW TABLE AS <alias>
 
 # Basic: alias exposes all inserted rows to the trigger body
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE target (id INTEGER, val VARCHAR);
 

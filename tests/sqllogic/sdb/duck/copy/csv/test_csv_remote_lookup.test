@@ -6,6 +6,10 @@ control substitution on
 
 # description: A Top-N over a CSV file read over HTTP looks the rows it keeps up by their byte offset
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

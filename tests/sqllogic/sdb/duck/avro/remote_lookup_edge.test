@@ -6,6 +6,10 @@ control substitution on
 
 # description: a lookup over HTTP returns NULLs for null root records and skips them, reads a block that starts at the end of its window or of the file, reuses the buffer of an earlier block, and reports corrupt data that the scan before it did not decode
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

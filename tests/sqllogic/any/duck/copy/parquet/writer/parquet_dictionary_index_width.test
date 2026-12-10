@@ -4,6 +4,10 @@ control substitution on
 
 # description: Dictionary-encoded Parquet payloads should shrink when the number of distinct values crosses a bit-width boundary.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
 	SELECT CASE i % 5

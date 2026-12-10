@@ -6,6 +6,10 @@ control substitution on
 
 # the setting dictionary_compression_ratio_threshold is DEPRECATED, the tests are here to make sure it can be set without issue
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test AS SELECT 'thisisaverylongstringbutitrepeatsmanytimessoitshighlycompressible' || (range % 10) i FROM range(100000)
 

@@ -2,6 +2,10 @@ show-column-names false
 
 # description: test async COPY to character devices
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 42) TO '/dev/null' (FORMAT CSV);
 

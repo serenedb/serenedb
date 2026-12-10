@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Verify SQL export of native list PIVOT operators
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET pivot_filter_threshold=0;
 

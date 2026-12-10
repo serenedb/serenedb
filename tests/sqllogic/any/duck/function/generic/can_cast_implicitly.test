@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test the can cast implicitly function
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE tbl AS SELECT * FROM range(10) tbl(i)
 

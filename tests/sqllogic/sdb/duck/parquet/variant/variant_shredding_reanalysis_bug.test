@@ -11,6 +11,10 @@ control substitution on
 # so ConstructShreddedType determines it cannot shred. A later row group
 # contains INT32 values where ConstructShreddedType succeeds, which
 # previously caused AnalyzeSchemaFinalize to modify the locked schema.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE VIEW repro AS
 SELECT

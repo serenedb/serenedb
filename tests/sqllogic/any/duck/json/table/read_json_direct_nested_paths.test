@@ -4,6 +4,10 @@ control substitution on
 
 # description: read_json's direct STRUCT and LIST decoding: rows a filter in the walk rejects, tokens of other types in nested leaves, escaped keys and string leaves over several chunks
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES
   ('{"f": {"name": "x"}, "g": {"k": 1, "l": [1, 2], "j": {"x": 1}}}'),

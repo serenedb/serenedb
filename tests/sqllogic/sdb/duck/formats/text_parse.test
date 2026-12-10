@@ -6,6 +6,10 @@ control substitution on
 
 # description: casts and the CSV reader parse integers, floats, decimals, dates, times and timestamps through one core
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT TRY_CAST('- ' AS INTEGER), TRY_CAST('+ ' AS INTEGER), TRY_CAST('-' AS INTEGER), ' 12 '::INTEGER, '1_000'::INTEGER, '0x1F'::INTEGER
 ----

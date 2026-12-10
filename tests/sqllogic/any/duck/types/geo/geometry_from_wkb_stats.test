@@ -10,6 +10,10 @@ show-column-names false
 # the folding done by vertex_extract,which IS observable: vertex_extract only yields non-NULL for non-empty points.
 
 # A single non-point geometry type is detected, so vertex extraction folds to a constant NULL ("always NULL" stats).
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE lines_wkb(wkb BLOB);
 

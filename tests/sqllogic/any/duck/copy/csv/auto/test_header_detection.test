@@ -5,6 +5,10 @@ control substitution on
 # description: Test csv header detection
 
 # CSV file with two lines, none header
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/auto/no_header.csv');
 

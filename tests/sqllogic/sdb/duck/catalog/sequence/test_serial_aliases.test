@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: serial2, serial4 and serial8 declare serial columns of the matching integer type
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE a(x serial2, y serial4, z serial8, v INTEGER)
 

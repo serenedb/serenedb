@@ -5,6 +5,10 @@ control substitution on
 
 # description: A failed async file open must fail the query, never hang or quiet-finish it
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=4
 

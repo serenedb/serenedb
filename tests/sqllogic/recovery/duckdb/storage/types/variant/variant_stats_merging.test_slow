@@ -7,6 +7,10 @@ control substitution on
 # Always shred
 # -------------------------- Shred 'tbl' on VARCHAR[] --------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table tbl(col VARIANT);
 
@@ -24,6 +28,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # only nulls, so no min/max
 query
@@ -62,6 +70,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # Mixing VARCHAR[] + INTEGER[] results in inconsistent stats
 query
 select s.shredding_state from (select stats(col) s from tbl limit 1);
@@ -88,6 +100,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select s.fully_shredded.a.type, s.fully_shredded.b.type, s.fully_shredded.c.type from (select stats(col) s from tbl2 limit 1);
 ----
@@ -109,6 +125,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # Order of fields shouldn't matter
 query
@@ -133,6 +153,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # We lose field 'c' because its type is different
 query
 select s.fully_shredded.a.type, s.fully_shredded.b.type from (select stats(col) s from tbl2 limit 1);
@@ -155,6 +179,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 select s.fully_shredded.b.type from (select stats(col) s from tbl2 limit 1);

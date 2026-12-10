@@ -5,6 +5,10 @@ control substitution on
 
 # description: Several LATERAL JOIN tests taken from Postgres
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select s1, s2, sm
 from generate_series(1, 3) s1(s1),

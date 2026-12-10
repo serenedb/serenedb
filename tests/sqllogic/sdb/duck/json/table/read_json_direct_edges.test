@@ -6,6 +6,10 @@ control substitution on
 
 # description: newline-delimited records decoded straight from the parser: text of numbers and booleans, decimals from booleans, lenient casts, and every value or key the decoder hands to the node tree, which gives the value or the error
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT line FROM (VALUES
 	(1, '{"s": -5}'),

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Read a FeatureCollection that spans more than one read buffer
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE big AS
 SELECT i AS idx,

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test list lambdas in table functions
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 

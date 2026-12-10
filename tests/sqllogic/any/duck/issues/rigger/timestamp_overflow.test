@@ -2,6 +2,10 @@ show-column-names false
 
 # description: SQLancer bug that detected an overflow in date to timestamp casting
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t0(c0 DATE, c1 BOOLEAN);;
 

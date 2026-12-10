@@ -5,6 +5,10 @@ control substitution on
 # description: Test that CSV writer does not loop infinitely when ESCAPE is empty
 
 # Create a table with a value that needs escaping (a quote)
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE trigger_loop (a VARCHAR);
 

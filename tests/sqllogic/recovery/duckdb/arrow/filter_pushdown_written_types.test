@@ -5,6 +5,10 @@ control substitution on
 
 # description: A filtered read_arrow of the types DuckDB writes converts the other columns only for the rows that pass, to the values an unfiltered scan reads
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

@@ -4,6 +4,10 @@ control substitution on
 
 # description: string columns decoded through a cast from their field text keep their values after the scan returns, across chunks and where a join holds a chunk
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE src AS SELECT i AS id, ('{"value": "number ' || i || ' of the json column"}')::JSON AS v, ['a', 'b'] AS a FROM range(20000) t(i);
 

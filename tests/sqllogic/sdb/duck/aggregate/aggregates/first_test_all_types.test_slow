@@ -5,6 +5,10 @@ control comparemode duckdb
 # description: Test the first aggregate on all types
 
 # verify that first produces the same result as limit 1 for all types
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE all_types AS FROM test_all_types();
 

@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test auto-casting to table types in COPY from parquet file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE SCHEMA tpch
 

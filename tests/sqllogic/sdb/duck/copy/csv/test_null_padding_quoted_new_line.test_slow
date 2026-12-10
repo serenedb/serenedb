@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test CSV with nullpading interoping with quoted new line
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE T as SELECT 'this line
 has a new line' from range (1000000);

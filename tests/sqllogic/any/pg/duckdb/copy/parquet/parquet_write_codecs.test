@@ -3,6 +3,10 @@ control substitution on
 
 # description: Parquet write with various codecs
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach codec UNCOMPRESSED SNAPPY GZIP ZSTD LZ4 LZ4_RAW BROTLI
 
 endloop

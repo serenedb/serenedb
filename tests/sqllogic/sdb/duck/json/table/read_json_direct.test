@@ -6,6 +6,10 @@ control substitution on
 
 # description: newline-delimited records decoded straight from the parser give what the array reader's node path gives
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 4;
 

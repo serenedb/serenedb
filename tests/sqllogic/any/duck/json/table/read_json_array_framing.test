@@ -4,6 +4,10 @@ control substitution on
 
 # description: records of JSON arrays and unstructured files are framed past strings that hold brackets, quotes and backslash runs, wherever they fall in a 64-byte block
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE framing AS SELECT i, repeat(chr(92), i % 7) || '"' || repeat('}', i % 3) || '{[' || repeat('x', i % 64) || ']' || repeat(chr(92), i % 5) AS s, {'a': [i, i % 3], 'b': {'c': repeat('[', i % 4)}} AS n FROM range(3000) t(i);
 

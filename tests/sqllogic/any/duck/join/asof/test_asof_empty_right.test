@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test ASOF join with empty right table
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select lefttable.x, righttable.y
 from (select 1 as x) lefttable

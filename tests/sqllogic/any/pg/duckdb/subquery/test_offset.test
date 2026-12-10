@@ -1,5 +1,9 @@
 # description: Test bound offset in subquery
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT (SELECT c0 OFFSET 1) FROM (VALUES(1)) c0;
 ----

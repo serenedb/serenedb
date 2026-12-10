@@ -5,6 +5,10 @@ control comparemode duckdb
 control substitution on
 
 # STRUCT(a INTEGER, b INTEGER[])
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (select
 	{

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Round-trip a single NULL value
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT NULL) TO '${__TEST_DIR__}/single_null.csv' (HEADER 0)
 

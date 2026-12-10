@@ -5,6 +5,10 @@ control substitution on
 
 # description: Reading only the projected buffers returns what a full read returns
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

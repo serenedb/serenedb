@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test specifying the options to open a file with as part of the file list
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 42 a, 'hello' b) TO '${__TEST_DIR__}/open_options_1.parquet'
 

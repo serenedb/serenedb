@@ -4,6 +4,10 @@ control substitution on
 
 # description: Hive partition column colliding with the generated filename column
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE source AS SELECT * FROM (VALUES ('part_a', 1), ('part_b', 2)) v(filename, id);
 

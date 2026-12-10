@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test which statistics propagate out of a secure view
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

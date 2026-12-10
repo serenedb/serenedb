@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Test correlated subqueries
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET default_null_order='nulls_first';
 

@@ -3,6 +3,10 @@ control comparemode duckdb
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
 
@@ -40,11 +44,21 @@ insert into my_datalake.default_${__DATABASE__}.tbl VALUES ('hello world', true)
 statement error Column with name 'b' already exists on the table 'tbl', RENAME COLUMN failed
 ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME a TO b;
 
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # Rename to same name (second alter before commit)
 
 connection con1
 statement ok
 begin transaction
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con2
 statement ok

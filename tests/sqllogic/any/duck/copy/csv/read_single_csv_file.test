@@ -6,6 +6,10 @@ control substitution on
 # description: Test read_single_csv_file and the multi-file CSV reader that wraps it
 
 # read_single_csv_file reads exactly one file
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT count(*) FROM read_single_csv_file('${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv')
 ----

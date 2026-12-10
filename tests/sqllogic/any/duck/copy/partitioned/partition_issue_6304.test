@@ -4,6 +4,10 @@ control substitution on
 
 # description: Issue #6304: INTERNAL Error: Comparison on NULL values
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 copy (select NULL as i, NULL as j from range(100000)) to '${__TEST_DIR__}/issue6304_null' (format parquet, partition_by(i), overwrite_or_ignore);
 

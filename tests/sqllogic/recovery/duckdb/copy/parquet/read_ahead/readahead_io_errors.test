@@ -5,6 +5,10 @@ control substitution on
 
 # description: An OOM while jobs are prefetched ahead must not hang or crash the scan
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET read_ahead_depth=8
 

@@ -1,5 +1,9 @@
 # description: "Type mismatch for SET OPERATION", with IN with more than 4 elements, and UNION
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t0(id int);
 

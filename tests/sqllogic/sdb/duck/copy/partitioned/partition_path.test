@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test the PARTITION_PATH option, which computes the directory of each partition
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE sales AS
 SELECT i AS id,

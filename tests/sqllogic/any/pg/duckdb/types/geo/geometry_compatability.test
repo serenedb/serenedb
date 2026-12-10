@@ -1,4 +1,9 @@
 mode skip https://github.com/serenedb/serenedb/issues/3048
+# Check that we can read (and cast to VARCHAR) the old geometries correctly.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # Also constraint violations
 statement error
 INSERT INTO t_all_types VALUES (29, 'POINT (1 2)');

@@ -5,6 +5,10 @@ control comparemode duckdb
 # description: create_external_resource — blocking create + status poll, baseline enforcement, deleter binding
 
 # Mock recipe callbacks (non-TEMP macros, visible instance-wide to the internal connection).
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE MACRO mock_create(p) AS TABLE SELECT MAP {'id': 'r1'} AS handle;
 

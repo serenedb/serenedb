@@ -4,6 +4,10 @@ control substitution on
 
 # description: a newline-delimited range finishes a last record or a run of spaces that ends the file without a line break past its end, and a parallel scan reports the first bad line of the file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 2;
 

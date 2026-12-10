@@ -4,6 +4,10 @@ control substitution on
 
 # description: A buffer loaded in parallel pieces while sniffing holds the bytes of the file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 4;
 

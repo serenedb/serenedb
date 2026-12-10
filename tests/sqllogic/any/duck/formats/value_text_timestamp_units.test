@@ -4,6 +4,10 @@ control substitution on
 
 # description: CSV and JSON write second and millisecond timestamps as their casts to VARCHAR
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE units AS
 SELECT ts::TIMESTAMP_S AS s, ts::TIMESTAMP_MS AS ms

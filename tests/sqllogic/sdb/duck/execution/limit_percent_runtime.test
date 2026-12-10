@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Test runtime LIMIT PERCENT and OFFSET values
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PREPARE runtime_percent AS SELECT i FROM range(10) t(i) LIMIT ?%
 

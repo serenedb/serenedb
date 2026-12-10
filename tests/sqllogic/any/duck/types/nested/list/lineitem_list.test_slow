@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test packing and unpacking lineitem into lists
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=0.01, suffix='_org')
 

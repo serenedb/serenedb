@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Subplans whose children differ only in projection maps must not be merged
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table amt(id int, amount decimal(15,2));
 

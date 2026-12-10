@@ -6,6 +6,10 @@ control substitution on
 
 # https://github.com/duckdblabs/duckdb-internal/issues/3146#issuecomment-2396148122
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT '{}') TO '${__TEST_DIR__}/empty_object.json' (FORMAT CSV, HEADER FALSE)
 

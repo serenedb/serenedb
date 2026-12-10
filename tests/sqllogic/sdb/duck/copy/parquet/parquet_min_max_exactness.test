@@ -1,8 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 COPY (SELECT {'a': 1, 'b': repeat('z', 300)} AS s, i AS x FROM range(200000) t(i)) TO '${__TEST_DIR__}/nested_column_exactness.parquet' (FORMAT parquet, ROW_GROUP_SIZE 100000)

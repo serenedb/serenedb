@@ -3,6 +3,11 @@ control comparemode duckdb
 
 # description: Test union_tag
 
+# Union type must be fully resolved
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # Table queries
 statement ok
 CREATE TABLE tbl1 (u UNION(a INT, b FLOAT, c VARCHAR));

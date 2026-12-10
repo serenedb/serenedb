@@ -4,6 +4,10 @@ control substitution on
 
 # description: COPY JSON writes list members of scalars in place, with nulls, empty and NULL lists
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE lists AS SELECT * FROM (VALUES
     (1, [1, NULL, 3], ['a', 'b"c'], [1.5::DOUBLE], [DATE '2024-01-02'], [[1, 2], [3]]),

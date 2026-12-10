@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test CTE with same name as file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 copy (select 42 as answer) to '${__TEST_DIR__}/df.parquet';
 

@@ -15,6 +15,10 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS pgc (TYPE POSTGRES)
 

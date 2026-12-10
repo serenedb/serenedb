@@ -3,6 +3,10 @@ control comparemode duckdb
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 1 as a, 2 as a, 3 as a) TO '${__TEST_DIR__}/dupe_cols.parquet';
 

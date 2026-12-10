@@ -4,6 +4,10 @@ control substitution on
 
 # description: Map explicitly NULL file columns to nested result types
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT {'s': NULL, 'l': NULL, 'm': NULL} AS nested FROM range(3))
 TO '${__TEST_DIR__}/schema_null_nested.parquet';

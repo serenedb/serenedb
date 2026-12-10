@@ -5,6 +5,10 @@ control substitution on
 
 # description: A FROM item whose columns repeat a name keeps the names as written
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 SELECT column_name FROM (DESCRIBE SELECT * FROM (SELECT 1 AS a, 2 AS a, 3 AS "a:1") s)
 ----

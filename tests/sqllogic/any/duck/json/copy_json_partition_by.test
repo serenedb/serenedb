@@ -6,6 +6,10 @@ control substitution on
 
 # Basic partitioned write: the partition column drives the directory layout and (by default) is NOT written into
 # the JSON files themselves. One row per partition keeps the file contents deterministic.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS part, 'v' || i AS val FROM range(2) t(i))
 TO '${__TEST_DIR__}/json_partition_basic' (FORMAT JSON, PARTITION_BY (part));

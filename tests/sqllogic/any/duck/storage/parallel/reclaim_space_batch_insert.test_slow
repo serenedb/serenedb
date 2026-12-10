@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test space reclamation of optimistic writing with batch inserts and a primary key.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (FROM range(10000000) t(i)) TO '${__TEST_DIR__}/integers.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 200000);
 

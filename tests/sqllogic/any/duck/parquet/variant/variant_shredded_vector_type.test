@@ -4,6 +4,10 @@ control substitution on
 
 # description: Reading a shredded Parquet VARIANT emits a SHREDDED_VECTOR (verified via vector_type)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create macro data() AS TABLE (
 	FROM (VALUES

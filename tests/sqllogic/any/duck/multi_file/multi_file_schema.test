@@ -6,6 +6,10 @@ control substitution on
 # description: The "schema" option works for every multi-file reader, not only for parquet
 
 # two CSV files that have their columns in a different order, and one of them lacks a column
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 1 AS a, 'x' AS b, 10 AS c) TO '${__TEST_DIR__}/schema_1.csv'
 

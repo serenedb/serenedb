@@ -5,6 +5,10 @@ control substitution on
 
 # description: A file of 2 MiB and more is read in place: its documents, sections and blocks read as those of a small file do, and its line endings are normalized in a copy
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

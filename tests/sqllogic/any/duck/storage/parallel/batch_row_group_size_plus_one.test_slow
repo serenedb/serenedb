@@ -6,6 +6,10 @@ control substitution on
 # description: Test batches that are slightly larger than a single row group
 
 # write many batches of row group size plus one vector
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (FROM range(10000000) tbl(i)) TO '${__TEST_DIR__}/row_group_size_plus_one.parquet' (ROW_GROUP_SIZE 124928)
 

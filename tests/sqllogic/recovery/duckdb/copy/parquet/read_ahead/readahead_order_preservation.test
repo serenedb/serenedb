@@ -1,10 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Concurrent read-ahead producers must admit jobs in batch order, preserving insertion order
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 SET threads=8

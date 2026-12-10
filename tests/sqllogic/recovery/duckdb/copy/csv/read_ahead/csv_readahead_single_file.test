@@ -6,6 +6,10 @@ control substitution on
 
 # description: A single CSV file split into many boundary claims through the read-ahead queue
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=8
 

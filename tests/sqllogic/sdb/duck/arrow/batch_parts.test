@@ -6,6 +6,10 @@ control substitution on
 
 # description: Threads read the row ranges of one large record batch, which they decode once
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

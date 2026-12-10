@@ -4,6 +4,10 @@ control substitution on
 
 # description: Rows that span many ranges are read once, with every row after them
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=8
 

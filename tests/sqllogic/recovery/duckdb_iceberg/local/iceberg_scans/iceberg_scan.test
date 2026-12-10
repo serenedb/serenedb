@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3007
-
 show-column-names false
 control comparemode duckdb
 
@@ -8,6 +7,10 @@ control substitution on
 # description: test iceberg extension
 
 # Before we load the extension, this will fail
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error
 SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/iceberg/lineitem_iceberg');
 

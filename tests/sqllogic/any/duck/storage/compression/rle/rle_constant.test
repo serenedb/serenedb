@@ -5,6 +5,10 @@ show-column-names false
 
 # we check vector types explicitly in this test
 # simple RLE with few values
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test (a INTEGER);
 

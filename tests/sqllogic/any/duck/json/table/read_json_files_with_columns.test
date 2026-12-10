@@ -4,6 +4,10 @@ control substitution on
 
 # description: every file of a read_json with columns is read with the options of the scan, each in the format it is written in
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 1 AS id, 'a' AS name UNION ALL SELECT 2, 'b') TO '${__TEST_DIR__}/with_columns_1.json' (FORMAT json);
 

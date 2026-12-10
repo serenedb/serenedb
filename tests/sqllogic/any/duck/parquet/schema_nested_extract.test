@@ -4,6 +4,10 @@ control substitution on
 
 # description: Preserve list and map scan types when extracting mapped struct fields
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT {'str': 'a', 'str_list': ['sunny', 'vibrant', 'day'], 'lookup': map {'x': 42}} AS data)
 TO '${__TEST_DIR__}/schema_nested_extract.parquet'

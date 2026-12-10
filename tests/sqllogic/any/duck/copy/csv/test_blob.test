@@ -8,6 +8,10 @@ control substitution on
 # CSV file with almost ALL ASCII chars
 # ASCII chars from 1 to 255, skipping '
 # COPY INTO
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE blobs (b BYTEA);
 

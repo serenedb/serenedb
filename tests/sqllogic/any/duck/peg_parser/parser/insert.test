@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test analyze and vacuum statements in peg parser
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL check_peg_parser($TEST_PEG_PARSER$SELECT TRUE OFFSET 1 ROWS;$TEST_PEG_PARSER$);
 

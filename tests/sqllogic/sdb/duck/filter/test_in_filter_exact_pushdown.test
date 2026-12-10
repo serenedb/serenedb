@@ -6,6 +6,10 @@ control substitution on
 
 # description: IN lists of at most 32 constants filter inside DuckDB's and parquet's scans with no filter above them and keep the rows the expression executor keeps: integer, 128-bit, floating-point and string columns, NULLs in the column and in the list, strings longer than 12 bytes, NaN and signed zeros, enums and collations
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA explain_output = PHYSICAL_ONLY;
 

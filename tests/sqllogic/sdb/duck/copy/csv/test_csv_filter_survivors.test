@@ -1,10 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Columns read after pushed filters decode only the rows the filters keep, with errors on the lines they come from
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 COPY (SELECT i AS id, i % 7 AS grp, CASE WHEN i % 13 = 0 THEN 'say "hi" ' || i WHEN i % 17 = 0 THEN 'a,b ' || i ELSE 't' || i END AS txt, CASE WHEN i = 7777 THEN 'oops' WHEN i % 19 = 0 THEN NULL ELSE (i * 0.5)::VARCHAR END AS num, DATE '2024-01-01' + (i % 28)::INTEGER AS day, CASE WHEN i = 8888 THEN 'not-a-uuid' ELSE printf('00000000-0000-0000-0000-%012x', i * 7919 + 1) END AS u FROM range(10000) t(i)) TO '${__TEST_DIR__}/survivors.csv' (HEADER);

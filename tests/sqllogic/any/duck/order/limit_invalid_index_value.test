@@ -2,6 +2,10 @@ show-column-names false
 
 # description: LIMIT/OFFSET subqueries evaluating to values beyond the maximum raise a regular error
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error Max value 18446744073709551615 for LIMIT/OFFSET is 4611686018427387904
 SELECT * FROM range(5) LIMIT (SELECT 18446744073709551615);
 

@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # Test arrays that span row groups
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 pragma preserve_insertion_order=true
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Source invocation, common subplans and consumed file predicates
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach serializer false true
 
 foreach mode none explain_sql_strict

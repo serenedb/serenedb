@@ -5,6 +5,10 @@ control substitution on
 
 # description: Every type the CSV scan decodes itself reads the same through the lexer, the exact splitter and the per-value path
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE typed AS SELECT
 	i::INTEGER AS id,

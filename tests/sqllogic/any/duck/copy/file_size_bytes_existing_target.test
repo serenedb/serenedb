@@ -4,6 +4,10 @@ control substitution on
 
 # description: FILE_SIZE_BYTES against an existing target file must give a clear error, not crash
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/tgt.parquet' (FORMAT parquet);
 

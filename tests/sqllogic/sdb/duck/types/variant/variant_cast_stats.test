@@ -6,6 +6,10 @@ control comparemode duckdb
 
 # ------------------------------ Cast from a primitive (INTEGER) ------------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t AS SELECT range n FROM range(10);
 

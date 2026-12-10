@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test that the && filter is not pruned away for geometry columns containing NULLs
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
 	SELECT

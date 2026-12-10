@@ -5,6 +5,10 @@ control substitution on
 
 # description: Table cells escape pipes, line feeds, carriage returns and CRLF (one line break) wherever they fall, also past a cell's first 64 bytes, and a table larger than the write buffer keeps one header and every row
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

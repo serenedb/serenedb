@@ -3,6 +3,10 @@ show-column-names false
 # description: Test NULL IF statement
 
 # NULL IF
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT NULLIF(NULLIF ('hello', 'world'), 'blabla');
 ----

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Statistics propagation test with filters
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

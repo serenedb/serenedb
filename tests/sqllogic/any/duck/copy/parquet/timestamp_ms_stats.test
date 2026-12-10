@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test correct reading of stats for timestamp columns with non-microsecond precision
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select timestamp from '${TEST_RESOURCES}/duckdb/data/parquet-testing/issue_5533_timestamp_ms_stats.parquet' order by 1;
 ----

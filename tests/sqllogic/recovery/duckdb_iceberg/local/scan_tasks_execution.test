@@ -6,6 +6,10 @@ control substitution on
 
 # description: Catalog-independent task execution, equality deletes and task-local positional filtering
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 copy (select i::integer id, case when i=0 then NULL else i::integer*10 end value,
              {'key': case when i=1 then NULL else i::integer end} nested, i::integer dropped

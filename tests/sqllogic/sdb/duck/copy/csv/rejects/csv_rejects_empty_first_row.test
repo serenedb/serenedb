@@ -5,6 +5,10 @@ control substitution on
 
 # description: An empty first line that fails its cast is rejected at the file start with an empty line text
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT chr(10) || '1' || chr(10) || '2' AS line) TO '${__TEST_DIR__}/empty_first.csv' (HEADER false, QUOTE '', DELIMITER '|');
 

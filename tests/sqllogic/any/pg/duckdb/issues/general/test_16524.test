@@ -1,5 +1,9 @@
 # description: Issue 16524 - DuckDB internal error with a relatively complex JOIN involving lateral subqueries
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE INT8_TBL(q1 int8, q2 int8);
 

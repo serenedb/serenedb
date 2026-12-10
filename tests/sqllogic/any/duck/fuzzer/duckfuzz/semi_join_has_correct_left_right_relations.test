@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test that semi joins have correct left/right columns
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t1 as select range a from range(300);
 

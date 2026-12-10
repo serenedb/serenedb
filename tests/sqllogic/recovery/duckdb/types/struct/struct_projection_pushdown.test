@@ -7,6 +7,10 @@ control substitution on
 # description: Test struct projection pushdown
 
 # Always shred
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach type struct variant
 
 onlyif type=struct
@@ -56,6 +60,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 COPY test_structs TO '${__TEST_DIR__}/test_structs.parquet'

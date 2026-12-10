@@ -1,9 +1,12 @@
 mode skip https://github.com/serenedb/serenedb/issues/3055
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 CALL enable_logging('HTTP');

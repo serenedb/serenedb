@@ -6,6 +6,10 @@ control substitution on
 
 # See https://github.com/duckdb/duckdb/pull/9473#issuecomment-1786231577
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create or replace table orders(m int,v int,j int);
 

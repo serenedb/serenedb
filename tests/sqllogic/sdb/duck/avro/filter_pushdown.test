@@ -1,10 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: filters pushed into read_avro decode the filtered columns first and the others only for surviving rows
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 SET threads=4

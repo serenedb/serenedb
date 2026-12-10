@@ -6,6 +6,10 @@ control substitution on
 # description: test copy to functionality and options
 
 # Require statement will ensure this test is run with this extension loaded
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

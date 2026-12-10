@@ -6,6 +6,10 @@ control comparemode duckdb
 
 # The distinct statistics sampling relies on the vector size.
 # Distinct statistics sampling is different for different vector sizes.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 ANALYZE;
 

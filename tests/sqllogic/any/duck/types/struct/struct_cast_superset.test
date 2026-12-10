@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test STRUCT cast + UNION BY NAME
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t1 (s1 STRUCT(a INT, b INT));
 

@@ -6,6 +6,10 @@ control substitution on
 
 # description: Partitioned COPY bounds the next input run while a flush is active
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=4;
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Headings inside block quotes and list items are sections too, each the child of the nearest shallower heading before it
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

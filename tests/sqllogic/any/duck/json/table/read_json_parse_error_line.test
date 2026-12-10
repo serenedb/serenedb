@@ -4,6 +4,10 @@ control substitution on
 
 # description: a malformed document is reported with its own line or record number
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
 	SELECT line FROM (VALUES (1, '{"a": 1}'), (2, '{"a": tru}'), (3, '{"a": 3}')) t(i, line) ORDER BY i

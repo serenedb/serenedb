@@ -5,6 +5,10 @@ control substitution on
 
 # description: test ROW_GROUPS_PER_FILE parameter for parquet COPY
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10000) tbl(i);
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test CSV with timestamp_tz and timestampformat
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET Calendar = 'gregorian';
 

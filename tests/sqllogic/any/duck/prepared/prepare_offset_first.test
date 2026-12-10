@@ -3,6 +3,10 @@ show-column-names false
 # description: Test OFFSET and LIMIT with prepared statements
 
 # Prepare a query with OFFSET and LIMIT as parameters with OFFSET written first in the query
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PREPARE q AS SELECT x FROM generate_series(1, 10) t(x) OFFSET ? LIMIT ?;
 

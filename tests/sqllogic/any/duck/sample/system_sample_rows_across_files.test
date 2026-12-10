@@ -5,6 +5,10 @@ control substitution on
 
 # description: A row-count system sample of many small files counts the rows of all of them
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS v, i // 100 AS f FROM range(10000) t(i)) TO '${__TEST_DIR__}/system_sample_rows_files' (FORMAT parquet, PARTITION_BY (f))
 

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test batch Parquet write with mixed batches
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (FROM range(100000) tbl(i)) TO '${__TEST_DIR__}/mix_batches_small.parquet' (ROW_GROUP_SIZE 5000)
 

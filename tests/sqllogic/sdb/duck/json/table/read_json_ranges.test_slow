@@ -6,6 +6,10 @@ control substitution on
 
 # description: newline-delimited JSON read in parallel ranges or streamed chunks gives what one sequential read gives
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 8;
 

@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test running a limit over a big aggregate
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=8
 

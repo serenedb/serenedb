@@ -6,6 +6,10 @@ control substitution on
 # description: Test lazy load with progressively increasing limit
 
 # load the DB from disk
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE vals(i INTEGER, v VARCHAR)
 
@@ -20,6 +24,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 loop i 0 10
 

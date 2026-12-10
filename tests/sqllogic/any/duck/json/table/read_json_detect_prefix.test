@@ -4,6 +4,10 @@ control substitution on
 
 # description: Format detection reads more of the input while more bytes could change its decision, and decides what reading its whole limit decides
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT ('[1, 2]' || repeat(' ', 70000) || chr(10) || '[3]' || chr(10))::BLOB) TO '${__TEST_DIR__}/detect_array_lines.json' (FORMAT BLOB);
 

@@ -5,6 +5,10 @@ control substitution on
 # description: Parquet write big list
 
 # big list (> vector size)
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE big_list AS SELECT LIST(CASE WHEN i%2=0 THEN NULL ELSE i END) l FROM range(20000) tbl(i);
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: a GeoJSON file is read as a FeatureCollection only when its header leads to a "features" array; any other header is read as plain JSON
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT '{"na\"me": "x\"y", "bbox": [0, "a\"]b", {"k": "}"}], "count": 2 ,"geometry": null, "type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [1, 2]}, "properties": {"k": 1}}]}' AS c) TO '${__TEST_DIR__}/fc_members.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 

@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Limit percent subquery
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table tbl(i INT);
 

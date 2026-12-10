@@ -9,6 +9,10 @@ control substitution on
 
 # simple crawling
 # example from:	https://stackoverflow.com/a/66744400
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/stackoverflow/**/*.csv', auto_detect=1) ORDER BY 2;
 ----

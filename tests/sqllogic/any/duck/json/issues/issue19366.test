@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test issue 19366 - 1.4.1: malformed JSON when running through view
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 copy (
     select

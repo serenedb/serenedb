@@ -4,6 +4,10 @@ control substitution on
 
 # description: VFS query/fragment decoration on markdown paths (issue #31); '?' is not a legal Windows filename character
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

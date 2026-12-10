@@ -4,6 +4,10 @@ control substitution on
 
 # description: Parquet writer home directory
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET home_directory='${__TEST_DIR__}'
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: rows with too few or too many fields are reported from the parallel ranges with their lines and positions, padded with null_padding, cut with strict_mode = false and dropped with ignore_errors, and one trailing empty field is a row of the right width
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA threads=4
 

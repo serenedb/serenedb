@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Test that total_string_length counts repeated strings when checkpointing with dictionary compression
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t (s VARCHAR);
 

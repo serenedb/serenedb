@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Test information_schema.table_constraints with attach
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE DATABASE test;
 

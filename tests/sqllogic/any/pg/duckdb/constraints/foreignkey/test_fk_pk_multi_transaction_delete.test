@@ -1,5 +1,9 @@
 # description: Verify foreign key constraints remain consistent also when dealing with multiple transactions
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE primary_table (id INT PRIMARY KEY)
 
@@ -9,6 +13,11 @@ CREATE TABLE secondary_table (primary_id INT, FOREIGN KEY (primary_id) REFERENCE
 statement ok
 INSERT INTO primary_table VALUES (42)
 
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 connection con1
 statement ok
 BEGIN
@@ -16,6 +25,11 @@ BEGIN
 connection con1
 statement ok
 SELECT id FROM primary_table LIMIT 1
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con2
 statement ok

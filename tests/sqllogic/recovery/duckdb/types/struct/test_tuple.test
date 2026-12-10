@@ -5,6 +5,10 @@ control comparemode duckdb
 # description: Test the unnamed-struct TUPLE logical type
 
 # row() produces an unnamed TUPLE
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT typeof(row(1, 'a'));
 ----

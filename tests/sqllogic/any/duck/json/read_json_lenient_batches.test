@@ -1,9 +1,12 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
 
 # description: Records with trailing commas, NaN and Infinity decode to the same values whether they come first, late in a file or in every record, and strict reads refuse them
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 COPY (SELECT CASE WHEN i >= 3000 AND i % 2 = 0 THEN '{"id": ' || i || ', "x": ' || CASE i % 3 WHEN 0 THEN 'NaN' WHEN 1 THEN '-Infinity' ELSE (i / 4)::VARCHAR END || ', "s": "a,}b' || i || '", "l": [1, 2,],}' ELSE '{"id": ' || i || ', "x": ' || (i / 4)::VARCHAR || ', "s": "a,}b' || i || '", "l": [1, 2]}' END AS line FROM range(10000) r(i)) TO '${__TEST_DIR__}/lenient_late.json' (FORMAT csv, HEADER false, QUOTE '');

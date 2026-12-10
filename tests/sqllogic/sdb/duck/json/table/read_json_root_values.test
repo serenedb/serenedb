@@ -6,6 +6,10 @@ control substitution on
 
 # description: every kind of JSON value at the root of a document, read from inside the reader's buffers and at their end
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
 	SELECT line FROM (VALUES (1, '1'), (2, '-2.5'), (3, '"text"'), (4, 'true'), (5, 'false'), (6, 'null'), (7, 'NaN'),

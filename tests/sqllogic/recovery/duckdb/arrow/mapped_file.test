@@ -5,6 +5,10 @@ control substitution on
 
 # description: A local file of 2 MiB or more is read in place: projected ranges, counted bodies and batches larger than the memory limit
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

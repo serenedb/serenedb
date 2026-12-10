@@ -4,6 +4,10 @@ control substitution on
 
 # description: plain string pages whose length prefixes have bytes past ASCII read as they were written
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT repeat('a', 130 + i % 300) || i::VARCHAR AS s FROM range(2000) t(i)) TO '${__TEST_DIR__}/plain_long_ascii.parquet' (FORMAT parquet);
 

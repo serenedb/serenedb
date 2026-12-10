@@ -4,6 +4,10 @@ control substitution on
 
 # description: Issue #26156 - statistics of a struct field pushed into a union_by_name scan
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT {'key': 'key-0', 'default': 'value'} AS status) TO '${__TEST_DIR__}/issue_26156_0.parquet'
 

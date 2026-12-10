@@ -8,6 +8,10 @@ control substitution on
 #statement ok
 #PRAGMA explain_output = OPTIMIZED_ONLY;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table test as select range i, range j from range(5)
 

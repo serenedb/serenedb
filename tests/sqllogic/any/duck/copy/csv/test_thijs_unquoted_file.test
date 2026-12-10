@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test on Thijs' unquoted file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error
 from read_csv('${TEST_RESOURCES}/duckdb/data/csv/thijs_unquoted.csv', quote='"', sep='|', escape='"', columns={'a':'varchar', 'b': 'varchar', 'c': 'integer'}, auto_detect=false);
 ----

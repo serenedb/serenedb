@@ -5,6 +5,10 @@ control substitution on
 
 # description: TPCH JSON round trip
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 start transaction;
 

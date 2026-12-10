@@ -11,6 +11,10 @@ show-column-names false
 #              cases below all use BOUNDED inputs that tripped the old regexes
 #              and must now resolve cleanly in O(n).
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

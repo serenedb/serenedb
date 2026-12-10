@@ -5,6 +5,10 @@ control substitution on
 
 # description: read_json and from_json decode MAP values with VARCHAR keys and INTEGER values directly
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS id,
              CASE i % 4 WHEN 0 THEN NULL WHEN 1 THEN json('{}')

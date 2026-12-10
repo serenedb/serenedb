@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test Type Candidates for auto_csv
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t (a integer, b double, c varchar)
 

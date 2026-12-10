@@ -4,6 +4,10 @@ control substitution on
 
 # description: NULL-typed fields remain NULL when unioned with nested Parquet types
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TYPE null_target_struct AS STRUCT(n INTEGER, s VARCHAR);
 

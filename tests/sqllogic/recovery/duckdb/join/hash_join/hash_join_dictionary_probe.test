@@ -4,6 +4,10 @@ control comparemode duckdb
 # description: Test dictionary-aware hash-join probing on storage dict-encoded VARCHAR keys
 
 # persistent + dictionary compression so probe-side VARCHAR keys arrive as DICTIONARY_VECTOR with a non-empty id
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE OR REPLACE TABLE dim (k VARCHAR PRIMARY KEY, name VARCHAR);
 

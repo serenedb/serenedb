@@ -1,5 +1,9 @@
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # too big
 statement error
 copy (select (r1.range*10)::VARCHAR r,

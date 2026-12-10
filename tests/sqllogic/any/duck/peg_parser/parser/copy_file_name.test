@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test unquoted dotted COPY filenames
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE OR REPLACE TABLE copy_file_name(a INTEGER);
 

@@ -6,6 +6,10 @@ control substitution on
 
 # description: In automatic mode the scheduled-ahead I/O is byte-budgeted, bounded by the memory limit and not by the job depth
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=1
 

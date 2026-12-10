@@ -4,6 +4,10 @@ control substitution on
 
 # description: Dictionary-encoded columns write each value's own dictionary entry across pages, row groups, NULLs, empty lists and nested levels
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE src AS
 SELECT

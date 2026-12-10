@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test MultiFileReader integration in JSON reader
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table test as SELECT i as i, to_json([i%4]) as j FROM range(0,20) as tbl(i)
 

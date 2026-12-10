@@ -5,6 +5,10 @@ control substitution on
 
 # description: JSON columns of read_json, at the top and inside a STRUCT, hold each value as the JSON writer writes it
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES
 	('{"s": {"j": {"a": 1, "b": [1, 2.50, null], "c": "xA"}, "k": 1}, "t": [ 1e5 , -0, "null" ]}'),

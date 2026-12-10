@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test min statistics when column contains NaN values
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach type FLOAT DOUBLE
 
 statement ok

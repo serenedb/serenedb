@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test NULL partitioning values
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table test as select i%5 as a, i%2 as b from range(0,10) tbl(i);
 

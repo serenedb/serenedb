@@ -5,6 +5,10 @@ control substitution on
 
 # description: Strings selected from vectors whose rows span several parquet pages
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
     SELECT i AS id,

@@ -4,6 +4,10 @@ control substitution on
 
 # description: read_json reads unsigned, signed and fractional JSON numbers into DECIMAL columns
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT line FROM (VALUES (1, '{"d": 12}'), (2, '{"d": -3}'), (3, '{"d": 2.5}'), (4, '{"d": "7.5"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/decimals.ndjson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 

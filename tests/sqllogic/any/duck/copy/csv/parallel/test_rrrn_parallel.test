@@ -16,6 +16,10 @@ control substitution on
 # row 40 (61 rows total, id=40 seen twice); with the fix both parallel and
 # sequential reads return exactly 60 rows.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
     SELECT (repeat('p', 23) || chr(13) || chr(13) || chr(10) ||

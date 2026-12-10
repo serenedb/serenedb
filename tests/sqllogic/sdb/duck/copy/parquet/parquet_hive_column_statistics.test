@@ -3,6 +3,10 @@ control comparemode duckdb
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 5 AS a, 0 AS b) TO '${__TEST_DIR__}/hive_column_statistics' (FORMAT parquet, PARTITION_BY (a))
 

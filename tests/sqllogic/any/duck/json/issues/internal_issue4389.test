@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test internal issue 4389 - auto_detect is false for COPY + JSON
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE todos (userId UBIGINT, id UBIGINT, title VARCHAR, completed BOOLEAN);
 

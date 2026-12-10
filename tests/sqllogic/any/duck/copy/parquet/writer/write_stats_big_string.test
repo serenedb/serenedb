@@ -4,6 +4,10 @@ control substitution on
 
 # description: We avoid writing min/max stats of large strings
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE varchar(v VARCHAR);
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: parallel STRUCT->JSON cast races on the shared StructNames vectors
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=8;
 

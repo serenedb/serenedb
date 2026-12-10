@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test schema enforcement for set operators above TopN Window Rule
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE or replace TABLE timeseries AS
 FROM (

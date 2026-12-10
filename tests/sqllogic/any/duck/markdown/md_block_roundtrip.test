@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test md_block round-trip: create blocks, render to markdown, parse back
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

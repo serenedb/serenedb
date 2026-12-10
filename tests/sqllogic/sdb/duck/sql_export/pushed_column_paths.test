@@ -6,6 +6,10 @@ control substitution on
 
 # description: SQL export preserves nested scan paths, casts and virtual columns
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE column_paths(s STRUCT("a'b" INTEGER, y STRUCT(z BIGINT)), v VARIANT);
 

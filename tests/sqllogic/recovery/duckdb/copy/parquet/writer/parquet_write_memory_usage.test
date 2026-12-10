@@ -5,6 +5,10 @@ control substitution on
 
 # description: Parquet writer memory usage
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 set threads=1
 

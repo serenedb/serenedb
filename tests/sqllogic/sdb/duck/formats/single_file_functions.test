@@ -5,6 +5,10 @@ control substitution on
 
 # description: every multi-file reader registers the single-file function it is built on as read_single_<name>_file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

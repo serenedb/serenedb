@@ -2,6 +2,10 @@ control substitution on
 
 # description: Test date truncate functionality
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE dates(d DATE, s VARCHAR);
 

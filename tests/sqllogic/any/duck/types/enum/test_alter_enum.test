@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Alter column type from String to ENUM
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE person (
     name text

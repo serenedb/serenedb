@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test parallel limit execution with strings
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA threads=8
 

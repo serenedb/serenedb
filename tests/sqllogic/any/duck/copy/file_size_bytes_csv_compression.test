@@ -5,6 +5,10 @@ control substitution on
 
 # description: test compressed CSV FILE_SIZE_BYTES accounting
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=1;
 

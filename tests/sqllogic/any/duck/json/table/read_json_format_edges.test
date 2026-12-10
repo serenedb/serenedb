@@ -4,6 +4,10 @@ control substitution on
 
 # description: read_json detects an array of values written over several lines, reads a blank array file as empty, and refuses an unclosed array or a string cut after a backslash
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT line FROM (VALUES (1, '['), (2, '1, 2,'), (3, '3'), (4, ']')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/scalars.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: scan blocks from a single Avro object container in parallel
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=4
 

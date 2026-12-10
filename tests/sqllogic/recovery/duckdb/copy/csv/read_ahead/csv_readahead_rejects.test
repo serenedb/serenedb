@@ -5,6 +5,10 @@ control substitution on
 
 # description: Errors in the last file of a read-ahead scan must reach the rejects tables and the user
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=8
 

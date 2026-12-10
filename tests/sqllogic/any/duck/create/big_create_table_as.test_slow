@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test large CREATE TABLE AS statements
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 CREATE TABLE integers AS SELECT * FROM range(1000000) tbl(i);
 ----

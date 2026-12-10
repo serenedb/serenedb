@@ -5,6 +5,10 @@ control substitution on
 
 # description: Evicted cache blocks of remote files spill to temporary files, those of local files are dropped
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET cache_local_files=true;
 

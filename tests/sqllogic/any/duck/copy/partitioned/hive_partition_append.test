@@ -4,6 +4,10 @@ control substitution on
 
 # description: test APPEND mode for hive partitioned write
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE sensor_data(ts TIMESTAMP, value INT);
 

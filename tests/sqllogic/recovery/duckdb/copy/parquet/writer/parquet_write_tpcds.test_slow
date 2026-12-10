@@ -8,6 +8,10 @@ control substitution on
 
 # answers are generated from postgres
 # hence check with NULLS LAST flag
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA default_null_order='NULLS LAST'
 

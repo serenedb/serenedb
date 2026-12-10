@@ -5,6 +5,10 @@ control substitution on
 
 # description: A compressed file read in parallel ranges returns what the uncompressed file returns in one sequential scan, with the same row identities, errors and rejected rows
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS id, CASE WHEN i % 4 = 0 THEN 'two' || chr(10) || 'lines' WHEN i % 4 = 1 THEN '' WHEN i % 4 = 2 THEN 'quote "' || i || '"' ELSE NULL END AS note, i * 0.5 AS half FROM range(3000) t(i) ORDER BY i) TO '${__TEST_DIR__}/stream_ranges.csv' (HEADER true);
 

@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY TO a compressed CSV or JSON file from many threads, in and out of order
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=8;
 

@@ -3,6 +3,10 @@ show-column-names false
 
 # description: ADD COLUMN must build the distinct count statistics of the new column
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t AS SELECT range AS i FROM range(100000);
 

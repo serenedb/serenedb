@@ -4,6 +4,10 @@ control substitution on
 
 # description: FILE_SIZE_BYTES below the size of a file's header rotates after every batch, never before the first one
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

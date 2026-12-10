@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test state export to Parquet
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT SUM(42) EXPORT_STATE AS state) TO '${__TEST_DIR__}/exported_state.parquet';
 

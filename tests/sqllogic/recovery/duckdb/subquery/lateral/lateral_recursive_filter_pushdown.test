@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Push outer filters through projections before materializing lateral recursive inputs
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE vertices AS SELECT i::INTEGER AS id FROM range(1, 101) t(i);
 

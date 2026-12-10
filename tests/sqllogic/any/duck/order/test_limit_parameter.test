@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test LIMIT with a parameter (issue 1866)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error
 SELECT 'Test' LIMIT ?
 ----

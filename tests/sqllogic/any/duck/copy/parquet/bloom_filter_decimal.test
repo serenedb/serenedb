@@ -7,6 +7,10 @@ control substitution on
 # Create a parquet file with DECIMAL(18,2) values (stored as INT64 in Parquet)
 # and DECIMAL(4,2) values (stored as INT32 in Parquet).
 # Values are even multiples of 2, so odd values like 1.00 are never in the data.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
     SELECT

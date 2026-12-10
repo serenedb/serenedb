@@ -4,6 +4,10 @@ control substitution on
 
 # description: Generated columns and Parquet export
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 BEGIN;
 

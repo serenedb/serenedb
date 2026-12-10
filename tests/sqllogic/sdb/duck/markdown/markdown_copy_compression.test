@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY TO markdown writes a gzip or zstd file by its name or COMPRESSION, at COMPRESSION_LEVEL, and read_markdown reads it back
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

@@ -6,6 +6,10 @@ control substitution on
 
 # description: Make sure we don't segfault when joining parquet files with base tables
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL DBGEN(sf=0.1);
 

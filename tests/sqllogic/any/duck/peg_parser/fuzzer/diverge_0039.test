@@ -2,6 +2,10 @@ show-column-names false
 
 # description: LIMIT ALL should produce all rows (NULL constant), not fail with STAR expression error
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t(i bigint);
 

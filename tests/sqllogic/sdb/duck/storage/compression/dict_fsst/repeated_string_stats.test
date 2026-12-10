@@ -5,6 +5,10 @@ control comparemode duckdb
 # description: Test string statistics for repeated values with DictFSST compression
 
 # Use enough distinct string data to exercise the encoded dictionary path.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE repeated AS
 SELECT repeat(lpad((i % 200)::VARCHAR, 3, '0'), 20) AS value

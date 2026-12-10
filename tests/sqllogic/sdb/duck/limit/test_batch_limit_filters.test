@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Verify batch limit is used with filters
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE tbl AS SELECT concat('thisisastring', i) s FROM range(1_000_000) t(i)
 

@@ -5,6 +5,10 @@ control substitution on
 
 # description: A listed file that is not Markdown is refused, or skipped with a warning under ignore_errors
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

@@ -5,6 +5,10 @@ control substitution on
 
 # description: A row group read ahead is checked against the dynamic filters again when it is decoded - their bounds tightened after its reads were scheduled
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 1
 

@@ -2,6 +2,10 @@ show-column-names false
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT {'a': i} AS s FROM range(300000) t(i)) TO '${__TEST_DIR__}/offset_struct_field.parquet' (FORMAT parquet, ROW_GROUP_SIZE 100000)
 

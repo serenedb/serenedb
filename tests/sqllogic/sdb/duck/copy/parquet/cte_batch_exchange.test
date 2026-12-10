@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test batch-indexed direct CTE input for Parquet writes
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA threads=4;
 

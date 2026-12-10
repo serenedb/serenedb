@@ -4,6 +4,10 @@ control substitution on
 
 # description: The readers write only the columns a query reads, whether the extractors whose columns it leaves out are on or not
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

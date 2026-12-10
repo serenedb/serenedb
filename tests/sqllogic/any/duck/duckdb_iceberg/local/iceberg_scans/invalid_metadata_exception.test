@@ -4,6 +4,10 @@ control substitution on
 
 # description: Invalid Iceberg schema references report configuration errors and leave the connection usable
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
     SELECT replace(content, '"schema-id" : 0,', '"schema-id" : 999,')

@@ -5,6 +5,10 @@ control substitution on
 
 # description: read_csv without a rejects table skips at most rejects_limit rows, and names the row that goes over it
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT a FROM (VALUES ('1'), ('x'), ('3'), ('y'), ('5')) t(a)) TO '${__TEST_DIR__}/reject_limit_exceeded.csv' (HEADER false);
 

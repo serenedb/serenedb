@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test cranlogs broken gzip copy and temp table
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE cranlogs (date date,time string,size int,r_version string,r_arch string,r_os string,package string,version string,country string,ip_id int)
 

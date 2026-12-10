@@ -6,6 +6,10 @@ control substitution on
 
 # description: DECIMAL and BIGNUM columns keep every digit of a JSON number, on the direct path and on the node path
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT line FROM (VALUES
 	('{"id":1,"d":1234567890123456.78,"s":{"d":123456789012345678901234567890123456.78},"b":123456789012345678901234567890123456789012345678901234567890}'),

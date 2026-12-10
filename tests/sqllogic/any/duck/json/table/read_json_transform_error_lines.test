@@ -4,6 +4,10 @@ control substitution on
 
 # description: A transform error inside a list, a fixed-size array or a map names the line of the row that holds it, and the first failing row wins
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES ('{"id": 1, "l": [1, 2]}'), ('{"id": 2, "l": 5}')) t(line)) TO '${__TEST_DIR__}/list_shape.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 

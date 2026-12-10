@@ -7,6 +7,10 @@ control substitution on
 # description: Restrict a generated correlation domain through its outer-row consumer
 
 # Plan assertions use the original planner metadata; disabled and serialized paths are checked below.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET enable_optimizer=true;
 

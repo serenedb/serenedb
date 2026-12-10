@@ -5,6 +5,10 @@ control substitution on
 
 # description: A local Parquet file of 2 MiB or more is scanned in place, compressed or not: its rows read as from a copy, and its reads are logged
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET logging_storage = 'memory';
 

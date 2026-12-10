@@ -5,6 +5,10 @@ control substitution on
 
 # description: A newline inside a quoted field does not decide the file's newline delimiter
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT ('"x' || chr(10) || 'y",1' || chr(13) || chr(10) || 'z,2' || chr(13) || chr(10))::BLOB) TO '${__TEST_DIR__}/quoted_lf_crlf.csv' (FORMAT BLOB);
 

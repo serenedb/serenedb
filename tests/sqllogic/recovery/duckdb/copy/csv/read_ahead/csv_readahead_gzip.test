@@ -6,6 +6,10 @@ control substitution on
 
 # description: Compressed CSV scans fall back to the per-thread path regardless of the read-ahead depth
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=8
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: exercise final-drain partition finalization for partitioned COPY
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA threads=4;
 

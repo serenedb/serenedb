@@ -4,6 +4,10 @@ control substitution on
 
 # description: Detection finds every key whatever order the records list them in, a key first seen late included, and orders the columns by first appearance
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT ('{"a": 1, "b": "x"}' || chr(10) || '{"b": "y", "a": 2, "c": true}' || chr(10) || '{"c": false, "a": 3}' || chr(10) || '{"a": 4, "d": {"y": 1, "x": "2020-01-02"}}' || chr(10) || '{"d": {"x": "2021-03-04", "y": 2}, "b": "z"}')::BLOB) TO '${__TEST_DIR__}/key_order.json' (FORMAT BLOB);
 

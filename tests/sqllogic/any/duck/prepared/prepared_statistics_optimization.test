@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Data-dependent optimizations are retained while prepared plans are rebound
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA threads=1;
 

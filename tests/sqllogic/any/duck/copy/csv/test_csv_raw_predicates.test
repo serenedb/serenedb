@@ -5,6 +5,10 @@ control substitution on
 
 # description: String comparisons, IN lists and NULL checks pushed into read_csv give the rows the same filters give above the scan
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE raw_source AS SELECT
 	i AS id,

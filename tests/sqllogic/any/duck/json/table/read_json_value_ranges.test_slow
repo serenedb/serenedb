@@ -4,6 +4,10 @@ control substitution on
 
 # description: a JSON array or an unstructured file of top-level values read in parallel ranges gives what one sequential read gives, wherever a range starts: in a string, right after a backslash, deep inside a value, before the array opens or after it closes
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE src AS SELECT i, repeat(chr(92), i % 7) || '"' || repeat('}', i % 3) || '{[' || repeat('x', (i * 37) % 300) || ']' || repeat(chr(92), i % 5) AS s, {'a': [i, i % 3], 'b': {'c': repeat('[', i % 4)}} AS n FROM range(30000) t(i);
 

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test md_block conversion functions
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

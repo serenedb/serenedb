@@ -4,6 +4,10 @@ control substitution on
 
 # description: A newline character cannot be the delimiter, quote, escape or comment of a CSV dialect
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/dialect_newline.csv';
 

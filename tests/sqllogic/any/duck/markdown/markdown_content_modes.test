@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test content_mode parameter for section extraction (Issue #8)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

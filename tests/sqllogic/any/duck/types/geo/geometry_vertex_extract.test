@@ -4,6 +4,10 @@ show-column-names false
 # Basic extraction via the vertex_extract function
 # ------------------------------------------------------------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT vertex_extract('POINT(1 2)'::GEOMETRY, 'x');
 ----

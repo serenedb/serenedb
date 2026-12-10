@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test allow_empty for CSV reads
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error No files found that match the pattern
 SELECT * FROM read_csv('${__TEST_DIR__}/allow_empty_missing.csv');
 

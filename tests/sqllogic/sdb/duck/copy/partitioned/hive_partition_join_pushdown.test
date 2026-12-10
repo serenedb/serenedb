@@ -6,6 +6,10 @@ control substitution on
 # description: Test pruning of hive partitions through join conditions
 
 # partitions
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE tbl AS SELECT i//1000 AS partition, i FROM range(10000) t(i)
 

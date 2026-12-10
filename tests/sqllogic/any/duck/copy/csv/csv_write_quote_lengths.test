@@ -4,6 +4,10 @@ control substitution on
 
 # description: A field gets quotes when only its last byte needs them, at every length around the quoting scan's 64-byte block
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE fields AS SELECT i, repeat('x', i) || ',' AS a, repeat('y', i + 1) AS b, repeat('z', i) || '"' AS c FROM range(0, 140) t(i);
 

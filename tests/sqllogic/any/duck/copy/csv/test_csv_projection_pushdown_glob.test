@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test CSV projection pushdown with file globs
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT DATE '1992-01-01' d, 42 i, 'hello' s) TO '${__TEST_DIR__}/projection_pushdown_f1.csv' (HEADER, DELIMITER '|')
 

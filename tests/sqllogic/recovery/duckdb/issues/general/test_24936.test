@@ -6,6 +6,10 @@ control substitution on
 # description: Issue 24936 - value count mismatch when writing DELTA_BINARY_PACKED for NULLs nested in a LIST
 
 # NULLs in a list whose child vector fills up a data page
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE lists AS
 SELECT i AS id, list(CASE WHEN j % 9 = 0 THEN NULL ELSE 'N' || (i * 7919 + j) END ORDER BY j) AS v

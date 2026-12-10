@@ -4,6 +4,10 @@ control substitution on
 
 # description: A named table function parameter is cast to its declared type like an explicit cast, extension casts included
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET TimeZone='America/Los_Angeles';
 

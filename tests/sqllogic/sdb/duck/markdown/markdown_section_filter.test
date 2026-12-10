@@ -5,6 +5,10 @@ control substitution on
 
 # description: section_filter keeps the named section and its subsections, not other sections whose path is as long as the filter; a filter may name a path suffix, and a list's first fragment filters every file of the list; the frontmatter section stays only when the filter names it or there is none, and min_level is 1
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

@@ -6,6 +6,10 @@ control substitution on
 
 # description: Do not fetch an already materialized read head when extending footer prefetch
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET enable_external_file_cache=false
 

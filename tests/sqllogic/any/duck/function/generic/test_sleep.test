@@ -5,6 +5,10 @@ control substitution on
 # description: Test sleep_ms function
 
 # Test basic sleep function - should return NULL
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT sleep_ms(1)
 ----

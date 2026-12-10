@@ -5,6 +5,10 @@ control substitution on
 
 # description: csv_sniff_rows_per_file sets how many rows each later file of a scan is sniffed with
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS id, 'name' || i AS name, i * 0.5 AS amount FROM range(3000) t(i)) TO '${__TEST_DIR__}/sniff_rows_0.csv' (HEADER);
 

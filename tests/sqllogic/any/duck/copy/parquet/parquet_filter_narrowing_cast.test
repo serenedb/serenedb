@@ -7,6 +7,10 @@ control substitution on
 # the file stores FLOAT but is read as DOUBLE, so the scan yields 0.10000000149011612 - pushing the
 # filter must not round the constant down to FLOAT and make that row compare equal to 0.1
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 0.1::FLOAT AS c) TO '${__TEST_DIR__}/narrow_float.parquet' (FORMAT parquet)
 

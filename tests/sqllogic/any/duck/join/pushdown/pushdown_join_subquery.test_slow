@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Test join filter pushdown with subqueries
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE integers AS SELECT CASE WHEN i%2=0 THEN NULL ELSE i END i FROM range(1000) t(i)
 

@@ -5,8 +5,17 @@ control substitution on
 
 # description: A session value of async_threads overrides the global value for that session's queries
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET GLOBAL async_threads = 4
+
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con1
 statement ok
@@ -17,6 +26,11 @@ query
 SELECT current_setting('async_threads')
 ----
 0
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con2
 query

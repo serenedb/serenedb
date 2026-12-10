@@ -5,6 +5,10 @@ control substitution on
 
 # description: integer batches of one digit length, of every digit length, with and without negatives, print the same through casts, JSON, CSV and Markdown
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

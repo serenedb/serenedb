@@ -6,6 +6,10 @@ control substitution on
 # description: Prefer strict hive timestamps to dates
 
 # requires notwindows for embedded spaces in the path
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SELECT setseed(0.8675309);
 

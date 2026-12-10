@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test allowed_directories with a connection-specific home_directory
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 99 AS col1, 100 AS col2) TO '${__TEST_DIR__}/outside_home.csv'
 

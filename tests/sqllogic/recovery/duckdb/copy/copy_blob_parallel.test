@@ -6,6 +6,10 @@ control substitution on
 
 # description: COPY TO blob writes its rows on every thread, in order when the order is kept, and compresses at COMPRESSION_LEVEL
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE blobs AS SELECT ('row ' || i || ' of a compressible blob' || chr(10))::BLOB AS b FROM range(200000) t(i);
 

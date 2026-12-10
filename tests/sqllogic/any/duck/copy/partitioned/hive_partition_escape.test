@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test escaping during hive partition read/write
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE SEQUENCE seq
 

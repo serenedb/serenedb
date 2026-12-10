@@ -1,5 +1,9 @@
 # description: Issue #4576: OFFSET query taking too long
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t0 (c0 INT, c1 INT);
 

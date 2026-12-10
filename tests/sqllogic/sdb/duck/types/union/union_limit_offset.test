@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Test union type limit and offset
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE tbl1 (u UNION(num INT, str VARCHAR));
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Write distinct stats for strings
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 'hello' FROM range(10)) TO '${__TEST_DIR__}/string_dict.parquet';
 

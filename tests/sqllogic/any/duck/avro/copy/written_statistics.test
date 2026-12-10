@@ -13,6 +13,10 @@ control substitution on
 # filename is a temp path, matched with a regex.
 
 # --- Base case: 100 rows --------------------------------------------------------------------------
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 COPY (SELECT range AS a FROM range(100)) TO '${__TEST_DIR__}/stats.avro' (FORMAT AVRO, RETURN_STATS);
 ----

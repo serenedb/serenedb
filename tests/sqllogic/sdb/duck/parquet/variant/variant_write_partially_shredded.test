@@ -6,6 +6,10 @@ control substitution on
 
 # Verify we can perform partial shredding
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
 	SELECT {

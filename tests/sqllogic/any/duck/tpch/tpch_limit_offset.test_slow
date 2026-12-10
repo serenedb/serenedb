@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test large limit + offset queries on TPC-H
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=1);
 

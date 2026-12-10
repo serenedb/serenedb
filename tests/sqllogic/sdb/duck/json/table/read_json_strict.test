@@ -6,6 +6,10 @@ control substitution on
 
 # description: strict JSON refuses NaN, Infinity and trailing commas, which the readers accept by default
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT '{"a": NaN, "b": [1, 2,], "c": -Infinity,}' AS line) TO '${__TEST_DIR__}/lenient.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 

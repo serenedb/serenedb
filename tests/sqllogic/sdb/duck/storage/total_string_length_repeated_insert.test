@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Test that total string length is tracked correctly for repeated inserts
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table test(s VARCHAR);
 

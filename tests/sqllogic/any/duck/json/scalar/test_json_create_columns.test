@@ -5,6 +5,10 @@ control substitution on
 
 # description: to_json, json_object and COPY TO json write each column's text once and build every row from those texts: strings around the copy block sizes, NULLs at every level, constant inputs, decimals written as their doubles, and COPY's formats inside tuples
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT to_json({'s': s, 'l': [s, NULL, s], 'm': map([coalesce(s, 'k')], [s]), 'n': s})
 FROM (VALUES (1, ''), (2, repeat('a', 15)), (3, repeat('b', 16)), (4, repeat('c', 31)), (5, repeat('d', 32)), (6, repeat('e', 33)), (7, '"' || repeat('f', 30) || '\'), (8, NULL)) t(i, s)

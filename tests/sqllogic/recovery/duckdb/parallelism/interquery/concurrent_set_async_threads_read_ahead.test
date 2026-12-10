@@ -5,6 +5,10 @@ control substitution on
 
 # description: SET async_threads=0 while multi-file read-ahead scans are in flight must not wedge them
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=2
 

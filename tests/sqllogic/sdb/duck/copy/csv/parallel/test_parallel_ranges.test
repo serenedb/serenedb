@@ -5,6 +5,10 @@ control substitution on
 
 # description: A scan split into many small ranges returns what one sequential scan returns, row identities and rejected rows included
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS id, CASE WHEN i % 4 = 0 THEN 'two' || chr(10) || 'lines' WHEN i % 4 = 1 THEN '' WHEN i % 4 = 2 THEN 'quote "' || i || '"' ELSE NULL END AS note, i * 0.5 AS half FROM range(300) t(i)) TO '${__TEST_DIR__}/ranges.csv' (HEADER true);
 

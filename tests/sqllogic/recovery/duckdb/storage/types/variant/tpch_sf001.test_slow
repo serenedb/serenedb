@@ -4,6 +4,10 @@ control comparemode duckdb
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 call dbgen(sf=0.01, suffix='_normal');
 
@@ -27,6 +31,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 SELECT stats(lineitem.l_orderkey)::VARCHAR FROM lineitem_variant LIMIT 1

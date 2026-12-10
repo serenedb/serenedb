@@ -8,6 +8,10 @@ control substitution on
 # Create a table
 #------------------------------------------------------------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t1 (col INT, geom GEOMETRY);
 

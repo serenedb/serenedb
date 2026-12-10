@@ -15,6 +15,10 @@ control substitution on
 # Issue #20037: UNION with list member failed with
 # "Struct remap can only remap named structs" on read_parquet + CAST
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE origin (id INT, ufield UNION(val VARCHAR[], omitted BOOLEAN));
 

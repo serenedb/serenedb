@@ -4,6 +4,10 @@ control substitution on
 
 # description: Parquet map value extracts use value-field statistics for row-group pruning
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT MAP {'k': i} AS m FROM range(6144) t(i))
 TO '${__TEST_DIR__}/map_extract_row_group_pruning.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);

@@ -6,6 +6,10 @@ control substitution on
 
 # description: read_csv and read_json take the rendering of their values: DuckDB's by default, and PostgreSQL's only where the host provides its input functions
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES ('[1, 2]', 'true', '2024-01-02'), ('[3]', 'false', '2024-03-04')) t(l, b, d)) TO '${__TEST_DIR__}/rendering.csv' (HEADER false);
 

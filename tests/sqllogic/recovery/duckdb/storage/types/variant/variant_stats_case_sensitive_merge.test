@@ -2,6 +2,10 @@ mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
 

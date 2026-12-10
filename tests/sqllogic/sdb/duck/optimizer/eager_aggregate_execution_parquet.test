@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test eager count_star, min, and max execution on parquet
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

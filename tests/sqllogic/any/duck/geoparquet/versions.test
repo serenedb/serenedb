@@ -4,6 +4,10 @@ control substitution on
 
 # DEFAULT (V1)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 'POINT(1 2)'::GEOMETRY as geometry)
 TO '${__TEST_DIR__}/test_default.parquet' (FORMAT PARQUET);

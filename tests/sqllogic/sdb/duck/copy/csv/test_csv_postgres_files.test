@@ -5,6 +5,10 @@ control substitution on
 
 # description: read_csv reads files in PostgreSQL's text and CSV formats with escape_sequences and force_null
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE src AS SELECT i AS id, CASE i % 6 WHEN 0 THEN 'tab' || chr(9) || 'here' WHEN 1 THEN 'line' || chr(10) || 'break' WHEN 2 THEN 'back\slash' WHEN 3 THEN NULL WHEN 4 THEN '' ELSE 'ünï ' || i END AS s, i * 0.5 AS d FROM range(5000) t(i);
 

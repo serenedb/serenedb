@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test writing VARIANT strings around the 64-byte short string limit to parquet
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t AS SELECT * FROM (VALUES
 	(1, 1::VARIANT),

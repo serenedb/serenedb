@@ -929,9 +929,13 @@ def test_a_query_of_the_extension_framework_runs_on_duckdb_only(conv, tmp_path):
     ("statement ok\nCOPY (SELECT 1 a UNION ALL SELECT 2) TO '__TEST_DIR__/u.csv'\n\n"
      "query I\nSELECT columns FROM sniff_csv('__TEST_DIR__/u.csv')\n----\nx\n", True),
     ("statement ok\nCOPY (SELECT 1 a UNION ALL SELECT 2) TO '__TEST_DIR__/u.csv'\n\n"
-     "query I\nSELECT * FROM read_csv('__TEST_DIR__/u.csv')\n----\n1\n2\n", False),
+     "query I\nSELECT * FROM read_csv('__TEST_DIR__/u.csv')\n----\n1\n2\n", True),
+    ("statement ok\nCREATE TABLE s AS WITH w AS (COPY (SELECT i FROM range(5000) t(i)) TO '__TEST_DIR__/s.arrow' "
+     "(FORMAT ARROW, RETURN_STATS)) SELECT * FROM w\n", True),
     ("query I\nSELECT i FROM read_csv('{DATA_DIR}/csv/a.csv') ORDER BY i LIMIT 1\n----\n1\n", False),
-    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t LIMIT 1\n----\n1\n", False),
+    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t LIMIT 1\n----\n1\n", True),
+    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t ORDER BY i LIMIT 1\n----\n1\n", False),
+    ("statement ok\nCREATE TABLE t AS SELECT 1 i\n\nquery I\nSELECT i FROM t\n----\n1\n", False),
     ("query I\nWITH RECURSIVE r(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM r WHERE i < 3) "
      "SELECT * FROM (SELECT i FROM r LIMIT 1)\n----\n0\n", True),
     ("query I\nWITH r(i) AS (SELECT 0) SELECT * FROM r ORDER BY i LIMIT 1\n----\n0\n", False),

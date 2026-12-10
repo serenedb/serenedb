@@ -4,6 +4,10 @@ show-column-names false
 control substitution on
 
 # Test basic roundtrip
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 1, 'foo') TO  '${__TEST_DIR__}/kv_metadata_test.parquet' (FORMAT PARQUET, KV_METADATA {foo: 'bar', baz: 42, quz: from_hex('C3B6C3A4C3A5')::BLOB});
 

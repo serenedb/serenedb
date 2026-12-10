@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test partitioned aggregates
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SELECT setseed(0.8675309);
 

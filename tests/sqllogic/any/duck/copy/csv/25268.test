@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test empty lines with duplicate empty null strings
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT CASE WHEN i = 2 THEN NULL ELSE '0123456789' END AS a FROM range(1, 4) t(i)) TO '${__TEST_DIR__}/empty_line.csv' (HEADER false);
 

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Local read_json scans keep their rows: no LOOKUP_JOIN for local row storage
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

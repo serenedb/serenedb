@@ -6,6 +6,10 @@ control comparemode duckdb
 # Basic functionality tests
 
 # Simple cast - VARCHAR keys to VARCHAR values
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT {"name": 'Alice', "city": 'NYC'}::MAP(VARCHAR, VARCHAR);
 ----

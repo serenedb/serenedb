@@ -3,6 +3,10 @@ show-column-names false
 # description: Test list functions on a list with a child with dictionary encoding
 
 # load the DB from disk
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test (a VARCHAR[]);
 

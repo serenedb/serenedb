@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Test stats function
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 select 1=1
 

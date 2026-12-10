@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY Arrow IPC files with magic, a footer, and independent rotated files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

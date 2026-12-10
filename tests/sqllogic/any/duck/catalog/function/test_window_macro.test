@@ -3,6 +3,10 @@ show-column-names false
 # description: Test macro expansion for window functions
 
 # Windowed aggregate macro
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE OR REPLACE MACRO my_agg(x) AS SUM(CASE WHEN x THEN 1 END);
 

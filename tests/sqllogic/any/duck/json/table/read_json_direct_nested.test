@@ -5,6 +5,10 @@ control substitution on
 
 # description: read_json decodes STRUCT and LIST columns straight from the document
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES
   ('{"id": 1, "s": {"a": 1, "b": "x", "t": "2024-01-02 03:04:05", "l": [1, 2, 3], "j": {"k": [true]}}, "ls": [{"x": 1, "y": [1.5]}, {"x": 2, "y": []}], "ll": [[1], [2, 3], []]}'),

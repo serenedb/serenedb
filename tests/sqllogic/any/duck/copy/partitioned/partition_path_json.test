@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test PARTITION_PATH with the JSON writer, which rewrites the COPY into a CSV COPY
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE sales AS
 SELECT i AS id, CASE i % 3 WHEN 0 THEN 'eu' WHEN 1 THEN 'us' ELSE NULL END AS region

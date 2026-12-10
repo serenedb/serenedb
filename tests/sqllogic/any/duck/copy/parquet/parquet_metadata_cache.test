@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test parquet metadata cache
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET parquet_metadata_cache=true;
 

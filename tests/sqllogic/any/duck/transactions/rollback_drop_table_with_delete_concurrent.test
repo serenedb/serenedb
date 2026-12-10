@@ -2,6 +2,10 @@ show-column-names false
 
 # description: A reverted DROP TABLE with DELETE and another open snapshot; exercises the REVERT_MAIN_INDEX removal path.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t1 (id INTEGER PRIMARY KEY)
 
@@ -14,9 +18,19 @@ CREATE TABLE t2 (id INTEGER)
 statement ok
 INSERT INTO t2 SELECT i FROM range(10) tbl(i)
 
+skipif postgres
+connection con3
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 connection con3
 statement ok
 BEGIN
+
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con1
 statement ok

@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3055
-
 show-column-names false
 control comparemode duckdb
 
@@ -8,6 +7,10 @@ control substitution on
 # description: Test extra HTTP headers from the extra_http_headers setting
 
 # FIXME: extra_http_headers is not yet in duckdb's autoload registry
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD httpfs;
@@ -75,6 +78,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 SELECT (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting-One'], (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting-Three'];

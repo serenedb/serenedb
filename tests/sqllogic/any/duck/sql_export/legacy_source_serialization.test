@@ -4,6 +4,10 @@ control substitution on
 
 # description: SQL export report mode falls back when old plan formats omit source invocation arguments
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES (10,1),(10,1),(NULL,1),(20,2),(30,NULL)) t(i,p)) TO '${__TEST_DIR__}/legacy_source_parquet' (FORMAT parquet, PARTITION_BY(p));
 

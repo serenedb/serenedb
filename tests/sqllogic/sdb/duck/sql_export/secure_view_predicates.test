@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Preserve caller predicates through secure-view pushdown and pruning
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE private_rows(i INTEGER, p VARCHAR);
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Strings tests with Parquet v1 format. Other than that, same as test/sql/copy/parquet/writer/parquet_write_strings.test.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE strings(s VARCHAR);
 

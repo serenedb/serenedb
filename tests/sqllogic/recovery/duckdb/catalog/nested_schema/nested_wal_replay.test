@@ -9,6 +9,10 @@ control substitution on
 # the restart in the other nested-schema tests checkpoints on shutdown, which exercises storage serialization rather
 # than WAL replay - disabling that checkpoint leaves the entries in the WAL so the replay path is covered
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE SCHEMA parent;
 
@@ -56,6 +60,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 SELECT count(*), sum(i) FROM parent.child.t;
@@ -139,6 +147,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT count(*) FROM parent.child.t2;
 ----
@@ -184,6 +196,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # DUCKDB_ERROR: <REGEX>:.*primary key.*
 statement error
 INSERT INTO parent.child.pk VALUES (1);
@@ -226,6 +242,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 SELECT count(*) FROM sdb_triggers();
@@ -286,6 +306,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query
 SELECT count(*) FROM sdb_schemas() WHERE schema_name IN ('parent', 'child');

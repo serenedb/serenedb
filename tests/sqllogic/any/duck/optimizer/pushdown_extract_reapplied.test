@@ -4,6 +4,10 @@ control substitution on
 
 # description: A pushdown-extract column must not be narrowed a second time by a later pruner run
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET late_materialization_max_rows = 100;
 

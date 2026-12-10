@@ -4,6 +4,10 @@ control substitution on
 
 # description: NULL analysis asks a scan of one parquet file for the statistics of its columns
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 'abc' AS s, 1 AS k UNION ALL SELECT 'de', 2) TO '${__TEST_DIR__}/single_not_null.parquet';
 

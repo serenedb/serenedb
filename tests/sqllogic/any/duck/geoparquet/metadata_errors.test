@@ -4,6 +4,10 @@ control substitution on
 
 # description: GeoParquet 'geo' metadata that is not JSON is ignored, metadata that breaks the GeoParquet schema is an error, and a null CRS leaves the column without one
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT ST_AsWKB('POINT (1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/geo_not_json.parquet' (FORMAT parquet, KV_METADATA {geo: 'not json'});
 

@@ -5,6 +5,10 @@ control substitution on
 
 # description: exact quantiles of large 8- and 16-bit integer inputs match the same quantiles over 32-bit integers
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t AS SELECT ((i * 7919) % 60001 - 30000)::SMALLINT AS s, ((i * 31) % 255 - 127)::TINYINT AS b,
     ((i * 13) % 251)::UTINYINT AS u, i % 3 AS g FROM range(1200000) r(i);

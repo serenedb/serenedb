@@ -5,6 +5,10 @@ control substitution on
 
 # description: test FILE_SIZE_BYTES parameter for COPY (slow test)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 set threads=4
 

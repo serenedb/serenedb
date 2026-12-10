@@ -3,6 +3,10 @@ control comparemode duckdb
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # a write option is rejected by COPY FROM, a read option by COPY TO
 statement ok
 COPY (SELECT 42 AS a) TO '${__TEST_DIR__}/modes.avro' (ROOT_NAME 'test');

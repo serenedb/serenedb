@@ -4,6 +4,10 @@ control substitution on
 
 # description: Reject scans that consumed projection expressions without their SQL provenance
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES ('abc'), ('x'), (NULL)) t(s)) TO '${__TEST_DIR__}/pushed_projection.parquet';
 

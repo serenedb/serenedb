@@ -4,6 +4,10 @@ control substitution on
 
 # description: COPY JSON writes structs and lists of structs in place, with null structs, null members, null and empty lists, as to_json writes them
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE nested AS SELECT * FROM (VALUES
     (1, {'a': 1, 'b': 'x', 'c': {'d': [1, 2], 'e': NULL}}, [{'k': 1, 'v': 'p'}, NULL, {'k': NULL, 'v': 'q"r'}], {'m': [{'z': [{'deep': 1}]}]}),

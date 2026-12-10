@@ -5,6 +5,10 @@ control substitution on
 
 # description: Parquet filter of IN with 1 argument can be converted to =
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t1 as select range::VARCHAR a from range(1000);
 

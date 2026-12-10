@@ -9,6 +9,10 @@ control substitution on
 # There are different numbers of distinct blocks for smaller block sizes,
 # because the segment size is bound by the block size.
 # without insertion order every thread writes its own row groups, so the block count grows with threads
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=16
 

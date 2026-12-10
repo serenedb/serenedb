@@ -7,6 +7,10 @@ control substitution on
 # description: test truncation of large strings/blobs in parquet stats
 
 # we cannot truncate blobs that are all 0xFF - so stats are omitted
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 COPY (SELECT repeat('\xFF', 300)::BLOB as blob) TO '${__TEST_DIR__}/test_truncate_blob.parquet' (RETURN_STATS);
 ----

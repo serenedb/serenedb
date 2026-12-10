@@ -5,6 +5,10 @@ control substitution on
 
 # description: normalize_content, on by default, turns CRLF and lone CR line endings into LF; turned off, the file's bytes come back as they are
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

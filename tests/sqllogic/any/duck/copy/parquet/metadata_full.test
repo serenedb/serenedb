@@ -5,6 +5,10 @@ control substitution on
 
 # description: Comprehensive test for parquet_full_metadata function based on existing parquet metadata tests
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET parquet_metadata_cache = true;
 

@@ -7,6 +7,10 @@ control substitution on
 
 # the modification time of a file on Windows does not change on every write
 # the Parquet metadata cache, with the column statistics of the file
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET parquet_metadata_cache = true;
 

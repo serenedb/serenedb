@@ -4,6 +4,10 @@ control substitution on
 
 # description: a range lexed before the ranges ahead of it confirm its start finishes its last row once they do, even when that row breaks a quoting rule an unconfirmed range refuses
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 4
 

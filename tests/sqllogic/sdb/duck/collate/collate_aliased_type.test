@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: A collation applied to a column of an aliased VARCHAR type keeps the type
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t (j JSON);
 

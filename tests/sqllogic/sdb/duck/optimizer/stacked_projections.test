@@ -5,6 +5,10 @@ control substitution on
 
 # description: Rules that would put their projection directly over or under another projection write into that projection
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE sp AS SELECT (i % 7)::BIGINT AS k, i AS v, i % 3 AS w FROM range(1000) r(i)
 

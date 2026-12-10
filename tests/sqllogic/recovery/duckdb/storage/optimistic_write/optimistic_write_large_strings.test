@@ -6,6 +6,10 @@ control substitution on
 
 # description: Issue #7887 - Test writing large strings using batch insertion
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach skip_checkpoint true false
 
 statement ok
@@ -40,6 +44,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 query rowsort
 SELECT strlen(val) FROM test

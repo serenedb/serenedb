@@ -4,6 +4,10 @@ control substitution on
 
 # description: Filters on strings of plain Parquet pages are evaluated on the value bytes and keep the rows a table scan keeps, with NULLs, non-ASCII pages and every predicate kind
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE src AS
 SELECT i,

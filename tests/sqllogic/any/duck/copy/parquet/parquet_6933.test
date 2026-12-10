@@ -4,6 +4,10 @@ control substitution on
 
 # description: Issue #6933: Segfault when using parquet_metadata_cache alongside union_by_name for parquet files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE table1 (
     name VARCHAR,

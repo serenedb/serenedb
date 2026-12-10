@@ -5,6 +5,10 @@ control substitution on
 
 # description: Rejects table names that concatenate to the same string must not share a cache entry
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT '42' UNION ALL SELECT 'bad_A') TO '${__TEST_DIR__}/rejects_a.csv' (HEADER false);
 

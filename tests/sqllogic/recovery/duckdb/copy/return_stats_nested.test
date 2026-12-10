@@ -5,6 +5,10 @@ control substitution on
 
 # description: RETURN_STATS distinguishes null containers from null children
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE containers (
     kind INTEGER,

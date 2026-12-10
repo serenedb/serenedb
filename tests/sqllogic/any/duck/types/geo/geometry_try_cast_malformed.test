@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test that malformed WKT is a cast error that TRY_CAST and CSV ignore_errors can handle
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT TRY_CAST('POINT(1 2' AS GEOMETRY), TRY_CAST('FOO(1 2)' AS GEOMETRY), TRY_CAST('POINT(1 2) x' AS GEOMETRY),
        TRY_CAST('POINT(1 2)' AS GEOMETRY);

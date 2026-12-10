@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test that ST_ spatial predicates are pushed down and used to prune scans via geometry statistics
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD spatial

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Documents of a few bytes to several megabytes, parsed one after another on one thread, give every parse its exact results
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

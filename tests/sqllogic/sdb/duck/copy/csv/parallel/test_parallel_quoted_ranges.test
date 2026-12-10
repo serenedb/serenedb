@@ -6,6 +6,10 @@ control substitution on
 
 # description: Quoted fields that look like rows read the same over ranges that start inside them
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE quoted AS SELECT
 	i AS id,

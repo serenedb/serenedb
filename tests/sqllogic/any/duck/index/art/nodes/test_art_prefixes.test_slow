@@ -4,6 +4,10 @@ show-column-names false
 
 # very mixed-length prefixes
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE different_prefixes(str VARCHAR);
 

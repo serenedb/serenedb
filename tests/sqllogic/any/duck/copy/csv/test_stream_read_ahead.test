@@ -4,6 +4,10 @@ control substitution on
 
 # description: Compressed files without independent pieces and encoded files are read ahead of their reader in chunks the scan views in place, with the rows of the plain file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 1;
 

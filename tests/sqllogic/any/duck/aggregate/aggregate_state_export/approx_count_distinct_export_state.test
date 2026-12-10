@@ -5,6 +5,10 @@ control substitution on
 # description: Test EXPORT_STATE for approx_count_distinct - the HyperLogLog sketch is explicitly (de)serialized
 
 # the exported state is the sketch itself, so finalizing it gives exactly the direct estimate
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT finalize(approx_count_distinct(i) EXPORT_STATE) = approx_count_distinct(i), approx_count_distinct(i) FROM range(100000) r(i);
 ----

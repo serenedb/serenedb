@@ -5,6 +5,10 @@ control substitution on
 
 # description: every writer of typed columns (CSV, Markdown, JSON, casts) prints the same text for each type
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

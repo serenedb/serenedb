@@ -6,6 +6,10 @@ control substitution on
 
 # description: read_parquet `prefetch_strategy` named parameter forces the prefetch strategy per row group
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=1
 

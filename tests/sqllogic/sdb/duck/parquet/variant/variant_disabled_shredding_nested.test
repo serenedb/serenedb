@@ -7,6 +7,10 @@ control substitution on
 # description: Disable shredding of fields and array elements within an explicitly shredded VARIANT
 
 # Bare NULL and ANY cannot be used as nested SQL type names.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach invalid_type NULL null ANY any
 
 statement error

@@ -5,6 +5,10 @@ control substitution on
 
 # description: element_order is dense from 0 over the list a reader emits (#59)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

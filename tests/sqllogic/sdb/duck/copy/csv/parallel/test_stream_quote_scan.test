@@ -5,6 +5,10 @@ control substitution on
 
 # description: A compressed file cut where quote parity places its rows returns what the uncompressed file returns in one sequential scan, and so does one with quotes parity cannot place
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE quoted AS SELECT i AS id, CASE i % 4 WHEN 0 THEN 'x' || chr(10) || 'y,z' || repeat('w', i % 90) WHEN 1 THEN repeat('v', i % 70) WHEN 2 THEN ',' || chr(10) || chr(10) ELSE '' END AS note, i * 2 AS twice FROM range(4000) t(i);
 

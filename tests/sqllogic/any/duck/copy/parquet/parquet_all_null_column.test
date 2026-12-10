@@ -5,6 +5,10 @@ control substitution on
 # description: Read Parquet columns that are entirely NULL (served as constant NULL from statistics)
 
 # a file with a fully-NULL typed column "n" next to a non-null column "i", spread over multiple row groups
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT range AS i, NULL::BIGINT AS n FROM range(10000)) TO '${__TEST_DIR__}/all_null.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
 

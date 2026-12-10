@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Issue #21002: Out Of Memory Error for "select distinct .. limit"
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA memory_limit='1GB'
 

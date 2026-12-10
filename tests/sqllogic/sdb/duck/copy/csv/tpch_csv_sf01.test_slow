@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test running TPC-H SF0.1 over CSV files directly
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=0.1, suffix='_original');
 

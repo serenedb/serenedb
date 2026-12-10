@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3055
-
 show-column-names false
 control comparemode duckdb
 
@@ -27,6 +26,10 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 CREATE TABLE test AS SELECT 1 as id, 'value1' as value;

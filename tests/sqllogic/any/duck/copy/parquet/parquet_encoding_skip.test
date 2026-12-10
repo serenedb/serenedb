@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test skipping of various encodings
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach parquet_version v1 v2
 
 # primitives

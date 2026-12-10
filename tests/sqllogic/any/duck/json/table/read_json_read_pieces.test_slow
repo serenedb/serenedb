@@ -4,6 +4,10 @@ control substitution on
 
 # description: read_ndjson finds the end of a stream that ends on a read piece, and a range whose first piece lies inside one record
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 1;
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test round-trip: docs/*.md -> blocks -> markdown -> sections comparison
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

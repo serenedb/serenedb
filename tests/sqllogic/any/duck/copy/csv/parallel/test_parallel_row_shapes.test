@@ -5,6 +5,10 @@ control substitution on
 
 # description: Comment lines, multi-byte delimiters and short rows padded with NULL read the same over many small ranges
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT CASE WHEN i % 7 = 3 THEN '#note ' || i || ',x' ELSE i || ',' || (i * 3) || ',v' || i END FROM range(2000) t(i)) TO '${__TEST_DIR__}/row_shapes_comments.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 

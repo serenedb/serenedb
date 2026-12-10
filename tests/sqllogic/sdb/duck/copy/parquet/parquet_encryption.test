@@ -5,6 +5,13 @@ control substitution on
 
 # description: Test Parquet encryption
 
+# parquet keys are not persisted across restarts
+# writing encrypted parquet requires httpfs to be loaded
+# AES key must have one of the three specified lengths or be valid Base64
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # add keys of 3 different lengths
 statement ok
 PRAGMA add_parquet_key('key128', '0123456789112345')

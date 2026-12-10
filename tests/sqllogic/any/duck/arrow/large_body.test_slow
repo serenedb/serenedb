@@ -4,6 +4,10 @@ control substitution on
 
 # description: A record batch body of 2 GiB or more is read in pieces, since one read of that size fails on macOS
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

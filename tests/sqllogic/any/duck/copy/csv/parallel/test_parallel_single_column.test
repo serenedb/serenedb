@@ -4,6 +4,10 @@ control substitution on
 
 # description: a file with one column is read in parallel ranges, where an empty line is a row with a NULL when '' is a null string and is dropped otherwise, for each kind of line break
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA threads=4
 

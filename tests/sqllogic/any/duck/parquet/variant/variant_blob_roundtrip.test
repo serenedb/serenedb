@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test that writing a BLOB inside a VARIANT to parquet preserves the type when reading it back
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT from_hex('0001414243')::BLOB::VARIANT AS v) TO '${__TEST_DIR__}/variant_blob.parquet' (FORMAT PARQUET);
 

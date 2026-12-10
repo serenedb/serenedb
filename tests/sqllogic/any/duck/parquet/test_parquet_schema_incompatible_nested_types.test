@@ -4,6 +4,10 @@ control substitution on
 
 # description: Reject incompatible nested types when remapping Parquet schema children
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT {'a': 1::INTEGER} AS s, [1::INTEGER] AS l, MAP([1::INTEGER], [2::INTEGER]) AS m,
 			 {'a': [1::INTEGER]} AS nested)

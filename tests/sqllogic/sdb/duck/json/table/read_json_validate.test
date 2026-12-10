@@ -5,6 +5,10 @@ control substitution on
 
 # description: counting records validates every key, string and number, from their raw text where it settles them and through the parser otherwise
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
 	SELECT line FROM (VALUES

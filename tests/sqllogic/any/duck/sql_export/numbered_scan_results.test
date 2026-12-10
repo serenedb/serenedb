@@ -1,8 +1,13 @@
+mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 
 control substitution on
 
 # description: SQL export preserves visible row numbers and offsets after deletes and checkpoints
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 foreach threads 1 4
 

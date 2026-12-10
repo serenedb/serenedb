@@ -5,6 +5,10 @@ control substitution on
 
 # description: A malformed row after rows whose quoted fields span lines is reported on its own line, over any range split
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE spanning AS SELECT i AS id, 'a "q" ' || i || chr(10) || 'b\' || i AS v FROM range(3000) r(i);
 

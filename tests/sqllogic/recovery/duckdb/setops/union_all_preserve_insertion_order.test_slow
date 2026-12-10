@@ -6,6 +6,10 @@ control substitution on
 
 # description: Ensure order is preserved when doing a multi-file UNION ALL BY NAME with preserve_insertion_order = false
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT range AS i FROM range(0, 500000)) TO '${__TEST_DIR__}/uaf0.parquet' (FORMAT parquet)
 

@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test large CREATE TABLE AS with varchar columns
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 CREATE TABLE varchars AS SELECT i, concat('thisisalongstring', i) AS v FROM range(1000000) tbl(i);
 ----

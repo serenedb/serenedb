@@ -1,11 +1,20 @@
 mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test_table (id INTEGER PRIMARY KEY)
 
 statement ok
 INSERT INTO test_table VALUES (1)
+
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con1
 statement ok
@@ -14,6 +23,11 @@ BEGIN
 connection con1
 statement ok
 SELECT id FROM test_table LIMIT 1
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 connection con2
 statement ok

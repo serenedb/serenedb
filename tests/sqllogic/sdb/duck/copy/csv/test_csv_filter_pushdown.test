@@ -5,6 +5,10 @@ control substitution on
 
 # description: Filters pushed into read_csv return what the same filters return above the scan
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS id, i % 7 AS grp, 'name' || i AS name, DATE '2024-01-01' + (i % 100)::INTEGER AS day, CASE WHEN i % 5 = 0 THEN NULL ELSE i * 1.5 END AS amount FROM range(5000) t(i)) TO '${__TEST_DIR__}/pushdown.csv' (HEADER true);
 

@@ -5,6 +5,10 @@ control substitution on
 # description: Write maps
 
 # int -> int map
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE int_maps(m MAP(INTEGER,INTEGER));
 

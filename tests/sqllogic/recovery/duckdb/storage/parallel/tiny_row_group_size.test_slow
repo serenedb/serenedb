@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Test tiny row group size
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE DATABASE tiny_row_group_size WITH (ROW_GROUP_SIZE = 2048);
 

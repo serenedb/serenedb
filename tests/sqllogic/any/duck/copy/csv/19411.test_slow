@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test for issue #19411
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
   FROM range(8000)

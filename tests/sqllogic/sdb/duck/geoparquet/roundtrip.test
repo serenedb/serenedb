@@ -3,6 +3,14 @@ control comparemode duckdb
 
 control substitution on
 
+#------------------------------------------------------------------------------
+# Test points
+#------------------------------------------------------------------------------
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # Now write it back to parquet
 statement ok
 COPY (SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv')

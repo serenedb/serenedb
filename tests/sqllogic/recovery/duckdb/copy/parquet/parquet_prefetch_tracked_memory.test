@@ -9,6 +9,10 @@ control substitution on
 # reads must fit). The file is large enough that both sides have ample margin: with a 256MB row
 # group span, prefetching needs well over 450MB while the synchronous reads need less than 120MB.
 # Alternative-verify builds and small vectors shift the margins, so they are excluded.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 set threads=1;
 

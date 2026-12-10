@@ -4,6 +4,10 @@ control substitution on
 
 # description: Files whose size is a multiple of the page size, with the last record ending at the end of the file, read whole: one page is read, 2 MiB is mapped
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT ('{"a": "' || repeat('x', 4087) || '"}')::BLOB) TO '${__TEST_DIR__}/page_record.json' (FORMAT BLOB);
 

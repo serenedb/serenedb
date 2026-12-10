@@ -6,6 +6,10 @@ control substitution on
 
 # description: COPY TO markdown writes table and document rows on every thread, in order unless the order is not kept, and blocks always in their order
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

@@ -3,6 +3,10 @@ show-column-names false
 
 # description: A constant timestamp range whose step has no months is generated on all threads, in order
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=16
 

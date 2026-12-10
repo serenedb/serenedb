@@ -5,6 +5,10 @@ control substitution on
 
 # description: Local files of every format are read in place or from the file, never kept by the external file cache, unless cache_local_files reads them like remote ones
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

@@ -5,6 +5,10 @@ control substitution on
 
 # description: reading truncated and corrupted Arrow IPC streams fails cleanly
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

@@ -40,6 +40,10 @@ control substitution on
 #   │  └─ inner (EMPTY GROUP) - num_children=0, no type  <-- THE KEY TEST CASE
 #   └─ optional_data (INT32)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT count(*) FROM parquet_schema('${TEST_RESOURCES}/duckdb/data/parquet-testing/empty-group/empty_group_test.parquet');
 ----

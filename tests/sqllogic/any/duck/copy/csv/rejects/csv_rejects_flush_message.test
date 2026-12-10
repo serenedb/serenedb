@@ -6,6 +6,10 @@ control substitution on
 # description: Test that Flush Cast gives reasonable messages
 
 # Test will fail on windows because byte_position is slightly different due to \r\n instead of \n
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 SELECT * FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/rejects/flush.csv',

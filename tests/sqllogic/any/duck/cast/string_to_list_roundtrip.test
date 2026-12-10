@@ -1,6 +1,10 @@
 mode skip https://github.com/serenedb/serenedb/issues/3012
 show-column-names false
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select $$[\"abc\", def, ghi]$$::VARCHAR[] a, a::VARCHAR::VARCHAR[] b, a == b
 ----

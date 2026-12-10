@@ -4,6 +4,10 @@ control substitution on
 
 # description: Parquet writer SHREDDING option tests
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error The 'auto' option is not yet implemented for 'shredding'
 COPY (SELECT 42::VARIANT AS v) TO '${__TEST_DIR__}/invalid.parquet'
     (FORMAT parquet, SHREDDING 'auto')

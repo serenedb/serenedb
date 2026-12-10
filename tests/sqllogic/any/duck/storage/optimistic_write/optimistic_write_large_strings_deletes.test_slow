@@ -5,6 +5,10 @@ control substitution on
 # description: Test writing large strings with deletes
 
 # load the DB from disk
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test(val VARCHAR);
 

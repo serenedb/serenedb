@@ -3,6 +3,10 @@ show-column-names false
 
 # description: round and round_even on FLOAT/DOUBLE with a constant precision match the per-row precision path
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t AS SELECT (i * 0.37 - 2000.125)::DOUBLE AS d, (i * 0.37 - 2000.125)::FLOAT AS f, ((i % 9) - 4)::INTEGER AS p FROM range(20000) r(i);
 

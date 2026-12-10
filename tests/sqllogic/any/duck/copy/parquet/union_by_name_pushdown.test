@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test union by name with filter pushdown
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 42 AS i, 84 AS j) TO '${__TEST_DIR__}/union_by_name_pushdown1.parquet'
 

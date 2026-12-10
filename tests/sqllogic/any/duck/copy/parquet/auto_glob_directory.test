@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test auto globbing a directory
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i%2 AS grp, i FROM range(1000) t(i)) TO '${__TEST_DIR__}/partitioned_glob.parquet' (PARTITION_BY (grp));
 

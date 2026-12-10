@@ -1,5 +1,9 @@
 show-column-names false
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create macro input() as table
 	select *

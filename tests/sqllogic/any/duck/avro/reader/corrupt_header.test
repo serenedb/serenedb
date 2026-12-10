@@ -4,6 +4,10 @@ control substitution on
 
 # description: read_avro rejects a file whose header ends early, holds a number or a length it cannot read, or lacks a schema
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 'Obj'::BLOB) TO '${__TEST_DIR__}/header_three_bytes.avro' (FORMAT BLOB)
 

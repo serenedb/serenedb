@@ -4,6 +4,10 @@ control substitution on
 
 # description: Parquet basic write
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 42) TO '${__TEST_DIR__}/scalar.parquet' (FORMAT 'parquet');
 

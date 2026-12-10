@@ -5,6 +5,10 @@ control substitution on
 
 # description: Casts from TIMESTAMPTZ to naive timestamps and times under a fixed offset, where statistics let them shift whole vectors, give the values of the zone table, and so do the zones with transitions, a calendar without a zone table and the ranges a shift would overflow
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET Calendar = 'gregorian';
 

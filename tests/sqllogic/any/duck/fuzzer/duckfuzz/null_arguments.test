@@ -5,6 +5,10 @@ control substitution on
 
 # description: Null arguments do not throw internal exceptions
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement error
 SELECT NULL FROM parquet_scan(NULL, "schema" := NULL);
 ----

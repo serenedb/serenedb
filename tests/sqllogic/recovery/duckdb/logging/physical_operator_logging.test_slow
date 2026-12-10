@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test physical operator logging
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL enable_logging('PhysicalOperator')
 

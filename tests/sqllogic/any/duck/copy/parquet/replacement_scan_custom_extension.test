@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test unknown extensions in replacement scans
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 42 a) to '${__TEST_DIR__}/lists.my_file_extension' (FORMAT PARQUET);
 

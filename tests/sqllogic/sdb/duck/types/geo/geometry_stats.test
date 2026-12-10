@@ -3,6 +3,10 @@ show-column-names false
 control comparemode duckdb
 
 # Stats are not preserved when serialized in the stats() function, so this doesnt work
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t1(id INT, g GEOMETRY);
 

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test CSVs with a variable date format
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE dates (d DATE);
 

@@ -6,6 +6,10 @@ control substitution on
 # description: Test sql_auto_complete
 
 # test file auto complete
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT suggestion FROM sql_auto_complete('COPY tbl FROM ''${TEST_RESOURCES}/duckdb/data/parq') LIMIT 1;
 ----

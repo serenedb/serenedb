@@ -6,6 +6,10 @@ control substitution on
 # description: Test stats reading in parquet reader
 
 # boolean values
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select stats_min, stats_max, stats_min_value, stats_max_value from parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/boolean_stats.parquet');
 ----

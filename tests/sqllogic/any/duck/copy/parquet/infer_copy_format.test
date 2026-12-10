@@ -4,6 +4,10 @@ control substitution on
 
 # description: Infer COPY TO format test
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE integers AS SELECT * FROM range(6) tbl(i);
 

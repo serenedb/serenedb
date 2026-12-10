@@ -2,6 +2,10 @@ show-column-names false
 
 # description: SQL export preserves window frames, QUALIFY, ordinality and zipped UNNEST
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET disabled_optimizers='window_self_join,top_n_window_elimination';
 

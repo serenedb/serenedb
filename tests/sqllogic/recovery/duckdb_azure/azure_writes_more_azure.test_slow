@@ -1,11 +1,14 @@
 mode skip https://github.com/serenedb/serenedb/issues/3054
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: test azure extension writes
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 CREATE SECRET s1 (

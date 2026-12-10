@@ -5,6 +5,10 @@ control substitution on
 
 # description: read_avro reads logical types with unusable parameters as their underlying type, ignores unusable field ids and namespaces, maps only two-field records of arrays with logicalType map, and names a column after the root schema
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE MACRO avro_long(n) AS from_hex(CASE
 	WHEN n < 64 THEN printf('%02x', 2 * n)

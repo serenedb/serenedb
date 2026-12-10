@@ -5,6 +5,10 @@ control substitution on
 
 # description: Hive pruning uses source columns independently of SQL column aliases
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES (1,7), (1,7), (NULL,7), (2,9)) t(id,part)) TO '${__TEST_DIR__}/aliased_hive' (FORMAT parquet, PARTITION_BY(part))
 

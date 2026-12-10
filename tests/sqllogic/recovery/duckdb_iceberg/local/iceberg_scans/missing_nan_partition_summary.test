@@ -1,11 +1,14 @@
 mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Missing or NULL manifest contains_nan must not prune NaN partitions
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 CALL enable_logging('Iceberg');

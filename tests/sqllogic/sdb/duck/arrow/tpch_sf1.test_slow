@@ -6,6 +6,10 @@ control substitution on
 
 # description: TPC-H at scale factor 1 over Arrow IPC files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

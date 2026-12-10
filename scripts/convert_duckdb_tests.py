@@ -273,6 +273,7 @@ READ_FILE = re.compile(r"\b(?:read_(?:csv|csv_auto|parquet|json|json_auto|json_o
                        r"ndjson_auto|ndjson_objects|arrow|text|blob|avro|markdown)|parquet_scan|sniff_csv)\s*\(|"
                        r"\bFROM\s+'[^']+'|^\s*COPY\s+[^\s(]+\s+FROM\s+'", re.I | re.M)
 COPY_TO_FILE = re.compile(r"^\s*COPY\b(?:\s*\(.*\)|\s+[^\s(]+)\s+TO\s+'([^']+)'", re.I | re.S)
+COPY_WRITES = re.compile(r"\bCOPY\b(?:\s*\(.*?\)|\s+[^\s(]+)\s+TO\s+'", re.I | re.S)
 LIMIT_OFFSET = re.compile(r"\b(?:LIMIT|OFFSET)\b", re.I)
 SNIFF_CSV = re.compile(r"\bsniff_csv\s*\(", re.I)
 CTE = re.compile(r"(?:^|\()\s*WITH\b", re.I | re.M)
@@ -1084,6 +1085,17 @@ class Converter:
                               "DuckDB's default, in each session"
             if copied:
                 written[copied.group(1).rsplit("/", 1)[-1]] = o
+        for o in self.out.records:
+            if o.kind not in RUNNABLE:
+                continue
+            if o.header.startswith(ERROR_HEADERS):
+                continue
+            if LIMIT_OFFSET.search(o.sql) and not ORDER_BY.search(o.sql):
+                return o.src, "a LIMIT or OFFSET without ORDER BY takes the rows that come first: the file keeps " \
+                              "insertion order, DuckDB's default, in each session"
+            if COPY_WRITES.search(o.sql):
+                return o.src, "a COPY writes its rows in the order they come, and the file's checks of what it " \
+                              "wrote can follow it: the file keeps insertion order, DuckDB's default, in each session"
         return None
 
     def service_sql(self, text):

@@ -4,6 +4,10 @@ control substitution on
 
 # description: query_table reads file paths and URLs as given, not as qualified table names
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 42 AS x) TO '${__TEST_DIR__}/query_table_path.parquet'
 

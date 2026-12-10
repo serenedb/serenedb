@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test large number of rows with unquoted escape characters
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE pseudorandom_fields AS SELECT i, list_select(
     [E'\\', E'\t', E'\n', E'\\\\', E'\\\t', E'\\\n', E'\t\\', E'\t\t', E'\t\n', E'\n\\', E'\n\t', E'\n\n', '',  'a', 'b', 'c'],

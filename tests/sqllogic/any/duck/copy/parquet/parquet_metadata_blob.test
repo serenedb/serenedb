@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test parquet metadata function with blobs
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 copy (select * from values (from_hex('0A6EC3B5')::blob), (from_hex('FF586C9D')::blob) tbl(b)) to '${__TEST_DIR__}/blobs.parquet'
 

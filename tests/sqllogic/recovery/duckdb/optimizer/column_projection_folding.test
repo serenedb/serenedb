@@ -5,6 +5,10 @@ control substitution on
 
 # description: A projection that only selects columns is emitted by the scan or lookup join below it
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test COPY ... TO/FROM ... (FORMAT GEOJSON)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE places (id INTEGER, name VARCHAR, geom GEOMETRY);
 

@@ -1,6 +1,10 @@
 mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t1 (
 	id int,

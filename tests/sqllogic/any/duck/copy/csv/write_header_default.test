@@ -5,6 +5,10 @@ control substitution on
 
 # description: CSV Writer writes the header as default
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t (a integer)
 

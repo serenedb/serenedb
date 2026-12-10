@@ -5,6 +5,10 @@ control substitution on
 
 # description: Threads claim ranges of footer blocks from one Arrow file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

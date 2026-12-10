@@ -4,6 +4,10 @@ control substitution on
 
 # description: Verify that views cannot reference lateral join columns
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 copy (select date '2000-01-01' as dt) to '${__TEST_DIR__}/datetest.csv';
 

@@ -6,6 +6,10 @@ control substitution on
 # description: Test that we retain constant/dictionary compression for strings when writing to Parquet (small data)
 
 # low memory limit to test that we don't blow up intermediates
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 set memory_limit='10mb'
 

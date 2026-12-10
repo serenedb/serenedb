@@ -1,5 +1,9 @@
 # description: Test subqueries
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # nested subquery
 query
 SELECT (SELECT (SELECT 42))

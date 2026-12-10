@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY TO markdown in blocks mode renders the whole input as one list, so a heading keeps the inline children that arrive in the next chunk
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Printed qualified identifiers retain underscore-digit quoting
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE SCHEMA "_3_schema";
 

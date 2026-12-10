@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3055
-
 show-column-names false
 control comparemode duckdb
 
@@ -8,6 +7,10 @@ control substitution on
 # description: Test globbing of a large number of parquet files to test the paging mechanism
 
 # Keep request counts independent of the machine's thread count.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET async_threads = 2;
 

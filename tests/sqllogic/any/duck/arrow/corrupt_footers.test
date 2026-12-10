@@ -4,6 +4,10 @@ control substitution on
 
 # description: A footer that cannot be trusted falls back to the stream the file carries
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

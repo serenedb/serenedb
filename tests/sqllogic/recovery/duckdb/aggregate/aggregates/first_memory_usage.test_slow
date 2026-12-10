@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Issue 14132 - Out of memory on basic hash aggregations with large values/aggregates
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 set threads=1;
 

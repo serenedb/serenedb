@@ -1,6 +1,10 @@
 mode skip https://github.com/serenedb/serenedb/issues/3019
 # description: Test the __internal_barrier() optimizer barrier
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE secrets(id INTEGER, s VARCHAR)
 

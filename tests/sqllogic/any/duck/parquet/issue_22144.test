@@ -4,6 +4,10 @@ control substitution on
 
 # description: COPY to Parquet should preserve NOT NULL column constraints
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t (a INTEGER NOT NULL, b VARCHAR, c DOUBLE NOT NULL);
 

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test writing of large blobs into parquet files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE large_strings AS SELECT repeat('duckduck', 10000+i) i FROM range(4000) tbl(i);
 

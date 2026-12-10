@@ -4,6 +4,10 @@ control substitution on
 
 # description: Parquet options used by COPY FROM and read_parquet
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/read_options.parquet' (FORMAT parquet)
 

@@ -6,6 +6,10 @@ control substitution on
 
 # description: deliver child columns in RemoveUnusedColumns optimizer
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table t (
 	s struct(

@@ -4,6 +4,10 @@ control substitution on
 
 # description: fuzzer issue 4379
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES
     ('date,datetime,time,timestamp,time_tz'),

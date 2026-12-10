@@ -5,6 +5,10 @@ control substitution on
 
 # description: Filters pushed into the Markdown readers return what the same filters return above the scan
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD markdown

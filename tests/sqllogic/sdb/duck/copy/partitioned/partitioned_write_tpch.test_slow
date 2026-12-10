@@ -6,6 +6,10 @@ control substitution on
 
 # description: TPC-H test for hive partitioned write
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=1);
 

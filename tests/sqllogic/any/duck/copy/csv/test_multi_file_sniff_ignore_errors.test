@@ -4,6 +4,10 @@ control substitution on
 
 # description: The sample rows sniffed from a later file of a scan are read whole when ignore_errors drops some of them
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT * FROM (VALUES ('1,a'), ('2,b'), ('3,c'), ('4,d')) t(line)) TO '${__TEST_DIR__}/sniff_first.csv' (HEADER false, DELIMITER '|');
 

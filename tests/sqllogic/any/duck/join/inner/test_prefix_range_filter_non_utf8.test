@@ -4,6 +4,10 @@ control substitution on
 
 # description: PrefixRangeFilter does not crash on parquet stats with non-UTF-8 bytes
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET disabled_optimizers = 'join_order,build_side_probe_side';
 

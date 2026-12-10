@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test batch insert with small batches
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach row_group_size 5000 100000
 
 statement ok

@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test Parquet With Pushing Down Scalar Functions
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

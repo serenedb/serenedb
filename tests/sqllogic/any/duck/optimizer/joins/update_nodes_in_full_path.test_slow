@@ -3,6 +3,10 @@ show-column-names false
 
 # description: updating nodes in full path should throw no errors
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 call dbgen(sf=0.01);
 

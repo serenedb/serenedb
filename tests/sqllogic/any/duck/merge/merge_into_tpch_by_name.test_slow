@@ -3,6 +3,10 @@ show-column-names false
 
 # description: Test merge into by name TPC-H SF1
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=0.1);
 

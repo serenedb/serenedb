@@ -5,6 +5,10 @@ control substitution on
 # description: Test reading parquet files with UNKNOWN (null) logical type and combining with typed files
 
 # Read a parquet file that has a column with UNKNOWN logical type (all nulls, no type info)
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query rowsort
 SELECT *, typeof(val) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_type_column.parquet';
 ----

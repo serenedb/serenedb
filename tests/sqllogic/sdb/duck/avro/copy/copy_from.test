@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY ... FROM reads Avro files into a table, ignoring the options only COPY ... TO uses
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i AS id, 'name_' || i AS name, [i, i * 2] AS pair FROM range(5000) t(i)) TO '${__TEST_DIR__}/copy_from.avro' (FORMAT avro, CODEC 'zstandard');
 

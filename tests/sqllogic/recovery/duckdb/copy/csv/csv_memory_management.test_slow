@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test the CSV Buffer Manager under strict memory limit conditions
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET memory_limit='512MB';
 

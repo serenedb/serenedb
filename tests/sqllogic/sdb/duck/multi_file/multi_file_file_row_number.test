@@ -6,6 +6,10 @@ control substitution on
 
 # description: The file_row_number option is handled by the multi-file reader, on top of the row number virtual column
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT i * 10 AS v FROM range(3) t(i)) TO '${__TEST_DIR__}/frn_1.parquet'
 

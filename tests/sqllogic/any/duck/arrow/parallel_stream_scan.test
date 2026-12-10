@@ -5,6 +5,10 @@ control substitution on
 
 # description: Threads claim ranges of the record batches of a stream in a regular file, found from its message headers
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

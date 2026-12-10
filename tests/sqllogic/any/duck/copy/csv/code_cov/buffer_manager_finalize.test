@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test to reach Finalize call in the csv buffer manager for codecov
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t1 AS select i, (i+1) as j from range(0,3000) tbl(i)
 

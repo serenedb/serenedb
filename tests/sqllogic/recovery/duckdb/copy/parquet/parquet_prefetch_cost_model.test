@@ -6,6 +6,10 @@ control substitution on
 
 # description: Check the Parquet prefetch gap for local files: default until measured, fit from disk reads, and the pin setting
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=1
 

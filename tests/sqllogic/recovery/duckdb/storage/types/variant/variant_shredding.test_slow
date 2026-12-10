@@ -7,6 +7,10 @@ control substitution on
 # Always shred
 # ------------------------------ INTEGER Shredding ------------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table shredded_integer (col VARIANT)
 
@@ -119,6 +123,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 insert into partially_shredded_object select {
 	'd': 42::INTEGER,
@@ -136,6 +144,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # This makes the 'a' field "missing" for the newly added row, which doesn't affect shredding ('a' is still fully shredded)
 query
@@ -160,6 +172,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # 'a' is not fully shredded anymore, because we've added a value of type VARCHAR, instead of INTEGER
 query

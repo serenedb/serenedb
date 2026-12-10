@@ -4,6 +4,10 @@ control substitution on
 
 # description: test ROW_GROUPS_PER_FILE parameter for parquet COPY (slow test)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=4
 

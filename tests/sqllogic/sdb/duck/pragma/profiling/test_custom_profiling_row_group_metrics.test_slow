@@ -7,6 +7,10 @@ control substitution on
 # description: Test operator.row_groups_scanned and operator.total_row_groups_to_scan metrics
 
 # 400000 rows with default row_group_size (122880) => 4 row groups
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t AS SELECT range i FROM range(400000);
 

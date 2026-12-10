@@ -4,6 +4,10 @@ control substitution on
 
 # description: The footer is the schema of record of an Arrow IPC file, wherever the file is read from
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

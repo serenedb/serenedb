@@ -3,6 +3,10 @@ show-column-names false
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
     SELECT 'a' AS x, 10 AS a, 20 AS b, 30 AS c

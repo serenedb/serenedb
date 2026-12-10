@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Test using an index scan for IN filter pushdown via hash joins.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=0.01);
 

@@ -3,6 +3,14 @@ show-column-names false
 control comparemode duckdb
 
 # ------------------------------------------------------------------------------
+# Basic extraction via the vertex_extract function
+# ------------------------------------------------------------------------------
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# ------------------------------------------------------------------------------
 # Per-row extraction over a column of mixed geometries
 # ------------------------------------------------------------------------------
 

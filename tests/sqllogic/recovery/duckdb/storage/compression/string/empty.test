@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: Test empty strings with string compression
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE DATABASE db_v13;
 

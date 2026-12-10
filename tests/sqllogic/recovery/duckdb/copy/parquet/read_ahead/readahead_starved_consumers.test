@@ -5,6 +5,10 @@ control substitution on
 
 # description: Consumers starved by a small read-ahead depth park and wake without losing or duplicating jobs
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads=4
 

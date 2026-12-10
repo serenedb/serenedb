@@ -5,6 +5,10 @@ control substitution on
 
 # description: file_index is the position of a file in the list the scan was bound with, also when filters prune files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT range AS i, chr((97 + range % 3)::INTEGER) AS part, range % 2 AS half FROM range(12)) TO '${__TEST_DIR__}/file_index_pruned' (FORMAT parquet, PARTITION_BY (part, half));
 

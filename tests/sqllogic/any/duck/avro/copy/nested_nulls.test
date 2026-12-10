@@ -4,6 +4,10 @@ control substitution on
 
 # description: NULLs at every level of lists, structs and maps round-trip through COPY ... TO (FORMAT AVRO)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE src (
 	id INTEGER,

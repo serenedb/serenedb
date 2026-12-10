@@ -4,6 +4,10 @@ control substitution on
 
 # description: Expression pushdown indexes projection types correctly
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
     SELECT i % 2 = 0 AS f1, i AS f2, repeat('x', (i % 5)::INT) AS s

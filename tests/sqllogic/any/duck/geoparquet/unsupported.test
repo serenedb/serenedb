@@ -7,6 +7,10 @@ control substitution on
 #------------------------------------------------------------------------------
 # This is now ok, but we dont write the geoparquet metadata
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 'POINT ZM (0 1 2 3)'::GEOMETRY as geometry) TO '${__TEST_DIR__}/t1.parquet' (FORMAT 'parquet');
 

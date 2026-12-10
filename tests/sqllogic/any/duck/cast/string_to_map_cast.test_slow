@@ -6,6 +6,10 @@ show-column-names false
 #               Basic tests:
 # ---------------------------------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT '{a=1, b=2, c=3}'::MAP(VARCHAR, INT)
 ----

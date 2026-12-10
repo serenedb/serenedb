@@ -4,6 +4,10 @@ control substitution on
 
 # description: A row with extra columns that is still being read while the rows before it are emitted keeps its extra columns
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT CASE WHEN i = 0 THEN 'b,c' WHEN i < 2048 THEN 'a,b,c' ELSE 'a,b,c,d' END AS line FROM range(2049) t(i) ORDER BY i) TO '${__TEST_DIR__}/open_row.csv' (HEADER false, DELIMITER '|', PREFIX 'a,', SUFFIX ',e');
 

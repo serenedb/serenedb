@@ -3,6 +3,10 @@ show-column-names false
 # description: array_slice did not early out on NULL
 
 # simplified
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT array_reverse(NULL::INTEGER[])
 ----

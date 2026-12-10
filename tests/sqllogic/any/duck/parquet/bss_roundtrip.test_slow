@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test BYTE_STREAM_SPLIT roundtrip
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 call dbgen(sf=0.01);
 

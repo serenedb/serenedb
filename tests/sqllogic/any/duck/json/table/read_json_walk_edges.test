@@ -5,6 +5,10 @@ control substitution on
 
 # description: values the walk of a pushed predicate cannot decide itself are left to the transform, which gives the value, a NULL under ignore_errors or the error; rejected records drop every filter column
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT line FROM (VALUES
 	(1, '{"id":1,"st":{"A":7}}'),

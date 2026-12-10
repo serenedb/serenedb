@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY ... TO ... (FORMAT JSON) writes the bytes to_json gives for every row, in every framing
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TYPE mood AS ENUM ('sad', 'happy');
 

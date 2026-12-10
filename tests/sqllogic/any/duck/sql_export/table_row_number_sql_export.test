@@ -2,6 +2,10 @@ show-column-names false
 
 # description: Export visible table row numbers with deleted rows and shadowing column names
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE SCHEMA "number space";
 

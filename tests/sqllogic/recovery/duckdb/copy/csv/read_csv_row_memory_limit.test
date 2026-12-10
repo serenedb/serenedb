@@ -5,6 +5,10 @@ control substitution on
 
 # description: a local file is read in place through its mapping, so a row larger than memory_limit takes none of it; the window that holds a row of an unmapped input counts against the limit (test_row_ranges.cpp)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 1;
 

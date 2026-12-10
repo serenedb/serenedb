@@ -5,6 +5,10 @@ control substitution on
 
 # description: COPY TO Arrow IPC from several threads writing the same files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

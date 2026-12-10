@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test union by name with larger files
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CALL dbgen(sf=0.1);
 

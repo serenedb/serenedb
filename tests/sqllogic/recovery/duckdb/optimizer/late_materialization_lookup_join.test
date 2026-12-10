@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Late materialization of table scans through a LOOKUP_JOIN
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 

@@ -8,6 +8,10 @@ control comparemode duckdb
 # (NULL due to EXPAND_BOUNDS on unloaded columns). It fails only if the value is an incorrect non-NULL
 # result — which would indicate that EXPAND_BOUNDS was not propagated to the nested type's string child.
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE test(a VARCHAR[], b STRUCT(s VARCHAR), c VARCHAR[3]);
 

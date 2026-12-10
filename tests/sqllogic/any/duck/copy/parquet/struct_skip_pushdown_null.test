@@ -5,6 +5,10 @@ control substitution on
 # description: Optional struct remains non-null after parquet skip pushdown
 
 # Rows 59392-112639 are NULL, all others are non-null.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (
 	SELECT i AS id,

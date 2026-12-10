@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3058
-
 show-column-names false
 control comparemode duckdb
 
@@ -15,6 +14,10 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 
 statement ok
 DETACH pg_admin_${__DATABASE__};
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}');

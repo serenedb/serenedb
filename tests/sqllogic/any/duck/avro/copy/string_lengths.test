@@ -2,6 +2,10 @@ show-column-names false
 
 control substitution on
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE t AS SELECT i, repeat('a', (i * 7) % 150) AS s1, CASE WHEN i % 5 = 0 THEN NULL ELSE repeat('b', (i * 13) % 80) END AS s2, i * 3 AS n, repeat('c', (i * 11) % 70) AS s3 FROM range(30000) r(i)
 

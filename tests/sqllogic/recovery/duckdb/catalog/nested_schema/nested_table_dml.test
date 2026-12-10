@@ -6,6 +6,10 @@ control substitution on
 
 # description: Test inserting/querying/updating/deleting data in tables in nested schemas
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE DATABASE db2;
 

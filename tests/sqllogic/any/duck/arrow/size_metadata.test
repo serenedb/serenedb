@@ -5,6 +5,10 @@ control substitution on
 
 # description: Arrow IPC size metadata and option validation
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 onlyif duckdb
 statement ok
 LOAD arrow

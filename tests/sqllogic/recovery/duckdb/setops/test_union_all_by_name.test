@@ -3,6 +3,10 @@ control comparemode duckdb
 
 # description: test union all by name operations
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET default_null_order='nulls_first';
 

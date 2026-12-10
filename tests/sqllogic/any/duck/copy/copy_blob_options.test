@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test scalar and list-valued BLOB copy options
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT 'duck'::BLOB) TO '${__TEST_DIR__}/blob_list_compression.gz'
     (FORMAT BLOB, COMPRESSION ['gzip']);

@@ -4,6 +4,10 @@ control substitution on
 
 # description: Read > 1000 json files (issue #6249)
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 create table input as select range as a from range(1, 4);
 

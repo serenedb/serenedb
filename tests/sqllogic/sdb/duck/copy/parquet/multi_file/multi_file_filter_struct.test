@@ -9,6 +9,10 @@ control substitution on
 # statement ok
 # PRAGMA enable_verification
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 foreach type struct variant
 
 onlyif type=struct

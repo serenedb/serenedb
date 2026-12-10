@@ -3,6 +3,10 @@ show-column-names false
 control comparemode duckdb
 
 # Check that we can read (and cast to VARCHAR) the old geometries correctly.
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 select * from t_all_types order by id;
 ----

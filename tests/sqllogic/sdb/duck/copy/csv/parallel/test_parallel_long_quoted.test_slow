@@ -5,6 +5,10 @@ control substitution on
 
 # description: Ranges that start inside quoted fields longer than a range read the same as one sequential scan
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 SET threads = 2;
 

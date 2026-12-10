@@ -5,6 +5,10 @@ control substitution on
 
 # description: Test COPY TO statements as CTE bodies
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE copy_cte_source (i INTEGER, s VARCHAR);
 

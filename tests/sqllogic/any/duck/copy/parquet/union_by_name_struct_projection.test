@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test projecting a struct field missing from a unioned Parquet file
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 COPY (SELECT {'a': 1, 'b': 2}::STRUCT(a INT, b INT) AS s, 1 AS id)
 TO '${__TEST_DIR__}/struct.parquet' (FORMAT PARQUET);

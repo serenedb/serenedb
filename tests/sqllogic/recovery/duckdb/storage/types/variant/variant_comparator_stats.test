@@ -8,6 +8,10 @@ control substitution on
 
 # ------------------------------ Fully shredded on a primitive (INTEGER) ------------------------------
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 CREATE TABLE ints(col VARIANT);
 
@@ -26,6 +30,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # the comparator stats push the bucket (type-rank prefix) and the typed min/max, so the BLOB min/max
 # are exactly the comparator sort keys of the typed extremes (1 and 100)
@@ -74,6 +82,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # the bucket + bounds are derived (the exact max can be a rounded-up valid upper bound when the typed
 # string stats are stored truncated - so we assert the bounds exist and filter correctly instead)
 query
@@ -120,6 +132,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # SQL-NULL rows are handled by validity and never widen the primitive bucket
 query
 SELECT
@@ -153,6 +169,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 query
 SELECT s.min IS NULL, s.max IS NULL
 FROM (SELECT stats(variant_comparator(col)) s FROM mixed LIMIT 1);
@@ -178,6 +198,10 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
 
 # only a primitive shredding maps every value into a single comparator bucket
 query

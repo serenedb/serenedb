@@ -4,6 +4,10 @@ control substitution on
 
 # description: Test sortedness within each file for COPY with PARTITION_BY and ORDER_BY
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement ok
 PRAGMA threads=1;
 

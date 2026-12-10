@@ -17,6 +17,7 @@ paths:
 - Each file runs in its own database (`${__DATABASE__}`), but ATTACH aliases, roles, servers and databases are server-global: give them names no other file uses (a prefix of the file's own, or `<name>_${__DATABASE__}`; a file's two wire engines never run at once), and filter server-wide listings (`WHERE database_name = current_database()`).
 - Files go under `${__TEST_DIR__}`, never `/tmp` (`check-no-tmp-in-sqllogic`); `${...}` needs `control substitution on` first (`check-substitution-directive`).
 - A test that needs a service is `.test_slow` with the service's suffix (`_s3`, `_azure`, `_iceberg`, `_ollama`, `_kev`, `_pgscan`, `_pgscan_tls`, `_chscan`): `test.py` starts the service from the name.
+- A test that reads from the internet is `.test_slow` with `_internet` in its name, before any service suffix (`<name>_internet_s3.test_slow`): it runs in the `internet` suite, which the nightly and "run everything" runs include and a PR's run doesn't, so a remote server's failure never turns an unrelated PR red. Test data belongs in the test resources, read locally or from the MinIO fixture.
 - `.test_slow` means a non-standard run: a service, TLS, a generated fixture. A test that is only slow is `.test`; split it rather than rename it.
 
 ## Races

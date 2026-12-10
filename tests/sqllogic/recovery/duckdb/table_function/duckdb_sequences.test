@@ -1,0 +1,30 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
+show-column-names false
+control comparemode duckdb
+
+# description: Test duckdb_sequences function
+
+query
+SELECT COUNT(*) FROM sdb_sequences();
+----
+0
+
+statement ok
+CREATE SEQUENCE seq
+
+statement ok
+CREATE TEMPORARY SEQUENCE seq2 MINVALUE 3 MAXVALUE 5 START WITH 4 CYCLE;
+
+query
+SELECT schema_name, sequence_name, temporary, start_value, min_value, max_value, increment_by, cycle
+FROM sdb_sequences() ORDER BY sequence_name;
+----
+main	seq	f	1	1	9223372036854775807	1	f
+main	seq2	t	4	3	5	1	t
+
+query rowsort
+SELECT database_name = current_database() OR database_name = 'temp'
+FROM sdb_sequences();
+----
+t
+t

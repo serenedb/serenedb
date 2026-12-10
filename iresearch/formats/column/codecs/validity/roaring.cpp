@@ -25,15 +25,15 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/types/validity_mask.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
 #include <functional>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/types/validity_mask.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -94,6 +94,8 @@ constexpr validity_t UpperMask(idx_t bits) noexcept {
   return bits == 0 ? 0 : kAllValid << (ValidityMask::BITS_PER_VALUE - bits);
 }
 
+}  // namespace
+
 void SetInvalidRange(ValidityMask& result, idx_t start, idx_t end) {
   SDB_ASSERT(end > start);
   SDB_ASSERT(result.Capacity() >= end);
@@ -128,6 +130,8 @@ void SetInvalidRange(ValidityMask& result, idx_t start, idx_t end) {
       UpperMask(ValidityMask::BITS_PER_VALUE - bits_to_set);
   }
 }
+
+namespace {
 
 struct RunContainerRLEPair {
   uint16_t start = 0;
@@ -1141,6 +1145,8 @@ class ContainerSegmentScan {
   uint8_t _count = 0;
 };
 
+}  // namespace
+
 void UnalignedScan(const validity_t* input, idx_t input_size, idx_t input_start,
                    ValidityMask& result_mask, idx_t result_offset,
                    idx_t scan_count) {
@@ -1207,6 +1213,8 @@ void AlignedScan(const validity_t* input, idx_t input_start,
     result_data[i] = input_entry;
   }
 }
+
+namespace {
 
 struct ContainerScanState {
   idx_t container_index;

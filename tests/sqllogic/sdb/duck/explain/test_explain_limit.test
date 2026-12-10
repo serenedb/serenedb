@@ -1,0 +1,29 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test that LIMIT and OFFSET values are exposed in EXPLAIN output
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM range(100) tbl(i)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (FORMAT JSON) SELECT * FROM integers LIMIT 10
+----
+physical_plan	<REGEX>:.*"Limit":\s*"10".*
+
+query
+EXPLAIN (FORMAT JSON) SELECT * FROM integers LIMIT 10 OFFSET 5
+----
+physical_plan	<REGEX>:.*"Limit":\s*"10".*"Offset":\s*"5".*
+
+query
+EXPLAIN (FORMAT JSON) SELECT * FROM integers LIMIT 10%
+----
+physical_plan	<REGEX>:.*"Limit":\s*"10\.0+%".*

@@ -1,0 +1,20 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Ensure ANTI joins with empty probe-side child fold into the left input
+
+statement ok
+pragma explain_output='OPTIMIZED_ONLY'
+
+query
+SELECT lhs.id FROM (SELECT 1 id) lhs ANTI JOIN (SELECT 1 id WHERE FALSE) rhs ON lhs.id = rhs.id
+----
+1
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT lhs.id FROM (SELECT 1 id) lhs ANTI JOIN (SELECT 1 id WHERE FALSE) rhs ON lhs.id = rhs.id
+----
+logical_opt	<!REGEX>:.*ANTI.*

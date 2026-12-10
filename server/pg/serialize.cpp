@@ -28,12 +28,12 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/logical_type_info.hpp>
-#include <duckdb/common/types/bit.hpp>
-#include <duckdb/common/types/time.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/formats/byte_escaper.hpp>
-#include <duckdb/inet/inet_ipaddress.hpp>
+#include <iresearch/common/logical_type_info.hpp>
+#include <iresearch/common/types/bit.hpp>
+#include <iresearch/common/types/time.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/log.hpp>
@@ -581,6 +581,7 @@ const RecordSerializers& GetSerializersCache(
       cached.oids.emplace_back(Type2Oid(child_type));
     }
   }
+  SDB_ASSERT(it->second.type == struct_type);
   return it->second;
 }
 

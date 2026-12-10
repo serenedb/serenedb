@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Issue #4630: Order with force external assertion error
+
+statement ok
+SELECT from_hex('74F0C0D386F1703FCE3BC67E48') ORDER BY 1;

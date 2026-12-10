@@ -1,0 +1,275 @@
+show-column-names false
+
+# description: Prepared parameters default to VARCHAR if the type could not be deduced
+
+# single unbound parameter
+statement ok
+PREPARE v1 AS SELECT ?
+
+query
+EXECUTE v1(27)
+----
+27
+
+query
+EXECUTE v1('hello world')
+----
+hello world
+
+query
+EXECUTE v1([1, 2, 3])
+----
+{1,2,3}
+
+# comparison between two parameters
+statement ok
+PREPARE v2 AS SELECT ?=?
+
+query
+EXECUTE v2(27, 27)
+----
+t
+
+query
+EXECUTE v2('hello world', 'hello mars')
+----
+f
+
+query
+EXECUTE v2(1, 1.0)
+----
+t
+
+#is true now string to list casting is implemented
+query
+EXECUTE v2([1, 2, 3], '[1, 2, 3]')
+----
+t
+
+statement error
+EXECUTE v2([[1, 2, 3]], [1, 2, 3])
+
+# unbound parameter in scalar subquery
+statement ok
+PREPARE v3 AS SELECT (SELECT ?)
+
+query
+EXECUTE v3(27)
+----
+27
+
+query
+EXECUTE v3('hello world')
+----
+hello world
+
+query
+EXECUTE v3([1, 2, 3])
+----
+{1,2,3}
+
+# unbound parameter with IS NULL
+statement ok
+PREPARE v4 AS SELECT ? IS NULL
+
+query
+EXECUTE v4(27)
+----
+f
+
+query
+EXECUTE v4('hello world')
+----
+f
+
+query
+EXECUTE v4(NULL)
+----
+t
+
+# unbound parameter with IN list
+statement ok
+PREPARE v5 AS SELECT ? IN (?, ?)
+
+query
+EXECUTE v5(27, 27, 28)
+----
+t
+
+query
+EXECUTE v5('hello world', 'hello', 'world')
+----
+f
+
+query
+EXECUTE v5(NULL, 27, 28)
+----
+NULL
+
+# unbound parameter with COUNT
+statement ok
+PREPARE v6 AS SELECT COUNT(?)
+
+query
+EXECUTE v6(27)
+----
+1
+
+query
+EXECUTE v6('hello world')
+----
+1
+
+query
+EXECUTE v6(NULL)
+----
+0
+
+# unbound parameter with printf
+statement ok
+PREPARE v7 AS SELECT printf('%s: %d', ?, ?)
+
+query
+EXECUTE v7('time', 27)
+----
+time: 27
+
+statement error
+EXECUTE v7('hello world', [1, 2, 3])
+
+# unbound parameter with lists
+statement ok
+PREPARE v8 AS SELECT [?]
+
+query
+EXECUTE v8(27)
+----
+{27}
+
+query
+EXECUTE v8('hello world')
+----
+{"hello world"}
+
+query
+EXECUTE v8(NULL)
+----
+{NULL}
+
+# unbound parameter with lists and NULL
+statement ok
+PREPARE v9 AS SELECT [?, NULL]
+
+query
+EXECUTE v9(27)
+----
+{27,NULL}
+
+query
+EXECUTE v9('hello world')
+----
+{"hello world",NULL}
+
+query
+EXECUTE v9(NULL)
+----
+{NULL,NULL}
+
+# unbound parameter with structs
+statement ok
+PREPARE v10 AS SELECT {'x': ?}
+
+query
+EXECUTE v10(27)
+----
+(27)
+
+query
+EXECUTE v10('hello world')
+----
+("hello world")
+
+query
+EXECUTE v10(NULL)
+----
+()
+
+# unbound parameter with structs and NULL
+statement ok
+PREPARE v11 AS SELECT {'x': ?, 'y': NULL}
+
+query
+EXECUTE v11(27)
+----
+(27,)
+
+query
+EXECUTE v11('hello world')
+----
+("hello world",)
+
+query
+EXECUTE v11(NULL)
+----
+(,)
+
+# values list
+statement ok
+PREPARE v12 AS SELECT * FROM (VALUES (?, ?), (?, ?)) tbl(i, j)
+
+query rowsort
+EXECUTE v12(27, 28, 29, 30)
+----
+27	28
+29	30
+
+query rowsort
+EXECUTE v12('hello', 'world', 'a', NULL)
+----
+a	NULL
+hello	world
+
+# case
+statement ok
+PREPARE v13 AS SELECT CASE WHEN ? THEN ? ELSE ? END
+
+query
+EXECUTE v13(1=1, 1, 2)
+----
+1
+
+query
+EXECUTE v13(1=0, 'hello', 'world')
+----
+world
+
+# parameter and null
+statement ok
+PREPARE v14 AS SELECT ?+NULL
+
+query
+EXECUTE v14(1)
+----
+NULL
+
+statement ok
+PREPARE v15 AS SELECT ?=NULL
+
+query
+EXECUTE v15(1)
+----
+NULL
+
+# issue #2125
+statement ok
+PREPARE v16 AS SELECT CASE WHEN (? = 1) AND (? = 2) AND (? = 3) AND ((? IS NULL)) THEN 1.5 ELSE 2.5 END AS a
+
+query
+EXECUTE v16(1, 2, 3, NULL)
+----
+1.5
+
+query
+EXECUTE v16(1, 2, 4, NULL)
+----
+2.5

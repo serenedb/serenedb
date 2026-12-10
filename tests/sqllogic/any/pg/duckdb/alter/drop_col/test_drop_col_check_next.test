@@ -1,0 +1,31 @@
+# description: Test ALTER TABLE DROP COLUMN: DROP COLUMN with check constraint on subsequent column
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER CHECK(j < 10))
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+query rowsort
+SELECT * FROM test
+----
+i	j
+1	1
+2	2
+
+statement ok
+ALTER TABLE test DROP COLUMN i
+
+statement error
+INSERT INTO test VALUES (20)
+
+statement ok
+INSERT INTO test VALUES (3)
+
+query rowsort
+SELECT * FROM test
+----
+j
+1
+2
+3

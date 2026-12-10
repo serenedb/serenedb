@@ -1,5 +1,6 @@
 ---
 title: "keyword"
+description: "Use the keyword template in a text search dictionary to index each value as one verbatim token, for exact matches on tags, codes and IDs."
 split: headings
 ---
 

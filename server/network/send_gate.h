@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
-#include <duckdb/execution/operator/persistent/copy_output_gate.hpp>
-#include <duckdb/parallel/interrupt.hpp>
+#include <iresearch/execution/operator/persistent/copy_output_gate.hpp>
+#include <iresearch/parallel/interrupt.hpp>
 
 #include "network/cpu_resumer.h"
 

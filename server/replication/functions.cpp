@@ -25,13 +25,13 @@
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

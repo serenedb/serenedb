@@ -1,0 +1,56 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+##TEST: If the table is dropped, then the sequence is also droppped
+statement ok
+CREATE SEQUENCE sequence1;
+
+statement ok
+CREATE SEQUENCE sequence2;
+
+statement ok
+CREATE TABLE tbl1 (
+    colname integer
+);
+
+statement ok
+CREATE TABLE tbl2 (
+	colname integer
+);
+
+statement ok
+ALTER SEQUENCE sequence1 OWNED BY tbl1;
+
+statement ok
+create sequence sequence3;
+
+statement ok
+DROP TABLE tbl1;
+
+statement ok
+CREATE SEQUENCE owner_sequence;
+
+statement ok
+CREATE SEQUENCE owned_sequence;
+
+statement ok
+ALTER SEQUENCE owned_sequence OWNED BY owner_sequence;
+
+query
+SELECT setval('owned_sequence', 5);
+----
+5
+
+query
+SELECT nextval('owned_sequence');
+----
+6
+
+statement ok
+ALTER SEQUENCE owned_sequence RESTART WITH 10;
+
+query
+SELECT nextval('owned_sequence');
+----
+10

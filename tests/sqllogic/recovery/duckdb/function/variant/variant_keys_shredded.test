@@ -1,0 +1,102 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test variant_keys with shredded VARIANT values
+
+statement ok
+CREATE TABLE variants(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO variants VALUES
+    -- partially shredded
+	(1, {'z': 9, 'a': 1, 'b': 2, 'obj': {'x': 10, 'y': 20}}::VARIANT),
+	-- VARIANT_NULL
+	(2, {'a': 10, 'b': NULL, 'obj': NULL}::VARIANT),
+	-- missing value in shredded schema
+	(3, {'a': 20}::VARIANT),
+	-- root with different type than shredded schema
+	(4, 42::VARIANT),
+	-- SQL-NULL
+	(5, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM variants;
+----
+SHREDDED_VECTOR
+
+query
+SELECT variant_keys(v) FROM variants ORDER BY id;
+----
+{a,b,obj,z}
+{a,b,obj}
+{a}
+{}
+NULL
+
+query
+SELECT variant_keys(v, 'obj') FROM variants ORDER BY id;
+----
+{x,y}
+{}
+NULL
+NULL
+NULL
+
+query
+SELECT variant_keys(v, ['', 'obj', 'missing']) FROM variants ORDER BY id;
+----
+{{a,b,obj,z},{x,y},NULL}
+{{a,b,obj},{},NULL}
+{{a},NULL,NULL}
+{{},NULL,NULL}
+NULL
+
+# --- Fully consistent object VARIANT ---
+
+statement ok
+CREATE TABLE fully_shredded_objects(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO fully_shredded_objects VALUES
+	(1, {'a': 1, 'b': 2}::VARIANT),
+	(2, {'a': 3, 'b': 4}::VARIANT),
+	(3, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM fully_shredded_objects;
+----
+SHREDDED_VECTOR
+
+query
+SELECT variant_keys(v) FROM fully_shredded_objects ORDER BY id;
+----
+{a,b}
+{a,b}
+NULL

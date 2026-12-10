@@ -1,5 +1,6 @@
 ---
 title: "normalize_tokens"
+description: "Normalize a whole value into one token for case- and accent-insensitive matching of tags, codes or names, with Unicode forms like NFKC and case folding."
 split: headings
 ---
 

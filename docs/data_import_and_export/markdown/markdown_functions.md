@@ -1,5 +1,6 @@
 ---
 title: Markdown Functions
+description: "Convert Markdown to HTML or plain text in SereneDB SQL and get word and link counts with md_stats. Extract links, tables and sections from documents."
 sidebar_position: 2
 split: headings
 ---

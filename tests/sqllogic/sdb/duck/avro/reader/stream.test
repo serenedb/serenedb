@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: read_avro reads a gzip-compressed file as a stream of unknown size: to its end, also when the end is where a read of 1 MiB stops, rejects a block the stream ends inside, and serves a Top-N over it without lookups
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE MACRO avro_long(n) AS from_hex(CASE
+	WHEN n < 64 THEN printf('%02x', 2 * n)
+	WHEN n < 8192 THEN printf('%02x%02x', 2 * n % 128 + 128, 2 * n // 128)
+	WHEN n < 1048576 THEN printf('%02x%02x%02x', 2 * n % 128 + 128, 2 * n // 128 % 128 + 128, 2 * n // 16384)
+	ELSE printf('%02x%02x%02x%02x', 2 * n % 128 + 128, 2 * n // 128 % 128 + 128, 2 * n // 16384 % 128 + 128, 2 * n // 2097152)
+END)
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/parallel.avro')) TO '${__TEST_DIR__}/stream_parallel.avro.gz' (FORMAT BLOB)
+
+query
+SELECT count(*), sum(id), count(opt), sum(len(nums)) FROM read_avro('${__TEST_DIR__}/stream_parallel.avro.gz')
+----
+300000	44999850000	200000	600000
+
+query
+SELECT id FROM read_avro('${__TEST_DIR__}/stream_parallel.avro.gz') ORDER BY id DESC LIMIT 2
+----
+299999
+299998
+
+statement ok
+COPY (
+	SELECT header_data || from_hex('02')::BLOB || avro_long(octet_length(record_data)) || record_data || from_hex('5D4E1AC0FFEE7A1B2C3D4E5F60718293')::BLOB
+	FROM (SELECT content AS header_data, from_hex('00')::BLOB || avro_long(1048552) || encode(repeat('a', 1048552)) AS record_data FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/header_only.avro'))
+) TO '${__TEST_DIR__}/stream_one_read.avro.gz' (FORMAT BLOB)
+
+query
+SELECT count(*), sum(id), sum(length(word)) FROM read_avro('${__TEST_DIR__}/stream_one_read.avro.gz')
+----
+1	0	1048552
+
+statement ok
+COPY (SELECT from_hex(substr(hex(content), 1, 2 * (octet_length(content) - 100))) FROM read_blob('${TEST_RESOURCES}/duckdb/data/avro/reader/big_block.avro')) TO '${__TEST_DIR__}/stream_truncated.avro.gz' (FORMAT BLOB)
+
+statement error
+SELECT count(*) FROM read_avro('${__TEST_DIR__}/stream_truncated.avro.gz')
+----
+<REGEX>:.*stream_truncated\.avro\.gz" is corrupt at the block at offset \d+: a block is truncated or does not end with the file's sync marker.*

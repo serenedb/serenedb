@@ -1,0 +1,119 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.accounts;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.external_accounts;
+
+# --- Setup: two distinct tables ---
+statement ok
+create table my_datalake.default_${__DATABASE__}.accounts (
+    account_id INTEGER,
+    owner      VARCHAR,
+    balance    DECIMAL(18,2)
+);
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.external_accounts (
+    account_id INTEGER,
+    owner      VARCHAR,
+    balance    DECIMAL(18,2)
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.accounts values
+    (1, 'Alice', 1000.00),
+    (2, 'Bob',    500.00);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.external_accounts values
+    (1, 'CorpX',  99000.00),
+    (2, 'CorpY',  42000.00);
+
+connection con1
+statement ok
+BEGIN;
+
+connection con2
+statement ok
+BEGIN;
+
+connection con2
+query rowsort
+from my_datalake.default_${__DATABASE__}.accounts;
+----
+1	Alice	1000.00
+2	Bob	500.00
+
+# --- con1: table migration ---
+connection con1
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.accounts;
+
+# Can't DROP and RENAME in the same transaction
+connection con1
+statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
+ALTER TABLE my_datalake.default_${__DATABASE__}.external_accounts RENAME TO accounts;
+
+connection con1
+statement ok
+ABORT;
+
+# Perform the changes one at a time instead
+connection con1
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.accounts;
+
+connection con1
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.external_accounts RENAME TO accounts;
+
+# --- con2: funds transfer ---
+# Alice wants to pay 500 to Bob
+connection con2
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.accounts
+SET balance = balance - 500.00
+WHERE account_id = 1;
+
+connection con2
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.accounts
+SET balance = balance + 500.00
+WHERE account_id = 2;
+
+# con2 must be rejected, the table it resolved no longer exists under that identity
+connection con2
+statement error Failed to commit: Failed to commit Iceberg transaction
+COMMIT;
+
+# --- Verify final state ---
+query
+SELECT account_id, owner, balance
+FROM my_datalake.default_${__DATABASE__}.accounts
+ORDER BY account_id;
+----
+1	CorpX	99000.00
+2	CorpY	42000.00

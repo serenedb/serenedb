@@ -1,5 +1,6 @@
 ---
 title: AWS Credentials
+description: "Set up AWS credentials in SereneDB for S3, S3 Tables and Glue. Choose between access keys, session tokens and the server's own credentials."
 split: headings
 ---
 
@@ -18,7 +19,7 @@ SereneDB can read and write AWS resources — files in S3, and Iceberg tables in
 | S3-compatible stores (MinIO, Cloudflare R2, Tigris, ...)           | [Custom endpoints](#s3-compatible-stores), or the dedicated [`r2` secret type](../cookbook/network_cloud_storage/cloudflare_r2_import.md) |
 
 <DocCallout type="attention">
-    <code>PROVIDER credential_chain</code> is not available for <code>s3</code> secrets: creating such a secret fails with <em>Secret provider "credential_chain" for type "s3" does not exist in SereneDB</em>. Configure explicit keys as shown below, or rely on <a href="#the-servers-own-credentials">the server's own credentials</a>.
+    <code>PROVIDER credential_chain</code> is not available for <code>s3</code> secrets: creating such a secret fails with <em>Secret provider "credential_chain" not found for type "s3"</em>. Configure explicit keys as shown below, or rely on <a href="#the-servers-own-credentials">the server's own credentials</a>.
 </DocCallout>
 
 ## The server's own credentials

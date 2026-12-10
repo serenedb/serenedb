@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Hour-partitioned table with a pre-epoch TIMESTAMP; equality filter must prune/scan correctly (HourTransform uses floor division of epoch micros, not truncating /).
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_hour_timestamp_pre_epoch;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_hour_timestamp_pre_epoch (id INT, ts TIMESTAMP)
+PARTITIONED BY (hour(ts));
+
+# One microsecond before Unix epoch (epoch micros = -1); hour bucket is -1, not 0.
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_hour_timestamp_pre_epoch VALUES
+	(1, TIMESTAMP '1969-12-31 23:59:59.999999'),
+	(2, TIMESTAMP '2020-06-15 12:00:00');
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_hour_timestamp_pre_epoch;
+----
+2
+
+# Constant filter on pre-epoch ts must still return the row (manifest pruning uses HourTransform on this literal).
+query
+SELECT id FROM my_datalake.default_${__DATABASE__}.test_hour_timestamp_pre_epoch
+WHERE ts = TIMESTAMP '1969-12-31 23:59:59.999999'
+ORDER BY id;
+----
+1
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_hour_timestamp_pre_epoch
+WHERE ts = TIMESTAMP '1969-12-31 23:59:59.999999';
+----
+1

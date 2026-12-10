@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: md_extract_frontmatter raw block (#17)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# md_extract_frontmatter: the RAW frontmatter block between the --- fences, for
+# callers who want to hand it to duckdb_yaml rather than the line-split MAP.
+# Newlines are built with chr(10) — sqllogictest does not allow literal newlines
+# inside a SQL string literal.
+#
+# These assertions need nothing beyond the markdown extension itself. They used
+# to live in frontmatter_raw_and_json_escape.test, behind that file's
+# `require json`, which is file-level — so they never ran anywhere json was not
+# loaded (issue #36).
+# =============================================================================
+
+# Single-line body compared directly.
+query
+SELECT md_extract_frontmatter('---' || chr(10) || 'title: Hello' || chr(10) || '---' || chr(10) || '# Body') = 'title: Hello';
+----
+t
+
+# Multi-line frontmatter returned verbatim (delimiters excluded).
+query
+SELECT md_extract_frontmatter('---' || chr(10) || 'a: 1' || chr(10) || 'b: 2' || chr(10) || '---' || chr(10) || 'body') = 'a: 1' || chr(10) || 'b: 2';
+----
+t
+
+# No frontmatter block -> NULL (not empty string).
+query
+SELECT md_extract_frontmatter('# Just a heading, no frontmatter') IS NULL;
+----
+t
+
+# NULL input -> NULL.
+query
+SELECT md_extract_frontmatter(NULL::VARCHAR) IS NULL;
+----
+t

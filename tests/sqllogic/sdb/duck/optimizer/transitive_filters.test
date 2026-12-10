@@ -1,0 +1,206 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test Transitive Filters
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output='optimized_only';
+
+### constant comparison [=, >, >=] followed by j >= i #########################
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0=5 AND col1 >= col0
+----
+logical_opt	<REGEX>:.*col1 >= 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0>5 AND col1 >= col0
+----
+logical_opt	<REGEX>:.*col1 > 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0>=5 AND col1 >= col0
+----
+logical_opt	<REGEX>:.*col1 >= 5.*
+
+### constant comparison [=, >, >=] followed by j > i #########################
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0=5 AND col1 > col0
+----
+logical_opt	<REGEX>:.*col1 > 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0>5 AND col1 > col0
+----
+logical_opt	<REGEX>:.*col1 > 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0>=5 AND col1 > col0
+----
+logical_opt	<REGEX>:.*col1 > 5.*
+
+### constant comparison [=, <, <=] followed by j <= i #########################
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0=5 AND col1 <= col0
+----
+logical_opt	<REGEX>:.*col1 <= 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0<5 AND col1 <= col0
+----
+logical_opt	<REGEX>:.*col1 < 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0<=5 AND col1 <= col0
+----
+logical_opt	<REGEX>:.*col1 <= 5.*
+
+### constant comparison [=, <, <=] followed by j < i #########################
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0=5 AND col1 < col0
+----
+logical_opt	<REGEX>:.*col1 < 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0<5 AND col1 < col0
+----
+logical_opt	<REGEX>:.*col1 < 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col0<=5 AND col1 < col0
+----
+logical_opt	<REGEX>:.*col1 < 5.*
+
+#################################################################################################
+# Non-scalar comparisons followed by simple constant comparisons
+# e.g., j >= i AND i>10
+
+### j >= i followed by constant comparison [=, >, >=]  #########################
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 >= col0 AND col0=5
+----
+logical_opt	<REGEX>:.*col1 >= 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 >= col0 AND col0>5
+----
+logical_opt	<REGEX>:.*col1 > 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 >= col0 AND col0>=5
+----
+logical_opt	<REGEX>:.*col1 >= 5.*
+
+### j > i followed by constant comparison [=, >, >=]  #########################
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 > col0 AND col0=5
+----
+logical_opt	<REGEX>:.*col1 > 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 > col0 AND col0>5
+----
+logical_opt	<REGEX>:.*col1 > 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 > col0 AND col0>=5
+----
+logical_opt	<REGEX>:.*col1 > 5.*
+
+### j <= i followed by constant comparison [=, <, <=]  #########################
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 <= col0 AND col0=5
+----
+logical_opt	<REGEX>:.*col1 <= 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 <= col0 AND col0<5
+----
+logical_opt	<REGEX>:.*col1 < 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 <= col0 AND col0<=5
+----
+logical_opt	<REGEX>:.*col1 <= 5.*
+
+### j < i followed by constant comparison [=, <, <=]  #########################
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 < col0 AND col0=5
+----
+logical_opt	<REGEX>:.*col1 < 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 < col0 AND col0<5
+----
+logical_opt	<REGEX>:.*col1 < 5.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5,5)) tbl(col0, col1) WHERE col1 < col0 AND col0<=5
+----
+logical_opt	<REGEX>:.*col1 < 5.*
+
+# Check unsatisfiable pruning
+query
+EXPLAIN SELECT * FROM (VALUES(1),(2),(3)) tbl(a) WHERE a > 1 AND NOT (a > 1);
+----
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(1),(2),(3)) tbl(a) WHERE a > 1 AND a <= 1;
+----
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(1),(2),(3)) tbl(a) WHERE a >= 2 AND a < 2;
+----
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(1),(2),(3)) tbl(a) WHERE a <= 2 AND a >= 2;
+----
+logical_opt	<!REGEX>:.*EMPTY_RESULT.*
+
+# FIXME - disabled because of bugs in the filter combiner
+mode skip instable
+### Complex transitive filters #################################################
+#columns i and j correspond to columns: col0 and col1 in the optimized logical plan
+#columns k and l correspond to columns: col2 and col3 in the optimized logical plan
+#columns A and B are used to solve column name conflits
+
+#check for the transivity j < 5001 and k > 4999
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i>4999 AND j<=l AND k>=i AND l<5001;
+----
+logical_opt	<REGEX>:(((.*\(col3 < 5001\).*)(.*\(col2 > 4999\).*))|((.*\(col2 > 4999\).*)(.*\(col3\) < 5001.*)))
+
+#logical_opt	<REGEX>:(((.*\(col1 < 5001\).*)(.*\(col2 > 4999\).*))|((.*\(col2 > 4999\).*)(.*\(col1\) < 5001.*)))
+
+#check for the transivity j > 4999 and k > 4999
+# SHOULD STIL PASS
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i>4999 AND j>=i AND k>=j;
+----
+logical_opt	<REGEX>:(((.*\(col1 > 4999\).*)(.*\(col2 > 4999\).*))|((.*\(col2 > 4999\).*)(.*\(col1 > 4999\).*)))
+
+#check for the transivity j > 4999 and k > 4999
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i>4999 AND k>=j AND j>=i;
+----
+logical_opt	<REGEX>:(((.*\(col1 > 4999\).*)(.*\(col2 > 4999\).*))|((.*\(col2 > 4999\).*)(.*\(col1 > 4999\).*)))
+
+#check for the transivity j > 4999 and k > 4999 and l > 4999
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i>4999 AND k>=j AND j>=i AND l>=k;
+----
+logical_opt	<REGEX>:((.*\(col2 > 4999\).*)(.*\(col3 > 4999\).*)|(.*\(col3 > 4999\).*)(.*\(col2 > 4999\).*))
+
+#check for the transivity j < 4999 and k < 4999 and l < 4999
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i<4999 AND k<=j AND j<=i AND l<=k;
+----
+logical_opt	<REGEX>:((.*\(col2 < 4999\).*)(.*\(col3 < 4999\).*)|(.*\(col3 < 4999\).*)(.*\(col2 < 4999\).*))

@@ -1,0 +1,69 @@
+statement ok
+CREATE SEQUENCE volatile_aggregates_s;
+
+
+query
+SELECT sum(random()) = sum(random()) AS same FROM generate_series(1, 1000);
+----
+same
+f
+
+
+query
+SELECT max(nextval('volatile_aggregates_s')) <> max(nextval('volatile_aggregates_s')) AS differ FROM generate_series(1, 3);
+----
+differ
+t
+
+
+query
+SELECT currval('volatile_aggregates_s') AS calls;
+----
+calls
+6
+
+
+query
+SELECT max(nextval('volatile_aggregates_s')) > 0 AS positive FROM generate_series(1, 3) HAVING max(nextval('volatile_aggregates_s')) > 0;
+----
+positive
+t
+
+
+query
+SELECT currval('volatile_aggregates_s') AS calls;
+----
+calls
+12
+
+
+query
+SELECT max(nextval('volatile_aggregates_s')) > 0 AS positive FROM generate_series(1, 3) ORDER BY max(nextval('volatile_aggregates_s'));
+----
+positive
+t
+
+
+query
+SELECT currval('volatile_aggregates_s') AS calls;
+----
+calls
+18
+
+
+query
+SELECT max(nextval('volatile_aggregates_s')) AS m FROM generate_series(1, 3) ORDER BY max(nextval('volatile_aggregates_s'));
+----
+m
+21
+
+
+query
+SELECT currval('volatile_aggregates_s') AS calls;
+----
+calls
+21
+
+
+statement ok
+DROP SEQUENCE volatile_aggregates_s;

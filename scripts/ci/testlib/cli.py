@@ -430,6 +430,7 @@ def main(argv):
     if args.long_tests:
         base_env["SDB_LONG_TESTS"] = "1"
     base_env["WORKSPACE"] = str(ROOT)
+    base_env["SDB_SLOWDOWN"] = f"{config.slowdown:g}"
     if build.dir:
         base_env["BUILD_DIR"] = os.path.relpath(build.dir, ROOT)
         base_env["SERENED"] = str(build.bin("serened"))

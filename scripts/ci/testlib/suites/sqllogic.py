@@ -25,9 +25,10 @@ MAX_PARTS = 64
 RECOVERY_RETRY = {"RETRY_ATTEMPTS": "60", "BACKOFF_DURATION": "500ms"}
 RETRY = re.compile(r"^(?:statement|query|system)\s.*\sretry\s+(\S+)\s+backoff\s+(\S+)\s*$", re.M)
 SERVER_WIDE = re.compile(r"^\s*(?:create\s+(?:or\s+replace\s+)?(?:persistent\s+|temporary\s+)?secret"
-                         r"|drop\s+(?:persistent\s+|temporary\s+)?secret|(?:set|reset)\s+global)\b",
+                         r"|drop\s+(?:persistent\s+|temporary\s+)?secret|(?:set|reset)\s+global|show\s+all)\b",
                          re.I | re.M)
 OWN_SERVER_MEM_GB = 1.0
+SHARED_SERVER_SETTINGS = {"fsync_mode": "none"}
 DURATION_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 _runner_lock = threading.Lock()
 _runner_path = None
@@ -498,6 +499,6 @@ def fixture_factories(ctx, args):
         return factories
     factories["servers"] = lambda c: ServerPool(c, count=args.servers or max(
         1, c.jobs // c.config.units_per_server), threads=0,
-        extra_env={"POSTGRES_PASSWORD": "postgres"})
+        extra_env={"POSTGRES_PASSWORD": "postgres"}, settings=SHARED_SERVER_SETTINGS)
     factories["pgref"] = PostgresReference
     return factories

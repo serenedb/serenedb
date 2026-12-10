@@ -38,18 +38,18 @@ SELECT count(*) FROM t WHERE sparse IS NOT DISTINCT FROM {'n': NULL::BIGINT, 'd'
 query
 SELECT i, sparse FROM t ORDER BY sparse, i LIMIT 4
 ----
-60	{'n': 0, 'd': 0.0000000000, 's': v0}
-120	{'n': 0, 'd': 0.0000000000, 's': v0}
-180	{'n': 0, 'd': 0.0000000000, 's': v0}
-240	{'n': 0, 'd': 0.0000000000, 's': v0}
+60	(0,0.0000000000,v0)
+120	(0,0.0000000000,v0)
+180	(0,0.0000000000,v0)
+240	(0,0.0000000000,v0)
 
 query
 SELECT i, sparse FROM t ORDER BY sparse DESC, i LIMIT 4
 ----
-231	{'n': NULL, 'd': NULL, 's': v3}
-539	{'n': NULL, 'd': NULL, 's': v3}
-847	{'n': NULL, 'd': NULL, 's': v3}
-1155	{'n': NULL, 'd': NULL, 's': v3}
+231	(,,v3)
+539	(,,v3)
+847	(,,v3)
+1155	(,,v3)
 
 query
 SELECT i, sparse FROM t ORDER BY sparse NULLS FIRST, i LIMIT 4
@@ -62,9 +62,9 @@ SELECT i, sparse FROM t ORDER BY sparse NULLS FIRST, i LIMIT 4
 query
 SELECT i, dense FROM t ORDER BY dense DESC, i DESC LIMIT 3
 ----
-9959	{'n': 4, 'd': 2.0000000000, 's': v3}
-9899	{'n': 4, 'd': 2.0000000000, 's': v3}
-9839	{'n': 4, 'd': 2.0000000000, 's': v3}
+9959	(4,2.0000000000,v3)
+9899	(4,2.0000000000,v3)
+9839	(4,2.0000000000,v3)
 
 query
 SELECT i, x FROM t WHERE i % 2 = 1 ORDER BY x, i LIMIT 4

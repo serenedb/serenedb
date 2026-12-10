@@ -44,16 +44,16 @@ true
 query
 SELECT s FROM (SELECT {'a': 1, 'b': i} AS s FROM range(5000) t(i)) ORDER BY s LIMIT 3
 ----
-{'a': 1, 'b': 0}
-{'a': 1, 'b': 1}
-{'a': 1, 'b': 2}
+(1,0)
+(1,1)
+(1,2)
 
 query
 SELECT s FROM (SELECT {'a': 1, 'b': i} AS s FROM range(5000) t(i)) ORDER BY s DESC LIMIT 3
 ----
-{'a': 1, 'b': 4999}
-{'a': 1, 'b': 4998}
-{'a': 1, 'b': 4997}
+(1,4999)
+(1,4998)
+(1,4997)
 
 query
 SELECT s FROM (
@@ -62,6 +62,6 @@ SELECT s FROM (
 	SELECT {'a': 1, 'b': i} FROM range(5000) t(i)
 ) ORDER BY s LIMIT 3
 ----
-{'a': 1, 'b': 0}
-{'a': 1, 'b': 1}
-{'a': 1, 'b': 2}
+(1,0)
+(1,1)
+(1,2)

@@ -124,3 +124,31 @@ def test_the_coverage_comes_from_the_coverage_job_or_the_dev_results_and_never_a
     (results / "coverage-dev" / "coverage.json").write_text('{"uncovered": [{"kind": "line"}]}')
     found = report.load_coverage("", str(tmp_path / "results"))
     assert found == [{"summary": "coverage dev/x86_64: 90% lines", "uncovered": [{"kind": "line"}]}]
+
+
+GITHUB_COMMENT_LIMIT = 65536
+
+
+def coverage_report(files):
+    summary = ("coverage dev/x86_64: lines 1/2, functions 1/2, branches 1/2, MC/DC 1/2\nuncovered: "
+               + "  ".join(f"src/file_{i}.cpp:{i}-{i + 5},{i + 9}" for i in range(files)))
+    coverage = [{"summary": summary, "uncovered": []}]
+    body, data = report.build_report([shard("dev")], [unit("dev", "passed")], {}, "https://example.com/runs/1",
+                                     coverage)
+    return summary, body, data
+
+
+def test_a_change_with_too_many_uncovered_files_lists_the_first_and_counts_the_rest():
+    summary, body, data = coverage_report(20000)
+    comment = report.render_comment(body, report.updated_history("", entry("1", "✅")))
+    assert len(summary) > GITHUB_COMMENT_LIMIT and len(comment) < GITHUB_COMMENT_LIMIT
+    line = next(line for line in body.splitlines() if line.startswith("uncovered: "))
+    shown = line.split("  ... and ")[0][len("uncovered: "):].split("  ")
+    assert shown[0] == "src/file_0.cpp:0-5,9" and len(line) <= report.UNCOVERED_CHARS + 100
+    assert line.endswith(f"  ... and {20000 - len(shown)} more files (full list: the run's report artifact)")
+    assert data["coverage"][0]["summary"] == summary
+
+
+def test_a_change_with_few_uncovered_files_lists_them_all():
+    summary, body, _ = coverage_report(3)
+    assert f"```\n{summary}\n```" in body

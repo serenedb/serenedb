@@ -28,7 +28,6 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <cstring>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/multi_file/table_function_multi_file.hpp>
 #include <iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp>
@@ -40,6 +39,7 @@
 #include <iresearch/formats/row_ranges.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -275,59 +275,31 @@ class BinaryRanges {
       intake.CutViews(intake.read_to, nullptr);
       return true;
     }
-    pg::CopyBatchBuilder builder{pg::CopyBatchFormat::Binary,
-                                 std::numeric_limits<size_t>::max()};
-    builder.ExpectFields(_widths.size());
+    SDB_ASSERT(intake.from - begin == _builder.Partial().size());
     try {
-      if (_trailer.load(std::memory_order_relaxed) && intake.read_to > begin) {
-        pg::ThrowCopyFormat("received copy data after EOF marker");
-      }
-      if (const auto& carry = intake.claim.carry; intake.from > begin) {
-        builder.Feed(
-          {carry->data + (begin - carry->offset), intake.from - begin}, false);
-      }
       for (const auto& view : scan.views) {
-        builder.Feed({view.data, view.size}, true);
+        _builder.Feed({view.data, view.size}, true);
       }
       if (intake.read_to >= _ranges->Size()) {
-        builder.Finish();
+        _builder.Finish();
       }
     } catch (...) {
       scan.error = std::current_exception();
       _halted.store(true, std::memory_order_relaxed);
     }
-    if (builder.Ended()) {
-      _trailer.store(true, std::memory_order_relaxed);
-    }
-    const auto partial = scan.error ? std::string_view{} : builder.Partial();
-    const auto end = intake.read_to - partial.size();
-    auto carry = partial.empty() ? nullptr : Carry(end, partial);
-    if (end > begin || scan.error || intake.read_to >= _ranges->Size()) {
-      intake.CutViews(end, std::move(carry));
-    } else {
-      intake.CarryViews(std::move(carry));
-    }
-    if (auto batch = builder.Take()) {
+    if (auto batch = _builder.Take()) {
       scan.batch = std::move(*batch);
       scan.batch.seq = range;
       scan.batch.offset = begin;
     }
+    const auto end =
+      intake.read_to - (scan.error ? 0 : _builder.Partial().size());
+    if (end > begin || scan.error || intake.read_to >= _ranges->Size()) {
+      intake.CutViews(end, nullptr);
+    } else {
+      intake.CarryViews(nullptr);
+    }
     return true;
-  }
-
-  duckdb::shared_ptr<duckdb::RowBytes> Carry(duckdb::idx_t offset,
-                                             std::string_view partial) const {
-    auto carry = duckdb::make_shared_ptr<duckdb::RowBytes>();
-    carry->owned =
-      _allocator.Allocate(partial.size() + duckdb::RowWindow::PADDING);
-    auto* data = reinterpret_cast<char*>(carry->owned.get());
-    std::memcpy(data, partial.data(), partial.size());
-    std::memset(data + partial.size(), 0, duckdb::RowWindow::PADDING);
-    carry->capacity = partial.size();
-    carry->data = data;
-    carry->offset = offset;
-    carry->size = partial.size();
-    return carry;
   }
 
   bool NextPiece(BinaryRangeScan& scan, duckdb::idx_t range) {
@@ -367,12 +339,12 @@ class BinaryRanges {
   BinaryRanges(duckdb::ClientContext& context,
                std::unique_ptr<duckdb::ScanFile> file,
                std::span<const duckdb::LogicalType> types)
-    : _file{std::move(file)},
-      _allocator{duckdb::BufferAllocator::Get(context)} {
+    : _file{std::move(file)} {
     _widths.reserve(types.size());
     for (const auto& type : types) {
       _widths.push_back(BinaryWidth(type));
     }
+    _builder.ExpectFields(_widths.size());
     std::array<char, pg::kPgCopyHeader.size()> header;
     const auto size = _file->Size();
     const auto got = _file->Rows().ReadFully(header.data(), header.size(), 0);
@@ -482,14 +454,14 @@ class BinaryRanges {
   }
 
   std::unique_ptr<duckdb::ScanFile> _file;
-  duckdb::Allocator& _allocator;
   std::unique_ptr<duckdb::RowRanges> _ranges;
   std::vector<int32_t> _widths;
   size_t _start = 0;
   duckdb::idx_t _stream_bytes = 0;
   bool _views = false;
-  std::atomic_bool _trailer{false};
   std::atomic_bool _halted{false};
+  pg::CopyBatchBuilder _builder{pg::CopyBatchFormat::Binary,
+                                std::numeric_limits<size_t>::max()};
   duckdb::RowChain<BinaryStart, BinaryEntry, 1> _chain;
 };
 

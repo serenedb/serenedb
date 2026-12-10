@@ -220,6 +220,27 @@ TEST(PgCopyBatchBuilder, BinaryFeedSaysWhetherTheBatchViewsItsBytes) {
   EXPECT_TRUE(copied.HasRows());
 }
 
+TEST(PgCopyBatchBuilder, BinaryRowInSmallPiecesMovesItsBufferLogarithmically) {
+  const auto row = BinaryRow({std::string(size_t{1} << 20, 'x')});
+  const auto input = row + BinaryTrailer();
+  const std::string_view bytes{input};
+  constexpr size_t kPiece = 1024;
+  CopyBatchBuilder builder{CopyBatchFormat::Binary};
+  const char* buffer = nullptr;
+  size_t moves = 0;
+  for (size_t pos = 0; pos < input.size(); pos += kPiece) {
+    builder.Feed(bytes.substr(pos, kPiece), true);
+    if (const auto partial = builder.Partial();
+        !partial.empty() && partial.data() != buffer) {
+      buffer = partial.data();
+      ++moves;
+    }
+  }
+  EXPECT_TRUE(builder.Ended());
+  EXPECT_LT(moves, 64);
+  EXPECT_EQ(Join(*builder.Take()), row);
+}
+
 TEST(PgCopyBatchBuilder, RawFeedSaysWhetherTheBatchViewsItsBytes) {
   CopyBatchBuilder builder{CopyBatchFormat::Raw};
   EXPECT_TRUE(builder.Feed("a\n", true));

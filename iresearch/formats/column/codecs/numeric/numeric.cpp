@@ -1449,6 +1449,19 @@ void ExtendOffsets(const uint64_t* IRS_RESTRICT offsets, uint64_t count,
   std::memcpy(out + 2 * i, extended.data(), (count - i) * 2 * sizeof(uint64_t));
 }
 
+inline void ExtendOffsets(OffsetScale scale,
+                          const uint64_t* IRS_RESTRICT offsets, uint64_t count,
+                          const Extension& extension,
+                          uint64_t* IRS_RESTRICT out) noexcept {
+  Resolve<EnumAxis<OffsetScale>>(
+    scale, [&]<OffsetScale kScale>() IRS_FORCE_INLINE {
+      Resolve<BoolAxis>(
+        extension.sign_extend, [&]<bool kSignExtend>() IRS_FORCE_INLINE {
+          ExtendOffsets<kScale, kSignExtend>(offsets, count, extension, out);
+        });
+    });
+}
+
 template<typename W, typename R>
 class WideReader {
  public:
@@ -1602,14 +1615,7 @@ class WideReader {
         }
       }
       _low.template Read<false>(row + done, piece, _lows.data());
-      Resolve<EnumAxis<OffsetScale>>(
-        _scale, [&]<OffsetScale kScale>() IRS_FORCE_INLINE {
-          Resolve<BoolAxis>(
-            _extension.sign_extend, [&]<bool kSignExtend>() IRS_FORCE_INLINE {
-              ExtendOffsets<kScale, kSignExtend>(_lows.data(), piece,
-                                                 _extension, words + 2 * done);
-            });
-        });
+      ExtendOffsets(_scale, _lows.data(), piece, _extension, words + 2 * done);
       done += piece;
     }
   }

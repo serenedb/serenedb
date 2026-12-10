@@ -1,5 +1,6 @@
 ---
 title: Migrating from Elasticsearch
+description: "Map Elasticsearch queries, analyzers and aggregations to SereneDB SQL. Tables list the inverted index function or SQL clause that replaces each feature."
 sidebar_position: 13
 split: headings
 ---

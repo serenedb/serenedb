@@ -1,0 +1,15 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+# Or by the default delta table name (`delta_table`)
+query
+from my_table
+----
+1337
+
+# Or by specifying the default schema
+query
+from main.my_table
+----
+1337

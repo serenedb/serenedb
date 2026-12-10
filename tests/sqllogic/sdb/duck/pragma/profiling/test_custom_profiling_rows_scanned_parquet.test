@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT * FROM range(0, 10) as r(i)) TO '${__TEST_DIR__}/range.parquet' (FORMAT 'parquet');
+
+statement ok
+COPY (SELECT * FROM range(0, 10) as r(i)) TO '${__TEST_DIR__}/range2.parquet' (FORMAT 'parquet');
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['operator.intermediate_rows', 'operator.rows_scanned', 'query.total_intermediate_rows', 'query.total_rows_scanned'];
+
+statement ok
+SELECT * FROM '${__TEST_DIR__}/range.parquet' order by all;
+
+statement ok
+pragma disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SELECT query.total_intermediate_rows, query.total_rows_scanned FROM metrics_output;
+
+query
+SELECT
+	CASE WHEN query.total_rows_scanned = 10 THEN 'true'
+	ELSE 'false' END
+FROM metrics_output;
+----
+true

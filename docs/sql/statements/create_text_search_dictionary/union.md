@@ -1,5 +1,6 @@
 ---
 title: "union"
+description: "The union template runs several analyzers over the same value and merges their tokens, to index a column both as a keyword and as n-grams."
 split: headings
 ---
 

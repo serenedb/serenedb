@@ -1,0 +1,290 @@
+show-column-names false
+
+# description: Test LIKE statement
+
+# scalar like
+query
+SELECT 'aaa' LIKE 'bbb'
+----
+f
+
+query
+SELECT 'aaa' LIKE 'abab'
+----
+f
+
+query
+SELECT 'aaa' LIKE 'aaa'
+----
+t
+
+query
+SELECT 'aaa' LIKE '%'
+----
+t
+
+query
+SELECT 'aaa' LIKE '%a'
+----
+t
+
+query
+SELECT 'aaa' LIKE '%b'
+----
+f
+
+query
+SELECT 'aaa' LIKE 'a%'
+----
+t
+
+query
+SELECT 'aaa' LIKE 'b%'
+----
+f
+
+query
+SELECT 'aaa' LIKE 'a_a'
+----
+t
+
+query
+SELECT 'aaa' LIKE 'a_'
+----
+f
+
+query
+SELECT 'aaa' LIKE '__%'
+----
+t
+
+query
+SELECT 'aaa' LIKE '____%'
+----
+f
+
+query
+SELECT 'ababac' LIKE '%abac'
+----
+t
+
+query
+SELECT 'ababac' LIKE '%%%abac'
+----
+t
+
+query
+SELECT 'ababac' LIKE 'abab%%%%%'
+----
+t
+
+query
+SELECT 'ababac' LIKE '%%%a%%%b%%a%b%%%%%a%c%%'
+----
+t
+
+query
+SELECT 'ababac' LIKE '%%%a%%%b%%a%b%%%%%a%d%%'
+----
+f
+
+query
+SELECT 'ababac' NOT LIKE '%abac'
+----
+f
+
+query
+SELECT 'aabbccc' LIKE '%aa%bb%cc'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE ''
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' LIKE '%'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra elephant tiger horse'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra elephant tiger horse%'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE '%zebra elephant tiger horse%'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE '%zebra elephant tiger horse blabla'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra elephant tiger horse blabla%'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra%'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE '%horse'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra%elephant%horse'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra%elephant%tiger%horse'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE '%zebra%elephant%tiger%horse'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra%elephant%tiger%horse%'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE '%zebra%elephant%tiger%horse%'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE '%%zebra %%%ele%phan%t t%ig%er% horse%'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra%tiger%horse'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' LIKE 'zebra%tiger%elephant%horse'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE ''
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE '%'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE 'zebra'
+----
+t
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE 'zebra elephant tiger horse'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE 'zebra%'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE '%horse'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE 'zebra%elephant%horse'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE 'zebra%elephant%tiger%horse'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE '%zebra%elephant%tiger%horse'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE 'zebra%elephant%tiger%horse%'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE '%zebra%elephant%tiger%horse%'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE '%%zebra %%%ele%phan%t t%ig%er% horse%'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE 'zebra%tiger%horse'
+----
+f
+
+query
+SELECT 'zebra elephant tiger horse' NOT LIKE 'zebra%tiger%elephant%horse'
+----
+t
+
+# like with table
+statement ok
+CREATE TABLE strings(s STRING, pat STRING);
+
+statement ok
+INSERT INTO strings VALUES ('abab', 'ab%'), ('aaa', 'a_a'), ('aaa', '%b%')
+
+query
+SELECT s FROM strings WHERE s LIKE 'ab%'
+----
+abab
+
+query rowsort
+SELECT s FROM strings WHERE 'aba' LIKE pat
+----
+aaa
+aaa
+abab
+
+query rowsort
+SELECT s FROM strings WHERE s LIKE pat
+----
+aaa
+abab
+
+# Reject invalid collations
+statement error
+SELECT 'hello' LIKE 'hê?llo' COLLATE idontexist;
+----
+<REGEX>:.*does not exist.*

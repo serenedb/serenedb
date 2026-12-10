@@ -22,9 +22,9 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/file_opener.hpp>
-#include <duckdb/formats/row_stream.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/file_opener.hpp>
+#include <iresearch/formats/row_stream.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

@@ -1,5 +1,6 @@
 ---
 title: "split_text_icu"
+description: "Split text into words or sentences with ICU locale rules. Handles Chinese, Japanese and Thai, which do not put spaces between words."
 split: headings
 ---
 

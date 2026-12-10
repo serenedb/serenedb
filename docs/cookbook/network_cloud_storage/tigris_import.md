@@ -1,6 +1,7 @@
 ---
-layout: docu
-title: Tigris Import
+title: "Tigris Import: create an S3 secret and query buckets"
+sidebar_label: Tigris Import
+description: "Query CSV and Parquet files in Tigris buckets from SereneDB: create an S3 secret with the fly.storage.tigris.dev endpoint, then read s3:// paths."
 split: page
 ---
 

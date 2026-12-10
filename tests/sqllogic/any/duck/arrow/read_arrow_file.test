@@ -1,0 +1,21 @@
+show-column-names false
+
+control substitution on
+
+# description: read_arrow of Arrow IPC files with a footer
+
+# The files here should be generated with "with pa.ipc.new_file(file_path, table.schema) as writer:"
+# Require statement will ensure this test is run with this extension loaded
+onlyif duckdb
+statement ok
+LOAD arrow
+
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/arrow/fruit.arrow'
+----
+apple	fuji	NULL
+apple	gala	134.2
+apple	honeycrisp	158.6
+orange	cara cara	NULL
+orange	navel	142.1
+orange	valencia	96.7

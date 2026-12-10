@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Statistics propagation for least/greatest
+
+statement ok
+CREATE TABLE integers AS
+SELECT i::BIGINT AS id
+FROM range(0, 100000) tbl(i);
+
+# nullable input: the non-null constant still anchors the bound, so pruning applies
+statement ok
+CREATE TABLE nullable_integers AS
+SELECT (CASE WHEN i % 2 = 0 THEN NULL ELSE i END)::BIGINT AS id
+FROM range(0, 100000) tbl(i);
+
+# verify the actual results match the pruning decisions
+query
+SELECT count(*) FROM nullable_integers WHERE greatest(id, 5) < 3;
+----
+0
+
+query
+SELECT count(*) FROM nullable_integers WHERE least(id, 5) > 10;
+----
+0
+
+query
+SELECT count(*) FROM nullable_integers WHERE greatest(id, 5) < 100;
+----
+50050
+
+# two nullable columns and no constant: exercises the all-nullable fallback bound
+statement ok
+CREATE TABLE nullable_pairs AS
+SELECT
+    (CASE WHEN i % 2 = 0 THEN NULL ELSE i END)::BIGINT AS a,
+    (CASE WHEN i % 3 = 0 THEN NULL ELSE i + 1000000 END)::BIGINT AS b
+FROM range(0, 100000) tbl(i);

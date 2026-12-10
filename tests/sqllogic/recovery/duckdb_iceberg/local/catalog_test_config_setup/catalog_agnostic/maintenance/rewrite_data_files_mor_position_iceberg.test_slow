@@ -1,0 +1,136 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: end-to-end V2 merge-on-read rewrite with position deletes
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_mor_position;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_mor_position (id INTEGER, payload VARCHAR) with ('format-version' = 2);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_mor_position values (1, 'a'), (2, 'b');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_mor_position values (3, 'c'), (4, 'd');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_mor_position values (5, 'e'), (6, 'f');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_mor_position values (7, 'g'), (8, 'h');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_mor_position values (9, 'i'), (10, 'j');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_mor_position values (11, 'k'), (12, 'l');
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.rewrite_mor_position where id in (4, 7, 10);
+
+# GATE: re-read so every preceding REST commit (6 inserts + 1 delete) is visible
+# before we plan the rewrite. 9 live rows, id_sum 57 (78 − 4 − 7 − 10). This both
+# documents ground truth and forces commit visibility (see CLAUDE.md REST caveat).
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_mor_position;
+----
+9
+
+query
+select sum(id) from my_datalake.default_${__DATABASE__}.rewrite_mor_position;
+----
+57
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_mor_position')
+where content = 'DATA' and status = 'ADDED';
+----
+6
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_mor_position')
+where content = 'POSITION_DELETES' and status = 'ADDED';
+----
+3
+
+statement ok
+set variable starting_seq = (
+    select max(data_sequence_number)
+    from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_mor_position')
+    where status <> 'DELETED'
+);
+
+query
+call iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.rewrite_mor_position');
+----
+6	1	<REGEX>:[1-9][0-9]*
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_mor_position;
+----
+9
+
+query
+select sum(id) from my_datalake.default_${__DATABASE__}.rewrite_mor_position;
+----
+57
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_mor_position where id in (4, 7, 10);
+----
+0
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.rewrite_mor_position order by id;
+----
+1	a
+2	b
+3	c
+5	e
+6	f
+8	h
+9	i
+11	k
+12	l
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_mor_position')
+where content = 'DATA' and status <> 'DELETED';
+----
+1
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_mor_position')
+where content = 'DATA' and status <> 'DELETED'
+  and data_sequence_number = getvariable('starting_seq');
+----
+1
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_mor_position')
+where content = 'DATA' and status <> 'DELETED'
+  and file_sequence_number = manifest_sequence_number
+  and file_sequence_number > data_sequence_number;
+----
+1
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_mor_position;

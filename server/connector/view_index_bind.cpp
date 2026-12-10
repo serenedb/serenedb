@@ -22,19 +22,19 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/multi_file/multi_file_states.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression_binder/index_binder.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/logical_operator_visitor.hpp>
-#include <duckdb/planner/operator/logical_create_index.hpp>
-#include <duckdb/planner/operator/logical_empty_result.hpp>
-#include <duckdb/planner/operator/logical_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression_binder/index_binder.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/logical_operator_visitor.hpp>
+#include <iresearch/planner/operator/logical_create_index.hpp>
+#include <iresearch/planner/operator/logical_empty_result.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -337,7 +337,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
                   entry.name.GetIdentifierName(), "\""));
       }
     };
-  duckdb::IndexBinder index_binder(binder, context, &table, info.get());
+  duckdb::IndexBinder index_binder(binder, context);
   index_binder.SetCatalogLookupCallback(lookup_callback);
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
   expressions.reserve(info->expressions.size());
@@ -361,7 +361,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("partial unique indexes are not supported on a table"));
     }
-    duckdb::IndexBinder where_binder(binder, context, &table, info.get());
+    duckdb::IndexBinder where_binder(binder, context);
     where_binder.target_type = duckdb::LogicalType::BOOLEAN;
     where_binder.SetCatalogLookupCallback(lookup_callback);
     auto where_copy = info->where_clause->Copy();

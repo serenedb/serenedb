@@ -1,0 +1,72 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A projection that only selects columns is emitted by the scan or lookup join below it
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE t AS SELECT i AS a, i % 7 AS b, 'x' || i::VARCHAR AS c, i * 2 AS d FROM range(10000) t(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+COPY t TO '${__TEST_DIR__}/column_projection_folding.parquet' (FORMAT parquet);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT c, b, a, d FROM t WHERE b = 3;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query rowsort
+SELECT c, b, a, d FROM t WHERE b = 3 AND a < 30;
+----
+x10	3	10	20
+x17	3	17	34
+x24	3	24	48
+x3	3	3	6
+
+query
+EXPLAIN SELECT d, a, d FROM t WHERE b = 3;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query rowsort
+SELECT d, a, d FROM t WHERE b = 3 AND a < 30;
+----
+20	10	20
+34	17	34
+48	24	48
+6	3	6
+
+query
+EXPLAIN SELECT d, c, b, a FROM '${__TEST_DIR__}/column_projection_folding.parquet' WHERE b = 3;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
+
+query rowsort
+SELECT d, c, b, a FROM '${__TEST_DIR__}/column_projection_folding.parquet' WHERE b = 3 AND a < 30;
+----
+20	x10	3	10
+34	x17	3	17
+48	x24	3	24
+6	x3	3	3
+
+query rowsort
+SELECT a, d, a FROM '${__TEST_DIR__}/column_projection_folding.parquet' WHERE b = 3 AND a < 30;
+----
+10	20	10
+17	34	17
+24	48	24
+3	6	3

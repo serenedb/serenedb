@@ -1,5 +1,6 @@
 ---
 title: Finding Similar Documents
+description: "More-like-this search in SQL: find rows similar to a given row by embedding distance, catch near-duplicates and match duplicate text with MinHash."
 sidebar_position: 17
 split: page
 ---

@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 
 namespace sdb::connector {
 

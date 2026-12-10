@@ -1,0 +1,10 @@
+show-column-names false
+
+# description: SIZE_METADATA rejects outputs whose schema cannot be patched in place
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement error SIZE_METADATA requires a seekable local output
+COPY (SELECT 1 AS i) TO '/dev/null' (FORMAT ARROW, SIZE_METADATA);

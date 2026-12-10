@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# COPY with 0 rows should also produce a readable empty table
+statement ok
+COPY (SELECT 1 AS x WHERE false) TO '${__TEST_DIR__}/empty_tbl' (FORMAT ICEBERG)
+
+# Fails to read the iceberg table.
+query
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/empty_tbl')
+----

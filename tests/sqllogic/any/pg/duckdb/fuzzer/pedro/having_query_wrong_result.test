@@ -1,0 +1,21 @@
+# description: Issue #4680: Having query with wrong result?
+
+statement ok
+CREATE SEQUENCE seq;
+
+query
+SELECT nextval('seq');
+----
+nextval
+1
+
+query
+SELECT currval('seq');
+----
+currval
+1
+
+query
+SELECT 1 FROM (SELECT 1) t0(c0) GROUP BY CUBE (1) HAVING (currval('seq') IS NULL);
+----
+?column?

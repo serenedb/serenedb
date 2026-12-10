@@ -1,5 +1,7 @@
 ---
-title: Aggregate Functions
+title: "Aggregate Functions: count, sum and statistics"
+sidebar_label: Aggregate Functions
+description: "Reference for SQL aggregate functions such as count, sum and string_agg. Compute medians, percentiles and OpenTelemetry counter rates in GROUP BY queries."
 split: headings
 ---
 

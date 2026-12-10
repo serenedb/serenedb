@@ -21,12 +21,12 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -82,17 +82,6 @@ class ReadContext final : public BlockManager {
   void ReadBlocks(duckdb::QueryContext context, duckdb::FileBuffer& buffer,
                   duckdb::block_id_t start_block,
                   duckdb::idx_t block_count) final;
-
-  duckdb::block_id_t GetFreeBlockId() final;
-  duckdb::block_id_t PeekFreeBlockId() final;
-  void Write(duckdb::FileBuffer& block, duckdb::block_id_t block_id) final;
-  void Write(duckdb::QueryContext context, duckdb::FileBuffer& block,
-             duckdb::block_id_t block_id) final;
-  bool IsRootBlock(duckdb::MetaBlockPointer root) final;
-  duckdb::idx_t GetMetaBlock() final;
-  void WriteHeader(duckdb::QueryContext context,
-                   duckdb::DatabaseHeader header) final;
-  duckdb::idx_t TotalBlocks() final;
 
  private:
   void ResetFile(const duckdb::InputFile* file);

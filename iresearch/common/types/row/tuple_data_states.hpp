@@ -12,6 +12,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 
 namespace duckdb {
@@ -118,7 +119,53 @@ struct TupleDataVectorFormat {
 	unsafe_unique_array<list_entry_t> array_list_entries;
 };
 
+class ScratchCursor {
+public:
+	static constexpr idx_t PADDING = 576;
+
+	static constexpr idx_t Size(idx_t element_size) {
+		return STANDARD_VECTOR_SIZE * element_size + PADDING;
+	}
+
+	explicit ScratchCursor(data_ptr_t buffer) : start(buffer), next(buffer) {
+	}
+
+	idx_t Used() const {
+		return NumericCast<idx_t>(next - start);
+	}
+
+	data_ptr_t Take(idx_t element_size) {
+		const auto result = next;
+		next += Size(element_size);
+		return result;
+	}
+
+	Vector TakeVector(const LogicalType &type) {
+		Vector result(type, Take(GetTypeIdSize(type.InternalType())), STANDARD_VECTOR_SIZE);
+		FlatVector::SetSize(result, 0);
+		return result;
+	}
+
+	sel_t *TakeSelection() {
+		return reinterpret_cast<sel_t *>(Take(sizeof(sel_t)));
+	}
+
+private:
+	const data_ptr_t start;
+	data_ptr_t next;
+};
+
 struct TupleDataChunkState {
+	static constexpr idx_t BUFFER_SIZE =
+	    3 * ScratchCursor::Size(sizeof(data_ptr_t)) + ScratchCursor::Size(sizeof(sel_t));
+
+	TupleDataChunkState() = default;
+	explicit TupleDataChunkState(ScratchCursor &cursor)
+	    : row_locations(cursor.TakeVector(LogicalType::POINTER)),
+	      heap_locations(cursor.TakeVector(LogicalType::POINTER)), heap_sizes(cursor.TakeVector(LogicalType::UBIGINT)),
+	      utility(cursor.TakeSelection(), STANDARD_VECTOR_SIZE) {
+	}
+
 	vector<TupleDataVectorFormat> vector_data;
 	vector<column_t> column_ids;
 

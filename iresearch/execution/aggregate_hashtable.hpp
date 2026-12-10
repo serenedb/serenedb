@@ -44,7 +44,11 @@ public:
 //! Scratch shared by mutable append probes and task-local read-only lookups.
 struct AggregateHTProbeState {
 public:
+	static constexpr idx_t BUFFER_SIZE =
+	    4 * ScratchCursor::Size(sizeof(uint64_t)) + 2 * ScratchCursor::Size(sizeof(sel_t));
+
 	AggregateHTProbeState();
+	explicit AggregateHTProbeState(ScratchCursor &cursor);
 
 	Vector hashes;
 	Vector ht_offsets;
@@ -121,10 +125,13 @@ public:
 	                                               const unsafe_vector<idx_t> &filter);
 	optional_idx TryAddConstantGroups(DataChunk &groups, DataChunk &payload, const unsafe_vector<idx_t> &filter);
 	void SliceNewGroups(DataChunk &result, idx_t new_group_count);
+	void RecordNewGroupRows();
+	const data_ptr_t *NewGroupRows() const;
 
 	//! Fetch the aggregates for specific groups from the HT and place them in the result
 	void FetchAggregates(DataChunk &groups, DataChunk &result);
 
+	static vector<column_t> GroupColumns(const TupleDataLayout &layout);
 	void InitializeScan(AggregateHTScanState &scan_state);
 	//! Scans group columns without reading or finalizing aggregate states.
 	bool ScanGroups(AggregateHTScanState &scan_state, DataChunk &distinct_rows);
@@ -157,6 +164,10 @@ public:
 	void Resize(idx_t size);
 	//! Resets the pointer table of the HT to all 0's
 	void ClearPointerTable();
+	void KeepRows(const data_ptr_t *rows, idx_t row_count);
+	void AppendRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count);
+	void CompactRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count);
+	void CopyRows(GroupedAggregateHashTable &source, data_ptr_t *rows, idx_t row_count);
 	//! Set the radix bits for this HT
 	void SetRadixBits(idx_t radix_bits);
 	//! Get the radix bits for this HT
@@ -180,6 +191,7 @@ public:
 	                     optional_ptr<atomic<idx_t>> combined_chunks);
 	idx_t CombineSliced(unique_ptr<TupleDataCollection> &data, ValidityMask &alive, idx_t radix_bits, idx_t slice_bits,
 	                    optional_ptr<atomic<idx_t>> combined_chunks);
+	void AdoptAllocators(GroupedAggregateHashTable &other);
 	static void DestroyStates(RowOperationsState &row_state, TupleDataCollection &data, idx_t chunk_from,
 	                          idx_t row_offset, optional_ptr<const ValidityMask> alive);
 	static void DestroyStates(PartitionedTupleData &data);
@@ -193,6 +205,7 @@ private:
 
 	struct AggregateDictionaryState {
 		AggregateDictionaryState();
+		void InitializeBuffers();
 
 		//! The current dictionary vector id (if any)
 		string dictionary_id;
@@ -256,20 +269,27 @@ private:
 	//! Owning arena allocators that this HT has data from
 	vector<shared_ptr<ArenaAllocator>> stored_allocators;
 
+	unsafe_unique_array<data_t> state_buffer;
 	//! Append state
 	struct AggregateHTAppendState : public AggregateHTProbeState {
-		explicit AggregateHTAppendState(ArenaAllocator &allocator);
+		static constexpr idx_t BUFFER_SIZE = AggregateHTProbeState::BUFFER_SIZE +
+		                                     2 * ScratchCursor::Size(sizeof(sel_t)) +
+		                                     PartitionedTupleDataAppendState::BUFFER_SIZE;
+
+		AggregateHTAppendState(ArenaAllocator &allocator, ScratchCursor cursor);
 
 		PartitionedTupleDataAppendState partitioned_append_state;
-		PartitionedTupleDataAppendState unpartitioned_append_state;
+		unsafe_unique_array<data_t> unpartitioned_buffer;
+		unique_ptr<PartitionedTupleDataAppendState> unpartitioned_append_state;
 
 		SelectionVector new_groups;
 		optional_ptr<DataChunk> created_from;
 		optional_ptr<const SelectionVector> created;
+		unsafe_unique_array<data_ptr_t> new_group_rows;
 		AggregateDictionaryState dict_state;
 
 		bool run_repeats[STANDARD_VECTOR_SIZE];
-		SelectionVector run_starts {STANDARD_VECTOR_SIZE};
+		SelectionVector run_starts;
 		sel_t row_runs[STANDARD_VECTOR_SIZE];
 		DataChunk run_groups;
 
@@ -291,6 +311,7 @@ private:
 	void InitializeUnpartitionedData();
 	//! Apply bitmask to get the entry in the HT
 	inline idx_t ApplyBitMask(hash_t hash) const;
+	void InsertRow(data_ptr_t row_location);
 	//! Reinserts tuples (triggered by Resize)
 	void ReinsertTuples(PartitionedTupleData &data);
 	void ReinsertEntries(const ht_entry_t *old_entries, idx_t old_capacity);

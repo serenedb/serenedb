@@ -46,6 +46,7 @@ public:
 	static bool CanLimitGroups(const vector<unique_ptr<Expression>> &groups,
 	                           const vector<unique_ptr<Expression>> &aggregates,
 	                           const vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
+	static bool SortKeysMatchValues(const vector<unique_ptr<Expression>> &keys);
 
 	void InitializeGroupby(vector<unique_ptr<Expression>> groups, vector<unique_ptr<Expression>> expressions,
 	                       vector<unsafe_vector<ProjectionIndex>> grouping_functions);

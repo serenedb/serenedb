@@ -1,12 +1,6 @@
 #include "iresearch/execution/operator/aggregate/group_limit_bound.hpp"
 
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/vector/vector_iterator.hpp"
-#include "pdqsort.h"
-
-#include <absl/algorithm/container.h>
-
-#include <algorithm>
+#include "iresearch/execution/operator/aggregate/group_sort_keys.hpp"
 
 namespace duckdb {
 
@@ -24,183 +18,40 @@ idx_t KeyWidth(const vector<LogicalType> &types) {
 	return width;
 }
 
-template <class KEY>
-bool KeepSmallest(vector<KEY> &keys, idx_t limit, bool may_repeat) {
-	while (true) {
-		if (keys.size() < limit) {
-			if (may_repeat) {
-				duckdb_pdqsort::pdqsort_branchless(keys.begin(), keys.end());
-				keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-			}
-			return false;
-		}
-		const auto end = keys.begin() + NumericCast<int64_t>(limit);
-		duckdb_pdqsort::nth_element_branchless(keys.begin(), end - 1, keys.end());
-		if (!may_repeat) {
-			break;
-		}
-		duckdb_pdqsort::pdqsort_branchless(keys.begin(), end);
-		const auto distinct_end = std::unique(keys.begin(), end);
-		if (distinct_end == end) {
-			break;
-		}
-		keys.erase(distinct_end, end);
-	}
-	keys.resize(limit);
-	return true;
-}
-
-template <class SORT_KEY>
-class FixedGroupBoundKeys final : public GroupBoundKeys {
+template <typename CODEC>
+class BufferedGroupBoundKeys final : public GroupBoundKeys {
 public:
-	FixedGroupBoundKeys(idx_t limit, idx_t width_p)
-	    : GroupBoundKeys(limit), width(width_p),
-	      encoded(make_unsafe_uniq_array_uninitialized<SORT_KEY>(STANDARD_VECTOR_SIZE)),
-	      targets(make_unsafe_uniq_array_uninitialized<data_ptr_t>(STANDARD_VECTOR_SIZE)) {
+	BufferedGroupBoundKeys(Allocator &allocator, idx_t width, idx_t limit) : buffer(allocator, width, limit) {
 	}
 
-	bool Add(DataChunk &groups, const vector<OrderModifiers> &order) override {
-		const auto count = groups.size();
-		for (idx_t i = 0; i < count; i++) {
-			encoded[i] = SORT_KEY();
-			targets[i] = data_ptr_cast(&encoded[i].part0);
-		}
-		CreateSortKeyHelpers::CreateSortKey(groups, order, targets.get(), offsets);
-		bool compacted = false;
-		for (idx_t i = 0; i < count; i++) {
-			encoded[i].ByteSwap();
-			if (full && !(encoded[i] < limit_key)) {
-				continue;
-			}
-			keys.push_back(encoded[i]);
-			if (keys.size() >= next_compaction) {
-				Compact();
-				compacted = true;
-			}
-		}
-		return compacted && full;
+	bool Add(DataChunk &groups, const vector<OrderModifiers> &order) final {
+		return buffer.Add(buffer.Encode(groups, order), groups.size());
 	}
 
-	string_t LimitKey() override {
-		Store(limit_key, limit_bytes);
-		return string_t(const_char_ptr_cast(limit_bytes), UnsafeNumericCast<uint32_t>(width));
+	string_t LimitKey() final {
+		return buffer.LimitBytes();
 	}
 
-	void AppendKeys(string &bytes, vector<idx_t> &ends) override {
-		data_t key_bytes[SORT_KEY::INLINE_LENGTH];
-		for (idx_t i = 0; i < limit; i++) {
-			Store(keys[i], key_bytes);
-			bytes.append(const_char_ptr_cast(key_bytes), width);
+	void AppendKeys(string &bytes, vector<idx_t> &ends) final {
+		for (idx_t i = 0; i < buffer.Limit(); i++) {
+			const auto key = buffer.Bytes(buffer.Keys()[i]);
+			bytes.append(key.GetData(), key.GetSize());
 			ends.push_back(bytes.size());
 		}
 	}
 
-private:
-	static void Store(const SORT_KEY &key, data_ptr_t target) {
-		for (idx_t i = 0; i < SORT_KEY::PARTS; i++) {
-			duckdb::Store<uint64_t>(BSwapIfLE((&key.part0)[i]), target + i * sizeof(uint64_t));
-		}
-	}
-
-	void Compact() {
-		if (KeepSmallest(keys, limit, may_repeat)) {
-			full = true;
-			limit_key = keys.back();
-		}
-		next_compaction = 2 * MaxValue<idx_t>(limit, keys.size());
-	}
-
-	idx_t width;
-	unsafe_unique_array<SORT_KEY> encoded;
-	unsafe_unique_array<data_ptr_t> targets;
-	unsafe_vector<idx_t> offsets;
-	vector<SORT_KEY> keys;
-	SORT_KEY limit_key;
-	data_t limit_bytes[SORT_KEY::INLINE_LENGTH];
-};
-
-class StringGroupBoundKeys final : public GroupBoundKeys {
-public:
-	StringGroupBoundKeys(idx_t limit, Allocator &allocator_p)
-	    : GroupBoundKeys(limit), allocator(allocator_p), encoded_cache(allocator, LogicalType::BLOB),
-	      encoded(encoded_cache), heap(allocator) {
-	}
-
-	bool Add(DataChunk &groups, const vector<OrderModifiers> &order) override {
-		encoded.ResetFromCache(encoded_cache);
-		CreateSortKeyHelpers::CreateSortKey(groups, order, encoded);
-		bool compacted = false;
-		for (auto entry : encoded.Values<string_t>()) {
-			const auto key = entry.GetValueUnsafe();
-			if (full && !(key < limit_key)) {
-				continue;
-			}
-			keys.push_back(heap.AddBlob(key));
-			if (keys.size() >= next_compaction) {
-				Compact();
-				compacted = true;
-			}
-		}
-		return compacted && full;
-	}
-
-	string_t LimitKey() override {
-		return limit_key;
-	}
-
-	void AppendKeys(string &bytes, vector<idx_t> &ends) override {
-		for (idx_t i = 0; i < limit; i++) {
-			bytes.append(keys[i].GetData(), keys[i].GetSize());
-			ends.push_back(bytes.size());
-		}
+	void MayRepeat() final {
+		buffer.MayRepeat();
 	}
 
 private:
-	void Compact() {
-		const auto kept_limit = KeepSmallest(keys, limit, may_repeat);
-		StringHeap kept(allocator);
-		for (auto &key : keys) {
-			key = kept.AddBlob(key);
-		}
-		heap.Destroy();
-		heap.Move(kept);
-		if (kept_limit) {
-			full = true;
-			limit_key = keys.back();
-		}
-		next_compaction = 2 * MaxValue<idx_t>(limit, keys.size());
-	}
-
-	Allocator &allocator;
-	VectorCache encoded_cache;
-	Vector encoded;
-	StringHeap heap;
-	vector<string_t> keys;
-	string_t limit_key;
+	GroupSortKeyBuffer<CODEC> buffer;
 };
 
 } // namespace
 
-static vector<column_t> BoundColumns(idx_t group_count, const GroupLimit &group_limit) {
-	vector<column_t> result(group_limit.columns.begin(), group_limit.columns.end());
-	for (column_t column = 0; column < group_count; column++) {
-		if (absl::c_find(result, column) == result.end()) {
-			result.push_back(column);
-		}
-	}
-	return result;
-}
-
-static vector<OrderModifiers> BoundOrder(idx_t column_count, const GroupLimit &group_limit) {
-	auto result = group_limit.order;
-	while (result.size() < column_count) {
-		result.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
-	}
-	return result;
-}
-
 GroupLimitBound::GroupLimitBound(const vector<LogicalType> &group_types, const GroupLimit &group_limit)
-    : columns(BoundColumns(group_types.size(), group_limit)), order(BoundOrder(columns.size(), group_limit)),
+    : columns(GroupLimitColumns(group_types.size(), group_limit)), order(GroupLimitOrder(columns.size(), group_limit)),
       limit(group_limit.limit.GetIndex()), ordered(!group_limit.columns.empty()),
       boundary(group_types[columns[0]], order[0], group_limit.filter) {
 	for (auto column : columns) {
@@ -210,19 +61,23 @@ GroupLimitBound::GroupLimitBound(const vector<LogicalType> &group_types, const G
 }
 
 unique_ptr<GroupBoundKeys> GroupLimitBound::CreateKeys(Allocator &allocator) const {
-	if (key_width <= 8) {
-		return make_uniq<FixedGroupBoundKeys<SortKey<SortKeyType::NO_PAYLOAD_FIXED_8>>>(limit, key_width);
+	return CreateForSortKeyWidth<BufferedGroupBoundKeys, GroupBoundKeys, SortKeyType::NO_PAYLOAD_FIXED_8,
+	                             SortKeyType::NO_PAYLOAD_FIXED_16, SortKeyType::NO_PAYLOAD_FIXED_24,
+	                             SortKeyType::NO_PAYLOAD_FIXED_32>(key_width, allocator, key_width, limit);
+}
+
+idx_t AdmittedGroups::Add(GroupedAggregateHashTable &table, DataChunk &groups, DataChunk &payload,
+                          const unsafe_vector<idx_t> &filter, const SelectionVector &sel, idx_t admitted) {
+	if (admitted == groups.size()) {
+		return table.AddChunk(groups, payload, filter);
 	}
-	if (key_width <= 16) {
-		return make_uniq<FixedGroupBoundKeys<SortKey<SortKeyType::NO_PAYLOAD_FIXED_16>>>(limit, key_width);
+	if (admitted_groups.ColumnCount() == 0) {
+		admitted_groups.InitializeEmpty(groups.GetTypes());
+		admitted_payload.InitializeEmpty(payload.GetTypes());
 	}
-	if (key_width <= 24) {
-		return make_uniq<FixedGroupBoundKeys<SortKey<SortKeyType::NO_PAYLOAD_FIXED_24>>>(limit, key_width);
-	}
-	if (key_width <= 32) {
-		return make_uniq<FixedGroupBoundKeys<SortKey<SortKeyType::NO_PAYLOAD_FIXED_32>>>(limit, key_width);
-	}
-	return make_uniq<StringGroupBoundKeys>(limit, allocator);
+	admitted_groups.Slice(groups, sel, admitted);
+	admitted_payload.Slice(payload, sel, admitted);
+	return table.AddChunk(admitted_groups, admitted_payload, filter);
 }
 
 unique_ptr<GroupLimitBound> GroupLimitBound::TryCreate(const vector<LogicalType> &group_types,
@@ -236,7 +91,7 @@ unique_ptr<GroupLimitBound> GroupLimitBound::TryCreate(const vector<LogicalType>
 
 void GroupLimitBound::Publish(GroupBoundKeys &keys) {
 	if (ordered) {
-		boundary.Update(keys.LimitKey());
+		PublishKey(keys.LimitKey());
 		return;
 	}
 	const annotated_lock_guard<annotated_mutex> guard {lock};
@@ -271,14 +126,12 @@ void GroupLimitBound::Reset() {
 	frozen = false;
 }
 
-GroupLimitBoundSink::GroupLimitBoundSink(Allocator &allocator, const GroupLimitBound &bound)
-    : filter(allocator, bound.Types(), bound.Order()), candidate_sel(STANDARD_VECTOR_SIZE),
-      keys(bound.CreateKeys(allocator)) {
+GroupLimitBoundFilter::GroupLimitBoundFilter(Allocator &allocator, const GroupLimitBound &bound)
+    : filter(allocator, bound.Types(), bound.Order()) {
 	ordered.InitializeEmpty(bound.Types());
-	candidate_groups.InitializeEmpty(bound.Types());
 }
 
-idx_t GroupLimitBoundSink::Select(GroupLimitBound &bound, DataChunk &groups, SelectionVector &sel) {
+idx_t GroupLimitBoundFilter::Admit(const GroupLimitBound &bound, DataChunk &groups, SelectionVector &sel) {
 	filtered = filter.Refresh(bound.Boundary());
 	if (!filtered) {
 		return groups.size();
@@ -287,44 +140,36 @@ idx_t GroupLimitBoundSink::Select(GroupLimitBound &bound, DataChunk &groups, Sel
 	return filter.Admit(ordered, sel);
 }
 
+idx_t GroupLimitBoundFilter::SelectBefore(DataChunk &ordered_groups, SelectionVector &sel) {
+	D_ASSERT(filtered);
+	idx_t before;
+	filter.Select(ordered_groups, false, sel, before);
+	return before;
+}
+
+GroupLimitBoundSink::GroupLimitBoundSink(Allocator &allocator, const GroupLimitBound &bound)
+    : admission(allocator, bound), candidate_sel(STANDARD_VECTOR_SIZE), keys(bound.CreateKeys(allocator)) {
+	ordered.InitializeEmpty(bound.Types());
+	candidate_groups.InitializeEmpty(bound.Types());
+}
+
 void GroupLimitBoundSink::AddNewGroups(GroupLimitBound &bound, GroupedAggregateHashTable &ht, idx_t new_groups,
-                                       const vector<LogicalType> &group_types, bool abandoned) {
-	if (created_groups >= bound.Limit()) {
-		if (ht.Count() < table_groups + new_groups) {
-			keys->MayRepeat();
-		}
-		table_groups = ht.Count();
-		if (new_group_chunk.ColumnCount() == 0) {
-			new_group_chunk.InitializeEmpty(group_types);
-		}
-		ht.SliceNewGroups(new_group_chunk, new_groups);
-		Add(bound, new_group_chunk);
-		return;
-	}
-	created_groups += new_groups;
-	if (created_groups < bound.Limit()) {
-		return;
-	}
-	if (abandoned) {
+                                       const vector<LogicalType> &group_types) {
+	if (ht.Count() < table_groups + new_groups) {
 		keys->MayRepeat();
 	}
-	AggregateHTScanState scan_state;
-	ht.InitializeScan(scan_state);
-	DataChunk groups;
-	groups.Initialize(Allocator::DefaultAllocator(), group_types);
-	while (ht.ScanGroups(scan_state, groups)) {
-		if (groups.size() != 0) {
-			Add(bound, groups);
-		}
-	}
 	table_groups = ht.Count();
+	if (new_group_chunk.ColumnCount() == 0) {
+		new_group_chunk.InitializeEmpty(group_types);
+	}
+	ht.SliceNewGroups(new_group_chunk, new_groups);
+	Add(bound, new_group_chunk);
 }
 
 void GroupLimitBoundSink::Add(GroupLimitBound &bound, DataChunk &groups) {
 	ordered.ReferenceColumns(groups, bound.Columns());
-	if (filtered) {
-		idx_t before;
-		filter.Select(ordered, false, candidate_sel, before);
+	if (admission.Filtered()) {
+		const auto before = admission.SelectBefore(ordered, candidate_sel);
 		if (before == 0) {
 			return;
 		}
@@ -335,20 +180,6 @@ void GroupLimitBoundSink::Add(GroupLimitBound &bound, DataChunk &groups) {
 	if (keys->Add(candidate_groups, bound.Order())) {
 		bound.Publish(*keys);
 	}
-}
-
-GroupLimitBoundSource::GroupLimitBoundSource(Allocator &allocator, const GroupLimitBound &bound)
-    : filter(allocator, bound.Types(), bound.Order()) {
-	ordered.InitializeEmpty(bound.Types());
-}
-
-optional_idx GroupLimitBoundSource::Select(const GroupLimitBound &bound, DataChunk &groups, SelectionVector &sel) {
-	if (!filter.Refresh(bound.Boundary())) {
-		return optional_idx();
-	}
-	ordered.ReferenceColumns(groups, bound.Columns());
-	idx_t before;
-	return filter.Select(ordered, true, sel, before);
 }
 
 } // namespace duckdb

@@ -101,28 +101,40 @@ void TopN::PushdownDynamicFilters(LogicalTopN &op) {
 		    op.orders.size() == 1 ? ExpressionType::COMPARE_GREATERTHAN : ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 	}
 	// put the filter into the Top-N clause
-	op.dynamic_filter =
-	    PushDynamicFilterIntoScans(context, *op.children[0], colref.Binding(), type, nulls_first, comparison_type);
+	op.dynamic_filter = PushDynamicFilterIntoScans(context, *op.children[0], colref.Binding(), type, nulls_first,
+	                                               comparison_type, optional_idx());
 }
 
-static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op,
-                                                          optional_ptr<LogicalProjection> &projection) {
+static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op) {
 	auto child = op.children[0].get();
-	if (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-		projection = &child->Cast<LogicalProjection>();
+	while (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		child = child->children[0].get();
 	}
 	if (child->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 		return nullptr;
 	}
 	auto &aggregate = child->Cast<LogicalAggregate>();
-	if (aggregate.group_limit.limit.IsValid() ||
-	    !GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
+	D_ASSERT(!aggregate.group_limit.limit.IsValid());
+	if (!GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
 	                                          !aggregate.grouping_functions.empty()) ||
-	    aggregate.grouping_sets[0].size() != aggregate.groups.size()) {
+	    !GroupedAggregateData::SortKeysMatchValues(aggregate.groups)) {
 		return nullptr;
 	}
 	return aggregate;
+}
+
+static bool ResolveThroughProjections(LogicalOperator &op, ColumnBinding &binding) {
+	for (auto child = op.children[0].get(); child->type == LogicalOperatorType::LOGICAL_PROJECTION;
+	     child = child->children[0].get()) {
+		auto &projection = child->Cast<LogicalProjection>();
+		D_ASSERT(binding.table_index == projection.table_index);
+		auto &expr = *projection.expressions[binding.column_index];
+		if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+			return false;
+		}
+		binding = expr.Cast<BoundColumnRefExpression>().Binding();
+	}
+	return true;
 }
 
 static ExpressionType BoundComparison(OrderType order_type) {
@@ -141,7 +153,7 @@ static shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, Log
 	if (!TypeIsNumeric(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR) {
 		return nullptr;
 	}
-	return TopN::PushDynamicFilterIntoScans(context, op, binding, type, nulls_first, comparison_type);
+	return TopN::PushDynamicFilterIntoScans(context, op, binding, type, nulls_first, comparison_type, optional_idx(1));
 }
 
 static shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, LogicalAggregate &aggregate, idx_t group,
@@ -160,8 +172,7 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	    !TryAddOperator::Operation(total, limit.offset_val.GetConstantValue(), total)) {
 		return;
 	}
-	optional_ptr<LogicalProjection> projection;
-	auto aggregate = GroupLimitAggregate(limit, projection);
+	auto aggregate = GroupLimitAggregate(limit);
 	if (total == 0 || !aggregate || aggregate->expressions.empty()) {
 		return;
 	}
@@ -181,7 +192,9 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op, idx_t total) {
 		return false;
 	}
 	auto &distinct = op.children[0]->Cast<LogicalDistinct>();
-	if (distinct.distinct_type != DistinctType::DISTINCT || distinct.order_by || distinct.group_limit.limit.IsValid()) {
+	D_ASSERT(!distinct.group_limit.limit.IsValid());
+	if (distinct.distinct_type != DistinctType::DISTINCT ||
+	    !GroupedAggregateData::SortKeysMatchValues(distinct.distinct_targets)) {
 		return false;
 	}
 	auto &targets = distinct.distinct_targets;
@@ -221,8 +234,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	if (!TryAddOperator::Operation(op.limit, op.offset, total) || total == 0) {
 		return false;
 	}
-	optional_ptr<LogicalProjection> projection;
-	auto aggregate = GroupLimitAggregate(op, projection);
+	auto aggregate = GroupLimitAggregate(op);
 	if (!aggregate) {
 		return PushdownDistinctOrderBound(op, total);
 	}
@@ -233,17 +245,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 			return false;
 		}
 		auto binding = node.expression->Cast<BoundColumnRefExpression>().Binding();
-		if (projection) {
-			if (binding.table_index != projection->table_index) {
-				return false;
-			}
-			auto &expr = *projection->expressions[binding.column_index];
-			if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-				return false;
-			}
-			binding = expr.Cast<BoundColumnRefExpression>().Binding();
-		}
-		if (binding.table_index != aggregate->group_index) {
+		if (!ResolveThroughProjections(op, binding) || binding.table_index != aggregate->group_index) {
 			return false;
 		}
 		const idx_t column = binding.column_index;
@@ -263,13 +265,15 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 
 shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
                                                                ColumnBinding binding, const LogicalType &type,
-                                                               bool nulls_first, ExpressionType comparison_type) {
+                                                               bool nulls_first, ExpressionType comparison_type,
+                                                               optional_idx max_pipeline_breakers) {
 	vector<JoinFilterPushdownColumn> columns;
 	JoinFilterPushdownColumn column;
 	column.probe_column_index = binding;
 	columns.emplace_back(column);
 	vector<PushdownFilterTarget> pushdown_targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets);
+	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets, false,
+	                                                      max_pipeline_breakers);
 	if (pushdown_targets.empty()) {
 		// no pushdown targets
 		return nullptr;

@@ -73,9 +73,9 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 	}
 
 	ColumnIndex column_index;
-	auto logical_get =
-	    FindLogicalGet(*logical_order->children[0],
-	                   logical_order->orders[0].expression->Cast<BoundColumnRefExpression>(), column_index);
+	auto logical_get = FindLogicalGet(*logical_order->children[0],
+	                                  logical_order->orders[0].expression->Cast<BoundColumnRefExpression>(),
+	                                  column_index, optional_idx());
 	if (!logical_get) {
 		return false;
 	}
@@ -167,12 +167,13 @@ optional_ptr<LogicalOrder> RowGroupPruner::FindLogicalOrder(const LogicalLimit &
 }
 
 optional_ptr<LogicalGet> RowGroupPruner::FindLogicalGet(LogicalOperator &child, const BoundColumnRefExpression &key,
-                                                        ColumnIndex &column_index) {
+                                                        ColumnIndex &column_index, optional_idx max_pipeline_breakers) {
 	JoinFilterPushdownColumn column;
 	column.probe_column_index = key.Binding();
 	vector<JoinFilterPushdownColumn> columns {std::move(column)};
 	vector<PushdownFilterTarget> pushdown_targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets, true);
+	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets, true,
+	                                                      max_pipeline_breakers);
 
 	if (pushdown_targets.size() != 1) {
 		return nullptr;
@@ -206,7 +207,7 @@ bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &child, c
 		return false;
 	}
 	ColumnIndex column_index;
-	auto logical_get = FindLogicalGet(child, key, column_index);
+	auto logical_get = FindLogicalGet(child, key, column_index, optional_idx(1));
 	StorageIndex storage_index;
 	if (!logical_get || logical_get->row_group_order_options ||
 	    !logical_get->TryGetStorageIndex(column_index, storage_index)) {
@@ -226,7 +227,7 @@ OrderType RowGroupPruner::GroupLimitEnd(ClientContext &context, LogicalOperator 
 		return OrderType::ASCENDING;
 	}
 	ColumnIndex column_index;
-	auto logical_get = FindLogicalGet(child, key, column_index);
+	auto logical_get = FindLogicalGet(child, key, column_index, optional_idx(1));
 	StorageIndex storage_index;
 	if (!logical_get || !logical_get->function.get_partition_stats ||
 	    !logical_get->TryGetStorageIndex(column_index, storage_index)) {

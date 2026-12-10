@@ -39,14 +39,25 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, All
                                 InitialCapacity(), 0, group_validity) {
 }
 
-GroupedAggregateHashTable::AggregateHTAppendState::AggregateHTAppendState(ArenaAllocator &allocator)
-    : new_groups(STANDARD_VECTOR_SIZE), row_state(allocator) {
+GroupedAggregateHashTable::AggregateHTAppendState::AggregateHTAppendState(ArenaAllocator &allocator,
+                                                                          ScratchCursor cursor)
+    : AggregateHTProbeState(cursor), partitioned_append_state(cursor),
+      new_groups(cursor.TakeSelection(), STANDARD_VECTOR_SIZE),
+      run_starts(cursor.TakeSelection(), STANDARD_VECTOR_SIZE), row_state(allocator) {
+	D_ASSERT(cursor.Used() == BUFFER_SIZE);
 }
 
 AggregateHTProbeState::AggregateHTProbeState()
     : hashes(LogicalType::HASH), ht_offsets(LogicalType::UBIGINT), hash_salts(LogicalType::HASH),
       addresses(LogicalType::POINTER), group_compare_vector(STANDARD_VECTOR_SIZE),
       no_match_vector(STANDARD_VECTOR_SIZE) {
+}
+
+AggregateHTProbeState::AggregateHTProbeState(ScratchCursor &cursor)
+    : hashes(cursor.TakeVector(LogicalType::HASH)), ht_offsets(cursor.TakeVector(LogicalType::UBIGINT)),
+      hash_salts(cursor.TakeVector(LogicalType::HASH)), addresses(cursor.TakeVector(LogicalType::POINTER)),
+      group_compare_vector(cursor.TakeSelection(), STANDARD_VECTOR_SIZE),
+      no_match_vector(cursor.TakeSelection(), STANDARD_VECTOR_SIZE) {
 }
 
 AggregateHTLookupState::AggregateHTLookupState() : missing_vector(STANDARD_VECTOR_SIZE) {
@@ -60,7 +71,9 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, A
                                                      TupleDataValidityType group_validity)
     : BaseAggregateHashTable(context_p, allocator, aggregate_objects_p, std::move(payload_types_p)), context(context_p),
       radix_bits(radix_bits), count(0), capacity(0), sink_count(0), skip_lookups(false), adopted_rows(false),
-      enable_hll(false), aggregate_allocator(make_shared_ptr<ArenaAllocator>(allocator)), state(*aggregate_allocator) {
+      enable_hll(false), aggregate_allocator(make_shared_ptr<ArenaAllocator>(allocator)),
+      state_buffer(make_unsafe_uniq_array_uninitialized<data_t>(AggregateHTAppendState::BUFFER_SIZE)),
+      state(*aggregate_allocator, ScratchCursor(state_buffer.get())) {
 	state.owner = this;
 	state.initialized = true;
 	clustered_state.all_clustered = AllAggregatesClustered(aggregate_objects_p);
@@ -93,7 +106,6 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, A
 	row_matcher.Initialize(true, *layout_ptr, predicates);
 
 	state.partitioned_append_state.compute_reverse_partition_sel = true;
-	state.unpartitioned_append_state.compute_reverse_partition_sel = true;
 }
 
 void GroupedAggregateHashTable::InitializePartitionedData() {
@@ -121,7 +133,15 @@ void GroupedAggregateHashTable::InitializeUnpartitionedData() {
 	} else {
 		unpartitioned_data->Reset();
 	}
-	unpartitioned_data->ResetAppendState(state.unpartitioned_append_state,
+	if (!state.unpartitioned_append_state) {
+		state.unpartitioned_buffer =
+		    make_unsafe_uniq_array_uninitialized<data_t>(PartitionedTupleDataAppendState::BUFFER_SIZE);
+		ScratchCursor cursor(state.unpartitioned_buffer.get());
+		state.unpartitioned_append_state = make_uniq<PartitionedTupleDataAppendState>(cursor);
+		D_ASSERT(cursor.Used() == PartitionedTupleDataAppendState::BUFFER_SIZE);
+		state.unpartitioned_append_state->compute_reverse_partition_sel = true;
+	}
+	unpartitioned_data->ResetAppendState(*state.unpartitioned_append_state,
 	                                     TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
 }
 
@@ -134,7 +154,7 @@ GroupedAggregateHashTable::AcquirePartitionedData(unique_ptr<PartitionedTupleDat
 	if (radix_bits >= UNPARTITIONED_RADIX_BITS_THRESHOLD) {
 		// Flush/unpin unpartitioned data and append to partitioned data
 		if (unpartitioned_data) {
-			unpartitioned_data->FlushAppendState(state.unpartitioned_append_state);
+			unpartitioned_data->FlushAppendState(*state.unpartitioned_append_state);
 			unpartitioned_data->Unpin();
 			unpartitioned_data->Repartition(context, *partitioned_data);
 		}
@@ -160,7 +180,7 @@ void GroupedAggregateHashTable::Abandon() {
 	if (radix_bits >= UNPARTITIONED_RADIX_BITS_THRESHOLD) {
 		// Flush/unpin unpartitioned data and append to partitioned data
 		if (unpartitioned_data) {
-			unpartitioned_data->FlushAppendState(state.unpartitioned_append_state);
+			unpartitioned_data->FlushAppendState(*state.unpartitioned_append_state);
 			unpartitioned_data->Unpin();
 			unpartitioned_data->Repartition(context, *partitioned_data);
 		}
@@ -201,7 +221,7 @@ void GroupedAggregateHashTable::Destroy() {
 
 	// There are aggregates with destructors
 	if (unpartitioned_data) {
-		DestroyAggregateData(*unpartitioned_data, state.unpartitioned_append_state);
+		DestroyAggregateData(*unpartitioned_data, *state.unpartitioned_append_state);
 	}
 	if (partitioned_data) {
 		DestroyAggregateData(*partitioned_data, state.partitioned_append_state);
@@ -407,6 +427,23 @@ static void SaltIncrementAndWrap(idx_t &offset, const idx_t &salt, const idx_t &
 	offset &= capacity_mask;
 }
 
+void GroupedAggregateHashTable::InsertRow(const data_ptr_t row_location) {
+	const auto hash = Load<hash_t>(row_location + hash_offset);
+	const auto salt = ht_entry_t::ExtractSalt(hash);
+
+	// Find an empty entry
+	auto ht_offset = ApplyBitMask(hash);
+	D_ASSERT(ht_offset == hash % capacity);
+	while (entries[ht_offset].IsOccupied()) {
+		SaltIncrementAndWrap(ht_offset, salt, bitmask);
+	}
+	auto &entry = entries[ht_offset];
+	D_ASSERT(!entry.IsOccupied());
+	entry.SetSalt(salt);
+	entry.SetPointer(row_location);
+	D_ASSERT(entry.IsOccupied());
+}
+
 void GroupedAggregateHashTable::ReinsertTuples(PartitionedTupleData &data) {
 	for (auto &data_collection : data.GetPartitions()) {
 		if (data_collection->Count() == 0) {
@@ -415,24 +452,80 @@ void GroupedAggregateHashTable::ReinsertTuples(PartitionedTupleData &data) {
 		TupleDataChunkIterator iterator(*data_collection, TupleDataPinProperties::ALREADY_PINNED, false);
 		const auto row_locations = iterator.GetRowLocations();
 		do {
-			for (idx_t i = 0; i < iterator.GetCurrentChunkCount(); i++) {
-				const auto &row_location = row_locations[i];
-				const auto hash = Load<hash_t>(row_location + hash_offset);
-				const auto salt = ht_entry_t::ExtractSalt(hash);
-
-				// Find an empty entry
-				auto ht_offset = ApplyBitMask(hash);
-				D_ASSERT(ht_offset == hash % capacity);
-				while (entries[ht_offset].IsOccupied()) {
-					SaltIncrementAndWrap(ht_offset, salt, bitmask);
-				}
-				auto &entry = entries[ht_offset];
-				D_ASSERT(!entry.IsOccupied());
-				entry.SetSalt(salt);
-				entry.SetPointer(row_location);
-				D_ASSERT(entry.IsOccupied());
+			const auto chunk_count = iterator.GetCurrentChunkCount();
+			for (idx_t i = 0; i < chunk_count; i++) {
+				InsertRow(row_locations[i]);
 			}
 		} while (iterator.Next());
+	}
+}
+
+void GroupedAggregateHashTable::KeepRows(const data_ptr_t *rows, const idx_t row_count) {
+	D_ASSERT(row_count <= ResizeThreshold());
+	ClearPointerTable();
+	for (idx_t i = 0; i < row_count; i++) {
+		InsertRow(rows[i]);
+	}
+	count = row_count;
+	adopted_rows = true;
+	state.dict_state.dictionary_id = string();
+	Verify();
+}
+
+void GroupedAggregateHashTable::AppendRows(TupleDataChunkState &input, data_ptr_t *rows, const idx_t row_count) {
+	auto &append_state = state.partitioned_append_state;
+	auto &layout = *layout_ptr;
+	const auto sources = FlatVector::GetDataMutable<data_ptr_t>(input.row_locations);
+	for (idx_t offset = 0; offset < row_count; offset += STANDARD_VECTOR_SIZE) {
+		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
+		memcpy(sources, rows + offset, chunk_count * sizeof(data_ptr_t));
+		FlatVector::SetSize(input.row_locations, chunk_count);
+		if (!layout.AllConstant()) {
+			partitioned_data->GetPartitions()[0]->FindHeapPointers(input, chunk_count);
+		}
+		partitioned_data->Append(append_state, input, chunk_count);
+		const auto targets = FlatVector::GetData<data_ptr_t>(append_state.chunk_state.row_locations);
+		for (idx_t i = 0; i < chunk_count; i++) {
+			rows[offset + i] = targets[append_state.reverse_partition_sel.get_index_unsafe(i)];
+		}
+		if (layout.HasDestructor()) {
+			RowOperations::InitializeStates(layout, input.row_locations, *FlatVector::IncrementalSelectionVector(),
+			                                chunk_count);
+		}
+	}
+}
+
+void GroupedAggregateHashTable::CompactRows(TupleDataChunkState &input, data_ptr_t *rows, const idx_t row_count) {
+	D_ASSERT(!unpartitioned_data);
+	partitioned_data->FlushAppendState(state.partitioned_append_state);
+	auto old_data = std::move(partitioned_data);
+	absl::Cleanup destroy = [&] {
+		DestroyStates(*old_data);
+	};
+	InitializePartitionedData();
+	AppendRows(input, rows, row_count);
+	KeepRows(rows, row_count);
+}
+
+void GroupedAggregateHashTable::CopyRows(GroupedAggregateHashTable &source, data_ptr_t *rows, const idx_t row_count) {
+	auto group_types = layout_ptr->GetTypes();
+	group_types.pop_back();
+	DataChunk groups;
+	groups.Initialize(Allocator::DefaultAllocator(), group_types);
+	AggregateHTLookupState lookup_state;
+	Vector sources(LogicalType::POINTER);
+	Vector targets(LogicalType::POINTER);
+	const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);
+	for (idx_t offset = 0; offset < row_count; offset += STANDARD_VECTOR_SIZE) {
+		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
+		memcpy(source_data, rows + offset, chunk_count * sizeof(data_ptr_t));
+		FlatVector::SetSize(sources, chunk_count);
+		source.GatherGroups(lookup_state, sources, *FlatVector::IncrementalSelectionVector(), chunk_count, groups);
+		FindOrCreateGroups(groups, targets);
+		FlatVector::SetSize(targets, chunk_count);
+		RowOperations::CombineStates(state.row_state, *layout_ptr, sources, targets,
+		                             AggregateCombineType::PRESERVE_INPUT);
+		memcpy(rows + offset, FlatVector::GetData<data_ptr_t>(targets), chunk_count * sizeof(data_ptr_t));
 	}
 }
 
@@ -518,7 +611,16 @@ idx_t GroupedAggregateHashTable::AddChunkAndGetNewGroups(DataChunk &groups, Data
 }
 
 GroupedAggregateHashTable::AggregateDictionaryState::AggregateDictionaryState()
-    : hashes(LogicalType::HASH), new_dictionary_pointers(LogicalType::POINTER), unique_entries(STANDARD_VECTOR_SIZE) {
+    : hashes(LogicalType::HASH, nullptr, 0), new_dictionary_pointers(LogicalType::POINTER, nullptr, 0) {
+}
+
+void GroupedAggregateHashTable::AggregateDictionaryState::InitializeBuffers() {
+	if (unique_entries.IsSet()) {
+		return;
+	}
+	hashes.Initialize();
+	new_dictionary_pointers.Initialize();
+	unique_entries.Initialize(STANDARD_VECTOR_SIZE);
 }
 
 template <class SLICE>
@@ -543,6 +645,7 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, D
 		}
 	}
 	auto &dict_state = state.dict_state;
+	dict_state.InitializeBuffers();
 	if (dict_state.dictionary_id.empty() || dict_state.dictionary_id != dictionary_id) {
 		// new dictionary - initialize the index state
 		if (dict_size > dict_state.capacity) {
@@ -737,6 +840,7 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 	// Capture row_count before Reference+SetChildCardinality, which share the buffer and would corrupt groups.size()
 	const idx_t row_count = groups.size();
 	auto &dict_state = state.dict_state;
+	dict_state.InitializeBuffers();
 	auto &unique_values = dict_state.unique_values;
 	if (unique_values.ColumnCount() == 0) {
 		unique_values.InitializeEmpty(groups.GetTypes());
@@ -785,6 +889,15 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 void GroupedAggregateHashTable::SliceNewGroups(DataChunk &result, idx_t new_group_count) {
 	D_ASSERT(state.created_from && state.created);
 	result.Slice(*state.created_from, *state.created, new_group_count);
+}
+
+void GroupedAggregateHashTable::RecordNewGroupRows() {
+	state.new_group_rows = make_unsafe_uniq_array_uninitialized<data_ptr_t>(STANDARD_VECTOR_SIZE);
+}
+
+const data_ptr_t *GroupedAggregateHashTable::NewGroupRows() const {
+	D_ASSERT(state.new_group_rows);
+	return state.new_group_rows.get();
 }
 
 optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(DataChunk &groups, DataChunk &payload,
@@ -1167,10 +1280,11 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	// However, this loop is branchless, while the main lookup loop below is not.
 	// So, by doing the lookups here, we better amortize cache misses.
 	idx_t occupied_count = 0;
+	const auto mask = bitmask;
 	for (idx_t r = 0; r < chunk_size; r++) {
-		const auto &hash = hashes[r].GetValue();
+		const hash_t hash = hashes[r].GetValue();
 		auto &ht_offset = ht_offsets[r];
-		ht_offset = ApplyBitMask(hash);
+		ht_offset = hash & mask;
 		occupied_count += entries[ht_offset].IsOccupied(); // Lookup
 		D_ASSERT(ht_offset == hash % capacity);
 		hash_salts[r] = ht_entry_t::ExtractSalt(hash);
@@ -1218,9 +1332,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 			optional_ptr<PartitionedTupleDataAppendState> append_state;
 			if (radix_bits >= UNPARTITIONED_RADIX_BITS_THRESHOLD &&
 			    new_entry_count / RadixPartitioning::NumberOfPartitions(radix_bits) <= 4) {
-				TupleDataCollection::ToUnifiedFormat(state.unpartitioned_append_state.chunk_state, state.group_chunk);
+				TupleDataCollection::ToUnifiedFormat(state.unpartitioned_append_state->chunk_state, state.group_chunk);
 				data = unpartitioned_data.get();
-				append_state = &state.unpartitioned_append_state;
+				append_state = state.unpartitioned_append_state.get();
 			} else {
 				data = partitioned_data.get();
 				append_state = &state.partitioned_append_state;
@@ -1273,6 +1387,11 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	}
 
 	FlatVector::SetSize(addresses_v, chunk_size);
+	if (state.new_group_rows) {
+		for (idx_t i = 0; i < new_group_count; i++) {
+			state.new_group_rows[i] = addresses[new_groups_out.get_index_unsafe(i)];
+		}
+	}
 	if (enable_hll && new_group_count != 0) {
 		if (2 * new_group_count > chunk_size) {
 			hll.Update(group_hashes_v);
@@ -1465,8 +1584,10 @@ void GroupedAggregateHashTable::Combine(GroupedAggregateHashTable &other) {
 	auto other_partitioned_data = other.AcquirePartitionedData();
 	auto other_data = other_partitioned_data->GetUnpartitioned();
 	Combine(*other_data);
+	AdoptAllocators(other);
+}
 
-	// Inherit ownership to all stored aggregate allocators
+void GroupedAggregateHashTable::AdoptAllocators(GroupedAggregateHashTable &other) {
 	stored_allocators.emplace_back(other.aggregate_allocator);
 	for (const auto &stored_allocator : other.stored_allocators) {
 		stored_allocators.emplace_back(stored_allocator);
@@ -1650,7 +1771,7 @@ idx_t GroupedAggregateHashTable::CombineSliced(unique_ptr<TupleDataCollection> &
 	return group_count;
 }
 
-static vector<column_t> GroupColumns(const TupleDataLayout &layout) {
+vector<column_t> GroupedAggregateHashTable::GroupColumns(const TupleDataLayout &layout) {
 	vector<column_t> group_indexes(layout.ColumnCount() - 1);
 	for (idx_t i = 0; i < group_indexes.size(); i++) {
 		group_indexes[i] = i;
@@ -1727,7 +1848,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
 			if (unpartitioned_data->Count() != 0) {
 				unpartitioned_data->Reset();
 			}
-			unpartitioned_data->ResetAppendState(state.unpartitioned_append_state,
+			unpartitioned_data->ResetAppendState(*state.unpartitioned_append_state,
 			                                     TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
 		} else {
 			InitializeUnpartitionedData();

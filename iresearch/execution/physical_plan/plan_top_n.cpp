@@ -1,5 +1,7 @@
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
+#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_join.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -7,6 +9,22 @@
 #include "iresearch/planner/operator/logical_top_n.hpp"
 
 namespace duckdb {
+
+static bool TryFuseGroupTopN(PhysicalOperator &plan, const LogicalTopN &op) {
+	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
+	if (!aggregate) {
+		return false;
+	}
+	auto &data = aggregate->grouped_aggregate_data;
+	auto &group_limit = data.group_limit;
+	if (!group_limit.limit.IsValid() || group_limit.columns.size() != data.groups.size() ||
+	    !aggregate->CanFuseTopN(group_limit.limit.GetIndex())) {
+		return false;
+	}
+	D_ASSERT(group_limit.limit.GetIndex() == op.limit + op.offset);
+	aggregate->FuseTopN(op.offset);
+	return true;
+}
 
 static vector<idx_t> RebaseColumns(const vector<ProjectionIndex> &columns, LogicalOperator &from,
                                    const LogicalOperator &to) {
@@ -58,6 +76,18 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalTopN &op) {
 	}
 	auto &plan = CreatePlan(*op.children[0]);
 	auto projections = PhysicalJoin::FillProjectionMap(plan, op.projection_map);
+	if (TryFuseGroupTopN(plan, op)) {
+		if (op.projection_map.empty()) {
+			return plan;
+		}
+		vector<unique_ptr<Expression>> select_list;
+		for (auto column : projections) {
+			select_list.push_back(make_uniq<BoundReferenceExpression>(plan.GetTypes()[column], column));
+		}
+		auto &projection = Make<PhysicalProjection>(op.types, std::move(select_list), op.estimated_cardinality);
+		projection.children.push_back(plan);
+		return projection;
+	}
 	auto &top_n =
 	    Make<PhysicalTopN>(op.types, std::move(op.orders), NumericCast<idx_t>(op.limit), NumericCast<idx_t>(op.offset),
 	                       std::move(op.dynamic_filter), op.estimated_cardinality, std::move(projections));

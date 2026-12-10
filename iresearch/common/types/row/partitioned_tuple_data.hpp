@@ -20,7 +20,15 @@ namespace duckdb {
 //! Local state for parallel partitioning
 struct PartitionedTupleDataAppendState {
 public:
+	static constexpr idx_t BUFFER_SIZE =
+	    ScratchCursor::Size(sizeof(idx_t)) + 2 * ScratchCursor::Size(sizeof(sel_t)) + TupleDataChunkState::BUFFER_SIZE;
+
 	PartitionedTupleDataAppendState() : partition_indices(LogicalType::UBIGINT) {
+	}
+	explicit PartitionedTupleDataAppendState(ScratchCursor &cursor)
+	    : partition_indices(cursor.TakeVector(LogicalType::UBIGINT)),
+	      partition_sel(cursor.TakeSelection(), STANDARD_VECTOR_SIZE),
+	      reverse_partition_sel(cursor.TakeSelection(), STANDARD_VECTOR_SIZE), chunk_state(cursor) {
 	}
 
 public:
@@ -128,7 +136,10 @@ public:
 	//! Unpins the data
 	void Unpin();
 	//! Get the partitions in this PartitionedTupleData
-	unsafe_vector<unique_ptr<TupleDataCollection>> &GetPartitions();
+	template <typename SELF>
+	auto &GetPartitions(this SELF &self) {
+		return self.partitions;
+	}
 	//! Get the data of this PartitionedTupleData as a single unpartitioned TupleDataCollection
 	unique_ptr<TupleDataCollection> GetUnpartitioned();
 	//! Get the count of this PartitionedTupleData

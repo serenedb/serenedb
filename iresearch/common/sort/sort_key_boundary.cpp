@@ -115,7 +115,7 @@ SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const vector<
       comparison(comparison_cache), ties(STANDARD_VECTOR_SIZE) {
 	D_ASSERT(modifiers.size() == types.size());
 	compare_chunk.InitializeEmpty(types);
-	boundary_values.Initialize(allocator, types);
+	boundary_values.Initialize(allocator, types, 1);
 }
 
 bool SortKeyBoundaryFilter::Refresh(const SortKeyBoundary &boundary) {
@@ -199,33 +199,42 @@ idx_t SortKeyBoundaryFilter::Admit(DataChunk &keys, SelectionVector &sel) {
 	const auto count = keys.size();
 	boundary_values.SetChildCardinality(count);
 	const auto after_order = modifiers[0].order_type == OrderType::DESCENDING ? int8_t(-1) : int8_t(1);
+	const auto before_order = int8_t(-after_order);
 	auto &input = keys.data[0];
+	bool any_before = false;
 	bool any_after = false;
 	bool any_tie = false;
-	if (const auto orders = DictionaryOrders(input, count)) {
+	const auto orders = DictionaryOrders(input, count);
+	if (orders) {
 		const auto &rows = DictionaryVector::SelVector(input);
 		for (idx_t i = 0; i < count; i++) {
 			const auto order = orders[rows.get_index(i)];
+			any_before |= order == before_order;
 			any_after |= order == after_order;
 			any_tie |= order == 0;
 		}
-		if (!any_after && (!any_tie || modifiers.size() == 1)) {
-			return count;
-		}
-		GatherOrders(orders, input, count);
 	} else {
 		comparison.ResetFromCache(comparison_cache);
 		Compare(input, 0, comparison, count);
-		if (comparison.GetVectorType() == VectorType::FLAT_VECTOR) {
-			const auto compared = FlatVector::GetData<int8_t>(comparison);
-			for (idx_t i = 0; i < count; i++) {
-				any_after |= compared[i] == after_order;
-				any_tie |= compared[i] == 0;
-			}
-			if (!any_after && (!any_tie || modifiers.size() == 1)) {
-				return count;
-			}
+		if (comparison.GetVectorType() != VectorType::FLAT_VECTOR) {
+			idx_t before;
+			return SelectOrdered(keys, true, sel, before);
 		}
+		const auto compared = FlatVector::GetData<int8_t>(comparison);
+		for (idx_t i = 0; i < count; i++) {
+			any_before |= compared[i] == before_order;
+			any_after |= compared[i] == after_order;
+			any_tie |= compared[i] == 0;
+		}
+	}
+	if (!any_after && (!any_tie || modifiers.size() == 1)) {
+		return count;
+	}
+	if (!any_before && !any_tie) {
+		return 0;
+	}
+	if (orders) {
+		GatherOrders(orders, input, count);
 	}
 	idx_t before;
 	return SelectOrdered(keys, true, sel, before);

@@ -10,15 +10,63 @@ const vector<vector<ProjectionIndex>> &GroupedAggregateData::GetGroupingFunction
 	return grouping_functions;
 }
 
+namespace {
+
+bool HasUncollatedComparison(const LogicalType &type, bool collated) {
+	if (StructType::IsStruct(type)) {
+		for (auto &child : StructType::GetChildTypes(type)) {
+			if (HasUncollatedComparison(child.second, collated && !type.HasAlias())) {
+				return true;
+			}
+		}
+		return false;
+	}
+	switch (type.id()) {
+	case LogicalTypeId::INTERVAL:
+	case LogicalTypeId::TIME_TZ:
+	case LogicalTypeId::BIT:
+	case LogicalTypeId::VARIANT:
+		return !collated;
+	case LogicalTypeId::LIST:
+		return HasUncollatedComparison(ListType::GetChildType(type), collated && !type.HasAlias());
+	case LogicalTypeId::ARRAY:
+		return HasUncollatedComparison(ArrayType::GetChildType(type), collated && !type.HasAlias());
+	case LogicalTypeId::MAP:
+		return HasUncollatedComparison(MapType::KeyType(type), false) ||
+		       HasUncollatedComparison(MapType::ValueType(type), false);
+	case LogicalTypeId::UNION:
+		for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
+			if (HasUncollatedComparison(UnionType::GetMemberType(type, i), false)) {
+				return true;
+			}
+		}
+		return false;
+	default:
+		return false;
+	}
+}
+
+} // namespace
+
 bool GroupedAggregateData::CanLimitGroups(const vector<unique_ptr<Expression>> &groups,
                                           const vector<unique_ptr<Expression>> &aggregates,
                                           const vector<GroupingSet> &grouping_sets, bool has_grouping_functions) {
-	if (groups.empty() || grouping_sets.size() != 1 || has_grouping_functions) {
+	if (groups.empty() || grouping_sets.size() > 1 || has_grouping_functions) {
 		return false;
 	}
+	D_ASSERT(grouping_sets.empty() || grouping_sets[0].size() == groups.size());
 	for (auto &aggregate : aggregates) {
 		auto &bound = aggregate->Cast<BoundAggregateExpression>();
 		if (bound.IsDistinct() || bound.GetOrderBys()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool GroupedAggregateData::SortKeysMatchValues(const vector<unique_ptr<Expression>> &keys) {
+	for (auto &key : keys) {
+		if (HasUncollatedComparison(key->GetReturnType(), true)) {
 			return false;
 		}
 	}

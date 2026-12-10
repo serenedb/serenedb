@@ -173,9 +173,21 @@ static void PushdownProjectionColumns(LogicalProjection &proj, const vector<Join
 	}
 }
 
+static bool CrossPipelineBreaker(optional_idx &max_pipeline_breakers) {
+	if (!max_pipeline_breakers.IsValid()) {
+		return true;
+	}
+	if (max_pipeline_breakers.GetIndex() == 0) {
+		return false;
+	}
+	max_pipeline_breakers = optional_idx(max_pipeline_breakers.GetIndex() - 1);
+	return true;
+}
+
 void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
                                                            vector<JoinFilterPushdownColumn> columns,
-                                                           vector<PushdownFilterTarget> &targets, bool for_scan_order) {
+                                                           vector<PushdownFilterTarget> &targets, bool for_scan_order,
+                                                           optional_idx max_pipeline_breakers) {
 	auto &probe_child = op;
 	switch (probe_child.type) {
 	case LogicalOperatorType::LOGICAL_LIMIT:
@@ -185,17 +197,25 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 		break;
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
 	case LogicalOperatorType::LOGICAL_DISTINCT:
-	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
 		// does not affect probe side - recurse into left child
 		// FIXME: we can probably recurse into more operators here (e.g. window, unnest)
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order);
+		if (!CrossPipelineBreaker(max_pipeline_breakers)) {
+			return;
+		}
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order,
+		                         max_pipeline_breakers);
+		break;
+	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order,
+		                         max_pipeline_breakers);
 		break;
 	case LogicalOperatorType::LOGICAL_FILTER:
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets);
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, false, max_pipeline_breakers);
 		break;
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 		if (FilterTargetPreservesLeftInput(probe_child.Cast<LogicalComparisonJoin>().join_type)) {
-			GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets);
+			GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, false,
+			                         max_pipeline_breakers);
 		}
 		break;
 	case LogicalOperatorType::LOGICAL_UNNEST: {
@@ -207,13 +227,17 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 				return;
 			}
 		}
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order);
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order,
+		                         max_pipeline_breakers);
 		break;
 	}
 	case LogicalOperatorType::LOGICAL_EXCEPT:
 	case LogicalOperatorType::LOGICAL_INTERSECT:
 	case LogicalOperatorType::LOGICAL_UNION: {
 		auto &setop = probe_child.Cast<LogicalSetOperation>();
+		if (!setop.setop_all && !CrossPipelineBreaker(max_pipeline_breakers)) {
+			return;
+		}
 		for (auto &child : probe_child.children) {
 			// rewrite the filters for each of the children of the union
 			vector<JoinFilterPushdownColumn> child_columns;
@@ -233,8 +257,13 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 				}
 				continue;
 			}
+			auto child_breakers = max_pipeline_breakers;
+			if (probe_child.type != LogicalOperatorType::LOGICAL_UNION && setop.setop_all &&
+			    !CrossPipelineBreaker(child_breakers)) {
+				break;
+			}
 			// then recurse into the child
-			GetPushdownFilterTargets(*child, std::move(child_columns), targets, for_scan_order);
+			GetPushdownFilterTargets(*child, std::move(child_columns), targets, for_scan_order, child_breakers);
 
 			// for EXCEPT we can only recurse into the first (left) child
 			if (probe_child.type == LogicalOperatorType::LOGICAL_EXCEPT) {
@@ -285,11 +314,15 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 		if (projected_columns.empty()) {
 			return;
 		}
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(projected_columns), targets, for_scan_order);
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(projected_columns), targets, for_scan_order,
+		                         max_pipeline_breakers);
 		break;
 	}
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
 		// we can push filters through aggregates IF they all point to groups
+		if (!CrossPipelineBreaker(max_pipeline_breakers)) {
+			return;
+		}
 		auto &aggr = probe_child.Cast<LogicalAggregate>();
 		for (auto &filter : columns) {
 			if (filter.probe_column_index.table_index != aggr.group_index) {
@@ -302,7 +335,8 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 				return;
 			}
 		}
-		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order);
+		GetPushdownFilterTargets(*probe_child.children[0], std::move(columns), targets, for_scan_order,
+		                         max_pipeline_breakers);
 		break;
 	}
 	default:

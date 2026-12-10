@@ -1,0 +1,747 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY under an ORDER BY of all its keys with a LIMIT returns its top groups in order, without a TOP_N
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 8
+
+statement ok
+CREATE TABLE t AS
+SELECT (i * 7919) % 60013 * 1000003 AS k, (i * 31) % 7 * 1000003 AS m, i % 1000 AS v,
+       CASE WHEN (i * 7919) % 60013 % 13 = 0 THEN NULL ELSE (i * 7919) % 60013 * 1000003 END AS n,
+       'a key longer than twelve bytes ' || ((i * 7919) % 60013) % 5003 AS ls,
+       ((i * 7919) % 60013 * 30011)::INTEGER AS ik
+FROM range(500000) r(i)
+
+statement ok
+CREATE TABLE d AS SELECT (2000000 - i) * 1000003 AS k, i % 3 AS v, (2000000 - i)::INTEGER AS ik FROM range(2000000) r(i)
+
+statement ok
+CREATE TABLE twice AS SELECT (1000000 - i % 500000) * 1000003 AS k, i % 5 AS v FROM range(1000000) r(i)
+
+statement ok
+CREATE TABLE twice_strings AS
+SELECT 'a key longer than twelve bytes ' || lpad((300000 - i % 150000)::VARCHAR, 6, '0') AS s FROM range(300000) r(i)
+
+statement ok
+CREATE TABLE shared AS SELECT (i % 4096) * 1000003 AS k, i % 7 AS v FROM range(1000000) r(i)
+
+statement ok
+CREATE TABLE pairs AS SELECT (1000000 - i // 2) * 1000003 AS k, i % 3 AS v FROM range(400000) r(i)
+
+statement ok
+CREATE TABLE runs AS
+SELECT CASE WHEN i < 20000 THEN 10000000 - i // 1000 ELSE 9000000 - i END * 1000003 AS k, i % 3 AS v
+FROM range(200000) r(i)
+
+statement ok
+CREATE TABLE gaps AS
+SELECT CASE WHEN i % 2 = 0 THEN 999999999 ELSE 2000000 - i END * 1000003 AS k, i % 5 AS v FROM range(400000) r(i)
+
+statement ok
+CREATE TABLE pair_strings AS
+SELECT 'a key longer than twelve bytes ' || lpad((400000 - i // 2)::VARCHAR, 6, '0') AS s FROM range(400000) r(i)
+
+statement ok
+CREATE TABLE ascending AS
+SELECT i * 1000003 AS k, i % 5 AS v, 'a key longer than twelve bytes ' || lpad(i::VARCHAR, 7, '0') AS s
+FROM range(1000000) r(i)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<!REGEX>:.*TOP_N.*
+
+query
+EXPLAIN SELECT ik, count(*) AS c FROM t GROUP BY ik ORDER BY ik DESC LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC, k LIMIT 15 OFFSET 20
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 15.*Offset: 20.*
+
+query
+EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*Group Limit: 15.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 2039
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*Offset: 2039.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5000.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+physical_plan	<!REGEX>:.*TOP_N.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16384
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16385
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16385.*
+
+query
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(5000000) t(r) GROUP BY k ORDER BY k LIMIT 16384
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16384.*
+
+query
+EXPLAIN SELECT r AS k, count(*) AS c FROM range(5000000) t(r) GROUP BY k ORDER BY k LIMIT 16385
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*Group Limit: 16385.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM shared GROUP BY k ORDER BY k LIMIT 2048
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2048.*
+
+query
+EXPLAIN SELECT x, k, count(*) AS c FROM (VALUES (2), (1), (3)) a(x), t GROUP BY x, k ORDER BY x, k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY ROLLUP (k) ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY ROLLUP (k) ORDER BY k LIMIT 10
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*Top:.*
+
+query
+EXPLAIN SELECT * FROM (SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10) ORDER BY k DESC LIMIT 3
+----
+physical_plan	<REGEX>:.*TOP_N.*Top: 3.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT * FROM (SELECT DISTINCT k FROM t ORDER BY k LIMIT 10 OFFSET 5) LIMIT 4
+----
+physical_plan	<REGEX>:.*LIMIT.*HASH_GROUP_BY.*Top: 10.*Offset: 5.*
+
+statement ok
+SET disabled_optimizers TO 'filter_pushdown'
+
+query
+SELECT k, count(*) FROM t GROUP BY k LIMIT 0
+----
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k)) FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10) r
+----
+10	true
+
+query nosort ascending
+SELECT k, count(*) AS c, sum(v) AS s FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort descending
+SELECT k, count(*) AS c, sum(v) AS s FROM t GROUP BY k ORDER BY k DESC LIMIT 10
+----
+
+query nosort offset
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 1000
+----
+
+query nosort offset_beyond_groups
+SELECT m, count(*) AS c FROM t GROUP BY m ORDER BY m LIMIT 10 OFFSET 5
+----
+
+query nosort nulls_first
+SELECT n, count(*) AS c FROM t GROUP BY n ORDER BY n NULLS FIRST LIMIT 7
+----
+
+query nosort nulls_last_descending
+SELECT n, count(*) AS c FROM t GROUP BY n ORDER BY n DESC NULLS LAST LIMIT 7
+----
+
+query nosort two_keys
+SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC, k LIMIT 15 OFFSET 20
+----
+
+query nosort long_strings
+SELECT ls, count(*) AS c, max(ls || k) AS mx FROM t GROUP BY ls ORDER BY ls LIMIT 9
+----
+
+query nosort long_strings_descending
+SELECT ls, count(*) AS c FROM t GROUP BY ls ORDER BY ls DESC LIMIT 9
+----
+
+query nosort fewer_groups_than_limit
+SELECT m, count(*) AS c FROM t GROUP BY m ORDER BY m LIMIT 100
+----
+
+query nosort repeated_key
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k, k DESC LIMIT 5
+----
+
+query nosort hidden_key
+SELECT count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 5
+----
+
+query nosort hidden_keys_offset
+SELECT count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC, k LIMIT 15 OFFSET 20
+----
+
+query nosort best_last
+SELECT k, count(*) AS c, max(v::VARCHAR || '-' || k) AS mx FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort nested_limit
+SELECT * FROM (SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 20) LIMIT 5
+----
+
+query nosort nested_top_n
+SELECT * FROM (SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10) ORDER BY k DESC LIMIT 3
+----
+
+query nosort nested_distinct_limit
+SELECT * FROM (SELECT DISTINCT k FROM t ORDER BY k LIMIT 10 OFFSET 5) LIMIT 4
+----
+
+query nosort integer_key
+SELECT ik, count(*) AS c FROM t GROUP BY ik ORDER BY ik DESC LIMIT 10
+----
+
+query nosort revisited
+SELECT k, count(*) AS c, sum(v) AS s FROM twice GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort revisited_strings
+SELECT s, count(*) AS c FROM twice_strings GROUP BY s ORDER BY s LIMIT 10
+----
+
+query nosort shared_k2048
+SELECT k, count(*) AS c, sum(v) AS s FROM shared GROUP BY k ORDER BY k LIMIT 2048
+----
+
+query nosort constant_first_key
+SELECT x, k, count(*) AS c FROM (VALUES (2), (1), (3)) a(x), t GROUP BY x, k ORDER BY x, k LIMIT 10
+----
+
+query nosort large_limit_best_last
+SELECT k, count(*) AS c, max(v::VARCHAR || '-' || k) AS mx FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort large_limit_best_first
+SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k DESC LIMIT 5000
+----
+
+query nosort best_last_integer
+SELECT ik, count(*) AS c FROM d GROUP BY ik ORDER BY ik LIMIT 10
+----
+
+query nosort best_last_two_keys
+SELECT k, v, count(*) AS c FROM d GROUP BY k, v ORDER BY k, v LIMIT 10
+----
+
+query nosort integer_key_large_limit
+SELECT ik, count(*) AS c FROM t GROUP BY ik ORDER BY ik LIMIT 2000
+----
+
+query nosort narrow_pairs
+SELECT k, count(*) AS c, sum(v) AS s FROM pairs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort narrow_runs
+SELECT k, count(*) AS c, sum(v) AS s FROM runs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort narrow_gaps
+SELECT k, count(*) AS c, sum(v) AS s FROM gaps GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort narrow_pair_strings
+SELECT s, count(*) AS c FROM pair_strings GROUP BY s ORDER BY s LIMIT 10
+----
+
+query nosort compact_strings
+SELECT s, count(*) AS c FROM twice_strings GROUP BY s ORDER BY s LIMIT 2000
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort ascending
+SELECT k, count(*) AS c, sum(v) AS s FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort descending
+SELECT k, count(*) AS c, sum(v) AS s FROM t GROUP BY k ORDER BY k DESC LIMIT 10
+----
+
+query nosort offset
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 1000
+----
+
+query nosort offset_beyond_groups
+SELECT m, count(*) AS c FROM t GROUP BY m ORDER BY m LIMIT 10 OFFSET 5
+----
+
+query nosort nulls_first
+SELECT n, count(*) AS c FROM t GROUP BY n ORDER BY n NULLS FIRST LIMIT 7
+----
+
+query nosort nulls_last_descending
+SELECT n, count(*) AS c FROM t GROUP BY n ORDER BY n DESC NULLS LAST LIMIT 7
+----
+
+query nosort two_keys
+SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC, k LIMIT 15 OFFSET 20
+----
+
+query nosort long_strings
+SELECT ls, count(*) AS c, max(ls || k) AS mx FROM t GROUP BY ls ORDER BY ls LIMIT 9
+----
+
+query nosort long_strings_descending
+SELECT ls, count(*) AS c FROM t GROUP BY ls ORDER BY ls DESC LIMIT 9
+----
+
+query nosort fewer_groups_than_limit
+SELECT m, count(*) AS c FROM t GROUP BY m ORDER BY m LIMIT 100
+----
+
+query nosort repeated_key
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k, k DESC LIMIT 5
+----
+
+query nosort hidden_key
+SELECT count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 5
+----
+
+query nosort hidden_keys_offset
+SELECT count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC, k LIMIT 15 OFFSET 20
+----
+
+query nosort best_last
+SELECT k, count(*) AS c, max(v::VARCHAR || '-' || k) AS mx FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort nested_limit
+SELECT * FROM (SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 20) LIMIT 5
+----
+
+query nosort nested_top_n
+SELECT * FROM (SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10) ORDER BY k DESC LIMIT 3
+----
+
+query nosort nested_distinct_limit
+SELECT * FROM (SELECT DISTINCT k FROM t ORDER BY k LIMIT 10 OFFSET 5) LIMIT 4
+----
+
+query nosort integer_key
+SELECT ik, count(*) AS c FROM t GROUP BY ik ORDER BY ik DESC LIMIT 10
+----
+
+query nosort revisited
+SELECT k, count(*) AS c, sum(v) AS s FROM twice GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort revisited_strings
+SELECT s, count(*) AS c FROM twice_strings GROUP BY s ORDER BY s LIMIT 10
+----
+
+query nosort shared_k2048
+SELECT k, count(*) AS c, sum(v) AS s FROM shared GROUP BY k ORDER BY k LIMIT 2048
+----
+
+query nosort constant_first_key
+SELECT x, k, count(*) AS c FROM (VALUES (2), (1), (3)) a(x), t GROUP BY x, k ORDER BY x, k LIMIT 10
+----
+
+query nosort large_limit_best_last
+SELECT k, count(*) AS c, max(v::VARCHAR || '-' || k) AS mx FROM d GROUP BY k ORDER BY k LIMIT 5000
+----
+
+query nosort large_limit_best_first
+SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k DESC LIMIT 5000
+----
+
+query nosort best_last_integer
+SELECT ik, count(*) AS c FROM d GROUP BY ik ORDER BY ik LIMIT 10
+----
+
+query nosort best_last_two_keys
+SELECT k, v, count(*) AS c FROM d GROUP BY k, v ORDER BY k, v LIMIT 10
+----
+
+query nosort integer_key_large_limit
+SELECT ik, count(*) AS c FROM t GROUP BY ik ORDER BY ik LIMIT 2000
+----
+
+query nosort narrow_pairs
+SELECT k, count(*) AS c, sum(v) AS s FROM pairs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort narrow_runs
+SELECT k, count(*) AS c, sum(v) AS s FROM runs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort narrow_gaps
+SELECT k, count(*) AS c, sum(v) AS s FROM gaps GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort narrow_pair_strings
+SELECT s, count(*) AS c FROM pair_strings GROUP BY s ORDER BY s LIMIT 10
+----
+
+query nosort compact_strings
+SELECT s, count(*) AS c FROM twice_strings GROUP BY s ORDER BY s LIMIT 2000
+----
+
+query
+SELECT k, count(*) AS c FROM t WHERE random() < 0 GROUP BY k ORDER BY k LIMIT 10
+----
+
+query
+SELECT count(*), min(k), max(k) FROM (SELECT k, count(*) AS c FROM d GROUP BY k ORDER BY k LIMIT 10)
+----
+10	1000003	10000030
+
+query
+SELECT count(*), min(c), max(c) FROM (SELECT k, count(*) AS c FROM twice GROUP BY k ORDER BY k LIMIT 10)
+----
+10	2	2
+
+query
+SELECT count(*), min(c), max(c) FROM (SELECT s, count(*) AS c FROM twice_strings GROUP BY s ORDER BY s LIMIT 10)
+----
+10	2	2
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k)) FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 10) r
+----
+10	true
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k)) FROM (SELECT k, count(*) AS c FROM t GROUP BY k LIMIT 16384) r
+----
+16384	true
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.n IS NOT DISTINCT FROM r.n)) FROM (SELECT n, count(*) AS c FROM t GROUP BY n LIMIT 5 OFFSET 3) r
+----
+5	true
+
+query
+SELECT count(*), bool_and(c = 1) FROM (SELECT k, count(*) AS c FROM d GROUP BY k LIMIT 10) r
+----
+10	true
+
+query
+SELECT count(*), bool_and(c = (SELECT count(*) FROM t t2 WHERE t2.m = r.m) + (SELECT count(*) FROM d d2 WHERE d2.k = r.m)) FROM (SELECT m, count(*) AS c FROM (SELECT m FROM t UNION ALL SELECT k FROM d) u GROUP BY m LIMIT 5) r
+----
+5	true
+
+statement ok
+SET threads = 1
+
+query nosort ascending
+SELECT k, count(*) AS c, sum(v) AS s FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort best_last
+SELECT k, count(*) AS c, max(v::VARCHAR || '-' || k) AS mx FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort revisited
+SELECT k, count(*) AS c, sum(v) AS s FROM twice GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort revisited_strings
+SELECT s, count(*) AS c FROM twice_strings GROUP BY s ORDER BY s LIMIT 10
+----
+
+query nosort narrow_pairs
+SELECT k, count(*) AS c, sum(v) AS s FROM pairs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort narrow_runs
+SELECT k, count(*) AS c, sum(v) AS s FROM runs GROUP BY k ORDER BY k LIMIT 10
+----
+
+query nosort narrow_gaps
+SELECT k, count(*) AS c, sum(v) AS s FROM gaps GROUP BY k ORDER BY k LIMIT 10
+----
+
+statement ok
+SET threads = 32
+
+query nosort two_keys
+SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC, k LIMIT 15 OFFSET 20
+----
+
+query nosort best_last
+SELECT k, count(*) AS c, max(v::VARCHAR || '-' || k) AS mx FROM d GROUP BY k ORDER BY k LIMIT 10
+----
+
+statement ok
+SET threads = 8
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k HAVING k > 5000015 ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k HAVING count(*) > 1 ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*TOP_N.*
+
+query
+EXPLAIN SELECT k, count(DISTINCT v) AS c FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, count(DISTINCT v) AS c, count(*) AS n FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*TOP_N.*
+
+query
+EXPLAIN SELECT k, count(DISTINCT v) AS c, count(*) AS n FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*TOP_N.*
+
+query
+EXPLAIN SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v DESC) AS s FROM t GROUP BY k LIMIT 3000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 3000.*
+
+query
+SELECT count(*), bool_and(s = (SELECT string_agg(v::VARCHAR, ',' ORDER BY v DESC) FROM t t2 WHERE t2.k = r.k))
+FROM (SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v DESC) AS s FROM t GROUP BY k LIMIT 3000) r
+----
+3000	true
+
+query
+EXPLAIN SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+EXPLAIN SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+SELECT DISTINCT g FROM (SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k ORDER BY k LIMIT 10)
+----
+0
+
+query
+EXPLAIN SELECT k, GROUPING(k) AS g, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT k, GROUPING(k) AS g, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT k, GROUPING(k) AS g, count(*) AS c FROM t GROUP BY k LIMIT 10
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+SELECT count(*), bool_and(g = 0 AND c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k))
+FROM (SELECT k, GROUPING(k) AS g, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10) r
+----
+10	true
+
+query
+SELECT count(*), bool_and(g = 0 AND c = (SELECT count(*) FROM t t2 WHERE t2.k = r.k))
+FROM (SELECT k, GROUPING(k) AS g, count(*) AS c FROM t GROUP BY k LIMIT 10) r
+----
+10	true
+
+query
+EXPLAIN SELECT k FROM t GROUP BY ROLLUP (k) LIMIT 70000
+----
+physical_plan	<!REGEX>:.*(Group Limit|Top:|LIMITED_DISTINCT).*
+
+query
+SELECT count(*), count(*) FILTER (WHERE k IS NULL) FROM (SELECT k FROM t GROUP BY ROLLUP (k) LIMIT 70000)
+----
+60014	1
+
+query
+EXPLAIN SELECT count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 5
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5.*
+
+query
+EXPLAIN SELECT count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 5
+----
+physical_plan	<!REGEX>:.*TOP_N.*
+
+query
+EXPLAIN SELECT count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC, k LIMIT 15 OFFSET 20
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 15.*Offset: 20.*
+
+query
+EXPLAIN SELECT count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC, k LIMIT 15 OFFSET 20
+----
+physical_plan	<!REGEX>:.*TOP_N.*
+
+statement ok
+CREATE TABLE wide AS SELECT (i % 50000) * 1000 AS k FROM range(1000000) r(i)
+
+query
+EXPLAIN SELECT x, x + 1 AS y FROM (SELECT k + floor(random() * 0) AS x FROM wide GROUP BY k) LIMIT 10000
+----
+physical_plan	<REGEX>:.*PROJECTION.*PROJECTION.*LIMITED_DISTINCT.*
+
+query
+SELECT count(*), count(DISTINCT x), bool_and(y = x + 1) FROM (SELECT x, x + 1 AS y FROM (SELECT k + floor(random() * 0) AS x FROM wide GROUP BY k) LIMIT 10000)
+----
+10000	10000	true
+
+statement ok
+CREATE TABLE re AS SELECT (i % 100) * 1000003 AS k FROM range(10000) r(i)
+
+statement ok
+PREPARE top_groups AS SELECT k, count(*) FROM re GROUP BY k ORDER BY k LIMIT 3
+
+query
+EXPLAIN SELECT k, count(*) FROM re GROUP BY k ORDER BY k LIMIT 3
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 3.*
+
+query rowsort
+EXECUTE top_groups
+----
+0	100
+1000003	100
+2000006	100
+
+statement ok
+DELETE FROM re WHERE k < 2000006
+
+query rowsort
+EXECUTE top_groups
+----
+2000006	100
+3000009	100
+4000012	100
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort ascending_first
+SELECT k, count(*) AS c, sum(v) AS s FROM ascending GROUP BY k ORDER BY k LIMIT 3000
+----
+
+query nosort ascending_last
+SELECT k, count(*) AS c, sum(v) AS s FROM ascending GROUP BY k ORDER BY k DESC LIMIT 3000
+----
+
+query nosort ascending_strings
+SELECT s, count(*) AS c FROM ascending GROUP BY s ORDER BY s LIMIT 1000
+----
+
+query nosort distinct_aggregates
+SELECT k, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM t GROUP BY k ORDER BY k DESC LIMIT 10
+----
+
+query nosort grouping_with_distinct
+SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query
+EXPLAIN SELECT s, count(*) AS c FROM ascending GROUP BY s ORDER BY s LIMIT 1000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1000.*
+
+query nosort ascending_first
+SELECT k, count(*) AS c, sum(v) AS s FROM ascending GROUP BY k ORDER BY k LIMIT 3000
+----
+
+query nosort ascending_last
+SELECT k, count(*) AS c, sum(v) AS s FROM ascending GROUP BY k ORDER BY k DESC LIMIT 3000
+----
+
+query nosort ascending_strings
+SELECT s, count(*) AS c FROM ascending GROUP BY s ORDER BY s LIMIT 1000
+----
+
+query
+EXPLAIN SELECT k, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM t GROUP BY k ORDER BY k DESC LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query nosort distinct_aggregates
+SELECT k, count(DISTINCT v) AS c, sum(DISTINCT v) AS s FROM t GROUP BY k ORDER BY k DESC LIMIT 10
+----
+
+query nosort grouping_with_distinct
+SELECT k, GROUPING(k) AS g, count(DISTINCT v) AS c FROM t GROUP BY k ORDER BY k LIMIT 10
+----
+
+statement ok
+SET enable_progress_bar = true
+
+statement ok
+SET enable_progress_bar_print = false
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t WHERE k::VARCHAR = 'none' GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+SELECT k, count(*) AS c FROM t WHERE k::VARCHAR = 'none' GROUP BY k ORDER BY k LIMIT 10
+----
+
+statement ok
+SET enable_progress_bar = false

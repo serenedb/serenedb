@@ -1,5 +1,6 @@
 ---
 title: Geospatial Search
+description: "Geospatial search in SQL: find places within a radius or distance band, mix a location filter with a name match and count points per cell for a heatmap."
 sidebar_position: 28
 split: page
 ---

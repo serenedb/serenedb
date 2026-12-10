@@ -1,5 +1,6 @@
 ---
 title: Indexing Views
+description: "Create an inverted index on a view and run full-text search and BM25 ranking over joins, projections or files. Facet over it and save searches as views."
 sidebar_position: 31
 split: page
 ---

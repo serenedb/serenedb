@@ -1,5 +1,6 @@
 ---
 title: Full-Text Search
+description: "Search text columns of an inverted index with the @@ operator: phrases, prefix and fuzzy matches, and boolean queries. Highlight matches with ts_highlight."
 sidebar_position: 5
 split: headings
 ---

@@ -1,0 +1,6 @@
+show-column-names false
+
+query
+SELECT typeof(1)
+----
+INTEGER

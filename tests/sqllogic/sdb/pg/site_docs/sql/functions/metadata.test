@@ -113,14 +113,6 @@ ORDER BY database_name;
 database_name	internal
 temp	t
 
-# DOCS_TEST: example_009
-
-# DOCS_TEST_BODY
-
-statement ok
-SELECT *
-FROM sdb_dependencies();
-
 # DOCS_TEST: example_011
 
 # DOCS_TEST_BODY

@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/formats/copy_options.hpp>
-#include <duckdb/formats/copy_rows_writer.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/formats/copy_options.hpp>
+#include <iresearch/formats/copy_rows_writer.hpp>
+#include <iresearch/main/database.hpp>
 #include <optional>
 #include <span>
 #include <string>

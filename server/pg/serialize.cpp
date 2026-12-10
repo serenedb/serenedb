@@ -28,12 +28,12 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/logical_type_info.hpp>
-#include <duckdb/common/types/bit.hpp>
-#include <duckdb/common/types/time.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/formats/byte_escaper.hpp>
-#include <duckdb/inet/inet_ipaddress.hpp>
+#include <iresearch/common/logical_type_info.hpp>
+#include <iresearch/common/types/bit.hpp>
+#include <iresearch/common/types/time.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/log.hpp>
@@ -561,6 +561,7 @@ const RecordSerializers& GetSerializersCache(
       cached.oids.emplace_back(Type2Oid(child_type));
     }
   }
+  SDB_ASSERT(it->second.type == struct_type);
   return it->second;
 }
 
@@ -1950,16 +1951,6 @@ std::optional<duckdb::LogicalType> ValueTypeOf(
   return Unaliased(type);
 }
 
-char SeparatorOf(const duckdb::LogicalType& element) {
-  if (element.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    return ':';
-  }
-  const auto geometric = (element.id() == duckdb::LogicalTypeId::STRUCT)
-                           ? GeometricOf(element)
-                           : std::nullopt;
-  return geometric == Geometric::Box ? ';' : ',';
-}
-
 class TextBuilder {
  public:
   explicit TextBuilder(SerializationContext& context) : _context{context} {}
@@ -2082,7 +2073,7 @@ class TextBuilder {
     while (IsArrayDimension(*leaf)) {
       leaf = &ChildOf(*leaf);
     }
-    const char separator = SeparatorOf(*leaf);
+    const char separator = ArrayDelimiter(*leaf);
     const auto& child_type = ChildOf(type);
     auto child = IsArrayDimension(child_type)
                    ? Inline(child_type, level, null_element)
@@ -2221,6 +2212,14 @@ void ThrowTooManyColumns(size_t columns, size_t limit) {
     ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
     ERR_MSG("row exceeds maximum allowed number of columns (", limit, ")"),
     ERR_DETAIL("The row has ", columns, " columns."));
+}
+
+void ThrowTooManyParameters(size_t parameters) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                  ERR_MSG("statement exceeds maximum allowed number of "
+                          "parameters (",
+                          kMaxParameters, ")"),
+                  ERR_DETAIL("The statement has ", parameters, " parameters."));
 }
 
 void ByteaOutHex(char* buf, std::string_view value) {

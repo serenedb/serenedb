@@ -1,0 +1,168 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: View namespace collisions, duplicate output names, and file shorthand survive reload
+
+statement ok
+create schema if not exists my_datalake.view_regressions_${__DATABASE__};
+
+statement ok
+use my_datalake.view_regressions_${__DATABASE__};
+
+statement ok
+drop view if exists scoped_view;
+
+statement ok
+drop view if exists duplicate_names;
+
+statement ok
+drop view if exists file_view;
+
+statement ok
+drop view if exists dotted_table_view;
+
+statement ok
+drop table if exists "table.parquet";
+
+statement ok
+drop table if exists base;
+
+statement ok
+create table base (i integer);
+
+statement ok
+insert into base values (42);
+
+# IF NOT EXISTS also ignores an existing table, without replacing it.
+statement ok
+create view if not exists base as select 99 as i;
+
+query
+select * from base;
+----
+42
+
+statement error
+create view base as select 99 as i;
+----
+<REGEX>:.*Table with name "base" already exists.*
+
+
+statement error
+drop view if exists base;
+----
+<REGEX>:.*trying to drop type View.*
+
+
+statement ok
+create view duplicate_names as select i as a, i + 1 as a from base;
+
+statement error
+drop table if exists duplicate_names;
+----
+<REGEX>:.*trying to drop type Table.*
+
+
+statement ok
+copy (select 7 as i) to '${__TEST_DIR__}/view_input.parquet' (format parquet);
+
+# Ordinary file reads also probe the active catalog before replacement scans.
+query
+select * from '${__TEST_DIR__}/view_input.parquet';
+----
+7
+
+statement ok
+create view file_view as select f.i from '${__TEST_DIR__}/view_input.parquet' as f;
+
+# A real table with a file-like name must still win over replacement scans.
+statement ok
+create table "table.parquet" (i integer);
+
+statement ok
+insert into "table.parquet" values (88);
+
+statement ok
+create view dotted_table_view as select * from "table.parquet";
+
+# Native view binding handles CTE scope and subqueries in the owning namespace.
+statement ok
+create view scoped_view as
+with base as (select i + 1 as i from base)
+select i from base union all select (select max(i) from my_datalake.view_regressions_${__DATABASE__}.base);
+
+# Query from another catalog with a conflicting table to exercise view search paths.
+statement ok
+use ${__DATABASE__}.public;
+
+statement ok
+create table base as select 999 as i;
+
+query rowsort
+select * from my_datalake.view_regressions_${__DATABASE__}.scoped_view;
+----
+42
+43
+
+statement ok
+drop table base;
+
+statement ok
+use my_datalake.view_regressions_${__DATABASE__};
+
+query
+select a, "a:1" from duplicate_names;
+----
+42	43
+
+query
+select * from file_view;
+----
+7
+
+query
+select * from dotted_table_view;
+----
+88
+
+statement error
+alter view dotted_table_view rename to renamed_view;
+----
+<REGEX>:.*ALTER VIEW is not supported.*
+
+
+statement ok
+drop view scoped_view;
+
+statement ok
+drop view duplicate_names;
+
+statement ok
+drop view file_view;
+
+statement ok
+drop view dotted_table_view;
+
+statement ok
+drop table "table.parquet";
+
+statement ok
+drop table base;
+
+statement ok
+drop schema my_datalake.view_regressions_${__DATABASE__};

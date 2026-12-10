@@ -1,5 +1,6 @@
 ---
 title: Match Several Terms
+description: "Match rows that contain at least N of a set of terms, such as most skills on a required list, with ts_any or has_any_tokens in SQL."
 sidebar_position: 26
 split: page
 ---

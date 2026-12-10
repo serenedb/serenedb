@@ -26,9 +26,9 @@
 #include <unistd.h>
 
 #include <chrono>
-#include <duckdb/common/error_data.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
@@ -74,7 +74,7 @@ class DatabaseDirectoryTest : public ::testing::Test {
   }
 
   void TearDown() final {
-    _runtime.Background().Drain();
+    Runtime::Get().Background().Drain();
     std::filesystem::remove_all(_root);
   }
 
@@ -91,7 +91,6 @@ class DatabaseDirectoryTest : public ::testing::Test {
   }
 
   std::filesystem::path _root;
-  Runtime _runtime{1};
 };
 
 TEST_F(DatabaseDirectoryTest, StoresSitInTheStoreDirectoryOfATablespace) {
@@ -147,6 +146,8 @@ TEST_F(DatabaseDirectoryTest, AStoreDirectoryOnAnObjectStore) {
   ObjectStore().Publish(absl::StrCat(store, "/0000000000000007.col"), "rows");
   ObjectStore().Publish(absl::StrCat(store, "/0000000000000008.doc"), "rows");
   EXPECT_EQ(8, StorageBytes(store));
+  StorageFileSystem().RemoveDirectory(store);
+  EXPECT_FALSE(StorageFileSystem().DirectoryExists(store));
 }
 
 TEST_F(DatabaseDirectoryTest, RemoveTreeSaysWhetherTheTreeIsGone) {
@@ -200,7 +201,7 @@ TEST_F(DatabaseDirectoryTest, ALocationBelongsToTheServerThatClaimedIt) {
   std::ofstream{owner, std::ios::trunc} << "another\n";
   EXPECT_THROW(ClaimLocation(location), irs::SqlException);
   ReleaseLocation(location);
-  _runtime.Background().Drain();
+  Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(owner));
 }
 
@@ -213,7 +214,7 @@ TEST_F(DatabaseDirectoryTest, AReleasedLocationKeepsItsOwnerUntilItsFilesGo) {
   const auto file = std::filesystem::path{store} / "0000000000000007.col";
   std::ofstream{file} << "rows";
   ReleaseLocation(location);
-  _runtime.Background().Drain();
+  Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(owner));
   BeginStorageWork();
   RemoveStorage(store, [&] { return std::filesystem::remove(file); });
@@ -227,7 +228,7 @@ TEST_F(DatabaseDirectoryTest, AClaimAfterAReleaseKeepsTheOwner) {
   ClaimLocation(location);
   ReleaseLocation(location);
   ClaimLocation(location);
-  _runtime.Background().Drain();
+  Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(_root / "reclaimed" / kOwnerFile));
 }
 

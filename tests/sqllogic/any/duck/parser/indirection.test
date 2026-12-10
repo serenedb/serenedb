@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test indirection
+
+# . after case
+query
+select case when true then {'a': 42} end.a;
+----
+42
+
+# brackets after ARRAY constant
+query
+select [42][1];
+----
+42
+
+query
+select array[42][1];
+----
+42
+
+# brackets after list comprehension
+query
+select [a for a in [42, 84]][1];
+----
+42
+
+statement ok
+prepare v1 as select $1[1];
+
+query
+execute v1([42]);
+----
+42

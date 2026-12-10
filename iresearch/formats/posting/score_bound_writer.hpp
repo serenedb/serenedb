@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"

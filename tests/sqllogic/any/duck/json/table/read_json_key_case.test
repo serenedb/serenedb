@@ -1,0 +1,12 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+control substitution on
+
+query rowsort
+SELECT a, s.a FROM read_json('${TEST_RESOURCES}/duckdb/data/json/key_case.ndjson', columns={a: 'INT', s: 'STRUCT(a INT)'}, format='newline_delimited')
+----
+1	1
+3	3
+4	4
+NULL	NULL

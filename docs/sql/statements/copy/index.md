@@ -1,5 +1,6 @@
 ---
 title: COPY
+description: "Load CSV, Parquet or JSON files into a table with COPY FROM, and write tables or query results to files with COPY TO. Stream rows over STDIN and STDOUT."
 split: headings
 ---
 
@@ -236,7 +237,7 @@ With few exceptions, the below options are applicable to all formats written wit
 
 | Name                      | Description                                                                                                                                                                                                                                                                                                                                                                                                                                 | Type                  | Default |
 | :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-------------------- | :------ |
-| `FORMAT`                  | Specifies the copy function to use. The default is selected from the file extension (e.g., `.parquet` results in a Parquet file being written/read). If the file extension names no format, or the file has none, `TEXT` is selected. SereneDB provides the `TEXT`, `BINARY`, `CSV`, `PARQUET`, `JSON`, `ARROW`, `ARROWS`, `AVRO` and `BLOB` copy functions. The name is case-insensitive, quoted or not: `FORMAT 'CSV'` is `FORMAT csv`. | `VARCHAR`             | `auto`  |
+| `FORMAT`                  | Specifies the copy function to use. The default is selected from the file extension (e.g., `.parquet` results in a Parquet file being written/read). A file extension that names a format SereneDB has no copy function for, such as `.xlsx`, is an error. If the file extension names no format, or the file has none, `TEXT` is selected. SereneDB provides the `TEXT`, `BINARY`, `CSV`, `PARQUET`, `JSON`, `ARROW`, `ARROWS`, `AVRO`, `MARKDOWN` and `BLOB` copy functions. The name is case-insensitive, quoted or not: `FORMAT 'CSV'` is `FORMAT csv`. | `VARCHAR`             | `auto`  |
 | `USE_TMP_FILE`            | Whether or not to write to a temporary file first if the original file exists (`target.csv.tmp`). This prevents overwriting an existing file with a broken file in case the writing is cancelled.                                                                                                                                                                                                                                           | `BOOL`                | `auto`  |
 | `OVERWRITE_OR_IGNORE`     | Whether or not to allow overwriting files if they already exist. Only has an effect when used with `PARTITION_BY`.                                                                                                                                                                                                                                                                                                                          | `BOOL`                | `false` |
 | `OVERWRITE`               | When `true`, all existing files inside targeted directories will be removed (not supported on remote filesystems). Only has an effect when used with `PARTITION_BY`.                                                                                                                                                                                                                                                                        | `BOOL`                | `false` |
@@ -376,7 +377,7 @@ Without `ENCODING`, `COPY ... FROM` reads UTF-8 and fails at a byte sequence tha
 
 ## `COPY FROM DATABASE ... TO`
 
-The `COPY FROM DATABASE ... TO` statement copies the entire content from one attached database to another attached database. This includes the schema, including constraints, indexes, sequences, macros and the data itself. [Jobs](../create_job/index.md) are not copied.
+The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, sequences, macros and the data itself. [Jobs](../create_job/index.md) are not copied.
 
 Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy.
 
@@ -509,6 +510,8 @@ Type casts the string value `foo` to the `BLOB` data type and outputs the result
 <SqlLogicTest id="sql/statements/copy/index/example_051" />
 
 ## Limitations
+
+`COPY ... FROM STDIN` and `COPY ... TO STDOUT` take at most 14,996 columns; see [Limits](../../../configuration/limits.md).
 
 `COPY` does not support copying between tables. To copy between tables, use an [`INSERT statement`](../insert/index.md):
 

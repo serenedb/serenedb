@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/explain_value.hpp>
 #include <functional>
+#include <iresearch/common/explain_value.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <limits>
 #include <string>

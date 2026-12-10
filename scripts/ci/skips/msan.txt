@@ -92,6 +92,8 @@ recovery:recovery/duckdb/copy/parquet/writer/parquet_write_tpcds.test_slow	slow	
 sqllogic:*:sdb/duck/copy/partitioned/partitioned_write_tpch.test_slow	slow	takes 3 min under msan; dev runs it
 sqllogic:*:sdb/duck/any/cte/recursive_cte_aoc2022.test_slow	slow	takes 4 min under msan; dev runs it
 sqllogic:*:sdb/duck/any/cte/recursive_cte_research.test_slow	slow	takes 4 min under msan; dev runs it
+sqllogic:*:sdb/duck/cte/recursive_cte_aoc2024_using_key.test_slow	slow	its own 30 s max_execution_time runs out under msan; dev runs it
+sqllogic:*:sdb/duck/window/test_window_filtered_count.test_slow	slow	its own 10 s max_execution_time runs out under msan; dev runs it
 sqllogic:*:sdb/duck/any/function/string/test_string_size_limit.test_slow	slow	takes 4 min and 80 GB under msan; dev runs it
 sqllogic:*:sdb/pg/any/duckdb/function/string/test_translate_large.test_slow	slow	takes 10 min under msan; dev runs it
 sqllogic:*:sdb/duck/any/json/table/read_json_many_files.test_slow	slow	takes 4 min under msan; dev runs it

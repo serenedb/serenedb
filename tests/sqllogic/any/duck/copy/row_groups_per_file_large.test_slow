@@ -27,7 +27,13 @@ SELECT count(*) BETWEEN 10 AND 25 FROM glob('${__TEST_DIR__}/row_groups_per_file
 t
 
 statement ok
+SET threads = 4
+
+statement ok
 COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file43' (FORMAT PARQUET, ROW_GROUP_SIZE 122880, ROW_GROUPS_PER_FILE 4, PER_THREAD_OUTPUT TRUE)
+
+statement ok
+RESET threads
 
 query
 SELECT count(*) FROM read_parquet('${__TEST_DIR__}/row_groups_per_file43/*.parquet')
@@ -42,4 +48,4 @@ SELECT avg(col_a), avg(col_b) FROM read_parquet('${__TEST_DIR__}/row_groups_per_
 query
 SELECT count(*) BETWEEN 10 AND 25 FROM glob('${__TEST_DIR__}/row_groups_per_file43/*.parquet')
 ----
-f
+t

@@ -34,6 +34,12 @@ select * from create_table_t1;
 
 
 statement ok
+create table listed_t1 (i int);
+
+statement ok
+create table listed_t2 (i int);
+
+statement ok
 use my_datalake.non_existent_schema_${__DATABASE__};
 
 # schema also does not exist, but we cannot handle that
@@ -51,3 +57,9 @@ query
 select count(*) > 1 from (show all tables);
 ----
 1
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.listed_t1;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.listed_t2;

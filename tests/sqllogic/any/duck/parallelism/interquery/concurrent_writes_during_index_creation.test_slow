@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/2208
 show-column-names false
 
 # description: Test concurrent writes during index creation

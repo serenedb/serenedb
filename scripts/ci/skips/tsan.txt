@@ -34,6 +34,8 @@ sqllogic:*:sdb/duck/any/copy/parquet/writer/parquet_zstd_sequence.test_slow	slow
 sqllogic:*:sdb/duck/copy/partitioned/partitioned_write_tpch.test_slow	slow	takes 8 min under tsan; dev runs it
 sqllogic:*:sdb/duck/any/cte/recursive_cte_aoc2022.test_slow	slow	takes 7 min under tsan; dev runs it
 sqllogic:*:sdb/duck/any/cte/recursive_cte_research.test_slow	slow	takes 3 min under tsan; dev runs it
+sqllogic:*:sdb/duck/any/cte/recursive_cte_limit.test	slow	its own 5 s max_execution_time runs out under tsan; dev runs it
+sqllogic:*:sdb/duck/window/test_window_filtered_count.test_slow	slow	its own 10 s max_execution_time runs out under tsan; dev runs it
 sqllogic:*:sdb/duck/any/function/string/test_string_size_limit.test_slow	slow	peaks at 22 GB without a sanitizer and is not run under tsan, whose shadow memory multiplies that (an estimate); dev runs it
 sqllogic:*:sdb/pg/any/duckdb/function/string/test_translate_large.test_slow	slow	takes 10 min under tsan; dev runs it
 recovery:recovery/duckdb/index/art/create_drop/test_art_long_keys.test_slow	slow	takes 6 min under tsan; dev runs it
